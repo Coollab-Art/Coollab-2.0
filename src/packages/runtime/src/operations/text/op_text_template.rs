@@ -16,7 +16,7 @@ pub struct OpTextTemplate {
 }
 
 impl Execute for OpTextTemplate {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let mut text = String::new();
         for segment in &self.segments {
             match segment {
@@ -29,7 +29,7 @@ impl Execute for OpTextTemplate {
                 }
             }
         }
-        Ok(OpOutput::Ready(vec![Data::Value(Value::String(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
             StringValue(text),
         ))]))
     }

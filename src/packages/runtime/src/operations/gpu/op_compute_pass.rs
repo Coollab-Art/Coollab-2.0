@@ -25,7 +25,7 @@ pub struct OpComputePass {
 
 impl Execute for OpComputePass {
     /// Dispatches and returns the written resources, one per written binding.
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         // The written bindings first: an op takes what it writes before it
@@ -69,7 +69,7 @@ impl Execute for OpComputePass {
             );
         }
 
-        Ok(OpOutput::Ready(outputs))
+        Ok(ExecuteOutcome::Ready(outputs))
     }
 }
 

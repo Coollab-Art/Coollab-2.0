@@ -14,11 +14,11 @@ pub struct OpFft {
 struct FftPlan(Arc<dyn RealToComplex<f32>>);
 
 impl Execute for OpFft {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let samples = ctx.resolve(&self.audio)?;
 
         if samples.is_empty() {
-            return Ok(OpOutput::Ready(vec![Data::Buffer(Arc::new(vec![
+            return Ok(ExecuteOutcome::Ready(vec![Data::Buffer(Arc::new(vec![
                 0.0;
                 self.output_bin_count
                     as usize
@@ -32,7 +32,7 @@ impl Execute for OpFft {
         let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
-        Ok(OpOutput::Ready(vec![Data::Buffer(Arc::new(result))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(Arc::new(result))]))
     }
 }
 

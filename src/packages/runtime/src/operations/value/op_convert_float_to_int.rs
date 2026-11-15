@@ -17,9 +17,9 @@ pub struct OpConvertFloatToInt {
 }
 
 impl Execute for OpConvertFloatToInt {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let float = ctx.resolve(&self.float)?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::Int(IntValue(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Int(IntValue(
             float_as_int(float.0, self.rounding),
         )))]))
     }

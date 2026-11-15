@@ -8,10 +8,10 @@ pub struct OpFlatColorImage {
 }
 
 impl Execute for OpFlatColorImage {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
-        Ok(OpOutput::Ready(vec![Data::Image(ImageData::flat_color(
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::flat_color(
             ctx.output_key(0),
             color.r,
             color.g,

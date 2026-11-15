@@ -8,11 +8,11 @@ pub struct OpParseString {
 }
 
 impl Execute for OpParseString {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let bytes = ctx.resolve(&self.data)?.0;
         let string = String::from_utf8(bytes.to_vec())
             .context("ParseString failed to parse bytes as UTF-8")?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::String(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
             StringValue(string),
         ))]))
     }

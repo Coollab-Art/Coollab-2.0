@@ -27,7 +27,7 @@ pub struct OpTextMesher {
 }
 
 impl Execute for OpTextMesher {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let layout = ctx.resolve(&self.layout)?;
         let glyph_info = ctx.resolve(&self.glyph_info)?;
         let render_size = ctx.resolve(&self.render_size)?.0;
@@ -41,7 +41,7 @@ impl Execute for OpTextMesher {
 
         // In `TextMesherOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.
-        Ok(OpOutput::Ready(vec![
+        Ok(ExecuteOutcome::Ready(vec![
             Data::VertexBuffer(VertexBufferData {
                 buffer: vertex_buffer,
                 element_count: (vertices.len() / FLOATS_PER_VERTEX) as u32,

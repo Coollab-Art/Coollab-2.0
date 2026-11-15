@@ -19,7 +19,7 @@ pub trait Execute {
     /// `Data` per output in the order the compiler's node declares them.
     /// What degrades them without failing goes to `ctx.warn`. See
     /// `125-Multi-Output Operations.md`.
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput>;
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome>;
 }
 
 /// The contract of an op whose work is slow - a file read, a decode, a
@@ -33,7 +33,7 @@ pub trait ExecuteJob {
 
 /// What running an op gives.
 #[derive(Debug)]
-pub enum OpOutput {
+pub enum ExecuteOutcome {
     Ready(Vec<Data>),
     /// A function it called has no output yet: a job it waits on is not
     /// done ([`CallOutcome::Pending`]).

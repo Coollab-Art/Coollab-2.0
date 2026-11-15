@@ -279,7 +279,7 @@ fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
 }
 
 impl Execute for OpSwitcher {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         if self.scenes.is_empty() {
             return Err(internal_error!(
                 "a switcher with no scene reached the runtime, which its expansion makes a flat color"
@@ -297,13 +297,13 @@ impl Execute for OpSwitcher {
 
         // Scenes are generators (no parent inputs).
         let CallOutcome::Output(incoming) = ctx.call(shown.incoming, &[])? else {
-            return Ok(OpOutput::Pending);
+            return Ok(ExecuteOutcome::Pending);
         };
         let Some((outgoing, progress)) = shown.outgoing() else {
-            return Ok(OpOutput::Ready(vec![incoming.data]));
+            return Ok(ExecuteOutcome::Ready(vec![incoming.data]));
         };
         let CallOutcome::Output(outgoing) = ctx.call(outgoing, &[])? else {
-            return Ok(OpOutput::Pending);
+            return Ok(ExecuteOutcome::Pending);
         };
         let arguments = [outgoing, incoming, Self::progress_argument(progress)];
         Ok(ctx.call(self.transition_slot(), &arguments)?.into())

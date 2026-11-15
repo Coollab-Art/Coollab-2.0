@@ -20,9 +20,9 @@ pub struct OpFloatToText {
 }
 
 impl Execute for OpFloatToText {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let float = ctx.resolve(&self.float)?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::String(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
             StringValue(float_as_text(float.0, self.format)),
         ))]))
     }

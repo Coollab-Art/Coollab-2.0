@@ -15,7 +15,7 @@ pub struct OpAnimateTextFall {
 }
 
 impl Execute for OpAnimateTextFall {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let fall_distance = ctx.resolve(&self.fall_distance)?.0 as f32;
         animate_staggered(
             ctx,

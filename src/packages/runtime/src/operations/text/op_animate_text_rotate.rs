@@ -17,7 +17,7 @@ pub struct OpAnimateTextRotate {
 }
 
 impl Execute for OpAnimateTextRotate {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let rotation_distance = ctx.resolve(&self.rotation_distance)?.0 as f32;
         animate_staggered(
             ctx,

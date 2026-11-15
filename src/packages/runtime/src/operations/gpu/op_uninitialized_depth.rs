@@ -8,10 +8,10 @@ pub struct OpUninitializedDepth {
 }
 
 impl Execute for OpUninitializedDepth {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
-        Ok(OpOutput::Ready(vec![Data::Image(ImageData::from_gpu(
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,

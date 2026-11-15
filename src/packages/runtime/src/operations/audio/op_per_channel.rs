@@ -13,7 +13,7 @@ pub struct OpPerChannel {
 }
 
 impl Execute for OpPerChannel {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
 
@@ -26,7 +26,7 @@ impl Execute for OpPerChannel {
                 data: Data::Buffer(channel),
             };
             let CallOutcome::Output(output) = ctx.call(index, &[argument])? else {
-                return Ok(OpOutput::Pending);
+                return Ok(ExecuteOutcome::Pending);
             };
             match output.data {
                 Data::Buffer(buffer) => result_channels.push(buffer),
@@ -41,7 +41,7 @@ impl Execute for OpPerChannel {
             }
         }
 
-        Ok(OpOutput::Ready(vec![Data::MultiChannelBuffer(
+        Ok(ExecuteOutcome::Ready(vec![Data::MultiChannelBuffer(
             MultiChannelBufferData::new(result_channels)?,
         )]))
     }

@@ -15,7 +15,7 @@ pub struct OpAnimateTextScale {
 }
 
 impl Execute for OpAnimateTextScale {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let start_scale = ctx.resolve(&self.start_scale)?.0 as f32;
         let end_scale = ctx.resolve(&self.end_scale)?.0 as f32;
         animate_staggered(

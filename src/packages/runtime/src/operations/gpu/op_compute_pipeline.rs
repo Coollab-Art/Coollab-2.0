@@ -14,11 +14,11 @@ pub struct OpComputePipeline {
 }
 
 impl Execute for OpComputePipeline {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let compute = ctx.resolve(&self.compute_shader)?;
         let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
-        Ok(OpOutput::Ready(vec![Data::ComputePipeline(Arc::new(
+        Ok(ExecuteOutcome::Ready(vec![Data::ComputePipeline(Arc::new(
             ComputePipelineData {
                 pipeline,
                 bind_group_layouts,

@@ -8,9 +8,9 @@ pub struct OpImageSize {
 }
 
 impl Execute for OpImageSize {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.image)?.size()?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::ImageSize(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::ImageSize(
             ImageSizeValue(size),
         ))]))
     }

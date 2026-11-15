@@ -38,7 +38,7 @@ pub(crate) fn video_player_unsupported() -> Option<Error> {
 
 #[cfg(not(all(feature = "video", not(target_arch = "wasm32"))))]
 impl Execute for OpVideoPlayer {
-    fn execute(&self, _ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, _ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         Err(video_player_unsupported().unwrap_or_else(|| {
             internal_error!("video playback is supported in this build, yet its stub ran")
         }))

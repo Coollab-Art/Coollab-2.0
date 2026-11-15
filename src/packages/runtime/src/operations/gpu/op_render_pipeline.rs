@@ -37,7 +37,7 @@ pub struct OpRenderPipeline {
 }
 
 impl Execute for OpRenderPipeline {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let vertex = ctx.resolve(&self.vertex_shader)?;
         let fragment = ctx.resolve(&self.fragment_shader)?;
@@ -53,7 +53,7 @@ impl Execute for OpRenderPipeline {
             &bind_group_layouts,
             &vertex_buffer_layouts,
         )?;
-        Ok(OpOutput::Ready(vec![Data::RenderPipeline(Arc::new(
+        Ok(ExecuteOutcome::Ready(vec![Data::RenderPipeline(Arc::new(
             RenderPipelineData {
                 pipeline,
                 vertex_step_modes: self

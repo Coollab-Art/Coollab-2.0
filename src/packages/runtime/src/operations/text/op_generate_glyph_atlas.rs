@@ -14,7 +14,7 @@ pub struct OpGenerateGlyphAtlas {
 const ATLAS_SIZE: i32 = 1024;
 
 impl Execute for OpGenerateGlyphAtlas {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let font_system = ctx.resolve(&self.font_system)?;
         let layout = ctx.resolve(&self.layout)?;
 
@@ -104,7 +104,7 @@ impl Execute for OpGenerateGlyphAtlas {
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the
         // mirror of this list, and `runtime` cannot see it to check.
-        Ok(OpOutput::Ready(vec![
+        Ok(ExecuteOutcome::Ready(vec![
             Data::Image(atlas_image),
             Data::GlyphInfoMap(Arc::new(glyph_infos)),
         ]))

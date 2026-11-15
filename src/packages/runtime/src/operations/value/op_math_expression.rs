@@ -33,7 +33,7 @@ impl OpMathExpression {
 }
 
 impl Execute for OpMathExpression {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let expression = self.parsed()?;
         let mut context = meval::Context::new();
         context.func("floor", f64::floor);
@@ -46,7 +46,7 @@ impl Execute for OpMathExpression {
         let result = expression
             .eval_with_context(&context)
             .context("the math expression does not evaluate")?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::Float(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Float(
             FloatValue(result),
         ))]))
     }

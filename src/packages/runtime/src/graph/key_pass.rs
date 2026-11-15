@@ -13,7 +13,7 @@ use variables::prelude::VariableId;
 /// What a pull's key pass reads. Its inputs hold the keys computed so far:
 /// every operand's, since operands come first.
 pub(crate) struct KeyContext<'a> {
-    pub inputs: OpInputs<'a>,
+    pub inputs: PinResolver<'a>,
     pub function: &'a Function,
     pub config_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).

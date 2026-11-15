@@ -19,7 +19,7 @@ pub struct OpStateWrite {
 }
 
 impl Execute for OpStateWrite {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         // The `Data` itself, not a view of it: holding it is what keeps a
         // pooled allocation alive across steps, and what keeps any op from
         // writing into it: a write goes in place only into an allocation its
@@ -29,7 +29,7 @@ impl Execute for OpStateWrite {
         // No output: the call's root output (`CallMemory::root_outputs`) still
         // records, under this op's key, that the write ran, and nothing reads
         // a sink's data - returning it would only hold the allocation once more.
-        Ok(OpOutput::Ready(vec![]))
+        Ok(ExecuteOutcome::Ready(vec![]))
     }
 }
 

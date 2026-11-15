@@ -23,8 +23,8 @@ impl std::hash::Hash for OpEmbeddedFile {
 }
 
 impl Execute for OpEmbeddedFile {
-    fn execute(&self, _ctx: &mut GpuContext) -> Result<OpOutput> {
-        Ok(OpOutput::Ready(vec![Data::Bytes(BytesData(
+    fn execute(&self, _ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        Ok(ExecuteOutcome::Ready(vec![Data::Bytes(BytesData(
             self.data.clone(),
         ))]))
     }

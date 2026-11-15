@@ -60,7 +60,7 @@ impl OpCall {
 }
 
 impl Execute for OpCall {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let arguments = self
             .arguments
             .iter()

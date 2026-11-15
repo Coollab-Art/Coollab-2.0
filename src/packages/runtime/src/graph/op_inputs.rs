@@ -1,4 +1,4 @@
-use crate::graph::loaded_module::OpPull;
+use crate::graph::loaded_module::OpDecision;
 use crate::prelude::*;
 use values::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
@@ -9,11 +9,11 @@ use variables::prelude::{NamedVariable, VariableId, VariableStore};
 /// arguments the function was called with (`GraphInput` sources). An
 /// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
-pub struct OpInputs<'a> {
+pub struct PinResolver<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
     /// What the pull decided of each op: its key, what it found of it.
-    pub(crate) ops: &'a [OpPull],
+    pub(crate) ops: &'a [OpDecision],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
     pub(crate) arguments: CallArguments<'a>,
@@ -33,7 +33,7 @@ pub(crate) enum CallArguments<'a> {
     Predicted(&'a [Key]),
 }
 
-impl<'a> OpInputs<'a> {
+impl<'a> PinResolver<'a> {
     /// One specific output of a producing operation.
     pub fn operation_output(&self, op: OpIndex, output: usize) -> Result<Data> {
         if let Some(transient) = self.transients.get(&op) {
@@ -159,7 +159,7 @@ impl<'a> OpInputs<'a> {
 /// function's root's, or what the pull found in the store.
 pub(crate) fn kept_outputs<'a>(
     op: OpIndex,
-    ops: &'a [OpPull],
+    ops: &'a [OpDecision],
     root_outputs: &'a [Option<Arc<KeyedOutputs>>],
 ) -> Option<&'a Arc<KeyedOutputs>> {
     let pulled = ops.get(op.0)?;

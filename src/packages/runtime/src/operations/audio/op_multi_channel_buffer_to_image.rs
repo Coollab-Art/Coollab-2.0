@@ -13,7 +13,7 @@ pub struct OpMultiChannelBufferToImage {
 }
 
 impl Execute for OpMultiChannelBufferToImage {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let buffer = ctx.resolve(&self.buffer)?;
 
         // TODO(Audio) the samples-as-width / channels-as-height layout is fixed for
@@ -47,7 +47,7 @@ impl Execute for OpMultiChannelBufferToImage {
         // is a model wart; LinearRgb is the least-wrong choice (no sRGB encode/decode
         // intent). Part of the broader ColorSpace refactor (ImageData should carry
         // raw/non-color formats without asserting a color space).
-        Ok(OpOutput::Ready(vec![Data::Image(ImageData::from_gpu(
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::from_gpu(
             ctx.output_key(0),
             texture,
             ColorSpace::LinearRgb,

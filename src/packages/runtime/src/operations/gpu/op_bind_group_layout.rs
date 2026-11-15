@@ -18,7 +18,7 @@ pub struct OpBindGroupLayout {
 }
 
 impl Execute for OpBindGroupLayout {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let gpu = ctx.shared.gpu;
         let layout = gpu.catch_errors("create a bind group layout", || {
             gpu.device
@@ -27,7 +27,7 @@ impl Execute for OpBindGroupLayout {
                     label: self.label.as_deref(),
                 })
         })?;
-        Ok(OpOutput::Ready(vec![Data::BindGroupLayout(
+        Ok(ExecuteOutcome::Ready(vec![Data::BindGroupLayout(
             BindGroupLayoutData { layout },
         )]))
     }

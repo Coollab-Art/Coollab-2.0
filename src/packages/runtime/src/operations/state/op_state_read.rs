@@ -35,7 +35,7 @@ impl OpStateRead {
 }
 
 impl Execute for OpStateRead {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let steps_ago = ctx.resolve(&self.steps_ago)?.0;
         let depth = ctx.state_declaration(self.id)?.history_depth;
         let sampled = sample_state(
@@ -50,7 +50,7 @@ impl Execute for OpStateRead {
         // miss and serve the initial value rather than failing the whole
         // render, and say so.
         match sampled {
-            Ok(data) => return Ok(OpOutput::Ready(vec![data])),
+            Ok(data) => return Ok(ExecuteOutcome::Ready(vec![data])),
             Err(StateMiss::NotInThePast) => ctx.warn(
                 user_error!("a state is read {steps_ago} steps ago: it shows its initial value")
                     .fix("read it 1 step ago or more"),

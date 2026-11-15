@@ -13,9 +13,9 @@ pub struct OpConvert {
 }
 
 impl Execute for OpConvert {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let value = ctx.resolve_value(self.input.from)?;
-        Ok(OpOutput::Ready(vec![Data::Value(convert_value(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(convert_value(
             &value, &self.to,
         )?)]))
     }

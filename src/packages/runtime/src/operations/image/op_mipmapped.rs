@@ -9,11 +9,11 @@ pub struct OpMipmapped {
 }
 
 impl Execute for OpMipmapped {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let key = ctx.output_key(0);
         let mipmapped = image.mipmapped(key, &mut ctx.frame_context())?;
-        Ok(OpOutput::Ready(vec![Data::Image(mipmapped)]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
     }
 }
 

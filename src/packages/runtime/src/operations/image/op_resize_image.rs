@@ -16,7 +16,7 @@ pub struct OpResizeImage {
 }
 
 impl Execute for OpResizeImage {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         // Resolve parameters before borrowing ctx mutably for the texture work.
         let behaviour = ResizeBehaviour {
             placement: ctx.resolve_enum(&self.placement)?,
@@ -30,7 +30,7 @@ impl Execute for OpResizeImage {
         input_image.to_gpu_texture(&mut ctx.frame_context())?;
 
         let resized = input_image.resized(target_size, behaviour, &mut ctx.frame_context())?;
-        Ok(OpOutput::Ready(vec![Data::Image(resized)]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(resized)]))
     }
 }
 

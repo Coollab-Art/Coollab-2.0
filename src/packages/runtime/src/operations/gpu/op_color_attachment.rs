@@ -8,7 +8,7 @@ pub struct OpColorAttachment {
 }
 
 impl Execute for OpColorAttachment {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let load = match &self.clear_color {
             Some(clear_color) => {
@@ -28,7 +28,7 @@ impl Execute for OpColorAttachment {
             store: wgpu::StoreOp::Store,
         };
 
-        Ok(OpOutput::Ready(vec![Data::ColorAttachment(
+        Ok(ExecuteOutcome::Ready(vec![Data::ColorAttachment(
             ColorAttachmentData { image, ops },
         )]))
     }

@@ -126,13 +126,13 @@ impl SharedContext<'_> {
 
 /// Context passed to each operation's `execute`: the pull's shared context,
 /// the call it runs in (to call other functions, and reach the state kept
-/// under the call's path), and this operation's inputs (`OpInputs`), which
+/// under the call's path), and this operation's inputs (`PinResolver`), which
 /// it resolves through the `resolve_*` methods. See
 /// `85-IrGraph and OpList.md` and `222-Flat Module.md`.
 pub struct GpuContext<'a> {
     pub shared: SharedContext<'a>,
     pub(crate) scope: CallScope<'a>,
-    inputs: OpInputs<'a>,
+    inputs: PinResolver<'a>,
     /// The operands' outputs the pull handed over to the op, their last
     /// reader, each read by one of its pins alone: what `take` returns by
     /// value, `None` once taken.
@@ -150,16 +150,16 @@ pub struct GpuContext<'a> {
 pub enum CallOutcome {
     Output(KeyedData),
     /// The callee waits on a job: the op calling it has nothing to output
-    /// yet either, and returns `OpOutput::Pending`.
+    /// yet either, and returns `ExecuteOutcome::Pending`.
     Pending,
 }
 
 /// What an op whose output is the call's returns.
-impl From<CallOutcome> for OpOutput {
+impl From<CallOutcome> for ExecuteOutcome {
     fn from(outcome: CallOutcome) -> Self {
         match outcome {
-            CallOutcome::Output(output) => OpOutput::Ready(vec![output.data]),
-            CallOutcome::Pending => OpOutput::Pending,
+            CallOutcome::Output(output) => ExecuteOutcome::Ready(vec![output.data]),
+            CallOutcome::Pending => ExecuteOutcome::Pending,
         }
     }
 }
@@ -168,7 +168,7 @@ impl<'a> GpuContext<'a> {
     pub(crate) fn new(
         shared: SharedContext<'a>,
         scope: CallScope<'a>,
-        inputs: OpInputs<'a>,
+        inputs: PinResolver<'a>,
         handed_over: Vec<((OpIndex, usize), Option<Data>)>,
         op_key: Key,
     ) -> Self {

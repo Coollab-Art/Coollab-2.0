@@ -9,12 +9,12 @@ pub struct OpSplitImageSize {
 }
 
 impl Execute for OpSplitImageSize {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
         // Order must match the compiler's `SplitImageSizeOutputs` field order -
         // the one link the `StaticOutputs` derive cannot make, since `runtime`
         // can't see that struct.
-        Ok(OpOutput::Ready(vec![
+        Ok(ExecuteOutcome::Ready(vec![
             Data::Value(Value::Int(IntValue(size.width().into()))),
             Data::Value(Value::Int(IntValue(size.height().into()))),
         ]))

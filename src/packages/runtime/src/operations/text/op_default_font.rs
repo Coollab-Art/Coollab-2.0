@@ -9,8 +9,8 @@ pub struct OpDefaultFont {
 }
 
 impl Execute for OpDefaultFont {
-    fn execute(&self, _ctx: &mut GpuContext) -> Result<OpOutput> {
-        Ok(OpOutput::Ready(vec![Data::FontSystem(
+    fn execute(&self, _ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        Ok(ExecuteOutcome::Ready(vec![Data::FontSystem(
             default_font_system(),
         )]))
     }

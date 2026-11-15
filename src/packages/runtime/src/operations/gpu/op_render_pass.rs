@@ -306,8 +306,8 @@ fn agreed_element_count(
 }
 
 impl Execute for OpRenderPass {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
-        Ok(OpOutput::Ready(
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        Ok(ExecuteOutcome::Ready(
             self.render(ctx)?.into_iter().map(Data::Image).collect(),
         ))
     }

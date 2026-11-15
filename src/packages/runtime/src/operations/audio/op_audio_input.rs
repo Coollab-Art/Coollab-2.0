@@ -17,7 +17,7 @@ pub struct OpAudioInput {
 const SILENT_SAMPLE_COUNT: u32 = 256;
 
 impl Execute for OpAudioInput {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let channels: Vec<Vec<f32>> = match &ctx.shared.audio_capture {
             Some(capture) => {
                 let raw = capture.latest_samples(self.input_duration);
@@ -34,7 +34,7 @@ impl Execute for OpAudioInput {
         };
 
         let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
-        Ok(OpOutput::Ready(vec![Data::MultiChannelBuffer(
+        Ok(ExecuteOutcome::Ready(vec![Data::MultiChannelBuffer(
             MultiChannelBufferData::new(channels)?,
         )]))
     }

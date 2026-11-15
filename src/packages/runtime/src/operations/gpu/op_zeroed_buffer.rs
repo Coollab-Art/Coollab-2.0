@@ -11,7 +11,7 @@ pub struct OpZeroedBuffer {
 }
 
 impl Execute for OpZeroedBuffer {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size_in_bytes = u64::from(ctx.resolve_count(&self.size_in_bytes, "size_in_bytes")?);
         if size_in_bytes == 0 || !size_in_bytes.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
             return Err(user_error!(
@@ -28,7 +28,7 @@ impl Execute for OpZeroedBuffer {
             .frame
             .encoder()
             .clear_buffer(&buffer, 0, Some(size_in_bytes));
-        Ok(OpOutput::Ready(vec![Data::StorageBuffer(
+        Ok(ExecuteOutcome::Ready(vec![Data::StorageBuffer(
             StorageBufferData {
                 buffer,
                 size_in_bytes,

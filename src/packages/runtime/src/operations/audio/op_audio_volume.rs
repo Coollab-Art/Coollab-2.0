@@ -10,7 +10,7 @@ pub struct OpAudioVolume {
 }
 
 impl Execute for OpAudioVolume {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let samples = ctx.resolve(&self.audio)?;
 
         let rms = if samples.is_empty() {
@@ -20,7 +20,7 @@ impl Execute for OpAudioVolume {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(OpOutput::Ready(vec![Data::Value(Value::Float(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Float(
             FloatValue(rms.into()),
         ))]))
     }

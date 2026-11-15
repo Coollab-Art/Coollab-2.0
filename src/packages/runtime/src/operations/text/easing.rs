@@ -12,7 +12,7 @@ pub fn animate_staggered(
     duration: &InputPin<DtyFloat>,
     delay_per_char: &InputPin<DtyFloat>,
     mut animate: impl FnMut(&mut RichChar, f32),
-) -> Result<OpOutput> {
+) -> Result<ExecuteOutcome> {
     let RichTextValue(mut text) = ctx.resolve(text)?;
     let time = ctx.resolve(time)?.0 as f32;
     let duration = ctx.resolve(duration)?.0 as f32;
@@ -24,7 +24,7 @@ pub fn animate_staggered(
         let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
         animate(rich_char, ease);
     }
-    Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+    Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::RichText(
         RichTextValue(text),
     ))]))
 }

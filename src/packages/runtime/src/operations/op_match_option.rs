@@ -24,7 +24,7 @@ impl OpMatchOption {
 }
 
 impl Execute for OpMatchOption {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let outcome = match ctx.resolve_data(self.option.from)? {
             Data::Option(Some(value)) => {
                 // Keyed by the option holding it, which holds nothing else.

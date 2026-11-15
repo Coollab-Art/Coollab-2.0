@@ -60,10 +60,10 @@ pub struct OpIndexBuffer {
 }
 
 impl Execute for OpIndexBuffer {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::INDEX, self.data.bytes())?;
 
-        Ok(OpOutput::Ready(vec![Data::IndexBuffer(IndexBufferData {
+        Ok(ExecuteOutcome::Ready(vec![Data::IndexBuffer(IndexBufferData {
             buffer,
             index_count: self.data.count(),
             format: self.data.format(),

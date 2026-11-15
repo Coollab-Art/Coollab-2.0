@@ -47,7 +47,7 @@ pub struct OpShapeText {
 }
 
 impl Execute for OpShapeText {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let font_system = ctx.resolve(&self.font_system)?;
         let rich_text = ctx.resolve(&self.text)?.0;
         let line_height_multiplier = ctx.resolve(&self.line_height_multiplier)?.0 as f32;
@@ -197,7 +197,7 @@ impl Execute for OpShapeText {
             max_y = max_y.max(run.line_y + run.line_height);
         }
 
-        Ok(OpOutput::Ready(vec![Data::TextLayout(Arc::new(
+        Ok(ExecuteOutcome::Ready(vec![Data::TextLayout(Arc::new(
             TextLayoutData {
                 glyphs,
                 size: [max_x, max_y],

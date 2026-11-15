@@ -12,12 +12,12 @@ pub struct OpMarkdownToRichText {
 }
 
 impl Execute for OpMarkdownToRichText {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let text = ctx.resolve(&self.text)?;
         let style = RichTextStyle::resolve(ctx, &self.font_size, &self.font_unit, &self.color)?;
 
         let rich_chars = parse_inline_markdown(&text.0, &style);
-        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_chars),
         ))]))
     }

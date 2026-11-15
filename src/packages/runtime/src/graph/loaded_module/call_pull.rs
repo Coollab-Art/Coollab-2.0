@@ -44,14 +44,14 @@ pub(super) struct CallPull<'a> {
     /// starts.
     transients: HashMap<OpIndex, TransientOutputs>,
     /// What the pull decided of each op.
-    ops: Vec<OpPull>,
+    ops: Vec<OpDecision>,
     /// Something this pull computes from stands in for a pending op.
     loading: bool,
 }
 
 /// What a pull decided of one op.
 #[derive(Default)]
-pub(crate) struct OpPull {
+pub(crate) struct OpDecision {
     pub(crate) status: OpStatus,
     /// The key of its own job, which it starts this pull: one not started
     /// yet, or due to be retried.
@@ -72,7 +72,7 @@ pub(crate) struct OpPull {
     pub(crate) found: Option<Arc<KeyedOutputs>>,
     /// Whether this pull needed it, and ran it: what tells a cache hit from
     /// an op nothing asked for.
-    decision: OpDecision,
+    decision: Need,
     /// It ran, or took its job's result.
     executed: bool,
     /// The time in its `execute`, the calls it makes left out, in a profiled
@@ -82,7 +82,7 @@ pub(crate) struct OpPull {
 
 /// Whether a pull needs an op's output, and runs the op for it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum OpDecision {
+enum Need {
     #[default]
     NotNeeded,
     /// Wanted, or read by an op that runs, and at hand.
@@ -91,7 +91,7 @@ enum OpDecision {
     Runs,
 }
 
-impl OpPull {
+impl OpDecision {
     /// What became of the op this pull, once it ran: what the counters and
     /// the profile both go by.
     fn outcome(&self) -> OpOutcome {
@@ -103,9 +103,9 @@ impl OpPull {
             }
             OpStatus::Current(_) => match self.decision {
                 // To run, and did not: the pull failed before it.
-                OpDecision::Runs => OpOutcome::Failed,
-                OpDecision::Needed => OpOutcome::CacheHit,
-                OpDecision::NotNeeded => OpOutcome::NotPulled,
+                Need::Runs => OpOutcome::Failed,
+                Need::Needed => OpOutcome::CacheHit,
+                Need::NotNeeded => OpOutcome::NotPulled,
             },
             OpStatus::Unkeyed => OpOutcome::NotPulled,
         }
@@ -163,7 +163,7 @@ impl<'a> CallPull<'a> {
             arguments,
             memory,
             transients: HashMap::new(),
-            ops: std::iter::repeat_with(OpPull::default)
+            ops: std::iter::repeat_with(OpDecision::default)
                 .take(op_count)
                 .collect(),
             loading: false,
@@ -201,7 +201,7 @@ impl<'a> CallPull<'a> {
         let decisions = self.decide(|op| plan.publishes[op.0] || plan.is_root[op.0], shared);
         for (index, decision) in decisions.into_iter().enumerate() {
             let op = OpIndex(index);
-            let (Some(key), OpDecision::Runs) = (self.ops[index].status.key(), decision) else {
+            let (Some(key), Need::Runs) = (self.ops[index].status.key(), decision) else {
                 continue;
             };
             // An operand whose warm-up failed left this one cold too.
@@ -258,7 +258,7 @@ impl<'a> CallPull<'a> {
         }
         let result = (|| {
             for index in 0..self.ops.len() {
-                if self.ops[index].decision == OpDecision::Runs {
+                if self.ops[index].decision == Need::Runs {
                     self.run_op(module, state.reborrow(), OpIndex(index), shared)?;
                 }
             }
@@ -738,18 +738,18 @@ impl<'a> CallPull<'a> {
         &self,
         wanted: impl Fn(OpIndex) -> bool,
         shared: &SharedContext<'_>,
-    ) -> Vec<OpDecision> {
-        let mut decisions = vec![OpDecision::NotNeeded; self.ops.len()];
-        let need = |decision: &mut OpDecision| {
-            if *decision == OpDecision::NotNeeded {
-                *decision = OpDecision::Needed;
+    ) -> Vec<Need> {
+        let mut decisions = vec![Need::NotNeeded; self.ops.len()];
+        let need = |decision: &mut Need| {
+            if *decision == Need::NotNeeded {
+                *decision = Need::Needed;
             }
         };
         for index in (0..self.ops.len()).rev() {
             let op = OpIndex(index);
             let pulled = &self.ops[index];
             if pulled.job_to_start.is_some() || pulled.calls_start_jobs {
-                decisions[index] = OpDecision::Runs;
+                decisions[index] = Need::Runs;
             }
             let is_missing = match &pulled.status {
                 OpStatus::Failed(_) => true,
@@ -760,17 +760,17 @@ impl<'a> CallPull<'a> {
             };
             if wanted(op) {
                 if is_missing {
-                    decisions[index] = OpDecision::Runs;
+                    decisions[index] = Need::Runs;
                 } else {
                     need(&mut decisions[index]);
                 }
             }
-            if decisions[index] != OpDecision::Runs || !self.reads_operands(op, shared) {
+            if decisions[index] != Need::Runs || !self.reads_operands(op, shared) {
                 continue;
             }
             for &operand in &self.function.plan.operands[index] {
                 if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
-                    decisions[operand.0] = OpDecision::Runs;
+                    decisions[operand.0] = Need::Runs;
                 } else {
                     need(&mut decisions[operand.0]);
                 }
@@ -830,7 +830,7 @@ impl<'a> CallPull<'a> {
 
     /// Whether `op`'s output under its key is at hand: what stands in for
     /// it from before, one this pull made, or one kept past the pull (the
-    /// lookup an op reading it makes, `OpInputs`).
+    /// lookup an op reading it makes, `PinResolver`).
     fn has_output(&self, op: OpIndex) -> bool {
         matches!(self.ops[op.0].status, OpStatus::Previous(_))
             || self.transients.contains_key(&op)
@@ -845,8 +845,8 @@ impl<'a> CallPull<'a> {
             && !pulled.volatile
     }
 
-    fn inputs<'b>(&'b self, shared: &SharedContext<'b>) -> OpInputs<'b> {
-        OpInputs {
+    fn inputs<'b>(&'b self, shared: &SharedContext<'b>) -> PinResolver<'b> {
+        PinResolver {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
             ops: &self.ops,
@@ -957,8 +957,8 @@ impl<'a> CallPull<'a> {
                         inline.execute(ctx).with_context(label)
                     })?;
                 match output {
-                    OpOutput::Ready(outputs) => Ok(Some((outputs, warnings))),
-                    OpOutput::Pending => {
+                    ExecuteOutcome::Ready(outputs) => Ok(Some((outputs, warnings))),
+                    ExecuteOutcome::Pending => {
                         self.ops[op.0].status = OpStatus::Pending;
                         Ok(None)
                     }

@@ -12,7 +12,7 @@ pub struct OpImageSizeFromComponents {
 }
 
 impl Execute for OpImageSizeFromComponents {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let resolve = |pin: &InputPin<DtyInt>, name: &str| -> Result<u32> {
             let component = ctx.resolve(pin)?;
             // The pin is a signed 64-bit `Int`, so it can hold values no image
@@ -29,7 +29,7 @@ impl Execute for OpImageSizeFromComponents {
             resolve(&self.width, "width")?,
             resolve(&self.height, "height")?,
         )?;
-        Ok(OpOutput::Ready(vec![Data::Value(Value::ImageSize(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::ImageSize(
             ImageSizeValue(size),
         ))]))
     }

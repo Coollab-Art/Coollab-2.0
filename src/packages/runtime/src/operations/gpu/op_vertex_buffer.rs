@@ -27,11 +27,11 @@ impl std::hash::Hash for OpVertexBuffer {
 }
 
 impl Execute for OpVertexBuffer {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let buffer =
             ctx.upload_buffer(wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&self.data))?;
 
-        Ok(OpOutput::Ready(vec![Data::VertexBuffer(
+        Ok(ExecuteOutcome::Ready(vec![Data::VertexBuffer(
             VertexBufferData {
                 buffer,
                 element_count: self.element_count,

@@ -12,7 +12,7 @@ pub struct OpPlainTextToRichText {
 }
 
 impl Execute for OpPlainTextToRichText {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let text = ctx.resolve(&self.text)?;
         let style = RichTextStyle::resolve(ctx, &self.font_size, &self.font_unit, &self.color)?;
 
@@ -22,7 +22,7 @@ impl Execute for OpPlainTextToRichText {
             .map(|character| style.rich_char(character, false, false))
             .collect();
 
-        Ok(OpOutput::Ready(vec![Data::Value(Value::RichText(
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::RichText(
             RichTextValue(rich_chars),
         ))]))
     }

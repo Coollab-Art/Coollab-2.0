@@ -20,7 +20,7 @@ impl GpuContext<'_> {
 
     /// What feeds a pin, with its key (`input_key`): an argument to pass on,
     /// or a value to keep. Reads a handed-over operand too, which has left
-    /// `OpInputs`.
+    /// `PinResolver`.
     pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
         Ok(KeyedData {
             key: self.input_key(from)?,

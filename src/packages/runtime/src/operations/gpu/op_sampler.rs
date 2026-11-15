@@ -110,7 +110,7 @@ pub struct OpSampler {
 }
 
 impl Execute for OpSampler {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<OpOutput> {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
         let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;
         let mipmap_mode: MipmapMode = ctx.resolve_enum(&self.mipmap_mode)?;
@@ -157,7 +157,7 @@ impl Execute for OpSampler {
                 ..Default::default()
             })
         })?;
-        Ok(OpOutput::Ready(vec![Data::Sampler(sampler)]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Sampler(sampler)]))
     }
 }
 
