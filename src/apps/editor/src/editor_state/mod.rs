@@ -120,8 +120,8 @@ pub struct EditorEnvironment {
     /// The window the editor shows in: what the OS file picker is modal to,
     /// and whose display a frame's budget comes from. `None` without one.
     pub window: Option<Arc<Window>>,
-    /// Watch for a frame that never ends, from a thread of its own: an app,
-    /// never a test editor, whose frames a test steps by hand.
+    /// Watch for a frame that never ends, from a thread of its own. Off where
+    /// frames are stepped by hand, which a watchdog would read as stuck.
     pub watch_for_freezes: bool,
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
@@ -240,8 +240,6 @@ pub struct EditorState {
     preview_profile: PreviewProfile,
     /// What each frame took on the UI thread, phase by phase.
     frame_times: EditorFrameTimes,
-    #[cfg(not(target_arch = "wasm32"))]
-    freeze_watchdog: Option<FreezeWatchdog>,
     /// When the compile the preview shows landed.
     preview_compiled_at: Option<Instant>,
     slow_preview: SlowPreviewDetector,
@@ -400,21 +398,19 @@ impl EditorState {
             untitled_folder: projects.untitled_folder.clone(),
         })?;
         #[cfg(not(target_arch = "wasm32"))]
-        let freeze_watchdog = match watch_for_freezes {
-            true => match FreezeWatchdog::start() {
-                Ok(watchdog) => Some(watchdog),
-                Err(error) => {
-                    errors.report(
-                        error.context("could not start watching for a stuck UI"),
-                        None,
-                    );
-                    None
-                }
-            },
-            false => None,
+        let frame_times = match watch_for_freezes.then(FreezeWatchdog::start) {
+            Some(Ok(watchdog)) => EditorFrameTimes::watched_by(watchdog),
+            Some(Err(error)) => {
+                errors.report(error.context("could not watch for a stuck UI"), None);
+                EditorFrameTimes::default()
+            }
+            None => EditorFrameTimes::default(),
         };
         #[cfg(target_arch = "wasm32")]
-        let _ = watch_for_freezes;
+        let frame_times = {
+            let _ = watch_for_freezes;
+            EditorFrameTimes::default()
+        };
         Ok(Self {
             scene_library,
             library_watcher: None,
@@ -473,9 +469,7 @@ impl EditorState {
             resource_monitor: ResourceMonitor::new(),
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
-            frame_times: EditorFrameTimes::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            freeze_watchdog,
+            frame_times,
             preview_compiled_at: None,
             slow_preview: SlowPreviewDetector::default(),
             frame_budget: FrameBudget::default(),

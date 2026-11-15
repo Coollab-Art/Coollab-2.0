@@ -3,6 +3,7 @@ use crate::command::{Answer, Command, History, Palette, Reply};
 use crate::document::{Document, NodeId, input_id};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
+use crate::performance_report::PerformanceBundle;
 use crate::quit::Quit;
 use coollab_scenes::SceneLibrary;
 use values::prelude::Value;
@@ -61,8 +62,8 @@ impl EditorState {
     }
 
     /// The last performance report recorded.
-    pub fn performance_report(&self) -> Option<&crate::performance_report::PerformanceBundle> {
-        self.feedback.performance.as_deref()
+    pub fn performance_bundle(&self) -> Option<&PerformanceBundle> {
+        self.feedback.performance_bundle.as_deref()
     }
 
     /// For a test that edits a node's file, as the watcher would.

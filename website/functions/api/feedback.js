@@ -20,8 +20,8 @@ const EXCERPT_CHARS = 300
 const KINDS = ["bug", "feedback"]
 /** Reports accepted per day, all senders together: what a flood can cost. */
 const REPORTS_PER_DAY = 300
-/** The most a log may weigh once uncompressed, as its gzip trailer says. */
-const MAX_LOG_BYTES = 64 * 1024 * 1024
+/** The most a gzipped part (the log, a performance report) may weigh once uncompressed, as its gzip trailer says. */
+const MAX_UNPACKED_BYTES = 64 * 1024 * 1024
 
 export async function onRequestPost(context) {
   return handle(context.request, context.env)
@@ -95,40 +95,37 @@ export function validate(body) {
   if (body.about != null && (typeof body.about !== "string" || body.about.length > MAX_ABOUT_CHARS)) {
     return `"about" must be a string of at most ${MAX_ABOUT_CHARS} characters`
   }
-  if (body.log_gzip_base64 != null) {
-    if (body.kind !== "bug") return "only a bug report carries a log"
-    if (typeof body.log_gzip_base64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.log_gzip_base64)) {
-      return `"log_gzip_base64" is not base64`
-    }
-    const invalidLog = validateGzip(decodeBase64(body.log_gzip_base64))
-    if (invalidLog) return invalidLog
-  }
+  const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log")
+  if (invalidLog) return invalidLog
   if (body.project != null) {
     if (body.kind !== "bug") return "only a bug report carries a project"
     if (typeof body.project !== "object") return `"project" must be an object`
   }
-  if (body.performance_gzip_base64 != null) {
-    if (body.kind !== "bug") return "only a bug report carries a performance report"
-    if (typeof body.performance_gzip_base64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.performance_gzip_base64)) {
-      return `"performance_gzip_base64" is not base64`
-    }
-    const invalidPerformance = validateGzip(decodeBase64(body.performance_gzip_base64))
-    if (invalidPerformance) return invalidPerformance
+  return validateGzipPart(body, "performance_gzip_base64", "a performance report")
+}
+
+/** Why `body[field]`, a gzipped `part` of a bug report, is refused, or `null` (absent is fine). */
+function validateGzipPart(body, field, part) {
+  if (body[field] == null) return null
+  if (body.kind !== "bug") return `only a bug report carries ${part}`
+  if (typeof body[field] !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body[field])) {
+    return `"${field}" is not base64`
   }
-  return null
+  return validateGzip(decodeBase64(body[field]), part)
 }
 
 /**
- * Why a log is refused, or `null`: it must be gzip, and say it unpacks to at
- * most MAX_LOG_BYTES. The size is the gzip trailer's claim, which a crafted
- * file can fake - checking it for real means unpacking, more CPU than a
- * request gets - so a log is still unpacked with a cap when read.
+ * Why a gzipped `part` is refused, or `null`: it must be gzip, and say it
+ * unpacks to at most MAX_UNPACKED_BYTES. The size is the gzip trailer's
+ * claim, which a crafted file can fake - checking it for real means
+ * unpacking, more CPU than a request gets - so a part is still unpacked with
+ * a cap when read.
  */
-export function validateGzip(bytes) {
-  if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return "the log is not gzip"
+export function validateGzip(bytes, part = "the log") {
+  if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return `${part} is not gzip`
   const end = bytes.length
   const unpacked = (bytes[end - 4] | (bytes[end - 3] << 8) | (bytes[end - 2] << 16) | (bytes[end - 1] << 24)) >>> 0
-  if (unpacked > MAX_LOG_BYTES) return `the log unpacks to over ${MAX_LOG_BYTES / 1024 / 1024} MB`
+  if (unpacked > MAX_UNPACKED_BYTES) return `${part} unpacks to over ${MAX_UNPACKED_BYTES / 1024 / 1024} MB`
   return null
 }
 

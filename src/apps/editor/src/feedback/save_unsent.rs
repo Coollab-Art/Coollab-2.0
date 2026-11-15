@@ -148,8 +148,8 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
             .internal_context("the project does not serialize")?;
         add("project.json", json.as_bytes())?;
     }
-    if let Some(performance) = &report.performance {
-        add("performance.json", performance.json.as_bytes())?;
+    if let Some(bundle) = &report.performance_bundle {
+        add("performance.json", bundle.json.as_bytes())?;
     }
     zip.finish()
         .with_context(|| format!("could not write '{}'", path.display()))?;
@@ -167,22 +167,24 @@ pub fn report_for_test(log: Option<String>) -> Report {
         about: None,
         log,
         project: None,
-        performance: None,
+        performance_bundle: None,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::performance_report::PerformanceBundle;
 
     #[test]
     fn an_unsent_report_saves_as_a_zip_of_its_parts() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("report.zip");
         let mut report = report_for_test(Some("the log".to_owned()));
-        report.performance = Some(Arc::new(crate::performance_report::PerformanceBundle {
-            recorded_at: "2026-11-15 10:00:00.000".to_owned(),
+        report.performance_bundle = Some(Arc::new(PerformanceBundle {
+            recording_started_at: "2026-11-15 10:00:00.000".to_owned(),
             json: "{}".to_owned(),
+            gzipped: Vec::new(),
         }));
         write_zip(&report, &path).unwrap();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();

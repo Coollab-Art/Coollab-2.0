@@ -1,40 +1,42 @@
-//! A report's log made to fit the endpoint: gzipped, and a days-long
-//! session's middle cut.
+//! A report's parts made to fit the endpoint: gzipped and base64'd, a
+//! days-long session's log its middle cut.
 
 use base64::Engine;
 use std::io::Write;
 use utils::{Result, ResultExt};
 
-/// The most a report's compressed log may weigh: the endpoint takes 5 MB in
-/// all, and base64 adds a third.
-const LOG_BYTES_SENT: usize = 3 * 1024 * 1024;
+/// The most a report's compressed log may weigh, a performance report
+/// included (`MAX_COMPRESSED_BUNDLE_BYTES`): the endpoint takes 5 MB in all,
+/// base64 adds a third, and the project and the message need some.
+pub(super) const MAX_COMPRESSED_LOG_BYTES: usize = 3 * 1024 * 1024;
 /// A log over this, uncompressed, keeps its beginning (the header, the
 /// startup) and its end, the middle cut. Text compresses about tenfold.
 const LOG_BYTES_KEPT: usize = 24 * 1024 * 1024;
 const LOG_HEAD_BYTES: usize = 2 * 1024 * 1024;
 
-/// The log, gzipped then base64'd, cut to fit the endpoint: its beginning
-/// and its end are kept, the middle of a days-long session goes.
-pub(super) fn gzip_log(log: &str) -> Result<String> {
+/// The log, gzipped then base64'd, cut to `max_compressed_bytes`: its
+/// beginning and its end are kept, the middle of a days-long session goes.
+pub(super) fn gzip_log(log: &str, max_compressed_bytes: usize) -> Result<String> {
     let mut kept = cut_middle(log, LOG_BYTES_KEPT);
-    let mut compressed = gzip(&kept)?;
-    if compressed.len() > LOG_BYTES_SENT {
+    let mut compressed = gzip(&kept).context("compressing the log")?;
+    if compressed.len() > max_compressed_bytes {
         let ratio = compressed.len() / kept.len().max(1) + 1;
-        kept = cut_middle(&kept, LOG_BYTES_SENT / ratio.max(1));
-        compressed = gzip(&kept)?;
+        kept = cut_middle(&kept, max_compressed_bytes / ratio.max(1));
+        compressed = gzip(&kept).context("compressing the log")?;
     }
-    Ok(base64::engine::general_purpose::STANDARD.encode(compressed))
+    Ok(base64(&compressed))
 }
 
-/// `text`, gzipped.
+pub(super) fn base64(bytes: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
 pub fn gzip(text: &str) -> Result<Vec<u8>> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder
         .write_all(text.as_bytes())
-        .internal_context("could not compress a report's part")?;
-    encoder
-        .finish()
-        .internal_context("could not compress a report's part")
+        .internal_context("gzip could not compress")?;
+    encoder.finish().internal_context("gzip could not compress")
 }
 
 /// `text` if it is at most `max_bytes`, else its first `LOG_HEAD_BYTES` (or

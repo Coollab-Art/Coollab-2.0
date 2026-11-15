@@ -5,7 +5,9 @@
 
 use super::{click_label, is_shown, place};
 use crate::command::CommandCompletion;
+use crate::command::commands::profiler::{StartPerformanceReport, StopPerformanceReport};
 use crate::feedback::{FeedbackKind, UnsentReport};
+use crate::performance_report::LONGEST_RECORDING;
 use crate::test_harness::{TestEditor, json_answer};
 use egui::Pos2;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -147,34 +149,34 @@ fn the_bug_tab_sends_once_something_is_written() {
 fn a_performance_report_bundles_every_measure_and_rides_with_a_bug_report() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", Pos2::ZERO);
-    editor
-        .run_command(crate::command::commands::profiler::StartPerformanceReport)
-        .unwrap();
+    editor.run_command(StartPerformanceReport).unwrap();
     for _ in 0..5 {
         editor.step();
     }
-    let stopped =
-        editor.run_command_json(crate::command::commands::profiler::StopPerformanceReport);
+    let stopped = editor.run_command_json(StopPerformanceReport);
     assert!(stopped["bytes"].as_u64().is_some_and(|bytes| bytes > 0));
     assert!(editor.feedback_dialog().open);
     assert!(editor.feedback_dialog().draft.attach_performance);
 
     let bundle: serde_json::Value =
-        serde_json::from_str(&editor.performance_report().unwrap().json).unwrap();
+        serde_json::from_str(&editor.performance_bundle().unwrap().json).unwrap();
     for part in [
         "frame_times",
         "tasks",
         "preview_costs",
         "counters",
-        "system",
         "debug_options_on",
     ] {
         assert!(!bundle["editor"][part].is_null(), "no {part} in {bundle}");
     }
+    assert!(bundle["system"].is_string());
     assert!(bundle["scopes"]["scopes"].is_array(), "{bundle}");
-    assert!(bundle["recorded_at"].is_string());
+    assert!(bundle["recording_started_at"].is_string());
     if let Some(home) = dirs::home_dir().and_then(|home| home.to_str().map(str::to_owned)) {
-        assert!(!editor.performance_report().unwrap().json.contains(&home));
+        // As JSON writes it, a Windows path's backslashes doubled.
+        let escaped = serde_json::to_string(&home).unwrap();
+        let json = &editor.performance_bundle().unwrap().json;
+        assert!(!json.contains(escaped.trim_matches('"')));
     }
 
     let preview = json_answer(editor.run_command_from_json(
@@ -190,4 +192,17 @@ fn a_performance_report_bundles_every_measure_and_rides_with_a_bug_report() {
         editor.run_command_from_json("feedback.preview", json!({ "message": "it is slow" })),
     );
     assert!(without["performance"].is_null());
+}
+
+/// The user forgot it, or the editor sat idle: it stops by itself, and the
+/// bug report opens.
+#[test]
+fn a_performance_report_stops_by_itself() {
+    let mut editor = TestEditor::new();
+    editor.run_command(StartPerformanceReport).unwrap();
+    editor.advance(LONGEST_RECORDING);
+    editor.step_until("the report was offered", |editor| {
+        editor.performance_bundle().is_some()
+    });
+    assert!(editor.feedback_dialog().open);
 }

@@ -8,21 +8,22 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Starts recording a performance report: reproduce what is slow, then
-/// `profiler.stop_performance_report`. It stops by itself after 30 seconds,
-/// and opens the bug report it can be sent with.
+/// `profiler.stop_performance_report`. It stops by itself after a while, and
+/// opens the bug report it can be sent with.
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StartPerformanceReport;
 
 impl Command for StartPerformanceReport {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        ctx.scope_recordings.performance_report =
-            Some(PerformanceRecording::start(&ctx.scope_recordings.recorder));
+        let recording =
+            PerformanceRecording::start(&ctx.scope_recordings.recorder, ctx.tasks.now());
+        ctx.scope_recordings.performance_recording = Some(recording);
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match ctx.scope_recordings.performance_report {
+        match ctx.scope_recordings.performance_recording {
             Some(_) => Availability::Unavailable {
                 reason: "a performance report is already recording".to_owned(),
             },

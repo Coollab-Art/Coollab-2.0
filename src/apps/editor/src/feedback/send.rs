@@ -1,12 +1,11 @@
 //! Posting a report to the website's endpoint. When that fails, the error
 //! carries the report, so the UI can offer to save it (`save_unsent.rs`).
 
-use super::compress_log::{gzip, gzip_log};
+use super::compress::{MAX_COMPRESSED_LOG_BYTES, base64, gzip_log};
 use super::{FeedbackKind, Report, ReportParts};
 use crate::command::CommandOutput;
 use crate::editor_state::EditorState;
 use crate::toasts::Lifetime;
-use base64::Engine;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
@@ -114,19 +113,27 @@ impl Task for SendReport {
 /// Posts the report as one JSON body, the log gzipped. Returns the report's
 /// id, which the endpoint answers with.
 fn post(endpoint: &str, report: &Report) -> Result<String> {
+    // The log gives up what the performance report takes.
+    let performance_bytes = report
+        .performance_bundle
+        .as_ref()
+        .map_or(0, |bundle| bundle.gzipped.len());
     let body = serde_json::json!({
         "kind": report.kind,
         "message": report.message,
         "email": report.email,
         "version": report.version,
         "about": report.about,
-        "log_gzip_base64": report.log.as_deref().map(gzip_log).transpose()?,
+        "log_gzip_base64": report
+            .log
+            .as_deref()
+            .map(|log| gzip_log(log, MAX_COMPRESSED_LOG_BYTES - performance_bytes))
+            .transpose()?,
         "project": report.project,
         "performance_gzip_base64": report
-            .performance
+            .performance_bundle
             .as_ref()
-            .map(|performance| gzip(&performance.json).map(|gzipped| base64::engine::general_purpose::STANDARD.encode(gzipped)))
-            .transpose()?,
+            .map(|bundle| base64(&bundle.gzipped)),
     });
     // The process's TLS provider: installed once, ignored when it already is.
     let _ = rustls::crypto::ring::default_provider().install_default();

@@ -10,6 +10,9 @@ use tasks::RanEntry;
 use utils::{DurationSummary, in_milliseconds};
 use web_time::Instant;
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::freeze_watchdog::FreezeWatchdog;
+
 /// How far back the frames go.
 const KEPT_FOR: Duration = Duration::from_secs(30);
 /// The spikes a summary lists, the latest ones.
@@ -39,8 +42,10 @@ pub struct UiFroze;
     Serialize,
     strum::EnumCount,
     strum::EnumIter,
+    strum::FromRepr,
     strum::IntoStaticStr,
 )]
+#[repr(u8)]
 #[serde(rename_all = "snake_case")]
 #[strum(serialize_all = "snake_case")]
 pub enum Phase {
@@ -99,12 +104,30 @@ pub struct EditorFrameTimes {
     current: Option<FrameWork>,
     /// Counted as a frame begins.
     frames_per_second: f64,
+    /// Told when a frame begins, which phase it is in, and when it ends.
+    #[cfg(not(target_arch = "wasm32"))]
+    watchdog: Option<FreezeWatchdog>,
 }
 
 impl EditorFrameTimes {
+    /// Frame times whose frames `watchdog` watches.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn watched_by(watchdog: FreezeWatchdog) -> Self {
+        Self {
+            watchdog: Some(watchdog),
+            ..Self::default()
+        }
+    }
+
     /// Ends the frame before - a frame lasts until the next one starts, so
-    /// one that painted nothing still ends - and starts one.
+    /// one that painted nothing still ends - and starts one, in
+    /// [`Phase::BeforeFrame`].
     pub fn begin_frame(&mut self, now: Instant) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.frame_began();
+        }
+        self.enter(Phase::BeforeFrame);
         let started = FrameWork {
             started: now,
             phases: [Duration::ZERO; Phase::COUNT],
@@ -128,6 +151,25 @@ impl EditorFrameTimes {
                 now.saturating_duration_since(frame.started) <= Duration::from_secs(1)
             })
             .count() as f64;
+    }
+
+    /// The frame under way is in `phase`, for the watchdog: what a frame
+    /// that never ends was doing.
+    pub fn enter(&self, phase: Phase) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.enter(phase);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = phase;
+    }
+
+    /// The frame under way painted: the last of it the watchdog watches.
+    pub fn end_frame(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.watchdog {
+            watchdog.frame_ended();
+        }
     }
 
     /// The last frame done, when its work froze the UI.

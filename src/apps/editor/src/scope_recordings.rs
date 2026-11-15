@@ -1,7 +1,7 @@
 //! The editor's recordings of timing scopes (`guidelines/profiling.md`): the
-//! `profiler.scope_timings` window's, while it is open, and the one the
-//! `profiler.*` commands start and stop. Each is a recording of its own, so
-//! neither ends the other's.
+//! `profiler.scope_timings` window's, while it is open, the one the
+//! `profiler.*` commands start and stop, and a performance report's. Each is
+//! a recording of its own, so none ends another's.
 
 use crate::performance_report::PerformanceRecording;
 use profiler::{Recording, ScopeRecorder, ScopeReport, Trace};
@@ -14,7 +14,7 @@ pub struct ScopeRecordings {
     /// its stop.
     pub command_recording: Option<Recording>,
     /// A performance report's, between its start and its stop.
-    pub performance_report: Option<PerformanceRecording>,
+    pub performance_recording: Option<PerformanceRecording>,
     window: Option<WindowRecording>,
 }
 
@@ -30,7 +30,7 @@ impl ScopeRecordings {
         Self {
             recorder,
             command_recording: None,
-            performance_report: None,
+            performance_recording: None,
             window: None,
         }
     }

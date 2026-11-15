@@ -55,9 +55,8 @@ pub use line_format::entry_level;
 pub use system_info::system_info;
 pub use tasks::log_task_event;
 
-/// Now, as the log's lines write it: what lines up a measure taken elsewhere
-/// with the log.
-pub fn local_timestamp() -> String {
+/// The current local time in the log's line format.
+pub fn log_timestamp_now() -> String {
     chrono::Local::now()
         .format(line_format::TIMESTAMP_FORMAT)
         .to_string()
@@ -65,7 +64,7 @@ pub fn local_timestamp() -> String {
 
 /// `text` with the user's home folder written `~`, as the log writes it.
 pub fn redact_home(text: &str) -> String {
-    redact::Redacting::new(std::io::sink(), dirs::home_dir()).redact(text)
+    redact::HomeRedactor::new(dirs::home_dir()).redact(text)
 }
 
 use profiler::ScopeRecorder;
@@ -203,13 +202,6 @@ impl Drop for Logging {
 /// them writes out every line queued.
 #[cfg(not(target_arch = "wasm32"))]
 static WRITERS: std::sync::Mutex<Option<Guards>> = std::sync::Mutex::new(None);
-
-/// Writes what the log holds to its file now: a thread that may be the last
-/// to write before the process is killed.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn flush_log() {
-    flush_writers();
-}
 
 /// Writes out every line queued, and stops the writers.
 #[cfg(not(target_arch = "wasm32"))]

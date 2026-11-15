@@ -1,56 +1,64 @@
 //! A frame that never ends: the UI thread stuck, which nothing on it can
-//! report. A thread of its own watches the frame's heartbeat and writes to
-//! the log, flushed, when a frame has lasted too long. If the user then
-//! kills the app, its crash marker makes the next launch offer that log
-//! (`logging/crash.rs`); if the frame ends, the frame times report the
-//! freeze (`239-Performance Report.md`).
+//! report.
 
 use crate::frame_times::Phase;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::time::Duration;
-use strum::IntoEnumIterator;
-use web_time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+use utils::{Result, ResultExt};
 
-/// A frame lasting this long is stuck: what the log says.
+/// How long a frame lasts before the log calls the UI stuck.
 const STUCK_AFTER: Duration = Duration::from_secs(5);
 const CHECK_EVERY: Duration = Duration::from_millis(500);
 
 /// What the UI thread tells the watchdog.
 struct Heartbeat {
-    /// What it measures from.
     origin: Instant,
-    /// When the frame under way began, in milliseconds since `origin`, plus
-    /// one; 0 between frames, when an idle editor waits for input.
+    /// Whether a frame is under way: between frames, an idle editor waits
+    /// for input, which is no freeze.
+    in_frame: AtomicBool,
+    /// When the frame under way began, in milliseconds since `origin`.
     frame_began: AtomicU64,
-    /// The `Phase` the frame is in, as its index.
     phase: AtomicU8,
 }
 
-/// Kept by the editor; the thread ends with the process.
+impl Heartbeat {
+    fn now_in_milliseconds(&self) -> u64 {
+        u64::try_from(self.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+}
+
+/// Watches the frames from a thread of its own, and writes to the log when
+/// one lasts too long: if the user then kills the app, its crash marker makes
+/// the next launch offer that log; if the frame ends, the frame times report
+/// the freeze (`239-Performance Report.md`). Dropping it does not stop its
+/// thread, which lives until the process ends.
 pub struct FreezeWatchdog {
     heartbeat: Arc<Heartbeat>,
 }
 
 impl FreezeWatchdog {
-    pub fn start() -> utils::Result<Self> {
+    pub fn start() -> Result<Self> {
         let heartbeat = Arc::new(Heartbeat {
             origin: Instant::now(),
+            in_frame: AtomicBool::new(false),
             frame_began: AtomicU64::new(0),
-            phase: AtomicU8::new(0),
+            phase: AtomicU8::new(Phase::BeforeFrame as u8),
         });
         let watched = heartbeat.clone();
         std::thread::Builder::new()
             .name("freeze-watchdog".to_owned())
             .spawn(move || watch(&watched))
-            .map_err(utils::Error::from)?;
+            .context("could not start the freeze watchdog's thread")?;
         Ok(Self { heartbeat })
     }
 
     pub fn frame_began(&self) {
-        let now = elapsed_milliseconds(&self.heartbeat);
-        self.heartbeat.frame_began.store(now + 1, Ordering::Relaxed);
-        self.enter(Phase::BeforeFrame);
+        let heartbeat = &self.heartbeat;
+        heartbeat
+            .frame_began
+            .store(heartbeat.now_in_milliseconds(), Ordering::Relaxed);
+        heartbeat.in_frame.store(true, Ordering::Relaxed);
     }
 
     pub fn enter(&self, phase: Phase) {
@@ -58,63 +66,83 @@ impl FreezeWatchdog {
     }
 
     pub fn frame_ended(&self) {
-        self.heartbeat.frame_began.store(0, Ordering::Relaxed);
+        self.heartbeat.in_frame.store(false, Ordering::Relaxed);
     }
 }
 
-fn elapsed_milliseconds(heartbeat: &Heartbeat) -> u64 {
-    u64::try_from(heartbeat.origin.elapsed().as_millis()).unwrap_or(u64::MAX)
+/// A change the watchdog logs.
+#[derive(Debug, PartialEq)]
+enum Change {
+    Stuck {
+        phase: Phase,
+        lasted: Duration,
+    },
+    /// Noticed up to [`CHECK_EVERY`] after the frame ended.
+    Answers {
+        lasted_at_most: Duration,
+    },
 }
 
-/// Says once per stuck frame that it is stuck, and how long it lasted once
-/// it ends.
 fn watch(heartbeat: &Heartbeat) {
     let mut stuck_frame = None;
     loop {
         std::thread::sleep(CHECK_EVERY);
-        let line = what_to_log(
-            heartbeat.frame_began.load(Ordering::Relaxed),
-            elapsed_milliseconds(heartbeat),
-            heartbeat.phase.load(Ordering::Relaxed),
+        let frame = heartbeat
+            .in_frame
+            .load(Ordering::Relaxed)
+            .then(|| heartbeat.frame_began.load(Ordering::Relaxed));
+        let phase =
+            Phase::from_repr(heartbeat.phase.load(Ordering::Relaxed)).unwrap_or(Phase::BeforeFrame);
+        // Logged rather than reported: the error sink runs on the UI thread,
+        // which is the one stuck. The log reaches us with the crash prompt.
+        match what_changed(
+            frame,
+            heartbeat.now_in_milliseconds(),
+            phase,
             &mut stuck_frame,
-        );
-        if let Some(line) = line {
-            tracing::info!(target: "coollab::freeze", "{line}");
-            crate::logging::flush_log();
+        ) {
+            Some(Change::Stuck { phase, lasted }) => tracing::info!(
+                target: "coollab::freeze",
+                "the UI is stuck: a frame has lasted {:.0} s, in its `{}` phase",
+                lasted.as_secs_f64(),
+                <&str>::from(phase)
+            ),
+            Some(Change::Answers { lasted_at_most }) => tracing::info!(
+                target: "coollab::freeze",
+                "the UI answers again, after a frame of at most {:.1} s",
+                lasted_at_most.as_secs_f64()
+            ),
+            None => {}
         }
     }
 }
 
-/// What to log now, given the frame under way (`frame_began`, 0 between
-/// frames) and the stuck frame already reported, which it updates.
-fn what_to_log(
-    frame_began: u64,
+/// What changed, given the frame under way (when it began, `None` between
+/// frames) and the stuck frame already logged, which it updates.
+fn what_changed(
+    frame_began: Option<u64>,
     now_in_milliseconds: u64,
-    phase: u8,
+    phase: Phase,
     stuck_frame: &mut Option<u64>,
-) -> Option<String> {
-    let lasted = |began: u64| {
-        Duration::from_millis(now_in_milliseconds.saturating_sub(began.saturating_sub(1)))
-    };
-    if *stuck_frame != Some(frame_began)
-        && let Some(stuck) = stuck_frame.take()
+) -> Option<Change> {
+    let lasted = |began: u64| Duration::from_millis(now_in_milliseconds.saturating_sub(began));
+    if let Some(stuck) = *stuck_frame
+        && frame_began != Some(stuck)
     {
-        return Some(format!(
-            "the UI answers again, after a frame of at least {:.1} s",
-            lasted(stuck).as_secs_f64()
-        ));
+        *stuck_frame = None;
+        return Some(Change::Answers {
+            lasted_at_most: lasted(stuck),
+        });
     }
-    if frame_began == 0 || stuck_frame.is_some() || lasted(frame_began) < STUCK_AFTER {
+    let began = frame_began?;
+    if stuck_frame.is_some() || lasted(began) < STUCK_AFTER {
         return None;
     }
-    *stuck_frame = Some(frame_began);
-    let phase = Phase::iter()
-        .nth(usize::from(phase))
-        .map_or("unknown", <&str>::from);
-    Some(format!(
-        "the UI is stuck: a frame has lasted {:.0} s, in its `{phase}` phase",
-        lasted(frame_began).as_secs_f64()
-    ))
+    *stuck_frame = Some(began);
+    Some(Change::Stuck {
+        phase,
+        lasted: lasted(began),
+    })
 }
 
 #[cfg(test)]
@@ -124,20 +152,37 @@ mod tests {
     #[test]
     fn a_stuck_frame_is_logged_once_and_its_end_once() {
         let mut stuck = None;
-        let began = 1_001;
         let stuck_after = STUCK_AFTER.as_millis() as u64;
-        let ui = Phase::Ui as u8;
-        assert!(what_to_log(began, 1_000 + stuck_after - 1, ui, &mut stuck).is_none());
-        let line = what_to_log(began, 1_000 + stuck_after, ui, &mut stuck).unwrap();
-        assert!(line.contains("ui"), "{line}");
-        assert!(what_to_log(began, 1_000 + stuck_after * 2, ui, &mut stuck).is_none());
-        assert!(what_to_log(0, 1_000 + stuck_after * 3, ui, &mut stuck).is_some());
-        assert!(what_to_log(0, 1_000 + stuck_after * 4, ui, &mut stuck).is_none());
+        let began = Some(1_000);
+        let ui = Phase::Ui;
+        assert_eq!(
+            what_changed(began, 1_000 + stuck_after - 1, ui, &mut stuck),
+            None
+        );
+        assert!(matches!(
+            what_changed(began, 1_000 + stuck_after, ui, &mut stuck),
+            Some(Change::Stuck {
+                phase: Phase::Ui,
+                ..
+            })
+        ));
+        assert_eq!(
+            what_changed(began, 1_000 + stuck_after * 2, ui, &mut stuck),
+            None
+        );
+        assert!(matches!(
+            what_changed(None, 1_000 + stuck_after * 3, ui, &mut stuck),
+            Some(Change::Answers { .. })
+        ));
+        assert_eq!(
+            what_changed(None, 1_000 + stuck_after * 4, ui, &mut stuck),
+            None
+        );
     }
 
     #[test]
     fn an_idle_editor_between_frames_is_never_stuck() {
         let mut stuck = None;
-        assert!(what_to_log(0, 3_600_000, 0, &mut stuck).is_none());
+        assert_eq!(what_changed(None, 3_600_000, Phase::Ui, &mut stuck), None);
     }
 }

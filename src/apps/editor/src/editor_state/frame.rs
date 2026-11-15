@@ -21,7 +21,7 @@ use crate::frame_times::{Phase, UiFroze};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
-use crate::performance_report::{PerformanceBundle, PerformanceRecording};
+use crate::performance_report::{LONGEST_RECORDING, PerformanceBundle, PerformanceRecording};
 use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
@@ -56,10 +56,6 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self) {
         let began = Instant::now();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(watchdog) = &self.freeze_watchdog {
-            watchdog.frame_began();
-        }
         self.frame_times.begin_frame(began);
         self.report_a_freeze();
         let in_task_slices = self.before_frame_untimed();
@@ -97,7 +93,9 @@ impl EditorState {
         // Handed the editor itself: a Main slice applies a task's result
         // (`192-Task System.md`).
         let tasks = self.tasks.clone();
+        self.frame_times.enter(Phase::TaskSlices);
         let main_lane = tasks.poll(Lane::Main, self, Budget::Time(MAIN_LANE_BUDGET));
+        self.frame_times.enter(Phase::BeforeFrame);
         let mut in_task_slices = self.frame_times.add_task_slices(main_lane.ran);
         self.surface_failed_ui_answers();
         self.surface_unread_task_failures();
@@ -111,11 +109,12 @@ impl EditorState {
             );
         }
 
+        let now = self.tasks.now();
         if self
             .scope_recordings
-            .performance_report
+            .performance_recording
             .as_ref()
-            .is_some_and(PerformanceRecording::is_due)
+            .is_some_and(|recording| recording.has_reached_longest_recording(now))
         {
             self.push_command(commands::profiler::StopPerformanceReport);
         }
@@ -168,9 +167,11 @@ impl EditorState {
             .set_status_from(StatusKey::RenderWarning, warning);
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
+        self.frame_times.enter(Phase::TaskSlices);
         let gpu_lane = self
             .tasks
             .poll(Lane::Gpu, &mut self.gpu_lane, Budget::Count(1));
+        self.frame_times.enter(Phase::BeforeFrame);
         in_task_slices += self.frame_times.add_task_slices(gpu_lane.ran);
         // What the GPU finished, to whoever awaits it: a readback's callback
         // fires from here when the frame submitted nothing.
@@ -199,13 +200,19 @@ impl EditorState {
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut egui::Ui) {
-        self.watchdog_enters(Phase::Ui);
+        self.frame_times.enter(Phase::Ui);
         let began = Instant::now();
         self.ui_untimed(ui);
         self.frame_times.add_phase_time(Phase::Ui, began.elapsed());
     }
 
     fn ui_untimed(&mut self, ui: &mut egui::Ui) {
+        if let Some(recording) = &self.scope_recordings.performance_recording {
+            // An idle editor runs no frame: its countdown and its stop need one.
+            let time_left = recording.time_left(self.tasks.now());
+            ui.ctx()
+                .request_repaint_after(time_left.min(Duration::from_secs(1)));
+        }
         let dock_state = &mut self.dock_state;
         let scene_library = &self.scene_library;
         let node_graph = &mut self.node_graph;
@@ -270,7 +277,12 @@ impl EditorState {
                     show_clipboard_menu(ui, node_graph, commands);
                 });
                 ui.menu_button("Help", |ui| {
-                    show_help_menu(ui, commands, scope_recordings.performance_report.as_ref())
+                    show_help_menu(
+                        ui,
+                        commands,
+                        scope_recordings.performance_recording.as_ref(),
+                        tasks.now(),
+                    )
                 });
                 if let Some(project) = &projects.current {
                     ui.label(egui::RichText::new(project.name()).weak());
@@ -345,7 +357,7 @@ impl EditorState {
             ui.ctx(),
             &mut feedback.dialog,
             log.is_some(),
-            feedback.performance.as_deref(),
+            feedback.performance_bundle.as_deref(),
             commands,
         );
         if let Some(project) = &projects.current {
@@ -488,7 +500,7 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
-        self.watchdog_enters(Phase::AfterFrame);
+        self.frame_times.enter(Phase::AfterFrame);
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
@@ -574,11 +586,13 @@ fn spinner(
     }
 }
 
-/// About, the two ways to write to us, and the log they send.
+/// About, the two ways to write to us, the log they send, and the
+/// performance report a bug report can carry.
 fn show_help_menu(
     ui: &mut egui::Ui,
     commands: &mut CommandQueue,
-    performance_report: Option<&PerformanceRecording>,
+    performance_recording: Option<&PerformanceRecording>,
+    now: web_time::Instant,
 ) {
     command_button::<commands::help::About>(ui, commands, Button::new("About Coollab"));
     ui.separator();
@@ -590,16 +604,17 @@ fn show_help_menu(
     }
     command_button::<commands::log::Reveal>(ui, commands, Button::new("Show the log file"));
     ui.separator();
-    match performance_report {
+    match performance_recording {
         None => {
             command_button::<commands::profiler::StartPerformanceReport>(
                 ui,
                 commands,
                 Button::new("Record a performance report..."),
             )
-            .on_hover_text(
-                "Records what Coollab does while you reproduce what is slow, for 30 seconds at most, then opens a bug report to send it with.",
-            );
+            .on_hover_text(format!(
+                "Records what Coollab does while you reproduce what is slow, for {} seconds at most, then opens a bug report to send it with.",
+                LONGEST_RECORDING.as_secs()
+            ));
         }
         Some(recording) => {
             command_button::<commands::profiler::StopPerformanceReport>(
@@ -607,7 +622,7 @@ fn show_help_menu(
                 commands,
                 Button::new(format!(
                     "Stop the performance report ({} s left)",
-                    recording.seconds_left()
+                    recording.seconds_left(now)
                 )),
             );
         }
@@ -720,27 +735,18 @@ fn show_clipboard_menu(
 }
 
 impl EditorState {
-    /// Tells the freeze watchdog the frame is in `phase`.
-    pub(super) fn watchdog_enters(&self, phase: Phase) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(watchdog) = &self.freeze_watchdog {
-            watchdog.enter(phase);
-        }
-        #[cfg(target_arch = "wasm32")]
-        let _ = phase;
-    }
-}
-
-impl EditorState {
     /// Keeps a performance report to send, and opens the bug report that
-    /// sends it.
-    pub fn offer_performance_report(&mut self, bundle: Arc<PerformanceBundle>) {
-        self.feedback.performance = Some(bundle);
-        self.feedback.dialog.open(Draft {
-            kind: FeedbackKind::Bug,
-            attach_performance: true,
-            ..Draft::default()
-        });
+    /// sends it: a draft already open keeps what the user wrote.
+    pub fn offer_performance_bundle(&mut self, bundle: Arc<PerformanceBundle>) {
+        self.feedback.performance_bundle = Some(bundle);
+        let dialog = &mut self.feedback.dialog;
+        let mut draft = match dialog.open {
+            true => std::mem::take(&mut dialog.draft),
+            false => Draft::default(),
+        };
+        draft.kind = FeedbackKind::Bug;
+        draft.attach_performance = true;
+        dialog.open(draft);
     }
 }
 

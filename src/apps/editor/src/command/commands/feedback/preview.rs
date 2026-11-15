@@ -117,9 +117,9 @@ impl Task for PreviewReport {
             "about": report.about,
             "log": log,
             "project": report.project,
-            "performance": report.performance.as_ref().map(|performance| json!({
-                "recorded_at": performance.recorded_at,
-                "bytes": performance.json.len(),
+            "performance": report.performance_bundle.as_ref().map(|bundle| json!({
+                "recording_started_at": bundle.recording_started_at,
+                "bytes": bundle.json.len(),
             })),
         })))
     }

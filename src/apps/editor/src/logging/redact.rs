@@ -3,14 +3,29 @@
 use std::io::Write;
 use std::path::PathBuf;
 
+/// A writer whose lines read `~` for the home folder.
 pub struct Redacting<W> {
     inner: W,
-    /// Every spelling of the home folder a line may hold, longest first.
-    homes: Vec<String>,
+    redactor: HomeRedactor,
 }
 
 impl<W: Write> Redacting<W> {
     pub fn new(inner: W, home: Option<PathBuf>) -> Self {
+        Self {
+            inner,
+            redactor: HomeRedactor::new(home),
+        }
+    }
+}
+
+/// Writes the home folder `~` in a text.
+pub struct HomeRedactor {
+    /// Every spelling of the home folder a line may hold, longest first.
+    homes: Vec<String>,
+}
+
+impl HomeRedactor {
+    pub fn new(home: Option<PathBuf>) -> Self {
         let mut homes = Vec::new();
         if let Some(home) = home.as_deref().and_then(|home| home.to_str()) {
             let home = home.trim_end_matches(['/', '\\']);
@@ -26,7 +41,7 @@ impl<W: Write> Redacting<W> {
                 homes.dedup();
             }
         }
-        Self { inner, homes }
+        Self { homes }
     }
 
     /// Ignoring ASCII case, since Windows does (`c:\users\bob` is the same
@@ -69,14 +84,14 @@ fn ends_a_name(next: Option<&u8>) -> bool {
 
 impl<W: Write> Write for Redacting<W> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if self.homes.is_empty() {
+        if self.redactor.homes.is_empty() {
             return self.inner.write(buf);
         }
         // A line is written whole, so a home folder never straddles two
         // writes; a non-UTF-8 line is left as it is.
         match std::str::from_utf8(buf) {
             Ok(text) => {
-                let redacted = self.redact(text);
+                let redacted = self.redactor.redact(text);
                 self.inner.write_all(redacted.as_bytes())?;
                 Ok(buf.len())
             }
@@ -94,7 +109,7 @@ mod tests {
     use super::*;
 
     fn redact(home: &str, text: &str) -> String {
-        Redacting::new(Vec::new(), Some(PathBuf::from(home))).redact(text)
+        HomeRedactor::new(Some(PathBuf::from(home))).redact(text)
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub fn show_feedback_dialog(
     ctx: &egui::Context,
     dialog: &mut FeedbackDialog,
     has_log: bool,
-    performance: Option<&PerformanceBundle>,
+    performance_bundle: Option<&PerformanceBundle>,
     commands: &mut CommandQueue,
 ) {
     if !dialog.open {
@@ -47,7 +47,7 @@ pub fn show_feedback_dialog(
             ui.selectable_value(&mut draft.kind, FeedbackKind::Bug, "Bug");
         });
         ui.separator();
-        show_fields(ui, draft, has_log, performance, commands);
+        show_fields(ui, draft, has_log, performance_bundle, commands);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let enabled = Enabled::when(!draft.message.trim().is_empty(), "Write a message first.");
@@ -71,7 +71,7 @@ fn show_fields(
     ui: &mut Ui,
     draft: &mut Draft,
     has_log: bool,
-    performance: Option<&PerformanceBundle>,
+    performance_bundle: Option<&PerformanceBundle>,
     commands: &mut CommandQueue,
 ) {
     let placeholder = match draft.kind {
@@ -104,13 +104,15 @@ fn show_fields(
                 &mut draft.attach_project,
                 "Attach my project (the node graph only - no images or videos)",
             );
-            if let Some(performance) = performance {
+            if let Some(bundle) = performance_bundle {
+                // The log's format, to the minute.
+                let started_at = bundle
+                    .recording_started_at
+                    .get(..16)
+                    .unwrap_or(&bundle.recording_started_at);
                 ui.checkbox(
                     &mut draft.attach_performance,
-                    format!(
-                        "Attach the performance report recorded at {}",
-                        performance.recorded_at
-                    ),
+                    format!("Attach the performance report recorded at {started_at}"),
                 );
             }
             let sent = if has_log {

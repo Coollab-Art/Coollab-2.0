@@ -6,14 +6,14 @@
 //! `204-Error Reporting.md`.
 
 mod about;
-mod compress_log;
+mod compress;
 mod dialog;
 pub mod links;
 mod save_unsent;
 mod send;
 
 pub use about::{About, show_about_window};
-pub use compress_log::gzip;
+pub use compress::gzip;
 pub use dialog::{FeedbackDialog, show_feedback_dialog};
 pub use save_unsent::spawn_save_unsent;
 pub use send::{SendReport, UnsentReport};
@@ -28,7 +28,7 @@ pub struct Feedback {
     /// internet. A report then fails as unsent, and can be saved.
     pub endpoint: Option<String>,
     /// The last performance report recorded, which a bug report can carry.
-    pub performance: Option<Arc<PerformanceBundle>>,
+    pub performance_bundle: Option<Arc<PerformanceBundle>>,
 }
 
 use crate::performance_report::PerformanceBundle;
@@ -70,7 +70,7 @@ pub struct Draft {
     /// Sends the log of the session that crashed instead of this one's.
     #[serde(default)]
     pub crashed_session: bool,
-    /// Sends the last performance report recorded with a bug report.
+    /// With a bug report, sends the last performance report recorded.
     #[serde(default)]
     pub attach_performance: bool,
 }
@@ -108,9 +108,10 @@ pub struct Report {
     pub log: Option<String>,
     /// A bug's node graph, as `document.dump` gives it, if the user sent it.
     pub project: Option<serde_json::Value>,
-    /// A bug's performance report, if the user sent it.
+    /// A bug's performance report, if the user sent it. Sent as its own
+    /// gzipped field and saved as its own file: never in the report's JSON.
     #[serde(skip)]
-    pub performance: Option<Arc<PerformanceBundle>>,
+    pub performance_bundle: Option<Arc<PerformanceBundle>>,
 }
 
 /// What a report is assembled from: what the UI thread knows, the log read
@@ -123,7 +124,7 @@ pub struct ReportParts {
     /// log file.
     pub log: Option<PathBuf>,
     /// The last performance report recorded, if any.
-    pub performance: Option<Arc<PerformanceBundle>>,
+    pub performance_bundle: Option<Arc<PerformanceBundle>>,
 }
 
 impl ReportParts {
@@ -133,7 +134,7 @@ impl ReportParts {
             draft,
             project,
             log,
-            performance,
+            performance_bundle,
         } = self;
         let log = match (draft.kind, log) {
             (FeedbackKind::Bug, Some(first_part)) => Some(read_log(&first_part)?),
@@ -150,8 +151,8 @@ impl ReportParts {
                 FeedbackKind::Bug if draft.attach_project => project,
                 FeedbackKind::Bug | FeedbackKind::Feedback => None,
             },
-            performance: match draft.kind {
-                FeedbackKind::Bug if draft.attach_performance => performance,
+            performance_bundle: match draft.kind {
+                FeedbackKind::Bug if draft.attach_performance => performance_bundle,
                 FeedbackKind::Bug | FeedbackKind::Feedback => None,
             },
         })
@@ -212,7 +213,7 @@ mod tests {
             },
             project: Some(serde_json::json!({ "nodes": [] })),
             log: Some(log),
-            performance: None,
+            performance_bundle: None,
         }
         .assemble()
         .unwrap()

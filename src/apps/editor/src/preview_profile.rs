@@ -141,6 +141,35 @@ impl PreviewProfile {
         DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
     }
 
+    /// Each node's times over the last frames counted, and each op of the last
+    /// frame with its recent times.
+    pub fn costs_json(&self, document: &Document) -> serde_json::Value {
+        let node_costs: Vec<serde_json::Value> = document
+            .nodes()
+            .filter_map(|(id, node)| {
+                let timing = self.node_timing(id.authored_id())?;
+                let name = node.payload.name(document.callable_scenes());
+                Some(serde_json::json!({ "node": id, "name": name, "timing": timing }))
+            })
+            .collect();
+        let ops: Vec<serde_json::Value> = self
+            .last_frame_ops(document)
+            .into_iter()
+            .map(|row| {
+                serde_json::json!({
+                    "pull": <&str>::from(row.pull),
+                    "kind": <&str>::from(row.sample.kind),
+                    "outcome": <&str>::from(row.sample.outcome),
+                    "node": row.node.as_ref().map(|(id, _)| id),
+                    "name": row.node.as_ref().map(|(_, name)| name),
+                    "cpu": row.cpu.map(|statistics| statistics.summary()),
+                    "gpu": row.gpu.map(|statistics| statistics.summary()),
+                })
+            })
+            .collect();
+        serde_json::json!({ "nodes": node_costs, "ops": ops })
+    }
+
     /// The ops of the last frame, its step's then its render's, each with
     /// the node it serves among `document`'s.
     pub fn last_frame_ops<'a>(&'a self, document: &Document) -> Vec<OpRow<'a>> {
