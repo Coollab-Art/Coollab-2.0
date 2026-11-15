@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { gzipSync } from "node:zlib"
-import { handle, reportId, validate, validateGzip } from "../functions/api/feedback.js"
+import { floodWarning, handle, reportId, validate, validateGzip } from "../functions/api/feedback.js"
 
 const report = {
   kind: "bug",
@@ -84,7 +84,7 @@ test("a body that is not JSON, or too big, is refused before anything is stored"
   assert.equal((await handle(post("{"), fake.env)).status, 400)
   const huge = new Request("https://coollab-art.com/api/feedback", {
     method: "POST",
-    headers: { "Content-Length": String(6 * 1024 * 1024) },
+    headers: { "Content-Length": String(26 * 1024 * 1024) },
     body: "{}",
   })
   assert.equal((await handle(huge, fake.env)).status, 413)
@@ -112,4 +112,11 @@ test("past the day's cap, a report is refused and nothing is stored", async () =
   const response = await handle(post(report), fake.env)
   assert.equal(response.status, 429)
   assert.equal(fake.stored.size, 300)
+})
+
+test("the team hears of a flood once at the warning and once at the cap", () => {
+  assert.equal(floodWarning(49), "")
+  assert.ok(floodWarning(50).includes("flood"))
+  assert.equal(floodWarning(51), "")
+  assert.ok(floodWarning(300).includes("cap"))
 })

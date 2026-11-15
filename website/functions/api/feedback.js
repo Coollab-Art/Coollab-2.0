@@ -9,8 +9,8 @@
 // Discord only ever gets the id, the kind and the start of the message -
 // never the email, the log, the project or the performance report.
 
-/** The editor sends at most 5 MB. */
-const MAX_BODY_BYTES = 5 * 1024 * 1024
+/** The editor sends at most 25 MB: a log, and a performance report with its trace. */
+const MAX_BODY_BYTES = 25 * 1024 * 1024
 const MAX_MESSAGE_CHARS = 20_000
 const MAX_ABOUT_CHARS = 100_000
 const MAX_EMAIL_CHARS = 320
@@ -20,8 +20,12 @@ const EXCERPT_CHARS = 300
 const KINDS = ["bug", "feedback"]
 /** Reports accepted per day, all senders together: what a flood can cost. */
 const REPORTS_PER_DAY = 300
-/** The most a gzipped part (the log, a performance report) may weigh once uncompressed, as its gzip trailer says. */
-const MAX_UNPACKED_BYTES = 64 * 1024 * 1024
+/** A day's report count that is likely a flood, which the team hears about. */
+const FLOOD_WARNING_AT = 50
+/** The most a log may weigh once uncompressed, as its gzip trailer says. */
+const MAX_UNPACKED_LOG_BYTES = 64 * 1024 * 1024
+/** The same for a performance report, which compresses tenfold and more. */
+const MAX_UNPACKED_PERFORMANCE_BYTES = 512 * 1024 * 1024
 
 export async function onRequestPost(context) {
   return handle(context.request, context.env)
@@ -30,9 +34,9 @@ export async function onRequestPost(context) {
 /** The whole endpoint, without the Pages wrapper, for the tests. */
 export async function handle(request, env) {
   const declared = Number(request.headers.get("Content-Length") ?? 0)
-  if (declared > MAX_BODY_BYTES) return problem(413, "the report is over 5 MB")
+  if (declared > MAX_BODY_BYTES) return problem(413, "the report is over 25 MB")
   const text = await request.text()
-  if (text.length > MAX_BODY_BYTES) return problem(413, "the report is over 5 MB")
+  if (text.length > MAX_BODY_BYTES) return problem(413, "the report is over 25 MB")
 
   let body
   try {
@@ -44,7 +48,8 @@ export async function handle(request, env) {
   if (invalid) return problem(400, invalid)
 
   const now = new Date()
-  if (await reportsOn(env.FEEDBACK, now) >= REPORTS_PER_DAY) {
+  const earlierToday = await reportsOn(env.FEEDBACK, now)
+  if (earlierToday >= REPORTS_PER_DAY) {
     return problem(429, "too many reports today - try again tomorrow")
   }
   const id = reportId(now)
@@ -68,7 +73,7 @@ export async function handle(request, env) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: discordMessage(id, report),
+        content: discordMessage(id, report) + floodWarning(earlierToday + 1),
         // Whatever the message says, it pings nobody.
         allowed_mentions: { parse: [] },
       }),
@@ -95,37 +100,37 @@ export function validate(body) {
   if (body.about != null && (typeof body.about !== "string" || body.about.length > MAX_ABOUT_CHARS)) {
     return `"about" must be a string of at most ${MAX_ABOUT_CHARS} characters`
   }
-  const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log")
+  const invalidLog = validateGzipPart(body, "log_gzip_base64", "a log", MAX_UNPACKED_LOG_BYTES)
   if (invalidLog) return invalidLog
   if (body.project != null) {
     if (body.kind !== "bug") return "only a bug report carries a project"
     if (typeof body.project !== "object") return `"project" must be an object`
   }
-  return validateGzipPart(body, "performance_gzip_base64", "a performance report")
+  return validateGzipPart(body, "performance_gzip_base64", "a performance report", MAX_UNPACKED_PERFORMANCE_BYTES)
 }
 
 /** Why `body[field]`, a gzipped `part` of a bug report, is refused, or `null` (absent is fine). */
-function validateGzipPart(body, field, part) {
+function validateGzipPart(body, field, part, maxUnpackedBytes) {
   if (body[field] == null) return null
   if (body.kind !== "bug") return `only a bug report carries ${part}`
   if (typeof body[field] !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body[field])) {
     return `"${field}" is not base64`
   }
-  return validateGzip(decodeBase64(body[field]), part)
+  return validateGzip(decodeBase64(body[field]), part, maxUnpackedBytes)
 }
 
 /**
  * Why a gzipped `part` is refused, or `null`: it must be gzip, and say it
- * unpacks to at most MAX_UNPACKED_BYTES. The size is the gzip trailer's
+ * unpacks to at most `maxUnpackedBytes`. The size is the gzip trailer's
  * claim, which a crafted file can fake - checking it for real means
  * unpacking, more CPU than a request gets - so a part is still unpacked with
  * a cap when read.
  */
-export function validateGzip(bytes, part = "the log") {
+export function validateGzip(bytes, part = "the log", maxUnpackedBytes = MAX_UNPACKED_LOG_BYTES) {
   if (bytes.length < 18 || bytes[0] !== 0x1f || bytes[1] !== 0x8b) return `${part} is not gzip`
   const end = bytes.length
   const unpacked = (bytes[end - 4] | (bytes[end - 3] << 8) | (bytes[end - 2] << 16) | (bytes[end - 1] << 24)) >>> 0
-  if (unpacked > MAX_UNPACKED_BYTES) return `${part} unpacks to over ${MAX_UNPACKED_BYTES / 1024 / 1024} MB`
+  if (unpacked > maxUnpackedBytes) return `${part} unpacks to over ${maxUnpackedBytes / 1024 / 1024} MB`
   return null
 }
 
@@ -140,6 +145,18 @@ export async function reportsOn(bucket, now) {
 /** `2026-10-18-3f2a9c1e`: sorts by day, and is what a user quotes to have it deleted. */
 export function reportId(now) {
   return `${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`
+}
+
+/** What the notice adds when today's count says a flood may be on: once at the warning, once at the cap. Stateless, so once each. */
+export function floodWarning(reportsToday) {
+  const day = new Date().toISOString().slice(0, 10)
+  if (reportsToday === FLOOD_WARNING_AT) {
+    return `\n:warning: ${FLOOD_WARNING_AT} reports today: a flood? To clean up, delete the \`${day}-*\` folders in the R2 bucket.`
+  }
+  if (reportsToday === REPORTS_PER_DAY) {
+    return `\n:no_entry: ${REPORTS_PER_DAY} reports today: the day's cap. Further reports are refused until tomorrow (UTC).`
+  }
+  return ""
 }
 
 function discordMessage(id, report) {
