@@ -10,12 +10,9 @@ use std::sync::{Mutex, Weak};
 use tracing::debug;
 use utils::lock;
 
-/// What a texture is allocated for; the free list matches it exactly.
-///
-/// **Mipmap contract**: Any texture with `mip_level_count > 1` MUST have its mipmaps regenerated
-/// after every write: whatever writes one calls `generate_mipmaps()` (grep it for the current
-/// write paths). See `24-Mipmap Generation and LOD Bias.md`.
-// TODO(GPU) Consider a typestate pattern where `acquire_texture()` returns a `DirtyTexture` that must be converted to `PooledTexture` via `generate_mipmaps()`, making it a compile-time error to forget mipmap generation.
+/// What a texture is allocated for; the free list matches it exactly. Only
+/// a mipmapped image's texture has more than one level, and nothing writes
+/// it after (`240-Mipmaps Where Read.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TextureSpec {
     pub size: ImageSize,

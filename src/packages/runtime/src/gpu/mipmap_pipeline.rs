@@ -20,12 +20,8 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     .max_mips(wgpu::TextureDimension::D2)
 }
 
-// TODO(GPU) Since ISF sampling reads mip 0 only
-// (`132-Texture Sampling and VVISF Parity.md`), mips are consumed solely by the blit's minification and by 3D
-// mipmapped bindings - yet they are regenerated after every write. Worth
-// profiling whether ISF-only chains should allocate single-mip textures instead.
-/// Generates a texture's mipmaps for one format. See
-/// `24-Mipmap Generation and LOD Bias.md`.
+/// Generates a texture's mipmaps for one format, for `ImageData::mipmapped`.
+/// See `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
 pub struct MipmapPipeline {
     pipeline: RenderPipeline,
     bind_group_layout: BindGroupLayout,

@@ -29,8 +29,8 @@ impl SamplerFilter {
 pub enum MipmapMode {
     /// Mip level 0 only. What ISF shaders get: the reference implementation
     /// (VVISF) never calls `glGenerateMipmap`, so a shader's LOD bias is a no-op
-    /// there. Our textures still carry mip chains (the blit path reads them).
-    /// See `132-Texture Sampling and VVISF Parity.md`.
+    /// there. A texture read only through it gets no mip chain
+    /// (`240-Mipmaps Where Read.md`). See `132-Texture Sampling and VVISF Parity.md`.
     Off,
     /// Sample the single nearest level.
     Nearest,

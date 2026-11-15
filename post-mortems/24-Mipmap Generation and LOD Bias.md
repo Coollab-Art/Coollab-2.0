@@ -16,7 +16,7 @@ ISF shaders like `lidar.fs` use `texture2D(imageName, coord, bias)` with a third
 - Only generate mipmaps when a LOD bias parameter is detected in the shader
 - Always generate mipmaps for all textures with mip levels
 
-**Chosen: Always generate mipmaps.** The cost is small (~33% more VRAM, negligible GPU time (microseconds)), and mipmaps improve quality even without explicit bias (e.g. `3d_rotate.fs` was already identified as needing mipmaps). Detecting bias usage would add complexity for marginal savings.
+~~**Chosen: Always generate mipmaps.** The cost is small (~33% more VRAM, negligible GPU time (microseconds)), and mipmaps improve quality even without explicit bias (e.g. `3d_rotate.fs` was already identified as needing mipmaps). Detecting bias usage would add complexity for marginal savings.~~ *(Superseded by [240-Mipmaps Where Read.md](240-Mipmaps%20Where%20Read.md): measured, the regeneration was most of an animated ISF's per-frame allocations; a texture now gets a chain only where a shader samples it above level 0, made by an op.)*
 
 ### GLSL function overloads for bias (matching VVISFKit)
 
@@ -38,4 +38,4 @@ The existing `TwoArg` expansion already captures everything after the first comm
 
 ### Mipmap safety contract: comment instead of typestate
 
-Only 2 write paths need mipmap generation: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. Considered a typestate pattern (`DirtyTexture` -> `PooledTexture` via `generate_mipmaps()`) for compile-time enforcement. Chose a doc comment on `TextureSpec` instead - the surface area is small enough that runtime discipline is cheaper than the type-level machinery.
+~~Only 2 write paths need mipmap generation: `RtnRenderPass::render()` and `convert_cpu_image_to_gpu()`. Considered a typestate pattern (`DirtyTexture` -> `PooledTexture` via `generate_mipmaps()`) for compile-time enforcement. Chose a doc comment on `TextureSpec` instead - the surface area is small enough that runtime discipline is cheaper than the type-level machinery.~~ *(Moot since [240-Mipmaps Where Read.md](240-Mipmaps%20Where%20Read.md): nothing regenerates after a write any more - a written texture has a single level.)*
