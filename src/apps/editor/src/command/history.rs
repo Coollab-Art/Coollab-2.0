@@ -264,7 +264,6 @@ mod tests {
         let ids = (0..count)
             .map(|_| place(&mut document, &mut minter, "generator.fs"))
             .collect();
-        document.commit(None);
         let history = History::new(&document);
         (document, history, minter, ids)
     }
@@ -599,7 +598,6 @@ mod tests {
         }
         .apply(&mut bob)
         .unwrap();
-        bob.commit(None);
         alice.import(&[bob.export()]).unwrap();
 
         history.undo(&mut alice).unwrap();

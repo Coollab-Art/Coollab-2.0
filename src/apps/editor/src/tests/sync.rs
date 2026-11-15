@@ -75,7 +75,6 @@ impl Teammate {
     /// consolidating does, rather than into its segment.
     fn apply_as_snapshot(&mut self, edit: Edit) {
         edit.apply(&mut self.document).unwrap();
-        self.document.commit(None);
         let snapshot = self.document.loro().export(ExportMode::Snapshot).unwrap();
         let path = ProjectFile::Snapshot {
             name: format!("{}-teammate.loro", self.session()),
@@ -117,7 +116,6 @@ impl Teammate {
     /// test to deliver it late, out of order, or half.
     fn change(&mut self, edit: Edit) -> Vec<u8> {
         edit.apply(&mut self.document).unwrap();
-        self.document.commit(None);
         let (changes, written) = self
             .document
             .own_changes_since(self.written)

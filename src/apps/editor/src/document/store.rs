@@ -449,6 +449,43 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
     Ok(stored)
 }
 
+/// The node `node` of the graph scene `scene`, as `scenes` reads it: `None`
+/// once it is not there.
+pub(super) fn node_read(
+    doc: &LoroDoc,
+    scene: SceneId,
+    node: &str,
+) -> Result<Option<serde_json::Value>> {
+    match scene_child(doc, scene, NODES)?.get(node) {
+        Some(ValueOrContainer::Container(Container::Map(map))) => {
+            Ok(Some(from_loro(map.get_deep_value())?))
+        }
+        Some(_) => Err(internal_error!("node {node} in the document is not a map")),
+        None => Ok(None),
+    }
+}
+
+/// The wire keyed `key` of the graph scene `scene`: the wire into that
+/// input, `None` once it is not there.
+pub(super) fn wire_read(doc: &LoroDoc, scene: SceneId, key: &str) -> Result<Option<Wire<NodeId>>> {
+    match scene_child(doc, scene, WIRES)?.get(key) {
+        Some(ValueOrContainer::Value(value)) => Ok(Some(parse_wire(key, from_loro(value)?)?)),
+        Some(_) => Err(internal_error!("wire {key} in the document is not a value")),
+        None => Ok(None),
+    }
+}
+
+/// The input a wire key names: what replaces or removes the wire into it.
+pub(super) fn wire_key_input(key: &str) -> Result<InPin<NodeId>> {
+    let (to_node, input) = key
+        .split_once('/')
+        .internal_context("a wire in the document is not keyed by its input")?;
+    Ok(InPin {
+        node: to_node.parse()?,
+        input: InputId(parse_id(input)?),
+    })
+}
+
 pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }

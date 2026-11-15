@@ -1,7 +1,9 @@
 //! How the document's scenes are kept in line with its Loro document: what
-//! every edit, undo and merge ends with.
+//! every commit, import, undo and rollback ends with, from what Loro says it
+//! touched. See `242-Projection from Change Events.md`.
 
 use super::callable::refresh_callable_scenes;
+use super::events::Touched;
 use super::store::StoredGraph;
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
@@ -11,15 +13,140 @@ use std::collections::BTreeSet;
 use utils::{Result, internal_error};
 
 impl Document {
-    /// Brings the scenes in line with the Loro document, changing only what
-    /// differs so the graphs' revisions only move for a real change. A scene
-    /// read from a file whose source or assets changed is derived again, and
-    /// the nodes placing it read their pins anew.
-    // TODO(Serialization) read only what changed: every edit projects the
-    // whole document, so a command of N edits (an import, a multi-node move)
-    // reads it N times, and every import of another session's changes reads
-    // the sessions and the missing files again too, whatever it
-    // touched. Project the edit's scene alone, or follow Loro's diff events.
+    /// Projects what the Loro events since the last projection touched: the
+    /// nodes and wires of graph scenes one by one, and the document whole
+    /// for what reaches across it - a scene added, removed or changed
+    /// itself, an asset (what scenes read from files are derived from), or
+    /// what this version doesn't place.
+    pub(super) fn project_touched(&mut self) -> Result<Changes> {
+        let touched = self.change_events.take();
+        if touched.is_empty() {
+            return Ok(Changes::default());
+        }
+        let changes = if touched.unknown || touched.assets || !touched.scenes.is_empty() {
+            self.project()?
+        } else {
+            self.project_nodes_and_wires(&touched)?
+        };
+        // Not for a big document: projecting it from scratch at every commit
+        // would make a test of a large paste quadratic again.
+        #[cfg(test)]
+        if self.projected.len() <= 64 {
+            self.verify_projection();
+        }
+        Ok(changes)
+    }
+
+    /// The touched nodes and wires of graph scenes, the sessions and the
+    /// missing files brought in line.
+    fn project_nodes_and_wires(&mut self, touched: &Touched) -> Result<Changes> {
+        let mut changes = Changes::default();
+        self.revision += 1;
+        if touched.sessions {
+            self.sessions = store::sessions(&self.loro)?;
+        }
+        if touched.missing {
+            self.missing = store::missing(&self.loro)?;
+        }
+        let mut scenes_to_rewire = BTreeSet::new();
+        for (scene, nodes) in &touched.nodes {
+            let scene: SceneId = scene.parse()?;
+            for node in nodes {
+                self.project_node(scene, node, &mut changes)?;
+            }
+            scenes_to_rewire.insert(scene);
+        }
+        for (scene, keys) in &touched.wires {
+            let scene: SceneId = scene.parse()?;
+            for key in keys {
+                let input = store::wire_key_input(key)?;
+                let wire = store::wire_read(&self.loro, scene, key)?;
+                let graph = self.graph_source_mut(scene)?;
+                graph.stored_wires.retain(|stored| stored.to != input);
+                graph.stored_wires.extend(wire);
+            }
+            scenes_to_rewire.insert(scene);
+        }
+        for scene in scenes_to_rewire {
+            changes
+                .nodes
+                .extend(self.graph_source_mut(scene)?.project_wires()?);
+        }
+        Ok(changes)
+    }
+
+    /// The node keyed `key` of the graph scene `scene` brought in line: added,
+    /// changed, moved from another scene, or removed.
+    fn project_node(&mut self, scene: SceneId, key: &str, changes: &mut Changes) -> Result<()> {
+        let id: NodeId = key.parse()?;
+        let Some(raw) = store::node_read(&self.loro, scene, key)? else {
+            if self.scene_of(id) == Some(scene) {
+                self.graph_source_mut(scene)?.graph.remove_node(id);
+                self.forget_node(id, scene);
+                changes.nodes.insert(id);
+            }
+            return Ok(());
+        };
+        let previous = self.scene_of(id);
+        if previous == Some(scene) && self.projected.get(&id) == Some(&raw) {
+            return Ok(());
+        }
+        if let Some(previous) = previous
+            && previous != scene
+        {
+            self.graph_source_mut(previous)?.graph.remove_node(id);
+            self.forget_node(id, previous);
+        }
+        changes.nodes.insert(id);
+        let node = store::parse_node(raw.clone())?;
+        self.projected.insert(id, raw);
+        self.scene_of.insert(id, scene);
+        let callable_scenes = &self.callable_scenes;
+        let Some(SceneSource::Graph(graph)) =
+            self.scenes.get_mut(&scene).map(|scene| &mut scene.source)
+        else {
+            return Err(internal_error!("node {id} is in {scene}, not a graph"));
+        };
+        match graph.graph.node_mut(id) {
+            Some(existing) => {
+                if existing.payload.authored != node.authored {
+                    existing.payload.authored = node.authored;
+                    existing.payload.signature = None;
+                }
+                existing.payload.pin_values = node.pin_values;
+                if existing.pos != node.pos {
+                    graph.graph.set_pos(id, node.pos);
+                }
+            }
+            None => {
+                let payload = GraphNode::without_signature(node.authored, node.pin_values);
+                graph
+                    .graph
+                    .add_node(id, payload, node.pos)
+                    .map_err(|_| internal_error!("node {id} was projected twice"))?;
+            }
+        }
+        if let Some(projected) = graph.graph.node_mut(id)
+            && projected.payload.signature.is_none()
+        {
+            projected.payload.refresh_from_scene(callable_scenes, id);
+        }
+        Ok(())
+    }
+
+    fn graph_source_mut(&mut self, scene: SceneId) -> Result<&mut GraphSource> {
+        match self.scenes.get_mut(&scene).map(|scene| &mut scene.source) {
+            Some(SceneSource::Graph(graph)) => Ok(graph),
+            _ => Err(internal_error!(
+                "scene {scene} is not a graph the document projected"
+            )),
+        }
+    }
+
+    /// Brings the scenes in line with the Loro document read whole, changing
+    /// only what differs so the graphs' revisions only move for a real
+    /// change. A scene read from a file whose source or assets changed is
+    /// derived again, and the nodes placing it read their pins anew.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
         self.revision += 1;
@@ -197,6 +324,41 @@ impl Document {
         if self.scene_of.get(&node) == Some(&scene) {
             self.scene_of.remove(&node);
         }
+    }
+}
+
+/// A graph scene's wires, shown and stored, for a test to compare.
+#[cfg(test)]
+type SceneWires = (SceneId, Vec<Wire<NodeId>>, BTreeSet<Wire<NodeId>>);
+
+#[cfg(test)]
+impl Document {
+    /// Fails when the projection differs from the Loro document projected
+    /// from scratch: what every commit, import, undo and rollback of every
+    /// test checks.
+    fn verify_projection(&self) {
+        let fresh = Document::from_loro(self.loro.fork(), self.callable_scenes.clone()).unwrap();
+        assert_eq!(self.projected, fresh.projected, "nodes differ");
+        assert_eq!(self.scene_of, fresh.scene_of, "scenes of nodes differ");
+        let wires = |document: &Document| -> Vec<SceneWires> {
+            document
+                .scenes
+                .iter()
+                .filter_map(|(id, scene)| {
+                    let graph = scene.graph_source()?;
+                    let mut shown = graph.graph.wires().to_vec();
+                    shown.sort();
+                    Some((*id, shown, graph.stored_wires.clone()))
+                })
+                .collect()
+        };
+        assert_eq!(wires(self), wires(&fresh), "wires differ");
+        assert_eq!(
+            self.sessions.keys().collect::<Vec<_>>(),
+            fresh.sessions.keys().collect::<Vec<_>>(),
+            "sessions differ"
+        );
+        assert_eq!(self.missing, fresh.missing, "missing files differ");
     }
 }
 

@@ -13,6 +13,7 @@ mod callable;
 mod conflicts;
 mod copy;
 mod edit;
+mod events;
 mod node;
 mod node_id;
 mod person;
@@ -47,6 +48,7 @@ use compiler::Signature;
 #[cfg(test)]
 use coollab_scenes::FileSource;
 use egui_noodle::{Graph, Node};
+use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
 use std::collections::{BTreeMap, BTreeSet};
@@ -87,6 +89,9 @@ pub struct Document {
     before_first_commit: Option<BeforeFirstCommit>,
     /// The origin the edits commit under: `None` for an undoable command's.
     edit_origin: Option<&'static str>,
+    /// What each commit, import, undo and rollback touched, for the
+    /// projection to follow.
+    change_events: ChangeEvents,
 }
 
 /// What runs right before a command's first commit.
@@ -112,6 +117,13 @@ pub struct Changes {
     pub scenes: BTreeSet<SceneId>,
 }
 
+impl Changes {
+    pub(crate) fn extend(&mut self, other: Changes) {
+        self.nodes.extend(other.nodes);
+        self.scenes.extend(other.scenes);
+    }
+}
+
 impl Default for Document {
     fn default() -> Self {
         Self::new()
@@ -124,7 +136,9 @@ impl Document {
     }
 
     fn of(loro: LoroDoc) -> Self {
+        let change_events = ChangeEvents::subscribe(&loro);
         Self {
+            change_events,
             loro,
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
@@ -358,6 +372,8 @@ impl Document {
     pub fn from_loro(loro: LoroDoc, callable_scenes: CallableScenes) -> Result<Self> {
         let mut document = Self::of(loro);
         document.callable_scenes = callable_scenes;
+        // Read whole: nothing is projected yet.
+        document.change_events.take();
         document.project()?;
         Ok(document)
     }
@@ -402,7 +418,7 @@ impl Document {
         if self.loro.oplog_vv() == before {
             return Ok(Changes::default());
         }
-        self.project()
+        self.project_touched()
     }
 
     /// Applies `edits`, all or none, off the undo history: what the editor
@@ -446,28 +462,28 @@ impl Document {
         if let Some(before_first_commit) = self.before_first_commit.take() {
             before_first_commit()?;
         }
-        self.commit(self.edit_origin);
+        self.commit(self.edit_origin)?;
         Ok(())
     }
 
-    /// Commits what the edits since the last commit wrote, under `origin`
-    /// when they must stay off the undo stack.
-    pub(crate) fn commit(&self, origin: Option<&str>) {
+    /// Commits what was written since the last commit, under `origin` when
+    /// it must stay off the undo stack, and projects what it touched.
+    pub(crate) fn commit(&mut self, origin: Option<&str>) -> Result<Changes> {
         if let Some(origin) = origin {
             self.loro.set_next_commit_origin(origin);
         }
         self.loro.commit();
+        self.project_touched()
     }
 
     /// Takes the document back to `version`, for a command that failed
     /// part-way, under an `origin` that keeps it off the undo stack.
     pub(crate) fn revert_to(&mut self, version: &Frontiers, origin: &str) -> Result<()> {
-        self.commit(Some(origin));
+        self.commit(Some(origin))?;
         self.loro
             .revert_to(version)
             .internal_context("could not take back a command that failed")?;
-        self.commit(Some(origin));
-        self.project()?;
+        self.commit(Some(origin))?;
         Ok(())
     }
 
@@ -475,9 +491,10 @@ impl Document {
     /// changes of others it reverted, under an `origin` that keeps that off
     /// the undo stack, then project. `before` is the version before it.
     pub(crate) fn finish_undo(&mut self, before: &Frontiers, origin: &str) -> Result<Changes> {
+        let mut changes = self.project_touched()?;
         store::keep_others_changes(&self.loro, before)?;
-        self.commit(Some(origin));
-        self.project()
+        changes.extend(self.commit(Some(origin))?);
+        Ok(changes)
     }
 
     /// Where a new graph goes: after every other.

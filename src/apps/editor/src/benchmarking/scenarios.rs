@@ -8,7 +8,6 @@ use crate::command::commands::{debug_options, history, nodes_menu, palette};
 use crate::debug_options::all_options;
 use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input};
-use crate::frame_times::UiFroze;
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
@@ -30,6 +29,10 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ("nodes_menu_search_frame", nodes_menu_search_frame),
     ("every_window_frame", every_window_frame),
     ("undo_redo_of_a_large_paste", undo_redo_of_a_large_paste),
+    (
+        "paste_and_undo_of_a_large_graph",
+        paste_and_undo_of_a_large_graph,
+    ),
 ];
 
 /// The nodes of a large graph: a generator feeding a post-process, doubled
@@ -171,6 +174,17 @@ fn undo_redo_of_a_large_paste(sampler: &Sampler) -> Result<ScenarioMeasurements>
     })
 }
 
+/// Pasting a copy of a large graph beside it, then undoing that: the graph
+/// stays the size it was.
+fn paste_and_undo_of_a_large_graph(sampler: &Sampler) -> Result<ScenarioMeasurements> {
+    let mut editor = large_graph();
+    let nodes: BTreeSet<NodeId> = editor.document().nodes().map(|(id, _)| id).collect();
+    sampler.measure(|| {
+        editor.paste_copy_of(nodes.clone(), Pos2::new(5_000.0, 0.0));
+        editor.run_command(history::Undo).expect("the paste undoes");
+    })
+}
+
 /// Types a letter, then erases it, a frame each: the search stays short.
 fn type_and_erase(sampler: &Sampler, editor: &mut TestEditor) -> Result<ScenarioMeasurements> {
     editor.settle();
@@ -220,14 +234,10 @@ fn large_graph() -> TestEditor {
         row *= 2.0;
     }
     editor.settle();
-    // A paste projects the document again after each node it adds: in a
-    // debug build, pasting hundreds of nodes takes long enough to report the
-    // UI frozen. Not what a scenario measures; any other error is.
-    while let Some(error) = editor.take_error() {
-        assert!(
-            error.find::<UiFroze>().is_some(),
-            "building the large graph failed: {error:?}"
-        );
-    }
+    let error = editor.take_error();
+    assert!(
+        error.is_none(),
+        "building the large graph failed: {error:?}"
+    );
     editor
 }

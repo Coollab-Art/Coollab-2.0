@@ -288,10 +288,7 @@ impl Edit {
                 store::set_pin_value(loro, scene, id, input, value.as_ref())?;
             }
         }
-        document.commit_edit()?;
-        // TODO(Document) A whole projection per edit makes a command of n edits quadratic: pasting 512 nodes takes 10 s in a debug build. Project once per command, or from Loro's events (`Benchmarking.md`).
-        document.project()?;
-        Ok(())
+        document.commit_edit()
     }
 }
 
@@ -403,7 +400,6 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        document.commit(None);
 
         history.begin_entry(&mut document, None, 0.0).unwrap();
         Edit::RemoveNode(id).apply(&mut document).unwrap();
@@ -516,7 +512,6 @@ mod tests {
     fn tags_are_set_and_undone() {
         let mut document = Document::new();
         let scene = scene(&mut document);
-        document.commit(None);
         let mut history = History::new(&document);
         let tags = |names: &[&str]| -> BTreeSet<String> {
             names.iter().map(|name| (*name).to_owned()).collect()

@@ -99,10 +99,7 @@ fn nodes_off_screen_draw_nothing() {
     let on_screen = place(&mut editor, "generator.fs", Pos2::ZERO);
     editor.settle();
     let shapes_before = shape_count(&editor);
-    // Doubled eight times: 256, each paste one command. Not more: a paste
-    // projects the document again after each node it adds, which a paste of
-    // hundreds of nodes takes seconds over in a debug build, and reports as
-    // the UI frozen.
+    // Doubled eight times: 256, each paste one command.
     let far = Pos2::new(100_000.0, 100_000.0);
     place(&mut editor, "generator.fs", far);
     for round in 1..=8 {
