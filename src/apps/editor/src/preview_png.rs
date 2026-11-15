@@ -37,6 +37,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                         runtime,
                         simulation,
                         blackboard,
+                        ..
                     } = lane;
                     let simulation = simulation.as_ref().ok_or_else(|| {
                         user_error!("nothing is compiled yet")

@@ -445,6 +445,7 @@ impl EditorState {
                 runtime,
                 simulation: None,
                 blackboard: system_blackboard(),
+                authored_values_of: None,
             },
             preview_texture: None,
             preview_loading_since: None,
@@ -562,6 +563,9 @@ pub struct GpuLane {
     pub runtime: Runtime,
     pub simulation: Option<Simulation>,
     pub blackboard: Blackboard,
+    /// The document revision whose values the blackboard holds: `None`
+    /// until they are projected onto it, after it is seeded afresh.
+    pub authored_values_of: Option<u64>,
 }
 
 impl GpuLane {

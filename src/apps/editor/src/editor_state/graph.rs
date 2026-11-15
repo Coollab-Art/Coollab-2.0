@@ -277,6 +277,7 @@ impl EditorState {
         }
         self.gpu_lane.simulation = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
+        self.gpu_lane.authored_values_of = None;
         Ok(())
     }
 
@@ -308,6 +309,12 @@ impl EditorState {
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the node, and the pin keeps its default.
     fn project_authored_values(&mut self) {
+        // Nothing moved since: the values are on the blackboard already.
+        let revision = self.document.revision();
+        if self.gpu_lane.authored_values_of == Some(revision) {
+            return;
+        }
+        self.gpu_lane.authored_values_of = Some(revision);
         let mut misfits = BTreeMap::new();
         let nodes = self
             .document
@@ -371,6 +378,7 @@ impl EditorState {
             runtime,
             simulation,
             blackboard,
+            ..
         } = &mut self.gpu_lane;
         let Some(simulation) = simulation else {
             self.preview_captures.no_frame();
@@ -525,6 +533,7 @@ impl GpuLane {
             return Ok(()); // Nothing compiled yet.
         };
         self.blackboard = seeded_blackboard(simulation.module())?;
+        self.authored_values_of = None;
         simulation.restart();
         Ok(())
     }
