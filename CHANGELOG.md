@@ -46,6 +46,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ What Coollab keeps in memory to go faster stays within what your GPU and your computer can hold, letting go of what was used the longest ago, instead of running the graphics card out of memory on big scenes
 - ⚡ An ISF used several times is compiled once, and stays compiled while you edit the rest of the graph
 - ⚡ Opening a project, or adding effects, shows the preview sooner: the effects a graph uses, and the passes of a multi-pass effect, compile in parallel
+- ⚡ Animated effects render much faster and take less graphics memory: a multi-pass ISF up to four times faster, with about a quarter less memory
+- ⚡ A still graph showing an image of another size than the render no longer resizes it again every frame
 - 🐛 The same ISF placed twice in a graph works: each copy keeps its own feedback trail, and one reading the time no longer fails to compile
 - ✨ Editing the graph no longer resets the feedback trails and persistent buffers of the nodes your edit left in place: they keep running through your changes, even when you rename or move the nodes around them
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
