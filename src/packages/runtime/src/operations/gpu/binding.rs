@@ -198,19 +198,6 @@ pub(crate) fn writable_texture(
     Ok((image, texture))
 }
 
-/// Regenerates the mipmaps of what a pass wrote, so a pass sampling it
-/// filters properly.
-pub(crate) fn regenerate_mipmaps<'a>(
-    images: impl IntoIterator<Item = &'a ImageData>,
-    ctx: &mut GpuContext,
-) -> Result<()> {
-    for image in images {
-        let texture = image.to_gpu_texture(&mut ctx.frame_context())?;
-        ctx.generate_mipmaps(&texture)?;
-    }
-    Ok(())
-}
-
 /// A pipeline's bind group layouts, resolved from their pins (position =
 /// group index; a `None` is an empty `@group(N)`). More groups than the GPU
 /// supports is a user error.

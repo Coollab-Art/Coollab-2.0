@@ -1,5 +1,5 @@
 use crate::operations::gpu::{
-    BoundResource, create_bind_groups, regenerate_mipmaps, writable_texture,
+    BoundResource, create_bind_groups, writable_texture,
 };
 use crate::prelude::*;
 
@@ -70,12 +70,6 @@ impl Execute for OpComputePass {
                 workgroup_count_z,
             );
         }
-
-        let written_images = outputs.iter().filter_map(|output| match output {
-            Data::Image(image) => Some(image),
-            _ => None,
-        });
-        regenerate_mipmaps(written_images, ctx)?;
 
         Ok(OpOutput::Ready(outputs))
     }

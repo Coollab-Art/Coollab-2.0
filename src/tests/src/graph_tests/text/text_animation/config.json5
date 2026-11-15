@@ -1,5 +1,10 @@
 [
   {
     frames: [0, 15, 30, 45, 60, 90],
+    // The atlas is sampled through an `Off` sampler: no mip chain.
+    counters: {
+      "0": { MipmapGenerations: 0 },
+      "15": { MipmapGenerations: 0 },
+    },
   },
 ]

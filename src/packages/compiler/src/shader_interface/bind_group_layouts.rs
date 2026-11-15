@@ -4,16 +4,24 @@
 //! `reflect_bind_group_layouts` or any other source), so it carries no
 //! GLSL/naga knowledge. See `115-Bind Groups and Layouts as IR Nodes.md`.
 
-use super::bind_group_layout::BindGroupLayout;
+use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use crate::data_graph::GraphBuilder;
 use crate::ir::{
-    BindingSlot, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline, binding_slot,
+    BindingSlot, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline, IrGraph, IrNode,
+    TextureSampling, binding_slot,
 };
-use crate::pin::{OutputPin, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
+use runtime::operations::wgpu;
 use runtime::operations::prelude::{
-    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout,
+    BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout, MipmapMode,
 };
+use std::collections::HashMap;
 use utils::{Result, internal_error, list_by_similarity};
+use values::prelude::{EnumValueBridge, Value};
+
+/// The resources a pass binds in some of its groups: each group's index and
+/// its `(binding_name, producer)` entries.
+pub type GroupEntries = Vec<(u32, Vec<(String, OutputPin<TypedAtConstruction>)>)>;
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
 /// non-empty group index; an empty group has no layout node, no binding, and
@@ -91,19 +99,44 @@ impl BindGroupLayouts {
         matches!(self.layout_nodes.get(group_index as usize), Some(Some(_)))
     }
 
-    /// The resources a pass binds in one group, each entry's shader-side name
+    /// The resources a pass binds in `groups`, each entry's shader-side name
     /// resolved to its binding number - the only place names exist; the IR
-    /// carries numbers. Each entry is `(binding_name, producer)`; the `Vec`'s
-    /// order is irrelevant. Errs if the shader declares no binding in
-    /// `group_index`, no binding with an entry's name, or a binding no entry
-    /// fills - the name-based twin of codegen's check, which can only say
-    /// numbers. Each slot has the access its layout declares, so a binding
-    /// the shader writes is an update: a caller that knows its content is
-    /// dead marks it `Overwrite` itself.
-    pub fn resolve_group_bindings(
+    /// carries numbers. The entries' order is irrelevant. Errs if the shader
+    /// declares no binding in a group, no binding with an entry's name, or a
+    /// binding no entry fills - the name-based twin of codegen's check, which
+    /// can only say numbers. Each slot has the access its layout declares, so
+    /// a binding the shader writes is an update: a caller that knows its
+    /// content is dead marks it `Overwrite` itself. Each slot says how its
+    /// texture is sampled, reading its sampler's mode off `graph`.
+    pub fn resolve_bindings(
         &self,
+        graph: &IrGraph,
+        groups: GroupEntries,
+    ) -> Result<Vec<BindingSlot>> {
+        // A texture's samplers may be bound in another group.
+        let producers_by_name: HashMap<String, OutputPinAddress> = groups
+            .iter()
+            .flat_map(|(_, entries)| entries)
+            .map(|(name, producer)| (name.clone(), producer.address))
+            .collect();
+        let mut bindings = Vec::new();
+        for (group_index, entries) in groups {
+            bindings.extend(self.resolve_group_bindings(
+                graph,
+                group_index,
+                entries,
+                &producers_by_name,
+            )?);
+        }
+        Ok(bindings)
+    }
+
+    fn resolve_group_bindings(
+        &self,
+        graph: &IrGraph,
         group_index: u32,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
+        producers_by_name: &HashMap<String, OutputPinAddress>,
     ) -> Result<Vec<BindingSlot>> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
             return Err(internal_error!(
@@ -128,7 +161,27 @@ impl BindGroupLayouts {
                 group_index,
                 binding_index: layout_entry.entry.binding,
             };
-            bindings.push(binding_slot(binding_name, location, access, producer));
+            let sampling = match layout_entry.entry.ty {
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    ..
+                } => TextureSampling::None,
+                wgpu::BindingType::Texture { .. } => {
+                    if reads_mips(graph, layout_entry, producers_by_name) {
+                        TextureSampling::AboveLevelZero
+                    } else {
+                        TextureSampling::LevelZero
+                    }
+                }
+                _ => TextureSampling::None,
+            };
+            bindings.push(binding_slot(
+                binding_name,
+                location,
+                access,
+                sampling,
+                producer,
+            ));
         }
         for layout_entry in declared {
             if !bindings
@@ -151,11 +204,42 @@ impl BindGroupLayouts {
     }
 }
 
+/// Whether the shader samples `entry` above level 0 through a sampler that
+/// lets it: one whose mode isn't the constant `Off`. A sampler the given
+/// entries don't bind, or whose mode is computed, counts as letting it:
+/// never too few levels.
+fn reads_mips(
+    graph: &IrGraph,
+    entry: &BindGroupLayoutEntry,
+    producers_by_name: &HashMap<String, OutputPinAddress>,
+) -> bool {
+    entry.reads_mips_through.iter().any(|sampler| {
+        producers_by_name
+            .get(sampler)
+            .is_none_or(|sampler| constant_mipmap_mode(graph, *sampler) != Some(MipmapMode::Off))
+    })
+}
+
+/// The mode of the sampler `sampler` points at, when a constant sets it.
+fn constant_mipmap_mode(graph: &IrGraph, sampler: OutputPinAddress) -> Option<MipmapMode> {
+    let IrNode::Sampler(sampler) = graph.nodes.get(sampler.node.0)? else {
+        return None;
+    };
+    let mode = sampler.mipmap_mode.producer()?;
+    let IrNode::Constant(constant) = graph.nodes.get(mode.address.node.0)? else {
+        return None;
+    };
+    let Value::Enum(value) = &constant.value else {
+        return None;
+    };
+    MipmapMode::resolve(value).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::bind_group_layout::BindGroupLayoutEntry;
     use super::*;
-    use crate::data_graph::DataGraph;
+    use crate::ir::IrGraph;
     use crate::ir::DtnConstant;
     use crate::pin::IntoOutputPin;
     use runtime::operations::wgpu;
@@ -175,14 +259,15 @@ mod tests {
                     },
                     count: None,
                 },
+                reads_mips_through: Vec::new(),
             }],
         }
     }
 
     /// An entry filling the `"x"` binding `non_empty_layout` declares.
-    /// (`resolve_group_bindings` doesn't kind-check - codegen does - so any producer
+    /// (`resolve_bindings` doesn't kind-check - codegen does - so any producer
     /// serves.)
-    fn entry_x(graph: &mut DataGraph) -> (String, OutputPin<TypedAtConstruction>) {
+    fn entry_x(graph: &mut IrGraph) -> (String, OutputPin<TypedAtConstruction>) {
         (
             "x".to_owned(),
             graph
@@ -192,41 +277,41 @@ mod tests {
     }
 
     /// Two non-empty groups (0 and 1); group 2 doesn't exist.
-    fn two_groups(graph: &mut DataGraph) -> BindGroupLayouts {
+    fn two_groups(graph: &mut IrGraph) -> BindGroupLayouts {
         BindGroupLayouts::add_to_graph(graph, vec![non_empty_layout(), non_empty_layout()], "test")
     }
 
     #[test]
     fn bindings_of_an_undeclared_group_error() {
-        let mut graph = DataGraph::new();
+        let mut graph = IrGraph::new();
         let layouts = two_groups(&mut graph);
-        assert!(layouts.resolve_group_bindings(2, vec![]).is_err());
+        assert!(layouts.resolve_bindings(&graph, vec![(2, vec![])]).is_err());
     }
 
     /// Name resolution lives here: an entry name the group doesn't declare
     /// errors (listing the declared names), and a declared binding left without
     /// an entry errors too.
     #[test]
-    fn resolve_group_bindings_resolve_entry_names_against_the_layout() {
-        let mut graph = DataGraph::new();
+    fn resolve_bindings_resolve_entry_names_against_the_layout() {
+        let mut graph = IrGraph::new();
         let layouts = two_groups(&mut graph);
         let (_, producer) = entry_x(&mut graph);
         assert!(
             layouts
-                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)])
+                .resolve_bindings(&graph, vec![(0, vec![("typo".to_owned(), producer)])])
                 .is_err()
         );
         // The shader declares "x" but no entry fills it.
-        assert!(layouts.resolve_group_bindings(0, vec![]).is_err());
+        assert!(layouts.resolve_bindings(&graph, vec![(0, vec![])]).is_err());
         let entry = entry_x(&mut graph);
-        assert!(layouts.resolve_group_bindings(1, vec![entry]).is_ok());
+        assert!(layouts.resolve_bindings(&graph, vec![(1, vec![entry])]).is_ok());
     }
 
     /// An empty group is a `None` hole: no layout node, `has_group` is false,
     /// and binding resources there errors.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {
-        let mut graph = DataGraph::new();
+        let mut graph = IrGraph::new();
         // Gap layout: groups 0 and 2 have bindings, group 1 is empty.
         let layouts = BindGroupLayouts::add_to_graph(
             &mut graph,
@@ -251,6 +336,6 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(layouts.resolve_group_bindings(1, vec![]).is_err());
+        assert!(layouts.resolve_bindings(&graph, vec![(1, vec![])]).is_err());
     }
 }

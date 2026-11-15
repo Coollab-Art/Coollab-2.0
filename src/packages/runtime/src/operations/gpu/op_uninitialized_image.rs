@@ -60,10 +60,7 @@ pub(crate) fn uninitialized_image_spec(
                 | wgpu::TextureUsages::COPY_SRC
                 | wgpu::TextureUsages::COPY_DST
                 | extra_usage,
-            // Mipmapped so downstream passes that sample this image (after a
-            // render pass wrote into it and regenerated the mips) get proper
-            // filtering.
-            mip_level_count: max_mip_levels(size),
+            mip_level_count: 1,
         },
         features,
     )

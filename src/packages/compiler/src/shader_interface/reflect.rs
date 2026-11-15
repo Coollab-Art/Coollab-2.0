@@ -3,6 +3,7 @@
 //! `95-Uniform Buffer Pins and Backend Layout.md`.
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
+use super::mip_reads::textures_sampled_above_level_zero;
 use crate::ir::{UboField, UboLayout};
 use runtime::operations::prelude::ShaderType;
 
@@ -29,11 +30,18 @@ pub fn reflect_bind_group_layouts(
     // is the union of the stages that declare it.
     let mut bindings = BTreeMap::<(u32, u32), BindGroupLayoutEntry>::new();
     for &(module, stage) in stages {
-        for (_, global) in module.global_variables.iter() {
+        let sampled_above_level_zero = textures_sampled_above_level_zero(module);
+        for (handle, global) in module.global_variables.iter() {
             let Some(resource_binding) = &global.binding else {
                 continue; // Not a bound resource (entry-point IO, private global, ...).
             };
-            let entry = reflect_global(module, global, resource_binding, stage)?;
+            let mut entry = reflect_global(module, global, resource_binding, stage)?;
+            if let Some(samplers) = sampled_above_level_zero.get(&handle) {
+                entry.reads_mips_through = samplers
+                    .iter()
+                    .filter_map(|sampler| module.global_variables[*sampler].name.clone())
+                    .collect();
+            }
             let key = (resource_binding.group, resource_binding.binding);
             match bindings.get_mut(&key) {
                 None => {
@@ -43,6 +51,11 @@ pub fn reflect_bind_group_layouts(
                     if existing.name == entry.name && existing.entry.ty == entry.entry.ty =>
                 {
                     existing.entry.visibility |= entry.entry.visibility;
+                    for sampler in entry.reads_mips_through {
+                        if !existing.reads_mips_through.contains(&sampler) {
+                            existing.reads_mips_through.push(sampler);
+                        }
+                    }
                 }
                 Some(existing) => {
                     return Err(user_error!(
@@ -568,6 +581,7 @@ fn reflect_global(
             ty: binding_type,
             count: None,
         },
+        reads_mips_through: Vec::new(),
     })
 }
 

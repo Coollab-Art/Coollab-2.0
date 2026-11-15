@@ -16,7 +16,9 @@ pub use crate::operations::gpu::{
     SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
-pub use crate::operations::image::{OpDecodeImage, OpFlatColorImage, OpImageSize, OpResizeImage};
+pub use crate::operations::image::{
+    OpDecodeImage, OpFlatColorImage, OpImageSize, OpMipmapped, OpResizeImage,
+};
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;
 pub use crate::operations::module::{FunctionId, Module, ModuleBuilder};

@@ -34,7 +34,7 @@ impl DtnComputePass {
         Self::default()
     }
 
-    /// Bind resolved `slots` (`BindGroupLayouts::resolve_group_bindings`),
+    /// Bind resolved `slots` (`BindGroupLayouts::resolve_bindings`),
     /// read and written alike.
     pub fn add_bindings(&mut self, slots: Vec<BindingSlot>) {
         self.bindings.extend(slots);

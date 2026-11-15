@@ -18,6 +18,7 @@
 
 mod codegen;
 mod ir_nodes;
+mod mip_chains;
 mod ubo_layout;
 pub use codegen::codegen;
 pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
@@ -25,6 +26,7 @@ pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
 // on both sides needs a different name on each.
 pub use ir_nodes::*;
+pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
 
 use crate::Callee;
@@ -82,6 +84,7 @@ pub enum IrNode {
     TextMesher(Box<DtnTextMesher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     ResizeImage(Box<DtnResizeImage>),
+    Mipmapped(Box<DtnMipmapped>),
     ImageSize(DtnImageSize),
     SplitImageSize(DtnSplitImageSize),
     ImageSizeFromComponents(DtnImageSizeFromComponents),
@@ -154,6 +157,7 @@ macro_rules! with_node {
             IrNode::GenerateGlyphAtlas($node) => $body,
             IrNode::TextMesher($node) => $body,
             IrNode::ResizeImage($node) => $body,
+            IrNode::Mipmapped($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
@@ -232,6 +236,7 @@ impl IrNode {
             | IrNode::GenerateGlyphAtlas(_)
             | IrNode::TextMesher(_)
             | IrNode::ResizeImage(_)
+            | IrNode::Mipmapped(_)
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)

@@ -3,6 +3,7 @@
 
 mod resolve;
 
+use crate::Counter;
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::graph::PullKind;
@@ -73,6 +74,7 @@ impl FrameContext<'_> {
         if texture.mip_level_count() <= 1 {
             return Ok(());
         }
+        self.frame.count(Counter::MipmapGenerations);
         self.store
             .mipmap_pipeline(self.gpu, texture.format())?
             .generate(&self.gpu.device, self.frame, texture);

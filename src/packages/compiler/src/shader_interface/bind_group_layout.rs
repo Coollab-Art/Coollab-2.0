@@ -9,4 +9,8 @@ pub struct BindGroupLayout {
 pub struct BindGroupLayoutEntry {
     pub name: String,
     pub entry: wgpu::BindGroupLayoutEntry,
+    /// For a texture, the samplers the shader samples it with at a level that
+    /// may be above 0, by name: it reads its mips through them. Empty for
+    /// anything else.
+    pub reads_mips_through: Vec<String>,
 }

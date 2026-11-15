@@ -294,6 +294,17 @@ impl Runtime {
         self.with_frame(|ctx| image_data.to_gpu_texture(ctx))
     }
 
+    /// The image as a texture with its mip chain, for a display that shows
+    /// it smaller than it is: a sampler reading its levels filters it rather
+    /// than aliasing (`ImageData::mipmapped`).
+    pub fn to_mipmapped_gpu_texture(&mut self, image_data: &ImageData) -> Result<PooledTexture> {
+        self.with_frame(|ctx| {
+            image_data
+                .mipmapped(image_data.key(), ctx)?
+                .to_gpu_texture(ctx)
+        })
+    }
+
     /// Delivers what the GPU has finished since the last call: the map
     /// callback a `PendingReadback` waits on. Once per frame, by the thread
     /// that owns the queue. A `queue.submit` delivers too, but a frame whose

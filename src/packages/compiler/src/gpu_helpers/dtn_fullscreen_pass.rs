@@ -209,8 +209,9 @@ mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
-    use crate::test_utils::codegen_blocking;
-    use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+    use crate::data_graph::DataGraph;
+    use crate::test_utils::{codegen_blocking, compile_blocking};
+    use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
     use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
     const FRAGMENT_WITH_UBO: &str = r"
@@ -344,6 +345,89 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         graph.set_output(pass);
 
         assert!(codegen_blocking(&graph).is_ok());
+    }
+
+    /// Passes sampling one image, each with its sample call and its
+    /// sampler's mode, and how many mip chains their module makes.
+    fn mipmapped_count(passes: &[(&str, MipmapMode)]) -> usize {
+        let mut graph = DataGraph::new();
+        let image = {
+            let mut load = DtnLoadImage::new();
+            load.path
+                .connect(graph.add_node(DtnConstant::new(PathValue::new("dummy.png"))));
+            graph.add_node(load)
+        };
+        let render_size = graph.add_node(DtnRenderSize);
+        let mut previous = None;
+        for (sample, mode) in passes {
+            let fragment = format!(
+                r"
+@group(0) @binding(0) var t_image: texture_2d<f32>;
+@group(0) @binding(1) var s_image: sampler;
+@group(0) @binding(2) var t_previous: texture_2d<f32>;
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
+    return {sample} + textureLoad(t_previous, vec2i(0), 0);
+}}
+"
+            );
+            let sampler = {
+                let mut sampler = DtnSampler::new();
+                let linear = graph.add_node(DtnConstant::new(SamplerFilter::Linear));
+                sampler.magnification.connect(linear);
+                sampler.minification.connect(linear);
+                sampler
+                    .mipmap_mode
+                    .connect(graph.add_node(DtnConstant::new(*mode)));
+                graph.add_node(sampler)
+            };
+            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            attachment.size.connect(render_size);
+            attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            let attachment = graph.add_node(attachment);
+            let mut pass =
+                DtnFullscreenPass::new(&fragment, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            pass.color_attachment.connect(attachment);
+            pass.input_pin("t_image").unwrap().connect(image).unwrap();
+            pass.input_pin("s_image").unwrap().connect(sampler).unwrap();
+            pass.input_pin("t_previous")
+                .unwrap()
+                .connect(previous.unwrap_or(image))
+                .unwrap();
+            previous = Some(graph.add_node(pass));
+        }
+        graph.set_output(previous.expect("at least one pass"));
+        let module = compile_blocking(Box::new(graph)).unwrap();
+        module
+            .entry_function()
+            .operations
+            .iter()
+            .filter(|op| matches!(op, Operation::Mipmapped(_)))
+            .count()
+    }
+
+    /// Placing the mip chain is the behavior here: only a sample that may
+    /// read above level 0, through a sampler that lets it, gets one, and an
+    /// image sampled so by two passes gets one chain, which a pass reading
+    /// its level 0 binds too.
+    #[test]
+    fn a_texture_gets_a_mip_chain_only_where_the_shader_reads_its_levels() {
+        let automatic = "textureSample(t_image, s_image, uv)";
+        let level_zero = "textureSampleLevel(t_image, s_image, uv, 0.0)";
+        assert_eq!(mipmapped_count(&[(automatic, MipmapMode::Linear)]), 1);
+        assert_eq!(mipmapped_count(&[(automatic, MipmapMode::Off)]), 0);
+        assert_eq!(mipmapped_count(&[(level_zero, MipmapMode::Linear)]), 0);
+        assert_eq!(
+            mipmapped_count(&[
+                (level_zero, MipmapMode::Linear),
+                (automatic, MipmapMode::Linear),
+                (automatic, MipmapMode::Nearest),
+            ]),
+            1
+        );
     }
 
     /// An unplugged shader input is caught by `expand_into` (its producer is

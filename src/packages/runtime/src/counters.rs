@@ -45,6 +45,8 @@ pub enum Counter {
     /// An image resized, on the CPU or the GPU: by an op, or to fit the
     /// render size at the output.
     Resizes,
+    /// An image's mip chain made, for a reader that samples above level 0.
+    MipmapGenerations,
 }
 
 /// One count per counter, and per counter and op kind: dense, so counting is

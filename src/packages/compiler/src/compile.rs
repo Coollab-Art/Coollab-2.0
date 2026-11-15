@@ -2,7 +2,7 @@
 //! body goes through.
 
 use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen};
+use crate::ir::{IrGraph, codegen, place_mip_chains};
 use runtime::operations::prelude::{DataType, Module};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
@@ -26,6 +26,7 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
     graph.set_output(outputs.output_pin()?);
+    place_mip_chains(&mut graph);
     Ok(graph)
 }
 

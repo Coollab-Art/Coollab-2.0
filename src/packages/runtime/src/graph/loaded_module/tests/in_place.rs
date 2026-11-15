@@ -113,7 +113,7 @@ fn a_cleared_cpu_image_is_replaced_without_an_upload() {
     ]);
     let textures = textures_after_one_frame(
         function_of(operations, sources, 5),
-        &[upload_spec(size(), FORMAT)],
+        &[cpu_image_target_spec()],
     );
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
@@ -132,7 +132,7 @@ fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
     ]);
     let textures = textures_after_one_frame(
         function_of(operations, sources, 5),
-        &[upload_spec(size(), FORMAT)],
+        &[cpu_image_target_spec()],
     );
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
@@ -330,6 +330,16 @@ fn uninitialized_image(size: OutputPinRef) -> Operation {
 }
 
 /// The texture `uninitialized_image` acquires at the test's render size.
+/// The texture a pass writing a CPU image acquires: its upload's, which a
+/// pass can render into.
+fn cpu_image_target_spec() -> TextureSpec {
+    let upload = upload_spec(size(), FORMAT);
+    TextureSpec {
+        usage: upload.usage | wgpu::TextureUsages::RENDER_ATTACHMENT,
+        ..upload
+    }
+}
+
 fn color_spec() -> TextureSpec {
     uninitialized_image_spec(
         size(),

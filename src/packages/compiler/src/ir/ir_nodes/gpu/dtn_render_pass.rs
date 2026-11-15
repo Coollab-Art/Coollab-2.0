@@ -1,5 +1,5 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::ir::ir_nodes::gpu::{BindingSlot, binding_slot};
+use crate::ir::ir_nodes::gpu::{BindingSlot, TextureSampling, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{ConnectInto, InputPin, IntoOutputPin, OutputPinSpec, OutputPins, connected_pin};
 use runtime::operations::prelude::*;
@@ -56,11 +56,16 @@ impl DtnRenderPass {
         location: BindingLocation,
         producer: impl IntoOutputPin,
     ) {
-        self.bindings
-            .push(binding_slot(name, location, BindingAccess::Read, producer));
+        self.bindings.push(binding_slot(
+            name,
+            location,
+            BindingAccess::Read,
+            TextureSampling::None,
+            producer,
+        ));
     }
 
-    /// Bind resolved `slots` (`BindGroupLayouts::resolve_group_bindings`).
+    /// Bind resolved `slots` (`BindGroupLayouts::resolve_bindings`).
     /// Errs on a binding the shader writes, which a render pass cannot.
     pub fn add_bindings(&mut self, slots: Vec<BindingSlot>) -> Result<()> {
         for slot in slots {

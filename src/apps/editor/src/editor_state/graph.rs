@@ -422,8 +422,10 @@ impl EditorState {
         if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
             return Ok(());
         }
-        let texture = runtime.to_gpu_texture(&image)?;
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        // egui samples it through every level when the panel is smaller than
+        // the render.
+        let texture = runtime.to_mipmapped_gpu_texture(&image)?;
+        let view = texture.whole_view().clone();
 
         match &mut self.preview_texture {
             // Re-point the id we already handed egui, so ids don't pile up one

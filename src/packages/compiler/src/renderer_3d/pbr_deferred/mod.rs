@@ -20,6 +20,7 @@ use runtime::operations::prelude::{
     SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
+use std::sync::Arc;
 use utils::OptionExt;
 use utils::Result;
 use values::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
@@ -90,6 +91,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let ao_radius = self.ao_radius.require_producer()?;
         let ao_intensity = self.ao_intensity.require_producer()?;
         let ao_bias = self.ao_bias.require_producer()?;
+
+        let mut texture_images = TextureImages::default();
 
         // --- IBL Resources Setup ---
         let env_image = {
@@ -277,7 +280,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
             }
 
-            connect_material(graph, &mut pass, mesh, render_size)?;
+            connect_material(graph, &mut pass, mesh, render_size, &mut texture_images)?;
 
             let vertex_count = mesh.vertex_count();
             pass.add_baked_vertex_buffer(
@@ -521,7 +524,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 };
                 pass.set_depth_stencil_attachment(depth_attachment);
 
-                connect_material(graph, &mut pass, mesh, render_size)?;
+                connect_material(graph, &mut pass, mesh, render_size, &mut texture_images)?;
 
                 // Feed IBL resources to forward pass
                 pass.input_pin("t_irradiance")?
@@ -873,6 +876,7 @@ fn connect_material(
     pass: &mut DtnMeshPass,
     mesh: &MeshData,
     render_size: OutputPin<DtyImageSize>,
+    texture_images: &mut TextureImages,
 ) -> Result<()> {
     let material = &mesh.material;
 
@@ -954,7 +958,7 @@ fn connect_material(
     ] {
         let (image, sampler) = match texture {
             Some(texture) => (
-                texture_image(graph, texture)?,
+                texture_images.image_of(graph, texture)?,
                 // A model texture is minified across a whole mesh, so it wants
                 // the mip chain and anisotropy at grazing angles.
                 graph.add_node(DtnConstantSampler::new(
@@ -984,6 +988,38 @@ fn connect_material(
     }
 
     Ok(())
+}
+
+/// One image node per texture of the scene, shared by every mesh and pass
+/// sampling it: each node is a decode of its own, and a mip chain of its own
+/// (`place_mip_chains` gives one per image node).
+#[derive(Default)]
+struct TextureImages {
+    images: Vec<(TextureSource, OutputPin<DtyImage>)>,
+}
+
+impl TextureImages {
+    fn image_of(
+        &mut self,
+        graph: &mut IrGraph,
+        texture: &TextureInfo,
+    ) -> Result<OutputPin<DtyImage>> {
+        let same_source = |source: &TextureSource| match (source, &texture.source) {
+            (TextureSource::File(path), TextureSource::File(other)) => path == other,
+            // The model parser gives each reference to an embedded texture
+            // bytes of its own.
+            (TextureSource::InMemory(bytes), TextureSource::InMemory(other)) => {
+                Arc::ptr_eq(bytes, other) || bytes == other
+            }
+            _ => false,
+        };
+        if let Some((_, image)) = self.images.iter().find(|(source, _)| same_source(source)) {
+            return Ok(*image);
+        }
+        let image = texture_image(graph, texture)?;
+        self.images.push((texture.source.clone(), image));
+        Ok(image)
+    }
 }
 
 /// Only the *bytes* differ between an external and an embedded texture; both go

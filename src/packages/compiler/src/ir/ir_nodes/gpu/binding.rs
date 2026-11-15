@@ -12,12 +12,27 @@ pub struct BindingSlot {
     pub location: BindingLocation,
     pub access: BindingAccess,
     pub resource: InputPin<TypedAtConstruction>,
+    pub sampling: TextureSampling,
+}
+
+/// How a pass's shader samples a binding: what decides whether the image
+/// bound there needs a mip chain (`place_mip_chains`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureSampling {
+    /// Not a sampled texture.
+    None,
+    /// A texture read at level 0 only.
+    LevelZero,
+    /// A texture sampled at a level that may be above 0, through a sampler
+    /// that lets it.
+    AboveLevelZero,
 }
 
 pub(crate) fn binding_slot(
     name: impl Into<String>,
     location: BindingLocation,
     access: BindingAccess,
+    sampling: TextureSampling,
     producer: impl IntoOutputPin,
 ) -> BindingSlot {
     let name = name.into();
@@ -26,5 +41,6 @@ pub(crate) fn binding_slot(
         name,
         location,
         access,
+        sampling,
     }
 }

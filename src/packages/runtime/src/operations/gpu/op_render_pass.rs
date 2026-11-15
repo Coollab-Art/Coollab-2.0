@@ -1,5 +1,5 @@
 use crate::index_buffer_data::IndexBufferData;
-use crate::operations::gpu::{create_bind_groups, regenerate_mipmaps, writable_texture};
+use crate::operations::gpu::{create_bind_groups, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
 use std::ops::Range;
@@ -129,7 +129,6 @@ impl OpRenderPass {
             }
         }
 
-        regenerate_mipmaps(&color_images, ctx)?;
         Ok(color_images
             .into_iter()
             .chain(depth.map(|(image, _, _)| image))

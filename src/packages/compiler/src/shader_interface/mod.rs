@@ -8,6 +8,7 @@ mod bind_group_layout;
 mod bind_group_layouts;
 mod color_outputs;
 mod interface;
+mod mip_reads;
 mod reflect;
 mod vertex_attributes;
 

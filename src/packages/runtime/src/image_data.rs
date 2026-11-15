@@ -201,8 +201,8 @@ impl ImageData {
     /// The image an op writes, as `required`, under `key`, the op's output
     /// key: the image itself when the op holds it alone (`GpuContext::take`)
     /// and its usage and format fit, otherwise a copy for `Update` or a fresh
-    /// texture for `Overwrite`. Only mip 0 is written. See
-    /// `225-Ownership and In-Place Writes.md`.
+    /// texture for `Overwrite`. A mipmapped image is never written in place:
+    /// its levels would go stale. See `225-Ownership and In-Place Writes.md`.
     pub fn into_writable(
         self,
         key: Key,
@@ -212,7 +212,9 @@ impl ImageData {
     ) -> Result<ImageData> {
         match (&self.content, mode) {
             (ImageContent::Gpu(texture), _)
-                if texture.is_uniquely_held() && texture.spec().allows(required) =>
+                if texture.is_uniquely_held()
+                    && texture.spec().allows(required)
+                    && texture.mip_level_count() == 1 =>
             {
                 ctx.frame.count(Counter::InPlaceWrites);
                 Ok(ImageData { key, ..self })
@@ -266,9 +268,50 @@ impl ImageData {
         if texture.spec().allows(required) {
             return Ok(texture);
         }
-        let copy = copied(&texture, required, ctx)?;
-        ctx.generate_mipmaps(&copy)?;
-        Ok(copy)
+        copied(&texture, required, ctx)
+    }
+
+    /// The image with its whole mip chain, under `key`: itself when it has
+    /// one, else its pixels with the levels generated below them - uploaded
+    /// straight into the chain when they are on the CPU with no upload yet
+    /// (a loaded file: a model's texture, an environment map), copied from
+    /// its texture otherwise. For a reader that samples above level 0 - no
+    /// other texture has levels. A format nothing renders `vec4f` into has
+    /// no levels to make. See `240-Mipmaps Where Read.md`.
+    pub fn mipmapped(&self, key: Key, ctx: &mut FrameContext<'_>) -> Result<ImageData> {
+        let features = ctx.gpu.device.features();
+        let mipmapped_spec = |size, format| TextureSpec {
+            size,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            mip_level_count: max_mip_levels(size),
+        };
+        if let ImageContent::Cpu(cpu) = &self.content
+            && self.existing_upload(ctx).is_none()
+        {
+            let format = self.color_space.default_texture_format();
+            if !renders_as_float(format, features) {
+                return Ok(ImageData { key, ..self.clone() });
+            }
+            let destination = ctx.acquire_texture(&mipmapped_spec(self.size()?, format))?;
+            write_cpu_pixels(ctx, &destination, cpu, format)?;
+            ctx.generate_mipmaps(&destination)?;
+            return Ok(ImageData::from_gpu(key, destination, self.color_space));
+        }
+        let source = self.to_gpu_texture(ctx)?;
+        let size = source.spec().size;
+        if source.mip_level_count() == max_mip_levels(size)
+            || !renders_as_float(source.format(), features)
+        {
+            return Ok(ImageData { key, ..self.clone() });
+        }
+        let destination = ctx.acquire_texture(&mipmapped_spec(size, source.format()))?;
+        copy_level_zero(&source, &destination, ctx)?;
+        ctx.generate_mipmaps(&destination)?;
+        Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
 
     /// The format of its texture: its own, or the one its pixels are
@@ -327,8 +370,22 @@ impl ImageData {
             usage: source.usage()
                 | wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING,
-            mip_level_count: max_mip_levels(target_size),
+            mip_level_count: 1,
         })?;
+        // Shrinking with a Linear filter, the blit reads the source's levels
+        // (`blit.wgsl`).
+        let source_size = source.spec().size;
+        let shrinks = target_size.width() < source_size.width()
+            || target_size.height() < source_size.height();
+        let mipmapped_source = if shrinks && filter == InterpolationFilter::Linear {
+            Some(
+                self.mipmapped(Key::of(&("mipmapped", self.key)), ctx)?
+                    .to_gpu_texture(ctx)?,
+            )
+        } else {
+            None
+        };
+        let source = mipmapped_source.as_ref().unwrap_or(source);
 
         ctx.blit(
             source.whole_view(),
@@ -340,7 +397,6 @@ impl ImageData {
                 source_is_srgb: false,
             },
         )?;
-        ctx.generate_mipmaps(&destination)?;
 
         Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
@@ -791,29 +847,39 @@ fn readback_bytes_per_row(size: ImageSize) -> (u32, u32) {
     (unpadded, padded_bytes_per_row(unpadded))
 }
 
-/// `source` copied on the GPU into a fresh texture `required` allows, which a
-/// consuming op can write while the original stays intact. Only mip 0 is
-/// copied: the writer regenerates the others. Errs on a conversion the
-/// blitter cannot do.
+/// `source` copied on the GPU into a fresh single-level texture `required`
+/// allows, which a consuming op can write while the original stays intact.
+/// Errs on a conversion the blitter cannot do.
 fn copied(
     source: &PooledTexture,
     required: TextureRequirement,
     ctx: &mut FrameContext<'_>,
 ) -> Result<PooledTexture> {
     let features = ctx.gpu.device.features();
-
-    // `copy_texture_to_texture` when the formats match and the source allows
-    // it (`COPY_SRC`), otherwise a blit render pass, which converts. Depth
-    // sources always allow it - see `OpUninitializedDepth` - since depth
-    // formats can't blit.
-    let copies_directly = source.format() == required.format
-        && source.usage().contains(wgpu::TextureUsages::COPY_SRC);
-    if !copies_directly {
+    if !copies_directly(source, required.format) {
         verify_blittable(source.format(), required.format, features)?;
     }
     let destination = ctx.acquire_texture(&writable_spec(source.spec(), required, features))?;
+    copy_level_zero(source, &destination, ctx)?;
+    Ok(destination)
+}
+
+/// `copy_texture_to_texture` when the formats match and the source allows it
+/// (`COPY_SRC`), otherwise a blit render pass, which converts. Depth sources
+/// always allow it - see `OpUninitializedDepth` - since depth formats can't
+/// blit.
+fn copies_directly(source: &PooledTexture, format: wgpu::TextureFormat) -> bool {
+    source.format() == format && source.usage().contains(wgpu::TextureUsages::COPY_SRC)
+}
+
+/// Level 0 of `source` copied into level 0 of `destination`, of its size.
+fn copy_level_zero(
+    source: &PooledTexture,
+    destination: &PooledTexture,
+    ctx: &mut FrameContext<'_>,
+) -> Result<()> {
     ctx.frame.count(Counter::TextureCopies);
-    if copies_directly {
+    if copies_directly(source, destination.format()) {
         ctx.frame.encoder().copy_texture_to_texture(
             source.as_image_copy(),
             destination.as_image_copy(),
@@ -822,11 +888,11 @@ fn copied(
     } else {
         ctx.blit(
             source.whole_view(),
-            &destination,
+            destination,
             BlitSettings::exact_copy(source.spec().size),
         )?;
     }
-    Ok(destination)
+    Ok(())
 }
 
 /// The blitter samples its source as float and writes `vec4f` into its
@@ -873,9 +939,7 @@ fn renders_as_float(format: wgpu::TextureFormat, features: wgpu::Features) -> bo
     samples_as_float(format) && is_renderable(format, features)
 }
 
-/// `spec` with `RENDER_ATTACHMENT` where its format can be rendered to, and
-/// with a single mip level, which `generate_mipmaps` skips, where its mipmaps
-/// cannot be generated - by rendering `vec4f` into it.
+/// `spec` with `RENDER_ATTACHMENT` where its format can be rendered to.
 pub(crate) fn with_render_usage_where_supported(
     spec: TextureSpec,
     features: wgpu::Features,
@@ -885,11 +949,6 @@ pub(crate) fn with_render_usage_where_supported(
             spec.usage | wgpu::TextureUsages::RENDER_ATTACHMENT
         } else {
             spec.usage
-        },
-        mip_level_count: if renders_as_float(spec.format, features) {
-            spec.mip_level_count
-        } else {
-            1
         },
         ..spec
     }
@@ -958,7 +1017,6 @@ fn convert_cpu_image_to_gpu(
     let texture =
         ctx.acquire_texture(&upload_spec(ImageSize::new_clamped(width, height), format))?;
     write_cpu_pixels(ctx, &texture, cpu, format)?;
-    ctx.generate_mipmaps(&texture)?;
     Ok(texture)
 }
 
@@ -1003,14 +1061,13 @@ pub(crate) fn upload_spec(size: ImageSize, format: wgpu::TextureFormat) -> Textu
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             // A pass writing a copy of the upload copies it, rather than blitting it.
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::RENDER_ATTACHMENT, // Needed for mipmap generation
-        mip_level_count: max_mip_levels(size),
+            | wgpu::TextureUsages::COPY_SRC,
+        mip_level_count: 1,
     }
 }
 
-/// A texture of `spec`'s size that `required` allows, plus the usages a copy
-/// into it, a blit and mipmap generation need where its format allows them
+/// A single-level texture of `spec`'s size that `required` allows, plus the
+/// usages a copy into it and a blit need where its format allows them
 /// (`with_render_usage_where_supported`). In `spec`'s format it keeps `spec`'s usages;
 /// in another, only those every image has, since the source's may not be
 /// supported by the new format.
@@ -1028,6 +1085,7 @@ fn writable_spec(
         TextureSpec {
             format: required.format,
             usage: kept_usage | required.usage | wgpu::TextureUsages::COPY_DST,
+            mip_level_count: 1,
             ..spec
         },
         features,
@@ -1183,6 +1241,48 @@ mod tests {
             assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *upload);
         });
         assert_eq!(store.bytes_in_use().vram, 2 * texture_bytes(&spec));
+    }
+
+    /// Mipmapping gives the same pixels with the whole chain below them, and
+    /// an image that has its chain is its own mipmapped image.
+    #[test]
+    fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image = red(1);
+            let mipmapped = image.mipmapped(Key::of(&2u8), ctx).unwrap();
+            let texture = mipmapped.to_gpu_texture(ctx).unwrap();
+            assert_eq!(texture.mip_level_count(), max_mip_levels(image.size().unwrap()));
+            let pixels = mipmapped.to_cpu_image_rgba8(ctx).unwrap();
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+            let again = mipmapped.mipmapped(Key::of(&3u8), ctx).unwrap();
+            assert_eq!(*again.to_gpu_texture(ctx).unwrap(), *texture);
+
+            // Already on the GPU, its pixels are copied into the chain.
+            let on_the_gpu = storage_image(ctx);
+            let mipmapped = on_the_gpu.mipmapped(Key::of(&4u8), ctx).unwrap();
+            let texture = mipmapped.to_gpu_texture(ctx).unwrap();
+            assert_eq!(texture.mip_level_count(), max_mip_levels(on_the_gpu.size().unwrap()));
+            let pixels = mipmapped.to_cpu_image_rgba8(ctx).unwrap();
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        });
+    }
+
+    /// Writing only level 0 would leave the levels below stale: a mipmapped
+    /// image held alone is still copied to be written.
+    #[test]
+    fn a_mipmapped_image_is_not_written_in_place() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let mipmapped = red(1).mipmapped(Key::of(&2u8), ctx).unwrap();
+            let texture = mipmapped.to_gpu_texture(ctx).unwrap();
+            let written = mipmapped
+                .into_writable(Key::of(&3u8), WriteMode::Update, render_target(), ctx)
+                .unwrap();
+            assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *texture);
+        });
     }
 
     /// A storage texture the writer holds alone is written in place.
