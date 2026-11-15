@@ -85,7 +85,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let other = cli.ab.as_deref().map(from_workspace_root).transpose()?;
     enter_crate_root()?;
     if let Some(saved_run) = cli.budgets.saved_run_of(BENCH_NAME)? {
-        return record_budgets_from(cli.budgets.kind(), &saved_run);
+        return record_budgets_from(cli.budgets.kind(), &saved_run, cli.budgets.raises());
     }
     let baseline: Option<BenchmarkReport> = files.read_baseline()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
@@ -137,6 +137,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
             Path::new(BUDGETS_FILE),
             &section,
             &group_budgets(kind, &complete_groups, &run.tests),
+            cli.budgets.raises(),
         ),
         BudgetAction::Verify => bench.verify_budgets(kind, &section, &complete_groups, &run.tests),
     };

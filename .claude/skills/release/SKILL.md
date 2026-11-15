@@ -38,7 +38,7 @@ In `CHANGELOG.md`, the `Unreleased` section becomes the version's section:
 On the dev machine, plugged in and out of power saving (both benches refuse budgets otherwise), from `src/`:
 
 - `cargo bench --workspace --bench benchmark -- --verify-budgets --out ../benchmarks/<number>`: each bench writes its file in that folder (`tests.json`, `editor.json`).
-- A budget over: measure again before anything (the bench already did once); a regression that persists is fixed before the release, or raised with `--update-budgets` and its reason, with the user.
+- A budget over: measure again before anything (the bench already did once); a regression that persists is fixed before the release, or raised with `--update-budgets --allow-raise` and its reason, with the user.
 - A machine with no timing budget yet: `--update-budgets` records them (`guidelines/profiling.md`).
 - Compare against the previous release's files and those of a release about a year back, when they come from this machine (`--compare <folder>`, which refuses another machine's): tell the user what changed significantly.
 

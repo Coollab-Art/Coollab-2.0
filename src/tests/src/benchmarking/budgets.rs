@@ -8,7 +8,8 @@ use super::Bench;
 use crate::Result;
 use benchmark::{
     BenchmarkReport, Budget, BudgetAction, BudgetKind, GroupBudgets, MEMORY_TOLERANCE, Phase,
-    TestMeasurements, read_report, record_budgets, spread_tolerance, verify_timings_reliable,
+    Raises, TestMeasurements, read_report, record_budgets, spread_tolerance,
+    verify_timings_reliable,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -102,7 +103,11 @@ pub(super) fn group_budgets(
 
 /// Records the budgets of every group `saved_run` measured whole, without
 /// measuring anything: what `--update-budgets --from` does.
-pub(super) fn record_budgets_from(kind: BudgetKind, saved_run: &Path) -> Result<()> {
+pub(super) fn record_budgets_from(
+    kind: BudgetKind,
+    saved_run: &Path,
+    raises: Raises,
+) -> Result<()> {
     let report: BenchmarkReport = read_report(saved_run)?;
     if report.complete_groups.is_empty() {
         return Err(user_error!(
@@ -118,6 +123,7 @@ pub(super) fn record_budgets_from(kind: BudgetKind, saved_run: &Path) -> Result<
         Path::new(BUDGETS_FILE),
         &kind.section(&report.machine, report.build_profile),
         &group_budgets(kind, &report.complete_groups, &report.tests),
+        raises,
     )
 }
 

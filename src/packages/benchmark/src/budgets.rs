@@ -151,6 +151,36 @@ impl Budgets {
         text
     }
 
+    /// Replaces `group`'s budgets in `section` with `measured`: a metric no
+    /// longer measured goes with them. Unless `raises` records them, a
+    /// metric measured above its budget keeps it; those are returned, each
+    /// with its measure.
+    pub fn record_group(
+        &mut self,
+        section: &str,
+        group: &str,
+        mut measured: BTreeMap<String, Budget>,
+        raises: Raises,
+    ) -> Vec<(String, Budget, f64)> {
+        let mut kept = Vec::new();
+        let previous = self
+            .sections
+            .get(section)
+            .and_then(|groups| groups.get(group));
+        if let (Raises::Kept, Some(previous)) = (raises, previous) {
+            for (metric, budget) in &mut measured {
+                if let Some(&before) = previous.get(metric)
+                    && budget.value > before.value
+                {
+                    kept.push((metric.clone(), before, budget.value));
+                    *budget = before;
+                }
+            }
+        }
+        self.set_group(section, group, measured);
+        kept
+    }
+
     /// Replaces `group`'s budgets in `section`: a metric no longer measured
     /// goes with them.
     pub fn set_group(&mut self, section: &str, group: &str, budgets: BTreeMap<String, Budget>) {
@@ -159,6 +189,14 @@ impl Budgets {
             .or_default()
             .insert(group.to_owned(), budgets);
     }
+}
+
+/// What recording budgets does with a metric measured above its budget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raises {
+    /// Keeps the budget: a raise is a decision, made with `--allow-raise`.
+    Kept,
+    Recorded,
 }
 
 /// How far above its budget a heap or an allocation count may land,
@@ -178,10 +216,15 @@ pub struct BudgetArgs {
     pub verify_budgets: bool,
 
     /// Record what ran as its budgets in `budgets.toml`, for this platform
-    /// (memory) or this machine (timings). Say why in the commit message when
-    /// a budget goes up
+    /// (memory) or this machine (timings): those it lowers and those it adds,
+    /// keeping the ones measured higher unless `--allow-raise`
     #[arg(long, conflicts_with = "verify_budgets")]
     pub update_budgets: bool,
+
+    /// With `--update-budgets`: also record the budgets measured above what
+    /// they were, which it otherwise keeps. Say why in the commit message
+    #[arg(long, requires = "update_budgets")]
+    pub allow_raise: bool,
 
     /// With `--update-budgets`: record them from DIR/<bench>.json, an earlier
     /// `--out DIR` run, instead of measuring again - for the machine and the
@@ -218,6 +261,14 @@ impl BudgetArgs {
             .as_deref()
             .map(|folder| Ok(from_workspace_root(folder)?.join(format!("{bench}.json"))))
             .transpose()
+    }
+
+    pub fn raises(&self) -> Raises {
+        if self.allow_raise {
+            Raises::Recorded
+        } else {
+            Raises::Kept
+        }
     }
 
     pub fn action(&self) -> BudgetAction {
@@ -288,10 +339,22 @@ pub type GroupBudgets = BTreeMap<String, BTreeMap<String, Budget>>;
 
 /// Records `measured` as the budgets of its groups in `section` of `file`.
 #[expect(clippy::print_stdout, reason = "a bench's report, to its terminal")]
-pub fn record_budgets(file: &Path, section: &str, measured: &GroupBudgets) -> Result<()> {
+pub fn record_budgets(
+    file: &Path,
+    section: &str,
+    measured: &GroupBudgets,
+    raises: Raises,
+) -> Result<()> {
     let mut budgets = Budgets::read(file)?;
     for (group, metrics) in measured {
-        budgets.set_group(section, group, metrics.clone());
+        for (metric, budget, measure) in
+            budgets.record_group(section, group, metrics.clone(), raises)
+        {
+            println!(
+                "  {group}  {metric}: {measure:.4} above its budget {:.4}, kept: `--allow-raise` records it",
+                budget.value
+            );
+        }
     }
     budgets.write(file)?;
     println!(
@@ -476,5 +539,46 @@ mod tests {
             .verdict,
             Verdict::Unbudgeted
         );
+    }
+
+    /// Recording lowers a budget, adds a new one and drops one no longer
+    /// measured, but keeps a budget measured higher unless raises are
+    /// allowed.
+    #[test]
+    fn recording_keeps_a_raise_unless_allowed() {
+        let budget = |value: f64| Budget {
+            value,
+            tolerance: 0.1,
+        };
+        let mut budgets = Budgets::default();
+        budgets.set_group(
+            "windows",
+            "group",
+            BTreeMap::from([
+                ("faster".to_owned(), budget(10.0)),
+                ("slower".to_owned(), budget(10.0)),
+                ("gone".to_owned(), budget(10.0)),
+            ]),
+        );
+        let measured = BTreeMap::from([
+            ("faster".to_owned(), budget(8.0)),
+            ("slower".to_owned(), budget(12.0)),
+            ("new".to_owned(), budget(5.0)),
+        ]);
+
+        let kept = budgets.record_group("windows", "group", measured.clone(), Raises::Kept);
+        assert_eq!(kept, vec![("slower".to_owned(), budget(10.0), 12.0)]);
+        assert_eq!(
+            budgets.sections["windows"]["group"],
+            BTreeMap::from([
+                ("faster".to_owned(), budget(8.0)),
+                ("slower".to_owned(), budget(10.0)),
+                ("new".to_owned(), budget(5.0)),
+            ])
+        );
+
+        let kept = budgets.record_group("windows", "group", measured.clone(), Raises::Recorded);
+        assert!(kept.is_empty());
+        assert_eq!(budgets.sections["windows"]["group"], measured);
     }
 }

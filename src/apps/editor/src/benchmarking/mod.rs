@@ -12,8 +12,8 @@ mod scenarios;
 use crate::test_harness::shared_gpu;
 use benchmark::{
     BenchOutputs, Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator,
-    GroupBudgets, MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
-    record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
+    GroupBudgets, MEMORY_TOLERANCE, MachineInfo, Raises, ScenarioMeasurements, ScenarioReport,
+    read_report, record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
 };
 use clap::Parser;
 use machine_info::PowerState;
@@ -83,7 +83,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     }
     let is_picked = |name: &str| cli.scenario.as_ref().is_none_or(|text| name.contains(text));
     if let Some(saved_run) = cli.budgets.saved_run_of(BENCH_NAME)? {
-        return record_budgets_from(kind, &saved_run, is_picked);
+        return record_budgets_from(kind, &saved_run, is_picked, cli.budgets.raises());
     }
     let files = cli.outputs.files_of(BENCH_NAME)?;
     let baseline: Option<ScenarioReport> = files.read_baseline()?;
@@ -129,7 +129,12 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let measured = scenario_budgets(kind, &report.scenarios);
     match action {
         BudgetAction::None => Ok(()),
-        BudgetAction::Record => record_budgets(Path::new(BUDGETS_FILE), &section, &measured),
+        BudgetAction::Record => record_budgets(
+            Path::new(BUDGETS_FILE),
+            &section,
+            &measured,
+            cli.budgets.raises(),
+        ),
         BudgetAction::Verify => {
             verify_budgets(Path::new(BUDGETS_FILE), &section, &measured, |over| {
                 let again: Vec<&Scenario> = scenarios
@@ -153,6 +158,7 @@ fn record_budgets_from(
     kind: BudgetKind,
     saved_run: &Path,
     is_picked: impl Fn(&str) -> bool,
+    raises: Raises,
 ) -> Result<()> {
     let mut report: ScenarioReport = read_report(saved_run)?;
     report.scenarios.retain(|name, _| is_picked(name));
@@ -169,6 +175,7 @@ fn record_budgets_from(
         Path::new(BUDGETS_FILE),
         &kind.section(&report.machine, report.build_profile),
         &scenario_budgets(kind, &report.scenarios),
+        raises,
     )
 }
 
