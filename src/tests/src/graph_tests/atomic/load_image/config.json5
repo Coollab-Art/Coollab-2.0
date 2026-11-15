@@ -1,0 +1,10 @@
+[
+  {
+    frames: [0, 2],
+    // The image is not the render size: fitted once, then kept - the first
+    // frame asks for it, the second keeps it, the third finds it.
+    counters: {
+      "2": { Resizes: 0, OpsExecuted: 0 },
+    },
+  },
+]

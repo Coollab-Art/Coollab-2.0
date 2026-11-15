@@ -429,7 +429,7 @@ impl Runtime {
         // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
         // them into render_size here, in one place, instead of injecting a resize node
-        // into the graph. `resized()` is a no-op clone when sizes already match.
+        // into the graph, kept like an op's output so a still graph resizes it once.
         // See `81-Render Size at the Output Boundary.md`.
         let fit_to_render_size = ResizeBehaviour {
             placement: ResizePlacement::Fit,
@@ -441,7 +441,7 @@ impl Runtime {
             Some(render_size),
             profiler,
             |output, ctx| match output.map(|output| output.data.data) {
-                Some(Data::Image(image_data)) => Ok(Some(image_data.resized(
+                Some(Data::Image(image_data)) => Ok(Some(image_data.fitted_to_render_size(
                     render_size,
                     fit_to_render_size,
                     ctx,

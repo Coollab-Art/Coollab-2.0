@@ -42,6 +42,9 @@ pub enum Counter {
     InPlaceWrites,
     /// A store entry dropped to fit the memory budget.
     Evictions,
+    /// An image resized, on the CPU or the GPU: by an op, or to fit the
+    /// render size at the output.
+    Resizes,
 }
 
 /// One count per counter, and per counter and op kind: dense, so counting is
