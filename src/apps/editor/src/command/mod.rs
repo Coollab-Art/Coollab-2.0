@@ -645,10 +645,10 @@ pub fn execute(command: Box<dyn Command>, ctx: &mut CommandContext) -> Result<Co
     }
     let coalesce = command.coalesce();
     let now = ctx.now_in_seconds();
-    ctx.history.begin_entry(ctx.document);
+    ctx.history.begin_entry(ctx.document, coalesce, now)?;
     match ctx.execute_in_current_history_entry(command) {
         Ok(outcome) => {
-            ctx.history.commit_entry(ctx.document, coalesce, now)?;
+            ctx.history.commit_entry(ctx.document)?;
             Ok(outcome)
         }
         Err(error) => {

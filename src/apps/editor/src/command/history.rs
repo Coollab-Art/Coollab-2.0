@@ -5,9 +5,10 @@
 //! and `209-Undo Scope and Drag Preview.md`.
 
 use super::{Coalesce, CoalesceKey};
-use crate::document::{Changes, Document, NOT_UNDOABLE};
+use crate::document::{BeforeFirstCommit, Changes, Document, NOT_UNDOABLE};
 use loro::{Frontiers, UndoManager};
-use utils::{Result, ResultExt};
+use std::sync::{Arc, Mutex};
+use utils::{Result, ResultExt, lock};
 
 /// The origins of the commits undo must not record - a failed command taken
 /// back, what undo keeps of others' changes - all starting with
@@ -16,9 +17,12 @@ const ROLLED_BACK: &str = "not-undoable:rolled-back";
 const KEPT_THROUGH_UNDO: &str = "not-undoable:kept-through-undo";
 
 pub struct History {
-    manager: UndoManager,
-    /// The version before the command being executed.
-    before_entry: Option<Frontiers>,
+    /// Shared with what opens an entry's undo group at its first commit
+    /// (`begin_entry`).
+    manager: Arc<Mutex<UndoManager>>,
+    /// The command being executed, from `begin_entry` to its commit or
+    /// rollback.
+    entry: Option<OpenEntry>,
     /// The last committed entry that may still absorb a coalescing command:
     /// its key, when it was committed, and its gesture number. While it is
     /// set, the manager's group is open. Cleared by anything that makes the
@@ -27,6 +31,16 @@ pub struct History {
     last_coalesce: Option<OpenGesture>,
     /// Numbers each gesture entry, for [`History::gesture`].
     gestures_started: u64,
+}
+
+struct OpenEntry {
+    /// The version before the command.
+    before: Frontiers,
+    coalesce: Option<Coalesce>,
+    now_in_seconds: f64,
+    /// It merges into the gesture still open, rather than opening an undo
+    /// entry of its own.
+    joins_gesture: bool,
 }
 
 struct OpenGesture {
@@ -43,19 +57,19 @@ impl History {
         // Loro keeps 100 by default; the history had no limit.
         manager.set_max_undo_steps(usize::MAX);
         Self {
-            manager,
-            before_entry: None,
+            manager: Arc::new(Mutex::new(manager)),
+            entry: None,
             last_coalesce: None,
             gestures_started: 0,
         }
     }
 
     pub fn can_undo(&self) -> bool {
-        self.manager.can_undo()
+        lock(&self.manager).can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.manager.can_redo()
+        lock(&self.manager).can_redo()
     }
 
     /// The gesture the last command joined, while one is open: the same
@@ -66,68 +80,110 @@ impl History {
         self.last_coalesce.as_ref().map(|gesture| gesture.number)
     }
 
-    pub(crate) fn begin_entry(&mut self, document: &Document) {
-        self.before_entry = Some(document.loro().oplog_frontiers());
-    }
-
-    /// Commits the command's edits as one entry. A command that changed
-    /// nothing leaves nothing to undo, and a coalescing command merges into
-    /// the previous entry when the key matches and, if there is an idle
-    /// timeout, it has not elapsed. Decided here, right before
-    /// `LoroDoc::commit`, not in `begin_entry`: Loro's `group_start` only
-    /// marks where a group begins and the group holds what is *committed*
-    /// while it is open, so deciding earlier would close a gesture's group for
-    /// a command that turns out to change nothing.
-    pub(crate) fn commit_entry(
+    /// Opens the entry of a command about to run: each of its edits commits,
+    /// and all of them fall in one undo entry - a new one, or the gesture
+    /// still open when `coalesce` continues it (same key, within its idle
+    /// timeout). The undo group opens right before the first commit, so a
+    /// command that changes nothing leaves no entry, and keeps a gesture
+    /// open: Loro's group holds what is committed while it is open.
+    pub(crate) fn begin_entry(
         &mut self,
-        document: &Document,
+        document: &mut Document,
         coalesce: Option<Coalesce>,
         now_in_seconds: f64,
     ) -> Result<()> {
-        self.before_entry = None;
-        if !document.has_uncommitted_edits() {
-            return Ok(());
-        }
-        let number = match (&coalesce, &self.last_coalesce) {
-            (Some(coalesce), Some(last))
-                if coalesce.key == last.key
+        // A checkout (comparing versions, `conflicts_since`) leaves the
+        // manager unable to open a group, or to record the next commit, until
+        // it marks where the history stands: here, nothing is pending.
+        lock(&self.manager)
+            .record_new_checkpoint()
+            .internal_context("could not mark the start of an undo entry")?;
+        let joins_gesture = match (&coalesce, &self.last_coalesce) {
+            (Some(coalesce), Some(last)) => {
+                coalesce.key == last.key
                     && coalesce.idle_timeout.is_none_or(|timeout| {
                         now_in_seconds - last.committed_at < timeout.as_secs_f64()
-                    }) =>
-            {
-                last.number
+                    })
             }
-            _ => {
-                // The edits are not committed yet, so a group started now
-                // holds them.
-                self.manager.group_end();
-                if coalesce.is_some() {
-                    self.manager
-                        .group_start()
-                        .internal_context("could not start an undo entry")?;
-                }
-                self.gestures_started += 1;
-                self.gestures_started
-            }
+            _ => false,
         };
-        document.commit(None);
-        self.last_coalesce = coalesce.map(|coalesce| OpenGesture {
-            key: coalesce.key,
-            committed_at: now_in_seconds,
-            number,
+        let hook: Option<BeforeFirstCommit> = (!joins_gesture).then(|| {
+            let manager = self.manager.clone();
+            Box::new(move || {
+                let mut manager = lock(&manager);
+                manager.group_end();
+                manager
+                    .group_start()
+                    .internal_context("could not start an undo entry")
+            }) as BeforeFirstCommit
+        });
+        document.run_before_first_commit(hook);
+        self.entry = Some(OpenEntry {
+            before: document.loro().oplog_frontiers(),
+            coalesce,
+            now_in_seconds,
+            joins_gesture,
         });
         Ok(())
     }
 
-    /// Takes back what the entry being built has done so far, for a command
-    /// that failed part-way, so it leaves the document as it found it.
-    pub(crate) fn rollback_entry(&mut self, document: &mut Document) -> Result<()> {
-        match self.before_entry.take() {
-            Some(before) if document.has_uncommitted_edits() => {
-                document.revert_to(&before, ROLLED_BACK)
-            }
-            _ => Ok(()),
+    /// Ends the command's entry: a command that changed nothing leaves
+    /// nothing to undo; one that did closes its undo entry, unless it
+    /// coalesces, which leaves it open for the next command of its gesture.
+    pub(crate) fn commit_entry(&mut self, document: &mut Document) -> Result<()> {
+        document.run_before_first_commit(None);
+        let Some(entry) = self.entry.take() else {
+            return Ok(());
+        };
+        if !document.changed_since(&entry.before) {
+            return Ok(());
         }
+        let number = match (&self.last_coalesce, entry.joins_gesture) {
+            (Some(last), true) => last.number,
+            _ => {
+                self.gestures_started += 1;
+                self.gestures_started
+            }
+        };
+        match entry.coalesce {
+            Some(coalesce) => {
+                self.last_coalesce = Some(OpenGesture {
+                    key: coalesce.key,
+                    committed_at: entry.now_in_seconds,
+                    number,
+                });
+            }
+            None => {
+                self.last_coalesce = None;
+                lock(&self.manager).group_end();
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes back what the entry being built has done so far, for a command
+    /// that failed part-way, so it leaves the document as it found it - and
+    /// no undo entry: one it opened, now empty in effect, would cost an undo
+    /// that does nothing, so it is consumed.
+    pub(crate) fn rollback_entry(&mut self, document: &mut Document) -> Result<()> {
+        document.run_before_first_commit(None);
+        let Some(entry) = self.entry.take() else {
+            return Ok(());
+        };
+        if !document.changed_since(&entry.before) {
+            return Ok(());
+        }
+        if !entry.joins_gesture {
+            self.last_coalesce = None;
+            lock(&self.manager).group_end();
+        }
+        document.revert_to(&entry.before, ROLLED_BACK)?;
+        if !entry.joins_gesture {
+            lock(&self.manager)
+                .undo()
+                .internal_context("could not drop the undo entry of a command that failed")?;
+        }
+        Ok(())
     }
 
     /// Returns what the undo changed, to show the user.
@@ -145,9 +201,12 @@ impl History {
         step: fn(&mut UndoManager) -> loro::LoroResult<bool>,
     ) -> Result<Changes> {
         self.last_coalesce = None;
-        self.manager.group_end();
         let before = document.loro().oplog_frontiers();
-        step(&mut self.manager).internal_context("the undo history could not be applied")?;
+        {
+            let mut manager = lock(&self.manager);
+            manager.group_end();
+            step(&mut manager).internal_context("the undo history could not be applied")?;
+        }
         document.finish_undo(&before, KEPT_THROUGH_UNDO)
     }
 
@@ -161,7 +220,7 @@ impl History {
             .is_some_and(|last| last.key == *key)
         {
             self.last_coalesce = None;
-            self.manager.group_end();
+            lock(&self.manager).group_end();
         }
     }
 
@@ -170,13 +229,13 @@ impl History {
     /// its own.
     pub(crate) fn end_gesture(&mut self) {
         self.last_coalesce = None;
-        self.manager.group_end();
+        lock(&self.manager).group_end();
     }
 
     /// How many entries undo can walk back.
     #[cfg(test)]
     fn entries(&self) -> usize {
-        self.manager.undo_count()
+        lock(&self.manager).undo_count()
     }
 }
 
@@ -218,11 +277,11 @@ mod tests {
         coalesce: Option<Coalesce>,
         now: f64,
     ) {
-        history.begin_entry(document);
+        history.begin_entry(document, coalesce, now).unwrap();
         for edit in edits {
             edit.apply(document).unwrap();
         }
-        history.commit_entry(document, coalesce, now).unwrap();
+        history.commit_entry(document).unwrap();
     }
 
     fn move_to(id: NodeId, x: f32) -> Edit {
@@ -481,7 +540,7 @@ mod tests {
         let (mut document, mut history, mut minter, ids) = fixture(1);
         let before = positions(&document);
 
-        history.begin_entry(&document);
+        history.begin_entry(&mut document, None, 0.0).unwrap();
         for edit in [move_to(ids[0], 10.0), move_to(ids[0], 20.0)] {
             edit.apply(&mut document).unwrap();
         }
@@ -491,6 +550,30 @@ mod tests {
 
         assert_eq!(positions(&document), before);
         assert!(!history.can_undo());
+    }
+
+    /// A command that failed part-way leaves no undo entry, not even one
+    /// that would do nothing: the next undo takes back the command before
+    /// it. Each edit commits, so the failed one's edits were in the history.
+    #[test]
+    fn a_rolled_back_entry_costs_no_undo() {
+        let (mut document, mut history, mut minter, ids) = fixture(1);
+        command(
+            &mut history,
+            &mut document,
+            vec![move_to(ids[0], 5.0)],
+            None,
+            0.0,
+        );
+
+        history.begin_entry(&mut document, None, 0.0).unwrap();
+        move_to(ids[0], 10.0).apply(&mut document).unwrap();
+        assert!(move_to(minter.mint(), 0.0).apply(&mut document).is_err());
+        history.rollback_entry(&mut document).unwrap();
+
+        assert_eq!(history.entries(), 1);
+        history.undo(&mut document).unwrap();
+        assert_eq!(document.graph().node(ids[0]).unwrap().pos, Pos2::ZERO);
     }
 
     /// Undo reverts my own changes, never a teammate's newer one: Alice

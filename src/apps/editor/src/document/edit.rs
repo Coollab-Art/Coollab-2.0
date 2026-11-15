@@ -288,6 +288,7 @@ impl Edit {
                 store::set_pin_value(loro, scene, id, input, value.as_ref())?;
             }
         }
+        document.commit_edit()?;
         // TODO(Document) A whole projection per edit makes a command of n edits quadratic: pasting 512 nodes takes 10 s in a debug build. Project once per command, or from Loro's events (`Benchmarking.md`).
         document.project()?;
         Ok(())
@@ -374,9 +375,9 @@ mod tests {
         ];
         for edit in edits {
             let before = shape(&document);
-            history.begin_entry(&document);
+            history.begin_entry(&mut document, None, 0.0).unwrap();
             edit.clone().apply(&mut document).unwrap();
-            history.commit_entry(&document, None, 0.0).unwrap();
+            history.commit_entry(&mut document).unwrap();
             let after = shape(&document);
             assert_ne!(before, after, "{edit:?} changed nothing");
             for _ in 0..2 {
@@ -404,9 +405,9 @@ mod tests {
         .unwrap();
         document.commit(None);
 
-        history.begin_entry(&document);
+        history.begin_entry(&mut document, None, 0.0).unwrap();
         Edit::RemoveNode(id).apply(&mut document).unwrap();
-        history.commit_entry(&document, None, 0.0).unwrap();
+        history.commit_entry(&mut document).unwrap();
         assert!(!document.graph().contains(id));
         history.undo(&mut document).unwrap();
 
@@ -498,9 +499,9 @@ mod tests {
             Edit::RemoveAsset(id),
         ] {
             let before = document.asset(id).cloned();
-            history.begin_entry(&document);
+            history.begin_entry(&mut document, None, 0.0).unwrap();
             edit.clone().apply(&mut document).unwrap();
-            history.commit_entry(&document, None, 0.0).unwrap();
+            history.commit_entry(&mut document).unwrap();
             let after = document.asset(id).cloned();
             assert_ne!(before, after, "{edit:?} changed nothing");
             history.undo(&mut document).unwrap();
@@ -523,14 +524,14 @@ mod tests {
         for set in [tags(&["Clips", "Clips/Day 1"]), tags(&["Clips"])] {
             let tags_of = |document: &Document| document.scene(scene).unwrap().tags().clone();
             let before = tags_of(&document);
-            history.begin_entry(&document);
+            history.begin_entry(&mut document, None, 0.0).unwrap();
             Edit::SetTags {
                 scene,
                 tags: set.clone(),
             }
             .apply(&mut document)
             .unwrap();
-            history.commit_entry(&document, None, 0.0).unwrap();
+            history.commit_entry(&mut document).unwrap();
             assert_eq!(tags_of(&document), set);
             history.undo(&mut document).unwrap();
             assert_eq!(tags_of(&document), before);

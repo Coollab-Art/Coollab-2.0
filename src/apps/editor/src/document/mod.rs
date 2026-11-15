@@ -81,7 +81,16 @@ pub struct Document {
     /// Bumped by every projection: what tells a cache of something derived
     /// from the document to derive it again.
     revision: u64,
+    /// Run right before the next edit's commit, once: what opens the undo
+    /// entry of the command being executed, only if it changes something
+    /// (`History::begin_entry`).
+    before_first_commit: Option<BeforeFirstCommit>,
+    /// The origin the edits commit under: `None` for an undoable command's.
+    edit_origin: Option<&'static str>,
 }
+
+/// What runs right before a command's first commit.
+pub(crate) type BeforeFirstCommit = Box<dyn FnOnce() -> Result<()> + Send>;
 
 /// What the project holds and nothing uses (`Document::unused`): what a
 /// cleanup offers to remove.
@@ -125,6 +134,8 @@ impl Document {
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             revision: 0,
+            before_first_commit: None,
+            edit_origin: None,
         }
     }
 
@@ -402,11 +413,11 @@ impl Document {
             return Ok(());
         }
         let before = self.loro.oplog_frontiers();
-        match edits.into_iter().try_for_each(|edit| edit.apply(self)) {
-            Ok(()) => {
-                self.commit(Some(UNRECORDED));
-                Ok(())
-            }
+        let origin = self.edit_origin.replace(UNRECORDED);
+        let applied = edits.into_iter().try_for_each(|edit| edit.apply(self));
+        self.edit_origin = origin;
+        match applied {
+            Ok(()) => Ok(()),
             Err(error) => {
                 self.revert_to(&before, UNRECORDED)?;
                 Err(error)
@@ -414,9 +425,29 @@ impl Document {
         }
     }
 
-    /// Whether edits were applied since the last commit.
-    pub(crate) fn has_uncommitted_edits(&self) -> bool {
-        self.loro.get_pending_txn_len() > 0
+    /// Whether something was committed since `version`.
+    pub(crate) fn changed_since(&self, version: &Frontiers) -> bool {
+        self.loro.oplog_frontiers() != *version
+    }
+
+    /// Sets what runs right before the next commit of an edit, once, or
+    /// clears it.
+    pub(crate) fn run_before_first_commit(&mut self, hook: Option<BeforeFirstCommit>) {
+        self.before_first_commit = hook;
+    }
+
+    /// Commits what an edit wrote, under the edits' origin, so what reads the
+    /// document next - the command's next edit - finds it. Runs what must
+    /// precede a command's first commit.
+    pub(crate) fn commit_edit(&mut self) -> Result<()> {
+        if self.loro.get_pending_txn_len() == 0 {
+            return Ok(());
+        }
+        if let Some(before_first_commit) = self.before_first_commit.take() {
+            before_first_commit()?;
+        }
+        self.commit(self.edit_origin);
+        Ok(())
     }
 
     /// Commits what the edits since the last commit wrote, under `origin`
