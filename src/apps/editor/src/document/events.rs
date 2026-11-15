@@ -2,9 +2,14 @@
 //! the containers and keys it touched, for the document to project only
 //! those. See `242-Projection from Change Events.md`.
 
+use super::store::wire_key_input;
+use super::{NodeId, SceneId};
+use egui_noodle::InPin;
 use loro::event::{Diff, DiffEvent};
-use loro::{Index, LoroDoc, Subscription};
+use loro::{ContainerID, Index, LoroDoc, Subscription};
 use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use utils::lock;
 
@@ -14,11 +19,11 @@ use utils::lock;
 pub(super) struct Touched {
     /// A scene added, removed, or its own fields changed (its name, its
     /// order, its source): read whole again.
-    pub scenes: BTreeSet<String>,
+    pub scenes: BTreeSet<SceneId>,
     /// By scene, the nodes added, removed or changed.
-    pub nodes: BTreeMap<String, BTreeSet<String>>,
-    /// By scene, the wires added or removed, by their key.
-    pub wires: BTreeMap<String, BTreeSet<String>>,
+    pub nodes: BTreeMap<SceneId, BTreeSet<NodeId>>,
+    /// By scene, the wires added or removed, by the input they go into.
+    pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
     pub assets: bool,
     pub sessions: bool,
     pub missing: bool,
@@ -37,49 +42,69 @@ impl Touched {
             && !self.unknown
     }
 
-    /// Notes what one event's diffs touched.
+    /// Notes what one event's diffs touched. What it can't place - a path,
+    /// a key or a kind of diff this version doesn't write - is `unknown`.
     fn note(&mut self, event: &DiffEvent<'_>) {
         for diff in &event.events {
-            let path: Vec<&str> = diff
-                .path
-                .iter()
-                .map(|(_, index)| match index {
-                    Index::Key(key) => key.as_str(),
-                    Index::Seq(_) | Index::Node(_) => "",
-                })
-                .collect();
-            let updated: Vec<String> = match &diff.diff {
-                Diff::Map(map) => map.updated.keys().map(|key| key.to_string()).collect(),
-                _ => Vec::new(),
-            };
-            match path.as_slice() {
-                ["scenes"] => self.scenes.extend(updated),
-                ["scenes", scene] | ["scenes", scene, "tags", ..] => {
-                    self.scenes.insert((*scene).to_owned());
-                }
-                ["scenes", scene, "nodes"] => self
-                    .nodes
-                    .entry((*scene).to_owned())
-                    .or_default()
-                    .extend(updated),
-                ["scenes", scene, "nodes", node, ..] => {
-                    self.nodes
-                        .entry((*scene).to_owned())
-                        .or_default()
-                        .insert((*node).to_owned());
-                }
-                ["scenes", scene, "wires"] => self
-                    .wires
-                    .entry((*scene).to_owned())
-                    .or_default()
-                    .extend(updated),
-                ["assets", ..] => self.assets = true,
-                ["sessions", ..] => self.sessions = true,
-                ["missing", ..] => self.missing = true,
-                _ => self.unknown = true,
+            if self.note_diff(diff.path, &diff.diff).is_none() {
+                self.unknown = true;
             }
         }
     }
+
+    fn note_diff(&mut self, path: &[(ContainerID, Index)], diff: &Diff<'_>) -> Option<()> {
+        let path: Vec<&str> = path
+            .iter()
+            .map(|(_, index)| match index {
+                Index::Key(key) => key.as_str(),
+                Index::Seq(_) | Index::Node(_) => "",
+            })
+            .collect();
+        // Only asked for at the paths that hold maps.
+        let updated = || -> Option<Vec<&str>> {
+            match diff {
+                Diff::Map(map) => Some(map.updated.keys().map(|key| &**key).collect()),
+                _ => None,
+            }
+        };
+        match path.as_slice() {
+            ["scenes"] => {
+                for scene in updated()? {
+                    self.scenes.insert(parse(scene)?);
+                }
+            }
+            ["scenes", scene] | ["scenes", scene, "tags", ..] => {
+                self.scenes.insert(parse(scene)?);
+            }
+            ["scenes", scene, "nodes"] => {
+                let nodes = updated()?
+                    .into_iter()
+                    .map(parse)
+                    .collect::<Option<Vec<NodeId>>>()?;
+                self.nodes.entry(parse(scene)?).or_default().extend(nodes);
+            }
+            ["scenes", scene, "nodes", node, ..] => {
+                let node = parse(node)?;
+                self.nodes.entry(parse(scene)?).or_default().insert(node);
+            }
+            ["scenes", scene, "wires"] => {
+                let inputs = updated()?
+                    .into_iter()
+                    .map(|key| wire_key_input(key).ok())
+                    .collect::<Option<Vec<_>>>()?;
+                self.wires.entry(parse(scene)?).or_default().extend(inputs);
+            }
+            ["assets", ..] => self.assets = true,
+            ["sessions", ..] => self.sessions = true,
+            ["missing", ..] => self.missing = true,
+            _ => return None,
+        }
+        Some(())
+    }
+}
+
+fn parse<T: FromStr>(key: &str) -> Option<T> {
+    key.parse().ok()
 }
 
 /// What the document's Loro events touched, gathered as they come: Loro
@@ -103,6 +128,12 @@ impl ChangeEvents {
 
     /// What was touched since the last take.
     pub fn take(&self) -> Touched {
-        std::mem::take(&mut *lock(&self.touched))
+        mem::take(&mut *lock(&self.touched))
+    }
+
+    /// Makes the next take read the whole document again: what a projection
+    /// that failed half-way leaves to do.
+    pub fn touch_everything(&self) {
+        lock(&self.touched).unknown = true;
     }
 }

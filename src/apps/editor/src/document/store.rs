@@ -454,9 +454,9 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
 pub(super) fn node_read(
     doc: &LoroDoc,
     scene: SceneId,
-    node: &str,
+    node: NodeId,
 ) -> Result<Option<serde_json::Value>> {
-    match scene_child(doc, scene, NODES)?.get(node) {
+    match scene_child(doc, scene, NODES)?.get(&node.to_string()) {
         Some(ValueOrContainer::Container(Container::Map(map))) => {
             Ok(Some(from_loro(map.get_deep_value())?))
         }
@@ -465,11 +465,16 @@ pub(super) fn node_read(
     }
 }
 
-/// The wire keyed `key` of the graph scene `scene`: the wire into that
-/// input, `None` once it is not there.
-pub(super) fn wire_read(doc: &LoroDoc, scene: SceneId, key: &str) -> Result<Option<Wire<NodeId>>> {
-    match scene_child(doc, scene, WIRES)?.get(key) {
-        Some(ValueOrContainer::Value(value)) => Ok(Some(parse_wire(key, from_loro(value)?)?)),
+/// The wire into `to` of the graph scene `scene`, `None` once it is not
+/// there.
+pub(super) fn wire_read(
+    doc: &LoroDoc,
+    scene: SceneId,
+    to: InPin<NodeId>,
+) -> Result<Option<Wire<NodeId>>> {
+    let key = wire_key(to);
+    match scene_child(doc, scene, WIRES)?.get(&key) {
+        Some(ValueOrContainer::Value(value)) => Ok(Some(parse_wire(&key, from_loro(value)?)?)),
         Some(_) => Err(internal_error!("wire {key} in the document is not a value")),
         None => Ok(None),
     }

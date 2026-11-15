@@ -38,10 +38,10 @@ impl EditorState {
             }
         }
         if !records.is_empty() {
-            // TODO(Multi-User) Loro's undo manager seems to close the open
-            // group on a remote import by itself
-            // (`a_teammates_change_ends_my_gesture` passes without this):
-            // check, and drop it if so.
+            // TODO(Multi-User) Loro's undo manager closes the open group by
+            // itself only when an import overlaps what it holds, so this also
+            // ends my gesture for a teammate's change elsewhere: decide
+            // whether that change should leave it open.
             self.history.end_gesture();
             match self.document.import_finding_conflicts(&records) {
                 Ok(found) => {

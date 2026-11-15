@@ -1,9 +1,8 @@
 ## Laying a solid foundation for the Editor, doing all the big systems that get more and more costly the later you do them, and that help development as soon as they are in
 
-### Compilation caches / Thumbnail caches
+### Thumbnails
 
-share compilation caches (save one for each translation unit ? And shaders ? and ISF ? store them on disk so eg we don't recompile every ISF on every load ?)
-Also thumbnail caches is the same mechanism ?
+Cache them on disk to avoid recomputing on every open?
 
 ### User Settings
 
@@ -57,7 +56,7 @@ Also auto-updates? At least for the launcher, maybe we can do it for the Editor 
 
 - [[Web]]: the [[Player]] runs in a browser, and so will a restricted Editor at launch, for outreach: workshops with nothing to install, trying Coollab from a link, remixable shared projects. Not for beta testers: a native update check or the [[Launcher]] gets them new versions for less, and tests the real product. See `188-Web Editor.md`. Today only web-readiness is enforced (`scripts/check_browser_build.py`). Left to do:
 	- The web Player's entry point, and the async GPU work it needs (the `TODO(Web)`s in `runtime`: device creation, error scopes, readback)
-	- Make the Editor crate build without `winit` / `egui-winit` outside its platform shell (`main.rs`, `editor_window.rs`), so the rest gets checked for the browser too. `EditorState` no longer needs a window, but still takes a `winit::Window` as the file picker's parent
+	- Make the Editor crate build without `winit` / `egui-winit` outside its platform shell (`editor::run` in `lib.rs`, `editor_window.rs`), so the rest gets checked for the browser too. `EditorState` no longer needs a window, but still takes a `winit::Window` as the file picker's parent
 	- Versioned project files with migrations, rather than forbidding saves on the web
 	- WebGPU gaps: no `POLYGON_MODE_LINE` (wireframe renderer), `FLOAT32_FILTERABLE` is optional; `cosmic-text` can't reach system fonts, so bundle them
 	- Where a browser build gets the node library and a node's sibling files (`.vs`, IMPORTED images) from: embedded, or fetched
@@ -121,6 +120,27 @@ during Play you must keep the screen on
 - make sure we don't hit max texture/buffer size, how do we pass very big buffers? (maybe buffers can be bigger than textures? otherwise split into two buffers/textures, but what about sampling at the border? Maybe ISF using textures for audio is a bad idea, and except for ISF we use buffers for our audio data)
 
 ### Particles
+
+- Maybe in the particles menu we grey out the rules that would override something already init/updated by another rule. And maybe if you place it it automatically disables the other one?
+- also animating the vertices of a mesh as particles would be cool. Need to define a mesh as a table, this way we can animate to position part and keep the triangle definition the same
+- Would be nice to have presets / examples with a few rules already setup, so you can learn. This is it's whole system on its own, not specific to particles
+- Init particles from image (only the opaque parts, and inherit color)
+- both 2D and 3D particles (how to implement effects independently of the dimension? Since they are very similar between 2D and 3D in most cases)
+- Particle rendering with order independent transparenct ? Moments etc ? And/or just additive ?
+- Fun options like colorize based on velocity (maybe need a generic system to get an attribute, compute something from it, then assign to another attribute)
+- Each rule is just a floating rect, a sink node with no output pin, but it has input pins so we can drive each param programmatically
+- what would the thumbnails of particle rules look like? I guess we have to do icons?
+- Optical flow? Not particle specific, just something that detects movement, and then use that to move particles
+- Also you can create you own rules by combining several rules and saving them as a "scene", and then import that particule rule scene in another particle scene to apply its effects, and then add stuff on top of it
+- Resizable buffers? In case we keep adding particles. It's nice if there is no hard limit (but beware performance!)
+- Constrain particles to a sphere / any mesh / any sdf https://youtu.be/WS2Ww6zYgJw?list=PLePEhKFTqrlyKpF6A8-lRgxs05SyrMs9i
+- Needs to work with gaussian splats too!
+- Use cases:
+  - starfield hyperspeed passing by
+  - mesh dissolving
+  - gaussian splat dissolving cf unity effect
+  - my vj setup i tap to spawn circles that grow over time
+  - people write / send via an app words (or drawings !) and they start floating and bouncing around (maybe we use a webcam and it automatically takes a screenshot when it detects a face and use the face as a particle?)
 
 ### Expose Text nodes
 

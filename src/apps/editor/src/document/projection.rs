@@ -4,7 +4,7 @@
 
 use super::callable::refresh_callable_scenes;
 use super::events::Touched;
-use super::store::StoredGraph;
+use super::store::{StoredGraph, StoredNode};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
@@ -18,15 +18,20 @@ impl Document {
     /// for what reaches across it - a scene added, removed or changed
     /// itself, an asset (what scenes read from files are derived from), or
     /// what this version doesn't place.
-    pub(super) fn project_touched(&mut self) -> Result<Changes> {
+    pub(crate) fn project_touched(&mut self) -> Result<Changes> {
         let touched = self.change_events.take();
         if touched.is_empty() {
             return Ok(Changes::default());
         }
-        let changes = if touched.unknown || touched.assets || !touched.scenes.is_empty() {
-            self.project()?
+        let projected = if touched.unknown || touched.assets || !touched.scenes.is_empty() {
+            self.project()
         } else {
-            self.project_nodes_and_wires(&touched)?
+            self.project_nodes_and_wires(&touched)
+        };
+        let Ok(changes) = projected else {
+            // What it did not reach would never be projected again.
+            self.change_events.touch_everything();
+            return projected;
         };
         // Not for a big document: projecting it from scratch at every commit
         // would make a test of a large paste quadratic again.
@@ -49,24 +54,25 @@ impl Document {
             self.missing = store::missing(&self.loro)?;
         }
         let mut scenes_to_rewire = BTreeSet::new();
-        for (scene, nodes) in &touched.nodes {
-            let scene: SceneId = scene.parse()?;
-            for node in nodes {
+        for (&scene, nodes) in &touched.nodes {
+            for &node in nodes {
                 self.project_node(scene, node, &mut changes)?;
             }
             scenes_to_rewire.insert(scene);
         }
-        for (scene, keys) in &touched.wires {
-            let scene: SceneId = scene.parse()?;
-            for key in keys {
-                let input = store::wire_key_input(key)?;
-                let wire = store::wire_read(&self.loro, scene, key)?;
+        for (&scene, inputs) in &touched.wires {
+            for &input in inputs {
+                let wire = store::wire_read(&self.loro, scene, input)?;
                 let graph = self.graph_source_mut(scene)?;
                 graph.stored_wires.retain(|stored| stored.to != input);
                 graph.stored_wires.extend(wire);
             }
             scenes_to_rewire.insert(scene);
         }
+        // TODO(Serialization) rewire only the touched nodes and inputs: this
+        // walks every wire of the scene at each commit, so a paste of N nodes
+        // into a scene of W wires is O(N*W) - fine at the sizes measured
+        // (`paste_and_undo_of_a_large_graph`), wants an index by node beyond.
         for scene in scenes_to_rewire {
             changes
                 .nodes
@@ -75,11 +81,10 @@ impl Document {
         Ok(changes)
     }
 
-    /// The node keyed `key` of the graph scene `scene` brought in line: added,
+    /// The node `id` of the graph scene `scene` brought in line: added,
     /// changed, moved from another scene, or removed.
-    fn project_node(&mut self, scene: SceneId, key: &str, changes: &mut Changes) -> Result<()> {
-        let id: NodeId = key.parse()?;
-        let Some(raw) = store::node_read(&self.loro, scene, key)? else {
+    fn project_node(&mut self, scene: SceneId, id: NodeId, changes: &mut Changes) -> Result<()> {
+        let Some(raw) = store::node_read(&self.loro, scene, id)? else {
             if self.scene_of(id) == Some(scene) {
                 self.graph_source_mut(scene)?.graph.remove_node(id);
                 self.forget_node(id, scene);
@@ -107,25 +112,7 @@ impl Document {
         else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        match graph.graph.node_mut(id) {
-            Some(existing) => {
-                if existing.payload.authored != node.authored {
-                    existing.payload.authored = node.authored;
-                    existing.payload.signature = None;
-                }
-                existing.payload.pin_values = node.pin_values;
-                if existing.pos != node.pos {
-                    graph.graph.set_pos(id, node.pos);
-                }
-            }
-            None => {
-                let payload = GraphNode::without_signature(node.authored, node.pin_values);
-                graph
-                    .graph
-                    .add_node(id, payload, node.pos)
-                    .map_err(|_| internal_error!("node {id} was projected twice"))?;
-            }
-        }
+        graph.set_node(id, node)?;
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.signature.is_none()
         {
@@ -270,25 +257,7 @@ impl Document {
             let node = store::parse_node(raw.clone())?;
             self.projected.insert(node_id, raw);
             self.scene_of.insert(node_id, id);
-            match scene.graph.node_mut(node_id) {
-                Some(existing) => {
-                    if existing.payload.authored != node.authored {
-                        existing.payload.authored = node.authored;
-                        existing.payload.signature = None;
-                    }
-                    existing.payload.pin_values = node.pin_values;
-                    if existing.pos != node.pos {
-                        scene.graph.set_pos(node_id, node.pos);
-                    }
-                }
-                None => {
-                    let payload = GraphNode::without_signature(node.authored, node.pin_values);
-                    scene
-                        .graph
-                        .add_node(node_id, payload, node.pos)
-                        .map_err(|_| internal_error!("node {node_id} was projected twice"))?;
-                }
-            }
+            scene.set_node(node_id, node)?;
         }
         // Pins read from the project's scenes: a node the document brought or
         // changed, and a node whose scene changed - an update, a file
@@ -331,6 +300,19 @@ impl Document {
 #[cfg(test)]
 type SceneWires = (SceneId, Vec<Wire<NodeId>>, BTreeSet<Wire<NodeId>>);
 
+/// A graph scene's nodes as shown, for a test to compare: their position,
+/// what they place, their pin values, whether their pins are known.
+#[cfg(test)]
+type SceneNodes = (
+    SceneId,
+    Vec<(NodeId, egui::Pos2, super::AuthoredNode, String, bool)>,
+);
+
+/// A scene's own fields, for a test to compare: its name, tags, whether it
+/// follows its origin, and a graph's order.
+#[cfg(test)]
+type SceneFields = (SceneId, String, BTreeSet<String>, bool, Option<f64>);
+
 #[cfg(test)]
 impl Document {
     /// Fails when the projection differs from the Loro document projected
@@ -353,16 +335,82 @@ impl Document {
                 .collect()
         };
         assert_eq!(wires(self), wires(&fresh), "wires differ");
-        assert_eq!(
-            self.sessions.keys().collect::<Vec<_>>(),
-            fresh.sessions.keys().collect::<Vec<_>>(),
-            "sessions differ"
-        );
+        let nodes = |document: &Document| -> Vec<SceneNodes> {
+            document
+                .scenes
+                .iter()
+                .filter_map(|(id, scene)| {
+                    let graph = scene.graph_source()?;
+                    let nodes = graph
+                        .graph
+                        .nodes()
+                        .map(|(node, shown)| {
+                            let payload = &shown.payload;
+                            let pin_values = format!("{:?}", payload.pin_values);
+                            let has_signature = payload.signature.is_some();
+                            (
+                                node,
+                                shown.pos,
+                                payload.authored.clone(),
+                                pin_values,
+                                has_signature,
+                            )
+                        })
+                        .collect();
+                    Some((*id, nodes))
+                })
+                .collect()
+        };
+        assert_eq!(nodes(self), nodes(&fresh), "graph nodes differ");
+        let scenes = |document: &Document| -> Vec<SceneFields> {
+            document
+                .scenes
+                .iter()
+                .map(|(id, scene)| {
+                    let order = scene.graph_source().map(|graph| graph.order);
+                    (
+                        *id,
+                        scene.name.clone(),
+                        scene.tags.clone(),
+                        scene.follows_origin,
+                        order,
+                    )
+                })
+                .collect()
+        };
+        assert_eq!(scenes(self), scenes(&fresh), "scenes differ");
+        assert_eq!(self.assets, fresh.assets, "assets differ");
+        assert_eq!(self.sessions, fresh.sessions, "sessions differ");
         assert_eq!(self.missing, fresh.missing, "missing files differ");
     }
 }
 
 impl GraphSource {
+    /// Adds the node `id` as the document stores it, or changes it to that:
+    /// its signature is dropped, to be read again, when what it places
+    /// changed.
+    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<()> {
+        match self.graph.node_mut(id) {
+            Some(existing) => {
+                if existing.payload.authored != node.authored {
+                    existing.payload.authored = node.authored;
+                    existing.payload.signature = None;
+                }
+                existing.payload.pin_values = node.pin_values;
+                if existing.pos != node.pos {
+                    self.graph.set_pos(id, node.pos);
+                }
+            }
+            None => {
+                let payload = GraphNode::without_signature(node.authored, node.pin_values);
+                self.graph
+                    .add_node(id, payload, node.pos)
+                    .map_err(|_| internal_error!("node {id} was projected twice"))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Shows the wires the document holds, less those whose nodes are gone
     /// (one deleted by a teammate while another wired it) and those into an
     /// input the node no longer declares. A node whose pins are not known

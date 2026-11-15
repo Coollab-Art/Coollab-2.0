@@ -372,8 +372,6 @@ impl Document {
     pub fn from_loro(loro: LoroDoc, callable_scenes: CallableScenes) -> Result<Self> {
         let mut document = Self::of(loro);
         document.callable_scenes = callable_scenes;
-        // Read whole: nothing is projected yet.
-        document.change_events.take();
         document.project()?;
         Ok(document)
     }
@@ -441,25 +439,29 @@ impl Document {
         }
     }
 
-    /// Whether something was committed since `version`.
-    pub(crate) fn changed_since(&self, version: &Frontiers) -> bool {
-        self.loro.oplog_frontiers() != *version
+    /// Whether something was written and not committed: what an edit that
+    /// failed part-way leaves.
+    pub(crate) fn has_uncommitted_writes(&self) -> bool {
+        self.loro.get_pending_txn_len() > 0
     }
 
-    /// Sets what runs right before the next commit of an edit, once, or
-    /// clears it.
-    pub(crate) fn run_before_first_commit(&mut self, hook: Option<BeforeFirstCommit>) {
+    /// Sets what runs right before the next recorded commit of an edit,
+    /// once, or clears it.
+    pub(crate) fn set_before_first_commit(&mut self, hook: Option<BeforeFirstCommit>) {
         self.before_first_commit = hook;
     }
 
     /// Commits what an edit wrote, under the edits' origin, so what reads the
     /// document next - the command's next edit - finds it. Runs what must
-    /// precede a command's first commit.
+    /// precede a command's first recorded commit: an unrecorded one opens no
+    /// undo entry.
     pub(crate) fn commit_edit(&mut self) -> Result<()> {
-        if self.loro.get_pending_txn_len() == 0 {
+        if !self.has_uncommitted_writes() {
             return Ok(());
         }
-        if let Some(before_first_commit) = self.before_first_commit.take() {
+        if self.edit_origin.is_none()
+            && let Some(before_first_commit) = self.before_first_commit.take()
+        {
             before_first_commit()?;
         }
         self.commit(self.edit_origin)?;

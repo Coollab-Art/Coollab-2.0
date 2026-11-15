@@ -302,9 +302,9 @@ impl EditorState {
     /// Fills the variables the graph reads its unwired value pins through
     /// from the document: the value the user set on the pin, or its default.
     /// The document is the only source, so an undo and a redo reach the
-    /// preview the same way as an edit. Run every frame - cheap at our
-    /// graph sizes - until the document's change events can drive it
-    /// (`210-Authored and Live Values.md`).
+    /// preview the same way as an edit. Asked every frame, it does something
+    /// only when the document's revision moved or the blackboard was seeded
+    /// afresh (`242-Projection from Change Events.md`).
     ///
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the node, and the pin keeps its default.
