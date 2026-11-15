@@ -7,7 +7,7 @@
 //   DISCORD_FEEDBACK_WEBHOOK  secret: the private channel's webhook URL
 // What we receive and for how long: the privacy page (content/Privacy.md).
 // Discord only ever gets the id, the kind and the start of the message -
-// never the email, the log or the project.
+// never the email, the log, the project or the performance report.
 
 /** The editor sends at most 5 MB. */
 const MAX_BODY_BYTES = 5 * 1024 * 1024
@@ -48,12 +48,17 @@ export async function handle(request, env) {
     return problem(429, "too many reports today - try again tomorrow")
   }
   const id = reportId(now)
-  const { log_gzip_base64, ...report } = body
+  const { log_gzip_base64, performance_gzip_base64, ...report } = body
   await env.FEEDBACK.put(`${id}/report.json`, JSON.stringify(report, null, 2), {
     httpMetadata: { contentType: "application/json" },
   })
   if (log_gzip_base64) {
     await env.FEEDBACK.put(`${id}/log.txt.gz`, decodeBase64(log_gzip_base64), {
+      httpMetadata: { contentType: "application/gzip" },
+    })
+  }
+  if (performance_gzip_base64) {
+    await env.FEEDBACK.put(`${id}/performance.json.gz`, decodeBase64(performance_gzip_base64), {
       httpMetadata: { contentType: "application/gzip" },
     })
   }
@@ -101,6 +106,14 @@ export function validate(body) {
   if (body.project != null) {
     if (body.kind !== "bug") return "only a bug report carries a project"
     if (typeof body.project !== "object") return `"project" must be an object`
+  }
+  if (body.performance_gzip_base64 != null) {
+    if (body.kind !== "bug") return "only a bug report carries a performance report"
+    if (typeof body.performance_gzip_base64 !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(body.performance_gzip_base64)) {
+      return `"performance_gzip_base64" is not base64`
+    }
+    const invalidPerformance = validateGzip(decodeBase64(body.performance_gzip_base64))
+    if (invalidPerformance) return invalidPerformance
   }
   return null
 }

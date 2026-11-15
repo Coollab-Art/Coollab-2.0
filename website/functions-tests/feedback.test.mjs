@@ -14,6 +14,7 @@ const report = {
   about: null,
   log_gzip_base64: gzipSync("2026-10-18 12:00:00.000 INFO  [system] Coollab").toString("base64"),
   project: { nodes: [] },
+  performance_gzip_base64: gzipSync(JSON.stringify({ editor: {} })).toString("base64"),
 }
 
 function fakeEnv() {
@@ -56,8 +57,10 @@ test("a report is stored, and Discord hears only its id, kind and message", asyn
   assert.match(id, /^\d{4}-\d{2}-\d{2}-[0-9a-f]{8}$/)
   assert.ok(fake.stored.has(`${id}/report.json`))
   assert.ok(fake.stored.has(`${id}/log.txt.gz`))
-  // The log is stored apart, not inside the report.
+  assert.ok(fake.stored.has(`${id}/performance.json.gz`))
+  // The log and the performance report are stored apart, not inside the report.
   assert.ok(!fake.stored.get(`${id}/report.json`).includes("log_gzip_base64"))
+  assert.ok(!fake.stored.get(`${id}/report.json`).includes("performance_gzip_base64"))
   const [message] = fake.notified
   assert.ok(message.content.includes(id))
   assert.ok(!message.content.includes("someone@example.com"))
@@ -71,6 +74,7 @@ test("what the editor does not send is refused", () => {
   assert.equal(validate({ ...report, message: "", about: "an internal error" }), null)
   assert.ok(validate({ ...report, email: "not an email" }))
   assert.ok(validate({ ...report, log_gzip_base64: "not base64!" }))
+  assert.ok(validate({ ...report, performance_gzip_base64: "not base64!" }))
   assert.ok(validate({ ...report, kind: "feedback" }), "feedback carries no log")
   assert.ok(validate([]))
 })
