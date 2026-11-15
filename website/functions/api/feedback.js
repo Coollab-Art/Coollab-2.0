@@ -20,8 +20,6 @@ const EXCERPT_CHARS = 300
 const KINDS = ["bug", "feedback"]
 /** Reports accepted per day, all senders together: what a flood can cost. */
 const REPORTS_PER_DAY = 300
-/** A day's report count that is likely a flood, which the team hears about. */
-const FLOOD_WARNING_AT = 50
 /** The most a log may weigh once uncompressed, as its gzip trailer says. */
 const MAX_UNPACKED_LOG_BYTES = 64 * 1024 * 1024
 /** The same for a performance report, which compresses tenfold and more. */
@@ -48,8 +46,7 @@ export async function handle(request, env) {
   if (invalid) return problem(400, invalid)
 
   const now = new Date()
-  const earlierToday = await reportsOn(env.FEEDBACK, now)
-  if (earlierToday >= REPORTS_PER_DAY) {
+  if (await reportsOn(env.FEEDBACK, now) >= REPORTS_PER_DAY) {
     return problem(429, "too many reports today - try again tomorrow")
   }
   const id = reportId(now)
@@ -73,7 +70,7 @@ export async function handle(request, env) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: discordMessage(id, report) + floodWarning(earlierToday + 1),
+        content: discordMessage(id, report),
         // Whatever the message says, it pings nobody.
         allowed_mentions: { parse: [] },
       }),
@@ -145,18 +142,6 @@ export async function reportsOn(bucket, now) {
 /** `2026-10-18-3f2a9c1e`: sorts by day, and is what a user quotes to have it deleted. */
 export function reportId(now) {
   return `${now.toISOString().slice(0, 10)}-${crypto.randomUUID().slice(0, 8)}`
-}
-
-/** What the notice adds when today's count says a flood may be on: once at the warning, once at the cap. Stateless, so once each. */
-export function floodWarning(reportsToday) {
-  const day = new Date().toISOString().slice(0, 10)
-  if (reportsToday === FLOOD_WARNING_AT) {
-    return `\n:warning: ${FLOOD_WARNING_AT} reports today: a flood? To clean up, delete the \`${day}-*\` folders in the R2 bucket.`
-  }
-  if (reportsToday === REPORTS_PER_DAY) {
-    return `\n:no_entry: ${REPORTS_PER_DAY} reports today: the day's cap. Further reports are refused until tomorrow (UTC).`
-  }
-  return ""
 }
 
 function discordMessage(id, report) {

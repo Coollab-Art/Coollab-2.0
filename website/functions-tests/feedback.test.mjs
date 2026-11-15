@@ -4,7 +4,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { gzipSync } from "node:zlib"
-import { floodWarning, handle, reportId, validate, validateGzip } from "../functions/api/feedback.js"
+import { handle, reportId, validate, validateGzip } from "../functions/api/feedback.js"
 
 const report = {
   kind: "bug",
@@ -114,9 +114,3 @@ test("past the day's cap, a report is refused and nothing is stored", async () =
   assert.equal(fake.stored.size, 300)
 })
 
-test("the team hears of a flood once at the warning and once at the cap", () => {
-  assert.equal(floodWarning(49), "")
-  assert.ok(floodWarning(50).includes("flood"))
-  assert.equal(floodWarning(51), "")
-  assert.ok(floodWarning(300).includes("cap"))
-})
