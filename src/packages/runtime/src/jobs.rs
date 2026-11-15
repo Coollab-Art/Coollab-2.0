@@ -71,8 +71,11 @@ pub trait Spawn: Send + Sync + std::fmt::Debug {
 pub struct InlineSpawn;
 
 impl Spawn for InlineSpawn {
-    fn spawn(&self, _kind: OperationKind, job: Job) -> JobHandle {
+    fn spawn(&self, kind: OperationKind, job: Job) -> JobHandle {
         let (handle, completer) = JobHandle::new();
+        // Its own scope: the pull starts it outside its op's `execute` scope,
+        // and no task's scope times it here.
+        let _scope = tracing::info_span!("job", kind = <&'static str>::from(kind)).entered();
         completer.complete((job.run)());
         handle
     }
