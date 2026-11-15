@@ -259,7 +259,7 @@ fn writable_attachment(
         || format!("rendering into the attachment at output {output_index}"),
         ctx,
     )?;
-    Ok((image, mip_view(&texture, 0)))
+    Ok((image, texture.base_level_view().clone()))
 }
 
 /// The `WriteMode` of a pass that loads with `load`.

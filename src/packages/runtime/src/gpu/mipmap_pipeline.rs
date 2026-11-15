@@ -1,11 +1,12 @@
+use crate::gpu::cache_store::PooledTexture;
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
-    BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
+    BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
     FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
     PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, ShaderStages,
-    StoreOp, TextureFormat, TextureSampleType, TextureViewDescriptor, TextureViewDimension,
+    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension,
     VertexState, include_wgsl,
 };
 
@@ -17,16 +18,6 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
         depth_or_array_layers: 1,
     }
     .max_mips(wgpu::TextureDimension::D2)
-}
-
-/// A view of the single mip `level` of `texture`: what a render attachment
-/// or a storage binding addresses.
-pub fn mip_view(texture: &wgpu::Texture, level: u32) -> wgpu::TextureView {
-    texture.create_view(&TextureViewDescriptor {
-        base_mip_level: level,
-        mip_level_count: Some(1),
-        ..Default::default()
-    })
 }
 
 // TODO(GPU) Since ISF sampling reads mip 0 only
@@ -102,26 +93,31 @@ impl MipmapPipeline {
         }
     }
 
+    pub(crate) fn bind_group_layout(&self) -> &BindGroupLayout {
+        &self.bind_group_layout
+    }
+
+    /// Binds `source_view`, a single level, to be read into the next one.
+    pub(crate) fn bind_group(&self, device: &Device, source_view: &wgpu::TextureView) -> BindGroup {
+        device.create_bind_group(&BindGroupDescriptor {
+            label: Some("MipmapPipeline::bind_group"),
+            layout: &self.bind_group_layout,
+            entries: &[BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(source_view),
+            }],
+        })
+    }
+
     /// No-op for textures with a single mip level. Each level's pass is
     /// timed when the frame is.
-    pub fn generate(&self, device: &Device, frame: &mut FrameEncoder, texture: &wgpu::Texture) {
-        for level in 1..texture.mip_level_count() {
-            let source_view = mip_view(texture, level - 1);
-            let destination_view = mip_view(texture, level);
-
-            let bind_group = device.create_bind_group(&BindGroupDescriptor {
-                label: Some("MipmapPipeline::bind_group"),
-                layout: &self.bind_group_layout,
-                entries: &[BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&source_view),
-                }],
-            });
-
+    pub fn generate(&self, device: &Device, frame: &mut FrameEncoder, texture: &PooledTexture) {
+        let bind_groups = texture.mipmap_bind_groups(device, self);
+        for (bind_group, destination_view) in bind_groups.iter().zip(&texture.level_views()[1..]) {
             let mut render_pass = frame.begin_render_pass(
                 Some("MipmapPipeline"),
                 &[Some(wgpu::RenderPassColorAttachment {
-                    view: &destination_view,
+                    view: destination_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -133,7 +129,7 @@ impl MipmapPipeline {
             );
 
             render_pass.set_pipeline(&self.pipeline);
-            render_pass.set_bind_group(0, &bind_group, &[]);
+            render_pass.set_bind_group(0, bind_group, &[]);
             render_pass.draw(0..3, 0..1);
         }
     }

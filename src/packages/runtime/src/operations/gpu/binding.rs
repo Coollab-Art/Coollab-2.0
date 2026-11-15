@@ -155,7 +155,7 @@ pub(crate) enum BoundResource {
 impl BoundResource {
     /// Through a view of its whole mip chain.
     pub(crate) fn sampled(texture: PooledTexture) -> Self {
-        let view = texture.create_view(&Default::default());
+        let view = texture.whole_view().clone();
         BoundResource::Texture {
             _texture: texture,
             view,
@@ -164,7 +164,7 @@ impl BoundResource {
 
     /// Through a view of mip 0: a storage binding addresses a single level.
     pub(crate) fn storage(texture: PooledTexture) -> Self {
-        let view = mip_view(&texture, 0);
+        let view = texture.base_level_view().clone();
         BoundResource::Texture {
             _texture: texture,
             view,

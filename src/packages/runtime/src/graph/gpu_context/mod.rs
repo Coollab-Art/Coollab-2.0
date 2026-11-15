@@ -51,16 +51,15 @@ impl FrameContext<'_> {
     pub fn blit(
         &mut self,
         source: &wgpu::TextureView,
-        destination: &wgpu::Texture,
+        destination: &PooledTexture,
         settings: BlitSettings,
     ) -> Result<()> {
         let blitter = self.store.blitter(self.gpu, destination.format())?;
         let params = self.upload_buffer(wgpu::BufferUsages::UNIFORM, &settings.uniform_bytes())?;
-        let destination_view = mip_view(destination, 0);
         let mut pass = self.frame.begin_render_pass(
             Some("TextureBlitter"),
             &[Some(TextureBlitter::color_attachment(
-                &destination_view,
+                destination.base_level_view(),
                 &settings,
             ))],
             None,
@@ -70,7 +69,7 @@ impl FrameContext<'_> {
     }
 
     /// No-op for a texture with a single mip level.
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
+    pub fn generate_mipmaps(&mut self, texture: &PooledTexture) -> Result<()> {
         if texture.mip_level_count() <= 1 {
             return Ok(());
         }
@@ -339,7 +338,7 @@ impl<'a> GpuContext<'a> {
         self.frame_context().upload_buffer(usage, bytes)
     }
 
-    pub fn generate_mipmaps(&mut self, texture: &wgpu::Texture) -> Result<()> {
+    pub fn generate_mipmaps(&mut self, texture: &PooledTexture) -> Result<()> {
         self.frame_context().generate_mipmaps(texture)
     }
 }

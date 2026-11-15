@@ -1,4 +1,5 @@
 use super::open_frame::{FrameReleases, OPEN_FRAMES};
+use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use super::{CacheStore, Generation, MemoryBytes, Pool};
 use crate::gpu::wgpu_context::OutOfGpuMemory;
 use crate::prelude::*;
@@ -272,7 +273,26 @@ pub(super) trait PooledAllocation: std::fmt::Debug + Sized {
     fn released_in(frame: &mut FrameReleases) -> &mut Vec<Lent<Self>>;
 }
 
-impl PooledAllocation for wgpu::Texture {
+/// A pooled texture with the views and the mipmap bind groups every frame
+/// asks for, made once: they live as long as the texture, through every
+/// time the pool lends it again.
+#[derive(Derivative)]
+#[derivative(Debug)]
+pub(crate) struct TextureAllocation {
+    texture: wgpu::Texture,
+    #[derivative(Debug = "ignore")]
+    whole_view: wgpu::TextureView,
+    /// One view per mip level, level 0 first.
+    #[derivative(Debug = "ignore")]
+    level_views: Vec<wgpu::TextureView>,
+    /// Level `n`'s view bound to read it into level `n + 1`, with the
+    /// layout they were made for: the store's mipmap pipelines are made
+    /// again when it is cleared.
+    #[derivative(Debug = "ignore")]
+    mipmap_bind_groups: Mutex<Option<(wgpu::BindGroupLayout, Vec<wgpu::BindGroup>)>>,
+}
+
+impl PooledAllocation for TextureAllocation {
     type Spec = TextureSpec;
     const WHAT_FAILED: &str = "create a texture";
     #[expect(
@@ -286,7 +306,7 @@ impl PooledAllocation for wgpu::Texture {
             spec.size.height(),
             spec.format
         );
-        gpu.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("PooledTexture"),
             size: wgpu::Extent3d {
                 width: spec.size.width(),
@@ -299,7 +319,22 @@ impl PooledAllocation for wgpu::Texture {
             format: spec.format,
             usage: spec.usage,
             view_formats: &[],
-        })
+        });
+        let level_views = (0..spec.mip_level_count)
+            .map(|level| {
+                texture.create_view(&wgpu::TextureViewDescriptor {
+                    base_mip_level: level,
+                    mip_level_count: Some(1),
+                    ..Default::default()
+                })
+            })
+            .collect();
+        Self {
+            whole_view: texture.create_view(&Default::default()),
+            texture,
+            level_views,
+            mipmap_bind_groups: Mutex::new(None),
+        }
     }
     fn bytes(spec: &TextureSpec) -> u64 {
         texture_bytes(spec)
@@ -359,7 +394,7 @@ impl<Allocation: PooledAllocation> Drop for Pooled<Allocation> {
 
 /// A texture lent by the [`CacheStore`]. Cheap to clone.
 #[derive(Clone, Debug)]
-pub struct PooledTexture(Arc<Pooled<wgpu::Texture>>);
+pub struct PooledTexture(Arc<Pooled<TextureAllocation>>);
 
 impl PooledTexture {
     /// No other `PooledTexture` holds it. A `wgpu::Texture` cloned through
@@ -377,12 +412,53 @@ impl PooledTexture {
     pub(crate) fn bytes_held_alone(&self) -> u64 {
         bytes_held_alone(&self.0)
     }
+
+    /// A view of its whole mip chain: what a sampled binding reads.
+    pub fn whole_view(&self) -> &wgpu::TextureView {
+        &self.0.lent().allocation.whole_view
+    }
+
+    /// A view of its mip 0 alone: what a render attachment or a storage
+    /// binding addresses.
+    pub fn base_level_view(&self) -> &wgpu::TextureView {
+        // A texture has at least one level.
+        &self.0.lent().allocation.level_views[0]
+    }
+
+    /// Each level's view, level 0 first.
+    pub(crate) fn level_views(&self) -> &[wgpu::TextureView] {
+        &self.0.lent().allocation.level_views
+    }
+
+    /// The bind group reading each level but the last into the next one,
+    /// through `pipeline`.
+    pub(crate) fn mipmap_bind_groups(
+        &self,
+        device: &wgpu::Device,
+        pipeline: &MipmapPipeline,
+    ) -> Vec<wgpu::BindGroup> {
+        let allocation = &self.0.lent().allocation;
+        let mut kept = lock(&allocation.mipmap_bind_groups);
+        if let Some((layout, bind_groups)) = &*kept
+            && layout == pipeline.bind_group_layout()
+        {
+            return bind_groups.clone();
+        }
+        let bind_groups: Vec<_> = allocation
+            .level_views
+            .iter()
+            .take(allocation.level_views.len().saturating_sub(1))
+            .map(|source_view| pipeline.bind_group(device, source_view))
+            .collect();
+        *kept = Some((pipeline.bind_group_layout().clone(), bind_groups.clone()));
+        bind_groups
+    }
 }
 
 impl std::ops::Deref for PooledTexture {
     type Target = wgpu::Texture;
     fn deref(&self) -> &wgpu::Texture {
-        &self.0.lent().allocation
+        &self.0.lent().allocation.texture
     }
 }
 

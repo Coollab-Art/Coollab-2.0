@@ -10,7 +10,7 @@ pub(crate) use pool::texture_bytes;
 pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size};
 
 use crate::counters::RuntimeCounters;
-use pool::FreeLists;
+use pool::{FreeLists, TextureAllocation};
 
 use crate::gpu::mipmap_pipeline::MipmapPipeline;
 use crate::gpu::texture_blitter::TextureBlitter;
@@ -88,7 +88,7 @@ struct Entry {
 /// free ones, by spec, the oldest released first.
 #[derive(Default)]
 struct Pool {
-    free_textures: FreeLists<TextureSpec, wgpu::Texture>,
+    free_textures: FreeLists<TextureSpec, TextureAllocation>,
     free_buffers: FreeLists<BufferSpec, wgpu::Buffer>,
     current_pull: PullId,
     generation: Generation,

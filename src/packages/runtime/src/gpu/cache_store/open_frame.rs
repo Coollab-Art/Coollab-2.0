@@ -1,4 +1,4 @@
-use super::pool::Lent;
+use super::pool::{Lent, TextureAllocation};
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
@@ -10,7 +10,7 @@ thread_local! {
 /// The allocations a frame released.
 #[derive(Default)]
 pub(super) struct FrameReleases {
-    pub(super) textures: Vec<Lent<wgpu::Texture>>,
+    pub(super) textures: Vec<Lent<TextureAllocation>>,
     pub(super) buffers: Vec<Lent<wgpu::Buffer>>,
 }
 

@@ -2,7 +2,7 @@ pub use crate::gpu::cache_store::{
     BufferSpec, CacheStore, PooledBuffer, PooledTexture, TextureSpec, padded_buffer_size,
 };
 pub use crate::gpu::frame_encoder::FrameEncoder;
-pub use crate::gpu::mipmap_pipeline::{max_mip_levels, mip_view};
+pub use crate::gpu::mipmap_pipeline::max_mip_levels;
 pub use crate::gpu::texture_blitter::BlitSettings;
 pub use crate::gpu::wgpu_context::{GpuDevice, WgpuContext};
 pub use crate::graph::*;

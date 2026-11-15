@@ -315,7 +315,7 @@ impl ImageData {
     fn resized_gpu(
         &self,
         key: Key,
-        source: &wgpu::Texture,
+        source: &PooledTexture,
         target_size: ImageSize,
         destination_rect: Rect<f32>,
         filter: InterpolationFilter,
@@ -331,7 +331,7 @@ impl ImageData {
         })?;
 
         ctx.blit(
-            &source.create_view(&Default::default()),
+            source.whole_view(),
             &destination,
             BlitSettings {
                 destination_rect,
@@ -745,7 +745,7 @@ fn submit_gpu_readback(
     })?;
 
     ctx.blit(
-        &texture.create_view(&Default::default()),
+        texture.whole_view(),
         &staging_texture,
         BlitSettings::exact_copy(size),
     )?;
@@ -821,7 +821,7 @@ fn copied(
         );
     } else {
         ctx.blit(
-            &source.create_view(&Default::default()),
+            source.whole_view(),
             &destination,
             BlitSettings::exact_copy(source.spec().size),
         )?;

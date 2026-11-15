@@ -227,10 +227,10 @@ fn an_allocation_made_across_a_clear_is_not_counted() {
     let runtime = Runtime::new_headless().unwrap();
     let gpu = runtime.gpu();
     let store = CacheStore::default();
-    let (_, generation) = store.take_free::<wgpu::Texture>(&spec());
+    let (_, generation) = store.take_free::<TextureAllocation>(&spec());
     store.clear();
     let texture = store
-        .allocate_counted::<wgpu::Texture>(gpu, &spec(), generation)
+        .allocate_counted::<TextureAllocation>(gpu, &spec(), generation)
         .unwrap();
     assert_eq!(store.bytes_in_use().vram, 0);
     drop(texture);
