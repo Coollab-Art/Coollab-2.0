@@ -21,9 +21,10 @@ pub fn encode_png(image: &image::RgbaImage) -> Result<Vec<u8>> {
 
 /// The last frame the graph produced, and its binding into egui.
 pub struct PreviewTexture {
-    /// The image shown, with its mip chain (`Runtime::mipmapped`). Held so the
-    /// runtime's texture pool cannot recycle the texture egui is about to
-    /// sample: it only reuses one nothing else still references.
+    /// The image shown, with its mip chain when the panel shows it smaller
+    /// (`Runtime::mipmapped`). Held so the runtime's texture pool cannot
+    /// recycle the texture egui is about to sample: it only reuses one
+    /// nothing else still references.
     pub image: ImageData,
     pub texture_id: egui::TextureId,
 }

@@ -417,16 +417,29 @@ impl EditorState {
             }
             Err(error) => return Err(error),
         };
+        // egui samples it through every level when the panel shows it smaller
+        // than it is: the render follows the panel's size, so only while the
+        // panel is being resized, or for a scene of a fixed size.
+        let image_size = image.size()?;
+        let shown_smaller = self.preview_size.is_some_and(|panel| {
+            panel.width() < image_size.width() || panel.height() < image_size.height()
+        });
+        let key_shown = if shown_smaller {
+            image.mipmapped_key()
+        } else {
+            image.key()
+        };
         // Two images of one key hold the same pixels: the one bound already
         // shows this frame.
-        if (self.preview_texture.as_ref())
-            .is_some_and(|bound| bound.image.key() == image.mipmapped_key())
-        {
+        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == key_shown) {
             return Ok(());
         }
-        // egui samples it through every level when the panel is smaller than
-        // the render.
-        let (image, texture) = runtime.mipmapped(&image)?;
+        let (image, texture) = if shown_smaller {
+            runtime.mipmapped(&image)?
+        } else {
+            let texture = runtime.to_gpu_texture(&image)?;
+            (image, texture)
+        };
         let view = texture.whole_view().clone();
 
         match &mut self.preview_texture {
