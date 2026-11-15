@@ -18,7 +18,13 @@ bench = false
 name = "benchmark"
 harness = false
 
+[features]
+# The benchmark's heap profiled by call site, into `dhat-heap.json`, in place
+# of its own counts (`guidelines/profiling.md`).
+dhat-heap = ["dep:dhat"]
+
 [dependencies]
+dhat = {workspace = true, optional = true}
 # Internal
 benchmark = {path = "../packages/benchmark"}
 machine-info = {path = "../packages/machine-info"}

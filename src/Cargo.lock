@@ -7228,6 +7228,7 @@ dependencies = [
  "clap",
  "colored",
  "compiler",
+ "dhat",
  "glsl-utils",
  "image",
  "image-compare",
