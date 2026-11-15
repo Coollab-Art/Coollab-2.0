@@ -5,13 +5,14 @@
 //! `234-Tests Benchmark.md`).
 
 use super::Bench;
-use super::measure::MeasuredRun;
 use crate::Result;
 use benchmark::{
-    Budget, BudgetKind, GroupBudgets, MEMORY_TOLERANCE, Phase, TestMeasurements, spread_tolerance,
+    BenchmarkReport, Budget, BudgetAction, BudgetKind, GroupBudgets, MEMORY_TOLERANCE, Phase,
+    TestMeasurements, read_report, record_budgets, spread_tolerance, verify_timings_reliable,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use utils::user_error;
 
 pub(super) const BUDGETS_FILE: &str = "budgets.toml";
 
@@ -83,16 +84,41 @@ fn metrics(kind: BudgetKind) -> [Metric; 3] {
 }
 
 /// Each of `groups`' totals as budgets, each with the tolerance its noise
-/// asks for.
+/// asks for: a group by the labels of its tests in `tests`.
 pub(super) fn group_budgets(
     kind: BudgetKind,
-    groups: &[&String],
-    run: &MeasuredRun,
+    groups: &BTreeMap<String, BTreeSet<String>>,
+    tests: &BTreeMap<String, TestMeasurements>,
 ) -> GroupBudgets {
     groups
         .iter()
-        .map(|group| ((*group).clone(), budgets_of(kind, &run.tests_of(group))))
+        .map(|(group, labels)| {
+            let tests: Vec<&TestMeasurements> =
+                labels.iter().filter_map(|label| tests.get(label)).collect();
+            (group.clone(), budgets_of(kind, &tests))
+        })
         .collect()
+}
+
+/// Records the budgets of every group `saved_run` measured whole, without
+/// measuring anything: what `--update-budgets --from` does.
+pub(super) fn record_budgets_from(kind: BudgetKind, saved_run: &Path) -> Result<()> {
+    let report: BenchmarkReport = read_report(saved_run)?;
+    if report.complete_groups.is_empty() {
+        return Err(user_error!(
+            "{} names no group all of whose tests ran",
+            saved_run.display()
+        )
+        .fix("run the bench again with `--out`: a report written before budgets could be recorded from one names no group"));
+    }
+    if kind == BudgetKind::Timings {
+        verify_timings_reliable(report.power, BudgetAction::Record)?;
+    }
+    record_budgets(
+        Path::new(BUDGETS_FILE),
+        &kind.section(&report.machine, report.build_profile),
+        &group_budgets(kind, &report.complete_groups, &report.tests),
+    )
 }
 
 fn budgets_of(kind: BudgetKind, tests: &[&TestMeasurements]) -> BTreeMap<String, Budget> {
@@ -139,18 +165,17 @@ impl Bench {
         &mut self,
         kind: BudgetKind,
         section: &str,
-        groups: &[&String],
-        run: &MeasuredRun,
+        groups: &BTreeMap<String, BTreeSet<String>>,
+        tests: &BTreeMap<String, TestMeasurements>,
     ) -> Result<()> {
         benchmark::verify_budgets(
             Path::new(BUDGETS_FILE),
             section,
-            &group_budgets(kind, groups, run),
+            &group_budgets(kind, groups, tests),
             |over| {
                 let second = self.measure_again(|identity| over.contains(&identity.group_path))?;
-                let measured: Vec<&String> = over.iter().collect();
                 Ok((
-                    group_budgets(kind, &measured, &second),
+                    group_budgets(kind, &second.complete_groups(over), &second.tests),
                     second.failed_groups.clone(),
                 ))
             },

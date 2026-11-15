@@ -20,7 +20,7 @@ use benchmark::{
     Change, CountingAllocator, MachineInfo, SIGNIFICANCE_P_VALUE, SMALLEST_CHANGE_IN_MILLISECONDS,
     SMALLEST_RELATIVE_CHANGE, from_workspace_root, record_budgets, verify_timings_reliable,
 };
-use budgets::{BUDGETS_FILE, group_budgets};
+use budgets::{BUDGETS_FILE, group_budgets, record_budgets_from};
 use clap::Parser;
 use colored::Colorize;
 use machine_info::PowerState;
@@ -31,7 +31,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 use utils::ResultExt;
 
-/// The name of this bench's files in the `--out` and `--compare` folders.
+/// The name of this bench's files in the `--out`, `--compare` and `--from`
+/// folders.
 pub(crate) const BENCH_NAME: &str = "tests";
 
 /// Every test timed. Filter like the snapshot suite.
@@ -83,6 +84,9 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let files = cli.outputs.files_of(BENCH_NAME)?;
     let other = cli.ab.as_deref().map(from_workspace_root).transpose()?;
     enter_crate_root()?;
+    if let Some(saved_run) = cli.budgets.saved_run_of(BENCH_NAME)? {
+        return record_budgets_from(cli.budgets.kind(), &saved_run);
+    }
     let baseline: Option<BenchmarkReport> = files.read_baseline()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
     if let Some(other) = &other {
@@ -99,7 +103,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let tests_by_group = count_by_group(&all);
     let tests = tests_to_run(all, &cli.filters)?;
     // A group's total is only comparable when all of its tests ran.
-    let complete_groups: BTreeSet<String> = count_by_group(&tests)
+    let ran_whole: BTreeSet<String> = count_by_group(&tests)
         .into_iter()
         .filter(|(group, count)| tests_by_group.get(group) == Some(count))
         .map(|(group, _)| group)
@@ -124,10 +128,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let section = kind.section(&machine, build_profile);
 
     let run = files.scopes.record(|| Ok(bench.measure_all(tests)))?;
-    let groups: Vec<&String> = complete_groups
-        .iter()
-        .filter(|group| !run.failed_groups.contains(*group))
-        .collect();
+    let complete_groups = run.complete_groups(&ran_whole);
     // Before the report takes the measurements; a budget over doesn't keep
     // the report from being written and compared.
     let budgets_outcome = match budget_action {
@@ -135,15 +136,16 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         BudgetAction::Record => record_budgets(
             Path::new(BUDGETS_FILE),
             &section,
-            &group_budgets(kind, &groups, &run),
+            &group_budgets(kind, &complete_groups, &run.tests),
         ),
-        BudgetAction::Verify => bench.verify_budgets(kind, &section, &groups, &run),
+        BudgetAction::Verify => bench.verify_budgets(kind, &section, &complete_groups, &run.tests),
     };
     let report = BenchmarkReport {
         machine,
         build_profile,
         power,
         tests: run.tests,
+        complete_groups,
     };
     let reported = bench.write_and_compare(&report, &run.identities, &files, baseline.as_ref());
     bench.machine.tasks.shutdown();
@@ -229,6 +231,7 @@ impl Bench {
             tests: self
                 .measure_again(|identity| flagged.contains(&identity))?
                 .tests,
+            complete_groups: BTreeMap::new(),
         }
         .changes_since(before)?;
         Ok(first

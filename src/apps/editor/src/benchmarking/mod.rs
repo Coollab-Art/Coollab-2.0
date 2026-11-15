@@ -12,7 +12,7 @@ mod scenarios;
 use crate::test_harness::shared_gpu;
 use benchmark::{
     BenchOutputs, Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator,
-    GroupBudgets, MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport,
+    GroupBudgets, MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
     record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
 };
 use clap::Parser;
@@ -27,6 +27,9 @@ use utils::{Result, ResultExt, user_error};
 
 /// Next to the editor's `Cargo.toml`, where `cargo bench` runs the bench.
 const BUDGETS_FILE: &str = "budgets.toml";
+/// The name of this bench's files in the `--out`, `--compare` and `--from`
+/// folders.
+const BENCH_NAME: &str = "editor";
 
 /// The editor's own costs, scenario by scenario.
 #[derive(Parser)]
@@ -78,7 +81,11 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
                 .fix("its allocator counts in place of ours: run without the feature"),
         );
     }
-    let files = cli.outputs.files_of("editor")?;
+    let is_picked = |name: &str| cli.scenario.as_ref().is_none_or(|text| name.contains(text));
+    if let Some(saved_run) = cli.budgets.saved_run_of(BENCH_NAME)? {
+        return record_budgets_from(kind, &saved_run, is_picked);
+    }
+    let files = cli.outputs.files_of(BENCH_NAME)?;
     let baseline: Option<ScenarioReport> = files.read_baseline()?;
     let power = PowerState::of_this_machine();
     if kind == BudgetKind::Timings {
@@ -89,7 +96,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let build_profile = BuildProfile::of_this_build();
     let scenarios: Vec<&Scenario> = SCENARIOS
         .iter()
-        .filter(|(name, _)| cli.scenario.as_ref().is_none_or(|text| name.contains(text)))
+        .filter(|(name, _)| is_picked(name))
         .collect();
     if scenarios.is_empty() {
         let names: Vec<&str> = SCENARIOS.iter().map(|(name, _)| *name).collect();
@@ -137,6 +144,32 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
             })
         }
     }
+}
+
+/// Records the budgets of the scenarios `saved_run` measured that
+/// `is_picked` keeps, without measuring anything: what `--update-budgets
+/// --from` does.
+fn record_budgets_from(
+    kind: BudgetKind,
+    saved_run: &Path,
+    is_picked: impl Fn(&str) -> bool,
+) -> Result<()> {
+    let mut report: ScenarioReport = read_report(saved_run)?;
+    report.scenarios.retain(|name, _| is_picked(name));
+    if report.scenarios.is_empty() {
+        return Err(user_error!(
+            "{} measured no scenario the filter keeps",
+            saved_run.display()
+        ));
+    }
+    if kind == BudgetKind::Timings {
+        verify_timings_reliable(report.power, BudgetAction::Record)?;
+    }
+    record_budgets(
+        Path::new(BUDGETS_FILE),
+        &kind.section(&report.machine, report.build_profile),
+        &scenario_budgets(kind, &report.scenarios),
+    )
 }
 
 fn measure(

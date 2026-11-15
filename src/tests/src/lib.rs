@@ -94,7 +94,8 @@ pub fn run_snapshot_suite() -> ExitCode {
 /// What a run's binary exits with, its error printed.
 pub(crate) fn exit_code(result: Result<ExitCode>) -> ExitCode {
     result.unwrap_or_else(|error| {
-        eprintln!("{}", format!("ERROR: {}", describe_error(&error)).red());
+        // The whole run failed: everything, the fixes it proposes included.
+        eprintln!("{}", format!("ERROR: {}", error.details().trim_end()).red());
         ExitCode::FAILURE
     })
 }

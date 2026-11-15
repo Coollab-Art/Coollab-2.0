@@ -28,16 +28,24 @@ pub(super) struct MeasuredRun {
 }
 
 impl MeasuredRun {
-    pub(super) fn tests_of(&self, group: &str) -> Vec<&TestMeasurements> {
-        self.tests
-            .iter()
-            .filter(|(label, _)| {
-                self.identities
-                    .get(*label)
-                    .is_some_and(|identity| identity.group_path == group)
-            })
-            .map(|(_, measurements)| measurements)
-            .collect()
+    /// Each of `groups` none of whose tests failed, with its tests' labels.
+    /// A group's total is only comparable when all of its tests ran: the
+    /// caller passes only the groups whose every test it ran.
+    pub(super) fn complete_groups<'a>(
+        &self,
+        groups: impl IntoIterator<Item = &'a String>,
+    ) -> BTreeMap<String, BTreeSet<String>> {
+        let mut complete: BTreeMap<String, BTreeSet<String>> = groups
+            .into_iter()
+            .filter(|group| !self.failed_groups.contains(*group))
+            .map(|group| (group.clone(), BTreeSet::new()))
+            .collect();
+        for (label, identity) in &self.identities {
+            if let Some(labels) = complete.get_mut(&identity.group_path) {
+                labels.insert(label.clone());
+            }
+        }
+        complete
     }
 }
 

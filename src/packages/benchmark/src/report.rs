@@ -6,7 +6,7 @@
 use crate::{Comparison, compare, median, median_absolute_deviation, quantile};
 use machine_info::PowerState;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, in_milliseconds, user_error};
@@ -21,6 +21,11 @@ pub struct BenchmarkReport {
     pub power: PowerState,
     /// By test.
     pub tests: BTreeMap<String, TestMeasurements>,
+    /// The groups every test of which ran and measured, each with its tests'
+    /// labels: those whose budgets the run can record, now or later
+    /// (`--update-budgets --from`). Empty in a report from before it was kept.
+    #[serde(default)]
+    pub complete_groups: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// The cargo profile a run was built with: timings of a debug build mean
@@ -391,6 +396,7 @@ mod tests {
                     memory: MemoryMeasurements::default(),
                 },
             )]),
+            complete_groups: BTreeMap::new(),
         }
     }
 

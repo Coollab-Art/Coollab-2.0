@@ -2,12 +2,12 @@
 //! a deliberate act - `--update-budgets`, with its reason in the commit
 //! message - never drift nobody noticed.
 
-use crate::{BuildProfile, MachineInfo};
+use crate::{BuildProfile, MachineInfo, from_workspace_root};
 use colored::Colorize;
 use machine_info::PowerState;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use utils::{Result, ResultExt, user_error};
 
 /// A metric more than this far below its budget can lower it: headroom an
@@ -166,7 +166,7 @@ impl Budgets {
 pub const MEMORY_TOLERANCE: f64 = 0.10;
 
 /// What a bench's flags ask of its budgets.
-#[derive(clap::Args, Debug, Clone, Copy)]
+#[derive(clap::Args, Debug, Clone)]
 pub struct BudgetArgs {
     /// Measure memory only - its minimum of samples, no warm-up - and verify
     /// it against its budgets: what CI runs, in debug
@@ -182,6 +182,17 @@ pub struct BudgetArgs {
     /// a budget goes up
     #[arg(long, conflicts_with = "verify_budgets")]
     pub update_budgets: bool,
+
+    /// With `--update-budgets`: record them from DIR/<bench>.json, an earlier
+    /// `--out DIR` run, instead of measuring again - for the machine and the
+    /// build profile that run had. Relative to `src/`
+    #[arg(
+        long,
+        value_name = "DIR",
+        requires = "update_budgets",
+        conflicts_with_all = ["out", "compare"]
+    )]
+    pub from: Option<PathBuf>,
 }
 
 /// What a run does with the budgets.
@@ -200,6 +211,15 @@ pub enum BudgetKind {
 }
 
 impl BudgetArgs {
+    /// The report of the bench named `bench` that `--from` names, resolved
+    /// from the workspace root.
+    pub fn saved_run_of(&self, bench: &str) -> Result<Option<PathBuf>> {
+        self.from
+            .as_deref()
+            .map(|folder| Ok(from_workspace_root(folder)?.join(format!("{bench}.json"))))
+            .transpose()
+    }
+
     pub fn action(&self) -> BudgetAction {
         if self.update_budgets {
             BudgetAction::Record
