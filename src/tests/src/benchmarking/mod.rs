@@ -17,7 +17,7 @@ use crate::{Result, exit_code, move_to_crate_root, write_output};
 use ab::run_ab;
 use benchmark::{
     BenchmarkReport, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, Change, CountingAllocator,
-    MachineInfo, SIGNIFICANCE_P_VALUE, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
+    MachineInfo, SIGNIFICANCE_P_VALUE, ScopeOutputs, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
     read_report, record_budgets, verify_timings_reliable,
 };
 use budgets::{BUDGETS_FILE, group_budgets};
@@ -71,6 +71,11 @@ struct BenchCli {
     #[command(flatten)]
     budgets: BudgetArgs,
 
+    /// Recording scopes costs a little: the timings of a run with these
+    /// flags are not comparable with one without
+    #[command(flatten)]
+    scopes: ScopeOutputs,
+
     /// Passed by `cargo bench`; nothing to do with it.
     #[arg(long, hide = true)]
     bench: bool,
@@ -84,7 +89,13 @@ pub fn run_benchmark(allocator: &'static CountingAllocator) -> ExitCode {
 
 fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let mut cli = BenchCli::parse();
-    move_to_crate_root(&mut [&mut cli.out, &mut cli.compare, &mut cli.ab])?;
+    move_to_crate_root(&mut [
+        &mut cli.out,
+        &mut cli.compare,
+        &mut cli.ab,
+        &mut cli.scopes.scope_timings_out,
+        &mut cli.scopes.trace_out,
+    ])?;
     // Read before measuring, so a wrong path fails at once, not minutes later.
     let baseline: Option<BenchmarkReport> = cli.compare.as_deref().map(read_report).transpose()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
@@ -126,7 +137,11 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let build_profile = BuildProfile::of_this_build();
     let section = kind.section(&machine, build_profile);
 
+    let scope_recording = cli.scopes.start_recording()?;
     let run = bench.measure_all(tests);
+    if let Some(recording) = scope_recording {
+        cli.scopes.write(recording)?;
+    }
     let groups: Vec<&String> = complete_groups
         .iter()
         .filter(|group| !run.failed_groups.contains(*group))

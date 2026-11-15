@@ -28,7 +28,6 @@ dhat = {workspace = true, optional = true}
 # Internal
 benchmark = {path = "../packages/benchmark"}
 machine-info = {path = "../packages/machine-info"}
-profiler = {path = "../packages/profiler"}
 compiler = {path = "../packages/compiler"}
 glsl-utils = {path = "../packages/glsl-utils"}
 isf = {path = "../packages/scene-formats/isf"}
@@ -53,8 +52,6 @@ serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 tempfile = {workspace = true}
 strum = {workspace = true, features = ["derive"]}
-tracing = {workspace = true}
-tracing-subscriber = {workspace = true, features = ["registry"]}
 
 [lints]
 workspace = true

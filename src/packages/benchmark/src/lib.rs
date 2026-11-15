@@ -7,10 +7,12 @@ mod budgets;
 mod counting_allocator;
 mod report;
 mod sampling;
+mod scope_outputs;
 mod statistics;
 
 pub use budgets::*;
 pub use counting_allocator::*;
 pub use report::*;
 pub use sampling::*;
+pub use scope_outputs::*;
 pub use statistics::*;

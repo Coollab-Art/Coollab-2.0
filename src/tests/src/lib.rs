@@ -53,7 +53,6 @@ pub fn describe_error(error: &Error) -> String {
 use all_tests_to_run::{all_tests, tests_to_run};
 use colored::Colorize;
 use fs::remove_files_if;
-use profiler::{Recording, ScopeRecorder, Trace};
 use reference_files::verify_no_orphan_references;
 use run_tests::{TestRunConfig, TestsSummary, run_tests};
 use std::path::{Path, PathBuf};
@@ -62,8 +61,7 @@ use std::time::Instant;
 use test_definition::TestDef;
 use utils::{ImageSize, ResultExt, plural_suffix};
 
-use crate::parse_cli_args::{Args, parse_cli_args};
-use tracing_subscriber::layer::SubscriberExt;
+use crate::parse_cli_args::parse_cli_args;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum RunMode {
@@ -121,12 +119,12 @@ fn run() -> Result<ExitCode> {
     let total_start = Instant::now();
 
     let mut args = parse_cli_args()?;
-    move_to_crate_root(&mut [&mut args.scope_timings_out, &mut args.trace_out])?;
+    move_to_crate_root(&mut [&mut args.scopes.scope_timings_out, &mut args.scopes.trace_out])?;
     if args.capture {
         runtime::verify_graphics_debugger().context("capturing with `--capture`")?;
     }
 
-    let scope_recording = start_recording_scopes(&args);
+    let scope_recording = args.scopes.start_recording()?;
 
     // Resolve paths relative to the crate root (where Cargo.toml is).
     let crate_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -178,7 +176,7 @@ fn run() -> Result<ExitCode> {
 
     println!("Total time: {:.2}s", total_start.elapsed().as_secs_f64());
     if let Some(recording) = scope_recording {
-        write_recorded_scopes(recording, &args);
+        args.scopes.write(recording)?;
     }
 
     if let Some(message) = tmp_message(args.run_mode, &tmp_dir) {
@@ -310,33 +308,6 @@ fn tmp_message(run_mode: RunMode, tmp_dir: &Path) -> Option<String> {
                 .bold()
                 .to_string()
         }),
-    }
-}
-
-/// With `--scope-timings-out` or `--trace-out`, a recording of every scope
-/// from now on, its recorder installed as the global subscriber: the tests
-/// app has no other.
-fn start_recording_scopes(args: &Args) -> Option<Recording> {
-    if args.scope_timings_out.is_none() && args.trace_out.is_none() {
-        return None;
-    }
-    let recorder = ScopeRecorder::new();
-    tracing::subscriber::set_global_default(tracing_subscriber::registry().with(recorder.layer()))
-        .expect("the tests app installs no other subscriber");
-    Some(recorder.start(Trace::keep_if(args.trace_out.is_some())))
-}
-
-fn write_recorded_scopes(recording: Recording, args: &Args) {
-    let report = recording.finish();
-    if let Some(path) = &args.scope_timings_out {
-        let json = serde_json::to_string_pretty(&report).expect("a scope report serializes");
-        write_output(path, json.as_bytes()).expect("the scope timings can be written");
-        println!("Scope timings written to {}", path.display());
-    }
-    if let Some(path) = &args.trace_out {
-        let trace = report.chrome_trace().expect("the recording kept its trace");
-        write_output(path, trace.as_bytes()).expect("the trace can be written");
-        println!("Trace written to {}", path.display());
     }
 }
 

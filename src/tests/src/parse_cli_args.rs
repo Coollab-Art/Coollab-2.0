@@ -1,4 +1,5 @@
 use crate::{PreviewSize, Result, RunMode, all_tests_to_run::Filters};
+use benchmark::ScopeOutputs;
 use clap::{ArgGroup, Parser};
 use std::path::{Path, PathBuf};
 use utils::ImageSize;
@@ -12,8 +13,7 @@ pub struct Args {
     pub isolated: bool,
     pub print_counters: bool,
     pub capture: bool,
-    pub scope_timings_out: Option<PathBuf>,
-    pub trace_out: Option<PathBuf>,
+    pub scopes: ScopeOutputs,
     pub graph_dump: Option<usize>,
     pub graph_ignore: Vec<String>,
 }
@@ -54,16 +54,8 @@ struct Cli {
     #[arg(long, value_name = "DIR", conflicts_with = "run_mode")]
     refs_override: Option<PathBuf>,
 
-    /// Time every scope while the tests run (each executed op, task slice,
-    /// compile phase), and write their statistics per scope and thread to
-    /// FILE, as JSON (`guidelines/profiling.md`)
-    #[arg(long, value_name = "FILE")]
-    scope_timings_out: Option<PathBuf>,
-
-    /// Write a trace of every scope to FILE, in the Chrome trace format that
-    /// ui.perfetto.dev opens
-    #[arg(long, value_name = "FILE")]
-    trace_out: Option<PathBuf>,
+    #[command(flatten)]
+    scopes: ScopeOutputs,
 
     /// Print each test name as it runs
     #[arg(long, short)]
@@ -127,8 +119,7 @@ pub fn parse_cli_args() -> Result<Args> {
         isolated: cli.isolated,
         print_counters: cli.print_counters,
         capture: cli.capture,
-        scope_timings_out: cli.scope_timings_out,
-        trace_out: cli.trace_out,
+        scopes: cli.scopes,
         graph_dump: cli.graph,
         graph_ignore: cli
             .graph_ignore

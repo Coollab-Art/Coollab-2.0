@@ -8,9 +8,12 @@ publish = false
 clap = {workspace = true, features = ["derive"]}
 colored = {workspace = true}
 machine-info = {path = "../machine-info"}
+profiler = {path = "../profiler"}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 toml = {workspace = true}
+tracing = {workspace = true}
+tracing-subscriber = {workspace = true, features = ["registry"]}
 utils = {path = "../utils"}
 web-time = {workspace = true}
 wgpu = {workspace = true}

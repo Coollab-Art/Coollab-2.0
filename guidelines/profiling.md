@@ -16,7 +16,7 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 
 - **Each `ScopeRecorder::start` is a recording of its own**, ended by dropping or finishing it, so recordings never end each other's.
 - **Editor**: the `profiler.scope_timings` debug window records while it is open. Over MCP, `profiler.start_recording { with_trace }`, then `profiler.read_scope_timings` for the statistics so far, and `profiler.stop_recording` or `profiler.stop_recording_and_write_trace { trace_out }` to end it.
-- **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`.
+- **Tests app**: `cargo run -p tests -- --group <group> --scope-timings-out scope_timings.json --trace-out trace.json`. Both benches take the same two flags, for an optimized build's scopes - their timings then include the recorder's cost.
 - **The trace** is in the Chrome trace format: ui.perfetto.dev opens it with nothing to install, and it is plain JSON for a script (`"ph": "X"` slices, `"s"`/`"t"`/`"f"` flows per task).
 
 ## Benchmark

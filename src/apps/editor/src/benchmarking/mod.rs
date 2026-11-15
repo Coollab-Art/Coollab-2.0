@@ -12,7 +12,7 @@ mod scenarios;
 use crate::test_harness::shared_gpu;
 use benchmark::{
     Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator, GroupBudgets,
-    MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
+    MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, ScopeOutputs, read_report,
     record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
 };
 use clap::Parser;
@@ -53,6 +53,11 @@ struct BenchCli {
     /// Each scenario's numbers against `budgets.toml`
     #[command(flatten)]
     budgets: BudgetArgs,
+
+    /// Recording scopes costs a little: the timings of a run with these
+    /// flags are not comparable with one without
+    #[command(flatten)]
+    scopes: ScopeOutputs,
 
     /// The tests bench's filter: one `cargo bench --workspace` passes the
     /// same arguments to both benches. This one has no groups
@@ -112,11 +117,16 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         "{:<30} {:>12} {:>12} {:>14} {:>16}",
         "scenario", "median (ms)", "p95 (ms)", "heap peak (MiB)", "allocations/run"
     );
+    let scope_recording = cli.scopes.start_recording()?;
+    let scenarios_measured = measure(&sampler, &scenarios)?;
+    if let Some(recording) = scope_recording {
+        cli.scopes.write(recording)?;
+    }
     let report = ScenarioReport {
         machine,
         build_profile,
         power,
-        scenarios: measure(&sampler, &scenarios)?,
+        scenarios: scenarios_measured,
     };
     if let Some(path) = &cli.out {
         write_report(&report, path)?;
