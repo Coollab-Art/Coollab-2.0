@@ -85,6 +85,8 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
                 .fix("its allocator counts in place of ours: run without the feature"),
         );
     }
+    // Read before measuring, so a wrong path fails at once, not minutes later.
+    let baseline: Option<ScenarioReport> = cli.compare.as_deref().map(read_report).transpose()?;
     let power = PowerState::of_this_machine();
     if kind == BudgetKind::Timings {
         verify_timings_reliable(power, action)?;
@@ -119,8 +121,8 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     if let Some(path) = &cli.out {
         write_report(&report, path)?;
     }
-    if let Some(path) = &cli.compare {
-        print_changes(&report, path)?;
+    if let (Some(path), Some(baseline)) = (&cli.compare, &baseline) {
+        print_changes(&report, baseline, path)?;
     }
     let section = kind.section(&report.machine, build_profile);
     let measured = scenario_budgets(kind, &report.scenarios);
@@ -170,11 +172,10 @@ fn write_report(report: &ScenarioReport, path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn print_changes(report: &ScenarioReport, baseline: &Path) -> Result<()> {
-    let before: ScenarioReport = read_report(baseline)?;
-    let changes = report.changes_since(&before)?;
+fn print_changes(report: &ScenarioReport, before: &ScenarioReport, path: &Path) -> Result<()> {
+    let changes = report.changes_since(before)?;
     if changes.is_empty() {
-        println!("No significant change since {}.", baseline.display());
+        println!("No significant change since {}.", path.display());
     }
     for change in changes {
         println!(

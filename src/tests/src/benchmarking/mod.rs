@@ -85,6 +85,8 @@ pub fn run_benchmark(allocator: &'static CountingAllocator) -> ExitCode {
 fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let mut cli = BenchCli::parse();
     move_to_crate_root(&mut [&mut cli.out, &mut cli.compare, &mut cli.ab])?;
+    // Read before measuring, so a wrong path fails at once, not minutes later.
+    let baseline: Option<BenchmarkReport> = cli.compare.as_deref().map(read_report).transpose()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
     if let Some(other) = &cli.ab {
         return run_ab(other, &cli.filters, phase_time_limit);
@@ -146,7 +148,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         power,
         tests: run.tests,
     };
-    let reported = bench.write_and_compare(&report, &run.identities, &cli);
+    let reported = bench.write_and_compare(&report, &run.identities, &cli, baseline.as_ref());
     bench.machine.tasks.shutdown();
     budgets_outcome.and(reported)
 }
@@ -177,12 +179,13 @@ struct Bench {
 
 impl Bench {
     /// Writes `report` where `--out` says, and prints what changed since
-    /// `--compare`.
+    /// `baseline`, read from `--compare`.
     fn write_and_compare(
         &mut self,
         report: &BenchmarkReport,
         identities: &BTreeMap<String, TestIdentity>,
         cli: &BenchCli,
+        baseline: Option<&BenchmarkReport>,
     ) -> Result<()> {
         if let Some(path) = &cli.out {
             let json = serde_json::to_string_pretty(report)
@@ -190,15 +193,14 @@ impl Bench {
             write_output(path, json.as_bytes())?;
             println!("Samples written to {}", path.display());
         }
-        if let Some(path) = &cli.compare {
-            let before: BenchmarkReport = read_report(path)?;
+        if let (Some(path), Some(before)) = (&cli.compare, baseline) {
             if let Some(reason) = before.power.throttling_reason() {
                 println!(
                     "{}",
                     format!("The baseline may have been throttled: {reason}.").yellow()
                 );
             }
-            let changes = self.persistent_changes(report, &before, identities)?;
+            let changes = self.persistent_changes(report, before, identities)?;
             print_changes(&changes, &path.display().to_string());
         }
         Ok(())
