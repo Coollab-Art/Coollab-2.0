@@ -1,6 +1,6 @@
 //! `--ab`: this binary and another, test by test.
 
-use super::print_changes;
+use super::{BENCH_NAME, print_changes};
 use crate::Result;
 use crate::all_tests_to_run::{Filters, all_tests, tests_to_run};
 use benchmark::BenchmarkReport;
@@ -27,7 +27,7 @@ pub(super) fn run_ab(other: &Path, filters: &Filters, phase_time_limit: Duration
             sides.reverse();
         }
         for (exe, merged, side) in sides {
-            let out = folder.path().join(format!("{side}.json"));
+            let out = folder.path().join(side);
             let status = utils::command(exe)
                 .args([
                     "--kind",
@@ -54,7 +54,7 @@ pub(super) fn run_ab(other: &Path, filters: &Filters, phase_time_limit: Duration
                 );
                 continue;
             }
-            let report: BenchmarkReport = read_report(&out)?;
+            let report: BenchmarkReport = read_report(&out.join(format!("{BENCH_NAME}.json")))?;
             match merged {
                 Some(merged) => merged.tests.extend(report.tests),
                 None => *merged = Some(report),

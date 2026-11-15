@@ -17,7 +17,7 @@ use crate::{Result, exit_code, move_to_crate_root, write_output};
 use ab::run_ab;
 use benchmark::{
     BenchmarkReport, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, Change, CountingAllocator,
-    MachineInfo, SIGNIFICANCE_P_VALUE, ScopeOutputs, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
+    BenchFiles, BenchOutputs, MachineInfo, SIGNIFICANCE_P_VALUE, from_workspace_root, SMALLEST_CHANGE_IN_MILLISECONDS, SMALLEST_RELATIVE_CHANGE,
     read_report, record_budgets, verify_timings_reliable,
 };
 use budgets::{BUDGETS_FILE, group_budgets};
@@ -31,25 +31,21 @@ use std::process::ExitCode;
 use std::time::Duration;
 use utils::ResultExt;
 
+/// The name of this bench's files in the `--out` and `--compare` folders.
+pub(crate) const BENCH_NAME: &str = "tests";
+
 /// Every test timed. Filter like the snapshot suite.
 #[derive(Parser)]
 struct BenchCli {
     #[command(flatten)]
     filters: Filters,
 
-    /// Write every sample to FILE, as JSON, for a later `--compare`
-    #[arg(long, value_name = "FILE")]
-    out: Option<PathBuf>,
-
-    /// Compare against a run saved with `--out`: prints the warm and steady
-    /// frames that changed significantly. Only from the same machine and
-    /// build profile
-    #[arg(long, value_name = "FILE")]
-    compare: Option<PathBuf>,
+    #[command(flatten)]
+    outputs: BenchOutputs,
 
     /// Run this binary and OTHER, test by test, alternating which goes
     /// first, and print what OTHER changed: the fairest A/B, since both see
-    /// the same machine state
+    /// the same machine state. Relative to `src/`
     #[arg(
         long,
         value_name = "OTHER",
@@ -71,11 +67,6 @@ struct BenchCli {
     #[command(flatten)]
     budgets: BudgetArgs,
 
-    /// Recording scopes costs a little: the timings of a run with these
-    /// flags are not comparable with one without
-    #[command(flatten)]
-    scopes: ScopeOutputs,
-
     /// Passed by `cargo bench`; nothing to do with it.
     #[arg(long, hide = true)]
     bench: bool,
@@ -88,18 +79,14 @@ pub fn run_benchmark(allocator: &'static CountingAllocator) -> ExitCode {
 }
 
 fn run(allocator: &'static CountingAllocator) -> Result<()> {
-    let mut cli = BenchCli::parse();
-    move_to_crate_root(&mut [
-        &mut cli.out,
-        &mut cli.compare,
-        &mut cli.ab,
-        &mut cli.scopes.scope_timings_out,
-        &mut cli.scopes.trace_out,
-    ])?;
+    let cli = BenchCli::parse();
+    let files = cli.outputs.files_of(BENCH_NAME)?;
+    let other = cli.ab.as_deref().map(from_workspace_root).transpose()?;
+    move_to_crate_root(&mut [])?;
     // Read before measuring, so a wrong path fails at once, not minutes later.
-    let baseline: Option<BenchmarkReport> = cli.compare.as_deref().map(read_report).transpose()?;
+    let baseline: Option<BenchmarkReport> = files.baseline.as_deref().map(read_report).transpose()?;
     let phase_time_limit = Duration::from_secs_f64(cli.phase_time_limit_in_seconds);
-    if let Some(other) = &cli.ab {
+    if let Some(other) = &other {
         return run_ab(other, &cli.filters, phase_time_limit);
     }
     let (kind, budget_action) = (cli.budgets.kind(), cli.budgets.action());
@@ -137,10 +124,10 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
     let build_profile = BuildProfile::of_this_build();
     let section = kind.section(&machine, build_profile);
 
-    let scope_recording = cli.scopes.start_recording()?;
+    let scope_recording = files.scopes.start_recording()?;
     let run = bench.measure_all(tests);
     if let Some(recording) = scope_recording {
-        cli.scopes.write(recording)?;
+        files.scopes.write(recording)?;
     }
     let groups: Vec<&String> = complete_groups
         .iter()
@@ -163,7 +150,7 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         power,
         tests: run.tests,
     };
-    let reported = bench.write_and_compare(&report, &run.identities, &cli, baseline.as_ref());
+    let reported = bench.write_and_compare(&report, &run.identities, &files, baseline.as_ref());
     bench.machine.tasks.shutdown();
     budgets_outcome.and(reported)
 }
@@ -199,16 +186,16 @@ impl Bench {
         &mut self,
         report: &BenchmarkReport,
         identities: &BTreeMap<String, TestIdentity>,
-        cli: &BenchCli,
+        files: &BenchFiles,
         baseline: Option<&BenchmarkReport>,
     ) -> Result<()> {
-        if let Some(path) = &cli.out {
+        if let Some(path) = &files.report {
             let json = serde_json::to_string_pretty(report)
                 .internal_context("a benchmark report serializes")?;
             write_output(path, json.as_bytes())?;
             println!("Samples written to {}", path.display());
         }
-        if let (Some(path), Some(before)) = (&cli.compare, baseline) {
+        if let (Some(path), Some(before)) = (&files.baseline, baseline) {
             if let Some(reason) = before.power.throttling_reason() {
                 println!(
                     "{}",

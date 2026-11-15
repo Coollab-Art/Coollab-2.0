@@ -14,7 +14,7 @@ The tools, their flags and what each measures are in `guidelines/profiling.md`: 
 
 On an optimized build, results kept for the comparisons to come:
 
-- `cargo bench -p tests -- --out <baseline-tests.json>` (filtered to the target), and `cargo bench -p editor -- --out <baseline-editor.json>`. Paths absolute: a bench runs in its crate's folder.
+- `cargo bench -p tests -- --out <baseline folder>` (filtered to the target), and `cargo bench -p editor -- --out <baseline folder>`: each writes its own file in the folder, a relative path resolved from `src/`.
 - `--memory-only` on a debug build for the heap and allocation numbers CI checks.
 - The `_extras_soak` group for what grows over a long run.
 
@@ -33,7 +33,7 @@ By what the user feels, most first:
 From the coarsest view to the finest, stopping at the first that names the culprit:
 
 - the op profiler (`--print-counters`, `profiler.read_preview_costs`, the badges) names the op or the node;
-- the timing scopes (`--scope-timings-out`, `profiler.read_scope_timings`) name the subsystem;
+- the timing scopes (a bench's `--scope-timings`, the snapshot run's `--scope-timings-out`, `profiler.read_scope_timings`) name the subsystem;
 - samply, read with `scripts/summarize_profile.py`, names the function;
 - `--features dhat-heap` on the editor bench names what allocates;
 - a GPU capture, when the question is what a pass does rather than how long it takes.

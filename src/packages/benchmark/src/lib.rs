@@ -3,6 +3,7 @@
 //! counts a run's heap. Dev-only: nothing shipped links it
 //! (`guidelines/profiling.md`).
 
+mod bench_outputs;
 mod budgets;
 mod counting_allocator;
 mod report;
@@ -10,6 +11,7 @@ mod sampling;
 mod scope_outputs;
 mod statistics;
 
+pub use bench_outputs::*;
 pub use budgets::*;
 pub use counting_allocator::*;
 pub use report::*;

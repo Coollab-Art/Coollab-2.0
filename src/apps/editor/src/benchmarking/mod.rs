@@ -11,8 +11,8 @@ mod scenarios;
 
 use crate::test_harness::shared_gpu;
 use benchmark::{
-    Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator, GroupBudgets,
-    MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, ScopeOutputs, read_report,
+    BenchOutputs, Budget, BudgetAction, BudgetArgs, BudgetKind, BuildProfile, CountingAllocator, GroupBudgets,
+    MEMORY_TOLERANCE, MachineInfo, ScenarioMeasurements, ScenarioReport, read_report,
     record_budgets, spread_tolerance, verify_budgets, verify_timings_reliable,
 };
 use clap::Parser;
@@ -20,7 +20,7 @@ use machine_info::PowerState;
 use sampler::Sampler;
 use scenarios::{SCENARIOS, Scenario};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 use utils::{Result, ResultExt, user_error};
@@ -28,22 +28,15 @@ use utils::{Result, ResultExt, user_error};
 /// Next to the editor's `Cargo.toml`, where `cargo bench` runs the bench.
 const BUDGETS_FILE: &str = "budgets.toml";
 
-/// The editor's own costs, scenario by scenario. Paths are relative to the
-/// editor's folder, where `cargo bench` runs it.
+/// The editor's own costs, scenario by scenario.
 #[derive(Parser)]
 struct BenchCli {
     /// Run only the scenarios whose name contains TEXT
     #[arg(long, value_name = "TEXT")]
     scenario: Option<String>,
 
-    /// Write every sample to FILE, as JSON, for a later `--compare`
-    #[arg(long, value_name = "FILE")]
-    out: Option<PathBuf>,
-
-    /// Compare against a run saved with `--out`: prints the scenarios that
-    /// changed significantly. Only from the same machine and build profile
-    #[arg(long, value_name = "FILE")]
-    compare: Option<PathBuf>,
+    #[command(flatten)]
+    outputs: BenchOutputs,
 
     /// How long one scenario may keep sampling, in seconds, when its median
     /// is not known precisely enough yet
@@ -53,11 +46,6 @@ struct BenchCli {
     /// Each scenario's numbers against `budgets.toml`
     #[command(flatten)]
     budgets: BudgetArgs,
-
-    /// Recording scopes costs a little: the timings of a run with these
-    /// flags are not comparable with one without
-    #[command(flatten)]
-    scopes: ScopeOutputs,
 
     /// The tests bench's filter: one `cargo bench --workspace` passes the
     /// same arguments to both benches. This one has no groups
@@ -90,8 +78,9 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
                 .fix("its allocator counts in place of ours: run without the feature"),
         );
     }
+    let files = cli.outputs.files_of("editor")?;
     // Read before measuring, so a wrong path fails at once, not minutes later.
-    let baseline: Option<ScenarioReport> = cli.compare.as_deref().map(read_report).transpose()?;
+    let baseline: Option<ScenarioReport> = files.baseline.as_deref().map(read_report).transpose()?;
     let power = PowerState::of_this_machine();
     if kind == BudgetKind::Timings {
         verify_timings_reliable(power, action)?;
@@ -117,10 +106,10 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         "{:<30} {:>12} {:>12} {:>14} {:>16}",
         "scenario", "median (ms)", "p95 (ms)", "heap peak (MiB)", "allocations/run"
     );
-    let scope_recording = cli.scopes.start_recording()?;
+    let scope_recording = files.scopes.start_recording()?;
     let scenarios_measured = measure(&sampler, &scenarios)?;
     if let Some(recording) = scope_recording {
-        cli.scopes.write(recording)?;
+        files.scopes.write(recording)?;
     }
     let report = ScenarioReport {
         machine,
@@ -128,10 +117,10 @@ fn run(allocator: &'static CountingAllocator) -> Result<()> {
         power,
         scenarios: scenarios_measured,
     };
-    if let Some(path) = &cli.out {
+    if let Some(path) = &files.report {
         write_report(&report, path)?;
     }
-    if let (Some(path), Some(baseline)) = (&cli.compare, &baseline) {
+    if let (Some(path), Some(baseline)) = (&files.baseline, &baseline) {
         print_changes(&report, baseline, path)?;
     }
     let section = kind.section(&report.machine, build_profile);

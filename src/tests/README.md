@@ -29,8 +29,8 @@ cargo run -p tests -- --preview 1920x1080   # exact size
 cargo run -p tests -- --preview *2.5          # N times its own size (keeps aspect ratio)
 
 # Benchmark: every test timed, phase by phase, in an optimized build (see Benchmark)
-cargo bench -p tests -- --group atomic --out before.json
-cargo bench -p tests -- --group atomic --compare before.json
+cargo bench -p tests -- --group atomic --out ../private/benchmarks/before
+cargo bench -p tests -- --group atomic --compare ../private/benchmarks/before
 
 # Time every timing scope (op, task slice, compile phase) while the tests run:
 # statistics per scope and thread, and a Chrome trace (guidelines/profiling.md)
@@ -462,7 +462,7 @@ A frame's time ends when the GPU has run it (`Runtime::wait_until_idle`), and co
 
 Each test also reports its memory: the heap it needed at most (above what it started with, counted by `benchmark::CountingAllocator`, the bench binary's global allocator - the snapshot suite keeps the system's), the allocations a steady frame makes (close to none - a jump says something allocates per op per frame), the most VRAM the store held (from the descriptors of what it made, so the same on every machine), what the driver says it allocated and reserved, and the process's resident memory.
 
-`--out FILE` writes every sample as JSON; `--compare FILE` against such a file prints the warm and steady frames that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - the phases measured once have one sample, which no test can tell apart - and refuses a file from another machine or build profile. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
+`--out DIR` writes every sample as JSON to `DIR/tests.json` (the editor's bench writes `DIR/editor.json` next to it, so both take the same folder; a relative path is resolved from `src/`); `--compare DIR` against such a folder prints the warm and steady frames that changed significantly (Mann-Whitney U, p < 0.01) by at least 3% and 0.05 ms - the phases measured once have one sample, which no test can tell apart - and refuses a file from another machine or build profile. A flagged phase is measured again, and only a change the second measure confirms, in the same direction, is printed: comparing hundreds of phases flags a few by chance. `--ab OTHER_BENCH_EXE` is the fairest A/B: this binary and the other run test by test, one process each, alternating which goes first, so both see the same machine state. They are separate because a single total hides where a slow test spends its time: for the model kind we assumed reading hundreds of MB of glTF was the cost, and the split said otherwise (`152-Model Reference Sets.md`).
 
 A laptop on battery or in a power-saving mode runs 20% slower or more: the benchmark warns, records the power state in its JSON, and refuses to check or record timing budgets there.
 
