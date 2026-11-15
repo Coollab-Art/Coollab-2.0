@@ -26,14 +26,15 @@ pub(super) fn gzip_log(log: &str) -> Result<String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(compressed))
 }
 
-fn gzip(text: &str) -> Result<Vec<u8>> {
+/// `text`, gzipped.
+pub fn gzip(text: &str) -> Result<Vec<u8>> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder
         .write_all(text.as_bytes())
-        .internal_context("could not compress the log")?;
+        .internal_context("could not compress a report's part")?;
     encoder
         .finish()
-        .internal_context("could not compress the log")
+        .internal_context("could not compress a report's part")
 }
 
 /// `text` if it is at most `max_bytes`, else its first `LOG_HEAD_BYTES` (or

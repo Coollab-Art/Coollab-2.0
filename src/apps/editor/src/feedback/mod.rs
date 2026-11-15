@@ -13,6 +13,7 @@ mod save_unsent;
 mod send;
 
 pub use about::{About, show_about_window};
+pub use compress_log::gzip;
 pub use dialog::{FeedbackDialog, show_feedback_dialog};
 pub use save_unsent::spawn_save_unsent;
 pub use send::{SendReport, UnsentReport};
@@ -26,11 +27,15 @@ pub struct Feedback {
     /// `None` sends nothing: a test editor, which must never reach the
     /// internet. A report then fails as unsent, and can be saved.
     pub endpoint: Option<String>,
+    /// The last performance report recorded, which a bug report can carry.
+    pub performance: Option<Arc<PerformanceBundle>>,
 }
 
+use crate::performance_report::PerformanceBundle;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -65,6 +70,9 @@ pub struct Draft {
     /// Sends the log of the session that crashed instead of this one's.
     #[serde(default)]
     pub crashed_session: bool,
+    /// Sends the last performance report recorded with a bug report.
+    #[serde(default)]
+    pub attach_performance: bool,
 }
 
 fn attach_project_by_default() -> bool {
@@ -80,6 +88,7 @@ impl Default for Draft {
             attach_project: attach_project_by_default(),
             about: None,
             crashed_session: false,
+            attach_performance: false,
         }
     }
 }
@@ -99,6 +108,9 @@ pub struct Report {
     pub log: Option<String>,
     /// A bug's node graph, as `document.dump` gives it, if the user sent it.
     pub project: Option<serde_json::Value>,
+    /// A bug's performance report, if the user sent it.
+    #[serde(skip)]
+    pub performance: Option<Arc<PerformanceBundle>>,
 }
 
 /// What a report is assembled from: what the UI thread knows, the log read
@@ -110,6 +122,8 @@ pub struct ReportParts {
     /// The first part of the log to send, `None` for feedback or without a
     /// log file.
     pub log: Option<PathBuf>,
+    /// The last performance report recorded, if any.
+    pub performance: Option<Arc<PerformanceBundle>>,
 }
 
 impl ReportParts {
@@ -119,6 +133,7 @@ impl ReportParts {
             draft,
             project,
             log,
+            performance,
         } = self;
         let log = match (draft.kind, log) {
             (FeedbackKind::Bug, Some(first_part)) => Some(read_log(&first_part)?),
@@ -133,6 +148,10 @@ impl ReportParts {
             log,
             project: match draft.kind {
                 FeedbackKind::Bug if draft.attach_project => project,
+                FeedbackKind::Bug | FeedbackKind::Feedback => None,
+            },
+            performance: match draft.kind {
+                FeedbackKind::Bug if draft.attach_performance => performance,
                 FeedbackKind::Bug | FeedbackKind::Feedback => None,
             },
         })
@@ -193,6 +212,7 @@ mod tests {
             },
             project: Some(serde_json::json!({ "nodes": [] })),
             log: Some(log),
+            performance: None,
         }
         .assemble()
         .unwrap()

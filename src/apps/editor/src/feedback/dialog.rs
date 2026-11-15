@@ -5,6 +5,7 @@
 use super::links::PRIVACY;
 use super::{Draft, FeedbackKind};
 use crate::command::{CommandQueue, commands};
+use crate::performance_report::PerformanceBundle;
 use crate::widgets::{self, Enabled};
 use egui::{Button, RichText, Ui};
 
@@ -29,6 +30,7 @@ pub fn show_feedback_dialog(
     ctx: &egui::Context,
     dialog: &mut FeedbackDialog,
     has_log: bool,
+    performance: Option<&PerformanceBundle>,
     commands: &mut CommandQueue,
 ) {
     if !dialog.open {
@@ -45,7 +47,7 @@ pub fn show_feedback_dialog(
             ui.selectable_value(&mut draft.kind, FeedbackKind::Bug, "Bug");
         });
         ui.separator();
-        show_fields(ui, draft, has_log, commands);
+        show_fields(ui, draft, has_log, performance, commands);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let enabled = Enabled::when(!draft.message.trim().is_empty(), "Write a message first.");
@@ -65,7 +67,13 @@ pub fn show_feedback_dialog(
     }
 }
 
-fn show_fields(ui: &mut Ui, draft: &mut Draft, has_log: bool, commands: &mut CommandQueue) {
+fn show_fields(
+    ui: &mut Ui,
+    draft: &mut Draft,
+    has_log: bool,
+    performance: Option<&PerformanceBundle>,
+    commands: &mut CommandQueue,
+) {
     let placeholder = match draft.kind {
         FeedbackKind::Feedback => "What would you like Coollab to do, or to do differently?",
         FeedbackKind::Bug => "What happened, and what were you doing?",
@@ -96,6 +104,15 @@ fn show_fields(ui: &mut Ui, draft: &mut Draft, has_log: bool, commands: &mut Com
                 &mut draft.attach_project,
                 "Attach my project (the node graph only - no images or videos)",
             );
+            if let Some(performance) = performance {
+                ui.checkbox(
+                    &mut draft.attach_performance,
+                    format!(
+                        "Attach the performance report recorded at {}",
+                        performance.recorded_at
+                    ),
+                );
+            }
             let sent = if has_log {
                 "Sent with it: this session's log, which starts with your system info (OS, CPU, GPU, RAM)."
             } else {

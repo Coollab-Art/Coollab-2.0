@@ -60,6 +60,11 @@ impl EditorState {
         &self.feedback.dialog
     }
 
+    /// The last performance report recorded.
+    pub fn performance_report(&self) -> Option<&crate::performance_report::PerformanceBundle> {
+        self.feedback.performance.as_deref()
+    }
+
     /// For a test that edits a node's file, as the watcher would.
     pub fn scene_library_mut(&mut self) -> &mut SceneLibrary {
         &mut self.scene_library

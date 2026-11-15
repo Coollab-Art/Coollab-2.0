@@ -31,6 +31,7 @@ impl EditorState {
         pixels_per_point: f32,
         target: PaintTarget,
     ) {
+        self.watchdog_enters(Phase::Tessellate);
         let began = Instant::now();
         let shapes = self
             .color_emoji
@@ -40,6 +41,7 @@ impl EditorState {
             ctx.tessellate(shapes, pixels_per_point)
         };
         let tessellated = Instant::now();
+        self.watchdog_enters(Phase::Paint);
         self.frame_times
             .add_phase_time(Phase::Tessellate, tessellated.duration_since(began));
 
@@ -120,6 +122,10 @@ impl EditorState {
         }
         self.frame_times
             .add_phase_time(Phase::Paint, tessellated.elapsed());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.freeze_watchdog {
+            watchdog.frame_ended();
+        }
     }
 
     fn encode_egui_pass(

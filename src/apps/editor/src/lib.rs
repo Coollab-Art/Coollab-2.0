@@ -39,6 +39,8 @@ mod feedback;
 mod file_picker;
 mod files;
 mod frame_times;
+#[cfg(not(target_arch = "wasm32"))]
+mod freeze_watchdog;
 #[expect(
     dead_code,
     reason = "no tab hosts it any more: it belongs in the Inspector, as the widget for a gradient parameter, which the Inspector does not show yet"
@@ -49,6 +51,7 @@ mod import_prompt;
 mod logging;
 mod node_graph;
 mod nodes_menu;
+mod performance_report;
 mod preview;
 mod preview_capture;
 mod preview_png;
@@ -236,6 +239,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 load_library_files: true,
                 server_port: Some(self.port.unwrap_or(DEFAULT_PORT)),
                 window: Some(window.clone()),
+                watch_for_freezes: true,
                 clock: None,
             };
             EditorWindow::new(window.clone(), self.window_mode, environment)

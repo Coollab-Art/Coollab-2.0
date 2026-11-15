@@ -34,6 +34,7 @@ fn report_parts(ctx: &CommandContext, draft: Draft) -> Result<ReportParts> {
         draft,
         project,
         log,
+        performance: ctx.feedback.performance.clone(),
     })
 }
 

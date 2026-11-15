@@ -108,3 +108,4 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 If Coollab can't start, it says why in a message box instead of closing silently
 - 🤏 When your project is too heavy for your computer and the preview stays slow, a quiet message says which node costs the most; "Show performance", in the Debug menu, shows on every node what it costs the frame
 - 🤏 When Coollab's interface freezes for a moment, it says so and offers to send us what it was doing, so we can fix it
+- ✨ "Record a performance report", in the Help menu: reproduce what is slow, and send us what Coollab measured with a bug report

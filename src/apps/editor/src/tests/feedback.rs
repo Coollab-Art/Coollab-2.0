@@ -140,3 +140,54 @@ fn the_bug_tab_sends_once_something_is_written() {
     editor.settle();
     assert!(!send_is_disabled(&editor));
 }
+
+/// What the user records rides with the bug report the stop opens: every
+/// measure, and the user's home folder written `~`.
+#[test]
+fn a_performance_report_bundles_every_measure_and_rides_with_a_bug_report() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor
+        .run_command(crate::command::commands::profiler::StartPerformanceReport)
+        .unwrap();
+    for _ in 0..5 {
+        editor.step();
+    }
+    let stopped =
+        editor.run_command_json(crate::command::commands::profiler::StopPerformanceReport);
+    assert!(stopped["bytes"].as_u64().is_some_and(|bytes| bytes > 0));
+    assert!(editor.feedback_dialog().open);
+    assert!(editor.feedback_dialog().draft.attach_performance);
+
+    let bundle: serde_json::Value =
+        serde_json::from_str(&editor.performance_report().unwrap().json).unwrap();
+    for part in [
+        "frame_times",
+        "tasks",
+        "preview_costs",
+        "counters",
+        "system",
+        "debug_options_on",
+    ] {
+        assert!(!bundle["editor"][part].is_null(), "no {part} in {bundle}");
+    }
+    assert!(bundle["scopes"]["scopes"].is_array(), "{bundle}");
+    assert!(bundle["recorded_at"].is_string());
+    if let Some(home) = dirs::home_dir().and_then(|home| home.to_str().map(str::to_owned)) {
+        assert!(!editor.performance_report().unwrap().json.contains(&home));
+    }
+
+    let preview = json_answer(editor.run_command_from_json(
+        "feedback.preview",
+        json!({ "message": "it is slow", "attach_performance": true }),
+    ));
+    assert!(
+        preview["performance"]["bytes"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0)
+    );
+    let without = json_answer(
+        editor.run_command_from_json("feedback.preview", json!({ "message": "it is slow" })),
+    );
+    assert!(without["performance"].is_null());
+}

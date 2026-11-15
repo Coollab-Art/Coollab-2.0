@@ -148,6 +148,9 @@ fn write_zip(report: &Report, path: &PathBuf) -> Result<()> {
             .internal_context("the project does not serialize")?;
         add("project.json", json.as_bytes())?;
     }
+    if let Some(performance) = &report.performance {
+        add("performance.json", performance.json.as_bytes())?;
+    }
     zip.finish()
         .with_context(|| format!("could not write '{}'", path.display()))?;
     Ok(())
@@ -164,6 +167,7 @@ pub fn report_for_test(log: Option<String>) -> Report {
         about: None,
         log,
         project: None,
+        performance: None,
     }
 }
 
@@ -175,14 +179,19 @@ mod tests {
     fn an_unsent_report_saves_as_a_zip_of_its_parts() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("report.zip");
-        write_zip(&report_for_test(Some("the log".to_owned())), &path).unwrap();
+        let mut report = report_for_test(Some("the log".to_owned()));
+        report.performance = Some(Arc::new(crate::performance_report::PerformanceBundle {
+            recorded_at: "2026-11-15 10:00:00.000".to_owned(),
+            json: "{}".to_owned(),
+        }));
+        write_zip(&report, &path).unwrap();
         let mut archive = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
         let mut names: Vec<String> = archive
             .file_names()
             .map(|name| name.unwrap().into_owned())
             .collect();
         names.sort();
-        assert_eq!(names, ["log.txt", "message.txt"]);
+        assert_eq!(names, ["log.txt", "message.txt", "performance.json"]);
         let mut log = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("log.txt").unwrap(), &mut log).unwrap();
         assert_eq!(log, "the log");

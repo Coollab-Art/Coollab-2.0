@@ -172,6 +172,8 @@ registry! {
     entry!(profiler::read_scope_timings::ReadScopeTimings),
     entry!(profiler::read_preview_costs::ReadPreviewCosts),
     entry!(profiler::read_frame_times::ReadFrameTimes),
+    entry!(profiler::start_performance_report::StartPerformanceReport),
+    entry!(profiler::stop_performance_report::StopPerformanceReport),
     entry!(gpu::capture_frames::CaptureFrames),
     entry!(runtime::read_counters::ReadCounters),
     entry!(runtime::read_resources::ReadResources),

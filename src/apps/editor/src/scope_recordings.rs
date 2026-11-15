@@ -3,6 +3,7 @@
 //! `profiler.*` commands start and stop. Each is a recording of its own, so
 //! neither ends the other's.
 
+use crate::performance_report::PerformanceRecording;
 use profiler::{Recording, ScopeRecorder, ScopeReport, Trace};
 use std::time::Duration;
 use web_time::Instant;
@@ -12,6 +13,8 @@ pub struct ScopeRecordings {
     /// The `profiler.*` commands', between `profiler.start_recording` and
     /// its stop.
     pub command_recording: Option<Recording>,
+    /// A performance report's, between its start and its stop.
+    pub performance_report: Option<PerformanceRecording>,
     window: Option<WindowRecording>,
 }
 
@@ -27,6 +30,7 @@ impl ScopeRecordings {
         Self {
             recorder,
             command_recording: None,
+            performance_report: None,
             window: None,
         }
     }

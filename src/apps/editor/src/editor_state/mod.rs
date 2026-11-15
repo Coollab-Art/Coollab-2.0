@@ -56,6 +56,8 @@ use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::freeze_watchdog::FreezeWatchdog;
 use crate::image_export_dialog::ImageExportDialog;
 use crate::import_prompt::LargeImport;
 #[cfg(not(target_arch = "wasm32"))]
@@ -118,6 +120,9 @@ pub struct EditorEnvironment {
     /// The window the editor shows in: what the OS file picker is modal to,
     /// and whose display a frame's budget comes from. `None` without one.
     pub window: Option<Arc<Window>>,
+    /// Watch for a frame that never ends, from a thread of its own: an app,
+    /// never a test editor, whose frames a test steps by hand.
+    pub watch_for_freezes: bool,
     /// Where the task system's "now" comes from: a test drives it by hand.
     /// `None` is the system's clock.
     pub clock: Option<tasks::Clock>,
@@ -235,6 +240,8 @@ pub struct EditorState {
     preview_profile: PreviewProfile,
     /// What each frame took on the UI thread, phase by phase.
     frame_times: EditorFrameTimes,
+    #[cfg(not(target_arch = "wasm32"))]
+    freeze_watchdog: Option<FreezeWatchdog>,
     /// When the compile the preview shows landed.
     preview_compiled_at: Option<Instant>,
     slow_preview: SlowPreviewDetector,
@@ -280,6 +287,7 @@ impl EditorState {
             load_library_files,
             server_port,
             window,
+            watch_for_freezes,
             clock,
         } = environment;
         let scene_library = scene_library.with_user_root(&directories.library);
@@ -391,6 +399,22 @@ impl EditorState {
             },
             untitled_folder: projects.untitled_folder.clone(),
         })?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let freeze_watchdog = match watch_for_freezes {
+            true => match FreezeWatchdog::start() {
+                Ok(watchdog) => Some(watchdog),
+                Err(error) => {
+                    errors.report(
+                        error.context("could not start watching for a stuck UI"),
+                        None,
+                    );
+                    None
+                }
+            },
+            false => None,
+        };
+        #[cfg(target_arch = "wasm32")]
+        let _ = watch_for_freezes;
         Ok(Self {
             scene_library,
             library_watcher: None,
@@ -450,6 +474,8 @@ impl EditorState {
             preview_captures: PreviewCaptures::default(),
             preview_profile: PreviewProfile::default(),
             frame_times: EditorFrameTimes::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            freeze_watchdog,
             preview_compiled_at: None,
             slow_preview: SlowPreviewDetector::default(),
             frame_budget: FrameBudget::default(),

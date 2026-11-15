@@ -12,6 +12,9 @@ use tracing_subscriber::fmt::format::Writer;
 use tracing_subscriber::fmt::{FmtContext, FormatEvent, FormatFields};
 use tracing_subscriber::registry::LookupSpan;
 
+/// A line's local time, to the millisecond.
+pub(super) const TIMESTAMP_FORMAT: &str = "%Y-%m-%d %H:%M:%S%.3f";
+
 /// What a continuation line starts with.
 const CONTINUATION: &str = "    ";
 
@@ -40,7 +43,7 @@ where
         write!(
             writer,
             "{} {color}{:<5}{reset} [{}] ",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"),
+            chrono::Local::now().format(TIMESTAMP_FORMAT),
             metadata.level(),
             tag(metadata.target()),
         )?;

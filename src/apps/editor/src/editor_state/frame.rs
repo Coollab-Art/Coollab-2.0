@@ -21,6 +21,7 @@ use crate::frame_times::{Phase, UiFroze};
 use crate::import_prompt::show_large_import_prompt;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::nodes_menu::show_nodes_menu_modal;
+use crate::performance_report::{PerformanceBundle, PerformanceRecording};
 use crate::preview::Busy;
 use crate::progress_bars::show_progress_bars;
 use crate::project::{Project, Projects};
@@ -33,6 +34,7 @@ use crate::widgets::{self, Enabled};
 use egui::{Button, Key, Modifiers};
 use runtime::Simulation;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 use tasks::{Budget, Lane, TaskEnd};
 use utils::{Error, internal_error, user_error};
@@ -54,6 +56,10 @@ impl EditorState {
     #[tracing::instrument(skip_all)]
     pub fn before_frame(&mut self) {
         let began = Instant::now();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.freeze_watchdog {
+            watchdog.frame_began();
+        }
         self.frame_times.begin_frame(began);
         self.report_a_freeze();
         let in_task_slices = self.before_frame_untimed();
@@ -105,6 +111,14 @@ impl EditorState {
             );
         }
 
+        if self
+            .scope_recordings
+            .performance_report
+            .as_ref()
+            .is_some_and(PerformanceRecording::is_due)
+        {
+            self.push_command(commands::profiler::StopPerformanceReport);
+        }
         self.refresh_frame_budget();
         self.resource_monitor.sample_if_due(
             &self.gpu_lane.runtime,
@@ -185,6 +199,7 @@ impl EditorState {
     /// asked for.
     #[tracing::instrument(skip_all)]
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        self.watchdog_enters(Phase::Ui);
         let began = Instant::now();
         self.ui_untimed(ui);
         self.frame_times.add_phase_time(Phase::Ui, began.elapsed());
@@ -254,7 +269,9 @@ impl EditorState {
                     ui.separator();
                     show_clipboard_menu(ui, node_graph, commands);
                 });
-                ui.menu_button("Help", |ui| show_help_menu(ui, commands));
+                ui.menu_button("Help", |ui| {
+                    show_help_menu(ui, commands, scope_recordings.performance_report.as_ref())
+                });
                 if let Some(project) = &projects.current {
                     ui.label(egui::RichText::new(project.name()).weak());
                 }
@@ -324,7 +341,13 @@ impl EditorState {
             commands,
         );
         image_export_dialog.show(ui.ctx(), dialog_parent, commands, tasks, errors, toasts);
-        show_feedback_dialog(ui.ctx(), &mut feedback.dialog, log.is_some(), commands);
+        show_feedback_dialog(
+            ui.ctx(),
+            &mut feedback.dialog,
+            log.is_some(),
+            feedback.performance.as_deref(),
+            commands,
+        );
         if let Some(project) = &projects.current {
             show_conflicts_window(ui.ctx(), document, project.session(), commands);
         }
@@ -465,6 +488,7 @@ impl EditorState {
     /// Once the frame has run.
     #[tracing::instrument(skip_all)]
     pub fn after_frame(&mut self) {
+        self.watchdog_enters(Phase::AfterFrame);
         let began = Instant::now();
         self.apply_debug_option_changes();
         self.answer_ui_tree_requests();
@@ -551,7 +575,11 @@ fn spinner(
 }
 
 /// About, the two ways to write to us, and the log they send.
-fn show_help_menu(ui: &mut egui::Ui, commands: &mut CommandQueue) {
+fn show_help_menu(
+    ui: &mut egui::Ui,
+    commands: &mut CommandQueue,
+    performance_report: Option<&PerformanceRecording>,
+) {
     command_button::<commands::help::About>(ui, commands, Button::new("About Coollab"));
     ui.separator();
     if ui.button("Report a bug...").clicked() {
@@ -561,6 +589,29 @@ fn show_help_menu(ui: &mut egui::Ui, commands: &mut CommandQueue) {
         commands.push(open_feedback(FeedbackKind::Feedback));
     }
     command_button::<commands::log::Reveal>(ui, commands, Button::new("Show the log file"));
+    ui.separator();
+    match performance_report {
+        None => {
+            command_button::<commands::profiler::StartPerformanceReport>(
+                ui,
+                commands,
+                Button::new("Record a performance report..."),
+            )
+            .on_hover_text(
+                "Records what Coollab does while you reproduce what is slow, for 30 seconds at most, then opens a bug report to send it with.",
+            );
+        }
+        Some(recording) => {
+            command_button::<commands::profiler::StopPerformanceReport>(
+                ui,
+                commands,
+                Button::new(format!(
+                    "Stop the performance report ({} s left)",
+                    recording.seconds_left()
+                )),
+            );
+        }
+    }
 }
 
 /// The feedback dialog, blank, on the `kind` tab.
@@ -666,6 +717,31 @@ fn show_clipboard_menu(
         }
     }
     command_button::<commands::graph::Duplicate>(ui, commands, Button::new("Duplicate"));
+}
+
+impl EditorState {
+    /// Tells the freeze watchdog the frame is in `phase`.
+    pub(super) fn watchdog_enters(&self, phase: Phase) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(watchdog) = &self.freeze_watchdog {
+            watchdog.enter(phase);
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = phase;
+    }
+}
+
+impl EditorState {
+    /// Keeps a performance report to send, and opens the bug report that
+    /// sends it.
+    pub fn offer_performance_report(&mut self, bundle: Arc<PerformanceBundle>) {
+        self.feedback.performance = Some(bundle);
+        self.feedback.dialog.open(Draft {
+            kind: FeedbackKind::Bug,
+            attach_performance: true,
+            ..Draft::default()
+        });
+    }
 }
 
 impl EditorState {

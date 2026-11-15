@@ -1,11 +1,12 @@
 //! Posting a report to the website's endpoint. When that fails, the error
 //! carries the report, so the UI can offer to save it (`save_unsent.rs`).
 
-use super::compress_log::gzip_log;
+use super::compress_log::{gzip, gzip_log};
 use super::{FeedbackKind, Report, ReportParts};
 use crate::command::CommandOutput;
 use crate::editor_state::EditorState;
 use crate::toasts::Lifetime;
+use base64::Engine;
 use std::sync::Arc;
 use std::time::Duration;
 use tasks::{
@@ -121,6 +122,11 @@ fn post(endpoint: &str, report: &Report) -> Result<String> {
         "about": report.about,
         "log_gzip_base64": report.log.as_deref().map(gzip_log).transpose()?,
         "project": report.project,
+        "performance_gzip_base64": report
+            .performance
+            .as_ref()
+            .map(|performance| gzip(&performance.json).map(|gzipped| base64::engine::general_purpose::STANDARD.encode(gzipped)))
+            .transpose()?,
     });
     // The process's TLS provider: installed once, ignored when it already is.
     let _ = rustls::crypto::ring::default_provider().install_default();

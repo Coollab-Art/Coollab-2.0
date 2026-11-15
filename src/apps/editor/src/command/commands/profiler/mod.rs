@@ -7,14 +7,18 @@
 pub(in crate::command) mod read_frame_times;
 pub(in crate::command) mod read_preview_costs;
 pub(in crate::command) mod read_scope_timings;
+pub(in crate::command) mod start_performance_report;
 pub(in crate::command) mod start_recording;
+pub(in crate::command) mod stop_performance_report;
 pub(in crate::command) mod stop_recording;
 pub(in crate::command) mod stop_recording_and_write_trace;
 
 pub use read_frame_times::ReadFrameTimes;
 pub use read_preview_costs::ReadPreviewCosts;
 pub use read_scope_timings::ReadScopeTimings;
+pub use start_performance_report::StartPerformanceReport;
 pub use start_recording::StartRecording;
+pub use stop_performance_report::StopPerformanceReport;
 pub use stop_recording::StopRecording;
 pub use stop_recording_and_write_trace::StopRecordingAndWriteTrace;
 
