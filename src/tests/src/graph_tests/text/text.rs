@@ -1,4 +1,5 @@
-//! The whole ASCII range plus emoji, shaped and rendered with the system fonts.
+//! The whole ASCII range plus emoji, shaped and rendered with the default font
+//! (Roboto, which has no emoji: `text_emoji` covers colour glyphs).
 //! The base test the other text tests vary one setting of.
 
 use crate::Result;

@@ -2,6 +2,7 @@
 //! italic face, so cosmic-text synthesizes the styles.
 
 use crate::Result;
+use crate::graph_tests::text::test_font;
 
 use compiler::data_graph::*;
 use compiler::ir::*;
@@ -18,7 +19,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             "This is a **custom font** test\n*With multiple lines*\nAnd ***markdown*** formatting!".to_owned(),
         ))));
         text.font_path
-            .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
+            .connect(graph.add_node(DtnConstant::new(PathValue::new(test_font("Boldonse-Regular.ttf")))));
         text.font_size
             .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
         text.color
