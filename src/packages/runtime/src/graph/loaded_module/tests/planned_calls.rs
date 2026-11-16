@@ -208,7 +208,7 @@ fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
             frame: &mut frame,
             store: &store,
             audio_capture: None,
-            files_root: None,
+            files: &crate::files::Files::default(),
             jobs: &jobs,
             op_samples: None,
         };

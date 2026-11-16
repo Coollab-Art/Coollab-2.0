@@ -14,8 +14,8 @@ pub struct DtnLoadFile {
     pub is_hot_reloaded: bool,
     /// The hash of the file's bytes, when the caller knows it: the file is
     /// then read once for every graph reading that path with that hash, and
-    /// again when the hash changes. Without it, each new instance of the graph
-    /// reads it again.
+    /// again when the hash changes. Without it, it is read again when the app
+    /// says the file changed (`Runtime::files_changed`).
     pub content_hash: Option<u64>,
     pub path: InputPin<DtyPath>,
 }

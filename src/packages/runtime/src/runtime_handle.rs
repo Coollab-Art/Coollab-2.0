@@ -1,9 +1,9 @@
 use crate::audio::AudioLeases;
+use crate::files::Files;
 use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::prelude::*;
 use crate::simulation::Simulation;
-use std::path::{Path, PathBuf};
 
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
@@ -19,21 +19,16 @@ pub struct RuntimeHandle {
     gpu: GpuDevice,
     audio: AudioLeases,
     store: CacheStore,
-    files_root: Option<PathBuf>,
+    files: Files,
 }
 
 impl RuntimeHandle {
-    pub(crate) fn new(
-        gpu: GpuDevice,
-        audio: AudioLeases,
-        store: CacheStore,
-        files_root: Option<PathBuf>,
-    ) -> Self {
+    pub(crate) fn new(gpu: GpuDevice, audio: AudioLeases, store: CacheStore, files: Files) -> Self {
         Self {
             gpu,
             audio,
             store,
-            files_root,
+            files,
         }
     }
 
@@ -60,8 +55,8 @@ impl RuntimeHandle {
         &self.store
     }
 
-    /// What a relative path the warm-up reads is under.
-    pub(crate) fn files_root(&self) -> Option<&Path> {
-        self.files_root.as_deref()
+    /// The files the warm-up reads, a relative path under their root.
+    pub(crate) fn files(&self) -> &Files {
+        &self.files
     }
 }

@@ -436,6 +436,17 @@ impl<'a> CallPull<'a> {
                 self.plan_op(module, op, operation, state.reborrow(), shared)?
             }
             None => {
+                // A file's version is keyed by where its path points: what
+                // computes the path runs first, as a plan input does.
+                if let Some(KeyKind::FileVersion { path }) = operation.key_kind()
+                    && let Some(producer) = path.op()
+                {
+                    self.materialize(module, [producer], state.reborrow(), shared)?;
+                    if let Some(status) = self.status_from_operands(op, state.read(), shared) {
+                        self.ops[op.0].status = status;
+                        return Ok(keyed);
+                    }
+                }
                 let key = match self.kept_key(op, operation) {
                     Some(key) => {
                         keyed = Keyed::Kept;
@@ -941,7 +952,7 @@ impl<'a> CallPull<'a> {
             input_pins: &self.function.analysis.input_pins,
             state,
             audio_capture: shared.audio_capture,
-            files_root: shared.files_root,
+            files: shared.files,
         }
     }
 

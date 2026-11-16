@@ -240,9 +240,10 @@ fn arguments_read_while_deciding(
     read.into_iter().collect()
 }
 
-/// The pins whose data deciding `operation` reads: its plan inputs, and what
-/// it passes at the argument slots its callees read while deciding. All its
-/// pins when one of those is data it makes, or an earlier call's output.
+/// The pins whose data deciding `operation` reads: its plan inputs, what it
+/// passes at the argument slots its callees read while deciding - all its
+/// pins when one of those is data it makes, or an earlier call's output -
+/// and the path whose file's version keys it.
 fn pins_read_while_deciding(
     operation: &Operation,
     plan_inputs: &[OutputPinRef],
@@ -250,6 +251,9 @@ fn pins_read_while_deciding(
     callees: &[&LoadedFunction],
 ) -> Vec<OutputPinRef> {
     let mut pins = plan_inputs.to_vec();
+    if let Some(KeyKind::FileVersion { path }) = operation.key_kind() {
+        pins.push(path);
+    }
     let slots_read = callees
         .iter()
         .flat_map(|callee| &callee.arguments_read_while_deciding);

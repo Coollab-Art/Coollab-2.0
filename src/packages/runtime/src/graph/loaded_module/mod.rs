@@ -136,7 +136,7 @@ impl LoadedModule {
             frame: &mut frame,
             store: runtime.store(),
             audio_capture: None,
-            files_root: runtime.files_root(),
+            files: runtime.files(),
             jobs: &jobs,
             op_samples: None,
         };

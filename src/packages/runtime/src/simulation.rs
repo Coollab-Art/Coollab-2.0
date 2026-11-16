@@ -124,9 +124,8 @@ impl Simulation {
     }
 
     /// Starts over on the same module: its states, its step count and its
-    /// clock as at instantiation, and a file read with no content hash is
-    /// read again, as after a recompile. The jobs it holds go on, for a step
-    /// still wanting them. Its variables are the caller's to restart.
+    /// clock as at instantiation. The jobs it holds go on, for a step still
+    /// wanting them. Its variables are the caller's to restart.
     pub fn restart(&mut self) {
         let jobs = std::mem::take(&mut self.state.jobs);
         self.state = SimulationState::new();

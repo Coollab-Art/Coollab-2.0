@@ -5,12 +5,12 @@ mod resolve;
 
 use crate::Counter;
 use crate::audio::AudioCapture;
+use crate::files::Files;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::graph::loaded_module::{DecidedCall, DecidedCalls, make_call};
 use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
 use crate::prelude::*;
-use std::path::Path;
 use utils::lock;
 use variables::prelude::VariableStore;
 
@@ -95,9 +95,9 @@ pub struct SharedContext<'a> {
     pub frame: &'a mut FrameEncoder,
     pub store: &'a CacheStore,
     pub audio_capture: Option<&'a AudioCapture>,
-    /// What a relative file path resolves against; `None`: the working
-    /// directory.
-    pub files_root: Option<&'a Path>,
+    /// The files graphs read by path: what a relative one resolves against,
+    /// and the version each is at.
+    pub(crate) files: &'a Files,
     /// What runs the jobs the pull's ops hand off, and how the pull takes
     /// one not done.
     pub(crate) jobs: &'a PullJobs<'a>,
@@ -116,7 +116,7 @@ impl SharedContext<'_> {
             frame: self.frame,
             store: self.store,
             audio_capture: self.audio_capture,
-            files_root: self.files_root,
+            files: self.files,
             jobs: self.jobs,
             op_samples: self.op_samples.as_deref_mut(),
         }

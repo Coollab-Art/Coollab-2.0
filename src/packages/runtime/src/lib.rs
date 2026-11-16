@@ -19,6 +19,7 @@ extern crate self as runtime;
 mod audio;
 mod counters;
 mod executor;
+mod files;
 pub mod gpu;
 mod graph;
 mod image_data;

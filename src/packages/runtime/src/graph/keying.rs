@@ -4,11 +4,11 @@
 //! and an op making calls is keyed by its plan (`graph/plan.rs`).
 
 use crate::audio::AudioCapture;
+use crate::files::Files;
 use crate::graph::loaded_module::SimulationState;
 use crate::graph::pin_resolver::{render_size_key, variable_key};
 use crate::prelude::*;
 use std::hash::Hash;
-use std::path::Path;
 use variables::prelude::VariableId;
 
 /// What keying an op reads. Its inputs hold the keys decided so far: every
@@ -20,7 +20,7 @@ pub(crate) struct KeyContext<'a> {
     pub input_pins: &'a [Vec<OutputPinRef>],
     pub state: &'a SimulationState,
     pub audio_capture: Option<&'a AudioCapture>,
-    pub files_root: Option<&'a Path>,
+    pub files: &'a Files,
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
@@ -33,12 +33,10 @@ pub(crate) enum KeyKind {
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
-    /// A file read with no content hash: `Pure`, plus the simulation's
-    /// instance and the files root. A relative path reads another file under another
-    /// root, and an instance re-reads its files - a recompile is how an edit
-    /// on disk reaches the graph. A hashed file is `Pure`: the hash is in its
-    /// configuration.
-    UnhashedFile,
+    /// A file read with no content hash: `Pure`, plus its file's version and
+    /// where it resolves to, the `path` pin giving it (`files.rs`). A hashed
+    /// file is `Pure`: the hash is in its configuration.
+    FileVersion { path: OutputPinRef },
 }
 
 impl KeyKind {
@@ -48,7 +46,7 @@ impl KeyKind {
         match self {
             KeyKind::Pure => None,
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
-            KeyKind::UnhashedFile => Some(ExternalLeaf::UnhashedFiles),
+            KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
         }
     }
 }
@@ -71,9 +69,10 @@ pub(crate) enum ExternalLeaf {
     /// The simulation's state, which a step moves.
     State,
     AudioCapture,
-    /// What a file read with no content hash keys itself on: the
-    /// simulation's instance and the files root.
-    UnhashedFiles,
+    /// The files read with no content hash, which the app says changed: a
+    /// call reading one is decided again after any change, its own read
+    /// keyed by its file's version.
+    FileVersions,
 }
 
 impl ExternalLeaf {
@@ -85,7 +84,7 @@ impl ExternalLeaf {
             | ExternalLeaf::RenderSize
             | ExternalLeaf::State
             | ExternalLeaf::AudioCapture => true,
-            ExternalLeaf::UnhashedFiles => false,
+            ExternalLeaf::FileVersions => false,
         }
     }
 }
@@ -102,7 +101,9 @@ impl KeyContext<'_> {
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
             }
-            ExternalLeaf::UnhashedFiles => Ok(Key::of(&(self.state.instance, self.files_root))),
+            ExternalLeaf::FileVersions => {
+                Ok(Key::of(&(self.files.generation(), self.files.root())))
+            }
         }
     }
 }
@@ -114,9 +115,21 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
         .key_kind()
         .internal_context("an op making calls was keyed as one making none")?;
     let pure = pure_key(config_key(op, ctx)?, op, ctx)?;
-    Ok(match kind.external_leaf() {
-        None => pure,
-        Some(leaf) => Key::of(&(pure, ctx.leaf_key(&leaf)?)),
+    Ok(match kind {
+        KeyKind::Pure => pure,
+        KeyKind::AudioCapture => Key::of(&(pure, ctx.leaf_key(&ExternalLeaf::AudioCapture)?)),
+        // Its own file's version: a change to another file moves nothing.
+        KeyKind::FileVersion { path } => {
+            let path = ctx.inputs.resolve(&InputPin::<DtyPath>::new(path))?;
+            if path.raw().as_os_str().is_empty() {
+                // No file picked: nothing to read.
+                pure
+            } else {
+                let resolved = ctx.files.resolve(path.raw());
+                let version = ctx.files.version_read(&resolved);
+                Key::of(&(pure, resolved, version))
+            }
+        }
     })
 }
 

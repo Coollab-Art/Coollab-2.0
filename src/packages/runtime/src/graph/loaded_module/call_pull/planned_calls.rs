@@ -444,7 +444,7 @@ impl<'a> CallPull<'a> {
 
     /// Runs, while deciding, what the `producers` need to have their outputs
     /// at hand: what an op's plan reads.
-    fn materialize(
+    pub(super) fn materialize(
         &mut self,
         module: &LoadedModule,
         producers: impl IntoIterator<Item = OpIndex>,

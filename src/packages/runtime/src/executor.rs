@@ -1,5 +1,6 @@
 use crate::audio::{AudioDeviceInfo, AudioService};
 use crate::counters::CounterSnapshot;
+use crate::files::Files;
 use crate::gpu::cache_store::MemoryBytes;
 use crate::gpu::frame_encoder::new_staging_belt;
 use crate::gpu::memory_budget::MemoryBudget;
@@ -40,9 +41,9 @@ pub struct Runtime {
     /// store's entries the least recently used first.
     pull_count: u64,
     // TODO(Runtime) osc_manager
-    /// What a relative file path resolves against. `None`: the working
-    /// directory.
-    files_root: Option<PathBuf>,
+    /// The files graphs read by path: what a relative one resolves against,
+    /// and the version each is at.
+    files: Files,
     /// What runs the jobs ops hand off: `InlineSpawn` until the app sets
     /// its own.
     spawner: Arc<dyn Spawn>,
@@ -102,7 +103,7 @@ impl Runtime {
             memory_budget: MemoryBudget::default(),
             audio: AudioService::new(),
             pull_count: 0,
-            files_root: None,
+            files: Files::default(),
             spawner: Arc::new(InlineSpawn),
             jobs: JobTable::default(),
         }
@@ -119,9 +120,22 @@ impl Runtime {
     /// project's folder in the editor, the package's in the Player. Cheap
     /// when it doesn't change.
     pub fn set_files_root(&mut self, root: &Path) {
-        if self.files_root.as_deref() != Some(root) {
-            self.files_root = Some(root.to_owned());
-        }
+        self.files.set_root(root);
+    }
+
+    /// Notes that the files at `paths` changed, relative to the files root or
+    /// absolute: what reads them without a content hash reads them again at
+    /// their next pull, in every simulation (`files.rs`). The app's watcher
+    /// says so.
+    pub fn files_changed(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.files.changed(paths);
+    }
+
+    /// Every file a graph read without a content hash, resolved: what the
+    /// app watches to call [`Self::files_changed`], a path a variable or a
+    /// pin gives included.
+    pub fn files_read(&self) -> Vec<PathBuf> {
+        self.files.read()
     }
 
     /// Instantiates `module` into a simulation of its own, for the caller to
@@ -138,7 +152,7 @@ impl Runtime {
             self.wgpu.gpu.clone(),
             self.audio.leases(),
             self.store.clone(),
-            self.files_root.clone(),
+            self.files.clone(),
         )
     }
 
@@ -600,7 +614,7 @@ impl Runtime {
                 frame,
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
-                files_root: runtime.files_root.as_deref(),
+                files: &runtime.files,
                 jobs: &jobs,
                 op_samples: op_samples.as_mut(),
             });

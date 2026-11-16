@@ -11,7 +11,7 @@ use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use utils::lock;
 use values::prelude::*;
@@ -725,12 +725,7 @@ fn an_unselected_switcher_scene_never_executes() {
 /// This crate's manifest, read with `content_hash`.
 fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
     let mut sources = Vec::new();
-    let path = constant(
-        &mut sources,
-        Value::Path(PathValue::new(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"),
-        )),
-    );
+    let path = constant(&mut sources, Value::Path(PathValue::new(manifest_path())));
     module_of(Function {
         operations: vec![Operation::LoadFile(OpLoadFile {
             label: None,
@@ -752,12 +747,76 @@ fn a_hashed_file_is_read_once_for_every_instance_and_again_when_its_hash_changes
     assert_eq!(warmed(load_manifest(Some(1))), [OpIndex(0)]);
     assert_eq!(warmed(load_manifest(Some(1))), []);
     assert_eq!(warmed(load_manifest(Some(2))), [OpIndex(0)]);
-    assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
-    assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
 }
 
-/// The warm-up keys the read by the simulation's instance, which its first
-/// step then finds done.
+/// Keyed by its version, not by the simulation reading it: a recompile, a
+/// new simulation, finds it, until the app says it changed.
+#[test]
+fn an_unhashed_file_is_read_once_for_every_instance_and_again_once_it_changed() {
+    let runtime = Runtime::new_headless().unwrap();
+    let warmed = |module| runtime.instantiate(module).unwrap().loaded.warmed_ops();
+    assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
+    assert_eq!(warmed(load_manifest(None)), []);
+    runtime.files_changed([manifest_path()]);
+    assert_eq!(warmed(load_manifest(None)), [OpIndex(0)]);
+    runtime.files_changed([Path::new(env!("CARGO_MANIFEST_DIR")).join("README.md")]);
+    assert_eq!(warmed(load_manifest(None)), []);
+}
+
+/// A simulation reading a file the app says changed reads it again at its
+/// next step; restarting it reads nothing.
+#[test]
+fn a_running_simulation_reads_a_changed_file_again() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
+    let mut blackboard = system_blackboard();
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(simulation.state.executed_ops(), []);
+    simulation.restart();
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(simulation.state.executed_ops(), []);
+    runtime.files_changed([manifest_path()]);
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(simulation.state.executed_ops(), [OpIndex(0)]);
+}
+
+/// A path no compiler saw - a variable's - is listed for the app to watch,
+/// resolved against the files root.
+#[test]
+fn the_files_read_are_listed_resolved_against_the_root() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("a.txt"), b"a").unwrap();
+    let mut sources = Vec::new();
+    let path = variable(&mut sources, "path");
+    let module = module_of(Function {
+        operations: vec![Operation::LoadFile(OpLoadFile {
+            label: None,
+            path: InputPin::new(path),
+            is_hot_reloaded: false,
+            content_hash: None,
+        })],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(0))),
+        ..Function::default()
+    });
+    let mut runtime = Runtime::new_headless().unwrap();
+    runtime.set_files_root(root.path());
+    let mut simulation = runtime.instantiate(module).unwrap();
+    let mut blackboard = system_blackboard();
+    set(
+        &mut blackboard,
+        "path",
+        ValueWithMetadata::Path(PathValue::new("a.txt"), PathMetadata::default()),
+    );
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(runtime.files_read(), [root.path().join("a.txt")]);
+}
+
+fn manifest_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")
+}
+
+/// The warm-up keys the read, which its first step then finds done.
 #[test]
 fn a_file_with_no_content_hash_warmed_at_instantiation_is_not_read_again_by_the_first_step() {
     let mut runtime = Runtime::new_headless().unwrap();
@@ -861,7 +920,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             frame: &mut frame,
             store: &store,
             audio_capture: None,
-            files_root: None,
+            files: &crate::files::Files::default(),
             jobs: &jobs,
             op_samples: None,
         };
@@ -919,7 +978,7 @@ fn a_call_with_another_argument_recomputes() {
         frame: &mut frame,
         store: &store,
         audio_capture: None,
-        files_root: None,
+        files: &crate::files::Files::default(),
         jobs: &jobs,
         op_samples: None,
     };
@@ -1268,7 +1327,7 @@ fn pull_entry(function: Function) -> PulledOutput {
         frame: &mut frame,
         store: &store,
         audio_capture: None,
-        files_root: None,
+        files: &crate::files::Files::default(),
         jobs: &jobs,
         op_samples: None,
     };

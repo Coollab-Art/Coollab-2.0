@@ -55,7 +55,7 @@ impl SimulationState {
         }
         // A load in flight goes on. The calls' memories (the code changed),
         // the ops' own states (a video decoder reopens) and the working set
-        // are left behind, and `instance` stays this one's.
+        // are left behind.
         ignore_poison(self.jobs.get_mut()).extend(ignore_poison(previous.jobs.into_inner()));
         self.step_count = previous.step_count;
         Ok(())

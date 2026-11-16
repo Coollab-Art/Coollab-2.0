@@ -80,7 +80,8 @@ pub struct FileOnDisk {
     /// Stable across runs and machines (`utils::StableHasher`): two files with
     /// the same bytes share it, whatever their path. Always known for a file a
     /// library read; `None` for a file that can change under its holder, a
-    /// linked asset: read again by every new instance of the graph instead.
+    /// linked asset: read again when the app says it changed instead
+    /// (`Runtime::files_changed`).
     #[serde(with = "utils::optional_hash_as_string")]
     #[schemars(with = "Option<String>")]
     pub content_hash: Option<u64>,

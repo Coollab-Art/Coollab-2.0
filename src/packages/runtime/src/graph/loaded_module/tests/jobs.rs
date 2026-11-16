@@ -428,6 +428,32 @@ fn a_switcher_selected_by_an_op_shows_its_loading_scenes_stand_in_and_runs_nothi
     assert_eq!(pixel, RED);
 }
 
+/// The app says the file changed: it is read again, the previous image
+/// shown meanwhile, with no new simulation.
+#[test]
+fn a_changed_file_shows_once_read_again_its_previous_image_meanwhile() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = image_file(folder.path(), "image.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(decoded_file(None)).unwrap();
+    let mut blackboard = system_blackboard();
+    set_path(&mut blackboard, &path);
+    while live_frame(&mut runtime, &mut simulation, &mut blackboard).2 {
+        spawner.release();
+    }
+    image_file(folder.path(), "image.png", GREEN, 4);
+    runtime.files_changed([path.clone()]);
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (RED, true));
+    let mut pixel = RED;
+    let mut loading = true;
+    while loading {
+        spawner.release();
+        (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    assert_eq!(pixel, GREEN);
+}
+
 #[test]
 fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     let folder = tempfile::tempdir().unwrap();

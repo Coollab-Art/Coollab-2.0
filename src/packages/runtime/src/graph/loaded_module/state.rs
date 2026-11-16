@@ -167,9 +167,6 @@ impl CallSite {
 /// frames (a video decoder's cursor), what it read, what ran.
 #[derive(Debug)]
 pub(crate) struct SimulationState {
-    /// This simulation among all the runtime's: what a file read with no
-    /// content hash keys itself on (`KeyKind::UnhashedFile`).
-    pub instance: Key,
     /// How many steps ran: what an op reading state keys itself on, so a
     /// render between two steps finds the step's outputs, and what a state's
     /// past is counted in.
@@ -202,7 +199,6 @@ pub(crate) struct SimulationState {
 impl SimulationState {
     pub fn new() -> Self {
         Self {
-            instance: Key::unique(),
             step_count: 0,
             calls: HashMap::new(),
             states: StateStore::default(),
