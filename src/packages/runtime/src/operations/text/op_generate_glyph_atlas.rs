@@ -96,10 +96,13 @@ impl Execute for OpGenerateGlyphAtlas {
             );
         }
 
+        // sRGB bytes, as a colour glyph's are (a coverage mask's white and
+        // alpha read the same in any space): kept 8-bit, a quarter of what a
+        // linear image would take as `Rgba32Float`.
         let atlas_image = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
-            ColorSpace::LinearRgb,
+            ColorSpace::Srgb,
         );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the

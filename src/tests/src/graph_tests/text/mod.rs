@@ -31,6 +31,7 @@ graph_tests!(
     text_animation_rotate,
     text_atlas,
     text_empty,
+    text_emoji,
     text_default_font,
     text_letter_spacing,
     text_letter_spacing_justified,
@@ -43,6 +44,14 @@ graph_tests!(
     text_word_overflow,
     text_word_wrap,
 );
+
+/// A font committed under `test-fonts/`, so the references are the same on
+/// every machine.
+fn test_font(file_name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("test-fonts")
+        .join(file_name)
+}
 
 /// The font a text node uses when no font file is picked.
 fn default_font(graph: &mut DataGraph) -> OutputPin<DtyFontSystem> {
