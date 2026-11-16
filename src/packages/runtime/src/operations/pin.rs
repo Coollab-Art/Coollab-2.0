@@ -15,6 +15,16 @@ pub enum OutputPinRef {
     Source(SourceIndex),
 }
 
+impl OutputPinRef {
+    /// The op it is an output of; `None` for a source.
+    pub fn op(&self) -> Option<OpIndex> {
+        match self {
+            OutputPinRef::Operation { op, .. } => Some(*op),
+            OutputPinRef::Source(_) => None,
+        }
+    }
+}
+
 /// The kind of typing an IR pin/producer carries: a `Dty*` marker (data type
 /// known at Rust compile time, nothing stored) or `TypedAtConstruction` (data
 /// type fixed when the pin is created, stored as a `DataType`). `Stored` is the

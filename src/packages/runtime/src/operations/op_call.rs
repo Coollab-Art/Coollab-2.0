@@ -10,7 +10,7 @@ pub struct AuthoredId(pub u64);
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the module rather than pasted into
 /// its caller. Its output is the callee's, which the callee keeps: a call
-/// is never published itself (`ExecutionPlan`).
+/// is never published itself (`FunctionAnalysis`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCall {
     pub label: Option<String>,
@@ -43,10 +43,8 @@ impl OpCall {
 
     /// Its one call, its arguments read from its pins: nothing to decide.
     fn plan(&self) -> CallPlan {
-        let arguments = self
-            .arguments
-            .iter()
-            .map(|argument| PlannedArgument::Pin(argument.from))
+        let arguments = (0..self.arguments.len())
+            .map(PlannedArgument::Pin)
             .collect();
         CallPlan::calls(
             Key::of(&()),
@@ -54,13 +52,14 @@ impl OpCall {
                 slot: Self::FUNCTION_SLOT,
                 arguments,
             }],
+            Some(0),
         )
     }
 }
 
 impl Execute for OpCall {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        Ok(ctx.make_planned_call(0)?.into())
+        Ok(ctx.make_output_call()?.into())
     }
 }
 
@@ -71,11 +70,11 @@ impl OpTraits for OpCall {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(op.config_key()),
-        call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.function])),
-        planner: Some(Planner {
-            inputs: |_| Vec::new(),
+        keying: Keying::Plan(Planner {
+            call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.function])),
+            argument_pins: |op| op.arguments.iter().map(|argument| argument.from).collect(),
+            reads_state: false,
             plan: |op, _| Ok(op.plan()),
         }),
         audio_input_duration: |_| None,

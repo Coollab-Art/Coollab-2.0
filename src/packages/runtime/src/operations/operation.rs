@@ -5,10 +5,12 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{CallPlan, Execute, ExecuteJob, Key, KeyKind, OpTraits, PlanContext};
+use crate::graph::{
+    CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
+};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
-use utils::Result;
+use utils::{Result, internal_error};
 
 /// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
 /// here); subgraphs are inlined away by `codegen` (no variant), and a gated
@@ -234,27 +236,63 @@ impl Operation {
         for_each_operation!(self, op => op.label.as_deref())
     }
 
-    /// See `Traits::call_slots`.
+    /// See `Planner::call_slots`: none for an op making no call.
     pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
-        for_each_operation!(self, op => (op.traits().call_slots)(op, function))
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Plan(planner) => (planner.call_slots)(op, function),
+            Keying::Kind(_) => Ok(CallSlots::None),
+        })
     }
 
-    /// Whether it makes calls, which its plan decides (`Traits::planner`).
+    /// Whether it makes calls, which its plan decides (`Keying::Plan`).
     pub(crate) fn makes_calls(&self) -> bool {
-        for_each_operation!(self, op => op.traits().planner.is_some())
+        for_each_operation!(self, op => matches!(op.traits().keying, Keying::Plan(_)))
     }
 
-    /// The input pins whose data its plan reads; none for an op making no
-    /// call.
+    /// How its key is made, for an op making no call; `None` for one making
+    /// calls, keyed by its plan.
+    pub(crate) fn key_kind(&self) -> Option<KeyKind> {
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Kind(kind) => Some(kind(op)),
+            Keying::Plan(_) => None,
+        })
+    }
+
+    /// What its key reads beyond its inputs that changes from outside the
+    /// function: its `KeyKind`'s, or the state its plan reads.
+    pub(crate) fn external_leaf(&self) -> Option<ExternalLeaf> {
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Kind(kind) => kind(op).external_leaf(),
+            Keying::Plan(planner) => planner.reads_state.then_some(ExternalLeaf::State),
+        })
+    }
+
+    /// See `Planner::argument_pins`; none for an op making no call.
+    pub(crate) fn argument_pins(&self) -> Vec<OutputPinRef> {
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Plan(planner) => (planner.argument_pins)(op),
+            Keying::Kind(_) => Vec::new(),
+        })
+    }
+
+    /// The input pins whose data its plan reads: all but its argument pins.
+    /// None for an op making no call.
     pub(crate) fn plan_inputs(&self) -> Vec<OutputPinRef> {
-        for_each_operation!(self, op => op.traits().planner.map_or_else(Vec::new, |planner| (planner.inputs)(op)))
+        if !self.makes_calls() {
+            return Vec::new();
+        }
+        let argument_pins = self.argument_pins();
+        self.inputs()
+            .into_iter()
+            .filter(|from| !argument_pins.contains(from))
+            .collect()
     }
 
-    /// The calls it makes this pull (`Traits::planner`).
+    /// The calls it makes this pull (`Planner::plan`).
     pub(crate) fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
-        for_each_operation!(self, op => match op.traits().planner {
-            Some(planner) => (planner.plan)(op, ctx),
-            None => Err(utils::internal_error!("an op making no call was planned")),
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Plan(planner) => (planner.plan)(op, ctx),
+            Keying::Kind(_) => Err(internal_error!("an op making no call was planned")),
         })
     }
 
@@ -267,7 +305,7 @@ impl Operation {
 
     /// Every input pin's producer, in field order (`InputPins`, derived). The
     /// single source of truth for an op's inputs - drives both keying
-    /// (`graph/key_pass.rs`) and the executor's reachability (via
+    /// (`graph/keying.rs`) and the executor's reachability (via
     /// `input_operations`). `Source` references included; the op resolves
     /// each by `OutputPinRef`. See
     /// `98-Pure Operations and Derived Versioning.md`.
@@ -281,7 +319,7 @@ impl Operation {
     pub fn input_operations(&self) -> Vec<OpIndex> {
         let mut operands = Vec::new();
         for from in self.inputs() {
-            if let OutputPinRef::Operation { op, .. } = from
+            if let Some(op) = from.op()
                 && !operands.contains(&op)
             {
                 operands.push(op);
@@ -315,11 +353,6 @@ impl Operation {
     /// See `Traits::reads_files`.
     pub(crate) fn reads_files(&self) -> bool {
         for_each_operation!(self, op => op.traits().reads_files)
-    }
-
-    /// See `Traits::key_kind`.
-    pub(crate) fn key_kind(&self) -> KeyKind {
-        for_each_operation!(self, op => (op.traits().key_kind)(op))
     }
 
     /// See `Traits::audio_input_duration`.

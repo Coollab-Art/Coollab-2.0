@@ -29,9 +29,6 @@ pub(crate) struct KeyContext<'a> {
 pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
     Pure,
-    /// Keyed by its plan, which reads the simulation's state: the entry a
-    /// state read samples, the scenes a switcher shows.
-    PlannedFromState,
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
@@ -49,7 +46,6 @@ impl KeyKind {
     pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
             KeyKind::Pure => None,
-            KeyKind::PlannedFromState => Some(ExternalLeaf::State),
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::UnhashedFile => Some(ExternalLeaf::UnhashedFiles),
         }
@@ -95,28 +91,28 @@ impl ExternalLeaf {
 
 /// The key of `op`'s outputs this pull, for an op making no call.
 pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
-    let pure = pure_key(config_key(op, ctx)?, op, ctx, &[])?;
-    Ok(match operation.key_kind() {
-        KeyKind::Pure | KeyKind::PlannedFromState => pure,
+    let kind = operation
+        .key_kind()
+        .internal_context("an op making calls was keyed as one making none")?;
+    let pure = pure_key(config_key(op, ctx)?, op, ctx)?;
+    Ok(match kind {
+        KeyKind::Pure => pure,
         KeyKind::AudioCapture => Key::of(&(pure, ctx.audio_capture.map(AudioCapture::version))),
         KeyKind::UnhashedFile => Key::of(&(pure, ctx.state.instance, ctx.files_root)),
     })
 }
 
 /// The key of `op`'s outputs this pull, for an op making calls: its
-/// configuration, what its plan `decision` said and its callees' output
-/// keys, and its pins but the `excluded` ones - its plan inputs, which the
-/// decision says, and what it passes to its calls, which a callee's output
-/// key says when it reads it.
+/// configuration, what its plan chose and its callees' output keys. Not its
+/// pins: what its plan read of its plan inputs is what it chose, and what
+/// it passes to its calls their output keys say, when they read it.
 pub(crate) fn planned_key(
     op: OpIndex,
     ctx: &KeyContext<'_>,
-    excluded: &[OutputPinRef],
-    decision: Key,
+    choice: Key,
     callee_output_keys: &[Key],
 ) -> Result<Key> {
-    let pure = pure_key(config_key(op, ctx)?, op, ctx, excluded)?;
-    Ok(Key::of(&(pure, decision, callee_output_keys)))
+    Ok(Key::of(&(config_key(op, ctx)?, choice, callee_output_keys)))
 }
 
 fn config_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
@@ -127,13 +123,8 @@ fn config_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
 }
 
 /// An op that is a function of its inputs alone: its configuration chained
-/// with its inputs' keys, but those of the `excluded` pins.
-fn pure_key(
-    config: Key,
-    op: OpIndex,
-    ctx: &KeyContext<'_>,
-    excluded: &[OutputPinRef],
-) -> Result<Key> {
+/// with its inputs' keys.
+fn pure_key(config: Key, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
     let input_pins = ctx
@@ -141,9 +132,7 @@ fn pure_key(
         .get(op.0)
         .with_internal_context(|| format!("{op:?} has no input pins listed"))?;
     for &from in input_pins {
-        if !excluded.contains(&from) {
-            ctx.inputs.input_key(from)?.hash(&mut hasher);
-        }
+        ctx.inputs.input_key(from)?.hash(&mut hasher);
     }
     Ok(hasher.finish_key())
 }

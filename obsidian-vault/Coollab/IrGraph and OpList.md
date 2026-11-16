@@ -21,7 +21,7 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 
 ## Leftover cleanups
 - An `IrGraph` debug printer (the old `RuntimeGraphDesc` printer was deleted, not replaced).
-- `Source::Date` is emitted for a `DtnCurrentDate`, which nothing places yet, and the runtime cannot read it (`graph/op_inputs.rs` errors on it).
+- `Source::Date` is emitted for a `DtnCurrentDate`, which nothing places yet, and the runtime cannot read it (`graph/pin_resolver.rs` errors on it).
 
 ## Typed operation pins follow-ups (see `87-Typed Operation Pins.md`)
 - Flatten `OpResizeImage` - drop the `behaviour: ResizeBehaviourPins` nesting and put `placement`/`filter` directly on it, the shape `DtnResizeImage` already has. Pairs with the `ResizeTarget`-as-value-pin cleanup above.

@@ -5,8 +5,7 @@
 
 use super::*;
 use crate::jobs::Live;
-use crate::operations::{OpConvertFloatToInt, OpPerChannel, RoundingMode};
-use utils::lock;
+use crate::operations::OpPerChannel;
 
 /// Steps one `Live` frame at `size()`.
 fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
@@ -19,29 +18,6 @@ fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mu
             None,
         )
         .unwrap();
-}
-
-/// Every op that ran since the last step began, whatever call it ran in.
-fn executed_anywhere(simulation: &Simulation) -> usize {
-    lock(&simulation.state.executed).len()
-}
-
-/// An int computed by an op from the float variable `id`: what only the
-/// pull computes.
-fn int_from_an_op(sources: &mut Vec<Source>, id: &str) -> Operation {
-    Operation::ConvertFloatToInt(OpConvertFloatToInt {
-        label: None,
-        rounding: RoundingMode::Round,
-        float: InputPin::new(variable(sources, id)),
-    })
-}
-
-fn set_float(blackboard: &mut Blackboard, id: &str, value: f64) {
-    set(
-        blackboard,
-        id,
-        ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
-    );
 }
 
 /// A function of one argument it never reads, outputting a red image.
@@ -153,8 +129,8 @@ fn a_render_right_after_a_switching_step_finds_its_output() {
     assert_eq!(first_pixel(&mut runtime, &shown), [255, 0, 0, 255]);
 }
 
-/// A `Live` pull keys a call by what its callee would output, which used to
-/// make a switcher whose selector comes from an op re-run every frame.
+/// A `Live` pull keys a switcher by what its scene outputs, its selector
+/// computed by an op.
 #[test]
 fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
     let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();

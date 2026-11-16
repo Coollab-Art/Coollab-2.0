@@ -6,7 +6,7 @@ use super::*;
 use crate::jobs::{
     Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, Live, LiveEvaluation, Spawn,
 };
-use crate::operations::{OpConvertFloatToInt, OpEmbeddedFile, RoundingMode};
+use crate::operations::OpEmbeddedFile;
 use crate::{OpOutcome, OpProfiler};
 use std::future::Future;
 use std::path::PathBuf;
@@ -360,7 +360,7 @@ fn a_live_decode_of_a_matched_file_is_found_once_done() {
     assert_eq!(pixel, RED);
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!((pixel, loading), (RED, false));
-    assert!(lock(&simulation.state.executed).is_empty());
+    assert_eq!(executed_anywhere(&simulation), 0);
 }
 
 /// A switcher of one scene loading the file the `path` variable names,
@@ -381,15 +381,11 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
             .unwrap()
     };
     let mut sources = Vec::new();
-    let selected = variable(&mut sources, "scene");
+    let selector = int_from_an_op(&mut sources, "scene");
     let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
     let entry = Function {
         operations: vec![
-            Operation::ConvertFloatToInt(OpConvertFloatToInt {
-                label: None,
-                rounding: RoundingMode::Round,
-                float: InputPin::new(selected),
-            }),
+            selector,
             Operation::Switcher(OpSwitcher {
                 label: None,
                 active_scene: InputPin::new(output_of(0)),
@@ -417,16 +413,12 @@ fn a_switcher_selected_by_an_op_shows_its_loading_scenes_stand_in_and_runs_nothi
         .unwrap();
     let mut blackboard = system_blackboard();
     set_path(&mut blackboard, &red);
-    set(
-        &mut blackboard,
-        "scene",
-        ValueWithMetadata::Float(FloatValue(0.0), FloatMetadata::default()),
-    );
+    set_float(&mut blackboard, "scene", 0.0);
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!((pixel, loading), (TRANSPARENT, true));
     let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!((pixel, loading), (TRANSPARENT, true));
-    assert!(lock(&simulation.state.executed).is_empty());
+    assert_eq!(executed_anywhere(&simulation), 0);
     let mut loading = true;
     let mut pixel = TRANSPARENT;
     while loading {

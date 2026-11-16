@@ -47,10 +47,8 @@ impl OpTraits for OpAudioInput {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::AudioCapture,
+        keying: Keying::Kind(|_| KeyKind::AudioCapture),
         config_key: |op, _| Ok(Key::of(op)),
-        call_slots: |_, _| Ok(CallSlots::None),
-        planner: None,
         audio_input_duration: |op| Some(op.input_duration),
         unsupported: || None,
     };

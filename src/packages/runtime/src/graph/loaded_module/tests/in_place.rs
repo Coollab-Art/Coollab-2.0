@@ -218,7 +218,7 @@ fn an_output_read_by_two_pins_of_its_last_reader_is_not_handed_over() {
     ]);
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function_of(operations, sources, 5)).unwrap();
-    let handed_over_to = &loaded.entry_plan().handed_over_to;
+    let handed_over_to = &loaded.entry_analysis().handed_over_to;
     assert!(handed_over_to[4].contains(&(OpIndex(3), 0)));
     assert!(
         !handed_over_to

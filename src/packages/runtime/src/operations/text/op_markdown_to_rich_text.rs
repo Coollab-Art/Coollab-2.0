@@ -30,10 +30,8 @@ impl OpTraits for OpMarkdownToRichText {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::Pure,
+        keying: Keying::Kind(|_| KeyKind::Pure),
         config_key: |op, _| Ok(Key::of(op)),
-        call_slots: |_, _| Ok(CallSlots::None),
-        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

@@ -231,22 +231,26 @@ impl OpSwitcher {
             arguments: Vec::new(),
         };
         let mut calls = vec![scene(shown.incoming)];
+        // What it shows: the scene selected, or the transition, which reads
+        // the two scenes, while a crossfade runs.
+        let mut output = 0;
         let outgoing = shown.outgoing();
         if let (Some((outgoing, progress)), Some(_)) = (outgoing, &self.transition) {
             calls.push(scene(outgoing));
+            output = calls.len();
             calls.push(PlannedCall {
                 slot: self.transition_slot(),
                 // (from: the outgoing scene, to: the incoming one, progress).
                 arguments: vec![
                     PlannedArgument::OutputOf(1),
                     PlannedArgument::OutputOf(0),
-                    PlannedArgument::Value(Self::progress_argument(progress)),
+                    PlannedArgument::Data(Self::progress_argument(progress)),
                 ],
             });
         }
         // The progress keys the transition's output.
-        let decision = Key::of(&(shown.incoming, outgoing.map(|(outgoing, _)| outgoing)));
-        Ok(CallPlan::calls(decision, calls))
+        let choice = Key::of(&(shown.incoming, outgoing.map(|(outgoing, _)| outgoing)));
+        Ok(CallPlan::calls(choice, calls, Some(output)))
     }
 }
 
@@ -277,13 +281,7 @@ fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
 
 impl Execute for OpSwitcher {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        // Its last call is what it shows: the transition, which reads the two
-        // scenes, while a crossfade runs, else the scene selected.
-        let shown = ctx
-            .planned_call_count()
-            .checked_sub(1)
-            .internal_context("a switcher planned no call")?;
-        Ok(ctx.make_planned_call(shown)?.into())
+        Ok(ctx.make_output_call()?.into())
     }
 }
 
@@ -294,17 +292,11 @@ impl OpTraits for OpSwitcher {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::PlannedFromState,
         config_key: |op, _| Ok(Key::of(op)),
-        call_slots: |op, _| Ok(CallSlots::Fixed(op.slot_functions())),
-        planner: Some(Planner {
-            inputs: |op| {
-                let mut inputs = vec![op.active_scene.from, op.reset_time_on_scene_change.from];
-                if let Some(transition) = &op.transition {
-                    inputs.extend([transition.time.from, transition.duration.from]);
-                }
-                inputs
-            },
+        keying: Keying::Plan(Planner {
+            call_slots: |op, _| Ok(CallSlots::Fixed(op.slot_functions())),
+            argument_pins: |_| Vec::new(),
+            reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

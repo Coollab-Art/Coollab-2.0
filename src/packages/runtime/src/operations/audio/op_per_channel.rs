@@ -25,13 +25,13 @@ impl OpPerChannel {
                 // Called per channel, so each keeps its own state, and keyed
                 // per channel, so the body's ops run for each.
                 slot: index,
-                arguments: vec![PlannedArgument::Value(KeyedData {
+                arguments: vec![PlannedArgument::Data(KeyedData {
                     key: Key::of(&(audio_key, index)),
                     data: Data::Buffer(channel),
                 })],
             })
             .collect();
-        Ok(CallPlan::calls(Key::of(&count), calls))
+        Ok(CallPlan::calls(Key::of(&count), calls, None))
     }
 }
 
@@ -69,12 +69,12 @@ impl OpTraits for OpPerChannel {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
-        // Called at the slot of each channel.
-        call_slots: |op, _| Ok(CallSlots::Repeated(op.body)),
-        planner: Some(Planner {
-            inputs: |op| vec![op.audio.from],
+        keying: Keying::Plan(Planner {
+            // Called at the slot of each channel.
+            call_slots: |op, _| Ok(CallSlots::Repeated(op.body)),
+            argument_pins: |_| Vec::new(),
+            reads_state: false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

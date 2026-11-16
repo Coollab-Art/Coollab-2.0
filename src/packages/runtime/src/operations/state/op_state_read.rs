@@ -29,10 +29,10 @@ impl OpStateRead {
             depth,
         ) {
             Ok(entry) => {
-                return Ok(CallPlan {
-                    decision: entry.value.key,
-                    planned: Planned::Resolved(vec![entry.value.data.clone()]),
-                });
+                return Ok(CallPlan::outputs(
+                    entry.value.key,
+                    vec![entry.value.data.clone()],
+                ));
             }
             Err(miss) => miss,
         };
@@ -60,14 +60,15 @@ impl OpStateRead {
                 slot: Self::INITIAL_SLOT,
                 arguments: Vec::new(),
             }],
+            Some(0),
         ))
     }
 }
 
-/// Runs on a miss only: a hit is resolved by its plan.
+/// Runs on a miss only: a hit's outputs are its plan's.
 impl Execute for OpStateRead {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        Ok(ctx.make_planned_call(0)?.into())
+        Ok(ctx.make_output_call()?.into())
     }
 }
 
@@ -78,16 +79,16 @@ impl OpTraits for OpStateRead {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::PlannedFromState,
         // With its state's declaration, so two functions whose reads differ
         // only in their initial value key differently in the store every
         // simulation shares.
         config_key: |op, function| Ok(Key::of(&(op, function.state(op.id)?))),
-        // The state's initial is declared by the function holding the read
-        // (`229-State Across Recompiles.md`).
-        call_slots: |op, function| Ok(CallSlots::Fixed(vec![function.state(op.id)?.initial])),
-        planner: Some(Planner {
-            inputs: |op| vec![op.steps_ago.from],
+        keying: Keying::Plan(Planner {
+            // The state's initial is declared by the function holding the read
+            // (`229-State Across Recompiles.md`).
+            call_slots: |op, function| Ok(CallSlots::Fixed(vec![function.state(op.id)?.initial])),
+            argument_pins: |_| Vec::new(),
+            reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

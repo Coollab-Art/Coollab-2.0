@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// A 128-bit content hash: of an op's configuration and its inputs' keys,
 /// of a source's value, of a call argument - computed by
-/// `graph/key_pass.rs`. Deterministic within a build (fixed hasher keys);
+/// `graph/keying.rs`. Deterministic within a build (fixed hasher keys);
 /// not for storing - a stored hash comes from `utils::stable_hash*`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key(u128);

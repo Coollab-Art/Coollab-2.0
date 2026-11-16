@@ -10,37 +10,58 @@ use crate::prelude::*;
 
 /// How an op kind plans the calls it makes.
 pub(crate) struct Planner<Op> {
-    /// The input pins whose data its plan reads (a switcher's selector and
-    /// clock, a match's option): the pull computes them before planning.
-    pub inputs: fn(&Op) -> Vec<OutputPinRef>,
+    /// The function each of its call slots runs, given the function holding
+    /// it: the one place that says it. Its plan only chooses which slots run.
+    pub call_slots: fn(&Op, &Function) -> Result<CallSlots>,
+    /// The pins it passes to the calls it makes (`PlannedArgument::Pin`): a
+    /// call's arguments. Its other pins are its plan inputs, whose data its
+    /// plan reads (a switcher's selector and clock, a match's option): the
+    /// pull computes them before planning, and keys the op by what the plan
+    /// chose of them instead.
+    pub argument_pins: fn(&Op) -> Vec<OutputPinRef>,
+    /// Its plan reads the simulation's state: the entry a state read
+    /// samples, the scenes a switcher shows.
+    pub reads_state: bool,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
 }
 
 /// What an op's plan decided.
 #[derive(Debug)]
 pub(crate) struct CallPlan {
-    /// What keys the decision, which its callees' output keys do not say: the
-    /// scenes a switcher shows, the case a match takes. Never the plan inputs
-    /// themselves, which key the op in no other way: two selectors wrapping
-    /// to one scene key one switcher.
-    pub decision: Key,
+    /// The key of what the plan chose that its callees' output keys do not
+    /// say: the scenes a switcher shows, the case a match takes. Never the
+    /// plan inputs themselves, which key the op in no other way: two
+    /// selectors wrapping to one scene key one switcher.
+    pub choice: Key,
     pub planned: Planned,
 }
 
 #[derive(Debug)]
 pub(crate) enum Planned {
-    /// The calls it makes, in the order its `execute` may make them.
-    Calls(Vec<PlannedCall>),
+    Calls {
+        /// The calls it makes, in the order its `execute` may make them.
+        calls: Vec<PlannedCall>,
+        /// The one whose output is the op's, when one is: `None` when its
+        /// `execute` makes its output out of theirs.
+        output: Option<usize>,
+    },
     /// Its outputs, which planning already gave: it makes no call and does
     /// not run (a state read sampling an entry).
-    Resolved(Vec<Data>),
+    Outputs(Vec<Data>),
 }
 
 impl CallPlan {
-    pub(crate) fn calls(decision: Key, calls: Vec<PlannedCall>) -> Self {
+    pub(crate) fn calls(choice: Key, calls: Vec<PlannedCall>, output: Option<usize>) -> Self {
         Self {
-            decision,
-            planned: Planned::Calls(calls),
+            choice,
+            planned: Planned::Calls { calls, output },
+        }
+    }
+
+    pub(crate) fn outputs(choice: Key, outputs: Vec<Data>) -> Self {
+        Self {
+            choice,
+            planned: Planned::Outputs(outputs),
         }
     }
 }
@@ -56,11 +77,12 @@ pub(crate) struct PlannedCall {
 /// An argument a planned call is made with.
 #[derive(Debug, Clone)]
 pub(crate) enum PlannedArgument {
-    /// What feeds one of the op's input pins.
-    Pin(OutputPinRef),
-    /// A value the plan made: a channel's buffer, the option's inner value,
-    /// a transition's progress.
-    Value(KeyedData),
+    /// What feeds the op's argument pin at this index
+    /// (`Planner::argument_pins`).
+    Pin(usize),
+    /// Data the plan made: a channel's buffer, the option's inner value, a
+    /// transition's progress.
+    Data(KeyedData),
     /// The output of one of the op's earlier calls, by its position among
     /// them: a transition's scenes.
     OutputOf(usize),

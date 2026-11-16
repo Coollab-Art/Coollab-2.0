@@ -33,7 +33,7 @@ impl OpMatchOption {
                     key: ctx.input_key(self.option.from)?,
                     data: *value,
                 };
-                (Self::SOME_SLOT, vec![PlannedArgument::Value(argument)])
+                (Self::SOME_SLOT, vec![PlannedArgument::Data(argument)])
             }
             Data::Option(None) => (Self::NONE_SLOT, Vec::new()),
             other => {
@@ -45,13 +45,14 @@ impl OpMatchOption {
         Ok(CallPlan::calls(
             Key::of(&slot),
             vec![PlannedCall { slot, arguments }],
+            Some(0),
         ))
     }
 }
 
 impl Execute for OpMatchOption {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        Ok(ctx.make_planned_call(0)?.into())
+        Ok(ctx.make_output_call()?.into())
     }
 }
 
@@ -62,12 +63,12 @@ impl OpTraits for OpMatchOption {
         warmable: true,
         reads_files: false,
         placeholder_while_pending: |op| op.placeholder_while_pending,
-        key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
-        // `SOME_SLOT` then `NONE_SLOT`.
-        call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.some, op.none])),
-        planner: Some(Planner {
-            inputs: |op| vec![op.option.from],
+        keying: Keying::Plan(Planner {
+            // `SOME_SLOT` then `NONE_SLOT`.
+            call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.some, op.none])),
+            argument_pins: |_| Vec::new(),
+            reads_state: false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

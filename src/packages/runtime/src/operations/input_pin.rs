@@ -16,7 +16,7 @@ pub struct InputPin<T> {
 
 /// Hashes nothing: a pin is an address, not content. An op's hash is its
 /// configuration; what the pin is plugged into enters a cache key through
-/// the producer's key, which the op's chains (`graph/key_pass.rs`), and a
+/// the producer's key, which the op's chains (`graph/keying.rs`), and a
 /// function's id through `Function`'s `Hash`.
 impl<T> std::hash::Hash for InputPin<T> {
     fn hash<H: std::hash::Hasher>(&self, _hasher: &mut H) {

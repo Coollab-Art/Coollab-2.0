@@ -1,4 +1,4 @@
-use super::loaded_function::ExecutionPlan;
+use super::loaded_function::FunctionAnalysis;
 use super::*;
 use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
@@ -6,12 +6,14 @@ use crate::operations::{
     OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpMatchOption,
     OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
 };
+use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::Path;
 use std::time::Duration;
+use utils::lock;
 use values::prelude::*;
 use variables::prelude::*;
 
@@ -91,8 +93,8 @@ fn loaded_module_of(runtime: &Runtime, entry: Function) -> Result<LoadedModule> 
 }
 
 impl LoadedModule {
-    fn entry_plan(&self) -> &ExecutionPlan {
-        &self.functions[&self.module.entry()].plan
+    fn entry_analysis(&self) -> &FunctionAnalysis {
+        &self.functions[&self.module.entry()].analysis
     }
 }
 
@@ -184,6 +186,29 @@ fn set(blackboard: &mut Blackboard, id: &str, value: ValueWithMetadata) {
             },
         ),
     }
+}
+
+/// Every op that ran since the last step began, whatever call it ran in.
+fn executed_anywhere(simulation: &Simulation) -> usize {
+    lock(&simulation.state.executed).len()
+}
+
+/// An int computed by an op from the float variable `id`: what only the
+/// pull computes.
+fn int_from_an_op(sources: &mut Vec<Source>, id: &str) -> Operation {
+    Operation::ConvertFloatToInt(OpConvertFloatToInt {
+        label: None,
+        rounding: RoundingMode::Round,
+        float: InputPin::new(variable(sources, id)),
+    })
+}
+
+fn set_float(blackboard: &mut Blackboard, id: &str, value: f64) {
+    set(
+        blackboard,
+        id,
+        ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
+    );
 }
 
 fn set_int(blackboard: &mut Blackboard, id: &str, value: i64) {
@@ -419,7 +444,7 @@ fn constant_size_variable_color() -> Function {
 fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, constant_size_variable_color()).unwrap();
-    assert_eq!(loaded.entry_plan().publishes, [false, true, true]);
+    assert_eq!(loaded.entry_analysis().publishes, [false, true, true]);
 }
 
 #[test]
@@ -444,7 +469,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     };
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function).unwrap();
-    assert_eq!(loaded.entry_plan().publishes, [false, false, true]);
+    assert_eq!(loaded.entry_analysis().publishes, [false, false, true]);
 }
 
 /// The store is the runtime's: a second simulation of the same module finds
@@ -1158,7 +1183,7 @@ fn a_call_is_never_published() {
     let module = two_calls_of_one_scene();
     let loaded =
         LoadedModule::load(&runtime.handle(), module, &mut SimulationState::new()).unwrap();
-    let publishes = &loaded.entry_plan().publishes;
+    let publishes = &loaded.entry_analysis().publishes;
     assert!(!publishes[0] && !publishes[1] && !publishes[2]);
 }
 

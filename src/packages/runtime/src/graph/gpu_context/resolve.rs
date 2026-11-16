@@ -1,4 +1,4 @@
-use crate::graph::op_inputs::into_pin_type;
+use crate::graph::pin_resolver::into_pin_type;
 use crate::prelude::*;
 use values::prelude::{EnumValueBridge, Value};
 
@@ -64,12 +64,7 @@ impl GpuContext<'_> {
 
     /// Where the pin reading `from` is among the handed-over operands.
     fn handed_over_index(&self, from: OutputPinRef) -> Option<usize> {
-        let OutputPinRef::Operation { op, output } = from else {
-            return None;
-        };
-        self.handed_over
-            .iter()
-            .position(|(handed, _)| *handed == (op, output))
+        handed_over_index(&self.handed_over, from)
     }
 
     /// Resolve a pin whose type is only known at construction (an
@@ -144,16 +139,23 @@ pub(super) fn resolve_data(
     handed_over: &[((OpIndex, usize), Option<Data>)],
     from: OutputPinRef,
 ) -> Result<Data> {
-    let OutputPinRef::Operation { op, output } = from else {
-        return inputs.resolve_data(from);
-    };
-    match handed_over
-        .iter()
-        .find(|(handed, _)| *handed == (op, output))
-    {
+    match handed_over_index(handed_over, from).and_then(|index| handed_over.get(index)) {
         Some((_, slot)) => slot.clone().with_internal_context(|| {
             format!("the pin reading {from:?} was resolved after being taken")
         }),
         None => inputs.resolve_data(from),
     }
+}
+
+/// Where the pin reading `from` is among the `handed_over` operands.
+fn handed_over_index(
+    handed_over: &[((OpIndex, usize), Option<Data>)],
+    from: OutputPinRef,
+) -> Option<usize> {
+    let OutputPinRef::Operation { op, output } = from else {
+        return None;
+    };
+    handed_over
+        .iter()
+        .position(|(handed, _)| *handed == (op, output))
 }

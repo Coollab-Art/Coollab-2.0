@@ -55,13 +55,11 @@ impl OpTraits for OpLoadFile {
         warmable: true,
         reads_files: true,
         placeholder_while_pending: |_| None,
-        key_kind: |op| match op.content_hash {
+        keying: Keying::Kind(|op| match op.content_hash {
             Some(_) => KeyKind::Pure,
             None => KeyKind::UnhashedFile,
-        },
+        }),
         config_key: |op, _| Ok(Key::of(op)),
-        call_slots: |_, _| Ok(CallSlots::None),
-        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

@@ -5,12 +5,12 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use call_pull::{DecidedCall, OpDecision, make_call};
+pub(crate) use call_pull::{DecidedCall, DecidedCalls, OpDecision, make_call};
 pub use state::CallPath;
 pub use state::PullKind;
 pub(crate) use state::{SimulationState, StateAccess};
 
-use crate::graph::op_inputs::CallArgument;
+use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
@@ -205,8 +205,7 @@ impl LoadedModule {
         let function = self.function(self.module.entry())?;
         let path = CallPath::entry();
         let memory = state.call_memory(&path, function);
-        let pull_kind = state.pull_kind();
-        let store_access = match pull_kind {
+        let store_access = match state.pull_kind() {
             PullKind::Step => StoreAccess::Step,
             PullKind::Render => StoreAccess::Render,
         };
@@ -217,19 +216,9 @@ impl LoadedModule {
                 data: Some(argument.data.clone()),
             })
             .collect();
-        let mut pull = CallPull::new(function, path, arguments, memory, store_access);
-        match pull.decide(
-            self,
-            function.plan.reachable(pull_kind),
-            state.reborrow(),
-            shared,
-        ) {
-            Ok(()) => pull.complete(self, state, shared),
-            Err(error) => {
-                pull.put_back(state);
-                Err(error)
-            }
-        }
+        CallPull::new(function, path, arguments, memory, store_access)
+            .decided(self, state.reborrow(), shared)?
+            .run_and_put_back(self, state, shared)
     }
 }
 

@@ -6,7 +6,7 @@ mod resolve;
 use crate::Counter;
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
-use crate::graph::loaded_module::{DecidedCall, make_call};
+use crate::graph::loaded_module::{DecidedCall, DecidedCalls, make_call};
 use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
 use crate::prelude::*;
@@ -137,7 +137,7 @@ pub struct GpuContext<'a> {
     /// value, `None` once taken.
     handed_over: Vec<((OpIndex, usize), Option<Data>)>,
     /// The calls the op's plan decided, which its `execute` makes.
-    calls: Vec<DecidedCall<'a>>,
+    calls: DecidedCalls<'a>,
     /// The running op's key.
     op_key: Key,
     /// What degrades the op's output: its own warnings, and those of the
@@ -171,7 +171,7 @@ impl<'a> GpuContext<'a> {
         scope: CallScope<'a>,
         inputs: PinResolver<'a>,
         handed_over: Vec<((OpIndex, usize), Option<Data>)>,
-        calls: Vec<DecidedCall<'a>>,
+        calls: DecidedCalls<'a>,
         op_key: Key,
     ) -> Self {
         Self {
@@ -185,15 +185,25 @@ impl<'a> GpuContext<'a> {
         }
     }
 
-    /// The calls the call that ran the op did not make, its plan's: what
-    /// the pull puts back.
+    /// The planned calls `execute` did not make, and the state, for the pull
+    /// to put back.
     pub(crate) fn into_unmade_calls(self) -> (Vec<DecidedCall<'a>>, StateAccess<'a>) {
-        (self.calls, self.scope.state)
+        (self.calls.calls, self.scope.state)
     }
 
     /// How many calls the op's plan decided.
     pub fn planned_call_count(&self) -> usize {
-        self.calls.len()
+        self.calls.calls.len()
+    }
+
+    /// Makes the call whose output is the op's, as its plan says
+    /// (`make_planned_call`).
+    pub fn make_output_call(&mut self) -> Result<CallOutcome> {
+        let output = self
+            .calls
+            .output
+            .internal_context("the op's plan names no call as its output")?;
+        self.make_planned_call(output)
     }
 
     /// Makes the `index`-th call the op's plan decided (a switcher's scene, a
@@ -202,7 +212,7 @@ impl<'a> GpuContext<'a> {
     pub fn make_planned_call(&mut self, index: usize) -> Result<CallOutcome> {
         let (inputs, handed_over) = (&self.inputs, &self.handed_over);
         let made = make_call(
-            &mut self.calls,
+            &mut self.calls.calls,
             index,
             self.scope.module,
             self.scope.state.reborrow(),
@@ -224,22 +234,6 @@ impl<'a> GpuContext<'a> {
 
     pub(crate) fn take_warnings(&mut self) -> Vec<Error> {
         std::mem::take(&mut self.warnings)
-    }
-
-    /// How many steps the simulation ran, this one included: what a state's
-    /// past is counted in.
-    pub fn step_count(&self) -> u64 {
-        self.scope.state.read().step_count
-    }
-
-    /// What the function the op runs in declares of its state `id`.
-    pub fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {
-        self.scope.function.state(id)
-    }
-
-    /// The history of the state `id` of the call the op runs in.
-    pub fn state_history(&self, id: StateId) -> Option<&StateHistory> {
-        self.scope.state.read().states.history(&self.scope.path, id)
     }
 
     /// Records `value` as the state `id`'s value in this step: a step's

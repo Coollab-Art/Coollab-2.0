@@ -1,4 +1,4 @@
-use super::key_pass::KeyKind;
+use super::keying::KeyKind;
 use super::plan::Planner;
 use crate::jobs::{Job, Placeholder};
 use crate::prelude::*;
@@ -6,10 +6,10 @@ use std::time::Duration;
 
 /// The contract every concrete `Op*` node implements, but the job ops
 /// (`ExecuteJob`). The runtime computes every op's key centrally
-/// (`graph/key_pass.rs`), that of an op making calls from its plan
+/// (`graph/keying.rs`), that of an op making calls from its plan
 /// (`graph/plan.rs`), and calls `execute()` on the ones whose cached outputs
 /// are not under that key. An op is a pure function of its input
-/// pins, resolved via the context (`ctx.resolve(&pin)`); `graph/key_pass.rs`
+/// pins, resolved via the context (`ctx.resolve(&pin)`); `graph/keying.rs`
 /// lists the exceptions. An op keeps nothing between executes: what lasts is state
 /// of the simulation, reached through the context. GPU work is recorded into
 /// the pull's one encoder (`ctx.shared.frame`). New op kinds need a
@@ -67,17 +67,11 @@ pub(crate) struct Traits<Op> {
     /// call's output, which then shows its previous one
     /// (`228-Async Ops as Jobs.md`).
     pub placeholder_while_pending: fn(&Op) -> Option<Placeholder>,
-    /// How its key is made.
-    pub key_kind: fn(&Op) -> KeyKind,
     /// What keys its configuration, given the function holding it: the op
     /// itself, for most kinds (`Operation::config_key`).
     pub config_key: fn(&Op, &Function) -> Result<Key>,
-    /// The function each of its call slots runs, given the function holding
-    /// it: the one place that says it. Its plan only chooses which slots run.
-    pub call_slots: fn(&Op, &Function) -> Result<CallSlots>,
-    /// How it plans the calls it makes, from the data of some of its inputs:
-    /// `None` for a kind making no call.
-    pub planner: Option<Planner<Op>>,
+    /// How its key is made, and whether it makes calls.
+    pub keying: Keying<Op>,
     /// How much audio it reads itself, if it reads the audio input. The
     /// functions it calls answer for themselves
     /// (`Module::max_audio_input_duration`).
@@ -86,6 +80,15 @@ pub(crate) struct Traits<Op> {
     /// browser): checked when a module loads, so it fails at instantiation
     /// rather than mid-show.
     pub unsupported: fn() -> Option<Error>,
+}
+
+/// How an op kind's key is made.
+pub(crate) enum Keying<Op> {
+    /// It makes no call: keyed as its kind says.
+    Kind(fn(&Op) -> KeyKind),
+    /// It makes calls, which it plans: keyed by what its plan chose and by
+    /// its callees' outputs (`graph/plan.rs`).
+    Plan(Planner<Op>),
 }
 
 /// An op kind's `Traits`.
