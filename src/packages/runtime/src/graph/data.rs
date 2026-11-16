@@ -302,7 +302,7 @@ impl TransientOutputs {
                 .as_ref()
                 .with_internal_context(|| {
                     format!(
-                        "output {index} of operation {op:?} was handed over to another reader (execution plan bug)"
+                        "output {index} of operation {op:?} was handed over to another reader (pull bug)"
                     )
                 }),
         }

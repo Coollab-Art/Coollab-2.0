@@ -125,7 +125,8 @@ impl CallPull<'_> {
         // A job's result, taken in a later pull than its start, reads no
         // operand: they need not be at hand.
         // TODO(Runtime) Carry what degrades a job's operands with the job, so
-        // its result says it too.
+        // its result says it too: the run does not keep them for it, a job
+        // done not reading its operands.
         let inputs = self.inputs(shared);
         for &operand in &self.function.analysis.operands[op.0] {
             if self.has_output(operand) {
@@ -248,11 +249,15 @@ impl CallPull<'_> {
         None
     }
 
-    /// The operands' outputs the analysis hands over to `reader`, out of the
-    /// transients: each is read by one of its pins alone, and by no op after
-    /// it.
+    /// The operands' outputs handed over to `reader`, out of the transients
+    /// (`RunReaders::handed_over_to`): each read by one of its pins alone,
+    /// and by no op the run runs after it.
     fn hand_over_operands(&mut self, reader: OpIndex) -> Vec<((OpIndex, usize), Option<Data>)> {
-        let Some(handed_over) = self.readers.handed_over_to.get(&reader) else {
+        let Some(handed_over) = self
+            .readers
+            .as_ref()
+            .and_then(|readers| readers.handed_over_to.get(&reader))
+        else {
             return Vec::new();
         };
         handed_over

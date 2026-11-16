@@ -329,7 +329,12 @@ impl FunctionAnalysis {
         }
         let reachable = reachable_ops(function, &is_root);
         let reachable_in_render = reachable_ops(function, &is_output);
-        let consumers = consumers(function, &reachable);
+        let operands: Vec<Vec<OpIndex>> = function
+            .operations
+            .iter()
+            .map(Operation::input_operations)
+            .collect();
+        let consumers = consumers(&operands, &reachable);
         let plan_inputs: Vec<Vec<OutputPinRef>> = function
             .operations
             .iter()
@@ -360,11 +365,6 @@ impl FunctionAnalysis {
             &op_leaves,
             &read_while_deciding,
         );
-        let operands: Vec<Vec<OpIndex>> = function
-            .operations
-            .iter()
-            .map(Operation::input_operations)
-            .collect();
         let calls_at_load = callees
             .iter()
             .map(|callees| {
@@ -394,16 +394,15 @@ impl FunctionAnalysis {
     }
 }
 
-/// Each op's consumers among the `reachable` ops, in index order.
-fn consumers(function: &Function, reachable: &[bool]) -> Vec<Vec<OpIndex>> {
-    let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); function.operations.len()];
-    for (index, operation) in function.operations.iter().enumerate() {
-        if !reachable[index] {
-            continue;
-        }
-        let consumer = OpIndex(index);
-        for op in operation.input_operations() {
-            consumers[op.0].push(consumer);
+/// Each op's consumers among the `reachable` ops, in index order, from each
+/// op's distinct `operands`.
+fn consumers(operands: &[Vec<OpIndex>], reachable: &[bool]) -> Vec<Vec<OpIndex>> {
+    let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); operands.len()];
+    for (index, operands) in operands.iter().enumerate() {
+        if reachable[index] {
+            for operand in operands {
+                consumers[operand.0].push(OpIndex(index));
+            }
         }
     }
     consumers
