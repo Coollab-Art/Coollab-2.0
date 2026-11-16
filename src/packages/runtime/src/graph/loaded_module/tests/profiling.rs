@@ -1,7 +1,8 @@
 use super::*;
 use crate::operations::AuthoredId;
 use crate::{
-    Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullGpuTime, PullProfile,
+    Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullGpuTime, PullOutcome,
+    PullProfile,
 };
 
 fn outcome_of(samples: &[OpSample], op: usize) -> OpOutcome {
@@ -176,7 +177,9 @@ fn each_placed_scene_costs_its_node() {
     let profile = PullProfile {
         index: 0,
         kind: PullKind::Step,
+        outcome: PullOutcome::Ran,
         samples,
+        reused_calls: Vec::new(),
         total_cpu_time: std::time::Duration::ZERO,
         gpu_time: PullGpuTime::Untimed,
     };
@@ -205,4 +208,71 @@ fn each_placed_scene_costs_its_node() {
             "{placed:?}"
         );
     }
+}
+
+/// A reused call decides nothing, so it has no sample: the profile names it,
+/// at the entry as below it, rather than listing none of its ops.
+#[test]
+fn a_reused_call_is_named_by_the_profile() {
+    let mut functions = ModuleBuilder::new();
+    let scene = functions.add(color_at_render_size(red())).unwrap();
+    let mut sources = Vec::new();
+    let tinted = variable(&mut sources, "tint");
+    let entry = Function {
+        operations: vec![
+            Operation::Call(OpCall {
+                label: None,
+                function: scene,
+                arguments: Vec::new(),
+                placed_by: Some(AuthoredId(7)),
+            }),
+            Operation::ImageSize(OpImageSize {
+                label: None,
+                image: InputPin::new(output_of(0)),
+            }),
+            flat_color(tinted, output_of(1)),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(2))),
+        ..Function::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    let mut profiler = OpProfiler::new();
+    let mut step_with_tint = |blue: f64| {
+        set(
+            &mut blackboard,
+            "tint",
+            ValueWithMetadata::Color(
+                ColorValue {
+                    r: 1.0,
+                    g: 0.0,
+                    b: blue as f32,
+                    a: 1.0,
+                },
+                ColorMetadata::default(),
+            ),
+        );
+        profiled_step(
+            &mut runtime,
+            &mut simulation,
+            &mut blackboard,
+            &mut profiler,
+        );
+        profiler.latest(PullKind::Step).unwrap().clone()
+    };
+    for _ in 0..3 {
+        step_with_tint(0.0);
+    }
+    let still = step_with_tint(0.0);
+    assert_eq!(still.outcome, PullOutcome::Reused, "{still:?}");
+    assert!(still.samples.is_empty());
+
+    let moved = step_with_tint(1.0);
+    assert_eq!(moved.outcome, PullOutcome::Ran);
+    assert!(moved.has_executed_any());
+    assert_eq!(moved.reused_calls, [Some(AuthoredId(7))]);
 }

@@ -36,6 +36,10 @@ impl CallPath {
         }
     }
 
+    pub(crate) fn is_entry(&self) -> bool {
+        self.last.is_none()
+    }
+
     /// The path of the `slot`-th call made by `op`, one of the ops of
     /// `function`, which runs at this path.
     pub(crate) fn child(&self, function: &Function, op: OpIndex, slot: usize) -> Self {
@@ -215,7 +219,7 @@ impl SimulationState {
     pub fn executed_ops(&self) -> Vec<OpIndex> {
         lock(&self.executed)
             .iter()
-            .filter(|(path, _)| *path == CallPath::entry())
+            .filter(|(path, _)| path.is_entry())
             .map(|(_, op)| *op)
             .collect()
     }

@@ -6,11 +6,9 @@ use super::{node_pos, place};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;
 use crate::document::NodeId;
-use crate::preview_profile::LastFrame;
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
-use runtime::OpOutcome;
 use std::collections::BTreeSet;
 use values::prelude::{FloatValue, Value};
 
@@ -87,12 +85,11 @@ fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
 /// from the cache: from its pulls, recorded as they ran, not from its
 /// counted frames, which wait for their GPU times.
 fn preview_ran_ops(editor: &TestEditor) -> bool {
-    match editor.preview_profile().last_frame(editor.document()) {
-        LastFrame::NotProfiled | LastFrame::NothingRan => false,
-        LastFrame::Ops(rows) => rows
-            .iter()
-            .any(|row| row.sample.outcome == OpOutcome::Executed),
-    }
+    editor
+        .preview_profile()
+        .latest_frame_pulls()
+        .iter()
+        .any(|pull_profile| pull_profile.has_executed_any())
 }
 
 #[test]

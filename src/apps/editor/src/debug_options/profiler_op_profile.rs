@@ -1,9 +1,9 @@
 use crate::document::Document;
-use crate::preview_profile::{LastFrame, OpRow, PreviewProfile};
+use crate::preview_profile::{OpRow, PreviewProfile};
 use crate::sortable_table::{Sort, SortableColumn, SortableTable};
 use egui::Ui;
 use egui_extras::Column;
-use runtime::{OpOutcome, OpStatistics, PullKind};
+use runtime::{OpOutcome, OpStatistics, PullKind, PullOutcome};
 use std::cmp::Ordering;
 use std::time::Duration;
 use utils::in_milliseconds;
@@ -54,20 +54,30 @@ const LEADING_COLUMNS: usize = 4;
 /// The CPU median: what an op costs the frame, wherever it runs.
 const DEFAULT_SORT_COLUMN: usize = LEADING_COLUMNS;
 
-/// Its step's ops, then its render's.
 pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document: &Document) {
     ui.ctx().request_repaint_after(Duration::from_millis(500));
-    let mut rows = match profile.last_frame(document) {
-        LastFrame::NotProfiled => {
-            ui.label("No frame profiled yet.");
-            return;
-        }
-        LastFrame::NothingRan => {
+    let Some(frame) = profile.last_frame(document) else {
+        ui.label("No frame profiled yet.");
+        return;
+    };
+    match frame.outcome {
+        PullOutcome::Reused => {
             ui.label("Nothing ran in the last frame: the preview did not change.");
             return;
         }
-        LastFrame::Ops(rows) => rows.into_iter().map(row).collect::<Vec<_>>(),
-    };
+        PullOutcome::Failed => {
+            ui.label("The last frame failed (its error says why). What ran before it:");
+        }
+        PullOutcome::Ran => {}
+    }
+    if !frame.reused_nodes.is_empty() {
+        let names = frame.reused_nodes.into_iter().map(|(_, name)| name);
+        ui.label(format!(
+            "Unchanged, so nothing ran in them: {}",
+            names.collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let mut rows: Vec<Row> = frame.rows.into_iter().map(table_row).collect();
     let columns = columns();
     let table = SortableTable::new(
         ui,
@@ -100,16 +110,16 @@ pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document:
     });
 }
 
-fn row(row: OpRow<'_>) -> Row {
+fn table_row(op: OpRow<'_>) -> Row {
     Row {
-        pull: row.pull,
-        kind: row.sample.kind.into(),
-        outcome: row.sample.outcome,
-        node: row.node.map(|(_, name)| name).unwrap_or_default(),
+        pull: op.pull,
+        kind: op.sample.kind.into(),
+        outcome: op.sample.outcome,
+        node: op.node.map(|(_, name)| name).unwrap_or_default(),
         statistics: STATISTIC_COLUMNS.map(|column| {
             match column.run {
-                Run::Cpu => row.cpu,
-                Run::Gpu => row.gpu,
+                Run::Cpu => op.cpu,
+                Run::Gpu => op.gpu,
             }
             .map(|statistics| (column.pick)(&statistics))
         }),

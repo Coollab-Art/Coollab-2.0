@@ -88,11 +88,28 @@ pub struct PullProfile {
     /// How many pulls this profiler measured before this one.
     pub index: u64,
     pub kind: PullKind,
+    pub outcome: PullOutcome,
     pub samples: Vec<OpSample>,
+    /// The node each call below the entry it reused serves, as
+    /// [`OpSample::placed_by`]: a reused call's output came from its memory,
+    /// nothing in it decided, so its ops have no sample
+    /// (`244-Keys Kept Across Pulls.md`).
+    pub reused_calls: Vec<Option<AuthoredId>>,
     /// The whole pull, what runs between the ops included.
     pub total_cpu_time: Duration,
     /// Every pass of the pull, an op's or not.
     pub gpu_time: PullGpuTime,
+}
+
+/// What became of a pull.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+pub enum PullOutcome {
+    Ran,
+    /// Its entry call was reused: nothing decided, no sample.
+    Reused,
+    /// What ran before it failed is in its samples.
+    Failed,
 }
 
 /// A pull's GPU time, which comes back a frame or two after it.
@@ -125,6 +142,13 @@ pub struct NodeCost {
 }
 
 impl PullProfile {
+    /// Whether any op ran, rather than every output being at hand.
+    pub fn has_executed_any(&self) -> bool {
+        self.samples
+            .iter()
+            .any(|sample| sample.outcome == OpOutcome::Executed)
+    }
+
     /// What each node cost this pull (`OpSample::placed_by`); the plumbing
     /// between the nodes is left out.
     pub fn cost_by_node(&self) -> BTreeMap<AuthoredId, NodeCost> {
@@ -147,6 +171,9 @@ impl PullProfile {
 #[derive(Debug, Default)]
 pub(crate) struct OpSamples {
     pub samples: Vec<OpSample>,
+    pub reused_calls: Vec<Option<AuthoredId>>,
+    /// The pull's outcome when it did not fail ([`PullOutcome::Reused`]).
+    pub entry_reused: bool,
     /// The time the ops the running one called spent in their `execute`:
     /// what its own time leaves out.
     calls_cpu_time: Duration,
@@ -226,6 +253,11 @@ impl OpProfiler {
     /// yet: see [`Self::latest_timed`].
     pub fn latest(&self, kind: PullKind) -> Option<&PullProfile> {
         self.profiles(kind).back()
+    }
+
+    /// The kept profile of `kind` numbered `index`.
+    pub fn pull(&self, kind: PullKind, index: u64) -> Option<&PullProfile> {
+        self.recent(kind).find(|profile| profile.index == index)
     }
 
     /// The kept profiles of `kind`, the oldest first.
@@ -360,10 +392,22 @@ impl OpProfiler {
     pub(crate) fn record(
         &mut self,
         kind: PullKind,
-        samples: Vec<OpSample>,
+        failed: Option<&Error>,
+        op_samples: OpSamples,
         total_cpu_time: Duration,
         gpu_time: PullGpuTime,
     ) -> u64 {
+        let OpSamples {
+            samples,
+            reused_calls,
+            entry_reused,
+            ..
+        } = op_samples;
+        let outcome = match failed {
+            Some(_) => PullOutcome::Failed,
+            None if entry_reused => PullOutcome::Reused,
+            None => PullOutcome::Ran,
+        };
         let index = self.profiled_pulls;
         self.profiled_pulls += 1;
         for sample in &samples {
@@ -389,7 +433,9 @@ impl OpProfiler {
         profiles.push_back(PullProfile {
             index,
             kind,
+            outcome,
             samples,
+            reused_calls,
             total_cpu_time,
             gpu_time,
         });

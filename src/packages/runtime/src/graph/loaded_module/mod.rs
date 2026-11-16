@@ -161,7 +161,7 @@ impl LoadedModule {
                 warmed.extend(
                     executed
                         .into_iter()
-                        .filter(|(path, _)| *path == CallPath::entry())
+                        .filter(|(path, _)| path.is_entry())
                         .map(|(_, op)| (id, op)),
                 );
             }

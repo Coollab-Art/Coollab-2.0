@@ -652,7 +652,8 @@ impl Runtime {
                 }
                 None => (PullGpuTime::Untimed, None),
             };
-            let index = profiler.record(kind, op_samples.samples, started.elapsed(), gpu_time);
+            let failed = result.as_ref().err();
+            let index = profiler.record(kind, failed, op_samples, started.elapsed(), gpu_time);
             if let Some(timer) = timer {
                 profiler.read_back_timestamps(timer, index, kind);
             }

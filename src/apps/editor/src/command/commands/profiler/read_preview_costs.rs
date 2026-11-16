@@ -8,7 +8,7 @@ use utils::Result;
 
 /// What the preview costs: each node's times over the last frames counted,
 /// its scene's ops summed in, and each op of its last frame with its recent
-/// CPU and GPU times - or that nothing ran in it, the preview unchanged.
+/// CPU and GPU times - or, in `last_frame`, why it lists none.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadPreviewCosts;

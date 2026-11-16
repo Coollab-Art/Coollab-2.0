@@ -296,7 +296,13 @@ impl<'a> CallPull<'a> {
         // or not. Carry it per call (`stand_in`, `MadeCall`) if it ever costs.
         self.settles_nothing = ran.is_err() || shared.jobs.is_loading();
         if let Some(op_samples) = shared.op_samples.as_deref_mut() {
-            op_samples.samples.extend(self.samples());
+            match (self.reused, self.path.is_entry()) {
+                (false, _) => op_samples.samples.extend(self.samples()),
+                (true, true) => op_samples.entry_reused = true,
+                (true, false) => op_samples
+                    .reused_calls
+                    .push(self.path.outermost_placed_by()),
+            }
         }
         let output = ran.and_then(|()| self.output(shared));
         // Kept even when the pull failed: what ran is still what the call

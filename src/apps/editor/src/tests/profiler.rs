@@ -124,16 +124,20 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
         "{profile}"
     );
 
-    // A command runs after the frame's preview: the value set shows in the
-    // frame that runs the read.
-    let _answer = editor.queue_command(graph::SetPinValue {
+    // The preview is still by now: a value set after a frame's preview is
+    // rendered by the next frame, the one the read runs in.
+    let mut answer = editor.queue_command(graph::SetPinValue {
         node,
         pin: "amount".to_owned(),
         value: Some(Value::Float(FloatValue(0.75))),
     });
     editor.step();
+    answer
+        .try_recv()
+        .expect("the command ran in that frame")
+        .unwrap();
     let profile = editor.run_command_json(ReadPreviewCosts);
-    assert_eq!(profile["last_frame"], "ops", "{profile}");
+    assert_eq!(profile["last_frame"], "ran", "{profile}");
     assert!(
         profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
         "{profile}"
@@ -143,13 +147,13 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
 /// A still preview's frames reuse its call: the profile says so, rather than
 /// listing no op as if none were profiled.
 #[test]
-fn a_still_previews_profile_says_nothing_ran() {
+fn a_still_previews_profile_says_its_call_was_reused() {
     let mut editor = TestEditor::new();
     place(&mut editor, "generator.fs", egui::Pos2::ZERO);
     editor.settle();
     editor.step();
     let profile = editor.run_command_json(ReadPreviewCosts);
-    assert_eq!(profile["last_frame"], "nothing ran", "{profile}");
+    assert_eq!(profile["last_frame"], "reused", "{profile}");
 }
 
 /// The op profile window and the graph's badges draw from the same profile.

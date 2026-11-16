@@ -774,7 +774,7 @@ impl EditorState {
         let change = self.slow_preview.observe(PreviewFrame {
             now,
             frames_per_second,
-            preview_time: self.preview_profile.last_frame_time(),
+            preview_time: self.preview_profile.last_counted_frame_time(),
             is_animating: self.preview_profile.is_animating(now),
             compiled_at: self.preview_compiled_at,
         });

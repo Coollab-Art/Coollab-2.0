@@ -5,9 +5,9 @@
 use crate::document::{Document, NodeId};
 use runtime::operations::AuthoredId;
 use runtime::{
-    OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullProfile, Runtime,
+    OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullOutcome, PullProfile, Runtime,
 };
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::time::Duration;
 use utils::{DurationSummary, Result};
 use web_time::Instant;
@@ -28,6 +28,9 @@ pub struct PreviewProfile {
     /// and its step's when it stepped.
     uncounted_frames: VecDeque<(u64, Option<u64>)>,
     last_counted: Option<CountedFrame>,
+    /// The step and render pulls of the latest frame that ran any, by their
+    /// index: a frame that failed its step renders nothing.
+    latest_frame_pulls: (Option<u64>, Option<u64>),
 }
 
 /// The last frame counted.
@@ -42,14 +45,17 @@ struct CountedFrame {
     executed_any: bool,
 }
 
-/// The preview's last frame, as profiled.
-pub enum LastFrame<'a> {
-    NotProfiled,
-    /// Nothing changed since the frame before: its call was reused with no
-    /// op decided (`244-Keys Kept Across Pulls.md`).
-    NothingRan,
+/// The preview's latest frame, as profiled.
+pub struct LastFrame<'a> {
+    /// `Reused` when each of its pulls reused its entry call, nothing
+    /// decided (`244-Keys Kept Across Pulls.md`); `Failed` when one of them
+    /// failed, its error saying why.
+    pub outcome: PullOutcome,
     /// Its step's ops, then its render's.
-    Ops(Vec<OpRow<'a>>),
+    pub rows: Vec<OpRow<'a>>,
+    /// The nodes whose calls it reused, which decided nothing: their ops
+    /// have no row.
+    pub reused_nodes: Vec<(NodeId, String)>,
 }
 
 /// One op of the preview's last frame, with its recent times.
@@ -76,13 +82,8 @@ impl PreviewProfile {
         runtime.poll_profiles(&mut self.profiler)?;
         let timed = runtime.has_gpu_timestamps();
         while let Some(&(render_index, step_index)) = self.uncounted_frames.front() {
-            let find = |kind, index| {
-                self.profiler
-                    .recent(kind)
-                    .find(|pull: &&PullProfile| pull.index == index)
-            };
             // Gone from the profiler's history: never counted.
-            let Some(render) = find(PullKind::Render, render_index) else {
+            let Some(render) = self.profiler.pull(PullKind::Render, render_index) else {
                 self.uncounted_frames.pop_front();
                 continue;
             };
@@ -95,12 +96,10 @@ impl PreviewProfile {
                 }
                 PullGpuTime::Timed(_) | PullGpuTime::Untimed => {}
             }
-            let step = step_index.and_then(|index| find(PullKind::Step, index));
+            let step = step_index.and_then(|index| self.profiler.pull(PullKind::Step, index));
             let pulls = || std::iter::once(render).chain(step);
             let frame = node_times(pulls(), timed);
-            let executed_any = pulls()
-                .flat_map(|pull| &pull.samples)
-                .any(|sample| sample.outcome == OpOutcome::Executed);
+            let executed_any = pulls().any(PullProfile::has_executed_any);
             self.last_counted = Some(CountedFrame {
                 at: Instant::now(),
                 nodes_time: frame.values().sum(),
@@ -126,7 +125,7 @@ impl PreviewProfile {
 
     /// Every node's time in the last frame counted, the plumbing between them
     /// left out.
-    pub fn last_frame_time(&self) -> Duration {
+    pub fn last_counted_frame_time(&self) -> Duration {
         self.last_counted
             .map_or(Duration::ZERO, |counted| counted.nodes_time)
     }
@@ -154,8 +153,9 @@ impl PreviewProfile {
         DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
     }
 
-    /// Each node's times over the last frames counted, and each op of the last
-    /// frame with its recent times.
+    /// Each node's times over the last frames counted, and each op of the
+    /// latest frame with its recent times - or, in `last_frame`, why it lists
+    /// none.
     pub fn costs_json(&self, document: &Document) -> serde_json::Value {
         let node_costs: Vec<serde_json::Value> = document
             .nodes()
@@ -165,11 +165,17 @@ impl PreviewProfile {
                 Some(serde_json::json!({ "node": id, "name": name, "timing": timing }))
             })
             .collect();
-        let (last_frame, rows) = match self.last_frame(document) {
-            LastFrame::NotProfiled => ("not profiled yet", Vec::new()),
-            LastFrame::NothingRan => ("nothing ran", Vec::new()),
-            LastFrame::Ops(rows) => ("ops", rows),
-        };
+        let last_frame = self.last_frame(document);
+        let status = last_frame
+            .as_ref()
+            .map_or("not_profiled", |frame| frame.outcome.into());
+        let (rows, reused_nodes) = last_frame
+            .map(|frame| (frame.rows, frame.reused_nodes))
+            .unwrap_or_default();
+        let reused_nodes: Vec<serde_json::Value> = reused_nodes
+            .into_iter()
+            .map(|(node, name)| serde_json::json!({ "node": node, "name": name }))
+            .collect();
         let ops: Vec<serde_json::Value> = rows
             .into_iter()
             .map(|row| {
@@ -184,35 +190,69 @@ impl PreviewProfile {
                 })
             })
             .collect();
-        serde_json::json!({ "nodes": node_costs, "last_frame": last_frame, "ops": ops })
+        serde_json::json!({
+            "nodes": node_costs,
+            "last_frame": status,
+            "ops": ops,
+            "reused_nodes": reused_nodes,
+        })
     }
 
-    /// The last frame, each op with the node it serves among `document`'s.
-    pub fn last_frame<'a>(&'a self, document: &Document) -> LastFrame<'a> {
-        let pulls: Vec<(PullKind, &PullProfile)> = [PullKind::Step, PullKind::Render]
-            .into_iter()
-            .filter_map(|pull| Some((pull, self.profiler.latest(pull)?)))
-            .collect();
+    /// The latest frame, each op with the node it serves among `document`'s.
+    pub fn last_frame<'a>(&'a self, document: &Document) -> Option<LastFrame<'a>> {
+        let pulls = self.latest_frame_pulls();
         if pulls.is_empty() {
-            return LastFrame::NotProfiled;
+            return None;
         }
-        if pulls.iter().all(|(_, profile)| profile.samples.is_empty()) {
-            return LastFrame::NothingRan;
-        }
-        let nodes = nodes_by_authored_id(document);
-        LastFrame::Ops(
-            pulls
-                .into_iter()
-                .flat_map(|(pull, frame)| frame.samples.iter().map(move |sample| (pull, sample)))
-                .map(|(pull, sample)| OpRow {
-                    pull,
+        let outcome = if pulls
+            .iter()
+            .any(|pull_profile| pull_profile.outcome == PullOutcome::Failed)
+        {
+            PullOutcome::Failed
+        } else if pulls
+            .iter()
+            .all(|pull_profile| pull_profile.outcome == PullOutcome::Reused)
+        {
+            PullOutcome::Reused
+        } else {
+            PullOutcome::Ran
+        };
+        let mut nodes = nodes_by_authored_id(document);
+        let rows = pulls
+            .iter()
+            .flat_map(|pull_profile| {
+                pull_profile.samples.iter().map(|sample| OpRow {
+                    pull: pull_profile.kind,
                     sample,
                     node: sample.placed_by.and_then(|node| nodes.get(&node).cloned()),
                     cpu: self.profiler.cpu_statistics(&sample.id),
                     gpu: self.profiler.gpu_statistics(&sample.id),
                 })
-                .collect(),
-        )
+            })
+            .collect();
+        let reused: BTreeSet<AuthoredId> = pulls
+            .iter()
+            .flat_map(|pull_profile| pull_profile.reused_calls.iter().flatten().copied())
+            .collect();
+        let reused_nodes = reused
+            .into_iter()
+            .filter_map(|node| nodes.remove(&node))
+            .collect();
+        Some(LastFrame {
+            outcome,
+            rows,
+            reused_nodes,
+        })
+    }
+
+    /// The step and render pulls of the latest frame that ran any, while the
+    /// profiler keeps them.
+    pub fn latest_frame_pulls(&self) -> Vec<&PullProfile> {
+        let (step, render) = self.latest_frame_pulls;
+        [(PullKind::Step, step), (PullKind::Render, render)]
+            .into_iter()
+            .filter_map(|(kind, index)| self.profiler.pull(kind, index?))
+            .collect()
     }
 
     /// Notes the step and render pulls the frame ran, as a frame to count.
@@ -227,6 +267,9 @@ impl PreviewProfile {
         let step = new_pull(PullKind::Step, last_step);
         let render = new_pull(PullKind::Render, last_render);
         self.last_seen = (step.or(last_step), render.or(last_render));
+        if step.is_some() || render.is_some() {
+            self.latest_frame_pulls = (step, render);
+        }
         if let Some(render) = render {
             self.uncounted_frames.push_back((render, step));
         }
