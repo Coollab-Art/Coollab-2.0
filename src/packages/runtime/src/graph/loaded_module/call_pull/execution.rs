@@ -98,7 +98,7 @@ impl CallPull<'_> {
         let Some((outputs, warnings)) = ran? else {
             return Ok(());
         };
-        let warnings = self.warnings_of(op, warnings, shared)?;
+        let warnings = self.warnings_of(op, warnings, state.read(), shared)?;
         lock(&state.read().executed).push((self.path.clone(), op));
         shared.store.counters().add(Counter::OpsExecuted, 1);
         self.ops[op.0].executed = true;
@@ -116,10 +116,11 @@ impl CallPull<'_> {
     /// What degrades `op`'s outputs: its `own` warnings, its plan's and its
     /// operands', each once.
     pub(super) fn warnings_of(
-        &self,
+        &mut self,
         op: OpIndex,
         mut own: Vec<Error>,
-        shared: &SharedContext<'_>,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
     ) -> Result<Vec<Error>> {
         own.extend(self.ops[op.0].plan_warnings.iter().cloned());
         // A job's result, taken in a later pull than its start, reads no
@@ -127,10 +128,10 @@ impl CallPull<'_> {
         // TODO(Runtime) Carry what degrades a job's operands with the job, so
         // its result says it too: the run does not keep them for it, a job
         // done not reading its operands.
-        let inputs = self.inputs(shared);
-        for &operand in &self.function.analysis.operands[op.0] {
-            if self.has_output(operand) {
-                own.extend(inputs.operation_warnings(operand)?);
+        let function = self.function;
+        for &operand in &function.analysis.operands[op.0] {
+            if self.output_at_hand(operand, state, shared) {
+                own.extend(self.inputs(shared).operation_warnings(operand)?);
             }
         }
         Ok(deduplicated(own))

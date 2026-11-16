@@ -6,9 +6,9 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
-use super::{CallPull, Need, OpStatus, StoreAccess};
+use super::{CallPull, StoreAccess};
 use crate::counters::Counter;
-use crate::graph::loaded_module::state::{CallPath, SimulationState};
+use crate::graph::loaded_module::state::{CallPath, PullKind, SimulationState};
 use crate::prelude::*;
 
 impl CallPull<'_> {
@@ -35,18 +35,18 @@ impl CallPull<'_> {
     }
 
     /// Takes the call's output from its memory when none of its leaves moved
-    /// since a step that settled it: no op decided, the roots it wants
-    /// current under the keys they were kept with, and asked for, so the
-    /// store keeps them fresh. `false` when the call must be decided
-    /// (`244-Keys Kept Across Pulls.md`).
+    /// since a step that settled it: no op decided - its decisions are not
+    /// even made room for - and the roots it wants asked for under the keys
+    /// they were kept with, so the store keeps them fresh. `false` when the
+    /// call must be decided (`244-Keys Kept Across Pulls.md`).
     pub(super) fn reuse_if_settled(
         &mut self,
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> bool {
-        let is_step = match self.store_access {
-            StoreAccess::Step => true,
-            StoreAccess::Render => false,
+        let pull = match self.store_access {
+            StoreAccess::Step => PullKind::Step,
+            StoreAccess::Render => PullKind::Render,
             StoreAccess::WarmUp => return false,
         };
         if !self.memory.settled
@@ -55,31 +55,33 @@ impl CallPull<'_> {
         {
             return false;
         }
-        let Some(roots) = self.kept_roots(is_step) else {
-            return false;
+        let function = self.function;
+        let wanted = || {
+            function
+                .analysis
+                .roots
+                .iter()
+                .copied()
+                .filter(move |&root| function.is_wanted_root(root, pull))
         };
-        for (root, key) in roots {
-            self.ops[root.0].status = OpStatus::Current(key);
-            self.ops[root.0].need = Need::Needed;
-            self.ask_the_store(root, state, shared);
+        if wanted().any(|root| self.memory.root_outputs[root.0].is_none()) {
+            return false;
+        }
+        for root in wanted() {
+            let Some(key) = self.memory.root_outputs[root.0]
+                .as_ref()
+                .map(|kept| kept.key)
+            else {
+                continue;
+            };
+            if function.analysis.publishes[root.0] {
+                let (published, asked_before) = self.look_up(key, state, shared);
+                self.settle_root(root, key, published, asked_before, state, shared);
+            }
         }
         self.reused = true;
         shared.store.counters().add(Counter::CallsReused, 1);
         true
-    }
-
-    /// The roots a pull of the call wants - a step's sinks too - each with
-    /// the key its kept output has; `None` when one kept none.
-    fn kept_roots(&self, is_step: bool) -> Option<Vec<(OpIndex, Key)>> {
-        let analysis = &self.function.analysis;
-        let operations = &self.function.function.operations;
-        (0..self.ops.len())
-            .filter(|&index| analysis.is_root[index] && (is_step || !operations[index].is_sink()))
-            .map(|index| {
-                let outputs = self.memory.root_outputs[index].as_ref()?;
-                Some((OpIndex(index), outputs.key))
-            })
-            .collect()
     }
 
     /// Which of the call's leaves moved since its last step; `None` when it
@@ -102,21 +104,20 @@ impl CallPull<'_> {
     pub(super) fn kept_key(&self, op: OpIndex, operation: &Operation) -> Option<Key> {
         let moved = self.moved_leaves.as_ref()?;
         let key = self.memory.keys_in_last_step[op.0]?;
+        if operation.is_job()
+            || self.function.direct_leaves[op.0]
+                .iter()
+                .any(|&leaf| moved[leaf])
+        {
+            return None;
+        }
         // An operand standing in for a job, or calling a scene that did,
         // takes another key once the job is done, though nothing it reads
         // moved: its own leaves do not say it.
         let operands_kept = self.function.analysis.operands[op.0].iter().all(|operand| {
-            matches!(
-                self.ops[operand.0].status,
-                OpStatus::Current(now) if Some(now) == self.memory.keys_in_last_step[operand.0]
-            )
+            self.ops[operand.0].status.current_key() == self.memory.keys_in_last_step[operand.0]
         });
-        let still = !operation.is_job()
-            && !self.function.direct_leaves[op.0]
-                .iter()
-                .any(|&leaf| moved[leaf])
-            && operands_kept;
-        still.then_some(key)
+        operands_kept.then_some(key)
     }
 
     /// Remembers, as a step puts the call's memory back - made or only
@@ -132,21 +133,13 @@ impl CallPull<'_> {
             && calls
                 .iter()
                 .all(|path| state.calls.get(path).is_some_and(|memory| memory.settled));
-        let current_key = |status: &OpStatus| match status {
-            OpStatus::Current(key) => Some(*key),
-            OpStatus::Unkeyed
-            | OpStatus::Previous(_)
-            | OpStatus::Placeholder(_)
-            | OpStatus::Pending
-            | OpStatus::Failed(_) => None,
-        };
         let moved = self.memory.settled != settled
             || self.memory.leaf_keys != self.leaf_keys
             || self
                 .ops
                 .iter()
                 .zip(&self.memory.keys_in_last_step)
-                .any(|(decision, kept)| current_key(&decision.status) != *kept);
+                .any(|(decision, kept)| decision.status.current_key() != *kept);
         if !moved {
             return;
         }
@@ -154,7 +147,7 @@ impl CallPull<'_> {
         memory.settled = settled;
         memory.leaf_keys.clone_from(&self.leaf_keys);
         for (decision, kept) in self.ops.iter().zip(&mut memory.keys_in_last_step) {
-            *kept = current_key(&decision.status);
+            *kept = decision.status.current_key();
         }
     }
 
@@ -169,7 +162,7 @@ impl CallPull<'_> {
                 return true;
             }
             let is_current =
-                matches!(decision.status, OpStatus::Current(_)) && decision.job_to_start.is_none();
+                decision.status.current_key().is_some() && decision.job_to_start.is_none();
             let is_kept = !analysis.is_root[index]
                 || (self.memory.root_outputs[index]
                     .as_ref()

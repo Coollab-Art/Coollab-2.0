@@ -21,8 +21,6 @@ impl DecidedCalls<'_> {
 pub(crate) struct DecidedCall<'a> {
     arguments: Vec<Argument>,
     state: CallState<'a>,
-    /// Where it is made: where a step puts its memory back.
-    path: CallPath,
 }
 
 /// An argument of a decided call: a planned one, its pin resolved.
@@ -145,7 +143,7 @@ pub(super) fn put_back_calls(
     let mut unmade = Vec::new();
     for call in calls {
         if let CallState::Decided(pull) = call.state {
-            unmade.push(call.path);
+            unmade.push(pull.path.clone());
             pull.put_back(state.reborrow());
         }
     }
@@ -165,13 +163,13 @@ impl<'a> CallPull<'a> {
         let Some(key) = self.ops[op.0].status.key() else {
             return Ok(());
         };
-        if self.has_output(op) {
+        if self.output_at_hand(op, state, shared) {
             return Ok(());
         }
         let outputs = KeyedOutputs {
             key,
             outputs,
-            warnings: self.warnings_of(op, Vec::new(), shared)?,
+            warnings: self.warnings_of(op, Vec::new(), state, shared)?,
         };
         self.keep_and_publish(op, outputs, state, shared);
         Ok(())
@@ -334,12 +332,11 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<DecidedCall<'a>> {
-        let (callee, path) = self.path.call_at(&self.function.function, op, slot)?;
         let pending = |arguments| DecidedCall {
             arguments,
             state: CallState::Made(None),
-            path: path.clone(),
         };
+        let (callee, path) = self.path.call_at(&self.function.function, op, slot)?;
         let callee = module.function(callee)?;
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
             return Ok(pending(arguments));
@@ -358,12 +355,11 @@ impl<'a> CallPull<'a> {
             return Ok(pending(arguments));
         };
         let memory = state.call_memory(&path, callee);
-        let pull = CallPull::new(callee, path.clone(), keyed, memory, self.store_access)
+        let pull = CallPull::new(callee, path, keyed, memory, self.store_access)
             .decided(module, state, shared)?;
         Ok(DecidedCall {
             arguments,
             state: CallState::Decided(Box::new(pull)),
-            path,
         })
     }
 
@@ -457,8 +453,9 @@ impl<'a> CallPull<'a> {
     ) -> Result<()> {
         let mut wanted = Vec::new();
         for producer in producers {
-            self.ask_the_store(producer, state.read(), shared);
-            if self.ops[producer.0].status.key().is_some() && !self.has_output(producer) {
+            if self.ops[producer.0].status.key().is_some()
+                && !self.output_at_hand(producer, state.read(), shared)
+            {
                 wanted.push(producer);
             }
         }
@@ -481,21 +478,26 @@ impl<'a> CallPull<'a> {
     }
 
     /// `CallPull::has_work_of_its_own`, once every op is decided.
-    pub(super) fn find_work_of_its_own(&self) -> bool {
+    pub(super) fn find_work_of_its_own(
+        &mut self,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> bool {
         let steps = self.store_access != StoreAccess::Render;
         let analysis = &self.function.analysis;
-        self.ops.iter().enumerate().any(|(index, decision)| {
+        (0..self.ops.len()).any(|index| {
             let sink_to_run = steps
                 && analysis.is_root[index]
                 && self.function.function.operations[index].is_sink()
-                && match &decision.status {
+                && match &self.ops[index].status {
                     OpStatus::Failed(_) => true,
-                    OpStatus::Current(_) => !self.has_output(OpIndex(index)),
+                    OpStatus::Current(_) => !self.output_at_hand(OpIndex(index), state, shared),
                     OpStatus::Unkeyed
                     | OpStatus::Previous(_)
                     | OpStatus::Placeholder(_)
                     | OpStatus::Pending => false,
                 };
+            let decision = &self.ops[index];
             sink_to_run || decision.job_to_start.is_some() || decision.calls.have_work()
         })
     }
@@ -507,6 +509,14 @@ impl<'a> CallPull<'a> {
         };
         match output {
             OutputPinRef::Operation { op, output } => {
+                if self.reused {
+                    return match &self.memory.root_outputs[op.0] {
+                        Some(outputs) => DecidedOutputKey::Keyed(outputs.key.of_output(output)),
+                        None => DecidedOutputKey::Failed(internal_error!(
+                            "a reused call's output op kept no output"
+                        )),
+                    };
+                }
                 let status = &self.ops[op.0].status;
                 if let Some(key) = status.key() {
                     return DecidedOutputKey::Keyed(key.of_output(output));

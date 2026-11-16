@@ -233,7 +233,7 @@ impl SimulationState {
         let reused: HashSet<CallPath> = self
             .calls
             .iter()
-            .filter(|(_, memory)| memory.reused_in_step == last_step && last_step != 0)
+            .filter(|(_, memory)| memory.reused_in_step == Some(last_step))
             .map(|(path, _)| path.clone())
             .collect();
         self.calls.retain(|path, memory| {
@@ -376,7 +376,7 @@ pub(super) struct CallMemory {
     pub(super) pulled_in_step: u64,
     /// The `step_count` of the last step that reused it without deciding:
     /// the memories of the calls under it stay (`begin_step`).
-    pub(super) reused_in_step: u64,
+    pub(super) reused_in_step: Option<u64>,
     /// The keys of the leaves the last step decided the call under
     /// (`CallPull::read_leaf_keys`): what tells a pull which moved since.
     pub(super) leaf_keys: Option<Vec<Key>>,
@@ -398,7 +398,7 @@ impl CallMemory {
             root_outputs: vec![None; op_count],
             last_output_keys: vec![None; op_count],
             pulled_in_step: 0,
-            reused_in_step: 0,
+            reused_in_step: None,
             leaf_keys: None,
             settled: false,
             keys_in_last_step: vec![None; op_count],

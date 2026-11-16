@@ -14,7 +14,7 @@ use planned_calls::put_back_calls;
 pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 
 use super::loaded_function::{CallsAtLoad, LoadedFunction};
-use super::state::{CallMemory, CallPath, PullKind, SimulationState, StateAccess};
+use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
@@ -201,6 +201,19 @@ pub(crate) enum OpStatus {
 }
 
 impl OpStatus {
+    /// Its own key, when it is current: what the next step may keep
+    /// (`CallPull::kept_key`).
+    pub(crate) fn current_key(&self) -> Option<Key> {
+        match self {
+            OpStatus::Current(key) => Some(*key),
+            OpStatus::Unkeyed
+            | OpStatus::Previous(_)
+            | OpStatus::Placeholder(_)
+            | OpStatus::Pending
+            | OpStatus::Failed(_) => None,
+        }
+    }
+
     /// What the op's readers key themselves on this pull: its own key, or
     /// that of what stands in for it.
     pub(crate) fn key(&self) -> Option<Key> {
@@ -220,16 +233,14 @@ impl<'a> CallPull<'a> {
         memory: Arc<CallMemory>,
         store_access: StoreAccess,
     ) -> Self {
-        let op_count = function.function.operations.len();
         Self {
             function,
             path,
             arguments,
             memory,
             transients: HashMap::new(),
-            ops: std::iter::repeat_with(OpDecision::default)
-                .take(op_count)
-                .collect(),
+            // Filled when it decides: a reused pull decides nothing.
+            ops: Vec::new(),
             store_access,
             readers: None,
             has_work_of_its_own: false,
@@ -264,7 +275,7 @@ impl<'a> CallPull<'a> {
             } = self;
             if reused {
                 // The calls under it, which it did not visit, stay.
-                Arc::make_mut(&mut memory).reused_in_step = state.step_count;
+                Arc::make_mut(&mut memory).reused_in_step = Some(state.step_count);
             }
             state.put_back_call_memory(path, memory);
         }
@@ -359,6 +370,9 @@ impl<'a> CallPull<'a> {
     ) -> Result<()> {
         let _scope = tracing::info_span!("decide").entered();
         let operations = &self.function.function.operations;
+        self.ops = std::iter::repeat_with(OpDecision::default)
+            .take(operations.len())
+            .collect();
         let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
             if include[index] {
@@ -373,7 +387,7 @@ impl<'a> CallPull<'a> {
             }
         }
         shared.store.counters().add(Counter::OpsDecided, decided);
-        self.has_work_of_its_own = self.find_work_of_its_own();
+        self.has_work_of_its_own = self.find_work_of_its_own(state.read(), shared);
         Ok(())
     }
 
@@ -461,11 +475,8 @@ impl<'a> CallPull<'a> {
         let _scope = tracing::info_span!("run").entered();
         let function = self.function;
         let analysis = &function.analysis;
-        let operations = &function.function.operations;
         let pull = state.pull_kind();
-        let wanted = |op: OpIndex| {
-            analysis.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
-        };
+        let wanted = |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, pull);
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
@@ -689,15 +700,7 @@ impl<'a> CallPull<'a> {
         let (Some(key), true) = (self.ops[index].status.key(), self.publishes(op)) else {
             return;
         };
-        // What this simulation uses stays in the store, read this pull or
-        // not: an op upstream of a hit is never asked for.
-        let (published, asked_before) = match self.store_access {
-            StoreAccess::Step => {
-                let (published, asked) = state.find_and_record_ask_in(shared.store, key);
-                (published, asked == KeyAsked::Again)
-            }
-            StoreAccess::Render | StoreAccess::WarmUp => (state.find_in(shared.store, key), false),
-        };
+        let (published, asked_before) = self.look_up(key, state, shared);
         self.ops[index].asked_before = asked_before;
         if let Some(published) = &published {
             self.ops[index].found = Some(published.clone());
@@ -706,11 +709,43 @@ impl<'a> CallPull<'a> {
             }
         }
         if self.function.analysis.is_root[index] {
-            match published {
-                Some(published) => self.adopt_published_root(op, published),
-                None if asked_before => self.publish_own_root(op, key, state, shared),
-                None => {}
+            self.settle_root(op, key, published, asked_before, state, shared);
+        }
+    }
+
+    /// What the store holds under `key`, held in the working set, and
+    /// whether a step asked for it before: a step records the ask, a render
+    /// or a warm-up only looks.
+    fn look_up(
+        &self,
+        key: Key,
+        state: &SimulationState,
+        shared: &SharedContext<'_>,
+    ) -> (Option<Arc<KeyedOutputs>>, bool) {
+        match self.store_access {
+            StoreAccess::Step => {
+                let (published, asked) = state.find_and_record_ask_in(shared.store, key);
+                (published, asked == KeyAsked::Again)
             }
+            StoreAccess::Render | StoreAccess::WarmUp => (state.find_in(shared.store, key), false),
+        }
+    }
+
+    /// A root under `key`, once the store was asked for it: adopts what
+    /// another simulation published, or publishes its own when asked again.
+    fn settle_root(
+        &mut self,
+        root: OpIndex,
+        key: Key,
+        published: Option<Arc<KeyedOutputs>>,
+        asked_before: bool,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) {
+        match published {
+            Some(published) => self.adopt_published_root(root, published),
+            None if asked_before => self.publish_own_root(root, key, state, shared),
+            None => {}
         }
     }
 
@@ -772,12 +807,11 @@ impl<'a> CallPull<'a> {
                 needs[index] = Need::Runs;
             }
             if wanted(op) {
-                self.ask_the_store(op, state, shared);
                 let is_missing = match &self.ops[index].status {
                     OpStatus::Failed(_) => true,
                     OpStatus::Unkeyed | OpStatus::Pending => false,
                     OpStatus::Current(_) | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
-                        !self.has_output(op)
+                        !self.output_at_hand(op, state, shared)
                     }
                 };
                 if is_missing {
@@ -793,8 +827,9 @@ impl<'a> CallPull<'a> {
                 continue;
             }
             for &operand in &analysis.operands[index] {
-                self.ask_the_store(operand, state, shared);
-                if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
+                if self.ops[operand.0].status.key().is_some()
+                    && !self.output_at_hand(operand, state, shared)
+                {
                     needs[operand.0] = Need::Runs;
                 } else {
                     need(&mut needs[operand.0]);
@@ -855,8 +890,20 @@ impl<'a> CallPull<'a> {
 
     /// Whether `op`'s output under its key is at hand: what stands in for
     /// it from before, one this pull made, or one kept past the pull (the
-    /// lookup an op reading it makes, `PinResolver`).
-    fn has_output(&self, op: OpIndex) -> bool {
+    /// lookup an op reading it makes, `PinResolver`). The store is asked for
+    /// it first, once: the pull asks for an op only when it reads it.
+    fn output_at_hand(
+        &mut self,
+        op: OpIndex,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) -> bool {
+        self.ask_the_store(op, state, shared);
+        self.holds_output(op)
+    }
+
+    /// `output_at_hand`, the store already asked.
+    fn holds_output(&self, op: OpIndex) -> bool {
         matches!(self.ops[op.0].status, OpStatus::Previous(_))
             || self.transients.contains_key(&op)
             || kept_outputs(op, &self.ops, &self.memory.root_outputs).is_some()
@@ -907,14 +954,16 @@ impl<'a> CallPull<'a> {
         };
         Ok(match output {
             OutputPinRef::Operation { op, output } => {
-                let outputs = match (&self.ops[op.0].status, &self.memory.root_outputs[op.0]) {
-                    (OpStatus::Pending, Some(previous)) if shared.jobs.mode == ModeKind::Live => {
+                // A reused pull decided nothing: its output op is current.
+                let is_pending = !self.reused && matches!(self.ops[op.0].status, OpStatus::Pending);
+                let outputs = match (is_pending, &self.memory.root_outputs[op.0]) {
+                    (true, Some(previous)) if shared.jobs.mode == ModeKind::Live => {
                         shared.jobs.mark_loading();
                         previous
                     }
-                    (OpStatus::Pending, _) => return Ok(Pulled::Pending),
-                    (_, Some(outputs)) => outputs,
-                    (_, None) => {
+                    (true, _) => return Ok(Pulled::Pending),
+                    (false, Some(outputs)) => outputs,
+                    (false, None) => {
                         return Err(internal_error!("the call's output op kept no output"));
                     }
                 };

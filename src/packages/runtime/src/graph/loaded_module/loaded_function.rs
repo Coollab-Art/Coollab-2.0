@@ -53,6 +53,12 @@ impl LoadedFunction {
         self.retentions[op.0]
     }
 
+    /// Whether a pull of `kind` wants `root`, one of the function's roots: a
+    /// step wants its sinks too, a render the output alone.
+    pub(super) fn is_wanted_root(&self, root: OpIndex, kind: PullKind) -> bool {
+        kind == PullKind::Step || !self.function.operations[root.0].is_sink()
+    }
+
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
         CallMemory::new(self.function.operations.len())
@@ -78,6 +84,8 @@ pub(super) struct FunctionAnalysis {
     pub(super) reachable_in_render: Vec<bool>,
     /// The output op, or a sink.
     pub(super) is_root: Vec<bool>,
+    /// The ops `is_root` says are, in index order.
+    pub(super) roots: Vec<OpIndex>,
     /// The op's output may be kept in the store (`publishing_ops`): never a
     /// sink's, nor a call's, which its callee keeps (`219-Cache Store.md`).
     /// One that may be is never handed over to its reader: the store may
@@ -273,18 +281,36 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
     // In index order, so an op's operands are done before it.
     let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(function.operations.len());
     for (operation, from_callees) in function.operations.iter().zip(callee_leaves) {
-        let mut own: HashSet<Leaf> = operation
-            .external_leaf()
-            .map(Leaf::External)
-            .into_iter()
-            .collect();
+        let mut all: HashSet<Leaf> = own_leaves(function, operation).collect();
         for from in operation.inputs() {
-            own.extend(pin_leaves(function, &leaves, from));
+            if let OutputPinRef::Operation { op, .. } = from {
+                all.extend(leaves[op.0].iter().cloned());
+            }
         }
-        own.extend(from_callees.iter().cloned().map(Leaf::External));
-        leaves.push(own);
+        all.extend(from_callees.iter().cloned().map(Leaf::External));
+        leaves.push(all);
     }
     leaves
+}
+
+/// What `operation` reads from outside directly: its own `ExternalLeaf`, and
+/// the sources its pins read - not its operands', nor its callees'.
+fn own_leaves<'a>(
+    function: &'a Function,
+    operation: &'a Operation,
+) -> impl Iterator<Item = Leaf> + 'a {
+    let from_sources = operation
+        .inputs()
+        .into_iter()
+        .filter_map(|from| match from {
+            OutputPinRef::Source(source) => source_leaf(&function.sources[source.0]),
+            OutputPinRef::Operation { .. } => None,
+        });
+    operation
+        .external_leaf()
+        .map(Leaf::External)
+        .into_iter()
+        .chain(from_sources)
 }
 
 /// The leaves of every reachable op and of a source the function returns as
@@ -340,16 +366,7 @@ fn direct_leaves(
         .operations
         .iter()
         .map(|operation| {
-            let own = operation.external_leaf().map(Leaf::External);
-            let from_sources = operation
-                .inputs()
-                .into_iter()
-                .filter_map(|from| match from {
-                    OutputPinRef::Source(source) => source_leaf(&function.sources[source.0]),
-                    OutputPinRef::Operation { .. } => None,
-                });
-            own.into_iter()
-                .chain(from_sources)
+            own_leaves(function, operation)
                 .filter_map(|leaf| index_of(&leaf))
                 .collect()
         })
@@ -438,6 +455,10 @@ impl FunctionAnalysis {
             operands,
             reachable_in_step: reachable,
             reachable_in_render,
+            roots: (0..count)
+                .filter(|&index| is_root[index])
+                .map(OpIndex)
+                .collect(),
             is_root,
             publishes,
             calls_at_load,
