@@ -1,0 +1,263 @@
+//! How the pull runs an op, and keeps what it made.
+
+use super::*;
+
+impl CallPull<'_> {
+    /// Runs `op`, whose operands are at hand: starts its job, computes its
+    /// outputs or makes its placeholder, and publishes what is to be.
+    pub(super) fn run_ready_op(
+        &mut self,
+        module: &LoadedModule,
+        mut state: StateAccess<'_>,
+        op: OpIndex,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let operation = &self.function.function.operations[op.0];
+        if let Some(job_key) = self.ops[op.0].job_to_start.take() {
+            self.start_job(module, state.reborrow(), op, job_key, shared)?;
+        }
+        match &self.ops[op.0].status {
+            OpStatus::Current(key) => {
+                let key = *key;
+                self.execute_op(module, state, op, key, shared)
+            }
+            OpStatus::Placeholder(placeholder) => {
+                let outputs = KeyedOutputs {
+                    key: placeholder.key(),
+                    outputs: placeholder.outputs(),
+                    warnings: Vec::new(),
+                };
+                self.keep_and_publish(op, outputs, state.read(), shared);
+                Ok(())
+            }
+            OpStatus::Failed(error) => Err(error.clone().context(failure_context(operation))),
+            OpStatus::Unkeyed | OpStatus::Previous(_) | OpStatus::Pending => Ok(()),
+        }
+    }
+
+    /// Keeps `op`'s outputs for the rest of the pull, and publishes them when
+    /// they may be kept and are to be published as they are made: when
+    /// asked for before; a placeholder; a job's, slow to make, and what
+    /// stands in for the op while its next job runs; one read while
+    /// deciding; or a warm-up's.
+    pub(super) fn keep_and_publish(
+        &mut self,
+        op: OpIndex,
+        outputs: KeyedOutputs,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
+    ) {
+        let decision = &self.ops[op.0];
+        let publishes_when_made = decision.asked_before
+            || matches!(decision.status, OpStatus::Placeholder(_))
+            || self.function.function.operations[op.0].is_job()
+            || self.function.analysis.read_while_deciding[op.0]
+            || self.store_access == StoreAccess::WarmUp;
+        if let Some(outputs) = self.keep(op, Arc::new(outputs))
+            && publishes_when_made
+        {
+            state.publish(shared.frame, outputs, self.function.retention_of(op));
+        }
+    }
+
+    /// Runs `op`, whose status is current, and keeps its outputs under
+    /// `key`, with what degrades them, publishing them when they are to be.
+    /// An op calling a function that turns out pending is pending too, and
+    /// keeps nothing.
+    fn execute_op(
+        &mut self,
+        module: &LoadedModule,
+        mut state: StateAccess<'_>,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let operation = &self.function.function.operations[op.0];
+        let _scope =
+            tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
+        // What it counts and its passes' GPU time are its own; a function it
+        // calls enters its own ops.
+        let running_before = shared.frame.enter_op(RunningOp {
+            kind: OperationKind::from(operation),
+            // Only a timed pass reads it: not worth a call path's clone
+            // otherwise.
+            id: shared.frame.is_timing().then(|| self.op_call_id(op)),
+        });
+        let timing = shared
+            .op_samples
+            .as_deref_mut()
+            .map(|samples| (samples.start_op(), Instant::now()));
+        let ran = self.execute_inline_or_job(module, state.reborrow(), op, key, shared);
+        let self_cpu_time = match (timing, shared.op_samples.as_deref_mut()) {
+            (Some((calls_before, started)), Some(samples)) => {
+                samples.finish_op(calls_before, started.elapsed())
+            }
+            _ => Duration::ZERO,
+        };
+        shared.frame.leave_op(running_before);
+        let Some((outputs, warnings)) = ran? else {
+            return Ok(());
+        };
+        let warnings = self.warnings_of(op, warnings, shared)?;
+        lock(&state.read().executed).push((self.path.clone(), op));
+        shared.store.counters().add(Counter::OpsExecuted, 1);
+        self.ops[op.0].executed = true;
+        self.ops[op.0].self_cpu_time = self_cpu_time;
+        self.remember_key(op, key);
+        let outputs = KeyedOutputs {
+            key,
+            outputs,
+            warnings,
+        };
+        self.keep_and_publish(op, outputs, state.read(), shared);
+        Ok(())
+    }
+
+    /// What degrades `op`'s outputs: its `own` warnings, its plan's and its
+    /// operands', each once.
+    pub(super) fn warnings_of(
+        &self,
+        op: OpIndex,
+        mut own: Vec<Error>,
+        shared: &SharedContext<'_>,
+    ) -> Result<Vec<Error>> {
+        own.extend(self.ops[op.0].plan_warnings.iter().cloned());
+        // A job's result, taken in a later pull than its start, reads no
+        // operand: they need not be at hand.
+        // TODO(Runtime) Carry what degrades a job's operands with the job, so
+        // its result says it too.
+        let inputs = self.inputs(shared);
+        for &operand in &self.function.analysis.operands[op.0] {
+            if self.has_output(operand) {
+                own.extend(inputs.operation_warnings(operand)?);
+            }
+        }
+        Ok(deduplicated(own))
+    }
+
+    /// Runs `op`'s `execute`, or takes its job's result: its outputs and
+    /// warnings, or `None` when a function it calls is pending, which makes
+    /// it pending too.
+    fn execute_inline_or_job(
+        &mut self,
+        module: &LoadedModule,
+        mut state: StateAccess<'_>,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<(Vec<Data>, Vec<Error>)>> {
+        let operation = &self.function.function.operations[op.0];
+        let label = || failure_context(operation);
+        match operation.runs_as() {
+            RunsAs::Inline(inline) => {
+                let (output, warnings) =
+                    self.run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
+                        inline.execute(ctx).with_context(label)
+                    })?;
+                match output {
+                    ExecuteOutcome::Ready(outputs) => Ok(Some((outputs, warnings))),
+                    ExecuteOutcome::Pending => {
+                        self.ops[op.0].status = OpStatus::Pending;
+                        Ok(None)
+                    }
+                }
+            }
+            // Started before, by this run when it is under an inline spawner.
+            RunsAs::Job(_) => match shared.jobs.status(key) {
+                JobStatus::Done(outputs) => Ok(Some((outputs.to_vec(), Vec::new()))),
+                JobStatus::Failed(error) => Err(error.context(label())),
+                JobStatus::Running | JobStatus::NotStarted => Err(internal_error!(
+                    "operation {op:?} ran before its job was done"
+                )),
+            },
+        }
+    }
+
+    /// Runs `op` for its job, keyed `key`, and starts it.
+    fn start_job(
+        &mut self,
+        module: &LoadedModule,
+        state: StateAccess<'_>,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let operation = &self.function.function.operations[op.0];
+        let RunsAs::Job(job_op) = operation.runs_as() else {
+            return Err(internal_error!(
+                "operation {op:?} starts a job but is not one"
+            ));
+        };
+        let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
+            job_op.job(ctx).with_context(|| failure_context(operation))
+        })?;
+        shared.jobs.start(key, OperationKind::from(operation), job);
+        Ok(())
+    }
+
+    /// What `run` makes of `op`'s context, keyed `key`, and the warnings it
+    /// gave. The context holds the calls the op's plan decided; those it did
+    /// not make are put back.
+    fn run_in_context<T>(
+        &mut self,
+        module: &LoadedModule,
+        state: StateAccess<'_>,
+        op: OpIndex,
+        key: Key,
+        shared: &mut SharedContext<'_>,
+        run: impl FnOnce(&mut GpuContext) -> Result<T>,
+    ) -> Result<(T, Vec<Error>)> {
+        let handed_over = self.hand_over_operands(op);
+        let calls = std::mem::take(&mut self.ops[op.0].calls);
+        let inputs = self.inputs(shared);
+        let scope = CallScope {
+            module,
+            function: &self.function.function,
+            state,
+            path: self.path.clone(),
+            op,
+        };
+        let mut ctx = GpuContext::new(shared.reborrow(), scope, inputs, handed_over, calls, key);
+        let made = run(&mut ctx);
+        let warnings = ctx.take_warnings();
+        let (unmade, state) = ctx.into_unmade_calls();
+        put_back_calls(unmade, state);
+        Ok((made?, warnings))
+    }
+
+    /// Keeps `op`'s outputs for the rest of the pull: as the call's root, or
+    /// as a transient until its last reader. Returns them when they may be
+    /// kept in the store.
+    fn keep(&mut self, op: OpIndex, outputs: Arc<KeyedOutputs>) -> Option<Arc<KeyedOutputs>> {
+        let publishes = self.publishes(op);
+        if self.function.analysis.is_root[op.0] {
+            Arc::make_mut(&mut self.memory).root_outputs[op.0] = Some(outputs.clone());
+            return publishes.then_some(outputs);
+        }
+        if publishes {
+            // Read from here this pull even when it is published: the store
+            // may not take it.
+            self.transients
+                .insert(op, TransientOutputs::Shared(outputs.clone()));
+            return Some(outputs);
+        }
+        // Moved, not cloned, when held here alone: an output handed over to
+        // its reader is then held by the transients alone.
+        self.transients
+            .insert(op, TransientOutputs::from(Arc::unwrap_or_clone(outputs)));
+        None
+    }
+
+    /// The operands' outputs the analysis hands over to `reader`, out of the
+    /// transients: each is read by one of its pins alone, and by no op after
+    /// it.
+    fn hand_over_operands(&mut self, reader: OpIndex) -> Vec<((OpIndex, usize), Option<Data>)> {
+        self.function.analysis.handed_over_to[reader.0]
+            .iter()
+            .filter_map(|&(op, output)| {
+                let data = self.transients.get_mut(&op)?.hand_over(output)?;
+                Some(((op, output), data))
+            })
+            .collect()
+    }
+}
