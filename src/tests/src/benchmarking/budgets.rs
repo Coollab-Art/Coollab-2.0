@@ -178,13 +178,13 @@ fn budgets_of(kind: BudgetKind, tests: &[&TestMeasurements]) -> BTreeMap<String,
                     tolerance,
                 },
                 MetricValue::Median(phase, clock) => {
-                    let measured = measured(phase, clock)?;
-                    let value = median_total(&measured);
+                    let measurements = measured(phase, clock)?;
+                    let value = median_total(&measurements);
                     Budget {
                         value,
                         tolerance: spread_tolerance(
                             value,
-                            measured
+                            measurements
                                 .iter()
                                 .map(|measurement| measurement.mad_in_milliseconds),
                         ),

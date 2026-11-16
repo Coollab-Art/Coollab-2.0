@@ -77,7 +77,7 @@ struct VariantFrames {
 
 /// One timed frame.
 struct FrameSample {
-    /// From the step to the frame submitted, the wait for the GPU left out.
+    /// From the step to the frame submitted (`FrameMeasurement::cpu`).
     cpu: Duration,
     /// The GPU's own time, where the frame was profiled on a device with
     /// timestamps.
@@ -240,9 +240,8 @@ impl Bench {
     }
 
     /// One frame - a step, then a render or a value - timed on the CPU until
-    /// submitted, then on the GPU by its timestamps. The wait for the GPU
-    /// between the two is not timed: it swings with the GPU's clocks, which
-    /// neither side's work does (`245-Frame Time Without the GPU Wait.md`).
+    /// submitted, then on the GPU by its timestamps; the wait for the GPU in
+    /// between, untimed (`FrameMeasurement`).
     fn timed_frame(
         &mut self,
         simulation: &mut Simulation,

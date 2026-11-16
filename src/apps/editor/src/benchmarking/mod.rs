@@ -258,7 +258,7 @@ fn budgets_of(kind: BudgetKind, measured: &ScenarioMeasurements) -> BTreeMap<Str
         BudgetKind::Timings => {
             let median = measured.cpu.median_in_milliseconds;
             BTreeMap::from([(
-                "median_cpu_in_milliseconds".to_owned(),
+                "cpu_in_milliseconds".to_owned(),
                 Budget {
                     value: median,
                     tolerance: spread_tolerance(

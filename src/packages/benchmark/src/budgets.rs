@@ -47,6 +47,9 @@ pub enum Verdict {
     Lowerable(Budget),
     /// No budget recorded for it in this section yet.
     Unbudgeted,
+    /// Budgeted, and not measured: the GPU side of a run whose timestamps
+    /// were lost, say. Never a silent pass.
+    Unmeasured(Budget),
 }
 
 /// A tolerance from the noise the measures showed: three times their
@@ -65,7 +68,8 @@ pub fn spread_tolerance(total: f64, deviations: impl Iterator<Item = f64>) -> f6
 }
 
 impl Budgets {
-    /// Each metric of `group` measured against this section's budget.
+    /// Each metric of `group` measured against this section's budget, and
+    /// each budgeted one not measured.
     pub fn verdicts(
         &self,
         section: &str,
@@ -96,6 +100,18 @@ impl Budgets {
                     verdict,
                 }
             })
+            .chain(
+                budgets
+                    .into_iter()
+                    .flatten()
+                    .filter(|(metric, _)| !measured.contains_key(*metric))
+                    .map(|(metric, &budget)| MetricVerdict {
+                        group: group.to_owned(),
+                        metric: metric.clone(),
+                        measured: 0.0,
+                        verdict: Verdict::Unmeasured(budget),
+                    }),
+            )
             .collect()
     }
 
@@ -438,6 +454,7 @@ fn report_verdicts(
     budgets_file: &Path,
 ) -> Result<()> {
     let mut over = 0;
+    let mut unmeasured = 0;
     for verdict in verdicts {
         let MetricVerdict {
             group,
@@ -465,6 +482,10 @@ fn report_verdicts(
                 (1.0 - measured / budget.value) * 100.0,
                 budget.value
             ),
+            Verdict::Unmeasured(_) => {
+                unmeasured += 1;
+                println!("  {}  {group}  {metric}", "BUDGETED, NOT MEASURED".red());
+            }
             Verdict::Within | Verdict::Unbudgeted => {}
         }
     }
@@ -480,6 +501,11 @@ fn report_verdicts(
     if over > 0 {
         return Err(user_error!("{over} budgets exceeded").fix(
             "if the growth is deliberate, record it with `--update-budgets` and say why in the commit message; if CI's GPU driver changed, record the new numbers it printed",
+        ));
+    }
+    if unmeasured > 0 {
+        return Err(user_error!("{unmeasured} budgets were not measured").fix(
+            "a GPU budget needs every test of its group timed on the GPU: check the device still has timestamps, or remove the budget",
         ));
     }
     Ok(())
@@ -526,6 +552,14 @@ mod tests {
         assert_eq!(verdict("exact", 95.0), Verdict::Within);
         assert!(matches!(verdict("exact", 89.0), Verdict::Lowerable(_)));
         assert_eq!(verdict("unknown", 1.0), Verdict::Unbudgeted);
+        // A budgeted metric this run did not measure is reported, not passed.
+        let only_exact = budgets.verdicts(
+            "windows",
+            "graph/atomic",
+            &BTreeMap::from([("exact".to_owned(), 100.0)]),
+        );
+        assert!(only_exact.iter().any(|verdict| verdict.metric == "noisy"
+            && matches!(verdict.verdict, Verdict::Unmeasured(_))));
         assert_eq!(
             Budgets::from_toml(&budgets.to_toml()).unwrap().sections,
             budgets.sections

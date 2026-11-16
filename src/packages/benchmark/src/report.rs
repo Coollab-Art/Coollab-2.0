@@ -79,9 +79,9 @@ pub struct TestMeasurements {
     /// Its first frame on an empty store, instantiation left out: what
     /// opening it costs, shaders and pipelines made included.
     pub cold_first_frame: FrameMeasurement,
-    /// A fresh simulation, instantiation included, and its first frame on a
-    /// store holding only device objects: every op that computes runs again,
-    /// none that compiles. How expensive the graph is.
+    /// A fresh simulation - its instantiation in the CPU side - and its first
+    /// frame on a store holding only device objects: every op that computes
+    /// runs again, none that compiles. How expensive the graph is.
     pub warm_first_frame: FrameMeasurement,
     /// A frame after that, as the app makes them: only what changed runs (an
     /// animated graph's time-dependent ops; a static one's next to nothing).
@@ -89,13 +89,13 @@ pub struct TestMeasurements {
     pub memory: MemoryMeasurements,
 }
 
-/// A frame's work, on each side: never the wait for the GPU to be done,
-/// which swings between runs by a factor of several with the GPU's clocks
-/// (`245-Frame Time Without the GPU Wait.md`).
+/// A frame's work, on each side: never the wait for the GPU to be done at
+/// its end, which swings between runs by a factor of several with the GPU's
+/// clocks (`245-Frame Time Without the GPU Wait.md`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FrameMeasurement {
-    /// From the step to the frame submitted: deciding, recording, and the
-    /// jobs it awaits.
+    /// From the step to the frame submitted: deciding, recording, and what
+    /// it awaits - its jobs, and the GPU for a readback inside the pull.
     pub cpu: Measurement,
     /// The GPU's own time, from its timestamps: `None` on a device without.
     pub gpu: Option<Measurement>,
@@ -109,9 +109,16 @@ impl FrameMeasurement {
             gpu: (!gpu.is_empty()).then(|| Measurement::from_samples(gpu)),
         }
     }
+
+    pub fn on(&self, clock: Clock) -> Option<&Measurement> {
+        match clock {
+            Clock::Cpu => Some(&self.cpu),
+            Clock::Gpu => self.gpu.as_ref(),
+        }
+    }
 }
 
-/// Where a phase's time went.
+/// Which processor's time a measurement is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clock {
     Cpu,
@@ -159,16 +166,13 @@ impl TestMeasurements {
     /// The time `phase` took on `clock`: `None` on the GPU for a phase run on
     /// the CPU alone, or a device without timestamps.
     pub fn phase(&self, phase: Phase, clock: Clock) -> Option<&Measurement> {
-        let frame = match phase {
-            Phase::Compile => return (clock == Clock::Cpu).then_some(&self.compile),
-            Phase::Instantiate => return (clock == Clock::Cpu).then_some(&self.instantiate),
-            Phase::ColdFirstFrame => &self.cold_first_frame,
-            Phase::WarmFirstFrame => &self.warm_first_frame,
-            Phase::SteadyFrame => &self.steady_frame,
-        };
-        match clock {
-            Clock::Cpu => Some(&frame.cpu),
-            Clock::Gpu => frame.gpu.as_ref(),
+        match (phase, clock) {
+            (Phase::Compile, Clock::Cpu) => Some(&self.compile),
+            (Phase::Instantiate, Clock::Cpu) => Some(&self.instantiate),
+            (Phase::Compile | Phase::Instantiate, Clock::Gpu) => None,
+            (Phase::ColdFirstFrame, clock) => self.cold_first_frame.on(clock),
+            (Phase::WarmFirstFrame, clock) => self.warm_first_frame.on(clock),
+            (Phase::SteadyFrame, clock) => self.steady_frame.on(clock),
         }
     }
 }
