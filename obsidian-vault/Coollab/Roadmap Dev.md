@@ -121,6 +121,7 @@ during Play you must keep the screen on
 
 ### Particles
 
+
 - Maybe in the particles menu we grey out the rules that would override something already init/updated by another rule. And maybe if you place it it automatically disables the other one?
 - also animating the vertices of a mesh as particles would be cool. Need to define a mesh as a table, this way we can animate to position part and keep the triangle definition the same
 - Would be nice to have presets / examples with a few rules already setup, so you can learn. This is it's whole system on its own, not specific to particles
@@ -135,6 +136,8 @@ during Play you must keep the screen on
 - Resizable buffers? In case we keep adding particles. It's nice if there is no hard limit (but beware performance!)
 - Constrain particles to a sphere / any mesh / any sdf https://youtu.be/WS2Ww6zYgJw?list=PLePEhKFTqrlyKpF6A8-lRgxs05SyrMs9i
 - Needs to work with gaussian splats too!
+- Particle systems with a finite lifespan? Eg an explosion that spawns particles for a few frames, and then stops, and we can remove the particle system once all its particles are dead. Maybe reuse the duration / finished_event roles?
+- Particles that spawn other particle systems (eg fireworks)
 - Use cases:
   - starfield hyperspeed passing by
   - mesh dissolving
