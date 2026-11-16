@@ -54,10 +54,32 @@ pub(super) struct CallPull<'a> {
     /// What the pull decided of each op.
     ops: Vec<OpDecision<'a>>,
     store_access: StoreAccess,
+    /// Who reads what among the ops the run runs, once it starts.
+    readers: RunReaders,
     /// Once decided, it has work to do even when the op calling it does not
     /// run: a job to start, or in a step a sink to run - the simulation's
     /// state to write - its own or a call's it decided.
     has_work_of_its_own: bool,
+}
+
+/// Who reads what among the ops a run runs (`CallPull::run`): counted over
+/// them, not over every op that may read, so an output whose last possible
+/// reader is found is released, or handed over, at the reader that runs.
+/// Empty while deciding: an op run then, to compute what a plan reads,
+/// releases and hands over nothing.
+#[derive(Default)]
+struct RunReaders {
+    /// By op, the last op the run runs reading it: after it ran, a transient
+    /// output is dropped, and its memory free for the next op.
+    last_reader: Vec<Option<OpIndex>>,
+    /// By reader, the outputs, by op and output index, handed over to it:
+    /// their last reader that runs, reading each on one pin alone - else it
+    /// would write what it reads - and neither kept past the pull nor a
+    /// root's. The run moves each out of its transients before that reader
+    /// runs, which may then own it and write into it in place, when no
+    /// earlier reader kept a reference to it
+    /// (`225-Ownership and In-Place Writes.md`).
+    handed_over_to: HashMap<OpIndex, Vec<(OpIndex, usize)>>,
 }
 
 /// How a pull asks the store, and what it publishes.
@@ -189,6 +211,7 @@ impl<'a> CallPull<'a> {
                 .take(op_count)
                 .collect(),
             store_access,
+            readers: RunReaders::default(),
             has_work_of_its_own: false,
         }
     }
@@ -373,6 +396,11 @@ impl<'a> CallPull<'a> {
         for (decision, need) in self.ops.iter_mut().zip(needs) {
             decision.need = need;
         }
+        self.readers = self.run_readers(shared);
+        // Computed ahead to plan, and read by nothing that runs.
+        let readers = &self.readers;
+        self.transients
+            .retain(|op, _| readers.last_reader[op.0].is_some());
         let result = (|| {
             for index in 0..self.ops.len() {
                 let op = OpIndex(index);
@@ -414,13 +442,29 @@ impl<'a> CallPull<'a> {
         } else {
             self.run_ready_op(module, state, op, shared)?;
         }
-        let analysis = &self.function.analysis;
-        for operand in &analysis.operands[op.0] {
-            if analysis.last_reader[operand.0] == Some(op) {
+        for operand in &self.function.analysis.operands[op.0] {
+            if self.readers.last_reader.get(operand.0).copied().flatten() == Some(op) {
                 self.transients.remove(operand);
             }
         }
         Ok(())
+    }
+
+    /// Who reads what among the ops this run runs.
+    fn run_readers(&self, shared: &SharedContext<'_>) -> RunReaders {
+        let reading = |index: usize| {
+            let decision = &self.ops[index];
+            if decision.need == Need::Runs && self.reads_operands(OpIndex(index), shared) {
+                Reading::Executes
+            } else if decision.need != Need::Runs && decision.calls.have_work() {
+                Reading::MakesItsCallsAlone
+            } else {
+                Reading::NotRun
+            }
+        };
+        let may_hand_over =
+            |op: OpIndex| !self.function.analysis.is_root[op.0] && !self.publishes(op);
+        run_readers(&self.function.analysis.input_pins, reading, may_hand_over)
     }
 
     /// Whether an operand of `op` is pending.
@@ -786,6 +830,60 @@ impl<'a> CallPull<'a> {
     }
 }
 
+/// How an op reads its operands in a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    NotRun,
+    /// It runs, and reads its operands.
+    Executes,
+    /// It does not run, but the run makes its calls with work of their own,
+    /// which read the pins it passes them.
+    MakesItsCallsAlone,
+}
+
+/// `RunReaders` of ops reading `input_pins`, by op, as `reading` says: an
+/// output is handed over to its last reader when that one executes, reads
+/// it on one pin, and `may_hand_over` its op.
+fn run_readers(
+    input_pins: &[Vec<OutputPinRef>],
+    reading: impl Fn(usize) -> Reading,
+    may_hand_over: impl Fn(OpIndex) -> bool,
+) -> RunReaders {
+    let mut last_reader = vec![None; input_pins.len()];
+    let mut output_last_reader: HashMap<(OpIndex, usize), (OpIndex, Reading)> = HashMap::new();
+    for (index, pins) in input_pins.iter().enumerate() {
+        let reading = reading(index);
+        if reading == Reading::NotRun {
+            continue;
+        }
+        let reader = OpIndex(index);
+        for &from in pins {
+            if let OutputPinRef::Operation { op, output } = from {
+                last_reader[op.0] = Some(reader);
+                output_last_reader.insert((op, output), (reader, reading));
+            }
+        }
+    }
+    let mut handed_over_to: HashMap<OpIndex, Vec<(OpIndex, usize)>> = HashMap::new();
+    for ((op, output), (reader, reading)) in output_last_reader {
+        let reading_pins = input_pins[reader.0]
+            .iter()
+            .filter(|&&from| from == OutputPinRef::Operation { op, output })
+            .count();
+        if reading == Reading::Executes
+            && last_reader[op.0] == Some(reader)
+            && reading_pins == 1
+            && may_hand_over(op)
+        {
+            handed_over_to.entry(reader).or_default().push((op, output));
+        }
+    }
+    RunReaders {
+        last_reader,
+        handed_over_to,
+    }
+}
+
 /// What an error of `operation` says it was doing.
 fn failure_context(operation: &Operation) -> String {
     format!("Operation \"{}\" failed", operation.display_label())
@@ -832,4 +930,55 @@ fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
         .into_iter()
         .filter(|warning| seen.insert(format!("{warning:?}")))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(op: usize) -> OutputPinRef {
+        OutputPinRef::Operation {
+            op: OpIndex(op),
+            output: 0,
+        }
+    }
+
+    fn readers_of(input_pins: &[Vec<OutputPinRef>], reading: &[Reading]) -> RunReaders {
+        run_readers(input_pins, |index| reading[index], |_| true)
+    }
+
+    #[test]
+    fn an_output_goes_to_its_last_reader_that_runs() {
+        let pins = [vec![], vec![read(0)], vec![read(0)]];
+        let readers = readers_of(
+            &pins,
+            &[Reading::Executes, Reading::Executes, Reading::NotRun],
+        );
+        assert_eq!(readers.last_reader[0], Some(OpIndex(1)));
+        assert_eq!(readers.handed_over_to[&OpIndex(1)], [(OpIndex(0), 0)]);
+    }
+
+    /// One pin would be written while the other reads it.
+    #[test]
+    fn an_output_read_on_two_pins_of_its_last_reader_is_not_handed_over() {
+        let pins = [vec![], vec![read(0), read(0)]];
+        let readers = readers_of(&pins, &[Reading::Executes, Reading::Executes]);
+        assert_eq!(readers.last_reader[0], Some(OpIndex(1)));
+        assert!(readers.handed_over_to.is_empty());
+    }
+
+    /// Its calls read the output as the run makes them, after the executing
+    /// reader: that one must not take it.
+    #[test]
+    fn an_output_whose_last_reader_makes_its_calls_alone_is_not_handed_over() {
+        let pins = [vec![], vec![read(0)], vec![read(0)]];
+        let reading = [
+            Reading::Executes,
+            Reading::Executes,
+            Reading::MakesItsCallsAlone,
+        ];
+        let readers = readers_of(&pins, &reading);
+        assert_eq!(readers.last_reader[0], Some(OpIndex(2)));
+        assert!(readers.handed_over_to.is_empty());
+    }
 }

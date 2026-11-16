@@ -252,7 +252,10 @@ impl CallPull<'_> {
     /// transients: each is read by one of its pins alone, and by no op after
     /// it.
     fn hand_over_operands(&mut self, reader: OpIndex) -> Vec<((OpIndex, usize), Option<Data>)> {
-        self.function.analysis.handed_over_to[reader.0]
+        let Some(handed_over) = self.readers.handed_over_to.get(&reader) else {
+            return Vec::new();
+        };
+        handed_over
             .iter()
             .filter_map(|&(op, output)| {
                 let data = self.transients.get_mut(&op)?.hand_over(output)?;

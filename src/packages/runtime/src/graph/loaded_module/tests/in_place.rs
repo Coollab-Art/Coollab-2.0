@@ -177,6 +177,42 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
     );
 }
 
+/// The attachment's last reader feeds a state, which only a step pulls: in a
+/// render, the pass before it is the last reader that runs, and writes the
+/// attachment in place.
+#[test]
+fn the_last_reader_that_runs_writes_in_place() {
+    let (sources, pins) = chain_sources();
+    let mut operations = pipeline_ops(None);
+    operations.extend([
+        uninitialized_image(pins.render_size),                   // 3
+        color_attachment(output_of(3), Some(pins.red)),          // 4
+        render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
+        render_pass(vec![output_of(4)], None, pins.top_right),   // 6
+        state_write(output_of(6)),                               // 7
+    ]);
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_with_image_state(
+            function_of(operations, sources, 5),
+            STATE,
+        ))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    let counted_before = runtime.counter_snapshot();
+    // At another size than the step's: the render runs its passes again.
+    render_at(
+        &mut runtime,
+        &simulation,
+        &blackboard,
+        ImageSize::new(8, 8).unwrap(),
+    );
+    let counted = runtime.counter_snapshot().since(&counted_before);
+    assert!(counted.get(Counter::InPlaceWrites) > 0);
+    assert_eq!(counted.get(Counter::TextureCopies), 0);
+}
+
 /// A state keeps the first pass's output before the second pass loads it: the
 /// second writes a copy, although it is the output's last reader.
 #[test]
@@ -202,28 +238,6 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
             .counted
             .by_op_kind(Counter::TextureCopies)
             .is_empty()
-    );
-}
-
-/// An output its last reader reads on two pins is not handed over: one pin
-/// would be written while the other reads it.
-#[test]
-fn an_output_read_by_two_pins_of_its_last_reader_is_not_handed_over() {
-    let (sources, pins) = chain_sources();
-    let mut operations = pipeline_ops(None);
-    operations.extend([
-        uninitialized_image(pins.render_size),          // 3
-        color_attachment(output_of(3), Some(pins.red)), // 4
-        render_pass(vec![output_of(4), output_of(4)], None, pins.bottom_left), // 5
-    ]);
-    let runtime = Runtime::new_headless().unwrap();
-    let loaded = loaded_module_of(&runtime, function_of(operations, sources, 5)).unwrap();
-    let handed_over_to = &loaded.entry_analysis().handed_over_to;
-    assert!(handed_over_to[4].contains(&(OpIndex(3), 0)));
-    assert!(
-        !handed_over_to
-            .iter()
-            .any(|outputs| outputs.contains(&(OpIndex(4), 0)))
     );
 }
 

@@ -58,14 +58,9 @@ pub(super) enum CallsAtLoad {
     NeedAFrame,
 }
 
-/// An op reading an output, by the output: its op and its index.
-type ReaderOfOutput = HashMap<(OpIndex, usize), OpIndex>;
-
 /// What `LoadedModule::load` derives from a function, so a pull only reads
-/// it: which ops a pull may run, which outputs may outlive it, and when the
-/// others are dropped or handed over. The runtime computes it rather than
-/// trusting the module: a wrong answer here frees a texture something still
-/// reads.
+/// it: which ops a pull may run, which outputs may outlive it, what its ops
+/// read. The runtime computes it rather than trusting the module.
 #[derive(Debug)]
 pub(super) struct FunctionAnalysis {
     /// The output or a sink depends on the op: what a step may run.
@@ -74,24 +69,15 @@ pub(super) struct FunctionAnalysis {
     pub(super) reachable_in_render: Vec<bool>,
     /// The output op, or a sink.
     pub(super) is_root: Vec<bool>,
-    /// The op's output may be kept in the store: the function's output, or
-    /// one a consumer re-reads while it stays valid. Never a sink
-    /// (`219-Cache Store.md`).
+    /// The op's output may be kept in the store (`publishing_ops`): never a
+    /// sink's, nor a call's, which its callee keeps (`219-Cache Store.md`).
+    /// One that may be is never handed over to its reader: the store may
+    /// hold it.
     pub(super) publishes: Vec<bool>,
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub(super) input_pins: Vec<Vec<OutputPinRef>>,
     /// Each op's distinct operands (`Operation::input_operations`).
     pub(super) operands: Vec<Vec<OpIndex>>,
-    /// The consumer with the highest index: after it ran, an unpublished
-    /// output is dropped and its memory free for the next op.
-    pub(super) last_reader: Vec<Option<OpIndex>>,
-    /// By reader, the outputs, by op and output index, handed over to it,
-    /// their last reader: neither kept past the pull nor a root's, and read
-    /// by one pin of it, so the pull moves each out of its transients before
-    /// that reader runs, which may then own it and write into it in place -
-    /// when no earlier reader kept a reference to it
-    /// (`225-Ownership and In-Place Writes.md`).
-    pub(super) handed_over_to: Vec<Vec<(OpIndex, usize)>>,
     /// The op reads a file, or is downstream of one that does: its result
     /// can fail for a reason that comes and goes - a missing file, in a
     /// scene not shown - so a warm-up failure is left for the frame that
@@ -343,7 +329,7 @@ impl FunctionAnalysis {
         }
         let reachable = reachable_ops(function, &is_root);
         let reachable_in_render = reachable_ops(function, &is_output);
-        let (consumers, output_last_reader) = readers(function, &reachable);
+        let consumers = consumers(function, &reachable);
         let plan_inputs: Vec<Vec<OutputPinRef>> = function
             .operations
             .iter()
@@ -374,8 +360,6 @@ impl FunctionAnalysis {
             &op_leaves,
             &read_while_deciding,
         );
-        let handed_over_to =
-            handed_over_outputs(function, output_last_reader, &is_root, &publishes);
         let operands: Vec<Vec<OpIndex>> = function
             .operations
             .iter()
@@ -401,8 +385,6 @@ impl FunctionAnalysis {
             reachable_in_render,
             is_root,
             publishes,
-            last_reader: last_readers(&consumers),
-            handed_over_to,
             calls_at_load,
             plan_inputs,
             argument_pins,
@@ -412,26 +394,19 @@ impl FunctionAnalysis {
     }
 }
 
-/// Each op's consumers among the `reachable` ops, in index order, and the
-/// last of them reading each output.
-fn readers(function: &Function, reachable: &[bool]) -> (Vec<Vec<OpIndex>>, ReaderOfOutput) {
+/// Each op's consumers among the `reachable` ops, in index order.
+fn consumers(function: &Function, reachable: &[bool]) -> Vec<Vec<OpIndex>> {
     let mut consumers: Vec<Vec<OpIndex>> = vec![Vec::new(); function.operations.len()];
-    let mut output_last_reader = ReaderOfOutput::new();
     for (index, operation) in function.operations.iter().enumerate() {
         if !reachable[index] {
             continue;
         }
         let consumer = OpIndex(index);
-        for from in operation.inputs() {
-            if let OutputPinRef::Operation { op, output } = from {
-                output_last_reader.insert((op, output), consumer);
-                if consumers[op.0].last() != Some(&consumer) {
-                    consumers[op.0].push(consumer);
-                }
-            }
+        for op in operation.input_operations() {
+            consumers[op.0].push(consumer);
         }
     }
-    (consumers, output_last_reader)
+    consumers
 }
 
 /// `FunctionAnalysis::read_while_deciding`.
@@ -479,39 +454,6 @@ fn publishing_ops(
                         .iter()
                         .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))
         })
-        .collect()
-}
-
-/// `FunctionAnalysis::handed_over_to`. To the last reader in a step's order,
-/// whatever the number of readers: a render runs a subset of the step's ops
-/// in the same order, so when it runs that reader, no op reading the output
-/// runs after it either. A reader taking it on one pin while another pin
-/// reads it would write what it reads, so it must read it on one pin.
-fn handed_over_outputs(
-    function: &Function,
-    output_last_reader: ReaderOfOutput,
-    is_root: &[bool],
-    publishes: &[bool],
-) -> Vec<Vec<(OpIndex, usize)>> {
-    let mut handed_over_to = vec![Vec::new(); function.operations.len()];
-    for ((op, output), reader) in output_last_reader {
-        let reading_pins = function.operations[reader.0]
-            .inputs()
-            .into_iter()
-            .filter(|&from| from == OutputPinRef::Operation { op, output })
-            .count();
-        if !is_root[op.0] && !publishes[op.0] && reading_pins == 1 {
-            handed_over_to[reader.0].push((op, output));
-        }
-    }
-    handed_over_to
-}
-
-/// `FunctionAnalysis::last_reader`, from each op's `consumers`.
-fn last_readers(consumers: &[Vec<OpIndex>]) -> Vec<Option<OpIndex>> {
-    consumers
-        .iter()
-        .map(|consumers| consumers.iter().max_by_key(|consumer| consumer.0).copied())
         .collect()
 }
 
