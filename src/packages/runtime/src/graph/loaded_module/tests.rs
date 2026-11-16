@@ -1451,3 +1451,30 @@ fn pull_entry(function: Function) -> PulledOutput {
     state.begin_step();
     output_of_pull(module.pull(StateAccess::Step(&mut state), &[], &mut shared))
 }
+
+/// The loss stays until a recovery succeeds: a pull after it renders again,
+/// on the new device, once its simulation is instantiated again.
+#[test]
+fn a_lost_device_is_recovered_by_the_next_pull() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(color_at_render_size(red())))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    runtime.gpu().device.destroy();
+    // The loss is told on the device's next poll.
+    let _ = runtime.poll_device();
+    let lost = runtime.step_by::<Await>(
+        &mut simulation,
+        &mut blackboard,
+        Duration::from_millis(16),
+        Some(size()),
+        None,
+    );
+    assert!(lost.unwrap_err().find::<crate::DeviceLost>().is_some());
+    let mut simulation = runtime
+        .instantiate(module_of(color_at_render_size(red())))
+        .unwrap();
+    let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
+}

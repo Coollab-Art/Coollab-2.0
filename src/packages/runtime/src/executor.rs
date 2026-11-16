@@ -557,7 +557,7 @@ impl Runtime {
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
-        if let Some(error) = self.wgpu.take_device_lost_error() {
+        if let Some(error) = self.wgpu.device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
                 return (Err(recovery), None);
             }

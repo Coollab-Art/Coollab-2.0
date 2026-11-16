@@ -118,7 +118,7 @@ pub struct WgpuContext {
     pub gpu: GpuDevice,
     pub surface: Option<wgpu::Surface<'static>>,
     pub surface_config: Option<wgpu::SurfaceConfiguration>,
-    /// Checked and cleared by `take_device_lost_error()`.
+    /// Why the device was lost, until `recreate_device` replaces it.
     device_lost_message: Arc<Mutex<Option<Error>>>,
     /// Checked and cleared by `take_uncaptured_error()`.
     uncaptured_error: Arc<Mutex<Option<Error>>>,
@@ -257,9 +257,10 @@ impl WgpuContext {
         Ok(Self::new_from_existing(adapter, device, queue))
     }
 
-    /// The adapter and surface survive device loss; only device + queue need
-    /// replacement, and the generation moves so that what was built for the
-    /// lost device is refused.
+    /// A new device and queue from the same adapter, the surface kept; the
+    /// generation moves so that what was built for the lost device is
+    /// refused.
+    // TODO(GPU) The adapter does not always survive: on a device lost to a GPU timeout, requesting one from it failed with "Parent device is lost" (the tests bench, sponza). The loss stays until a retry succeeds; if retrying never does, request a new adapter from the instance, as WebGPU requires anyway - which the editor cannot, its device being egui-wgpu's.
     pub fn recreate_device(&mut self) -> Result<()> {
         #[cfg_attr(
             target_arch = "wasm32",
@@ -289,8 +290,10 @@ impl WgpuContext {
         Ok(())
     }
 
-    pub fn take_device_lost_error(&self) -> Option<Error> {
-        lock(&self.device_lost_message).take()
+    /// Why the device was lost, while it is: a recovery that failed leaves
+    /// it lost, for the next pull to try again.
+    pub fn device_lost_error(&self) -> Option<Error> {
+        lock(&self.device_lost_message).clone()
     }
 
     pub fn take_uncaptured_error(&self) -> Option<Error> {
