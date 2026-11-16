@@ -6,6 +6,7 @@ use super::{node_pos, place};
 use crate::command::commands::canvas::Select;
 use crate::command::commands::graph;
 use crate::document::NodeId;
+use crate::preview_profile::LastFrame;
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
@@ -86,11 +87,12 @@ fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
 /// from the cache: from its pulls, recorded as they ran, not from its
 /// counted frames, which wait for their GPU times.
 fn preview_ran_ops(editor: &TestEditor) -> bool {
-    editor
-        .preview_profile()
-        .last_frame_ops(editor.document())
-        .iter()
-        .any(|row| row.sample.outcome == OpOutcome::Executed)
+    match editor.preview_profile().last_frame(editor.document()) {
+        LastFrame::NotProfiled | LastFrame::NothingRan => false,
+        LastFrame::Ops(rows) => rows
+            .iter()
+            .any(|row| row.sample.outcome == OpOutcome::Executed),
+    }
 }
 
 #[test]

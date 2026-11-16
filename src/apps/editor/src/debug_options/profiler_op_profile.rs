@@ -1,5 +1,5 @@
 use crate::document::Document;
-use crate::preview_profile::PreviewProfile;
+use crate::preview_profile::{LastFrame, OpRow, PreviewProfile};
 use crate::sortable_table::{Sort, SortableColumn, SortableTable};
 use egui::Ui;
 use egui_extras::Column;
@@ -57,11 +57,17 @@ const DEFAULT_SORT_COLUMN: usize = LEADING_COLUMNS;
 /// Its step's ops, then its render's.
 pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document: &Document) {
     ui.ctx().request_repaint_after(Duration::from_millis(500));
-    let mut rows = rows(profile, document);
-    if rows.is_empty() {
-        ui.label("No frame profiled yet.");
-        return;
-    }
+    let mut rows = match profile.last_frame(document) {
+        LastFrame::NotProfiled => {
+            ui.label("No frame profiled yet.");
+            return;
+        }
+        LastFrame::NothingRan => {
+            ui.label("Nothing ran in the last frame: the preview did not change.");
+            return;
+        }
+        LastFrame::Ops(rows) => rows.into_iter().map(row).collect::<Vec<_>>(),
+    };
     let columns = columns();
     let table = SortableTable::new(
         ui,
@@ -94,24 +100,20 @@ pub fn show_profiler_op_profile(ui: &mut Ui, profile: &PreviewProfile, document:
     });
 }
 
-fn rows(profile: &PreviewProfile, document: &Document) -> Vec<Row> {
-    profile
-        .last_frame_ops(document)
-        .into_iter()
-        .map(|row| Row {
-            pull: row.pull,
-            kind: row.sample.kind.into(),
-            outcome: row.sample.outcome,
-            node: row.node.map(|(_, name)| name).unwrap_or_default(),
-            statistics: STATISTIC_COLUMNS.map(|column| {
-                match column.run {
-                    Run::Cpu => row.cpu,
-                    Run::Gpu => row.gpu,
-                }
-                .map(|statistics| (column.pick)(&statistics))
-            }),
-        })
-        .collect()
+fn row(row: OpRow<'_>) -> Row {
+    Row {
+        pull: row.pull,
+        kind: row.sample.kind.into(),
+        outcome: row.sample.outcome,
+        node: row.node.map(|(_, name)| name).unwrap_or_default(),
+        statistics: STATISTIC_COLUMNS.map(|column| {
+            match column.run {
+                Run::Cpu => row.cpu,
+                Run::Gpu => row.gpu,
+            }
+            .map(|statistics| (column.pick)(&statistics))
+        }),
+    }
 }
 
 fn columns() -> Vec<SortableColumn<Row>> {

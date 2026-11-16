@@ -42,6 +42,16 @@ struct CountedFrame {
     executed_any: bool,
 }
 
+/// The preview's last frame, as profiled.
+pub enum LastFrame<'a> {
+    NotProfiled,
+    /// Nothing changed since the frame before: its call was reused with no
+    /// op decided (`244-Keys Kept Across Pulls.md`).
+    NothingRan,
+    /// Its step's ops, then its render's.
+    Ops(Vec<OpRow<'a>>),
+}
+
 /// One op of the preview's last frame, with its recent times.
 pub struct OpRow<'a> {
     pub pull: PullKind,
@@ -155,8 +165,12 @@ impl PreviewProfile {
                 Some(serde_json::json!({ "node": id, "name": name, "timing": timing }))
             })
             .collect();
-        let ops: Vec<serde_json::Value> = self
-            .last_frame_ops(document)
+        let (last_frame, rows) = match self.last_frame(document) {
+            LastFrame::NotProfiled => ("not profiled yet", Vec::new()),
+            LastFrame::NothingRan => ("nothing ran", Vec::new()),
+            LastFrame::Ops(rows) => ("ops", rows),
+        };
+        let ops: Vec<serde_json::Value> = rows
             .into_iter()
             .map(|row| {
                 serde_json::json!({
@@ -170,25 +184,35 @@ impl PreviewProfile {
                 })
             })
             .collect();
-        serde_json::json!({ "nodes": node_costs, "ops": ops })
+        serde_json::json!({ "nodes": node_costs, "last_frame": last_frame, "ops": ops })
     }
 
-    /// The ops of the last frame, its step's then its render's, each with
-    /// the node it serves among `document`'s.
-    pub fn last_frame_ops<'a>(&'a self, document: &Document) -> Vec<OpRow<'a>> {
-        let nodes = nodes_by_authored_id(document);
-        [PullKind::Step, PullKind::Render]
+    /// The last frame, each op with the node it serves among `document`'s.
+    pub fn last_frame<'a>(&'a self, document: &Document) -> LastFrame<'a> {
+        let pulls: Vec<(PullKind, &PullProfile)> = [PullKind::Step, PullKind::Render]
             .into_iter()
             .filter_map(|pull| Some((pull, self.profiler.latest(pull)?)))
-            .flat_map(|(pull, frame)| frame.samples.iter().map(move |sample| (pull, sample)))
-            .map(|(pull, sample)| OpRow {
-                pull,
-                sample,
-                node: sample.placed_by.and_then(|node| nodes.get(&node).cloned()),
-                cpu: self.profiler.cpu_statistics(&sample.id),
-                gpu: self.profiler.gpu_statistics(&sample.id),
-            })
-            .collect()
+            .collect();
+        if pulls.is_empty() {
+            return LastFrame::NotProfiled;
+        }
+        if pulls.iter().all(|(_, profile)| profile.samples.is_empty()) {
+            return LastFrame::NothingRan;
+        }
+        let nodes = nodes_by_authored_id(document);
+        LastFrame::Ops(
+            pulls
+                .into_iter()
+                .flat_map(|(pull, frame)| frame.samples.iter().map(move |sample| (pull, sample)))
+                .map(|(pull, sample)| OpRow {
+                    pull,
+                    sample,
+                    node: sample.placed_by.and_then(|node| nodes.get(&node).cloned()),
+                    cpu: self.profiler.cpu_statistics(&sample.id),
+                    gpu: self.profiler.gpu_statistics(&sample.id),
+                })
+                .collect(),
+        )
     }
 
     /// Notes the step and render pulls the frame ran, as a frame to count.

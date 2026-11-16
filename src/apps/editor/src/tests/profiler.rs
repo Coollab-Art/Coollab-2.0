@@ -1,6 +1,7 @@
 use super::place;
 use crate::command::CommandCompletion;
 use crate::command::commands::debug_options::Set;
+use crate::command::commands::graph;
 use crate::command::commands::profiler::{
     ReadFrameTimes, ReadPreviewCosts, ReadScopeTimings, StartRecording, StopRecording,
     StopRecordingAndWriteTrace,
@@ -8,6 +9,7 @@ use crate::command::commands::profiler::{
 use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS};
 use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
+use values::prelude::{FloatValue, Value};
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
@@ -102,7 +104,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
 #[test]
 fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let mut editor = TestEditor::new();
-    place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    let node = place(&mut editor, "float_then_image.fs", egui::Pos2::ZERO);
     // The GPU times come back a few frames late.
     let mut profile = serde_json::Value::Null;
     for _ in 0..100 {
@@ -116,15 +118,38 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
         }
     }
     assert!(
-        profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
-        "{profile}"
-    );
-    assert!(
         profile["nodes"]
             .as_array()
             .is_some_and(|nodes| nodes.len() == 1),
         "{profile}"
     );
+
+    // A command runs after the frame's preview: the value set shows in the
+    // frame that runs the read.
+    let _answer = editor.queue_command(graph::SetPinValue {
+        node,
+        pin: "amount".to_owned(),
+        value: Some(Value::Float(FloatValue(0.75))),
+    });
+    editor.step();
+    let profile = editor.run_command_json(ReadPreviewCosts);
+    assert_eq!(profile["last_frame"], "ops", "{profile}");
+    assert!(
+        profile["ops"].as_array().is_some_and(|ops| !ops.is_empty()),
+        "{profile}"
+    );
+}
+
+/// A still preview's frames reuse its call: the profile says so, rather than
+/// listing no op as if none were profiled.
+#[test]
+fn a_still_previews_profile_says_nothing_ran() {
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", egui::Pos2::ZERO);
+    editor.settle();
+    editor.step();
+    let profile = editor.run_command_json(ReadPreviewCosts);
+    assert_eq!(profile["last_frame"], "nothing ran", "{profile}");
 }
 
 /// The op profile window and the graph's badges draw from the same profile.
