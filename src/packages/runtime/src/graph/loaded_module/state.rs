@@ -4,6 +4,7 @@ use crate::jobs::JobHandle;
 use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
+use std::collections::HashSet;
 use std::sync::Mutex;
 use utils::{ignore_poison, lock};
 
@@ -69,16 +70,11 @@ impl CallPath {
         self.last.as_deref()
     }
 
-    /// Whether the route passes through `ancestor` before reaching this call.
-    fn is_under(&self, ancestor: &CallPath) -> bool {
-        let mut path = self;
-        while let Some(link) = path.last_link() {
-            if link.caller == *ancestor {
-                return true;
-            }
-            path = &link.caller;
-        }
-        false
+    /// The calls this one is made under, from its caller to the entry.
+    fn callers(&self) -> impl Iterator<Item = &CallPath> {
+        std::iter::successors(self.last_link().map(|link| &link.caller), |path| {
+            path.last_link().map(|link| &link.caller)
+        })
     }
 
     /// The node that placed the outermost placed call on this route: the
@@ -229,12 +225,21 @@ impl SimulationState {
     }
 
     /// Begins a step: what ran and what was used are the step's from now,
-    /// and the calls the last step did not pull are forgotten. Not when a
-    /// step finishes one that was pending: that is the same step.
+    /// and the calls the last step did not pull are forgotten - but those
+    /// under a call it reused without deciding, which visited none of them.
+    /// Not when a step finishes one that was pending: that is the same step.
     pub(crate) fn begin_step(&mut self) {
         let last_step = self.step_count;
-        self.calls
-            .retain(|_, memory| memory.pulled_in_step == last_step);
+        let reused: HashSet<CallPath> = self
+            .calls
+            .iter()
+            .filter(|(_, memory)| memory.reused_in_step == last_step && last_step != 0)
+            .map(|(path, _)| path.clone())
+            .collect();
+        self.calls.retain(|path, memory| {
+            memory.pulled_in_step == last_step
+                || (!reused.is_empty() && path.callers().any(|caller| reused.contains(caller)))
+        });
         self.step_count += 1;
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
@@ -283,18 +288,6 @@ impl SimulationState {
     pub(super) fn put_back_call_memory(&mut self, path: CallPath, mut memory: Arc<CallMemory>) {
         Arc::make_mut(&mut memory).pulled_in_step = self.step_count;
         self.calls.insert(path, memory);
-    }
-
-    /// Keeps the memories of the calls made under `path`, which a step
-    /// reused without deciding (`CallPull::reuse_settled`): still the
-    /// simulation's, though this step visited none of them.
-    pub(super) fn keep_calls_under(&mut self, path: &CallPath) {
-        let step = self.step_count;
-        for (call, memory) in &mut self.calls {
-            if call.is_under(path) && memory.pulled_in_step != step {
-                Arc::make_mut(memory).pulled_in_step = step;
-            }
-        }
     }
 }
 
@@ -378,20 +371,24 @@ pub(super) struct CallMemory {
     /// pull finds in the store to show for the op while it is pending
     /// (`228-Async Ops as Jobs.md`). A key, not the outputs: the store
     /// decides what is kept, within its budget.
-    pub(super) last_keys: Vec<Option<Key>>,
+    pub(super) last_output_keys: Vec<Option<Key>>,
     /// The `step_count` of the last step that pulled the call.
     pub(super) pulled_in_step: u64,
+    /// The `step_count` of the last step that reused it without deciding:
+    /// the memories of the calls under it stay (`begin_step`).
+    pub(super) reused_in_step: u64,
     /// The keys of the leaves the last step decided the call under
-    /// (`CallPull::leaf_keys`): what tells a pull which moved since.
+    /// (`CallPull::read_leaf_keys`): what tells a pull which moved since.
     pub(super) leaf_keys: Option<Vec<Key>>,
-    /// That decision settled (`CallPull::has_settled`): a pull none of
+    /// That decision settled (`CallPull::record_step`): a pull none of
     /// whose leaves moved returns the call's output from here, deciding
     /// nothing.
     pub(super) settled: bool,
     /// By op, the key the last step gave it when current: what an op may
     /// keep, and what its readers check their operands against
-    /// (`CallPull::kept_key`).
-    pub(super) op_keys: Vec<Option<Key>>,
+    /// (`CallPull::kept_key`). Unlike `last_output_keys`, forgotten as soon
+    /// as a step leaves the op not current.
+    pub(super) keys_in_last_step: Vec<Option<Key>>,
 }
 
 impl CallMemory {
@@ -399,11 +396,12 @@ impl CallMemory {
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
-            last_keys: vec![None; op_count],
+            last_output_keys: vec![None; op_count],
             pulled_in_step: 0,
+            reused_in_step: 0,
             leaf_keys: None,
             settled: false,
-            op_keys: vec![None; op_count],
+            keys_in_last_step: vec![None; op_count],
         }
     }
 }

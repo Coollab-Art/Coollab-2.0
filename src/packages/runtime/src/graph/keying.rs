@@ -5,6 +5,7 @@
 
 use crate::audio::AudioCapture;
 use crate::graph::loaded_module::SimulationState;
+use crate::graph::pin_resolver::{render_size_key, variable_key};
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
@@ -89,16 +90,33 @@ impl ExternalLeaf {
     }
 }
 
-/// The key of `op`'s outputs this pull, for an op making no call.
+impl KeyContext<'_> {
+    /// What `leaf` adds to the key of what reads it, this pull: the one
+    /// place it is said, so what keys an op and what tells a pull that a
+    /// call is still never disagree (`244-Keys Kept Across Pulls.md`).
+    pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
+        match leaf {
+            ExternalLeaf::Variable(id) => variable_key(self.inputs.variables, id),
+            ExternalLeaf::RenderSize => render_size_key(self.inputs.render_size),
+            ExternalLeaf::State => Ok(Key::of(&self.state.step_count)),
+            ExternalLeaf::AudioCapture => {
+                Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
+            }
+            ExternalLeaf::UnhashedFiles => Ok(Key::of(&(self.state.instance, self.files_root))),
+        }
+    }
+}
+
+/// The key of `op`'s outputs this pull, for an op making no call: a pure
+/// one's, with what its `KeyKind` reads beyond its inputs.
 pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
     let kind = operation
         .key_kind()
         .internal_context("an op making calls was keyed as one making none")?;
     let pure = pure_key(config_key(op, ctx)?, op, ctx)?;
-    Ok(match kind {
-        KeyKind::Pure => pure,
-        KeyKind::AudioCapture => Key::of(&(pure, ctx.audio_capture.map(AudioCapture::version))),
-        KeyKind::UnhashedFile => Key::of(&(pure, ctx.state.instance, ctx.files_root)),
+    Ok(match kind.external_leaf() {
+        None => pure,
+        Some(leaf) => Key::of(&(pure, ctx.leaf_key(&leaf)?)),
     })
 }
 

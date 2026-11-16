@@ -13,13 +13,6 @@ fn tint(blue: f32) -> ValueWithMetadata {
     )
 }
 
-/// What `counter` counted over `pull`.
-fn counted<T>(runtime: &mut Runtime, counter: Counter, pull: impl FnOnce(&mut Runtime) -> T) -> (u64, T) {
-    let before = runtime.counter_snapshot();
-    let pulled = pull(runtime);
-    (runtime.counter_snapshot().since(&before).get(counter), pulled)
-}
-
 /// A simulation of `constant_size_variable_color`, stepped until its call
 /// settled: the second step asks again for its output, which publishes it.
 fn settled_tinted() -> (Runtime, Simulation, Blackboard) {
@@ -39,10 +32,10 @@ fn settled_tinted() -> (Runtime, Simulation, Blackboard) {
 fn a_still_frame_decides_nothing_and_shows_the_same() {
     let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
     let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    let (decided, still) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+    let (counts, still) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation, &mut blackboard)
     });
-    assert_eq!(decided, 0);
+    assert_eq!(counts.get(Counter::OpsDecided), 0);
     assert_eq!(
         first_pixel(&mut runtime, &still),
         first_pixel(&mut runtime, &before)
@@ -54,10 +47,10 @@ fn a_moved_variable_the_call_reads_decides_it_again() {
     let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
     let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     set(&mut blackboard, "tint", tint(1.0));
-    let (decided, moved) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+    let (counts, moved) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation, &mut blackboard)
     });
-    assert!(decided > 0);
+    assert!(counts.get(Counter::OpsDecided) > 0);
     assert_ne!(
         first_pixel(&mut runtime, &moved),
         first_pixel(&mut runtime, &before)
@@ -70,10 +63,10 @@ fn a_variable_the_call_does_not_read_keeps_it_still() {
     set_float(&mut blackboard, "unread", 1.0);
     step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     set_float(&mut blackboard, "unread", 2.0);
-    let (decided, _) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+    let (counts, _) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation, &mut blackboard)
     });
-    assert_eq!(decided, 0);
+    assert_eq!(counts.get(Counter::OpsDecided), 0);
 }
 
 #[test]
@@ -86,10 +79,15 @@ fn a_render_at_another_size_than_its_step_decides() {
     for _ in 0..3 {
         step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     }
-    let (decided, rendered) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
-        render_at(runtime, &simulation, &blackboard, ImageSize::new(3, 5).unwrap())
+    let (counts, rendered) = counted(&mut runtime, |runtime| {
+        render_at(
+            runtime,
+            &simulation,
+            &blackboard,
+            ImageSize::new(3, 5).unwrap(),
+        )
     });
-    assert!(decided > 0);
+    assert!(counts.get(Counter::OpsDecided) > 0);
     assert_eq!(rendered.size().unwrap(), ImageSize::new(3, 5).unwrap());
 }
 
@@ -129,10 +127,10 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
         step(&mut runtime, &mut simulation, &mut blackboard);
     }
     set(&mut blackboard, "tint", tint(1.0));
-    let (reused, ()) = counted(&mut runtime, Counter::CallsReused, |runtime| {
+    let (counts, ()) = counted(&mut runtime, |runtime| {
         step(runtime, &mut simulation, &mut blackboard);
     });
-    assert_eq!(reused, 1);
+    assert_eq!(counts.get(Counter::CallsReused), 1);
 }
 
 /// Only the color reads the tint: the constant image and its size keep
@@ -141,8 +139,8 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
 fn a_moved_variable_keys_again_only_the_ops_below_it() {
     let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
     set(&mut blackboard, "tint", tint(1.0));
-    let (decided, ()) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+    let (counts, ()) = counted(&mut runtime, |runtime| {
         step(runtime, &mut simulation, &mut blackboard);
     });
-    assert_eq!(decided, 1);
+    assert_eq!(counts.get(Counter::OpsDecided), 1);
 }

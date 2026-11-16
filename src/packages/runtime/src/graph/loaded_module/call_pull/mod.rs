@@ -7,7 +7,7 @@
 )]
 
 mod execution;
-mod kept_keys;
+mod last_step;
 mod planned_calls;
 
 use planned_calls::put_back_calls;
@@ -27,6 +27,7 @@ use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
 use std::collections::HashSet;
+use std::mem;
 use std::time::Duration;
 use utils::lock;
 use web_time::Instant;
@@ -63,18 +64,17 @@ pub(super) struct CallPull<'a> {
     /// run: a job to start, or in a step a sink to run - the simulation's
     /// state to write - its own or a call's it decided.
     has_work_of_its_own: bool,
-    /// The keys of what the call depends on this pull (`leaf_keys`): `None`
-    /// when one could not be read, which the deciding then reports.
+    /// The keys of what the call depends on this pull (`read_leaf_keys`):
+    /// `None` when one could not be read, as a variable gone - which then
+    /// fails the op reading it, and the pull.
     leaf_keys: Option<Vec<Key>>,
-    /// Which of `leaf_keys` moved since the last step (`moved_leaves`).
+    /// Which of `leaf_keys` moved since the last step (`find_moved_leaves`).
     moved_leaves: Option<Vec<bool>>,
-    /// Its output came from its memory, nothing decided (`reuse_settled`).
+    /// Its output came from its memory, nothing decided (`reuse_if_settled`).
     reused: bool,
-    /// How many ops kept their key this pull (`kept_key`).
-    keys_kept: u64,
     /// Its run failed, or computed from what stands in for a pending op: it
-    /// settles nothing (`record_settled`).
-    run_unsettled: bool,
+    /// settles nothing (`record_step`).
+    settles_nothing: bool,
 }
 
 /// Who reads what among the ops a run runs (`run_readers`).
@@ -105,6 +105,13 @@ pub(super) enum StoreAccess {
     WarmUp,
 }
 
+/// Whether deciding an op computed its key or kept the one it had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keyed {
+    Afresh,
+    Kept,
+}
+
 /// What a pull decided of one op.
 #[derive(Default)]
 pub(crate) struct OpDecision<'a> {
@@ -118,9 +125,10 @@ pub(crate) struct OpDecision<'a> {
     /// Its outputs under its status's key, as the store held them when
     /// the pull asked it.
     pub(crate) found: Option<Arc<KeyedOutputs>>,
-    /// The pull asked the store for it (`ask_the_store`): once, and only
-    /// when it needs it, or it is a root.
-    asked: bool,
+    /// `ask_the_store` ran for it this pull, which it does once: for a root
+    /// or an op whose plan gave its outputs as it is decided, for any other
+    /// only when the pull is about to read it.
+    consulted_store: bool,
     /// Whether this pull needed it, and ran it: what tells a cache hit from
     /// an op nothing asked for.
     need: Need,
@@ -228,31 +236,35 @@ impl<'a> CallPull<'a> {
             leaf_keys: None,
             moved_leaves: None,
             reused: false,
-            keys_kept: 0,
-            run_unsettled: false,
+            settles_nothing: false,
         }
     }
 
-    /// Puts the call's memory back in the simulation, in a step, with that
-    /// of the calls it decided and did not make, and whether it settled.
+    /// Puts the call's memory back in the simulation, in a step, after that
+    /// of the calls it decided and did not make, with what its step was
+    /// (`record_step`).
     pub(super) fn put_back(mut self, mut state: StateAccess<'_>) {
-        self.record_settled(state.read());
-        let Self {
-            ops,
-            path,
-            memory,
-            reused,
-            ..
-        } = self;
         if let StateAccess::Render(_) = state {
             return;
         }
-        for decision in ops {
-            put_back_calls(decision.calls.calls, state.reborrow());
+        let mut unmade = Vec::new();
+        for decision in &mut self.ops {
+            unmade.extend(put_back_calls(
+                mem::take(&mut decision.calls.calls),
+                state.reborrow(),
+            ));
         }
+        self.record_step(state.read(), &unmade);
         if let StateAccess::Step(state) = state {
+            let Self {
+                path,
+                mut memory,
+                reused,
+                ..
+            } = self;
             if reused {
-                state.keep_calls_under(&path);
+                // The calls under it, which it did not visit, stay.
+                Arc::make_mut(&mut memory).reused_in_step = state.step_count;
             }
             state.put_back_call_memory(path, memory);
         }
@@ -268,7 +280,10 @@ impl<'a> CallPull<'a> {
         let ran = self.run(module, state.reborrow(), shared);
         // What stands in for a pending op, here or in a call it made, moves
         // once the job is done.
-        self.run_unsettled = ran.is_err() || shared.jobs.is_loading();
+        // TODO(Runtime) the loading flag is the whole pull's: a call put back
+        // after another one stood in for a job settles nothing either, related
+        // or not. Carry it per call (`stand_in`, `MadeCall`) if it ever costs.
+        self.settles_nothing = ran.is_err() || shared.jobs.is_loading();
         if let Some(op_samples) = shared.op_samples.as_deref_mut() {
             op_samples.samples.extend(self.samples());
         }
@@ -304,7 +319,7 @@ impl<'a> CallPull<'a> {
         let warmed = (|| {
             self.decide(module, &include, StateAccess::Step(&mut *state), shared)?;
             let wanted = |op: OpIndex| analysis.publishes[op.0] || analysis.is_root[op.0];
-            let needs = self.needs(wanted, true, self.ops.len(), state, shared);
+            let needs = self.walk_needs(wanted, true, self.ops.len(), state, shared);
             self.start_run(&needs, shared);
             for (index, need) in needs.into_iter().enumerate() {
                 let op = OpIndex(index);
@@ -327,7 +342,7 @@ impl<'a> CallPull<'a> {
             }
             Ok(())
         })();
-        for decision in std::mem::take(&mut self.ops) {
+        for decision in mem::take(&mut self.ops) {
             put_back_calls(decision.calls.calls, StateAccess::Step(&mut *state));
         }
         warmed
@@ -347,35 +362,35 @@ impl<'a> CallPull<'a> {
         let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
             if include[index] {
-                self.decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
+                let kept = self
+                    .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
                     .with_context(|| {
                         format!("deciding operation \"{}\"", operation.display_label())
                     })?;
-                decided += 1;
+                if kept == Keyed::Afresh {
+                    decided += 1;
+                }
             }
         }
-        shared
-            .store
-            .counters()
-            .add(Counter::OpsDecided, decided - self.keys_kept);
+        shared.store.counters().add(Counter::OpsDecided, decided);
         self.has_work_of_its_own = self.find_work_of_its_own();
         Ok(())
     }
 
     /// `decide`, or on failure the memory put back. Nothing to decide when
     /// none of what the call depends on moved since a step that settled it
-    /// (`reuse_settled`).
+    /// (`reuse_if_settled`).
     pub(super) fn decided(
         mut self,
         module: &'a LoadedModule,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
-        self.leaf_keys = self.leaf_keys(state.read(), shared).ok();
-        if self.reuse_settled(state.read(), shared) {
+        self.leaf_keys = self.read_leaf_keys(state.read(), shared).ok();
+        if self.reuse_if_settled(state.read(), shared) {
             return Ok(self);
         }
-        self.moved_leaves = self.moved_leaves();
+        self.moved_leaves = self.find_moved_leaves();
         let include = self.function.analysis.reachable(state.pull_kind());
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
@@ -390,7 +405,8 @@ impl<'a> CallPull<'a> {
     /// pending; its job's status when it is a job; and for an op making calls,
     /// its plan and its calls. A root is asked for at once - adopting what
     /// another simulation published, publishing its own when asked again -
-    /// any other op only when a walk of the needs reaches it (`needs`).
+    /// and so is an op whose plan gave its outputs; any other op only when
+    /// the pull is about to read it (`walk_needs`).
     fn decide_op(
         &mut self,
         module: &'a LoadedModule,
@@ -398,7 +414,8 @@ impl<'a> CallPull<'a> {
         operation: &'a Operation,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
-    ) -> Result<()> {
+    ) -> Result<Keyed> {
+        let mut keyed = Keyed::Afresh;
         let (status, outputs) = match self.status_from_operands(op, state.read(), shared) {
             Some(status) => (status, None),
             None if operation.makes_calls() => {
@@ -407,7 +424,7 @@ impl<'a> CallPull<'a> {
             None => {
                 let key = match self.kept_key(op, operation) {
                     Some(key) => {
-                        self.keys_kept += 1;
+                        keyed = Keyed::Kept;
                         key
                     }
                     None => op_key(op, operation, &self.key_context(state.read(), shared))?,
@@ -426,7 +443,7 @@ impl<'a> CallPull<'a> {
         if let Some(outputs) = outputs {
             self.keep_planned_outputs(op, outputs, state.read(), shared)?;
         }
-        Ok(())
+        Ok(keyed)
     }
 
     /// A step pulls the output and the sinks; a render, the output alone.
@@ -449,7 +466,7 @@ impl<'a> CallPull<'a> {
         let wanted = |op: OpIndex| {
             analysis.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
-        let needs = self.needs(wanted, true, self.ops.len(), state.read(), shared);
+        let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
             decision.need = need;
@@ -634,7 +651,7 @@ impl<'a> CallPull<'a> {
         if let Some(previous) = &self.memory.root_outputs[op.0] {
             return OpStatus::Previous(previous.key);
         }
-        if let Some(key) = self.memory.last_keys[op.0]
+        if let Some(key) = self.memory.last_output_keys[op.0]
             && let Some(found) = state.find_in(shared.store, key)
         {
             self.ops[op.0].found = Some(found);
@@ -650,8 +667,8 @@ impl<'a> CallPull<'a> {
     /// written only when it moved, so a render reading the step's memory
     /// copies it only then.
     fn remember_key(&mut self, op: OpIndex, key: Key) {
-        if self.memory.last_keys[op.0] != Some(key) {
-            Arc::make_mut(&mut self.memory).last_keys[op.0] = Some(key);
+        if self.memory.last_output_keys[op.0] != Some(key) {
+            Arc::make_mut(&mut self.memory).last_output_keys[op.0] = Some(key);
         }
     }
 
@@ -666,7 +683,7 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) {
         let index = op.0;
-        if std::mem::replace(&mut self.ops[index].asked, true) {
+        if mem::replace(&mut self.ops[index].consulted_store, true) {
             return;
         }
         let (Some(key), true) = (self.ops[index].status.key(), self.publishes(op)) else {
@@ -734,7 +751,7 @@ impl<'a> CallPull<'a> {
     /// walk back from the end decides it; an output at hand cuts its whole
     /// upstream, and so does what stands in for a pending op. Which ops are
     /// needed though at hand comes with it.
-    fn needs(
+    fn walk_needs(
         &mut self,
         wanted: impl Fn(OpIndex) -> bool,
         jobs: bool,

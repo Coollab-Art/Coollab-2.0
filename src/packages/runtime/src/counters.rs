@@ -26,8 +26,9 @@ pub enum Counter {
     OpsExecuted,
     /// A pull needed an op's output and found it at hand: it did not run.
     CacheHits,
-    /// A pull keyed an op afresh, from its inputs' keys: what a still part of
-    /// a graph no longer costs (`244-Keys Kept Across Pulls.md`).
+    /// A pull decided an op without keeping the key it had in the last step:
+    /// what a still part of a graph no longer costs
+    /// (`244-Keys Kept Across Pulls.md`).
     OpsDecided,
     /// A call none of whose leaves moved since its last step: its output
     /// came from its memory, none of its ops decided.

@@ -200,15 +200,15 @@ fn the_last_reader_that_runs_writes_in_place() {
         .unwrap();
     let mut blackboard = system_blackboard();
     step(&mut runtime, &mut simulation, &mut blackboard);
-    let counted_before = runtime.counter_snapshot();
     // At another size than the step's: the render runs its passes again.
-    render_at(
-        &mut runtime,
-        &simulation,
-        &blackboard,
-        ImageSize::new(8, 8).unwrap(),
-    );
-    let counted = runtime.counter_snapshot().since(&counted_before);
+    let (counted, _) = counted(&mut runtime, |runtime| {
+        render_at(
+            runtime,
+            &simulation,
+            &blackboard,
+            ImageSize::new(8, 8).unwrap(),
+        )
+    });
     assert!(counted.get(Counter::InPlaceWrites) > 0);
     assert_eq!(counted.get(Counter::TextureCopies), 0);
 }
@@ -462,9 +462,9 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
     let mut blackboard = system_blackboard();
-    let counted_before = runtime.counter_snapshot();
-    let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    let counted = runtime.counter_snapshot().since(&counted_before);
+    let (counted, output) = counted(&mut runtime, |runtime| {
+        step_and_render(runtime, &mut simulation, &mut blackboard)
+    });
     let state = simulation
         .state
         .states

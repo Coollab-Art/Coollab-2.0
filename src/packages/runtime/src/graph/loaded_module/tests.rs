@@ -21,7 +21,7 @@ mod carry_over;
 mod compute;
 mod in_place;
 mod jobs;
-mod kept_keys;
+mod last_step;
 mod planned_calls;
 mod profiling;
 
@@ -386,6 +386,16 @@ fn step_and_render(
 ) -> ImageData {
     step(runtime, simulation, blackboard);
     render_at(runtime, simulation, blackboard, size())
+}
+
+/// What the runtime counted over `pull`, and what it gave.
+fn counted<T>(
+    runtime: &mut Runtime,
+    pull: impl FnOnce(&mut Runtime) -> T,
+) -> (crate::CounterSnapshot, T) {
+    let before = runtime.counter_snapshot();
+    let pulled = pull(runtime);
+    (runtime.counter_snapshot().since(&before), pulled)
 }
 
 /// The output of a pull that gave one.

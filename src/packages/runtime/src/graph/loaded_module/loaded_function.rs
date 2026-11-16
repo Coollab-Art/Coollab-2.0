@@ -27,9 +27,12 @@ pub(super) struct LoadedFunction {
     /// The arguments a step of it reads: with `leaves`, all a pull of it
     /// depends on, what keeps a call still (`244-Keys Kept Across Pulls.md`).
     pub(super) arguments_read: Vec<usize>,
-    /// By op, what its key depends on, as indices into `leaves` followed by
-    /// `arguments_read`: an op none of which moved keeps its key.
-    pub(super) op_leaves: Vec<Vec<usize>>,
+    /// By op, what it reads from outside itself directly - its own
+    /// `ExternalLeaf`, the sources its pins read, not its operands' - as
+    /// indices into `leaves` followed by `arguments_read`: an op none of
+    /// which moved, its operands under the keys they had, keeps its key
+    /// (`CallPull::kept_key`).
+    pub(super) direct_leaves: Vec<Vec<usize>>,
     /// The arguments whose data a pull of the function reads while it decides
     /// its ops, before it runs any (`CallPull::decide`): those feeding an
     /// op's plan, or what an op passes to a callee reading its own while
@@ -173,7 +176,7 @@ impl LoadedFunction {
         Ok(Self {
             id,
             analysis,
-            op_leaves: leaf_indices(&op_leaves, &leaves, &arguments_read),
+            direct_leaves: direct_leaves(&function, &leaves, &arguments_read),
             leaves,
             arguments_read,
             arguments_read_while_deciding,
@@ -284,8 +287,8 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
     leaves
 }
 
-/// What the function reads, every reachable op's and a source it returns
-/// as is: from outside, and its arguments, which its callers key themselves.
+/// The leaves of every reachable op and of a source the function returns as
+/// is: the external ones, and the argument slots it reads.
 fn function_leaves(
     function: &Function,
     reachable: &[bool],
@@ -312,29 +315,42 @@ fn function_leaves(
             }
         }
     }
-    (external.into_iter().collect(), arguments.into_iter().collect())
+    (
+        external.into_iter().collect(),
+        arguments.into_iter().collect(),
+    )
 }
 
-/// Each op's leaves as indices into the function's: its external `leaves`,
-/// then its `arguments_read`. A leaf of an op the function does not reach
-/// in a step is none of the function's, and is left out: a pull never
+/// `LoadedFunction::direct_leaves`. A leaf of an op the function does not
+/// reach in a step is none of the function's, and is left out: a pull never
 /// decides that op.
-fn leaf_indices(
-    op_leaves: &[HashSet<Leaf>],
+fn direct_leaves(
+    function: &Function,
     leaves: &[ExternalLeaf],
     arguments_read: &[usize],
 ) -> Vec<Vec<usize>> {
-    op_leaves
+    let index_of = |leaf: &Leaf| match leaf {
+        Leaf::External(external) => leaves.iter().position(|candidate| candidate == external),
+        Leaf::Argument(slot) => arguments_read
+            .iter()
+            .position(|candidate| candidate == slot)
+            .map(|index| leaves.len() + index),
+    };
+    function
+        .operations
         .iter()
-        .map(|own| {
-            own.iter()
-                .filter_map(|leaf| match leaf {
-                    Leaf::External(leaf) => leaves.iter().position(|of| of == leaf),
-                    Leaf::Argument(slot) => arguments_read
-                        .iter()
-                        .position(|of| of == slot)
-                        .map(|index| leaves.len() + index),
-                })
+        .map(|operation| {
+            let own = operation.external_leaf().map(Leaf::External);
+            let from_sources = operation
+                .inputs()
+                .into_iter()
+                .filter_map(|from| match from {
+                    OutputPinRef::Source(source) => source_leaf(&function.sources[source.0]),
+                    OutputPinRef::Operation { .. } => None,
+                });
+            own.into_iter()
+                .chain(from_sources)
+                .filter_map(|leaf| index_of(&leaf))
                 .collect()
         })
         .collect()

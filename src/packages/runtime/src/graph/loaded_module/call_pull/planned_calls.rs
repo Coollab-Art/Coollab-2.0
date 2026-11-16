@@ -50,19 +50,6 @@ enum DecidedOutputKey {
 }
 
 impl DecidedCall<'_> {
-    /// Its last step settled it (`CallPull::has_settled`): decided and not
-    /// made, as it is now; made, as the memory it put back says.
-    pub(super) fn has_settled(&self, state: &SimulationState) -> bool {
-        match &self.state {
-            CallState::Decided(pull) => pull.has_settled(state),
-            CallState::Made(None) => false,
-            CallState::Made(Some(_)) => state
-                .calls
-                .get(&self.path)
-                .is_some_and(|memory| memory.settled),
-        }
-    }
-
     pub(super) fn has_work_of_its_own(&self) -> bool {
         match &self.state {
             CallState::Decided(pull) => pull.has_work_of_its_own,
@@ -149,14 +136,20 @@ pub(crate) fn make_call(
     Ok(MadeCall { output, warnings })
 }
 
-/// Puts back, in a step, the memory of the decided `calls` not made: a made
-/// call put its own back.
-pub(super) fn put_back_calls(calls: Vec<DecidedCall<'_>>, mut state: StateAccess<'_>) {
+/// Puts back, in a step, the memory of the decided `calls` not made - a made
+/// call put its own back - and gives their paths.
+pub(super) fn put_back_calls(
+    calls: Vec<DecidedCall<'_>>,
+    mut state: StateAccess<'_>,
+) -> Vec<CallPath> {
+    let mut unmade = Vec::new();
     for call in calls {
         if let CallState::Decided(pull) = call.state {
+            unmade.push(call.path);
             pull.put_back(state.reborrow());
         }
     }
+    unmade
 }
 
 impl<'a> CallPull<'a> {
@@ -472,7 +465,7 @@ impl<'a> CallPull<'a> {
         let Some(last) = wanted.iter().map(|op| op.0).max() else {
             return Ok(());
         };
-        let needs = self.needs(
+        let needs = self.walk_needs(
             |op| wanted.contains(&op),
             false,
             last + 1,

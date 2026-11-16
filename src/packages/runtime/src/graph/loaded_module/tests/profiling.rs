@@ -46,14 +46,9 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     assert_eq!(outcome_of(first, 1), OpOutcome::CacheHit);
     assert_eq!(outcome_of(first, 0), OpOutcome::NotPulled);
 
-    let counted_before = runtime.counter_snapshot();
-    let second = profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut blackboard,
-        &mut profiler,
-    );
-    let counted = runtime.counter_snapshot().since(&counted_before);
+    let (counted, second) = counted(&mut runtime, |runtime| {
+        profiled_step(runtime, &mut simulation, &mut blackboard, &mut profiler)
+    });
     assert_eq!(counted.get(Counter::OpsExecuted), 0);
     assert!(counted.get(Counter::CacheHits) > 0);
     assert_eq!(outcome_of(second, 2), OpOutcome::CacheHit);
