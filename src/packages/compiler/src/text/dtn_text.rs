@@ -34,7 +34,7 @@ pub struct DtnText {
     pub label: Option<String>,
     markup: TextMarkup,
     pub text: InputPin<DtyString>,
-    /// A font file to load. Empty falls back to the system fonts.
+    /// A font file to load. Empty uses the default font, the embedded Roboto.
     pub font_path: InputPin<DtyPath>,
     pub font_size: InputPin<DtyFloat>,
     pub color: InputPin<DtyColor>,
