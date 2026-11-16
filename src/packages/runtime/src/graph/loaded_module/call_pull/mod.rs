@@ -310,15 +310,19 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
+        let _scope = tracing::info_span!("decide").entered();
         let operations = &self.function.function.operations;
+        let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
             if include[index] {
                 self.decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
                     .with_context(|| {
                         format!("deciding operation \"{}\"", operation.display_label())
                     })?;
+                decided += 1;
             }
         }
+        shared.store.counters().add(Counter::OpsDecided, decided);
         self.has_work_of_its_own = self.find_work_of_its_own();
         Ok(())
     }
@@ -382,6 +386,7 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
+        let _scope = tracing::info_span!("run").entered();
         let function = self.function;
         let analysis = &function.analysis;
         let operations = &function.function.operations;
