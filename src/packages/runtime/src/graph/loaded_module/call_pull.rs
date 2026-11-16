@@ -27,11 +27,11 @@ use web_time::Instant;
 
 /// One pull of one call: its keys and its transients, which live only as
 /// long as the pull. It runs in two passes, in index order. Deciding gives
-/// every op its key and status - what stands in for a job not done included
-/// - asking the store once per key; an op making calls is planned from the
-/// data of its plan inputs, which deciding computes ahead, and each call it
-/// plans is decided as a pull of its own. Running then runs the ops whose
-/// outputs are not at hand (`228-Async Ops as Jobs.md`).
+/// every op its key and its status, what stands in for a job not done
+/// included, asking the store once per key; an op making calls is planned
+/// from the data of its plan inputs, which deciding computes ahead, and each
+/// call it plans is decided as a pull of its own. Running then runs the ops
+/// whose outputs are not at hand (`228-Async Ops as Jobs.md`).
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
@@ -124,9 +124,10 @@ impl OpDecision<'_> {
         }
     }
 
-    /// Whether a call its plan decided starts a job.
-    fn calls_start_jobs(&self) -> bool {
-        self.calls.iter().any(DecidedCall::starts_jobs)
+    /// Whether a call its plan decided has work of its own this pull
+    /// (`CallPull::has_work_of_its_own`).
+    fn calls_have_work(&self) -> bool {
+        self.calls.iter().any(DecidedCall::has_work_of_its_own)
     }
 }
 
@@ -191,9 +192,9 @@ enum DecidedOutput {
 }
 
 impl DecidedCall<'_> {
-    fn starts_jobs(&self) -> bool {
+    fn has_work_of_its_own(&self) -> bool {
         match &self.state {
-            CallState::Decided(pull) => pull.starts_jobs(),
+            CallState::Decided(pull) => pull.has_work_of_its_own(),
             CallState::Pending | CallState::Made(_) => false,
         }
     }
@@ -685,11 +686,26 @@ impl<'a> CallPull<'a> {
         Ok(())
     }
 
-    /// Whether this pull, or a call it decided, starts a job.
-    fn starts_jobs(&self) -> bool {
-        self.ops
-            .iter()
-            .any(|decision| decision.job_to_start.is_some() || decision.calls_start_jobs())
+    /// Whether the pull has work to do even when the op calling it does not
+    /// run: a job to start, or in a step a sink to run - the simulation's
+    /// state to write - its own or a call's it decided.
+    fn has_work_of_its_own(&self) -> bool {
+        let steps = self.store_access != StoreAccess::Render;
+        let plan = &self.function.plan;
+        self.ops.iter().enumerate().any(|(index, decision)| {
+            let sink_to_run = steps
+                && plan.is_root[index]
+                && self.function.function.operations[index].is_sink()
+                && match &decision.status {
+                    OpStatus::Failed(_) => true,
+                    OpStatus::Current(_) => !self.has_output(OpIndex(index)),
+                    OpStatus::Unkeyed
+                    | OpStatus::Previous(_)
+                    | OpStatus::Placeholder(_)
+                    | OpStatus::Pending => false,
+                };
+            sink_to_run || decision.job_to_start.is_some() || decision.calls_have_work()
+        })
     }
 
     /// What the call's output is keyed by, once decided.
@@ -722,8 +738,8 @@ impl<'a> CallPull<'a> {
     }
 
     /// A step pulls the output and the sinks; a render, the output alone.
-    /// Runs what is to run of the decided pull, and the calls starting jobs
-    /// of an op that does not run.
+    /// Runs what is to run of the decided pull, and the calls with work of
+    /// their own of an op that does not run.
     pub(super) fn run(
         &mut self,
         module: &LoadedModule,
@@ -746,8 +762,8 @@ impl<'a> CallPull<'a> {
                 let op = OpIndex(index);
                 if self.ops[index].need == Need::Runs {
                     self.run_op(module, state.reborrow(), op, shared)?;
-                } else if self.ops[index].calls_start_jobs() {
-                    self.make_calls_alone(module, state.reborrow(), op, shared)?;
+                } else if self.ops[index].calls_have_work() {
+                    self.make_calls_with_work(module, state.reborrow(), op, shared)?;
                 }
             }
             Ok(())
@@ -766,9 +782,10 @@ impl<'a> CallPull<'a> {
         result
     }
 
-    /// Makes the calls of `op` starting jobs, `op` itself not running: its
-    /// output stays as it is, and their jobs start.
-    fn make_calls_alone(
+    /// Makes the calls of `op` with work of their own, `op` itself not
+    /// running: its output stays as it is, and their jobs start, their
+    /// sinks run.
+    fn make_calls_with_work(
         &mut self,
         module: &LoadedModule,
         mut state: StateAccess<'_>,
@@ -779,7 +796,7 @@ impl<'a> CallPull<'a> {
         let made = (|| {
             let inputs = self.inputs(shared.variables, shared.render_size);
             for index in 0..calls.len() {
-                if calls[index].starts_jobs() {
+                if calls[index].has_work_of_its_own() {
                     make_call(
                         &mut calls,
                         index,
@@ -1054,7 +1071,7 @@ impl<'a> CallPull<'a> {
     /// whose output is not - or that failed, to report it - then each operand
     /// of something that runs and reads them whose output is not at hand
     /// either. With `jobs`, also an op starting a job, and the operands of an
-    /// op whose calls start jobs, which the pull makes for them. A consumer
+    /// op whose calls have work of their own, which the pull makes for it. A consumer
     /// comes after its operands, so one walk back from the end decides it; an
     /// output at hand cuts its whole upstream, and so does what stands in for
     /// a pending op. Which ops are needed though at hand comes with it.
@@ -1091,9 +1108,9 @@ impl<'a> CallPull<'a> {
                 }
             }
             let runs = needs[index] == Need::Runs && self.reads_operands(op, shared);
-            let makes_calls_alone =
-                jobs && needs[index] != Need::Runs && decision.calls_start_jobs();
-            if !runs && !makes_calls_alone {
+            let makes_calls_with_work =
+                jobs && needs[index] != Need::Runs && decision.calls_have_work();
+            if !runs && !makes_calls_with_work {
                 continue;
             }
             for &operand in &self.function.plan.operands[index] {

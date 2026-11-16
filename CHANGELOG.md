@@ -50,6 +50,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ A still graph showing an image of another size than the render no longer resizes it again every frame
 - ⚡ What Coollab keeps in memory to go faster lets go of what you haven't used for a few seconds, instead of growing until your graphics card is full
 - ⚡ Pasting or duplicating many nodes is fast: it used to slow down with every node pasted
+- ⚡ A still graph using an image, or a switcher driven by another node, no longer redraws in the preview every frame
+- ⚡ A scene's state delayed by a number computed by another node no longer recomputes every frame while the delayed image stays the same
 - 🐛 The same ISF placed twice in a graph works: each copy keeps its own feedback trail, and one reading the time no longer fails to compile
 - ✨ Editing the graph no longer resets the feedback trails and persistent buffers of the nodes your edit left in place: they keep running through your changes, even when you rename or move the nodes around them
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
