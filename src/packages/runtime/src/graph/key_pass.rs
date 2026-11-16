@@ -1,49 +1,37 @@
-//! The key of every op output and every source, computed before a pull: an
-//! op is a pure function of its inputs, so its key is its configuration
-//! chained with its inputs' keys. A few kinds fold in more.
+//! The key of every op output and every source, computed as a pull decides
+//! each op: an op is a pure function of its inputs, so its key is its
+//! configuration chained with its inputs' keys. A few kinds fold in more,
+//! and an op making calls is keyed by its plan (`graph/plan.rs`).
 
 use crate::audio::AudioCapture;
-use crate::graph::loaded_module::{PullKind, SimulationState};
-use crate::graph::op_inputs::{render_size_key, variable_key};
+use crate::graph::loaded_module::SimulationState;
 use crate::prelude::*;
 use std::hash::Hash;
 use std::path::Path;
 use variables::prelude::VariableId;
 
-/// What a pull's key pass reads. Its inputs hold the keys computed so far:
-/// every operand's, since operands come first.
+/// What keying an op reads. Its inputs hold the keys decided so far: every
+/// operand's, since operands come first.
 pub(crate) struct KeyContext<'a> {
     pub inputs: PinResolver<'a>,
-    pub function: &'a Function,
     pub config_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub input_pins: &'a [Vec<OutputPinRef>],
     pub state: &'a SimulationState,
-    /// A step may change what an op calls (a switcher starting a
-    /// crossfade).
-    pub pull: PullKind,
-    pub path: CallPath,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files_root: Option<&'a Path>,
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
-/// read something the key pass has to fold in itself. See
+/// read something keying has to fold in itself. See
 /// `218-Keys and Pull Execution.md`.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum KeyKind<'a> {
+pub(crate) enum KeyKind {
     /// Its configuration chained with its inputs' keys.
     Pure,
-    /// Its inputs, and the version its state is at - which scene it shows,
-    /// the crossfade under way.
-    // HACK(Switcher) Until its PinSemantic redesign makes its clocks
-    // arguments of its calls (`222-Flat Module.md`).
-    Switcher,
-    /// The state's entry it samples, when the key pass can tell which: when
-    /// `steps_ago` comes from a source. Otherwise the step it reads in,
-    /// which a render between two steps still finds
-    /// (`223-Step and Render.md`).
-    StateRead(&'a OpStateRead),
+    /// Keyed by its plan, which reads the simulation's state: the entry a
+    /// state read samples, the scenes a switcher shows.
+    PlannedFromState,
     /// The audio capture's version: whether new samples arrived.
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
@@ -55,13 +43,13 @@ pub(crate) enum KeyKind<'a> {
     UnhashedFile,
 }
 
-impl KeyKind<'_> {
+impl KeyKind {
     /// What the key reads beyond the op's inputs that changes from outside
     /// the function; `None` when nothing does.
     pub(crate) fn external_leaf(self) -> Option<ExternalLeaf> {
         match self {
             KeyKind::Pure => None,
-            KeyKind::Switcher | KeyKind::StateRead(_) => Some(ExternalLeaf::State),
+            KeyKind::PlannedFromState => Some(ExternalLeaf::State),
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::UnhashedFile => Some(ExternalLeaf::UnhashedFiles),
         }
@@ -83,11 +71,7 @@ pub(crate) enum Leaf {
 pub(crate) enum ExternalLeaf {
     Variable(VariableId),
     RenderSize,
-    /// The simulation's state, which a step moves: a function reading it is
-    /// keyed by the step, in its caller.
-    // TODO(Runtime) Coarser than the op's own key - a switcher's version, a
-    // read's sampled entry: a scene holding a delay of a still image re-runs
-    // in its switcher every step.
+    /// The simulation's state, which a step moves.
     State,
     AudioCapture,
     /// What a file read with no content hash keys itself on: the
@@ -107,152 +91,49 @@ impl ExternalLeaf {
             ExternalLeaf::UnhashedFiles => false,
         }
     }
-
-    /// The key of what this leaf reads, this pull, for `op`.
-    fn current_key(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
-        Ok(match self {
-            ExternalLeaf::Variable(id) => variable_key(ctx.inputs.variables, id)?,
-            ExternalLeaf::RenderSize => render_size_key(ctx.inputs.render_size)?,
-            ExternalLeaf::State => Key::of(&(state_owner(op, ctx), ctx.state.step_count)),
-            ExternalLeaf::AudioCapture => Key::of(&ctx.audio_capture.map(AudioCapture::version)),
-            ExternalLeaf::UnhashedFiles => Key::of(&(ctx.state.instance, ctx.files_root)),
-        })
-    }
 }
 
-/// The key of `op`'s outputs this pull.
+/// The key of `op`'s outputs this pull, for an op making no call.
 pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -> Result<Key> {
-    let config = *ctx
-        .config_keys
-        .get(op.0)
-        .with_internal_context(|| format!("{op:?} has no configuration key"))?;
-    match operation.key_kind() {
-        KeyKind::Pure => pure_key(config, op, ctx),
-        KeyKind::Switcher => {
-            let version = ctx
-                .state
-                .switchers
-                .get(&(ctx.path.clone(), op))
-                .map(|state| state.version);
-            Ok(Key::of(&(
-                pure_key(config, op, ctx)?,
-                state_owner(op, ctx),
-                version,
-            )))
-        }
-        KeyKind::StateRead(read) => state_read_key(op, read, pure_key(config, op, ctx)?, ctx),
-        KeyKind::AudioCapture => Ok(Key::of(&(
-            config,
-            ExternalLeaf::AudioCapture.current_key(op, ctx)?,
-        ))),
-        KeyKind::UnhashedFile => Ok(Key::of(&(
-            pure_key(config, op, ctx)?,
-            ExternalLeaf::UnhashedFiles.current_key(op, ctx)?,
-        ))),
-    }
+    let pure = pure_key(config_key(op, ctx)?, op, ctx, &[])?;
+    Ok(match operation.key_kind() {
+        KeyKind::Pure | KeyKind::PlannedFromState => pure,
+        KeyKind::AudioCapture => Key::of(&(pure, ctx.audio_capture.map(AudioCapture::version))),
+        KeyKind::UnhashedFile => Key::of(&(pure, ctx.state.instance, ctx.files_root)),
+    })
 }
 
-/// `key`, with what the functions the op calls read from outside their
-/// arguments: their `leaves`, which the op's own inputs do not show - a
-/// per-channel body reading a variable re-runs when the variable moves.
-pub(crate) fn with_callee_leaves(
+/// The key of `op`'s outputs this pull, for an op making calls: its
+/// configuration, what its plan `decision` said and its callees' output
+/// keys, and its pins but the `excluded` ones - its plan inputs, which the
+/// decision says, and what it passes to its calls, which a callee's output
+/// key says when it reads it.
+pub(crate) fn planned_key(
     op: OpIndex,
-    key: Key,
-    leaves: &[ExternalLeaf],
     ctx: &KeyContext<'_>,
+    excluded: &[OutputPinRef],
+    decision: Key,
+    callee_output_keys: &[Key],
 ) -> Result<Key> {
-    if leaves.is_empty() {
-        return Ok(key);
-    }
-    let mut hasher = KeyHasher::new();
-    key.hash(&mut hasher);
-    for leaf in leaves {
-        leaf.current_key(op, ctx)?.hash(&mut hasher);
-    }
-    Ok(hasher.finish_key())
+    let pure = pure_key(config_key(op, ctx)?, op, ctx, excluded)?;
+    Ok(Key::of(&(pure, decision, callee_output_keys)))
 }
 
-/// The key of a state read: its `pure` key and the key of the value it
-/// samples. When `steps_ago` is not known before the pull runs (an op's
-/// output, an argument), the step instead.
-fn state_read_key(op: OpIndex, read: &OpStateRead, pure: Key, ctx: &KeyContext<'_>) -> Result<Key> {
-    let Some(steps_ago) = ctx.resolve_before_running(&read.steps_ago) else {
-        return Ok(Key::of(&(pure, ExternalLeaf::State.current_key(op, ctx)?)));
-    };
-    let sampled = sampled_state(read, steps_ago?.0, ctx)?;
-    Ok(Key::of(&(pure, sampled.map(|entry| entry.value.key))))
-}
-
-/// The entry of `read`'s state it samples `steps_ago` steps back; `None`
-/// when it misses.
-pub(crate) fn sampled_state<'a>(
-    read: &OpStateRead,
-    steps_ago: i64,
-    ctx: &KeyContext<'a>,
-) -> Result<Option<&'a StateEntry>> {
-    Ok(sample_state(
-        ctx.state.states.history(&ctx.path, read.id),
-        ctx.state.step_count,
-        steps_ago,
-        ctx.function.state(read.id)?.history_depth,
-    )
-    .ok())
-}
-
-/// A call an op makes, as the key pass predicts it before the op runs: which
-/// slot, whose function `Operation::call_slots` says.
-#[derive(Debug, Clone)]
-pub(crate) struct PredictedCall {
-    pub slot: usize,
-    pub arguments: Vec<PredictedArgument>,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum PredictedArgument {
-    Key(Key),
-    /// The output of one of the op's earlier calls, by its position among
-    /// them: a transition's scenes.
-    OutputOf(usize),
-}
-
-/// What the key pass knows of the calls an op makes.
-#[derive(Debug, Clone)]
-pub(crate) enum PredictedCalls {
-    Known(Vec<PredictedCall>),
-    /// They depend on what the pull computes before the op runs - a
-    /// selection read from another op, a buffer's channel count.
-    Unknown,
-}
-
-impl KeyContext<'_> {
-    /// `pin`'s value when the key pass can read it before anything runs: a
-    /// constant, a variable, the render size. `None` for an op's output, or
-    /// an argument, which a call planned ahead of time has not been passed.
-    pub(crate) fn resolve_before_running<T: PinType>(
-        &self,
-        pin: &InputPin<T>,
-    ) -> Option<Result<T::Output>> {
-        let OutputPinRef::Source(index) = pin.from else {
-            return None;
-        };
-        match self.inputs.sources.get(index.0)? {
-            Source::Constant(_) | Source::Variable(_) | Source::RenderSize => {
-                Some(self.inputs.resolve(pin))
-            }
-            Source::GraphInput { .. } | Source::Date => None,
-        }
-    }
-}
-
-/// Whose state an op reads: the simulation's, at the op's call and
-/// position.
-fn state_owner<'a>(op: OpIndex, ctx: &'a KeyContext<'_>) -> (Key, &'a CallPath, usize) {
-    (ctx.state.instance, &ctx.path, op.0)
+fn config_key(op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
+    ctx.config_keys
+        .get(op.0)
+        .copied()
+        .with_internal_context(|| format!("{op:?} has no configuration key"))
 }
 
 /// An op that is a function of its inputs alone: its configuration chained
-/// with its inputs' keys.
-fn pure_key(config: Key, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
+/// with its inputs' keys, but those of the `excluded` pins.
+fn pure_key(
+    config: Key,
+    op: OpIndex,
+    ctx: &KeyContext<'_>,
+    excluded: &[OutputPinRef],
+) -> Result<Key> {
     let mut hasher = KeyHasher::new();
     config.hash(&mut hasher);
     let input_pins = ctx
@@ -260,7 +141,9 @@ fn pure_key(config: Key, op: OpIndex, ctx: &KeyContext<'_>) -> Result<Key> {
         .get(op.0)
         .with_internal_context(|| format!("{op:?} has no input pins listed"))?;
     for &from in input_pins {
-        ctx.inputs.input_key(from)?.hash(&mut hasher);
+        if !excluded.contains(&from) {
+            ctx.inputs.input_key(from)?.hash(&mut hasher);
+        }
     }
     Ok(hasher.finish_key())
 }

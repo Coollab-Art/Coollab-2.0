@@ -14,10 +14,11 @@ use values::prelude::PathValue;
 pub struct OpLoadFile {
     pub label: Option<String>,
     pub path: InputPin<DtyPath>,
-    // TODO(LoadFile) wire up file watcher and reload when this is true. That
-    // watcher is also where a file nobody hashed (a linked asset, a path from
-    // a variable) gets a version for its key: a table the app's watcher
-    // feeds, since stat-ing it in the key pass is I/O on the UI thread.
+    // TODO(LoadFile) wire up file watcher and reload when this is true: no
+    // code reads it yet. That watcher is also where a file nobody hashed (a
+    // path from a pin or a variable) gets a version for its key: a table the
+    // app's watcher feeds, since stat-ing it while the pull decides the op is
+    // I/O on the UI thread.
     pub is_hot_reloaded: bool,
     /// The hash of the file's bytes, when the compiler knows them: what keys
     /// the op, with its path, instead of its instance and the files root.
@@ -60,7 +61,7 @@ impl OpTraits for OpLoadFile {
         },
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

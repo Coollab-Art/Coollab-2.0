@@ -16,54 +16,58 @@ impl OpStateRead {
     /// The call slot of the state's initial-value function, its only one.
     pub(crate) const INITIAL_SLOT: usize = 0;
 
-    /// Its call to the initial-value function on a miss, none on a hit.
-    /// Unknown when `steps_ago` is not known before the pull runs.
-    fn predicted_calls(&self, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
-        let Some(steps_ago) = ctx.resolve_before_running(&self.steps_ago) else {
-            return Ok(PredictedCalls::Unknown);
-        };
-        let is_hit = sampled_state(self, steps_ago?.0, ctx)?.is_some();
-        Ok(PredictedCalls::Known(if is_hit {
-            Vec::new()
-        } else {
-            vec![PredictedCall {
-                slot: Self::INITIAL_SLOT,
-                arguments: Vec::new(),
-            }]
-        }))
-    }
-}
-
-impl Execute for OpStateRead {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+    /// The entry it samples, or on a miss its call to the initial-value
+    /// function, keyed by why it missed: a miss outside `1..=history_depth`
+    /// warns.
+    fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         let steps_ago = ctx.resolve(&self.steps_ago)?.0;
         let depth = ctx.state_declaration(self.id)?.history_depth;
-        let sampled = sample_state(
+        let miss = match sample_state(
             ctx.state_history(self.id),
             ctx.step_count(),
             steps_ago,
             depth,
-        )
-        .map(|entry| entry.value.data.clone());
+        ) {
+            Ok(entry) => {
+                return Ok(CallPlan {
+                    decision: entry.value.key,
+                    planned: Planned::Resolved(vec![entry.value.data.clone()]),
+                });
+            }
+            Err(miss) => miss,
+        };
         // A read outside `1..=history_depth` is a runtime user error (the pin
         // can be driven by any variable), not a compiler bug - treat it as a
         // miss and serve the initial value rather than failing the whole
         // render, and say so.
-        match sampled {
-            Ok(data) => return Ok(ExecuteOutcome::Ready(vec![data])),
-            Err(StateMiss::NotInThePast) => ctx.warn(
+        match miss {
+            StateMiss::NotInThePast => ctx.warn(
                 user_error!("a state is read {steps_ago} steps ago: it shows its initial value")
                     .fix("read it 1 step ago or more"),
             ),
-            Err(StateMiss::TooFarBack { depth }) => ctx.warn(
+            StateMiss::TooFarBack { depth } => ctx.warn(
                 user_error!(
                     "a state is read {steps_ago} steps ago, further back than the {depth} it keeps: it shows its initial value"
                 )
                 .fix(format!("read it {depth} steps ago or less")),
             ),
-            Err(StateMiss::NotWrittenYet) => {}
+            StateMiss::NotWrittenYet => {}
         }
-        Ok(ctx.call(Self::INITIAL_SLOT, &[])?.into())
+        Ok(CallPlan::calls(
+            // What it warns of, which the initial's output key does not say.
+            Key::of(&(miss, steps_ago)),
+            vec![PlannedCall {
+                slot: Self::INITIAL_SLOT,
+                arguments: Vec::new(),
+            }],
+        ))
+    }
+}
+
+/// Runs on a miss only: a hit is resolved by its plan.
+impl Execute for OpStateRead {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        Ok(ctx.make_planned_call(0)?.into())
     }
 }
 
@@ -74,7 +78,7 @@ impl OpTraits for OpStateRead {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |op| KeyKind::StateRead(op),
+        key_kind: |_| KeyKind::PlannedFromState,
         // With its state's declaration, so two functions whose reads differ
         // only in their initial value key differently in the store every
         // simulation shares.
@@ -82,7 +86,10 @@ impl OpTraits for OpStateRead {
         // The state's initial is declared by the function holding the read
         // (`229-State Across Recompiles.md`).
         call_slots: |op, function| Ok(CallSlots::Fixed(vec![function.state(op.id)?.initial])),
-        predicted_calls: |op, _, ctx| op.predicted_calls(ctx),
+        planner: Some(Planner {
+            inputs: |op| vec![op.steps_ago.from],
+            plan: |op, ctx| op.plan(ctx),
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

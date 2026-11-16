@@ -5,19 +5,18 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use call_pull::OpDecision;
+pub(crate) use call_pull::{DecidedCall, OpDecision, make_call};
 pub use state::CallPath;
 pub use state::PullKind;
 pub(crate) use state::{SimulationState, StateAccess};
 
-use crate::graph::op_inputs::CallArguments;
+use crate::graph::op_inputs::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
-use call_pull::CallPull;
+use call_pull::{CallPull, StoreAccess};
 use loaded_function::LoadedFunction;
-use std::borrow::Cow;
 use utils::ignore_poison;
 use variables::prelude::Blackboard;
 
@@ -48,30 +47,6 @@ pub(crate) enum Pulled {
     Ready(Option<PulledOutput>),
     /// Its output waits on a job, and nothing stands in for it.
     Pending,
-}
-
-/// What a call's output would be keyed by, from its keys alone: what an op
-/// calling it predicts its own key by, before it runs.
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PredictedOutput {
-    /// `None` while it is pending.
-    pub key: Option<Key>,
-    /// Computed, in part, from what stands in for a pending op.
-    pub loading: bool,
-    /// Its key changes every pull (`CallPull::volatile`).
-    pub volatile: bool,
-    /// The call starts a job: its caller makes it, even with its own output
-    /// at hand.
-    pub starts_jobs: bool,
-}
-
-impl PredictedOutput {
-    pub(crate) const PENDING: Self = Self {
-        key: None,
-        loading: false,
-        volatile: false,
-        starts_jobs: false,
-    };
 }
 
 /// What an op running inside a call reaches of its simulation: the module
@@ -172,12 +147,12 @@ impl LoadedModule {
                     // Warmed at the entry's path: only the entry's calls are
                     // made where a frame makes them.
                     let makes_calls = id == self.module.entry();
-                    let memory = Cow::Owned(function.fresh_memory());
                     CallPull::new(
                         function,
                         CallPath::entry(),
-                        CallArguments::Passed(&[]),
-                        memory,
+                        Vec::new(),
+                        Arc::new(function.fresh_memory()),
+                        StoreAccess::WarmUp,
                     )
                     .warm_up(self, makes_calls, state, &mut shared)?;
                     std::mem::take(ignore_poison(state.executed.get_mut()))
@@ -204,92 +179,57 @@ impl LoadedModule {
         state: &mut SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let state = StateAccess::Step(state);
-        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+        self.pull(StateAccess::Step(state), &[], shared)
     }
 
     /// One render of the entry function: reads the simulation's state,
     /// changes nothing a later frame shows. At the size the last step pulled
-    /// at, it finds the step's output - except after a step that changed a
-    /// switcher's state, which the switcher was keyed before: it runs again.
+    /// at, it finds the step's output.
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let state = StateAccess::Render(state);
-        self.pull(state, self.module.entry(), CallPath::entry(), &[], shared)
+        self.pull(StateAccess::Render(state), &[], shared)
     }
 
-    /// One pull of `function`, called at `path` with `arguments`, what its
-    /// `GraphInput` sources read. Computes every reachable op's key, then
-    /// runs the ops whose output is not at hand, in index order.
+    /// One pull of the entry function, called with `arguments` (only a
+    /// test's entry takes any): decides every op it may run, the calls they
+    /// plan included, then runs those whose output is not at hand.
     pub(crate) fn pull(
         &self,
         mut state: StateAccess<'_>,
-        function: FunctionId,
-        path: CallPath,
         arguments: &[KeyedData],
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        let function = self.function(function)?;
-        // A render reads the step's, and copies it before writing to it, so
-        // that it leaves the call as the step left it.
-        let memory = match &mut state {
-            StateAccess::Step(state) => Cow::Owned(state.take_call_memory(&path, function)),
-            StateAccess::Render(state) => {
-                let state: &SimulationState = state;
-                state.call_memory(&path, function)
-            }
-        };
-        let mut pull = CallPull::new(
-            function,
-            path.clone(),
-            CallArguments::Passed(arguments),
-            memory,
-        );
-        let ran = pull.run(self, state.reborrow(), shared);
-        if let Some(op_samples) = shared.op_samples.as_deref_mut() {
-            op_samples.samples.extend(pull.samples());
-        }
-        let output = ran.and_then(|()| pull.output(shared));
-        // Kept even when the pull failed: what ran is still what the call
-        // last made.
-        if let StateAccess::Step(state) = state {
-            let mut memory = pull.into_memory().into_owned();
-            memory.pulled_in_step = state.step_count;
-            state.calls.insert(path, memory);
-        }
-        output
-    }
-
-    /// What a pull of `function`, called at `path` with arguments of
-    /// `argument_keys`, would key its output by: its keys computed, nothing
-    /// run or changed.
-    pub(crate) fn predict_call(
-        &self,
-        state: &SimulationState,
-        function: FunctionId,
-        path: CallPath,
-        argument_keys: &[Key],
-        pull: PullKind,
-        shared: &SharedContext<'_>,
-    ) -> Result<PredictedOutput> {
-        let function = self.function(function)?;
+        let function = self.function(self.module.entry())?;
+        let path = CallPath::entry();
         let memory = state.call_memory(&path, function);
-        // TODO(Runtime) In `Live`, a function at call depth d is keyed up to
-        // d+1 times a pull: predicted by each ancestor's key pass, then
-        // keyed again when the call is made. A pull-scoped memo from (path,
-        // argument keys) to the callee's keys and statuses, which the call
-        // then starts from, would key it once - once a step changing what
-        // the keys read (a switcher's version) invalidates it.
-        CallPull::new(
-            function,
-            path,
-            CallArguments::Predicted(argument_keys),
-            memory,
-        )
-        .predict_output(self, state, pull, shared)
+        let pull_kind = state.pull_kind();
+        let store_access = match pull_kind {
+            PullKind::Step => StoreAccess::Step,
+            PullKind::Render => StoreAccess::Render,
+        };
+        let arguments = arguments
+            .iter()
+            .map(|argument| CallArgument {
+                key: argument.key,
+                data: Some(argument.data.clone()),
+            })
+            .collect();
+        let mut pull = CallPull::new(function, path, arguments, memory, store_access);
+        match pull.decide(
+            self,
+            function.plan.reachable(pull_kind),
+            state.reborrow(),
+            shared,
+        ) {
+            Ok(()) => pull.complete(self, state, shared),
+            Err(error) => {
+                pull.put_back(state);
+                Err(error)
+            }
+        }
     }
 }
 

@@ -63,11 +63,13 @@ impl Execute for OpIndexBuffer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::INDEX, self.data.bytes())?;
 
-        Ok(ExecuteOutcome::Ready(vec![Data::IndexBuffer(IndexBufferData {
-            buffer,
-            index_count: self.data.count(),
-            format: self.data.format(),
-        })]))
+        Ok(ExecuteOutcome::Ready(vec![Data::IndexBuffer(
+            IndexBufferData {
+                buffer,
+                index_count: self.data.count(),
+                format: self.data.format(),
+            },
+        )]))
     }
 }
 
@@ -81,7 +83,7 @@ impl OpTraits for OpIndexBuffer {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

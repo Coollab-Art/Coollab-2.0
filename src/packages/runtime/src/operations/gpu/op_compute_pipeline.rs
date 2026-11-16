@@ -18,12 +18,12 @@ impl Execute for OpComputePipeline {
         let bind_group_layouts = resolve_bind_group_layouts(&self.bind_group_layouts, ctx)?;
         let compute = ctx.resolve(&self.compute_shader)?;
         let pipeline = self.link(ctx.shared.gpu, &compute, &bind_group_layouts)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::ComputePipeline(Arc::new(
-            ComputePipelineData {
+        Ok(ExecuteOutcome::Ready(vec![Data::ComputePipeline(
+            Arc::new(ComputePipelineData {
                 pipeline,
                 bind_group_layouts,
-            },
-        ))]))
+            }),
+        )]))
     }
 }
 
@@ -37,7 +37,7 @@ impl OpTraits for OpComputePipeline {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

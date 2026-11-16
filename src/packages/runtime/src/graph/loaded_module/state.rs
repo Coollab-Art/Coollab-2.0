@@ -4,7 +4,6 @@ use crate::jobs::JobHandle;
 use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
 use crate::prelude::*;
 use std::any::Any;
-use std::borrow::Cow;
 use std::sync::Mutex;
 use utils::{ignore_poison, lock};
 
@@ -170,7 +169,7 @@ pub(crate) struct SimulationState {
     /// What each call keeps between pulls, of the calls the last step
     /// pulled: what a step no longer pulls - a scene not shown, a state's
     /// initial once written - holds no GPU memory past the next step.
-    pub(super) calls: HashMap<CallPath, CallMemory>,
+    pub(super) calls: HashMap<CallPath, Arc<CallMemory>>,
     pub states: StateStore,
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
@@ -267,29 +266,11 @@ impl SimulationState {
         frame.publish_on_submit(outputs, retention);
     }
 
-    /// What the call at `path`, running `function`, kept, to read: a fresh
-    /// memory when it kept nothing.
-    pub(super) fn call_memory(
-        &self,
-        path: &CallPath,
-        function: &LoadedFunction,
-    ) -> Cow<'_, CallMemory> {
-        match self.calls.get(path) {
-            Some(memory) => Cow::Borrowed(memory),
-            None => Cow::Owned(function.fresh_memory()),
-        }
-    }
-
-    /// What the call at `path`, running `function`, kept, taken for a step
-    /// to change and put back: a fresh memory when it kept nothing.
-    pub(super) fn take_call_memory(
-        &mut self,
-        path: &CallPath,
-        function: &LoadedFunction,
-    ) -> CallMemory {
-        self.calls
-            .remove(path)
-            .unwrap_or_else(|| function.fresh_memory())
+    /// Puts back what a step's pull of the call at `path` kept, which it
+    /// pulled.
+    pub(super) fn put_back_call_memory(&mut self, path: CallPath, mut memory: Arc<CallMemory>) {
+        Arc::make_mut(&mut memory).pulled_in_step = self.step_count;
+        self.calls.insert(path, memory);
     }
 }
 
@@ -311,6 +292,23 @@ pub(crate) enum StateAccess<'a> {
 }
 
 impl StateAccess<'_> {
+    /// What the call at `path`, running `function`, kept: taken from the
+    /// simulation by a step, which puts it back
+    /// (`SimulationState::put_back_call_memory`); shared with it by a
+    /// render, whose first write copies it. A fresh memory when it kept
+    /// nothing.
+    pub(super) fn call_memory(
+        &mut self,
+        path: &CallPath,
+        function: &LoadedFunction,
+    ) -> Arc<CallMemory> {
+        let kept = match self {
+            StateAccess::Step(state) => state.calls.remove(path),
+            StateAccess::Render(state) => state.calls.get(path).cloned(),
+        };
+        kept.unwrap_or_else(|| Arc::new(function.fresh_memory()))
+    }
+
     pub fn read(&self) -> &SimulationState {
         match self {
             StateAccess::Step(state) => state,

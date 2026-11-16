@@ -47,11 +47,9 @@ impl Execute for OpMultiChannelBufferToImage {
         // is a model wart; LinearRgb is the least-wrong choice (no sRGB encode/decode
         // intent). Part of the broader ColorSpace refactor (ImageData should carry
         // raw/non-color formats without asserting a color space).
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::from_gpu(
-            ctx.output_key(0),
-            texture,
-            ColorSpace::LinearRgb,
-        ))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(
+            ImageData::from_gpu(ctx.output_key(0), texture, ColorSpace::LinearRgb),
+        )]))
     }
 }
 
@@ -65,7 +63,7 @@ impl OpTraits for OpMultiChannelBufferToImage {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

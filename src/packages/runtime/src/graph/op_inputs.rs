@@ -13,24 +13,25 @@ pub struct PinResolver<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
     /// What the pull decided of each op: its key, what it found of it.
-    pub(crate) ops: &'a [OpDecision],
+    pub(crate) ops: &'a [OpDecision<'a>],
     pub(crate) sources: &'a [Source],
     pub(crate) constant_keys: &'a [Option<Key>],
-    pub(crate) arguments: CallArguments<'a>,
+    /// What the function was called with, as its `GraphInput` sources read
+    /// it.
+    pub(crate) arguments: &'a [CallArgument],
     /// What a `Source::Variable` reads this pull.
     pub(crate) variables: &'a dyn VariableStore,
     /// What a `Source::RenderSize` reads this pull.
     pub(crate) render_size: Option<ImageSize>,
 }
 
-/// What a function is called with, as its `GraphInput` sources read it.
-#[derive(Clone, Copy)]
-pub(crate) enum CallArguments<'a> {
-    /// The call is made: its arguments.
-    Passed(&'a [KeyedData]),
-    /// The key pass predicts the call before it is made: only the
-    /// arguments' keys are known.
-    Predicted(&'a [Key]),
+/// One argument of a call: its key, and its data once something needs it -
+/// the call made, or an op deciding the call reading it
+/// (`LoadedFunction::arguments_read_while_deciding`).
+#[derive(Debug, Clone)]
+pub(crate) struct CallArgument {
+    pub key: Key,
+    pub data: Option<Data>,
 }
 
 impl<'a> PinResolver<'a> {
@@ -63,23 +64,21 @@ impl<'a> PinResolver<'a> {
     }
 
     pub fn argument(&self, slot: usize) -> Result<&Data> {
-        match self.arguments {
-            CallArguments::Passed(arguments) => arguments
-                .get(slot)
-                .map(|argument| &argument.data)
-                .with_internal_context(|| format!("graph input slot {slot} not supplied")),
-            CallArguments::Predicted(_) => Err(internal_error!(
-                "graph input slot {slot} read while the key pass predicts the call, which knows only its arguments' keys"
-            )),
-        }
+        self.arguments
+            .get(slot)
+            .with_internal_context(|| format!("graph input slot {slot} not supplied"))?
+            .data
+            .as_ref()
+            .with_internal_context(|| {
+                format!("graph input slot {slot} read while the call is decided, which knows only its key")
+            })
     }
 
     pub fn argument_key(&self, slot: usize) -> Result<Key> {
-        match self.arguments {
-            CallArguments::Passed(arguments) => arguments.get(slot).map(|argument| argument.key),
-            CallArguments::Predicted(keys) => keys.get(slot).copied(),
-        }
-        .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+        self.arguments
+            .get(slot)
+            .map(|argument| argument.key)
+            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
     }
 
     /// The key of what feeds a pin this pull: the producing op's, or the
@@ -159,7 +158,7 @@ impl<'a> PinResolver<'a> {
 /// function's root's, or what the pull found in the store.
 pub(crate) fn kept_outputs<'a>(
     op: OpIndex,
-    ops: &'a [OpDecision],
+    ops: &'a [OpDecision<'_>],
     root_outputs: &'a [Option<Arc<KeyedOutputs>>],
 ) -> Option<&'a Arc<KeyedOutputs>> {
     let pulled = ops.get(op.0)?;

@@ -11,11 +11,9 @@ impl Execute for OpUninitializedDepth {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::from_gpu(
-            ctx.output_key(0),
-            texture,
-            ColorSpace::LinearRgb,
-        ))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(
+            ImageData::from_gpu(ctx.output_key(0), texture, ColorSpace::LinearRgb),
+        )]))
     }
 }
 
@@ -29,7 +27,7 @@ impl OpTraits for OpUninitializedDepth {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

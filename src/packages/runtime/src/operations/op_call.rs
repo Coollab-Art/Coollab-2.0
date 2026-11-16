@@ -41,32 +41,26 @@ impl OpCall {
         Key::of(&(label, function, arguments))
     }
 
-    /// Its one call, with the keys of its arguments.
-    fn predicted_calls(&self, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
+    /// Its one call, its arguments read from its pins: nothing to decide.
+    fn plan(&self) -> CallPlan {
         let arguments = self
             .arguments
             .iter()
-            .map(|argument| {
-                ctx.inputs
-                    .input_key(argument.from)
-                    .map(PredictedArgument::Key)
-            })
-            .collect::<Result<_>>()?;
-        Ok(PredictedCalls::Known(vec![PredictedCall {
-            slot: Self::FUNCTION_SLOT,
-            arguments,
-        }]))
+            .map(|argument| PlannedArgument::Pin(argument.from))
+            .collect();
+        CallPlan::calls(
+            Key::of(&()),
+            vec![PlannedCall {
+                slot: Self::FUNCTION_SLOT,
+                arguments,
+            }],
+        )
     }
 }
 
 impl Execute for OpCall {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let arguments = self
-            .arguments
-            .iter()
-            .map(|argument| ctx.resolve_keyed(argument.from))
-            .collect::<Result<Vec<_>>>()?;
-        Ok(ctx.call(Self::FUNCTION_SLOT, &arguments)?.into())
+        Ok(ctx.make_planned_call(0)?.into())
     }
 }
 
@@ -80,7 +74,10 @@ impl OpTraits for OpCall {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(op.config_key()),
         call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.function])),
-        predicted_calls: |op, _, ctx| op.predicted_calls(ctx),
+        planner: Some(Planner {
+            inputs: |_| Vec::new(),
+            plan: |op, _| Ok(op.plan()),
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

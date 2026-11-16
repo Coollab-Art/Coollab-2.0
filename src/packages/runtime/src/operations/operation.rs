@@ -5,7 +5,7 @@
 //! and inter-operation edges are referenced via `OutputPinRef`. See
 //! `85-IrGraph and OpList.md`.
 
-use crate::graph::{Execute, ExecuteJob, Key, KeyContext, KeyKind, OpTraits, PredictedCalls};
+use crate::graph::{CallPlan, Execute, ExecuteJob, Key, KeyKind, OpTraits, PlanContext};
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use utils::Result;
@@ -239,13 +239,23 @@ impl Operation {
         for_each_operation!(self, op => (op.traits().call_slots)(op, function))
     }
 
-    /// See `Traits::predicted_calls`.
-    pub(crate) fn predicted_calls(
-        &self,
-        op: OpIndex,
-        ctx: &KeyContext<'_>,
-    ) -> Result<PredictedCalls> {
-        for_each_operation!(self, operation => (operation.traits().predicted_calls)(operation, op, ctx))
+    /// Whether it makes calls, which its plan decides (`Traits::planner`).
+    pub(crate) fn makes_calls(&self) -> bool {
+        for_each_operation!(self, op => op.traits().planner.is_some())
+    }
+
+    /// The input pins whose data its plan reads; none for an op making no
+    /// call.
+    pub(crate) fn plan_inputs(&self) -> Vec<OutputPinRef> {
+        for_each_operation!(self, op => op.traits().planner.map_or_else(Vec::new, |planner| (planner.inputs)(op)))
+    }
+
+    /// The calls it makes this pull (`Traits::planner`).
+    pub(crate) fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
+        for_each_operation!(self, op => match op.traits().planner {
+            Some(planner) => (planner.plan)(op, ctx),
+            None => Err(utils::internal_error!("an op making no call was planned")),
+        })
     }
 
     /// The key of the op's configuration (`Traits::config_key`), its kind
@@ -256,7 +266,7 @@ impl Operation {
     }
 
     /// Every input pin's producer, in field order (`InputPins`, derived). The
-    /// single source of truth for an op's inputs - drives both the key pass
+    /// single source of truth for an op's inputs - drives both keying
     /// (`graph/key_pass.rs`) and the executor's reachability (via
     /// `input_operations`). `Source` references included; the op resolves
     /// each by `OutputPinRef`. See
@@ -308,7 +318,7 @@ impl Operation {
     }
 
     /// See `Traits::key_kind`.
-    pub(crate) fn key_kind(&self) -> KeyKind<'_> {
+    pub(crate) fn key_kind(&self) -> KeyKind {
         for_each_operation!(self, op => (op.traits().key_kind)(op))
     }
 

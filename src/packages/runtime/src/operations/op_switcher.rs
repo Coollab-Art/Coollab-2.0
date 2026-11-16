@@ -40,7 +40,7 @@ struct TransitionTiming {
 }
 
 impl Transition {
-    fn timing(&self, ctx: &GpuContext) -> Result<TransitionTiming> {
+    fn timing(&self, ctx: &PlanContext<'_>) -> Result<TransitionTiming> {
         Ok(TransitionTiming {
             now_in_seconds: ctx.resolve(&self.time)?.time_in_seconds_f64(),
             duration_in_seconds: ctx.resolve(&self.duration)?.0,
@@ -60,16 +60,13 @@ pub(crate) struct Crossfade {
 // makes its clocks arguments of its calls (`222-Flat Module.md`).
 #[derive(Debug, Default)]
 pub(crate) struct SwitcherState {
-    /// The scene `execute` last selected.
+    /// The scene the last step's plan selected.
     active_index: Option<usize>,
-    /// The scene whose Time/FrameIndex the next step resets: set by
-    /// `execute` when it sees a new scene and the reset is asked for, hence
-    /// the one-frame lag.
+    /// The scene whose Time/FrameIndex the next step resets: set by a step's
+    /// plan when it sees a new scene and the reset is asked for, hence the
+    /// one-frame lag.
     pub(crate) reset_pending: Option<FunctionId>,
     crossfade: Option<Crossfade>,
-    /// Moves at each change: what the switcher's key reads instead of the
-    /// state itself.
-    pub(crate) version: u64,
 }
 
 impl SwitcherState {
@@ -83,14 +80,18 @@ impl SwitcherState {
             active_index,
             reset_pending: _,
             crossfade,
-            version,
         } = self;
         Self {
             active_index,
             reset_pending: None,
             crossfade,
-            version,
         }
+    }
+
+    /// The scene the last step selected.
+    #[cfg(test)]
+    pub(crate) fn active_index(&self) -> Option<usize> {
+        self.active_index
     }
 }
 
@@ -137,9 +138,8 @@ impl OpSwitcher {
     }
 
     /// The scenes a run of the switcher shows, from `state` and the
-    /// selector's value: what `execute` calls, and what the key pass plans
-    /// its calls by before it runs. Only a step starts a crossfade: a render
-    /// between two steps shows the one the step left.
+    /// selector's value: what its plan calls. Only a step starts a
+    /// crossfade: a render between two steps shows the one the step left.
     fn scenes_shown(
         &self,
         state: Option<&SwitcherState>,
@@ -170,7 +170,7 @@ impl OpSwitcher {
 
     /// What a step keeps of `shown` for the next run: the scene it selected,
     /// the crossfade under way, the reset it asks for.
-    fn remember_shown(&self, shown: ScenesShown, ctx: &mut GpuContext) -> Result<()> {
+    fn remember_shown(&self, shown: ScenesShown, ctx: &mut PlanContext<'_>) -> Result<()> {
         let state = ctx.switcher_state();
         let switches = state.and_then(|state| state.active_index) != Some(shown.incoming);
         let crossfade_ended =
@@ -205,51 +205,48 @@ impl OpSwitcher {
         }
     }
 
-    /// The scenes it shows this pull, and its transition while one runs,
-    /// when its selector and its clock are known before it runs.
-    // HACK(Switcher) Planned from its state through `scenes_shown`, which
-    // its run calls too, until its PinSemantic redesign makes the selection
-    // and the crossfade arguments of its calls.
-    fn predicted_calls(&self, op: OpIndex, ctx: &KeyContext<'_>) -> Result<PredictedCalls> {
-        let Some(selected) = ctx.resolve_before_running(&self.active_scene) else {
-            return Ok(PredictedCalls::Unknown);
-        };
+    /// The scenes it shows this pull, and its transition while one runs: a
+    /// step remembers them before the switcher is keyed, so a render after
+    /// it plans the same calls.
+    // HACK(Switcher) Planned from a state of its own until its PinSemantic
+    // redesign makes the selection and the crossfade arguments of its calls.
+    fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
+        if self.scenes.is_empty() {
+            return Err(internal_error!(
+                "a switcher with no scene reached the runtime, which its expansion makes a flat color"
+            ));
+        }
+        let IntValue(selected) = ctx.resolve(&self.active_scene)?;
         let timing = match &self.transition {
-            Some(transition) => {
-                let (Some(now), Some(duration)) = (
-                    ctx.resolve_before_running(&transition.time),
-                    ctx.resolve_before_running(&transition.duration),
-                ) else {
-                    return Ok(PredictedCalls::Unknown);
-                };
-                Some(TransitionTiming {
-                    now_in_seconds: now?.time_in_seconds_f64(),
-                    duration_in_seconds: duration?.0,
-                })
-            }
+            Some(transition) => Some(transition.timing(ctx)?),
             None => None,
         };
-        let state = ctx.state.switchers.get(&(ctx.path.clone(), op));
-        let shown = self.scenes_shown(state, ctx.pull, selected?.0, timing);
-        let scene = |index: usize| PredictedCall {
+        let shown = self.scenes_shown(ctx.switcher_state(), ctx.pull_kind(), selected, timing);
+        if ctx.pull_kind() == PullKind::Step {
+            self.remember_shown(shown, ctx)?;
+        }
+        // Scenes are generators (no parent inputs).
+        let scene = |index: usize| PlannedCall {
             slot: index,
             arguments: Vec::new(),
         };
         let mut calls = vec![scene(shown.incoming)];
-        if let (Some((outgoing, progress)), Some(_)) = (shown.outgoing(), &self.transition) {
+        let outgoing = shown.outgoing();
+        if let (Some((outgoing, progress)), Some(_)) = (outgoing, &self.transition) {
             calls.push(scene(outgoing));
-            calls.push(PredictedCall {
+            calls.push(PlannedCall {
                 slot: self.transition_slot(),
-                // The transition's (from: the outgoing scene, to: the
-                // incoming one, progress), as `execute` passes them.
+                // (from: the outgoing scene, to: the incoming one, progress).
                 arguments: vec![
-                    PredictedArgument::OutputOf(1),
-                    PredictedArgument::OutputOf(0),
-                    PredictedArgument::Key(Self::progress_argument(progress).key),
+                    PlannedArgument::OutputOf(1),
+                    PlannedArgument::OutputOf(0),
+                    PlannedArgument::Value(Self::progress_argument(progress)),
                 ],
             });
         }
-        Ok(PredictedCalls::Known(calls))
+        // The progress keys the transition's output.
+        let decision = Key::of(&(shown.incoming, outgoing.map(|(outgoing, _)| outgoing)));
+        Ok(CallPlan::calls(decision, calls))
     }
 }
 
@@ -280,33 +277,13 @@ fn progress(crossfade: Crossfade, timing: TransitionTiming) -> Option<f64> {
 
 impl Execute for OpSwitcher {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        if self.scenes.is_empty() {
-            return Err(internal_error!(
-                "a switcher with no scene reached the runtime, which its expansion makes a flat color"
-            ));
-        }
-        let IntValue(selected) = ctx.resolve(&self.active_scene)?;
-        let timing = match &self.transition {
-            Some(transition) => Some(transition.timing(ctx)?),
-            None => None,
-        };
-        let shown = self.scenes_shown(ctx.switcher_state(), ctx.pull_kind(), selected, timing);
-        if ctx.is_step() {
-            self.remember_shown(shown, ctx)?;
-        }
-
-        // Scenes are generators (no parent inputs).
-        let CallOutcome::Output(incoming) = ctx.call(shown.incoming, &[])? else {
-            return Ok(ExecuteOutcome::Pending);
-        };
-        let Some((outgoing, progress)) = shown.outgoing() else {
-            return Ok(ExecuteOutcome::Ready(vec![incoming.data]));
-        };
-        let CallOutcome::Output(outgoing) = ctx.call(outgoing, &[])? else {
-            return Ok(ExecuteOutcome::Pending);
-        };
-        let arguments = [outgoing, incoming, Self::progress_argument(progress)];
-        Ok(ctx.call(self.transition_slot(), &arguments)?.into())
+        // Its last call is what it shows: the transition, which reads the two
+        // scenes, while a crossfade runs, else the scene selected.
+        let shown = ctx
+            .planned_call_count()
+            .checked_sub(1)
+            .internal_context("a switcher planned no call")?;
+        Ok(ctx.make_planned_call(shown)?.into())
     }
 }
 
@@ -317,10 +294,19 @@ impl OpTraits for OpSwitcher {
         warmable: false,
         reads_files: false,
         placeholder_while_pending: |_| None,
-        key_kind: |_| KeyKind::Switcher,
+        key_kind: |_| KeyKind::PlannedFromState,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |op, _| Ok(CallSlots::Fixed(op.slot_functions())),
-        predicted_calls: |switcher, op, ctx| switcher.predicted_calls(op, ctx),
+        planner: Some(Planner {
+            inputs: |op| {
+                let mut inputs = vec![op.active_scene.from, op.reset_time_on_scene_change.from];
+                if let Some(transition) = &op.transition {
+                    inputs.extend([transition.time.from, transition.duration.from]);
+                }
+                inputs
+            },
+            plan: |op, ctx| op.plan(ctx),
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

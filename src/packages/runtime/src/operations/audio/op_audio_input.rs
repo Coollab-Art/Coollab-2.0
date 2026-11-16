@@ -50,7 +50,7 @@ impl OpTraits for OpAudioInput {
         key_kind: |_| KeyKind::AudioCapture,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |op| Some(op.input_duration),
         unsupported: || None,
     };

@@ -1,0 +1,260 @@
+//! Calls planned from the data the pull computes: a call op is keyed by
+//! what its plan decided and by its callees' outputs, so a selector, a
+//! state's steps or an audio buffer computed by an op key it as precisely as
+//! a constant would.
+
+use super::*;
+use crate::jobs::Live;
+use crate::operations::{OpAudioInput, OpConvertFloatToInt, OpPerChannel, RoundingMode};
+use utils::lock;
+
+/// Steps one `Live` frame at `size()`.
+fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
+    runtime
+        .step_by::<Live>(
+            simulation,
+            blackboard,
+            Duration::from_millis(16),
+            Some(size()),
+            None,
+        )
+        .unwrap();
+}
+
+/// Every op that ran since the last step began, whatever call it ran in.
+fn executed_anywhere(simulation: &Simulation) -> usize {
+    lock(&simulation.state.executed).len()
+}
+
+/// An int computed by an op from the float variable `id`: what only the
+/// pull computes.
+fn int_from_an_op(sources: &mut Vec<Source>, id: &str) -> Operation {
+    Operation::ConvertFloatToInt(OpConvertFloatToInt {
+        label: None,
+        rounding: RoundingMode::Round,
+        float: InputPin::new(variable(sources, id)),
+    })
+}
+
+fn set_float(blackboard: &mut Blackboard, id: &str, value: f64) {
+    set(
+        blackboard,
+        id,
+        ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
+    );
+}
+
+/// A function of one argument it never reads, outputting a red image.
+fn ignoring_its_argument() -> Function {
+    let mut sources = vec![Source::GraphInput {
+        slot: 0,
+        data_type: DataType::Int,
+    }];
+    let color = constant(&mut sources, red());
+    let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+    Function {
+        operations: vec![flat_color(color, size)],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(0))),
+        ..Function::default()
+    }
+}
+
+/// A callee's output key says which arguments it read: an argument it does
+/// not read moves neither the call nor what reads it.
+#[test]
+fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
+    let mut functions = ModuleBuilder::new();
+    let callee = functions.add(ignoring_its_argument()).unwrap();
+    let mut sources = Vec::new();
+    let argument = variable(&mut sources, "x");
+    let entry = Function {
+        operations: vec![Operation::Call(OpCall {
+            label: None,
+            function: callee,
+            arguments: vec![UntypedInputPin { from: argument }],
+            placed_by: None,
+        })],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(0))),
+        ..Function::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set_int(&mut blackboard, "x", 1);
+    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
+    set_int(&mut blackboard, "x", 2);
+    let after = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
+    assert_eq!(after, before);
+    assert_eq!(executed_anywhere(&simulation), 0);
+}
+
+/// A switcher of two scenes selected by the variable `scene`, through an
+/// op: the switcher is op 1.
+fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
+    let mut scenes = ModuleBuilder::new();
+    let red_scene = scenes.add(color_at_render_size(red())).unwrap();
+    let green_scene = scenes.add(color_at_render_size(green())).unwrap();
+    let mut sources = Vec::new();
+    let selector = int_from_an_op(&mut sources, "scene");
+    let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
+    let entry = Function {
+        operations: vec![
+            selector,
+            Operation::Switcher(OpSwitcher {
+                label: None,
+                active_scene: InputPin::new(output_of(0)),
+                reset_time_on_scene_change: InputPin::new(reset),
+                scenes: vec![red_scene, green_scene],
+                transition: None,
+            }),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(1))),
+        ..Function::default()
+    };
+    let runtime = Runtime::new_headless().unwrap();
+    let simulation = runtime
+        .instantiate(Arc::new(scenes.finish(entry).unwrap()))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set_float(&mut blackboard, "scene", 1.0);
+    (runtime, simulation, blackboard)
+}
+
+/// Selectors that wrap to the same scene show the same thing: the switcher
+/// is keyed by the scene it shows, not by its selector.
+#[test]
+fn a_switcher_keys_the_same_for_two_selectors_wrapping_to_one_scene() {
+    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
+    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
+    set_float(&mut blackboard, "scene", 3.0);
+    let after = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(after.key(), before);
+    assert_eq!(first_pixel(&mut runtime, &after), [0, 255, 0, 255]);
+    // The selector, computed again; the switcher found.
+    assert_eq!(simulation.state.executed_ops(), [OpIndex(0)]);
+}
+
+/// The step that switches scenes remembers it before keying the switcher:
+/// the render after it, at the step's size, finds the step's output.
+#[test]
+fn a_render_right_after_a_switching_step_finds_its_output() {
+    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
+    step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set_float(&mut blackboard, "scene", 0.0);
+    step(&mut runtime, &mut simulation, &mut blackboard);
+    let ran_in_the_step = executed_anywhere(&simulation);
+    let shown = render_at(&mut runtime, &simulation, &blackboard, size());
+    assert_eq!(executed_anywhere(&simulation), ran_in_the_step);
+    assert_eq!(first_pixel(&mut runtime, &shown), [255, 0, 0, 255]);
+}
+
+/// A `Live` pull keys a call by what its callee would output, which used to
+/// make a switcher whose selector comes from an op re-run every frame.
+#[test]
+fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
+    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
+    live_step(&mut runtime, &mut simulation, &mut blackboard);
+    live_step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(executed_anywhere(&simulation), 0);
+}
+
+/// Silence, each channel's volume: the body a call per channel.
+fn volume_per_channel() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let body = functions
+        .add(Function {
+            operations: vec![Operation::AudioVolume(OpAudioVolume {
+                label: None,
+                audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+            })],
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Buffer,
+            }],
+            output: Some(FunctionOutput::untyped(output_of(0))),
+            ..Function::default()
+        })
+        .unwrap();
+    let entry = Function {
+        operations: vec![
+            Operation::AudioInput(OpAudioInput {
+                label: None,
+                input_duration: Duration::from_millis(100),
+                output_sample_count: Some(16),
+            }),
+            Operation::PerChannel(OpPerChannel {
+                label: None,
+                audio: InputPin::new(output_of(0)),
+                body,
+            }),
+        ],
+        output: Some(FunctionOutput::untyped(output_of(1))),
+        ..Function::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+#[test]
+fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(volume_per_channel()).unwrap();
+    let mut blackboard = system_blackboard();
+    live_step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_ne!(executed_anywhere(&simulation), 0);
+    live_step(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(executed_anywhere(&simulation), 0);
+}
+
+/// A state written the same red image every step, read the number of steps
+/// the variable `steps` holds, through an op.
+fn reading_a_state_steps_from_an_op() -> Arc<Module> {
+    const STATE: StateId = StateId(3);
+    let mut functions = ModuleBuilder::new();
+    let mut sources = vec![Source::RenderSize];
+    let color = constant(&mut sources, red());
+    let steps = int_from_an_op(&mut sources, "steps");
+    let mut entry = Function {
+        operations: vec![
+            flat_color(color, OutputPinRef::Source(SourceIndex(0))),
+            Operation::StateWrite(OpStateWrite {
+                label: None,
+                id: STATE,
+                next: UntypedInputPin { from: output_of(0) },
+            }),
+            steps,
+            Operation::StateRead(OpStateRead {
+                label: None,
+                id: STATE,
+                steps_ago: InputPin::new(output_of(2)),
+            }),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(3))),
+        ..Function::default()
+    };
+    declare_image_state(&mut functions, &mut entry, STATE, green());
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// Keyed by the entry it samples, not by the step it runs in.
+#[test]
+fn a_state_read_whose_steps_come_from_an_op_is_found_while_its_entry_holds() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(reading_a_state_steps_from_an_op())
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set_float(&mut blackboard, "steps", 1.0);
+    let initial = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(first_pixel(&mut runtime, &initial), [0, 255, 0, 255]);
+    let written = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(first_pixel(&mut runtime, &written), [255, 0, 0, 255]);
+    let again = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!(again.key(), written.key());
+    assert_eq!(executed_anywhere(&simulation), 0);
+}

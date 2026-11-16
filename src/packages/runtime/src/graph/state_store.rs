@@ -19,7 +19,7 @@ pub struct StateHistory {
 }
 
 /// Why a state read misses, and outputs its state's initial value instead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum StateMiss {
     /// `steps_ago` is below 1: the past starts a step back.
     NotInThePast,

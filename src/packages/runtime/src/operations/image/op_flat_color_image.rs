@@ -11,14 +11,9 @@ impl Execute for OpFlatColorImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let color = ctx.resolve(&self.color)?;
         let size = ctx.resolve(&self.size)?.0;
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::flat_color(
-            ctx.output_key(0),
-            color.r,
-            color.g,
-            color.b,
-            color.a,
-            size,
-        ))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(
+            ImageData::flat_color(ctx.output_key(0), color.r, color.g, color.b, color.a, size),
+        )]))
     }
 }
 
@@ -32,7 +27,7 @@ impl OpTraits for OpFlatColorImage {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

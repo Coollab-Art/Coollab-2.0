@@ -19,6 +19,7 @@ mod carry_over;
 mod compute;
 mod in_place;
 mod jobs;
+mod planned_calls;
 mod profiling;
 
 fn shader_module_function(code: &str) -> Function {
@@ -830,8 +831,6 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         };
         let output = output_of_pull(loaded.pull(
             StateAccess::Step(&mut state),
-            loaded.module().entry(),
-            CallPath::entry(),
             std::slice::from_ref(&audio),
             &mut shared,
         ));
@@ -894,13 +893,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();
-        output_of_pull(module.pull(
-            StateAccess::Step(state),
-            module.module().entry(),
-            CallPath::entry(),
-            &[argument],
-            &mut shared,
-        ))
+        output_of_pull(module.pull(StateAccess::Step(state), &[argument], &mut shared))
     };
     call(argument(vec![0.5; 8], 1), &mut state);
     assert_eq!(state.executed_ops(), [OpIndex(0)]);
@@ -1244,11 +1237,5 @@ fn pull_entry(function: Function) -> PulledOutput {
         op_samples: None,
     };
     state.begin_step();
-    output_of_pull(module.pull(
-        StateAccess::Step(&mut state),
-        module.module().entry(),
-        CallPath::entry(),
-        &[],
-        &mut shared,
-    ))
+    output_of_pull(module.pull(StateAccess::Step(&mut state), &[], &mut shared))
 }

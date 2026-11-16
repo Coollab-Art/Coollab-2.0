@@ -23,25 +23,35 @@ impl OpMatchOption {
     pub(crate) const NONE_SLOT: usize = 1;
 }
 
-impl Execute for OpMatchOption {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let outcome = match ctx.resolve_data(self.option.from)? {
+impl OpMatchOption {
+    /// The case the option takes: `some` with the value it holds, or `none`.
+    fn plan(&self, ctx: &PlanContext<'_>) -> Result<CallPlan> {
+        let (slot, arguments) = match ctx.resolve_data(self.option.from)? {
             Data::Option(Some(value)) => {
                 // Keyed by the option holding it, which holds nothing else.
                 let argument = KeyedData {
                     key: ctx.input_key(self.option.from)?,
                     data: *value,
                 };
-                ctx.call(Self::SOME_SLOT, &[argument])?
+                (Self::SOME_SLOT, vec![PlannedArgument::Value(argument)])
             }
-            Data::Option(None) => ctx.call(Self::NONE_SLOT, &[])?,
+            Data::Option(None) => (Self::NONE_SLOT, Vec::new()),
             other => {
                 return Err(internal_error!(
                     "a match on an option was fed {other:?} (compiler bug)"
                 ));
             }
         };
-        Ok(outcome.into())
+        Ok(CallPlan::calls(
+            Key::of(&slot),
+            vec![PlannedCall { slot, arguments }],
+        ))
+    }
+}
+
+impl Execute for OpMatchOption {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        Ok(ctx.make_planned_call(0)?.into())
     }
 }
 
@@ -56,12 +66,10 @@ impl OpTraits for OpMatchOption {
         config_key: |op, _| Ok(Key::of(op)),
         // `SOME_SLOT` then `NONE_SLOT`.
         call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.some, op.none])),
-        // Which case runs is read off the option, which the pull computes:
-        // in `Live`, a match with a case that may run jobs is volatile, so it
-        // and its readers are keyed anew every pull.
-        // TODO(Runtime) The lazy pull ("C", `Runtime.md` in the vault)
-        // decides the match when it reaches it, with the option at hand.
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Unknown),
+        planner: Some(Planner {
+            inputs: |op| vec![op.option.from],
+            plan: |op, ctx| op.plan(ctx),
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

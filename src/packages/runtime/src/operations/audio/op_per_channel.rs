@@ -12,20 +12,35 @@ pub struct OpPerChannel {
     pub body: FunctionId,
 }
 
-impl Execute for OpPerChannel {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+impl OpPerChannel {
+    /// A call per channel, with the channel's buffer.
+    fn plan(&self, ctx: &PlanContext<'_>) -> Result<CallPlan> {
         let audio_key = ctx.input_key(self.audio.from)?;
         let channels = ctx.resolve(&self.audio)?.into_channels();
+        let count = channels.len();
+        let calls = channels
+            .into_iter()
+            .enumerate()
+            .map(|(index, channel)| PlannedCall {
+                // Called per channel, so each keeps its own state, and keyed
+                // per channel, so the body's ops run for each.
+                slot: index,
+                arguments: vec![PlannedArgument::Value(KeyedData {
+                    key: Key::of(&(audio_key, index)),
+                    data: Data::Buffer(channel),
+                })],
+            })
+            .collect();
+        Ok(CallPlan::calls(Key::of(&count), calls))
+    }
+}
 
-        let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(channels.len());
-        for (index, channel) in channels.into_iter().enumerate() {
-            // Keyed per channel, so the body's ops run for each,
-            // and called per channel, so each keeps its own state.
-            let argument = KeyedData {
-                key: Key::of(&(audio_key, index)),
-                data: Data::Buffer(channel),
-            };
-            let CallOutcome::Output(output) = ctx.call(index, &[argument])? else {
+impl Execute for OpPerChannel {
+    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let count = ctx.planned_call_count();
+        let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(count);
+        for index in 0..count {
+            let CallOutcome::Output(output) = ctx.make_planned_call(index)? else {
                 return Ok(ExecuteOutcome::Pending);
             };
             match output.data {
@@ -58,8 +73,10 @@ impl OpTraits for OpPerChannel {
         config_key: |op, _| Ok(Key::of(op)),
         // Called at the slot of each channel.
         call_slots: |op, _| Ok(CallSlots::Repeated(op.body)),
-        // How many channels it calls for is known once the buffer is.
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Unknown),
+        planner: Some(Planner {
+            inputs: |op| vec![op.audio.from],
+            plan: |op, ctx| op.plan(ctx),
+        }),
         audio_input_duration: |_| None,
         unsupported: || None,
     };

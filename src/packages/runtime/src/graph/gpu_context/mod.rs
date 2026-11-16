@@ -6,10 +6,9 @@ mod resolve;
 use crate::Counter;
 use crate::audio::AudioCapture;
 use crate::gpu::texture_blitter::TextureBlitter;
-use crate::graph::PullKind;
+use crate::graph::loaded_module::{DecidedCall, make_call};
 use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
-use crate::operations::SwitcherState;
 use crate::prelude::*;
 use std::path::Path;
 use utils::lock;
@@ -137,6 +136,8 @@ pub struct GpuContext<'a> {
     /// reader, each read by one of its pins alone: what `take` returns by
     /// value, `None` once taken.
     handed_over: Vec<((OpIndex, usize), Option<Data>)>,
+    /// The calls the op's plan decided, which its `execute` makes.
+    calls: Vec<DecidedCall<'a>>,
     /// The running op's key.
     op_key: Key,
     /// What degrades the op's output: its own warnings, and those of the
@@ -144,8 +145,8 @@ pub struct GpuContext<'a> {
     warnings: Vec<Error>,
 }
 
-/// What `ctx.call` gave an op: the callee's output (its warnings already the
-/// op's), or pending.
+/// What a planned call gave an op: the callee's output (its warnings already
+/// the op's), or pending.
 #[derive(Debug)]
 pub enum CallOutcome {
     Output(KeyedData),
@@ -170,6 +171,7 @@ impl<'a> GpuContext<'a> {
         scope: CallScope<'a>,
         inputs: PinResolver<'a>,
         handed_over: Vec<((OpIndex, usize), Option<Data>)>,
+        calls: Vec<DecidedCall<'a>>,
         op_key: Key,
     ) -> Self {
         Self {
@@ -177,32 +179,41 @@ impl<'a> GpuContext<'a> {
             scope,
             inputs,
             handed_over,
+            calls,
             op_key,
             warnings: Vec::new(),
         }
     }
 
-    /// Makes the op's `slot`-th call (a switcher's scene, a channel), which
-    /// runs what `Operation::call_slots` says, with `arguments`: each slot
-    /// keeps a state of its own. Its warnings become the op's.
-    pub fn call(&mut self, slot: usize, arguments: &[KeyedData]) -> Result<CallOutcome> {
-        let (function, path) = self
-            .scope
-            .path
-            .call_at(self.scope.function, self.scope.op, slot)?;
-        let pulled = self.scope.module.pull(
+    /// The calls the call that ran the op did not make, its plan's: what
+    /// the pull puts back.
+    pub(crate) fn into_unmade_calls(self) -> (Vec<DecidedCall<'a>>, StateAccess<'a>) {
+        (self.calls, self.scope.state)
+    }
+
+    /// How many calls the op's plan decided.
+    pub fn planned_call_count(&self) -> usize {
+        self.calls.len()
+    }
+
+    /// Makes the `index`-th call the op's plan decided (a switcher's scene, a
+    /// channel), at most once: a call made again, or read by a later one,
+    /// gives the same output. Its warnings become the op's.
+    pub fn make_planned_call(&mut self, index: usize) -> Result<CallOutcome> {
+        let (inputs, handed_over) = (&self.inputs, &self.handed_over);
+        let made = make_call(
+            &mut self.calls,
+            index,
+            self.scope.module,
             self.scope.state.reborrow(),
-            function,
-            path,
-            arguments,
             &mut self.shared.reborrow(),
+            &|from| resolve::resolve_data(inputs, handed_over, from),
         )?;
-        let Pulled::Ready(output) = pulled else {
-            return Ok(CallOutcome::Pending);
-        };
-        let output = output.internal_context("a called function has no output")?;
-        self.warnings.extend(output.warnings);
-        Ok(CallOutcome::Output(output.data))
+        self.warnings.extend(made.warnings);
+        Ok(match made.output {
+            Some(output) => CallOutcome::Output(output),
+            None => CallOutcome::Pending,
+        })
     }
 
     /// Something that degrades the op's output without failing it: it
@@ -243,16 +254,6 @@ impl<'a> GpuContext<'a> {
         Ok(())
     }
 
-    // HACK(Switcher) Its one reader, which decides what to change itself
-    // until its PinSemantic redesign.
-    pub(crate) fn pull_kind(&self) -> PullKind {
-        self.scope.state.pull_kind()
-    }
-
-    pub(crate) fn is_step(&self) -> bool {
-        self.pull_kind() == PullKind::Step
-    }
-
     /// Runs `work` with what the running op keeps between frames, under its
     /// call and position - a fresh `State` the first time - and keeps it for
     /// the next frame, whatever `work` returns. A render may run it too: what
@@ -273,31 +274,6 @@ impl<'a> GpuContext<'a> {
         let output = work(&mut state, self);
         lock(&self.scope.state.read().op_memory).insert(key, state);
         output
-    }
-
-    // HACK(Switcher) Until its PinSemantic redesign, a switcher keeps a state
-    // of its own, under its call path and position.
-    pub(crate) fn switcher_state(&self) -> Option<&SwitcherState> {
-        self.scope
-            .state
-            .read()
-            .switchers
-            .get(&(self.scope.path.clone(), self.scope.op))
-    }
-
-    /// The switcher's state, to change - which moves its version, and so
-    /// its key: a step's work, an error in a render.
-    pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
-        let key = (self.scope.path.clone(), self.scope.op);
-        let state = self
-            .scope
-            .state
-            .changeable()?
-            .switchers
-            .entry(key)
-            .or_default();
-        state.version += 1;
-        Ok(state)
     }
 
     /// What the running op is called (`Operation::display_label`).

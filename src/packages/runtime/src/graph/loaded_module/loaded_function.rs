@@ -22,12 +22,14 @@ pub(super) struct LoadedFunction {
     pub(super) constant_keys: Vec<Option<Key>>,
     pub(super) plan: ExecutionPlan,
     /// What the function reads from outside its arguments - variables, the
-    /// render size, files - its callees' included: what an op calling it
-    /// folds into its key. Sorted: it is hashed in this order.
+    /// render size, files - its callees' included. Sorted.
     pub(super) leaves: Vec<ExternalLeaf>,
-    /// An op of the function, or of a function it calls, is a job: its
-    /// output may be loading.
-    pub(super) may_run_jobs: bool,
+    /// The arguments whose data a pull of the function reads while it decides
+    /// its ops, before it runs any (`CallPull::decide`): those feeding an
+    /// op's plan, or what an op passes to a callee reading its own while
+    /// deciding. Its caller gives it their data along with their keys.
+    /// Sorted.
+    pub(super) arguments_read_while_deciding: Vec<usize>,
     /// A call of it can run in a module's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
@@ -96,12 +98,14 @@ pub(super) struct ExecutionPlan {
     /// scene not shown - so a warm-up failure is left for the frame that
     /// needs it.
     pub(super) reads_files: Vec<bool>,
-    /// What the functions each op calls read from outside their arguments,
-    /// which the op's key folds in: its own inputs do not show it.
-    pub(super) callee_leaves: Vec<Vec<ExternalLeaf>>,
-    /// A function the op calls runs jobs.
-    pub(super) calls_job_functions: Vec<bool>,
     pub(super) calls_at_load: Vec<CallsAtLoad>,
+    /// The input pins whose data each op's plan reads (`Operation::plan_inputs`).
+    pub(super) plan_inputs: Vec<Vec<OutputPinRef>>,
+    /// The op's data is read while the pull decides another op, before
+    /// running anything: it feeds a plan input, or an argument a callee reads
+    /// while deciding. Published whenever it runs, so the next pull finds it
+    /// rather than run it again just to decide.
+    pub(super) feeds_plan: Vec<bool>,
 }
 
 impl LoadedFunction {
@@ -114,6 +118,12 @@ impl LoadedFunction {
         verify_operand_order(&function)?;
         for operation in &function.operations {
             operation.verify_supported()?;
+            if operation.makes_calls() == (operation.call_slots(&function)? == CallSlots::None) {
+                return Err(internal_error!(
+                    "operation \"{}\" has call slots but no planner, or a planner but no call slot",
+                    operation.display_label()
+                ));
+            }
             if let Some(placeholder) = operation.placeholder_while_pending() {
                 placeholder.build_ahead();
             }
@@ -143,10 +153,24 @@ impl LoadedFunction {
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
-        let (plan, op_leaves) = ExecutionPlan::new(&function, &callees);
-        let may_run_jobs = plan.calls_job_functions.contains(&true)
-            || function.operations.iter().any(Operation::is_job);
+        // A function an op calls reads arguments while deciding.
+        let callees_decide_on_arguments: Vec<bool> = callees
+            .iter()
+            .map(|callees| {
+                callees
+                    .iter()
+                    .any(|callee| !callee.arguments_read_while_deciding.is_empty())
+            })
+            .collect();
+        let (plan, op_leaves) =
+            ExecutionPlan::new(&function, &callees, &callees_decide_on_arguments);
         let leaves = external_leaves(&function, &plan.reachable_in_step, &op_leaves);
+        let arguments_read_while_deciding = arguments_read_while_deciding(
+            &function,
+            &plan,
+            &callees_decide_on_arguments,
+            &op_leaves,
+        );
         // What its callees read is in its leaves already.
         let runs_at_load = !leaves.iter().any(ExternalLeaf::is_provided_by_a_frame)
             && function
@@ -171,7 +195,7 @@ impl LoadedFunction {
             id,
             plan,
             leaves,
-            may_run_jobs,
+            arguments_read_while_deciding,
             runs_at_load,
             retentions,
             function,
@@ -197,6 +221,43 @@ fn callee_leaves(callees: &[Vec<&LoadedFunction>]) -> Vec<Vec<ExternalLeaf>> {
             from_callees
         })
         .collect()
+}
+
+/// `LoadedFunction::arguments_read_while_deciding`: over every op a step
+/// may decide, the arguments its plan inputs come from, and every argument
+/// it reads when a function it calls reads arguments while deciding.
+fn arguments_read_while_deciding(
+    function: &Function,
+    plan: &ExecutionPlan,
+    callees_decide_on_arguments: &[bool],
+    op_leaves: &[HashSet<Leaf>],
+) -> Vec<usize> {
+    let pin_leaves = |from: &OutputPinRef| -> Vec<Leaf> {
+        match from {
+            OutputPinRef::Operation { op, .. } => op_leaves[op.0].iter().cloned().collect(),
+            OutputPinRef::Source(source) => source_leaf(&function.sources[source.0])
+                .into_iter()
+                .collect(),
+        }
+    };
+    let mut read = BTreeSet::new();
+    for index in 0..function.operations.len() {
+        if !plan.reachable_in_step[index] {
+            continue;
+        }
+        let mut leaves: Vec<Leaf> = plan.plan_inputs[index]
+            .iter()
+            .flat_map(pin_leaves)
+            .collect();
+        if callees_decide_on_arguments[index] {
+            leaves.extend(op_leaves[index].iter().cloned());
+        }
+        read.extend(leaves.into_iter().filter_map(|leaf| match leaf {
+            Leaf::Argument(slot) => Some(slot),
+            Leaf::External(_) => None,
+        }));
+    }
+    read.into_iter().collect()
 }
 
 /// What each op's key depends on from outside it, its operands' and the
@@ -260,9 +321,14 @@ impl ExecutionPlan {
         }
     }
 
-    /// The plan of `function`, whose ops call `callees`, loaded; and what
-    /// each op's key depends on from outside it (`op_leaves`).
-    fn new(function: &Function, callees: &[Vec<&LoadedFunction>]) -> (Self, Vec<HashSet<Leaf>>) {
+    /// The plan of `function`, whose ops call `callees`, loaded - some of
+    /// which read arguments while deciding, by op; and what each op's key
+    /// depends on from outside it (`op_leaves`).
+    fn new(
+        function: &Function,
+        callees: &[Vec<&LoadedFunction>],
+        callees_decide_on_arguments: &[bool],
+    ) -> (Self, Vec<HashSet<Leaf>>) {
         let count = function.operations.len();
         let callee_leaves = callee_leaves(callees);
         let op_leaves = op_leaves(function, &callee_leaves);
@@ -279,17 +345,31 @@ impl ExecutionPlan {
         let reachable = reachable_ops(function, &is_root);
         let reachable_in_render = reachable_ops(function, &is_output);
         let (consumers, output_last_reader) = readers(function, &reachable);
-        let publishes = publishing_ops(function, &reachable, &is_root, &consumers, &op_leaves);
+        let plan_inputs: Vec<Vec<OutputPinRef>> = function
+            .operations
+            .iter()
+            .map(Operation::plan_inputs)
+            .collect();
+        let feeds_plan = feeding_plans(
+            function,
+            &reachable,
+            &plan_inputs,
+            callees_decide_on_arguments,
+        );
+        let publishes = publishing_ops(
+            function,
+            &reachable,
+            &is_root,
+            &consumers,
+            &op_leaves,
+            &feeds_plan,
+        );
         let handed_over_to =
             handed_over_outputs(function, output_last_reader, &is_root, &publishes);
         let operands: Vec<Vec<OpIndex>> = function
             .operations
             .iter()
             .map(Operation::input_operations)
-            .collect();
-        let calls_job_functions = callees
-            .iter()
-            .map(|callees| callees.iter().any(|callee| callee.may_run_jobs))
             .collect();
         let calls_at_load = callees
             .iter()
@@ -313,9 +393,9 @@ impl ExecutionPlan {
             publishes,
             last_reader: last_readers(&consumers),
             handed_over_to,
-            callee_leaves,
-            calls_job_functions,
             calls_at_load,
+            plan_inputs,
+            feeds_plan,
         };
         (plan, op_leaves)
     }
@@ -343,16 +423,44 @@ fn readers(function: &Function, reachable: &[bool]) -> (Vec<Vec<OpIndex>>, Reade
     (consumers, output_last_reader)
 }
 
+/// `ExecutionPlan::feeds_plan`.
+fn feeding_plans(
+    function: &Function,
+    reachable: &[bool],
+    plan_inputs: &[Vec<OutputPinRef>],
+    callees_decide_on_arguments: &[bool],
+) -> Vec<bool> {
+    let mut feeds = vec![false; function.operations.len()];
+    for (index, operation) in function.operations.iter().enumerate() {
+        if !reachable[index] {
+            continue;
+        }
+        for from in &plan_inputs[index] {
+            if let OutputPinRef::Operation { op, .. } = from {
+                feeds[op.0] = true;
+            }
+        }
+        if callees_decide_on_arguments[index] {
+            for operand in operation.input_operations() {
+                feeds[operand.0] = true;
+            }
+        }
+    }
+    feeds
+}
+
 /// `ExecutionPlan::publishes`: a root's output, a job's - slow to compute
 /// again, and what stands in for the op while its next job runs is found
-/// there - and one a consumer re-reads while it stays valid, its key moving
-/// with fewer leaves than the consumer's.
+/// there - one read while deciding another op, and one a consumer re-reads
+/// while it stays valid, its key moving with fewer leaves than the
+/// consumer's.
 fn publishing_ops(
     function: &Function,
     reachable: &[bool],
     is_root: &[bool],
     consumers: &[Vec<OpIndex>],
     op_leaves: &[HashSet<Leaf>],
+    feeds_plan: &[bool],
 ) -> Vec<bool> {
     function
         .operations
@@ -364,6 +472,7 @@ fn publishing_ops(
                 && !operation.is_callee_output()
                 && (is_root[index]
                     || operation.is_job()
+                    || feeds_plan[index]
                     || consumers[index]
                         .iter()
                         .any(|consumer| !op_leaves[consumer.0].is_subset(&op_leaves[index])))

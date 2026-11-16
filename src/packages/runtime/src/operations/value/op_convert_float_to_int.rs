@@ -19,9 +19,9 @@ pub struct OpConvertFloatToInt {
 impl Execute for OpConvertFloatToInt {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let float = ctx.resolve(&self.float)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Int(IntValue(
-            float_as_int(float.0, self.rounding),
-        )))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Int(
+            IntValue(float_as_int(float.0, self.rounding)),
+        ))]))
     }
 }
 
@@ -35,7 +35,7 @@ impl OpTraits for OpConvertFloatToInt {
         key_kind: |_| KeyKind::Pure,
         config_key: |op, _| Ok(Key::of(op)),
         call_slots: |_, _| Ok(CallSlots::None),
-        predicted_calls: |_, _, _| Ok(PredictedCalls::Known(Vec::new())),
+        planner: None,
         audio_input_duration: |_| None,
         unsupported: || None,
     };

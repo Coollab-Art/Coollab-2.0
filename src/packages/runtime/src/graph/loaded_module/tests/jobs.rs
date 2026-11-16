@@ -6,6 +6,7 @@ use super::*;
 use crate::jobs::{
     Await, AwaitedEvaluation, Job, JobCompleter, JobHandle, Live, LiveEvaluation, Spawn,
 };
+use crate::operations::{OpConvertFloatToInt, OpEmbeddedFile, RoundingMode};
 use crate::{OpOutcome, OpProfiler};
 use std::future::Future;
 use std::path::PathBuf;
@@ -231,10 +232,7 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
     Arc::new(functions.finish(entry).unwrap())
 }
 
-// TODO(Runtime) The lazy pull ("C") decides the match when it reaches it:
-// the match is then keyed by the case it takes, and this passes again.
 #[test]
-#[ignore = "the match on the read file is volatile in Live: it and its readers are keyed anew every pull"]
 fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     let folder = tempfile::tempdir().unwrap();
     let small_red = image_file(folder.path(), "red.png", RED, 2);
@@ -258,7 +256,8 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     assert_eq!(simulation.state.executed_ops(), []);
 
     // The frame's other ops still run, from the previous file, which is
-    // neither read nor decoded again.
+    // neither read nor decoded again: the match makes its call again, whose
+    // decode is found.
     set_tint(&mut blackboard, green());
     let (key, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
     assert!(loading);
@@ -266,7 +265,12 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     assert_ne!(key, from_red_file);
     let executed = simulation.state.executed_ops();
     assert!(executed.contains(&OpIndex(3)));
-    assert!(!executed.contains(&OpIndex(0)) && !executed.contains(&OpIndex(1)));
+    assert!(!executed.contains(&OpIndex(0)));
+    assert!(
+        lock(&simulation.state.executed)
+            .iter()
+            .all(|(path, _)| *path == CallPath::entry())
+    );
 
     // The read, then the decode.
     let mut loading = true;
@@ -278,6 +282,158 @@ fn live_serves_the_previous_file_under_its_old_key_while_the_next_one_loads() {
     // Keyed by the new file: computed again.
     assert!(simulation.state.executed_ops().contains(&OpIndex(3)));
     assert_ne!(key, from_red_file);
+}
+
+/// The file the `path` variable names, matched: its bytes as they are, or
+/// none - then decoded by the entry, out of the match: a decode keyed by a
+/// call's output.
+fn decoding_a_matched_file() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let as_they_are = functions
+        .add(Function {
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Bytes,
+            }],
+            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
+                0,
+            )))),
+            ..Function::default()
+        })
+        .unwrap();
+    let no_bytes = functions
+        .add(Function {
+            operations: vec![Operation::EmbeddedFile(OpEmbeddedFile {
+                label: None,
+                data: Arc::new(Vec::new()),
+                content_hash: 0,
+            })],
+            output: Some(FunctionOutput::untyped(output_of(0))),
+            ..Function::default()
+        })
+        .unwrap();
+    let mut sources = Vec::new();
+    let path = variable(&mut sources, "path");
+    let entry = Function {
+        operations: vec![
+            Operation::LoadFile(OpLoadFile {
+                label: None,
+                path: InputPin::new(path),
+                is_hot_reloaded: false,
+                content_hash: None,
+            }),
+            Operation::MatchOption(OpMatchOption {
+                label: None,
+                option: UntypedInputPin { from: output_of(0) },
+                some: as_they_are,
+                none: no_bytes,
+                placeholder_while_pending: None,
+            }),
+            Operation::DecodeImage(OpDecodeImage {
+                label: None,
+                data: InputPin::new(output_of(1)),
+            }),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(2))),
+        ..Function::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The match is decided once the file is read, and keyed by its case: the
+/// decode reading it is a job like any other, found again once done.
+#[test]
+fn a_live_decode_of_a_matched_file_is_found_once_done() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime.instantiate(decoding_a_matched_file()).unwrap();
+    let mut blackboard = system_blackboard();
+    set_path(&mut blackboard, &red);
+    let mut pixel = TRANSPARENT;
+    let mut loading = true;
+    while loading {
+        spawner.release();
+        (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    assert_eq!(pixel, RED);
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (RED, false));
+    assert!(lock(&simulation.state.executed).is_empty());
+}
+
+/// A switcher of one scene loading the file the `path` variable names,
+/// selected through an op by the float variable `scene`.
+fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = {
+        let mut sources = Vec::new();
+        let path = variable(&mut sources, "path");
+        let operations = load_image(&mut functions, path, None).into();
+        functions
+            .add(Function {
+                operations,
+                sources,
+                output: Some(FunctionOutput::untyped(output_of(1))),
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let mut sources = Vec::new();
+    let selected = variable(&mut sources, "scene");
+    let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
+    let entry = Function {
+        operations: vec![
+            Operation::ConvertFloatToInt(OpConvertFloatToInt {
+                label: None,
+                rounding: RoundingMode::Round,
+                float: InputPin::new(selected),
+            }),
+            Operation::Switcher(OpSwitcher {
+                label: None,
+                active_scene: InputPin::new(output_of(0)),
+                reset_time_on_scene_change: InputPin::new(reset),
+                scenes: vec![scene],
+                transition: None,
+            }),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(1))),
+        ..Function::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The switcher is keyed by its scene's stand-in, which holds while the file
+/// loads: nothing runs again meanwhile.
+#[test]
+fn a_switcher_selected_by_an_op_shows_its_loading_scenes_stand_in_and_runs_nothing_more() {
+    let folder = tempfile::tempdir().unwrap();
+    let red = image_file(folder.path(), "red.png", RED, 4);
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(switching_to_a_loading_scene_by_an_op())
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set_path(&mut blackboard, &red);
+    set(
+        &mut blackboard,
+        "scene",
+        ValueWithMetadata::Float(FloatValue(0.0), FloatMetadata::default()),
+    );
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (TRANSPARENT, true));
+    let (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    assert_eq!((pixel, loading), (TRANSPARENT, true));
+    assert!(lock(&simulation.state.executed).is_empty());
+    let mut loading = true;
+    let mut pixel = TRANSPARENT;
+    while loading {
+        spawner.release();
+        (_, pixel, loading) = live_frame(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    assert_eq!(pixel, RED);
 }
 
 #[test]

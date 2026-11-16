@@ -133,16 +133,27 @@ impl GpuContext<'_> {
     /// Resolve a pin to its `Data`, its type unchecked: what `resolve` builds
     /// on. An op calls it only for an untyped pin.
     pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
-        // A handed-over operand has left the transients, so an op resolving
-        // it instead of taking it reads it here.
-        if let Some((_, slot)) = self
-            .handed_over_index(from)
-            .and_then(|index| self.handed_over.get(index))
-        {
-            return slot.clone().with_internal_context(|| {
-                format!("the pin reading {from:?} was resolved after being taken")
-            });
-        }
-        self.inputs.resolve_data(from)
+        resolve_data(&self.inputs, &self.handed_over, from)
+    }
+}
+
+/// What feeds `from`, read from `inputs` or, for an operand `handed_over` to
+/// the op, which has left the transients, from there.
+pub(super) fn resolve_data(
+    inputs: &PinResolver<'_>,
+    handed_over: &[((OpIndex, usize), Option<Data>)],
+    from: OutputPinRef,
+) -> Result<Data> {
+    let OutputPinRef::Operation { op, output } = from else {
+        return inputs.resolve_data(from);
+    };
+    match handed_over
+        .iter()
+        .find(|(handed, _)| *handed == (op, output))
+    {
+        Some((_, slot)) => slot.clone().with_internal_context(|| {
+            format!("the pin reading {from:?} was resolved after being taken")
+        }),
+        None => inputs.resolve_data(from),
     }
 }
