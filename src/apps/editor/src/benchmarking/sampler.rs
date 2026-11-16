@@ -57,7 +57,7 @@ impl Sampler {
         )?;
         let allocations = allocations_on_this_thread() - allocations_before;
         Ok(ScenarioMeasurements {
-            time: Measurement::from_samples(&samples, &[]),
+            cpu: Measurement::from_samples(&samples),
             heap_peak_bytes: self
                 .allocator
                 .counts()

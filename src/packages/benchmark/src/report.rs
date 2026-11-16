@@ -78,15 +78,53 @@ pub struct TestMeasurements {
     pub instantiate: Measurement,
     /// Its first frame on an empty store, instantiation left out: what
     /// opening it costs, shaders and pipelines made included.
-    pub cold_first_frame: Measurement,
+    pub cold_first_frame: FrameMeasurement,
     /// A fresh simulation, instantiation included, and its first frame on a
     /// store holding only device objects: every op that computes runs again,
     /// none that compiles. How expensive the graph is.
-    pub warm_first_frame: Measurement,
+    pub warm_first_frame: FrameMeasurement,
     /// A frame after that, as the app makes them: only what changed runs (an
     /// animated graph's time-dependent ops; a static one's next to nothing).
-    pub steady_frame: Measurement,
+    pub steady_frame: FrameMeasurement,
     pub memory: MemoryMeasurements,
+}
+
+/// A frame's work, on each side: never the wait for the GPU to be done,
+/// which swings between runs by a factor of several with the GPU's clocks
+/// (`245-Frame Time Without the GPU Wait.md`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FrameMeasurement {
+    /// From the step to the frame submitted: deciding, recording, and the
+    /// jobs it awaits.
+    pub cpu: Measurement,
+    /// The GPU's own time, from its timestamps: `None` on a device without.
+    pub gpu: Option<Measurement>,
+}
+
+impl FrameMeasurement {
+    /// One sample per frame on the CPU, and on the GPU when it timed them.
+    pub fn from_samples(cpu: &[Duration], gpu: &[Duration]) -> Self {
+        Self {
+            cpu: Measurement::from_samples(cpu),
+            gpu: (!gpu.is_empty()).then(|| Measurement::from_samples(gpu)),
+        }
+    }
+}
+
+/// Where a phase's time went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Clock {
+    Cpu,
+    Gpu,
+}
+
+impl std::fmt::Display for Clock {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Cpu => "CPU",
+            Self::Gpu => "GPU",
+        })
+    }
 }
 
 /// A timed phase of a test.
@@ -118,13 +156,19 @@ impl std::fmt::Display for Phase {
 }
 
 impl TestMeasurements {
-    pub fn phase(&self, phase: Phase) -> &Measurement {
-        match phase {
-            Phase::Compile => &self.compile,
-            Phase::Instantiate => &self.instantiate,
+    /// The time `phase` took on `clock`: `None` on the GPU for a phase run on
+    /// the CPU alone, or a device without timestamps.
+    pub fn phase(&self, phase: Phase, clock: Clock) -> Option<&Measurement> {
+        let frame = match phase {
+            Phase::Compile => return (clock == Clock::Cpu).then_some(&self.compile),
+            Phase::Instantiate => return (clock == Clock::Cpu).then_some(&self.instantiate),
             Phase::ColdFirstFrame => &self.cold_first_frame,
             Phase::WarmFirstFrame => &self.warm_first_frame,
             Phase::SteadyFrame => &self.steady_frame,
+        };
+        match clock {
+            Clock::Cpu => Some(&frame.cpu),
+            Clock::Gpu => frame.gpu.as_ref(),
         }
     }
 }
@@ -151,7 +195,7 @@ pub struct MemoryMeasurements {
     pub resident_bytes: Option<u64>,
 }
 
-/// One phase's samples, and what they say.
+/// One series of samples, and what they say.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Measurement {
     pub samples_in_nanoseconds: Vec<u64>,
@@ -160,13 +204,10 @@ pub struct Measurement {
     pub mad_in_milliseconds: f64,
     pub p95_in_milliseconds: f64,
     pub min_in_milliseconds: f64,
-    /// The median of the GPU's time for each sample, where the device has
-    /// timestamps.
-    pub gpu_median_in_milliseconds: Option<f64>,
 }
 
 impl Measurement {
-    pub fn from_samples(samples: &[Duration], gpu_samples: &[Duration]) -> Self {
+    pub fn from_samples(samples: &[Duration]) -> Self {
         let milliseconds: Vec<f64> = samples.iter().copied().map(in_milliseconds).collect();
         Self {
             samples_in_nanoseconds: samples
@@ -177,13 +218,6 @@ impl Measurement {
             mad_in_milliseconds: median_absolute_deviation(&milliseconds).unwrap_or(0.0),
             p95_in_milliseconds: quantile(&milliseconds, 0.95).unwrap_or(0.0),
             min_in_milliseconds: quantile(&milliseconds, 0.0).unwrap_or(0.0),
-            gpu_median_in_milliseconds: median(
-                &gpu_samples
-                    .iter()
-                    .copied()
-                    .map(in_milliseconds)
-                    .collect::<Vec<f64>>(),
-            ),
         }
     }
 
@@ -195,11 +229,13 @@ impl Measurement {
     }
 }
 
-/// A phase of a test that changed significantly between two runs.
+/// A phase of a test that changed significantly between two runs, on one
+/// clock.
 #[derive(Debug, Clone)]
 pub struct Change {
     pub test: String,
     pub phase: Phase,
+    pub clock: Clock,
     pub comparison: Comparison,
 }
 
@@ -228,14 +264,21 @@ impl BenchmarkReport {
                 continue;
             };
             for phase in Phase::REPEATED {
-                if let Some(comparison) =
-                    significant_change(before_test.phase(phase), after_test.phase(phase))
-                {
-                    changes.push(Change {
-                        test: test.clone(),
-                        phase,
-                        comparison,
-                    });
+                for clock in [Clock::Cpu, Clock::Gpu] {
+                    let (Some(before), Some(after)) = (
+                        before_test.phase(phase, clock),
+                        after_test.phase(phase, clock),
+                    ) else {
+                        continue;
+                    };
+                    if let Some(comparison) = significant_change(before, after) {
+                        changes.push(Change {
+                            test: test.clone(),
+                            phase,
+                            clock,
+                            comparison,
+                        });
+                    }
                 }
             }
         }
@@ -255,8 +298,9 @@ pub struct ScenarioReport {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScenarioMeasurements {
-    /// Each sample of its action.
-    pub time: Measurement,
+    /// Each sample of its action, on the UI thread: what it never waits
+    /// for, the GPU's work, is left out.
+    pub cpu: Measurement,
     /// The most heap held at once while it ran, above what was held when it
     /// began.
     pub heap_peak_bytes: u64,
@@ -287,7 +331,7 @@ impl ScenarioReport {
                 let before = before.scenarios.get(scenario)?;
                 Some(ScenarioChange {
                     scenario: scenario.clone(),
-                    comparison: significant_change(&before.time, &after.time)?,
+                    comparison: significant_change(&before.cpu, &after.cpu)?,
                 })
             })
             .collect())
@@ -358,6 +402,7 @@ pub fn read_report<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
         .with_context(|| format!("there is no benchmark report at {}", path.display()))?;
     serde_json::from_slice(&bytes)
         .with_context(|| format!("{} is no benchmark report of this kind", path.display()))
+        .fix("a report an older bench wrote may have another shape: run the bench again with `--out`")
 }
 
 #[cfg(test)]
@@ -379,8 +424,8 @@ mod tests {
         let samples: Vec<Duration> = (0..30)
             .map(|index| Duration::from_secs_f64(warm_milliseconds(index) / 1000.0))
             .collect();
-        let measurement = Measurement::from_samples(&samples, &[]);
-        let one = Measurement::from_samples(&[Duration::from_millis(1)], &[]);
+        let measurement = FrameMeasurement::from_samples(&samples, &[]);
+        let one = Measurement::from_samples(&[Duration::from_millis(1)]);
         BenchmarkReport {
             power: PowerState::default(),
             machine: machine(gpu),
@@ -390,7 +435,10 @@ mod tests {
                 TestMeasurements {
                     compile: one.clone(),
                     instantiate: one.clone(),
-                    cold_first_frame: one.clone(),
+                    cold_first_frame: FrameMeasurement {
+                        cpu: one.clone(),
+                        gpu: None,
+                    },
                     warm_first_frame: measurement.clone(),
                     steady_frame: measurement,
                     memory: MemoryMeasurements::default(),
@@ -412,6 +460,43 @@ mod tests {
                 .iter()
                 .any(|change| change.phase == Phase::WarmFirstFrame),
             "{changes:?}"
+        );
+    }
+
+    /// `report`, its steady frames timed on the GPU too.
+    fn with_gpu(mut report: BenchmarkReport, gpu_milliseconds: f64) -> BenchmarkReport {
+        let samples: Vec<Duration> = (0..30_u32)
+            .map(|index| {
+                Duration::from_secs_f64((gpu_milliseconds + f64::from(index % 5) * 0.01) / 1000.0)
+            })
+            .collect();
+        for test in report.tests.values_mut() {
+            test.steady_frame.gpu = Some(Measurement::from_samples(&samples));
+        }
+        report
+    }
+
+    /// The GPU side compared on its own: a slower GPU is a change of the GPU
+    /// alone, and a run timing no GPU compares its CPU only.
+    #[test]
+    fn a_slower_gpu_is_a_change_on_the_gpu_clock() {
+        let cpu = |index| 10.0 + f64::from(index % 5) * 0.1;
+        let before = with_gpu(report("gpu", cpu), 1.0);
+        let changes = with_gpu(report("gpu", cpu), 2.0)
+            .changes_since(&before)
+            .unwrap();
+        assert!(!changes.is_empty());
+        assert!(
+            changes
+                .iter()
+                .all(|change| change.clock == Clock::Gpu && change.phase == Phase::SteadyFrame),
+            "{changes:?}"
+        );
+        assert!(
+            report("gpu", cpu)
+                .changes_since(&before)
+                .unwrap()
+                .is_empty()
         );
     }
 

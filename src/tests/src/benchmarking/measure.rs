@@ -7,7 +7,9 @@ use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
 use crate::run_tests::{advance, build_test_blackboard, compile_source};
 use crate::test_definition::{TestDef, TestOutput, Variant};
-use benchmark::{Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise};
+use benchmark::{
+    FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
+};
 use colored::Colorize;
 use runtime::operations::prelude::Module;
 use runtime::{OpProfiler, PullKind, Simulation};
@@ -75,7 +77,8 @@ struct VariantFrames {
 
 /// One timed frame.
 struct FrameSample {
-    took: Duration,
+    /// From the step to the frame submitted, the wait for the GPU left out.
+    cpu: Duration,
     /// The GPU's own time, where the frame was profiled on a device with
     /// timestamps.
     gpu: Option<Duration>,
@@ -195,7 +198,7 @@ impl Bench {
             let frame = bench.timed_frame(&mut simulation, &mut frames)?;
             warm_simulation = Some(simulation);
             Ok(FrameSample {
-                took: instantiated + frame.took,
+                cpu: instantiated + frame.cpu,
                 ..frame
             })
         })?;
@@ -227,8 +230,8 @@ impl Bench {
         };
 
         Ok(TestMeasurements {
-            compile: Measurement::from_samples(&[compile], &[]),
-            instantiate: Measurement::from_samples(&[instantiate], &[]),
+            compile: Measurement::from_samples(&[compile]),
+            instantiate: Measurement::from_samples(&[instantiate]),
             cold_first_frame: measurement(&[cold]),
             warm_first_frame: measurement(&warm),
             steady_frame: measurement(&steady),
@@ -236,8 +239,10 @@ impl Bench {
         })
     }
 
-    /// One frame - a step, then a render or a value - timed until the GPU has
-    /// run it.
+    /// One frame - a step, then a render or a value - timed on the CPU until
+    /// submitted, then on the GPU by its timestamps. The wait for the GPU
+    /// between the two is not timed: it swings with the GPU's clocks, which
+    /// neither side's work does (`245-Frame Time Without the GPU Wait.md`).
     fn timed_frame(
         &mut self,
         simulation: &mut Simulation,
@@ -253,8 +258,8 @@ impl Bench {
             frames.render_size,
             frames.profiler.as_mut(),
         )?;
+        let cpu = started.elapsed();
         runtime.wait_until_idle()?;
-        let took = started.elapsed();
         let allocations = self.allocator.counts().allocations - allocations_before;
         let gpu = match &mut frames.profiler {
             Some(profiler) => {
@@ -271,7 +276,7 @@ impl Bench {
             None => None,
         };
         Ok(FrameSample {
-            took,
+            cpu,
             gpu,
             allocations,
             tracked_vram_bytes: runtime.cache_bytes_in_use().vram,
@@ -288,30 +293,35 @@ impl Bench {
         sample_until_precise(
             time_limit,
             memory_only,
-            |sample: &FrameSample| sample.took,
+            |sample: &FrameSample| sample.cpu,
             || measure(self),
         )
     }
 }
 
-fn measurement(samples: &[FrameSample]) -> Measurement {
-    let took: Vec<Duration> = samples.iter().map(|sample| sample.took).collect();
+fn measurement(samples: &[FrameSample]) -> FrameMeasurement {
+    let cpu: Vec<Duration> = samples.iter().map(|sample| sample.cpu).collect();
     let gpu: Vec<Duration> = samples.iter().filter_map(|sample| sample.gpu).collect();
-    Measurement::from_samples(&took, &gpu)
+    FrameMeasurement::from_samples(&cpu, &gpu)
 }
 
 fn print_row(label: &str, measurements: &TestMeasurements) {
-    let cell = |measurement: &Measurement| {
+    // The CPU's median and spread, then the GPU's median where it was timed.
+    let cell = |frame: &FrameMeasurement| {
+        let gpu = frame.gpu.as_ref().map_or_else(
+            || "     -".to_owned(),
+            |gpu| format!("{:>6.2}", gpu.median_in_milliseconds),
+        );
         format!(
-            "{:>8.2} ±{:<6.2}",
-            measurement.median_in_milliseconds, measurement.mad_in_milliseconds
+            "{:>8.2} ±{:<5.2} gpu {gpu}",
+            frame.cpu.median_in_milliseconds, frame.cpu.mad_in_milliseconds
         )
     };
     let memory = &measurements.memory;
     println!(
-        "  compile {:>8.2}  cold {:>8.2}  warm {}  steady {}  ms  heap {:>6.1}  vram {:>6.1}  MiB  {:>6.1} allocs/frame  {label}",
+        "  compile {:>8.2}  cold {}  warm {}  steady {}  ms  heap {:>6.1}  vram {:>6.1}  MiB  {:>6.1} allocs/frame  {label}",
         measurements.compile.median_in_milliseconds,
-        measurements.cold_first_frame.median_in_milliseconds,
+        cell(&measurements.cold_first_frame),
         cell(&measurements.warm_first_frame),
         cell(&measurements.steady_frame),
         in_mebibytes(memory.heap_peak_bytes),

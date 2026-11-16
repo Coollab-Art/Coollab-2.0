@@ -188,8 +188,8 @@ fn measure(
         let measurements = scenario(sampler).with_context(|| format!("measuring {name}"))?;
         println!(
             "{name:<30} {:>12.3} {:>12.3} {:>14.2} {:>16.1}",
-            measurements.time.median_in_milliseconds,
-            measurements.time.p95_in_milliseconds,
+            measurements.cpu.median_in_milliseconds,
+            measurements.cpu.p95_in_milliseconds,
             utils::in_mebibytes(measurements.heap_peak_bytes),
             measurements.allocations_per_sample
         );
@@ -256,14 +256,14 @@ fn budgets_of(kind: BudgetKind, measured: &ScenarioMeasurements) -> BTreeMap<Str
             ),
         ]),
         BudgetKind::Timings => {
-            let median = measured.time.median_in_milliseconds;
+            let median = measured.cpu.median_in_milliseconds;
             BTreeMap::from([(
-                "median_in_milliseconds".to_owned(),
+                "median_cpu_in_milliseconds".to_owned(),
                 Budget {
                     value: median,
                     tolerance: spread_tolerance(
                         median,
-                        std::iter::once(measured.time.mad_in_milliseconds),
+                        std::iter::once(measured.cpu.mad_in_milliseconds),
                     ),
                 },
             )])

@@ -241,6 +241,7 @@ impl Bench {
                 second.iter().any(|confirmed| {
                     confirmed.test == change.test
                         && confirmed.phase == change.phase
+                        && confirmed.clock == change.clock
                         && confirmed.comparison.relative_change.signum()
                             == change.comparison.relative_change.signum()
                 })
@@ -260,7 +261,10 @@ fn print_changes(changes: &[Change], since: &str) {
     );
     for change in changes {
         let percent = change.comparison.relative_change * 100.0;
-        let line = format!("  {percent:+6.1}%  {}  {}", change.phase, change.test);
+        let line = format!(
+            "  {percent:+6.1}%  {} {}  {}",
+            change.phase, change.clock, change.test
+        );
         println!(
             "{}",
             if percent > 0.0 {

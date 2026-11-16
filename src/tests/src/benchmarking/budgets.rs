@@ -7,8 +7,8 @@
 use super::Bench;
 use crate::Result;
 use benchmark::{
-    BenchmarkReport, Budget, BudgetAction, BudgetKind, GroupBudgets, MEMORY_TOLERANCE, Phase,
-    Raises, TestMeasurements, read_report, record_budgets, spread_tolerance,
+    BenchmarkReport, Budget, BudgetAction, BudgetKind, Clock, GroupBudgets, MEMORY_TOLERANCE,
+    Measurement, Phase, Raises, TestMeasurements, read_report, record_budgets, spread_tolerance,
     verify_timings_reliable,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,17 +30,21 @@ enum MetricValue {
         of_test: fn(&TestMeasurements) -> f64,
         tolerance: f64,
     },
-    /// A phase's median, allowed as far above as its samples spread
-    /// (`spread_tolerance`).
-    Median(Phase),
+    /// A phase's median on a clock, allowed as far above as its samples
+    /// spread (`spread_tolerance`).
+    Median(Phase, Clock),
     /// A phase measured once per test: no spread to go by, so a fixed
     /// tolerance, relative.
-    MeasuredOnce { phase: Phase, tolerance: f64 },
+    MeasuredOnce {
+        phase: Phase,
+        clock: Clock,
+        tolerance: f64,
+    },
 }
 
-fn metrics(kind: BudgetKind) -> [Metric; 3] {
+fn metrics(kind: BudgetKind) -> Vec<Metric> {
     match kind {
-        BudgetKind::Memory => [
+        BudgetKind::Memory => vec![
             Metric {
                 name: "heap_peak_bytes",
                 value: MetricValue::Memory {
@@ -64,21 +68,38 @@ fn metrics(kind: BudgetKind) -> [Metric; 3] {
                 },
             },
         ],
-        BudgetKind::Timings => [
+        BudgetKind::Timings => vec![
             Metric {
-                name: "cold_first_frame_in_milliseconds",
+                name: "cold_first_frame_cpu_in_milliseconds",
                 value: MetricValue::MeasuredOnce {
                     phase: Phase::ColdFirstFrame,
+                    clock: Clock::Cpu,
                     tolerance: 0.15,
                 },
             },
             Metric {
-                name: "warm_first_frame_in_milliseconds",
-                value: MetricValue::Median(Phase::WarmFirstFrame),
+                name: "cold_first_frame_gpu_in_milliseconds",
+                value: MetricValue::MeasuredOnce {
+                    phase: Phase::ColdFirstFrame,
+                    clock: Clock::Gpu,
+                    tolerance: 0.15,
+                },
             },
             Metric {
-                name: "steady_frame_in_milliseconds",
-                value: MetricValue::Median(Phase::SteadyFrame),
+                name: "warm_first_frame_cpu_in_milliseconds",
+                value: MetricValue::Median(Phase::WarmFirstFrame, Clock::Cpu),
+            },
+            Metric {
+                name: "warm_first_frame_gpu_in_milliseconds",
+                value: MetricValue::Median(Phase::WarmFirstFrame, Clock::Gpu),
+            },
+            Metric {
+                name: "steady_frame_cpu_in_milliseconds",
+                value: MetricValue::Median(Phase::SteadyFrame, Clock::Cpu),
+            },
+            Metric {
+                name: "steady_frame_gpu_in_milliseconds",
+                value: MetricValue::Median(Phase::SteadyFrame, Clock::Gpu),
             },
         ],
     }
@@ -127,14 +148,20 @@ pub(super) fn record_budgets_from(
     )
 }
 
+/// Each metric of `kind` totalled over `tests`. A GPU one only when every
+/// test was timed on the GPU: a device without timestamps budgets none.
 fn budgets_of(kind: BudgetKind, tests: &[&TestMeasurements]) -> BTreeMap<String, Budget> {
     metrics(kind)
         .into_iter()
-        .map(|metric| {
-            let median_total = |phase: Phase| -> f64 {
-                tests
+        .filter_map(|metric| {
+            // Every test's measurement of `phase` on `clock`, or none.
+            let measured = |phase: Phase, clock: Clock| -> Option<Vec<&Measurement>> {
+                tests.iter().map(|test| test.phase(phase, clock)).collect()
+            };
+            let median_total = |measured: &[&Measurement]| -> f64 {
+                measured
                     .iter()
-                    .map(|test| test.phase(phase).median_in_milliseconds)
+                    .map(|measurement| measurement.median_in_milliseconds)
                     .sum()
             };
             let budget = match metric.value {
@@ -142,24 +169,29 @@ fn budgets_of(kind: BudgetKind, tests: &[&TestMeasurements]) -> BTreeMap<String,
                     value: tests.iter().map(|test| of_test(test)).sum(),
                     tolerance,
                 },
-                MetricValue::MeasuredOnce { phase, tolerance } => Budget {
-                    value: median_total(phase),
+                MetricValue::MeasuredOnce {
+                    phase,
+                    clock,
+                    tolerance,
+                } => Budget {
+                    value: median_total(&measured(phase, clock)?),
                     tolerance,
                 },
-                MetricValue::Median(phase) => {
-                    let value = median_total(phase);
+                MetricValue::Median(phase, clock) => {
+                    let measured = measured(phase, clock)?;
+                    let value = median_total(&measured);
                     Budget {
                         value,
                         tolerance: spread_tolerance(
                             value,
-                            tests
+                            measured
                                 .iter()
-                                .map(|test| test.phase(phase).mad_in_milliseconds),
+                                .map(|measurement| measurement.mad_in_milliseconds),
                         ),
                     }
                 }
             };
-            (metric.name.to_owned(), budget)
+            Some((metric.name.to_owned(), budget))
         })
         .collect()
 }
