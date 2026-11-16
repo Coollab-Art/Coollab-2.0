@@ -53,6 +53,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ What doesn't move in your graph costs next to nothing each frame: a still 3D model or effect is up to 10 times cheaper to keep showing
 - ⚡ A still graph using an image, or a switcher driven by another node, no longer redraws in the preview every frame
 - ⚡ A scene's state delayed by a number computed by another node no longer recomputes every frame while the delayed image stays the same
+- ⚡ A big image left in place rather than copied into the project is no longer read again at every edit of the graph, and when its file changes it shows at once, without recompiling the graph
 - 🐛 The same ISF placed twice in a graph works: each copy keeps its own feedback trail, and one reading the time no longer fails to compile
 - ✨ Editing the graph no longer resets the feedback trails and persistent buffers of the nodes your edit left in place: they keep running through your changes, even when you rename or move the nodes around them
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
