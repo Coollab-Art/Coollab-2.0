@@ -179,9 +179,9 @@ pub struct EditorState {
         BTreeSet<std::path::PathBuf>,
         Option<Arc<foldwatch::Watcher>>,
     )>,
-    /// The project and document revision the files to watch were last looked
-    /// for at.
-    watch_looked_for_at: Option<(std::path::PathBuf, u64)>,
+    /// The project, document revision and files the runtime read the files
+    /// to watch were last looked for at.
+    watch_looked_for_at: Option<(std::path::PathBuf, u64, Vec<std::path::PathBuf>)>,
     /// The linked files whose copy into the project, for those who miss them,
     /// failed: reported once, not tried again by itself.
     failed_copies_in: BTreeSet<AssetId>,

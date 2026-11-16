@@ -107,6 +107,46 @@ fn a_big_file_waits_for_the_users_answer() {
     assert!(matches!(asset.file, AssetFile::Linked { .. }));
 }
 
+/// A linked file changing on disk shows with no recompile: the runtime reads
+/// it again, keyed by its version (`Runtime::files_changed`).
+#[test]
+fn a_changed_linked_file_shows_without_a_recompile() {
+    let mut editor = TestEditor::new();
+    editor
+        .run_command(user_settings::Set {
+            id: "import_ask_above_in_megabytes".to_owned(),
+            value: serde_json::json!(0),
+        })
+        .unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("painting.png");
+    red_png(&path);
+    let scene = editor.shown_scene();
+    editor
+        .run_command(project::Import {
+            paths: vec![path.clone()],
+            large_files: Some(ImportMode::Link),
+            place_at: Some(crate::project::PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    let node = editor.document().nodes().next().unwrap().0;
+    assert_eq!(
+        render(&mut editor, node)[(2, 2)],
+        image::Rgba([255, 0, 0, 255])
+    );
+    let compiles = editor.compiles_ended();
+
+    solid_png(&path, [0, 0, 255, 255]);
+    editor.step_until("the new pixels show", |editor| {
+        render(editor, node)[(2, 2)] == image::Rgba([0, 0, 255, 255])
+    });
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
 /// An ISF comes in as a scene of the project, with the image it imports.
 #[test]
 fn an_isf_comes_in_with_its_image() {

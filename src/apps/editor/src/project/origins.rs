@@ -38,6 +38,11 @@ pub struct Origins {
     /// watcher reports again unchanged - every file, when it starts watching
     /// anew - is not read again.
     read: BTreeMap<PathBuf, Stamp>,
+    /// The files the runtime reads with no content hash (a linked asset, a
+    /// path a variable gives), as they were when last looked at: one whose
+    /// stamp moved since is said changed to the runtime, which reads it
+    /// again; one looked at for the first time, as it was read.
+    followed: BTreeMap<PathBuf, Option<Stamp>>,
     /// The document's and the library's revisions `updates` was computed
     /// at; `None` once a check changed `file_updates`.
     computed_at: Option<(u64, u64)>,
@@ -78,17 +83,19 @@ impl Origins {
     }
 
     /// Takes what a check of the user's files found. Returns the stored
-    /// assets whose file is gone and can be copied in again, and whether a
-    /// linked file changed.
-    pub fn checked(&mut self, found: Found) -> (Vec<AssetId>, bool) {
+    /// assets whose file is gone and can be copied in again, and the files
+    /// the runtime reads with no content hash that changed.
+    pub fn checked(&mut self, found: Found) -> (Vec<AssetId>, Vec<PathBuf>) {
         let Found {
             read,
             mut stamps,
             unreadable,
             missing,
             lost,
-            links_changed,
+            mut followed,
+            files_changed,
         } = found;
+        self.followed.append(&mut followed);
         for (scene, version) in read {
             match version {
                 Some(version) => self.file_updates.insert(scene, version),
@@ -105,7 +112,7 @@ impl Origins {
         self.missing = missing;
         self.computed_at = None;
         self.has_checked = true;
-        (lost, links_changed)
+        (lost, files_changed)
     }
 }
 
@@ -123,8 +130,9 @@ pub struct FoundFile {
 }
 
 /// The files of the project at `folder` to watch: those its scenes came from,
-/// and those its assets are.
-pub fn files_to_watch(document: &Document, folder: &Path) -> BTreeSet<PathBuf> {
+/// those its assets are, and those the runtime `read` with no content hash -
+/// a path a variable gives.
+pub fn files_to_watch(document: &Document, folder: &Path, read: &[PathBuf]) -> BTreeSet<PathBuf> {
     let origins = document
         .file_scenes()
         .filter_map(|(_, scene)| match scene.origin()? {
@@ -136,7 +144,7 @@ pub fn files_to_watch(document: &Document, folder: &Path) -> BTreeSet<PathBuf> {
         .assets()
         .iter()
         .map(|(id, asset)| folder.join(asset.path(*id)));
-    origins.chain(assets).collect()
+    origins.chain(assets).chain(read.iter().cloned()).collect()
 }
 
 /// What a check of the files that changed looks at, gathered from the
@@ -147,7 +155,9 @@ pub struct Check {
     /// Every asset: whether its file is there is checked each time, a stat
     /// apiece.
     assets: Vec<WatchedAsset>,
-    changed: BTreeSet<PathBuf>,
+    /// The files the runtime reads with no content hash that the watcher
+    /// reported, as they were when last looked at.
+    followed: Vec<(PathBuf, Option<Option<Stamp>>)>,
 }
 
 /// A user's file a scene came from, and what it held then.
@@ -164,16 +174,16 @@ struct WatchedAsset {
     path: PathBuf,
     /// Where a stored one is copied in from, which brings it back if it goes.
     copy_from: Option<PathBuf>,
-    is_linked: bool,
 }
 
 /// What the files of the project in `folder` are, for a check of those of
-/// `changed`.
+/// `changed`, the runtime having `read` some with no content hash.
 pub fn gather(
     document: &Document,
     origins: &Origins,
     folder: &Path,
-    changed: BTreeSet<PathBuf>,
+    read: &[PathBuf],
+    changed: &BTreeSet<PathBuf>,
 ) -> Check {
     let watched_origins = document
         .file_scenes()
@@ -198,13 +208,29 @@ pub fn gather(
             id: *id,
             path: folder.join(asset.path(*id)),
             copy_from: asset.copy_from.clone(),
-            is_linked: matches!(asset.file, AssetFile::Linked { .. }),
+        })
+        .collect();
+    // A stored asset is hashed: a new version of it is a new hash, which a
+    // recompile brings.
+    let linked = document
+        .assets()
+        .iter()
+        .filter(|(_, asset)| matches!(asset.file, AssetFile::Linked { .. }))
+        .map(|(id, asset)| folder.join(asset.path(*id)));
+    let followed = linked
+        .chain(read.iter().cloned())
+        .filter(|path| changed.contains(path))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|path| {
+            let last = origins.followed.get(&path).copied();
+            (path, last)
         })
         .collect();
     Check {
         origins: watched_origins,
         assets,
-        changed,
+        followed,
     }
 }
 
@@ -222,8 +248,11 @@ pub struct Found {
     missing: BTreeSet<AssetId>,
     /// The stored assets whose file is gone, which can be copied in again.
     lost: Vec<AssetId>,
-    /// Whether a linked file changed: the nodes reading it read it again.
-    links_changed: bool,
+    /// The followed files looked at, as they are now.
+    followed: BTreeMap<PathBuf, Option<Stamp>>,
+    /// Those of them that changed since last looked at: the runtime reads
+    /// them again.
+    files_changed: Vec<PathBuf>,
 }
 
 /// When a file was last changed, and how big: reading it again is only worth
@@ -243,7 +272,8 @@ fn check(check: Check) -> Found {
         unreadable: BTreeMap::new(),
         missing: BTreeSet::new(),
         lost: Vec::new(),
-        links_changed: false,
+        followed: BTreeMap::new(),
+        files_changed: Vec::new(),
     };
     for (scene, watched) in check.origins {
         let Some(now) = stamp(&watched.path) else {
@@ -266,9 +296,16 @@ fn check(check: Check) -> Found {
         let is_newer = version.origin.version_hash() != watched.version_hash;
         found.read.insert(scene, is_newer.then_some(version));
     }
+    for (path, last) in check.followed {
+        let now = stamp(&path);
+        // Looked at for the first time: as the runtime read it.
+        if last.is_some_and(|last| last != now) {
+            found.files_changed.push(path.clone());
+        }
+        found.followed.insert(path, now);
+    }
     for asset in check.assets {
         if asset.path.is_file() {
-            found.links_changed |= asset.is_linked && check.changed.contains(&asset.path);
             continue;
         }
         match asset.copy_from {

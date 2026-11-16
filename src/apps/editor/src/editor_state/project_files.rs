@@ -54,11 +54,14 @@ impl EditorState {
             self.project_watch = None;
             return;
         };
-        let looked_for_at = (project.folder().to_owned(), self.document.revision());
+        // What the runtime read with no content hash, a variable's path
+        // among them, joins the watch as the graph reads it.
+        let read = self.gpu_lane.runtime.files_read();
+        let looked_for_at = (project.folder().to_owned(), self.document.revision(), read);
         if self.watch_looked_for_at.as_ref() == Some(&looked_for_at) {
             return;
         }
-        let files = files_to_watch(&self.document, project.folder());
+        let files = files_to_watch(&self.document, project.folder(), &looked_for_at.2);
         self.watch_looked_for_at = Some(looked_for_at);
         if self
             .project_watch
@@ -101,19 +104,19 @@ impl EditorState {
             &self.document,
             &self.origins,
             project.folder(),
-            changed,
+            &self.gpu_lane.runtime.files_read(),
+            &changed,
         ))
     }
 
     /// Takes what a check of the project's files found: the newer versions of
     /// the files scenes came from and those that cannot be read, the files
-    /// gone - copied in again when they can be - and the linked files that
-    /// changed, read again.
+    /// gone - copied in again when they can be - and the files the runtime
+    /// reads with no content hash that changed, which it reads again
+    /// (`Runtime::files_changed`).
     pub fn project_files_checked(&mut self, found: Found, watch_failure: Option<Error>) {
-        let (lost, links_changed) = self.origins.checked(found);
-        if links_changed {
-            self.recompile();
-        }
+        let (lost, files_changed) = self.origins.checked(found);
+        self.gpu_lane.runtime.files_changed(files_changed);
         if !lost.is_empty() {
             self.copies_failed(lost);
             self.copies_looked_for_at = None;
