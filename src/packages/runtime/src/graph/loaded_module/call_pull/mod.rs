@@ -36,7 +36,7 @@ use web_time::Instant;
 /// done, and asks the store once per key. An op making calls is planned from
 /// the data of its plan inputs, which deciding computes ahead, and each call
 /// it plans is decided as a pull of its own. Running then runs the ops whose
-/// outputs are not at hand (`228-Async Ops as Jobs.md`).
+/// outputs are not at hand (`228-Async Ops as Jobs.md`, `243-Planned Calls.md`).
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,

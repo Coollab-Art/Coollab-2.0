@@ -105,7 +105,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
 /// The key of `op`'s outputs this pull, for an op making calls: its
 /// configuration, what its plan chose and its callees' output keys. Not its
 /// pins: what its plan read of its plan inputs is what it chose, and what
-/// it passes to its calls their output keys say, when they read it.
+/// it passes to its calls their output keys say, when they read it (`243-Planned Calls.md`).
 pub(crate) fn planned_key(
     op: OpIndex,
     ctx: &KeyContext<'_>,

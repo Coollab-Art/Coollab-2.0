@@ -1,7 +1,7 @@
 //! How an op that makes calls plans them: from the data of a few of its
 //! inputs, before anything reading it is keyed. The pull decides each
 //! planned call as a pull of its own, and keys the op by what its plan
-//! decided and by its callees' outputs (`call_pull.rs`).
+//! chose and by its callees' outputs (`call_pull/`, `243-Planned Calls.md`).
 
 use crate::graph::PullKind;
 use crate::graph::loaded_module::StateAccess;
