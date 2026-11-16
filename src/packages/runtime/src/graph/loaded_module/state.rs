@@ -69,6 +69,18 @@ impl CallPath {
         self.last.as_deref()
     }
 
+    /// Whether the route passes through `ancestor` before reaching this call.
+    fn is_under(&self, ancestor: &CallPath) -> bool {
+        let mut path = self;
+        while let Some(link) = path.last_link() {
+            if link.caller == *ancestor {
+                return true;
+            }
+            path = &link.caller;
+        }
+        false
+    }
+
     /// The node that placed the outermost placed call on this route: the
     /// node the route's work counts against. `None` when no node placed any
     /// call on it.
@@ -272,6 +284,18 @@ impl SimulationState {
         Arc::make_mut(&mut memory).pulled_in_step = self.step_count;
         self.calls.insert(path, memory);
     }
+
+    /// Keeps the memories of the calls made under `path`, which a step
+    /// reused without deciding (`CallPull::reuse_settled`): still the
+    /// simulation's, though this step visited none of them.
+    pub(super) fn keep_calls_under(&mut self, path: &CallPath) {
+        let step = self.step_count;
+        for (call, memory) in &mut self.calls {
+            if call.is_under(path) && memory.pulled_in_step != step {
+                Arc::make_mut(memory).pulled_in_step = step;
+            }
+        }
+    }
 }
 
 /// Whether a pull is a step, which may change the simulation's state, or a
@@ -357,6 +381,10 @@ pub(super) struct CallMemory {
     pub(super) last_keys: Vec<Option<Key>>,
     /// The `step_count` of the last step that pulled the call.
     pub(super) pulled_in_step: u64,
+    /// The keys of the leaves the last step decided the call under, when
+    /// that decision settled (`CallPull::has_settled`): a pull under the same
+    /// keys returns the call's output from here, deciding nothing.
+    pub(super) settled_under: Option<Vec<Key>>,
 }
 
 impl CallMemory {
@@ -366,6 +394,7 @@ impl CallMemory {
             root_outputs: vec![None; op_count],
             last_keys: vec![None; op_count],
             pulled_in_step: 0,
+            settled_under: None,
         }
     }
 }

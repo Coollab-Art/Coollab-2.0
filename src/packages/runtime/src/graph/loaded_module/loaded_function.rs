@@ -24,6 +24,9 @@ pub(super) struct LoadedFunction {
     /// What the function reads from outside its arguments - variables, the
     /// render size, files - its callees' included.
     pub(super) leaves: Vec<ExternalLeaf>,
+    /// The arguments a step of it reads: with `leaves`, all a pull of it
+    /// depends on, what keeps a call still (`244-Keys Kept Across Pulls.md`).
+    pub(super) arguments_read: Vec<usize>,
     /// The arguments whose data a pull of the function reads while it decides
     /// its ops, before it runs any (`CallPull::decide`): those feeding an
     /// op's plan, or what an op passes to a callee reading its own while
@@ -135,7 +138,8 @@ impl LoadedFunction {
             .collect::<Result<Vec<_>>>()?;
         let (analysis, op_leaves, pins_read_while_deciding) =
             FunctionAnalysis::new(&function, &callees);
-        let leaves = external_leaves(&function, &analysis.reachable_in_step, &op_leaves);
+        let (leaves, arguments_read) =
+            function_leaves(&function, &analysis.reachable_in_step, &op_leaves);
         let arguments_read_while_deciding = arguments_read_while_deciding(
             &function,
             &analysis,
@@ -167,6 +171,7 @@ impl LoadedFunction {
             id,
             analysis,
             leaves,
+            arguments_read,
             arguments_read_while_deciding,
             runs_at_load,
             retentions,
@@ -275,13 +280,13 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
     leaves
 }
 
-/// What the function reads from outside: every reachable op's, and a source
-/// it returns as is, except its arguments, which its callers key themselves.
-fn external_leaves(
+/// What the function reads, every reachable op's and a source it returns
+/// as is: from outside, and its arguments, which its callers key themselves.
+fn function_leaves(
     function: &Function,
     reachable: &[bool],
     op_leaves: &[HashSet<Leaf>],
-) -> Vec<ExternalLeaf> {
+) -> (Vec<ExternalLeaf>, Vec<usize>) {
     let output_leaf = match function.output_pin() {
         Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
         Some(OutputPinRef::Operation { .. }) | None => None,
@@ -291,14 +296,19 @@ fn external_leaves(
         .enumerate()
         .filter(|(index, _)| reachable[*index])
         .flat_map(|(_, leaves)| leaves.iter());
-    let external: BTreeSet<ExternalLeaf> = reachable_leaves
-        .chain(output_leaf.as_ref())
-        .filter_map(|leaf| match leaf {
-            Leaf::External(leaf) => Some(leaf.clone()),
-            Leaf::Argument(_) => None,
-        })
-        .collect();
-    external.into_iter().collect()
+    let mut external = BTreeSet::new();
+    let mut arguments = BTreeSet::new();
+    for leaf in reachable_leaves.chain(output_leaf.as_ref()) {
+        match leaf {
+            Leaf::External(leaf) => {
+                external.insert(leaf.clone());
+            }
+            Leaf::Argument(slot) => {
+                arguments.insert(*slot);
+            }
+        }
+    }
+    (external.into_iter().collect(), arguments.into_iter().collect())
 }
 
 impl FunctionAnalysis {

@@ -7,6 +7,7 @@
 )]
 
 mod execution;
+mod kept_keys;
 mod planned_calls;
 
 use planned_calls::put_back_calls;
@@ -62,6 +63,14 @@ pub(super) struct CallPull<'a> {
     /// run: a job to start, or in a step a sink to run - the simulation's
     /// state to write - its own or a call's it decided.
     has_work_of_its_own: bool,
+    /// The keys of what the call depends on this pull (`leaf_keys`): `None`
+    /// when one could not be read, which the deciding then reports.
+    leaf_keys: Option<Vec<Key>>,
+    /// Its output came from its memory, nothing decided (`reuse_settled`).
+    reused: bool,
+    /// Its run failed, or computed from what stands in for a pending op: it
+    /// settles nothing (`record_settled`).
+    run_unsettled: bool,
 }
 
 /// Who reads what among the ops a run runs (`run_readers`).
@@ -209,14 +218,22 @@ impl<'a> CallPull<'a> {
             store_access,
             readers: None,
             has_work_of_its_own: false,
+            leaf_keys: None,
+            reused: false,
+            run_unsettled: false,
         }
     }
 
     /// Puts the call's memory back in the simulation, in a step, with that
-    /// of the calls it decided and did not make.
-    pub(super) fn put_back(self, mut state: StateAccess<'_>) {
+    /// of the calls it decided and did not make, and whether it settled.
+    pub(super) fn put_back(mut self, mut state: StateAccess<'_>) {
+        self.record_settled(state.read());
         let Self {
-            ops, path, memory, ..
+            ops,
+            path,
+            memory,
+            reused,
+            ..
         } = self;
         if let StateAccess::Render(_) = state {
             return;
@@ -225,6 +242,9 @@ impl<'a> CallPull<'a> {
             put_back_calls(decision.calls.calls, state.reborrow());
         }
         if let StateAccess::Step(state) = state {
+            if reused {
+                state.keep_calls_under(&path);
+            }
             state.put_back_call_memory(path, memory);
         }
     }
@@ -237,6 +257,9 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let ran = self.run(module, state.reborrow(), shared);
+        // What stands in for a pending op, here or in a call it made, moves
+        // once the job is done.
+        self.run_unsettled = ran.is_err() || shared.jobs.is_loading();
         if let Some(op_samples) = shared.op_samples.as_deref_mut() {
             op_samples.samples.extend(self.samples());
         }
@@ -327,13 +350,19 @@ impl<'a> CallPull<'a> {
         Ok(())
     }
 
-    /// `decide`, or on failure the memory put back.
+    /// `decide`, or on failure the memory put back. Nothing to decide when
+    /// none of what the call depends on moved since a step that settled it
+    /// (`reuse_settled`).
     pub(super) fn decided(
         mut self,
         module: &'a LoadedModule,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
+        self.leaf_keys = self.leaf_keys(state.read(), shared).ok();
+        if self.reuse_settled(state.read(), shared) {
+            return Ok(self);
+        }
         let include = self.function.analysis.reachable(state.pull_kind());
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
@@ -386,6 +415,9 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
+        if self.reused {
+            return Ok(());
+        }
         let _scope = tracing::info_span!("run").entered();
         let function = self.function;
         let analysis = &function.analysis;

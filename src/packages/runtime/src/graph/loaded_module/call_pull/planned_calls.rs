@@ -21,6 +21,8 @@ impl DecidedCalls<'_> {
 pub(crate) struct DecidedCall<'a> {
     arguments: Vec<Argument>,
     state: CallState<'a>,
+    /// Where it is made: where a step puts its memory back.
+    path: CallPath,
 }
 
 /// An argument of a decided call: a planned one, its pin resolved.
@@ -48,6 +50,19 @@ enum DecidedOutputKey {
 }
 
 impl DecidedCall<'_> {
+    /// Its last step settled it (`CallPull::has_settled`): decided and not
+    /// made, as it is now; made, as the memory it put back says.
+    pub(super) fn has_settled(&self, state: &SimulationState) -> bool {
+        match &self.state {
+            CallState::Decided(pull) => pull.has_settled(state),
+            CallState::Made(None) => false,
+            CallState::Made(Some(_)) => state
+                .calls
+                .get(&self.path)
+                .is_some_and(|memory| memory.settled_under.is_some()),
+        }
+    }
+
     pub(super) fn has_work_of_its_own(&self) -> bool {
         match &self.state {
             CallState::Decided(pull) => pull.has_work_of_its_own,
@@ -326,11 +341,12 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<DecidedCall<'a>> {
+        let (callee, path) = self.path.call_at(&self.function.function, op, slot)?;
         let pending = |arguments| DecidedCall {
             arguments,
             state: CallState::Made(None),
+            path: path.clone(),
         };
-        let (callee, path) = self.path.call_at(&self.function.function, op, slot)?;
         let callee = module.function(callee)?;
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
             return Ok(pending(arguments));
@@ -349,11 +365,12 @@ impl<'a> CallPull<'a> {
             return Ok(pending(arguments));
         };
         let memory = state.call_memory(&path, callee);
-        let pull = CallPull::new(callee, path, keyed, memory, self.store_access)
+        let pull = CallPull::new(callee, path.clone(), keyed, memory, self.store_access)
             .decided(module, state, shared)?;
         Ok(DecidedCall {
             arguments,
             state: CallState::Decided(Box::new(pull)),
+            path,
         })
     }
 

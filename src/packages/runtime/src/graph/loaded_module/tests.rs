@@ -21,6 +21,7 @@ mod carry_over;
 mod compute;
 mod in_place;
 mod jobs;
+mod kept_keys;
 mod planned_calls;
 mod profiling;
 

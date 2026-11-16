@@ -1,0 +1,136 @@
+use super::*;
+use crate::Counter;
+
+fn tint(blue: f32) -> ValueWithMetadata {
+    ValueWithMetadata::Color(
+        ColorValue {
+            r: 1.0,
+            g: 0.0,
+            b: blue,
+            a: 1.0,
+        },
+        ColorMetadata::default(),
+    )
+}
+
+/// What `counter` counted over `pull`.
+fn counted<T>(runtime: &mut Runtime, counter: Counter, pull: impl FnOnce(&mut Runtime) -> T) -> (u64, T) {
+    let before = runtime.counter_snapshot();
+    let pulled = pull(runtime);
+    (runtime.counter_snapshot().since(&before).get(counter), pulled)
+}
+
+/// A simulation of `constant_size_variable_color`, stepped until its call
+/// settled: the second step asks again for its output, which publishes it.
+fn settled_tinted() -> (Runtime, Simulation, Blackboard) {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(constant_size_variable_color()))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set(&mut blackboard, "tint", tint(0.0));
+    for _ in 0..2 {
+        step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    (runtime, simulation, blackboard)
+}
+
+#[test]
+fn a_still_frame_decides_nothing_and_shows_the_same() {
+    let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
+    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let (decided, still) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+        step_and_render(runtime, &mut simulation, &mut blackboard)
+    });
+    assert_eq!(decided, 0);
+    assert_eq!(
+        first_pixel(&mut runtime, &still),
+        first_pixel(&mut runtime, &before)
+    );
+}
+
+#[test]
+fn a_moved_variable_the_call_reads_decides_it_again() {
+    let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
+    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set(&mut blackboard, "tint", tint(1.0));
+    let (decided, moved) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+        step_and_render(runtime, &mut simulation, &mut blackboard)
+    });
+    assert!(decided > 0);
+    assert_ne!(
+        first_pixel(&mut runtime, &moved),
+        first_pixel(&mut runtime, &before)
+    );
+}
+
+#[test]
+fn a_variable_the_call_does_not_read_keeps_it_still() {
+    let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
+    set_float(&mut blackboard, "unread", 1.0);
+    step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set_float(&mut blackboard, "unread", 2.0);
+    let (decided, _) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+        step_and_render(runtime, &mut simulation, &mut blackboard)
+    });
+    assert_eq!(decided, 0);
+}
+
+#[test]
+fn a_render_at_another_size_than_its_step_decides() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(color_at_render_size(red())))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    for _ in 0..3 {
+        step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    let (decided, rendered) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+        render_at(runtime, &simulation, &blackboard, ImageSize::new(3, 5).unwrap())
+    });
+    assert!(decided > 0);
+    assert_eq!(rendered.size().unwrap(), ImageSize::new(3, 5).unwrap());
+}
+
+/// The scene reads only the render size: the entry reading a moving tint
+/// is decided again, its call to the scene is not.
+#[test]
+fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
+    let mut functions = ModuleBuilder::new();
+    let scene = functions.add(color_at_render_size(red())).unwrap();
+    let mut sources = Vec::new();
+    let tinted = variable(&mut sources, "tint");
+    let entry = Function {
+        operations: vec![
+            Operation::Call(OpCall {
+                label: None,
+                function: scene,
+                arguments: Vec::new(),
+                placed_by: None,
+            }),
+            Operation::ImageSize(OpImageSize {
+                label: None,
+                image: InputPin::new(output_of(0)),
+            }),
+            flat_color(tinted, output_of(1)),
+        ],
+        sources,
+        output: Some(FunctionOutput::untyped(output_of(2))),
+        ..Function::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(Arc::new(functions.finish(entry).unwrap()))
+        .unwrap();
+    let mut blackboard = system_blackboard();
+    set(&mut blackboard, "tint", tint(0.0));
+    for _ in 0..3 {
+        step(&mut runtime, &mut simulation, &mut blackboard);
+    }
+    set(&mut blackboard, "tint", tint(1.0));
+    let (reused, ()) = counted(&mut runtime, Counter::CallsReused, |runtime| {
+        step(runtime, &mut simulation, &mut blackboard);
+    });
+    assert_eq!(reused, 1);
+}
