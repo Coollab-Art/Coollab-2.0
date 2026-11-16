@@ -1,5 +1,7 @@
 //! NDI output support via dynamic loading.
-//! See `63-NDI Output.md`.
+//! See `63-NDI Output.md`. No caller until the output windows (the vault's `Render Output.md`)
+//! wire NDI into the editor - only the deprecated `editor-dioxus` used it:
+//! kept as the start of that work.
 #![expect(
     unsafe_code,
     reason = "the NDI runtime is a C library loaded at run time, reachable only through FFI"
