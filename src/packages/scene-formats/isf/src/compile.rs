@@ -191,8 +191,9 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
                 continue;
             }
             let format = pass_output_format(pass);
-            // ISF feedback is ping-pong: the buffer only ever reads 1 frame ago,
-            // and starts transparent, the expected ISF cleared-buffer start.
+            // ISF feedback is a history 1 step deep, read 1 step ago: what the
+            // pass rendered last frame. It starts transparent, the expected ISF
+            // cleared-buffer start.
             let persistent_state = (pass.PERSISTENT == Some(true)).then(|| {
                 StateSpec::new(
                     StateId::named(target),
