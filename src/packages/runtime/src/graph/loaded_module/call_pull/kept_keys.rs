@@ -1,6 +1,7 @@
-//! A call none of whose leaves moved since a step that settled it is not
-//! decided again: its output comes from its memory (`244-Keys Kept Across
-//! Pulls.md`).
+//! What a still part of a graph keeps from the last step: a call none of
+//! whose leaves moved since a step that settled it is not decided again,
+//! its output coming from its memory, and an op none of whose leaves moved
+//! keeps its key (`244-Keys Kept Across Pulls.md`).
 
 #![expect(
     clippy::indexing_slicing,
@@ -55,7 +56,10 @@ impl CallPull<'_> {
             StoreAccess::Render => false,
             StoreAccess::WarmUp => return false,
         };
-        if self.leaf_keys.is_none() || self.leaf_keys != self.memory.settled_under {
+        if !self.memory.settled
+            || self.leaf_keys.is_none()
+            || self.leaf_keys != self.memory.leaf_keys
+        {
             return false;
         }
         let analysis = &self.function.analysis;
@@ -82,19 +86,61 @@ impl CallPull<'_> {
         true
     }
 
+    /// Which of the call's leaves moved since its last step, `None` when
+    /// it cannot tell: every one did.
+    pub(super) fn moved_leaves(&self) -> Option<Vec<bool>> {
+        let (Some(now), Some(before)) = (&self.leaf_keys, &self.memory.leaf_keys) else {
+            return None;
+        };
+        (now.len() == before.len())
+            .then(|| now.iter().zip(before).map(|(now, before)| now != before).collect())
+    }
+
+    /// The key `op` had in the last step, when it may keep it: none of its
+    /// leaves moved, it computes inline and makes no call - a job's status
+    /// and a plan say more than a key - and each operand is current under
+    /// the key it had then. Its leaves alone do not say it: an operand
+    /// standing in for a job, or calling a scene that did, takes another
+    /// key once the job is done, though nothing it reads moved.
+    pub(super) fn kept_key(&self, op: OpIndex, operation: &Operation) -> Option<Key> {
+        let moved = self.moved_leaves.as_ref()?;
+        let key = self.memory.op_keys[op.0]?;
+        let operands_kept = self.function.analysis.operands[op.0].iter().all(|operand| {
+            matches!(self.ops[operand.0].status, OpStatus::Current(now) if Some(now) == self.memory.op_keys[operand.0])
+        });
+        let still = !operation.makes_calls()
+            && !operation.is_job()
+            && !self.function.op_leaves[op.0].iter().any(|&leaf| moved[leaf])
+            && operands_kept;
+        still.then_some(key)
+    }
+
     /// Remembers, as a step puts the call's memory back - made or only
-    /// decided - the leaf keys it settled under, or that it did not settle:
-    /// a failed or loading run never does.
+    /// decided - the leaf keys it decided under, the key of each op current,
+    /// and whether it settled: a failed or loading run never does.
     pub(super) fn record_settled(&mut self, state: &SimulationState) {
         if self.store_access != StoreAccess::Step || self.reused {
             return;
         }
-        let settled = self
-            .leaf_keys
-            .clone()
-            .filter(|_| !self.run_unsettled && self.has_settled(state));
-        if self.memory.settled_under != settled {
-            Arc::make_mut(&mut self.memory).settled_under = settled;
+        let settled = !self.run_unsettled && self.has_settled(state);
+        let op_keys: Vec<Option<Key>> = self
+            .ops
+            .iter()
+            .map(|decision| match decision.status {
+                OpStatus::Current(key) => Some(key),
+                OpStatus::Unkeyed
+                | OpStatus::Previous(_)
+                | OpStatus::Placeholder(_)
+                | OpStatus::Pending
+                | OpStatus::Failed(_) => None,
+            })
+            .collect();
+        let memory = &self.memory;
+        if memory.settled != settled || memory.leaf_keys != self.leaf_keys || memory.op_keys != op_keys {
+            let memory = Arc::make_mut(&mut self.memory);
+            memory.settled = settled;
+            memory.leaf_keys.clone_from(&self.leaf_keys);
+            memory.op_keys = op_keys;
         }
     }
 

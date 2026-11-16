@@ -134,3 +134,15 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
     });
     assert_eq!(reused, 1);
 }
+
+/// Only the color reads the tint: the constant image and its size keep
+/// their keys.
+#[test]
+fn a_moved_variable_keys_again_only_the_ops_below_it() {
+    let (mut runtime, mut simulation, mut blackboard) = settled_tinted();
+    set(&mut blackboard, "tint", tint(1.0));
+    let (decided, ()) = counted(&mut runtime, Counter::OpsDecided, |runtime| {
+        step(runtime, &mut simulation, &mut blackboard);
+    });
+    assert_eq!(decided, 1);
+}

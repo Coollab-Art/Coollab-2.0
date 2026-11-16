@@ -66,8 +66,12 @@ pub(super) struct CallPull<'a> {
     /// The keys of what the call depends on this pull (`leaf_keys`): `None`
     /// when one could not be read, which the deciding then reports.
     leaf_keys: Option<Vec<Key>>,
+    /// Which of `leaf_keys` moved since the last step (`moved_leaves`).
+    moved_leaves: Option<Vec<bool>>,
     /// Its output came from its memory, nothing decided (`reuse_settled`).
     reused: bool,
+    /// How many ops kept their key this pull (`kept_key`).
+    keys_kept: u64,
     /// Its run failed, or computed from what stands in for a pending op: it
     /// settles nothing (`record_settled`).
     run_unsettled: bool,
@@ -114,6 +118,9 @@ pub(crate) struct OpDecision<'a> {
     /// Its outputs under its status's key, as the store held them when
     /// the pull asked it.
     pub(crate) found: Option<Arc<KeyedOutputs>>,
+    /// The pull asked the store for it (`ask_the_store`): once, and only
+    /// when it needs it, or it is a root.
+    asked: bool,
     /// Whether this pull needed it, and ran it: what tells a cache hit from
     /// an op nothing asked for.
     need: Need,
@@ -219,7 +226,9 @@ impl<'a> CallPull<'a> {
             readers: None,
             has_work_of_its_own: false,
             leaf_keys: None,
+            moved_leaves: None,
             reused: false,
+            keys_kept: 0,
             run_unsettled: false,
         }
     }
@@ -295,7 +304,7 @@ impl<'a> CallPull<'a> {
         let warmed = (|| {
             self.decide(module, &include, StateAccess::Step(&mut *state), shared)?;
             let wanted = |op: OpIndex| analysis.publishes[op.0] || analysis.is_root[op.0];
-            let needs = self.needs(wanted, true, self.ops.len(), shared);
+            let needs = self.needs(wanted, true, self.ops.len(), state, shared);
             self.start_run(&needs, shared);
             for (index, need) in needs.into_iter().enumerate() {
                 let op = OpIndex(index);
@@ -345,7 +354,10 @@ impl<'a> CallPull<'a> {
                 decided += 1;
             }
         }
-        shared.store.counters().add(Counter::OpsDecided, decided);
+        shared
+            .store
+            .counters()
+            .add(Counter::OpsDecided, decided - self.keys_kept);
         self.has_work_of_its_own = self.find_work_of_its_own();
         Ok(())
     }
@@ -363,6 +375,7 @@ impl<'a> CallPull<'a> {
         if self.reuse_settled(state.read(), shared) {
             return Ok(self);
         }
+        self.moved_leaves = self.moved_leaves();
         let include = self.function.analysis.reachable(state.pull_kind());
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
@@ -375,7 +388,9 @@ impl<'a> CallPull<'a> {
 
     /// Decides `op`'s status and key: what stands in for it when an input is
     /// pending; its job's status when it is a job; and for an op making calls,
-    /// its plan and its calls. Then asks the store for it.
+    /// its plan and its calls. A root is asked for at once - adopting what
+    /// another simulation published, publishing its own when asked again -
+    /// any other op only when a walk of the needs reaches it (`needs`).
     fn decide_op(
         &mut self,
         module: &'a LoadedModule,
@@ -390,7 +405,13 @@ impl<'a> CallPull<'a> {
                 self.plan_op(module, op, operation, state.reborrow(), shared)?
             }
             None => {
-                let key = op_key(op, operation, &self.key_context(state.read(), shared))?;
+                let key = match self.kept_key(op, operation) {
+                    Some(key) => {
+                        self.keys_kept += 1;
+                        key
+                    }
+                    None => op_key(op, operation, &self.key_context(state.read(), shared))?,
+                };
                 let status = match operation.runs_as() {
                     RunsAs::Job(_) => self.job_status(op, key, state.read(), shared),
                     RunsAs::Inline(_) => OpStatus::Current(key),
@@ -399,7 +420,9 @@ impl<'a> CallPull<'a> {
             }
         };
         self.ops[op.0].status = status;
-        self.ask_the_store(op, state.read(), shared);
+        if self.function.analysis.is_root[op.0] || outputs.is_some() {
+            self.ask_the_store(op, state.read(), shared);
+        }
         if let Some(outputs) = outputs {
             self.keep_planned_outputs(op, outputs, state.read(), shared)?;
         }
@@ -426,7 +449,7 @@ impl<'a> CallPull<'a> {
         let wanted = |op: OpIndex| {
             analysis.is_root[op.0] && (pull == PullKind::Step || !operations[op.0].is_sink())
         };
-        let needs = self.needs(wanted, true, self.ops.len(), shared);
+        let needs = self.needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
             decision.need = need;
@@ -643,6 +666,9 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) {
         let index = op.0;
+        if std::mem::replace(&mut self.ops[index].asked, true) {
+            return;
+        }
         let (Some(key), true) = (self.ops[index].status.key(), self.publishes(op)) else {
             return;
         };
@@ -709,12 +735,14 @@ impl<'a> CallPull<'a> {
     /// upstream, and so does what stands in for a pending op. Which ops are
     /// needed though at hand comes with it.
     fn needs(
-        &self,
+        &mut self,
         wanted: impl Fn(OpIndex) -> bool,
         jobs: bool,
         until: usize,
-        shared: &SharedContext<'_>,
+        state: &SimulationState,
+        shared: &mut SharedContext<'_>,
     ) -> Vec<Need> {
+        let analysis = &self.function.analysis;
         let mut needs = vec![Need::NotNeeded; until];
         let need = |need: &mut Need| {
             if *need == Need::NotNeeded {
@@ -723,18 +751,18 @@ impl<'a> CallPull<'a> {
         };
         for index in (0..until).rev() {
             let op = OpIndex(index);
-            let decision = &self.ops[index];
-            if jobs && decision.job_to_start.is_some() {
+            if jobs && self.ops[index].job_to_start.is_some() {
                 needs[index] = Need::Runs;
             }
-            let is_missing = match &decision.status {
-                OpStatus::Failed(_) => true,
-                OpStatus::Unkeyed | OpStatus::Pending => false,
-                OpStatus::Current(_) | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
-                    !self.has_output(op)
-                }
-            };
             if wanted(op) {
+                self.ask_the_store(op, state, shared);
+                let is_missing = match &self.ops[index].status {
+                    OpStatus::Failed(_) => true,
+                    OpStatus::Unkeyed | OpStatus::Pending => false,
+                    OpStatus::Current(_) | OpStatus::Previous(_) | OpStatus::Placeholder(_) => {
+                        !self.has_output(op)
+                    }
+                };
                 if is_missing {
                     needs[index] = Need::Runs;
                 } else {
@@ -743,11 +771,12 @@ impl<'a> CallPull<'a> {
             }
             let runs = needs[index] == Need::Runs && self.reads_operands(op, shared);
             let makes_calls_with_work =
-                jobs && needs[index] != Need::Runs && decision.calls.have_work();
+                jobs && needs[index] != Need::Runs && self.ops[index].calls.have_work();
             if !runs && !makes_calls_with_work {
                 continue;
             }
-            for &operand in &self.function.analysis.operands[index] {
+            for &operand in &analysis.operands[index] {
+                self.ask_the_store(operand, state, shared);
                 if self.ops[operand.0].status.key().is_some() && !self.has_output(operand) {
                     needs[operand.0] = Need::Runs;
                 } else {

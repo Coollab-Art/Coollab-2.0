@@ -59,7 +59,7 @@ impl DecidedCall<'_> {
             CallState::Made(Some(_)) => state
                 .calls
                 .get(&self.path)
-                .is_some_and(|memory| memory.settled_under.is_some()),
+                .is_some_and(|memory| memory.settled),
         }
     }
 
@@ -462,16 +462,23 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let wanted: Vec<OpIndex> = producers
-            .into_iter()
-            .filter(|&producer| {
-                self.ops[producer.0].status.key().is_some() && !self.has_output(producer)
-            })
-            .collect();
+        let mut wanted = Vec::new();
+        for producer in producers {
+            self.ask_the_store(producer, state.read(), shared);
+            if self.ops[producer.0].status.key().is_some() && !self.has_output(producer) {
+                wanted.push(producer);
+            }
+        }
         let Some(last) = wanted.iter().map(|op| op.0).max() else {
             return Ok(());
         };
-        let needs = self.needs(|op| wanted.contains(&op), false, last + 1, shared);
+        let needs = self.needs(
+            |op| wanted.contains(&op),
+            false,
+            last + 1,
+            state.read(),
+            shared,
+        );
         for (index, need) in needs.into_iter().enumerate() {
             if need == Need::Runs {
                 self.run_op(module, state.reborrow(), OpIndex(index), shared)?;

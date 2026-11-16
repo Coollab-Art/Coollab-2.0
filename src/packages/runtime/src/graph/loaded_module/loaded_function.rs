@@ -27,6 +27,9 @@ pub(super) struct LoadedFunction {
     /// The arguments a step of it reads: with `leaves`, all a pull of it
     /// depends on, what keeps a call still (`244-Keys Kept Across Pulls.md`).
     pub(super) arguments_read: Vec<usize>,
+    /// By op, what its key depends on, as indices into `leaves` followed by
+    /// `arguments_read`: an op none of which moved keeps its key.
+    pub(super) op_leaves: Vec<Vec<usize>>,
     /// The arguments whose data a pull of the function reads while it decides
     /// its ops, before it runs any (`CallPull::decide`): those feeding an
     /// op's plan, or what an op passes to a callee reading its own while
@@ -170,6 +173,7 @@ impl LoadedFunction {
         Ok(Self {
             id,
             analysis,
+            op_leaves: leaf_indices(&op_leaves, &leaves, &arguments_read),
             leaves,
             arguments_read,
             arguments_read_while_deciding,
@@ -309,6 +313,31 @@ fn function_leaves(
         }
     }
     (external.into_iter().collect(), arguments.into_iter().collect())
+}
+
+/// Each op's leaves as indices into the function's: its external `leaves`,
+/// then its `arguments_read`. A leaf of an op the function does not reach
+/// in a step is none of the function's, and is left out: a pull never
+/// decides that op.
+fn leaf_indices(
+    op_leaves: &[HashSet<Leaf>],
+    leaves: &[ExternalLeaf],
+    arguments_read: &[usize],
+) -> Vec<Vec<usize>> {
+    op_leaves
+        .iter()
+        .map(|own| {
+            own.iter()
+                .filter_map(|leaf| match leaf {
+                    Leaf::External(leaf) => leaves.iter().position(|of| of == leaf),
+                    Leaf::Argument(slot) => arguments_read
+                        .iter()
+                        .position(|of| of == slot)
+                        .map(|index| leaves.len() + index),
+                })
+                .collect()
+        })
+        .collect()
 }
 
 impl FunctionAnalysis {

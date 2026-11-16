@@ -381,10 +381,17 @@ pub(super) struct CallMemory {
     pub(super) last_keys: Vec<Option<Key>>,
     /// The `step_count` of the last step that pulled the call.
     pub(super) pulled_in_step: u64,
-    /// The keys of the leaves the last step decided the call under, when
-    /// that decision settled (`CallPull::has_settled`): a pull under the same
-    /// keys returns the call's output from here, deciding nothing.
-    pub(super) settled_under: Option<Vec<Key>>,
+    /// The keys of the leaves the last step decided the call under
+    /// (`CallPull::leaf_keys`): what tells a pull which moved since.
+    pub(super) leaf_keys: Option<Vec<Key>>,
+    /// That decision settled (`CallPull::has_settled`): a pull none of
+    /// whose leaves moved returns the call's output from here, deciding
+    /// nothing.
+    pub(super) settled: bool,
+    /// By op, the key the last step gave it when current: what an op may
+    /// keep, and what its readers check their operands against
+    /// (`CallPull::kept_key`).
+    pub(super) op_keys: Vec<Option<Key>>,
 }
 
 impl CallMemory {
@@ -394,7 +401,9 @@ impl CallMemory {
             root_outputs: vec![None; op_count],
             last_keys: vec![None; op_count],
             pulled_in_step: 0,
-            settled_under: None,
+            leaf_keys: None,
+            settled: false,
+            op_keys: vec![None; op_count],
         }
     }
 }
