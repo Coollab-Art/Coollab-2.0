@@ -119,28 +119,24 @@ impl FrameMeasurement {
 }
 
 /// Which processor's time a measurement is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "UPPERCASE")]
 pub enum Clock {
     Cpu,
     Gpu,
 }
 
-impl std::fmt::Display for Clock {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Cpu => "CPU",
-            Self::Gpu => "GPU",
-        })
-    }
-}
-
 /// A timed phase of a test.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
+#[strum(serialize_all = "lowercase")]
 pub enum Phase {
     Compile,
     Instantiate,
+    #[strum(serialize = "cold first frame")]
     ColdFirstFrame,
+    #[strum(serialize = "warm first frame")]
     WarmFirstFrame,
+    #[strum(serialize = "steady frame")]
     SteadyFrame,
 }
 
@@ -148,18 +144,6 @@ impl Phase {
     /// The phases sampled until their median is known: the others have one
     /// sample per run, which no test can tell apart from another.
     pub const REPEATED: [Phase; 2] = [Phase::WarmFirstFrame, Phase::SteadyFrame];
-}
-
-impl std::fmt::Display for Phase {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Compile => "compile",
-            Self::Instantiate => "instantiate",
-            Self::ColdFirstFrame => "cold first frame",
-            Self::WarmFirstFrame => "warm first frame",
-            Self::SteadyFrame => "steady frame",
-        })
-    }
 }
 
 impl TestMeasurements {
