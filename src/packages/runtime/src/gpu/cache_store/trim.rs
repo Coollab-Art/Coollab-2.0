@@ -30,6 +30,7 @@ impl CacheStore {
     /// goes - it holds no content - and so does an entry kept `UntilIdle`
     /// unused for `IDLE_LIFETIME`. Also forgets the keys asked for too long
     /// ago.
+    #[tracing::instrument(skip_all)]
     pub fn trim(&self, caps: MemoryBytes) {
         self.forget_old_asks();
         self.evict_idle_entries();

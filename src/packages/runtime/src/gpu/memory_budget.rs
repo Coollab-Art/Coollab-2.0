@@ -53,6 +53,7 @@ struct VramReport {
 
 impl MemoryBudget {
     /// What the store may hold, given what it holds now (`in_use`).
+    #[tracing::instrument(skip_all)]
     pub fn caps(&mut self, adapter: &wgpu::Adapter, in_use: MemoryBytes) -> MemoryBytes {
         if let Some(bytes) = self.override_in_bytes {
             return MemoryBytes {
