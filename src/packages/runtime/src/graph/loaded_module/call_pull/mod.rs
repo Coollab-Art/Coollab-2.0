@@ -436,29 +436,23 @@ impl<'a> CallPull<'a> {
                 self.plan_op(module, op, operation, state.reborrow(), shared)?
             }
             None => {
-                // A file's version is keyed by where its path points: what
-                // computes the path runs first, as a plan input does.
-                if let Some(KeyKind::FileVersion { path }) = operation.key_kind()
-                    && let Some(producer) = path.op()
-                {
-                    self.materialize(module, [producer], state.reborrow(), shared)?;
-                    if let Some(status) = self.status_from_operands(op, state.read(), shared) {
-                        self.ops[op.0].status = status;
-                        return Ok(keyed);
+                match self.status_after_its_path(module, op, operation, state.reborrow(), shared)? {
+                    Some(status) => (status, None),
+                    None => {
+                        let key = match self.kept_key(op, operation) {
+                            Some(key) => {
+                                keyed = Keyed::Kept;
+                                key
+                            }
+                            None => op_key(op, operation, &self.key_context(state.read(), shared))?,
+                        };
+                        let status = match operation.runs_as() {
+                            RunsAs::Job(_) => self.job_status(op, key, state.read(), shared),
+                            RunsAs::Inline(_) => OpStatus::Current(key),
+                        };
+                        (status, None)
                     }
                 }
-                let key = match self.kept_key(op, operation) {
-                    Some(key) => {
-                        keyed = Keyed::Kept;
-                        key
-                    }
-                    None => op_key(op, operation, &self.key_context(state.read(), shared))?,
-                };
-                let status = match operation.runs_as() {
-                    RunsAs::Job(_) => self.job_status(op, key, state.read(), shared),
-                    RunsAs::Inline(_) => OpStatus::Current(key),
-                };
-                (status, None)
             }
         };
         self.ops[op.0].status = status;
@@ -469,6 +463,27 @@ impl<'a> CallPull<'a> {
             self.keep_planned_outputs(op, outputs, state.read(), shared)?;
         }
         Ok(keyed)
+    }
+
+    /// For an op keyed by its file's version, which is keyed by where its
+    /// path points: runs what computes the path first, as a plan input is,
+    /// and the status that gives it when that turned out pending.
+    fn status_after_its_path(
+        &mut self,
+        module: &LoadedModule,
+        op: OpIndex,
+        operation: &Operation,
+        mut state: StateAccess<'_>,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Option<OpStatus>> {
+        let Some(KeyKind::FileVersion { path }) = operation.key_kind() else {
+            return Ok(None);
+        };
+        let Some(producer) = path.op() else {
+            return Ok(None);
+        };
+        self.materialize(module, [producer], state.reborrow(), shared)?;
+        Ok(self.status_from_operands(op, state.read(), shared))
     }
 
     /// A step pulls the output and the sinks; a render, the output alone.

@@ -128,6 +128,16 @@ pub struct EditorEnvironment {
     pub clock: Option<tasks::Clock>,
 }
 
+/// What the files a project uses were looked for at: the project, the
+/// document's revision, and the runtime's files read
+/// (`Runtime::files_read_revision`).
+#[derive(Debug, PartialEq, Eq)]
+struct WatchLookedForAt {
+    folder: std::path::PathBuf,
+    document_revision: u64,
+    files_read_revision: u64,
+}
+
 pub struct EditorState {
     scene_library: SceneLibrary,
     /// `None` for a library that never changes, and until it is watched.
@@ -179,9 +189,8 @@ pub struct EditorState {
         BTreeSet<std::path::PathBuf>,
         Option<Arc<foldwatch::Watcher>>,
     )>,
-    /// The project, document revision and files the runtime read the files
-    /// to watch were last looked for at.
-    watch_looked_for_at: Option<(std::path::PathBuf, u64, Vec<std::path::PathBuf>)>,
+    /// What the files to watch were last looked for at.
+    watch_looked_for_at: Option<WatchLookedForAt>,
     /// The linked files whose copy into the project, for those who miss them,
     /// failed: reported once, not tried again by itself.
     failed_copies_in: BTreeSet<AssetId>,

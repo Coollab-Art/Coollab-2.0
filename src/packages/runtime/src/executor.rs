@@ -18,6 +18,7 @@ use crate::simulation::{DeviceLost, Simulation};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use std::time::SystemTime;
 use utils::ImageSize;
 use values::prelude::*;
 use variables::prelude::*;
@@ -125,17 +126,22 @@ impl Runtime {
 
     /// Notes that the files at `paths` changed, relative to the files root or
     /// absolute: what reads them without a content hash reads them again at
-    /// their next pull, in every simulation (`files.rs`). The app's watcher
-    /// says so.
+    /// its next pull, in every simulation (`246-File Versions.md`).
     pub fn files_changed(&self, paths: impl IntoIterator<Item = PathBuf>) {
         self.files.changed(paths);
     }
 
-    /// Every file a graph read without a content hash, resolved: what the
-    /// app watches to call [`Self::files_changed`], a path a variable or a
-    /// pin gives included.
-    pub fn files_read(&self) -> Vec<PathBuf> {
+    /// Every file a graph read without a content hash under the current
+    /// files root, a path a variable or a pin gives included: resolved, with
+    /// when it was last read. A file changed since is to be said changed
+    /// ([`Self::files_changed`]).
+    pub fn files_read(&self) -> Vec<(PathBuf, SystemTime)> {
         self.files.read()
+    }
+
+    /// Moves when [`Self::files_read`] gains a file.
+    pub fn files_read_revision(&self) -> u64 {
+        self.files.read_revision()
     }
 
     /// Instantiates `module` into a simulation of its own, for the caller to

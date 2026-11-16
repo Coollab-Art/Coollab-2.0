@@ -780,27 +780,94 @@ fn a_running_simulation_reads_a_changed_file_again() {
     assert_eq!(simulation.state.executed_ops(), [OpIndex(0)]);
 }
 
-/// A path no compiler saw - a variable's - is listed for the app to watch,
-/// resolved against the files root.
-#[test]
-fn the_files_read_are_listed_resolved_against_the_root() {
-    let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("a.txt"), b"a").unwrap();
+/// What `operations` output, the path the variable `path` names fed to
+/// them; their functions added to `functions`.
+fn reading_a_variables_path(
+    operations: impl FnOnce(&mut ModuleBuilder, OutputPinRef) -> Vec<Operation>,
+) -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
     let mut sources = Vec::new();
     let path = variable(&mut sources, "path");
-    let module = module_of(Function {
-        operations: vec![Operation::LoadFile(OpLoadFile {
-            label: None,
-            path: InputPin::new(path),
-            is_hot_reloaded: false,
-            content_hash: None,
-        })],
-        sources,
-        output: Some(FunctionOutput::untyped(output_of(0))),
-        ..Function::default()
-    });
+    let operations = operations(&mut functions, path);
+    let output = output_of(operations.len() - 1);
+    Arc::new(
+        functions
+            .finish(Function {
+                operations,
+                sources,
+                output: Some(FunctionOutput::untyped(output)),
+                ..Function::default()
+            })
+            .unwrap(),
+    )
+}
+
+fn load_file(path: OutputPinRef) -> Operation {
+    Operation::LoadFile(OpLoadFile {
+        label: None,
+        path: InputPin::new(path),
+        is_hot_reloaded: false,
+        content_hash: None,
+    })
+}
+
+/// A function of one path argument, which it `reads` or returns.
+fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> FunctionId {
+    let argument = OutputPinRef::Source(SourceIndex(0));
+    let (operations, output) = if reads {
+        (vec![load_file(argument)], output_of(0))
+    } else {
+        (Vec::new(), argument)
+    };
+    functions
+        .add(Function {
+            operations,
+            sources: vec![Source::GraphInput {
+                slot: 0,
+                data_type: DataType::Path,
+            }],
+            output: Some(FunctionOutput::untyped(output)),
+            ..Function::default()
+        })
+        .unwrap()
+}
+
+fn call(function: FunctionId, argument: OutputPinRef) -> Operation {
+    Operation::Call(OpCall {
+        label: None,
+        function,
+        arguments: vec![UntypedInputPin { from: argument }],
+        placed_by: None,
+    })
+}
+
+/// Runs each job at once, as `InlineSpawn` does, counting them.
+#[derive(Debug, Default)]
+struct CountingSpawn(std::sync::atomic::AtomicUsize);
+
+impl crate::Spawn for CountingSpawn {
+    fn spawn(&self, kind: OperationKind, job: crate::Job) -> crate::JobHandle {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::InlineSpawn.spawn(kind, job)
+    }
+
+    fn is_inline(&self) -> bool {
+        true
+    }
+}
+
+/// Steps `module`, its variable `path` naming `a.txt`: under a root, again,
+/// under another root, and after `a.txt` changed there. Whether each step
+/// read a file, and the files read in the end.
+fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
+    let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    for root in &roots {
+        std::fs::write(root.path().join("a.txt"), b"a").unwrap();
+    }
     let mut runtime = Runtime::new_headless().unwrap();
-    runtime.set_files_root(root.path());
+    let spawner = Arc::new(CountingSpawn::default());
+    runtime.set_spawner(spawner.clone());
+    runtime.set_files_root(roots[0].path());
     let mut simulation = runtime.instantiate(module).unwrap();
     let mut blackboard = system_blackboard();
     set(
@@ -808,8 +875,58 @@ fn the_files_read_are_listed_resolved_against_the_root() {
         "path",
         ValueWithMetadata::Path(PathValue::new("a.txt"), PathMetadata::default()),
     );
-    step(&mut runtime, &mut simulation, &mut blackboard);
-    assert_eq!(runtime.files_read(), [root.path().join("a.txt")]);
+    let mut reads = Vec::new();
+    for change in 0..4 {
+        if change == 2 {
+            runtime.set_files_root(roots[1].path());
+        }
+        if change == 3 {
+            runtime.files_changed([roots[1].path().join("a.txt")]);
+        }
+        let spawned = spawner.0.load(std::sync::atomic::Ordering::Relaxed);
+        step(&mut runtime, &mut simulation, &mut blackboard);
+        reads.push(spawner.0.load(std::sync::atomic::Ordering::Relaxed) > spawned);
+    }
+    let read = runtime
+        .files_read()
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    (reads, read)
+}
+
+/// The expected: read, found, read under the new root, read once changed;
+/// the files read are the last root's.
+fn assert_follows_its_file(module: Arc<Module>) {
+    let (reads, read) = reads_of_a_file(module);
+    assert_eq!(reads, [true, false, true, true]);
+    assert_eq!(read.len(), 1);
+    assert!(read[0].ends_with("a.txt"));
+}
+
+#[test]
+fn a_file_a_variable_names_follows_its_version_and_its_root() {
+    assert_follows_its_file(reading_a_variables_path(|_, path| vec![load_file(path)]));
+}
+
+/// The path reaches the read as a call's argument: the call decides its
+/// callee with the path's data.
+#[test]
+fn a_file_a_callee_reads_by_its_argument_follows_its_version() {
+    assert_follows_its_file(reading_a_variables_path(|functions, path| {
+        vec![call(of_a_path(functions, true), path)]
+    }));
+}
+
+/// The path is what an op outputs: deciding the read runs it first.
+#[test]
+fn a_file_whose_path_an_op_computes_follows_its_version() {
+    assert_follows_its_file(reading_a_variables_path(|functions, path| {
+        vec![
+            call(of_a_path(functions, false), path),
+            load_file(output_of(0)),
+        ]
+    }));
 }
 
 fn manifest_path() -> PathBuf {

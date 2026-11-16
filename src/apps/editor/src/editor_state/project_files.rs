@@ -4,6 +4,7 @@
 //! What `project`'s file tasks call on the Main lane.
 
 use super::EditorState;
+use super::WatchLookedForAt;
 use crate::document::{AssetFile, AssetId, NewVersion, SceneId, SceneInProject};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
@@ -56,12 +57,16 @@ impl EditorState {
         };
         // What the runtime read with no content hash, a variable's path
         // among them, joins the watch as the graph reads it.
-        let read = self.gpu_lane.runtime.files_read();
-        let looked_for_at = (project.folder().to_owned(), self.document.revision(), read);
+        let looked_for_at = WatchLookedForAt {
+            folder: project.folder().to_owned(),
+            document_revision: self.document.revision(),
+            files_read_revision: self.gpu_lane.runtime.files_read_revision(),
+        };
         if self.watch_looked_for_at.as_ref() == Some(&looked_for_at) {
             return;
         }
-        let files = files_to_watch(&self.document, project.folder(), &looked_for_at.2);
+        let read = self.gpu_lane.runtime.files_read();
+        let files = files_to_watch(&self.document, project.folder(), &read);
         self.watch_looked_for_at = Some(looked_for_at);
         if self
             .project_watch

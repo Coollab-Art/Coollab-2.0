@@ -1,17 +1,18 @@
 //! The files graphs read by path, and the version each is at: how many times
-//! the app said it changed (`Runtime::files_changed`). A read whose bytes
-//! nobody hashed is keyed by its file's version, so every simulation of the
-//! runtime shares it, a recompile finds it, and a change reaches only the
-//! reads of that file. The app's watcher feeds the versions: looking at a
-//! file while keying would be I/O on the UI thread.
+//! it was said to have changed (`Runtime::files_changed`). A read whose
+//! bytes nobody hashed is keyed by its file's version, so every simulation of
+//! the runtime shares it, a recompile finds it, and a change reaches only the
+//! reads of that file (`246-File Versions.md`).
 
 use crate::prelude::*;
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::collections::BTreeMap;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::SystemTime;
 use utils::lock;
 
-/// Shared by every simulation of a runtime, and by its handles.
+/// The versions are shared by every simulation of a runtime and by its
+/// handles; the root is the one the runtime had when it was cloned.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Files {
     /// What a relative path resolves against; `None`: the working directory.
@@ -27,8 +28,11 @@ struct Versions {
     /// Moves at every change: what tells a call reading files that one may
     /// have moved (`ExternalLeaf::FileVersions`).
     generation: u64,
-    /// Every resolved path keyed so far: what the app watches.
-    read: BTreeSet<PathBuf>,
+    /// Every file read with no content hash under the current root, by
+    /// resolved path, with when it was last read.
+    read: BTreeMap<PathBuf, SystemTime>,
+    /// Moves when `read` gains a file.
+    read_revision: u64,
 }
 
 impl Files {
@@ -36,32 +40,59 @@ impl Files {
         self.root.as_deref()
     }
 
+    /// Sets the root, forgetting the files read under the previous one.
     pub(crate) fn set_root(&mut self, root: &Path) {
-        if self.root.as_deref() != Some(root) {
-            self.root = Some(root.to_owned());
+        if self.root.as_deref() == Some(root) {
+            return;
         }
+        self.root = Some(root.to_owned());
+        let mut versions = lock(&self.versions);
+        versions.read.clear();
+        versions.read_revision += 1;
     }
 
-    /// `path`, relative to the root, or absolute as it is.
+    /// `path`, relative to the root, or absolute as it is, written the one
+    /// way two spellings of it compare equal by: without `.` nor `..`
+    /// (resolved lexically). Case is kept: on a case-insensitive file system,
+    /// two spellings differing in case are two files here.
     pub(crate) fn resolve(&self, path: &Path) -> PathBuf {
-        // Joining an absolute path gives it back as it is. Through its
-        // components, so the app's paths and the graph's compare equal
-        // whichever separators they were written with.
+        // Joining an absolute path gives it back as it is.
         let joined = self
             .root
             .as_deref()
             .map_or_else(|| path.to_owned(), |root| root.join(path));
-        joined.components().collect()
+        let mut resolved = PathBuf::new();
+        for component in joined.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    if !resolved.pop() {
+                        resolved.push(component);
+                    }
+                }
+                Component::Prefix(_) | Component::RootDir | Component::Normal(_) => {
+                    resolved.push(component);
+                }
+            }
+        }
+        resolved
     }
 
-    /// The version of the file at `resolved`, which a read keys itself on,
-    /// noted as read for the app to watch.
-    pub(crate) fn version_read(&self, resolved: &Path) -> u64 {
+    /// The version of the file at `resolved`, which a read keys itself on.
+    pub(crate) fn version(&self, resolved: &Path) -> u64 {
+        lock(&self.versions)
+            .by_path
+            .get(resolved)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Notes that the file at `resolved` was read at `at`.
+    pub(crate) fn note_read(&self, resolved: PathBuf, at: SystemTime) {
         let mut versions = lock(&self.versions);
-        if !versions.read.contains(resolved) {
-            versions.read.insert(resolved.to_owned());
+        if versions.read.insert(resolved, at).is_none() {
+            versions.read_revision += 1;
         }
-        versions.by_path.get(resolved).copied().unwrap_or(0)
     }
 
     /// Moves at every change.
@@ -83,9 +114,19 @@ impl Files {
         versions.generation += 1;
     }
 
-    /// Every resolved path keyed so far.
-    pub(crate) fn read(&self) -> Vec<PathBuf> {
-        lock(&self.versions).read.iter().cloned().collect()
+    /// Every file read with no content hash under the current root,
+    /// resolved, with when it was last read.
+    pub(crate) fn read(&self) -> Vec<(PathBuf, SystemTime)> {
+        lock(&self.versions)
+            .read
+            .iter()
+            .map(|(path, at)| (path.clone(), *at))
+            .collect()
+    }
+
+    /// Moves when [`Self::read`] gains a file.
+    pub(crate) fn read_revision(&self) -> u64 {
+        lock(&self.versions).read_revision
     }
 }
 
@@ -93,16 +134,15 @@ impl Files {
 mod tests {
     use super::*;
 
+    /// Two spellings of one file resolve to one path.
     #[test]
-    fn a_relative_path_resolves_under_the_root_and_an_absolute_one_as_it_is() {
+    fn a_path_resolves_without_its_dots() {
         let mut files = Files::default();
-        files.set_root(Path::new("/root"));
+        files.set_root(Path::new("/root/project"));
         assert_eq!(
-            files.resolve(Path::new("a/b.txt")),
-            Path::new("/root/a/b.txt")
+            files.resolve(Path::new("./../images/a.png")),
+            files.resolve(Path::new("/root/images/a.png"))
         );
-        let absolute = std::env::temp_dir().join("c.txt");
-        assert_eq!(files.resolve(&absolute), absolute);
     }
 
     /// A change reaches its own file alone, and moves the generation.
@@ -110,14 +150,10 @@ mod tests {
     fn a_change_moves_its_files_version_and_the_generation() {
         let files = Files::default();
         let (a, b) = (Path::new("/a.txt"), Path::new("/b.txt"));
-        let before = (
-            files.version_read(a),
-            files.version_read(b),
-            files.generation(),
-        );
+        let before = (files.version(a), files.version(b), files.generation());
         files.changed([a.to_owned()]);
-        assert_ne!(files.version_read(a), before.0);
-        assert_eq!(files.version_read(b), before.1);
+        assert_ne!(files.version(a), before.0);
+        assert_eq!(files.version(b), before.1);
         assert_ne!(files.generation(), before.2);
     }
 }

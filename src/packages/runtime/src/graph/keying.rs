@@ -34,8 +34,9 @@ pub(crate) enum KeyKind {
     // TODO(Audio) Audio becomes a value a step advances, read by a render.
     AudioCapture,
     /// A file read with no content hash: `Pure`, plus its file's version and
-    /// where it resolves to, the `path` pin giving it (`files.rs`). A hashed
-    /// file is `Pure`: the hash is in its configuration.
+    /// where it resolves to, the `path` pin giving it
+    /// (`246-File Versions.md`). A hashed file is `Pure`: the hash is in its
+    /// configuration.
     FileVersion { path: OutputPinRef },
 }
 
@@ -126,7 +127,7 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
                 pure
             } else {
                 let resolved = ctx.files.resolve(path.raw());
-                let version = ctx.files.version_read(&resolved);
+                let version = ctx.files.version(&resolved);
                 Key::of(&(pure, resolved, version))
             }
         }

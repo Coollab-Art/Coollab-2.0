@@ -5,7 +5,7 @@
 //! again. Library entries are the library watcher's; these are the user's
 //! own files. See `208-Project Assets.md`.
 
-use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
+use crate::document::{AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
 use coollab_scenes::{FileSource, SceneLibrary};
 use scene_format::SceneFormat;
@@ -38,11 +38,11 @@ pub struct Origins {
     /// watcher reports again unchanged - every file, when it starts watching
     /// anew - is not read again.
     read: BTreeMap<PathBuf, Stamp>,
-    /// The files the runtime reads with no content hash (a linked asset, a
+    /// The files the runtime read with no content hash (a linked asset, a
     /// path a variable gives), as they were when last looked at: one whose
     /// stamp moved since is said changed to the runtime, which reads it
-    /// again; one looked at for the first time, as it was read.
-    followed: BTreeMap<PathBuf, Option<Stamp>>,
+    /// again (`246-File Versions.md`).
+    followed: BTreeMap<PathBuf, LastSeen>,
     /// The document's and the library's revisions `updates` was computed
     /// at; `None` once a check changed `file_updates`.
     computed_at: Option<(u64, u64)>,
@@ -132,7 +132,11 @@ pub struct FoundFile {
 /// The files of the project at `folder` to watch: those its scenes came from,
 /// those its assets are, and those the runtime `read` with no content hash -
 /// a path a variable gives.
-pub fn files_to_watch(document: &Document, folder: &Path, read: &[PathBuf]) -> BTreeSet<PathBuf> {
+pub fn files_to_watch(
+    document: &Document,
+    folder: &Path,
+    read: &[(PathBuf, SystemTime)],
+) -> BTreeSet<PathBuf> {
     let origins = document
         .file_scenes()
         .filter_map(|(_, scene)| match scene.origin()? {
@@ -144,7 +148,8 @@ pub fn files_to_watch(document: &Document, folder: &Path, read: &[PathBuf]) -> B
         .assets()
         .iter()
         .map(|(id, asset)| folder.join(asset.path(*id)));
-    origins.chain(assets).chain(read.iter().cloned()).collect()
+    let read = read.iter().map(|(path, _)| path.clone());
+    origins.chain(assets).chain(read).collect()
 }
 
 /// What a check of the files that changed looks at, gathered from the
@@ -155,9 +160,25 @@ pub struct Check {
     /// Every asset: whether its file is there is checked each time, a stat
     /// apiece.
     assets: Vec<WatchedAsset>,
-    /// The files the runtime reads with no content hash that the watcher
-    /// reported, as they were when last looked at.
-    followed: Vec<(PathBuf, Option<Option<Stamp>>)>,
+    /// The files the runtime read with no content hash that the watcher
+    /// reported.
+    followed: Vec<Followed>,
+}
+
+/// A file the runtime read with no content hash.
+struct Followed {
+    path: PathBuf,
+    last: LastSeen,
+    /// When the runtime last read it.
+    read_at: SystemTime,
+}
+
+/// How a followed file was when last looked at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LastSeen {
+    Never,
+    Absent,
+    At(Stamp),
 }
 
 /// A user's file a scene came from, and what it held then.
@@ -182,7 +203,7 @@ pub fn gather(
     document: &Document,
     origins: &Origins,
     folder: &Path,
-    read: &[PathBuf],
+    read: &[(PathBuf, SystemTime)],
     changed: &BTreeSet<PathBuf>,
 ) -> Check {
     let watched_origins = document
@@ -210,21 +231,17 @@ pub fn gather(
             copy_from: asset.copy_from.clone(),
         })
         .collect();
-    // A stored asset is hashed: a new version of it is a new hash, which a
-    // recompile brings.
-    let linked = document
-        .assets()
+    let followed = read
         .iter()
-        .filter(|(_, asset)| matches!(asset.file, AssetFile::Linked { .. }))
-        .map(|(id, asset)| folder.join(asset.path(*id)));
-    let followed = linked
-        .chain(read.iter().cloned())
-        .filter(|path| changed.contains(path))
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .map(|path| {
-            let last = origins.followed.get(&path).copied();
-            (path, last)
+        .filter(|(path, _)| changed.contains(path))
+        .map(|(path, read_at)| Followed {
+            last: origins
+                .followed
+                .get(path)
+                .copied()
+                .unwrap_or(LastSeen::Never),
+            path: path.clone(),
+            read_at: *read_at,
         })
         .collect();
     Check {
@@ -249,7 +266,7 @@ pub struct Found {
     /// The stored assets whose file is gone, which can be copied in again.
     lost: Vec<AssetId>,
     /// The followed files looked at, as they are now.
-    followed: BTreeMap<PathBuf, Option<Stamp>>,
+    followed: BTreeMap<PathBuf, LastSeen>,
     /// Those of them that changed since last looked at: the runtime reads
     /// them again.
     files_changed: Vec<PathBuf>,
@@ -296,13 +313,26 @@ fn check(check: Check) -> Found {
         let is_newer = version.origin.version_hash() != watched.version_hash;
         found.read.insert(scene, is_newer.then_some(version));
     }
-    for (path, last) in check.followed {
+    for Followed {
+        path,
+        last,
+        read_at,
+    } in check.followed
+    {
         let now = stamp(&path);
-        // Looked at for the first time: as the runtime read it.
-        if last.is_some_and(|last| last != now) {
+        let has_changed = match last {
+            // Looked at for the first time: changed if saved since the
+            // runtime read it.
+            LastSeen::Never => now.is_some_and(|(modified, _)| modified > read_at),
+            LastSeen::Absent => now.is_some(),
+            LastSeen::At(stamp) => now != Some(stamp),
+        };
+        if has_changed {
             found.files_changed.push(path.clone());
         }
-        found.followed.insert(path, now);
+        found
+            .followed
+            .insert(path, now.map_or(LastSeen::Absent, LastSeen::At));
     }
     for asset in check.assets {
         if asset.path.is_file() {
@@ -488,5 +518,54 @@ impl Task for CheckProjectFiles {
             editor.project_files_checked(found, watch_failure)
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Whether a check finds `path` changed, last seen `last`, the runtime
+    /// having read it at `read_at`; and how it is seen now.
+    fn changed(path: &Path, last: LastSeen, read_at: SystemTime) -> (bool, LastSeen) {
+        let found = check(Check {
+            origins: Vec::new(),
+            assets: Vec::new(),
+            followed: vec![Followed {
+                path: path.to_owned(),
+                last,
+                read_at,
+            }],
+        });
+        (!found.files_changed.is_empty(), found.followed[path])
+    }
+
+    #[test]
+    fn a_followed_file_changed_when_its_stamp_moved() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.png");
+        std::fs::write(&path, b"a").unwrap();
+        let now = stamp(&path).unwrap();
+        let long_ago = SystemTime::UNIX_EPOCH;
+        let later = now.0 + Duration::from_secs(60);
+
+        // Looked at for the first time: changed only if saved after the read.
+        assert_eq!(
+            changed(&path, LastSeen::Never, later),
+            (false, LastSeen::At(now))
+        );
+        assert!(changed(&path, LastSeen::Never, long_ago).0);
+        // Seen before.
+        assert!(!changed(&path, LastSeen::At(now), long_ago).0);
+        let other = (now.0, now.1 + 1);
+        assert!(changed(&path, LastSeen::At(other), long_ago).0);
+        assert!(changed(&path, LastSeen::Absent, long_ago).0);
+        // Gone since.
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(
+            changed(&path, LastSeen::At(now), long_ago),
+            (true, LastSeen::Absent)
+        );
     }
 }

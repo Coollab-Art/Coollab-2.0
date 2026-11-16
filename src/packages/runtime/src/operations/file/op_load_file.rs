@@ -1,3 +1,4 @@
+use crate::files::Files;
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 use std::path::Path;
@@ -28,6 +29,12 @@ impl ExecuteJob for OpLoadFile {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let path = ctx.resolve(&self.path)?;
         let resolved = ctx.shared.files.resolve(path.raw());
+        // A file nobody hashed is followed by its version, so what reads it
+        // learns it was read (`Runtime::files_read`).
+        let follows = self
+            .content_hash
+            .is_none()
+            .then(|| ctx.shared.files.clone());
         Ok(Job {
             name: format!("Read {}", path.raw().display()),
             lane: JobLane::Io,
@@ -36,7 +43,7 @@ impl ExecuteJob for OpLoadFile {
                 let bytes = if path.raw().as_os_str().is_empty() {
                     None
                 } else {
-                    let bytes = read_file(&resolved)?;
+                    let bytes = read_file(&resolved, follows.as_ref())?;
                     Some(Box::new(Data::Bytes(BytesData(Arc::new(bytes)))))
                 };
                 Ok(vec![Data::Option(bytes)])
@@ -62,17 +69,24 @@ impl OpTraits for OpLoadFile {
     };
 }
 
-/// The bytes of the file at `path`, resolved (`Files::resolve`).
+/// The bytes of the file at `path`, resolved (`Files::resolve`), noted read
+/// in `follows` when it is followed by its version.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_file(path: &Path) -> Result<Vec<u8>> {
-    utils::read_file(path)?
+fn read_file(path: &Path, follows: Option<&Files>) -> Result<Vec<u8>> {
+    // Before reading: a save during the read is newer than what was read.
+    let started = std::time::SystemTime::now();
+    let bytes = utils::read_file(path)?
         .with_context(|| format!("'{}' does not exist", path.display()))
-        .fix("check the path")
+        .fix("check the path")?;
+    if let Some(files) = follows {
+        files.note_read(path.to_owned(), started);
+    }
+    Ok(bytes)
 }
 
 // TODO(Web) a file the user picked, or one fetched from the page's server: a
 // different feature with its own node, since a browser has no path to read.
 #[cfg(target_arch = "wasm32")]
-fn read_file(_path: &Path) -> Result<Vec<u8>> {
+fn read_file(_path: &Path, _follows: Option<&Files>) -> Result<Vec<u8>> {
     Err(desktop_only!("Loading a file by its path"))
 }
