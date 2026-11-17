@@ -122,7 +122,7 @@ pub fn derive_input_pins(input: TokenStream) -> TokenStream {
     };
     quote! {
         impl #impl_generics ::runtime::operations::prelude::InputPins for #name #type_generics #where_clause {
-            fn push_inputs(&self, inputs: &mut ::std::vec::Vec<::runtime::operations::prelude::OutputPinRef>) {
+            fn push_inputs(&self, inputs: &mut ::std::vec::Vec<::runtime::operations::prelude::Operand>) {
                 #body
             }
         }

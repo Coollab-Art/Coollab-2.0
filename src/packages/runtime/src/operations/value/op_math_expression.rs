@@ -81,7 +81,7 @@ mod tests {
         let expression = OpMathExpression {
             label: None,
             segments: vec![Segment::Input(0), Segment::Literal(" +* 2".to_owned())],
-            inputs: vec![InputPin::new(OutputPinRef::Source(SourceIndex(0)))],
+            inputs: vec![InputPin::new(Operand::Parameter(0))],
         };
         assert!(expression.parsed().is_err());
     }

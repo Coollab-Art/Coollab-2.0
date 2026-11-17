@@ -44,11 +44,11 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
 /// pass adding 1 to the first `count` values (5), and a pass drawing value N
 /// into the red of pixel (N, 0) (10).
 fn accumulating_module() -> Arc<Module> {
-    let mut sources = vec![Source::RenderSize];
-    let render_size = OutputPinRef::Source(SourceIndex(0));
-    let value_count = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT)));
-    let size_in_bytes = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT * 4)));
-    let count = variable(&mut sources, "count");
+    let mut pool = Pool::default();
+    let render_size = Operand::RenderSize;
+    let value_count = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT)));
+    let size_in_bytes = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT * 4)));
+    let count = variable(&mut pool, "count");
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
@@ -63,7 +63,9 @@ fn accumulating_module() -> Arc<Module> {
     operations.extend(draw(6, output_of(5), render_size, value_count)); // 6 to 10
     module_of(Function {
         operations,
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::new(),
@@ -83,9 +85,9 @@ fn storage_buffer(read_only: bool) -> wgpu::BindingType {
 /// `render_size`, and the pass drawing (`first + 4`, the image).
 fn draw(
     first: usize,
-    values: OutputPinRef,
-    render_size: OutputPinRef,
-    value_count: OutputPinRef,
+    values: Operand,
+    render_size: Operand,
+    value_count: Operand,
 ) -> Vec<Operation> {
     vec![
         compute_shader(DRAW_WGSL), // first
@@ -215,24 +217,26 @@ fn buffer_state_module() -> Arc<Module> {
     const STATE: StateId = StateId(0);
     let mut functions = ModuleBuilder::new();
     let zeroed = {
-        let mut sources = Vec::new();
-        let size_in_bytes = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT * 4)));
+        let mut pool = Pool::default();
+        let size_in_bytes = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT * 4)));
         functions
             .add(Function {
                 operations: vec![Operation::ZeroedBuffer(OpZeroedBuffer {
                     label: None,
                     size_in_bytes: InputPin::new(size_in_bytes),
                 })],
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })
             .unwrap()
     };
-    let mut sources = vec![Source::RenderSize];
-    let render_size = OutputPinRef::Source(SourceIndex(0));
-    let value_count = constant(&mut sources, Value::Int(IntValue(VALUE_COUNT)));
-    let steps_ago = constant(&mut sources, Value::Int(IntValue(1)));
+    let mut pool = Pool::default();
+    let render_size = Operand::RenderSize;
+    let value_count = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT)));
+    let steps_ago = constant(&mut pool, Value::Int(IntValue(1)));
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
@@ -252,7 +256,9 @@ fn buffer_state_module() -> Arc<Module> {
     operations.extend(draw(6, output_of(4), render_size, value_count)); // 6 to 10
     let entry = Function {
         operations,
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::from([(
@@ -332,7 +338,7 @@ fn pipeline(shader: usize, layout: usize) -> Operation {
 }
 
 /// `ADD_ONE_WGSL` (pipeline 2) over the first `count` of `values`.
-fn add_one(values: OutputPinRef, count: OutputPinRef) -> Operation {
+fn add_one(values: Operand, count: Operand) -> Operation {
     Operation::ComputePass(Box::new(OpComputePass {
         label: None,
         pipeline: InputPin::new(output_of(2)),
@@ -395,9 +401,9 @@ fn a_shared_target_overwritten_is_never_copied() {
 /// The pixel the compute pass leaves alone in its target, written with
 /// `mode` while a state holds the target too.
 fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
-    let mut sources = vec![Source::RenderSize];
-    let render_size = OutputPinRef::Source(SourceIndex(0));
-    let one = constant(&mut sources, Value::Int(IntValue(1)));
+    let mut pool = Pool::default();
+    let render_size = Operand::RenderSize;
+    let one = constant(&mut pool, Value::Int(IntValue(1)));
     let operations = vec![
         compute_shader(FIRST_PIXEL_WGSL), // 0
         layout(vec![wgpu::BindingType::StorageTexture {
@@ -438,7 +444,9 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         .instantiate(module_with_image_state(
             Function {
                 operations,
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(5))),
                 variables: vec![],
                 states: BTreeMap::new(),

@@ -17,7 +17,7 @@ pub(crate) fn load_and_decode<Output: WithDataType + StaticPinKind, P: IntoOutpu
 ) -> OutputPin<Output> {
     let file = graph.add_node(file);
     let mut decoded = DtnMatchOption::<DtyBytes, Output>::new(
-        Box::new(DataGraph::of_one_input::<DtyBytes, _>("bytes", decode)),
+        Box::new(DataGraph::of_one_parameter::<DtyBytes, _>("bytes", decode)),
         none,
     );
     decoded.label = label;

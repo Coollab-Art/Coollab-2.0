@@ -1,9 +1,9 @@
 //! Generates the `Module` the runtime runs from one unit's `IrGraph`: the
 //! unit's flat, executable `Function`, and the functions it calls. Each IR
 //! node lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
-//! ordered execution list, or a source added to the resolved-on-reference
-//! pool - and a graph input becomes the function's *parameter*
-//! (`Source::GraphInput`). What the unit calls - a scene a `DtnCall` places,
+//! ordered execution list, or an `Operand` read on reference: a constant, a
+//! variable, the render size, or one of the function's *parameters*
+//! (`DtnParameter`, `Operand::Parameter`). What the unit calls - a scene a `DtnCall` places,
 //! a gated container's body (a switcher scene, a state's initial value, a
 //! `PerChannel` body) - is a `Callee`, a unit compiled on its own, in a task
 //! of its own, and linked into the module. An unplugged pin is a codegen
@@ -72,7 +72,7 @@ fn codegen_function(
         warnings: Vec::new(),
     };
     // Every operation runs, referenced or not (a sink is never referenced),
-    // in node order; a source is added when first referenced.
+    // in node order; an operand is added when first referenced.
     for (index, node) in graph.nodes.iter().enumerate() {
         if node.lowers_to() == LowersTo::Operation {
             codegen.resolve_node(NodeIndex(index))?;
@@ -89,7 +89,7 @@ fn codegen_function(
 /// How codegen lowers one kind of IR node into the function. Derived by
 /// `#[data_node(op = OpX)]` for a node whose pins and config map field for
 /// field onto its op; implemented in `lower.rs` for the nodes with logic of
-/// their own and for the sources. Every `IrNode` variant's payload implements
+/// their own and for the operands. Every `IrNode` variant's payload implements
 /// it, so a new variant cannot be forgotten.
 pub(crate) trait Lower {
     fn lowers_to(&self) -> LowersTo;
@@ -103,7 +103,7 @@ pub(crate) enum LowersTo {
     /// Run whether or not something reads it, in node order.
     Operation,
     /// Added when first referenced.
-    Source,
+    Operand,
 }
 
 /// The state of one unit's codegen.
@@ -129,11 +129,12 @@ pub(crate) struct Codegen<'a> {
 }
 
 /// What an IR node lowered to. An operation's outputs are indexed on its one
-/// op; a source is a single ref used as is. See `125-Multi-Output Operations.md`.
+/// op; anything else is a single operand used as is. See
+/// `125-Multi-Output Operations.md`.
 #[derive(Clone, Copy)]
 pub(crate) enum GeneratedNode {
     Operation(OpIndex),
-    Source(SourceIndex),
+    Operand(Operand),
 }
 
 impl Codegen<'_> {
@@ -142,8 +143,19 @@ impl Codegen<'_> {
         GeneratedNode::Operation(self.out.add_operation(operation))
     }
 
-    fn add_source(&mut self, source: Source) -> GeneratedNode {
-        GeneratedNode::Source(self.out.add_source(source))
+    /// The function's parameter `index`, which the caller passes as a
+    /// `data_type`. Errors when two nodes read it as two types.
+    fn parameter(&mut self, index: usize, data_type: &DataType) -> Result<GeneratedNode> {
+        match self.out.parameters.get(&index) {
+            Some(declared) if declared != data_type => Err(internal_error!(
+                "the parameter {index} is read as {declared:?} and as {data_type:?}"
+            )),
+            Some(_) => Ok(GeneratedNode::Operand(Operand::Parameter(index))),
+            None => {
+                self.out.parameters.insert(index, data_type.clone());
+                Ok(GeneratedNode::Operand(Operand::Parameter(index)))
+            }
+        }
     }
 
     /// The generated pin reading what `pin` is plugged into.
@@ -182,33 +194,33 @@ impl Codegen<'_> {
 
     /// What `pin` is plugged into, lowered. An unplugged pin is our bug: a UI
     /// plugs every pin the user leaves alone.
-    fn resolve_pin(&mut self, pin: &dyn InputPinView) -> Result<OutputPinRef> {
+    fn resolve_pin(&mut self, pin: &dyn InputPinView) -> Result<Operand> {
         let from = pin
             .from()
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
         self.resolve_pin_address(from)
     }
 
-    fn resolve_pin_address(&mut self, pin: OutputPinAddress) -> Result<OutputPinRef> {
+    fn resolve_pin_address(&mut self, pin: OutputPinAddress) -> Result<Operand> {
         match self.resolve_node(pin.node)? {
-            GeneratedNode::Operation(op) => Ok(OutputPinRef::Operation {
+            GeneratedNode::Operation(op) => Ok(Operand::Op {
                 op,
                 output: pin.output,
             }),
-            GeneratedNode::Source(source) => {
+            GeneratedNode::Operand(operand) => {
                 if pin.output != 0 {
                     return Err(internal_error!(
-                        "a source is addressed at output {}",
+                        "an operand is addressed at output {}",
                         pin.output
                     ));
                 }
-                Ok(OutputPinRef::Source(source))
+                Ok(operand)
             }
         }
     }
 
     /// The node at `index`, lowered the first time it is asked for. This is
-    /// where the operation/source distinction is (re)introduced - the IR has
+    /// where the operation/operand distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`.
     fn resolve_node(&mut self, index: NodeIndex) -> Result<GeneratedNode> {
         if let Some(generated) = self.generated.get(&index) {

@@ -12,10 +12,10 @@ use compiler::{BuiltinUniform, GlslUniformBlock};
 use glsl_utils::ubo_encoding;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
+use slots::prelude::*;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
-use slots::prelude::*;
 
 /// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
@@ -288,7 +288,7 @@ where
 {
     let label = inner.label().map(str::to_owned);
     let mut body = DataGraph::new();
-    let channel = body.add_input::<DtyBuffer>("channel");
+    let channel = body.add_parameter::<DtyBuffer>("channel");
     audio_pin_of(&mut inner).connect(channel);
     let output = body.add_node(inner);
     body.set_output(output);

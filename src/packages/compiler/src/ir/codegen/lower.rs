@@ -337,19 +337,16 @@ impl DtnCall {
         }
     }
 
-    /// `module`'s entry reads each parameter as the argument of its slot is
+    /// `module`'s entry reads each parameter as the argument at its index is
     /// typed, and returns what the call outputs: the signature and the
     /// module its callee compiled to agree.
     fn verify_module_matches(&self, module: &Module) -> Result<()> {
         let entry = module.entry_function();
-        for source in &entry.sources {
-            let Source::GraphInput { slot, data_type } = source else {
-                continue;
-            };
-            let argument = self.arguments().get(*slot).map(|pin| pin.data_type());
+        for (index, data_type) in &entry.parameters {
+            let argument = self.arguments().get(*index).map(|pin| pin.data_type());
             if argument.as_ref() != Some(data_type) {
                 return Err(internal_error!(
-                    "the call '{}' reads its parameter {slot} as {data_type:?}, but its argument there is {argument:?}",
+                    "the call '{}' reads its parameter {index} as {data_type:?}, but its argument there is {argument:?}",
                     self.label
                 ));
             }
@@ -386,16 +383,18 @@ impl Lower for DtnMatchOptionDyn {
 
 impl Lower for DtnConstantDyn {
     fn lowers_to(&self) -> LowersTo {
-        LowersTo::Source
+        LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(codegen.add_source(Source::Constant(self.value.clone())))
+        Ok(GeneratedNode::Operand(
+            codegen.out.add_constant(self.value.clone()),
+        ))
     }
 }
 
 impl Lower for DtnVariableDyn {
     fn lowers_to(&self) -> LowersTo {
-        LowersTo::Source
+        LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         if let VariableOrigin::Declared(variable) = &self.origin {
@@ -414,39 +413,29 @@ impl Lower for DtnVariableDyn {
                 .variables
                 .push((self.id.clone(), (**variable).clone()));
         }
-        Ok(codegen.add_source(Source::Variable(self.id.clone())))
+        Ok(GeneratedNode::Operand(
+            codegen.out.add_variable_read(self.id.clone()),
+        ))
     }
 }
 
 impl Lower for DtnRenderSize {
     fn lowers_to(&self) -> LowersTo {
-        LowersTo::Source
+        LowersTo::Operand
     }
-    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(codegen.add_source(Source::RenderSize))
-    }
-}
-
-impl Lower for DtnCurrentDate {
-    fn lowers_to(&self) -> LowersTo {
-        LowersTo::Source
-    }
-    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(codegen.add_source(Source::Date))
+    fn lower(&self, _: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        Ok(GeneratedNode::Operand(Operand::RenderSize))
     }
 }
 
-/// A graph input is this unit's parameter, which the container supplies per
-/// call (`Source::GraphInput`). See `85-IrGraph and OpList.md`.
-impl Lower for DtnGraphInputDyn {
+/// This unit's parameter, which the container supplies per call
+/// (`Operand::Parameter`). See `85-IrGraph and OpList.md`.
+impl Lower for DtnParameterDyn {
     fn lowers_to(&self) -> LowersTo {
-        LowersTo::Source
+        LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(codegen.add_source(Source::GraphInput {
-            slot: self.slot,
-            data_type: self.data_type.clone(),
-        }))
+        codegen.parameter(self.index, &self.data_type)
     }
 }
 

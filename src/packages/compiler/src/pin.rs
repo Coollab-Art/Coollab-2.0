@@ -20,8 +20,8 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 use slots::prelude::ValueMetadata;
+use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
@@ -31,7 +31,7 @@ pub struct NodeIndex(pub usize);
 /// Where an IR input pin gets its value: node `node`, output `output`. The
 /// internal edge address stored in a connected pin's `from` - never a producer
 /// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
-/// generated counterpart is `runtime`'s `OutputPinRef`.
+/// generated counterpart is `runtime`'s `Operand`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OutputPinAddress {
     pub node: NodeIndex,

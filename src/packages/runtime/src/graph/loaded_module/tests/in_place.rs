@@ -17,7 +17,7 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 #[test]
 fn two_passes_chained_through_one_attachment_write_one_texture() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -26,7 +26,7 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
         color_attachment(output_of(5), None),                    // 6
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
     ]);
-    let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
+    let textures = textures_after_one_frame(function_of(operations, pool, 7), &[color_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
     assert_eq!(textures.counted.get(Counter::TextureCopies), 0);
@@ -37,8 +37,8 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
 /// over to its own, so the second pass writes both in place.
 #[test]
 fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
-    let (mut sources, pins) = chain_sources();
-    let far = constant(&mut sources, Value::Float(FloatValue(1.0)));
+    let (mut pool, pins) = chain_sources();
+    let far = constant(&mut pool, Value::Float(FloatValue(1.0)));
     let mut operations = pipeline_ops(Some(DEPTH_FORMAT));
     operations.extend([
         uninitialized_image(pins.render_size),          // 3
@@ -48,7 +48,7 @@ fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
         render_pass(vec![output_of(4)], Some(output_of(6)), pins.bottom_left), // 7
         color_attachment(output_of(7), None),           // 8
         depth_attachment(
-            OutputPinRef::Operation {
+            Operand::Op {
                 op: OpIndex(7),
                 output: 1,
             },
@@ -57,7 +57,7 @@ fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
         render_pass(vec![output_of(8)], Some(output_of(9)), pins.bottom_left), // 10
     ]);
     let textures = textures_after_one_frame(
-        function_of(operations, sources, 10),
+        function_of(operations, pool, 10),
         &[color_spec(), depth_spec()],
     );
     assert_eq!(textures.output, textures.seeded[0]);
@@ -68,7 +68,7 @@ fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
 /// copy, and the state still holds what the first wrote.
 #[test]
 fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -78,7 +78,7 @@ fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
         render_pass(vec![output_of(6)], None, pins.bottom_left), // 7
         state_write(output_of(5)),                               // 8
     ]);
-    let textures = textures_after_one_frame(function_of(operations, sources, 7), &[color_spec()]);
+    let textures = textures_after_one_frame(function_of(operations, pool, 7), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
     assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
 }
@@ -87,7 +87,7 @@ fn a_second_reader_of_the_first_pass_makes_the_second_write_another_texture() {
 /// leaving the state's.
 #[test]
 fn a_cleared_attachment_something_else_holds_is_replaced() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -95,7 +95,7 @@ fn a_cleared_attachment_something_else_holds_is_replaced() {
         color_attachment(output_of(3), Some(pins.red)),          // 5
         render_pass(vec![output_of(5)], None, pins.bottom_left), // 6
     ]);
-    let textures = textures_after_one_frame(function_of(operations, sources, 6), &[color_spec()]);
+    let textures = textures_after_one_frame(function_of(operations, pool, 6), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
     assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
 }
@@ -104,17 +104,15 @@ fn a_cleared_attachment_something_else_holds_is_replaced() {
 /// texture, without uploading the pixels it clears.
 #[test]
 fn a_cleared_cpu_image_is_replaced_without_an_upload() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         flat_color(pins.red, pins.render_size),                  // 3
         color_attachment(output_of(3), Some(pins.red)),          // 4
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
     ]);
-    let textures = textures_after_one_frame(
-        function_of(operations, sources, 5),
-        &[cpu_image_target_spec()],
-    );
+    let textures =
+        textures_after_one_frame(function_of(operations, pool, 5), &[cpu_image_target_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
 }
@@ -123,17 +121,15 @@ fn a_cleared_cpu_image_is_replaced_without_an_upload() {
 /// straight into the texture the pass writes, with no upload beside it.
 #[test]
 fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         flat_color(pins.red, pins.render_size),                  // 3
         color_attachment(output_of(3), None),                    // 4
         render_pass(vec![output_of(4)], None, pins.bottom_left), // 5
     ]);
-    let textures = textures_after_one_frame(
-        function_of(operations, sources, 5),
-        &[cpu_image_target_spec()],
-    );
+    let textures =
+        textures_after_one_frame(function_of(operations, pool, 5), &[cpu_image_target_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
     assert_eq!(textures.created_bytes, 0);
     // The white triangle covers the bottom-left half, the loaded red the rest.
@@ -150,7 +146,7 @@ fn a_loaded_cpu_image_is_uploaded_straight_into_the_texture_written() {
 /// half already white, the second the other half.
 #[test]
 fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -161,7 +157,7 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
         render_pass(vec![output_of(6)], None, pins.top_right),   // 8
         state_write(output_of(7)),                               // 9
     ]);
-    let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
+    let textures = textures_after_one_frame(function_of(operations, pool, 8), &[color_spec()]);
     assert_eq!(textures.output, textures.seeded[0]);
     assert_ne!(textures.state.as_ref(), Some(&textures.seeded[0]));
     let state_pixels = textures.state_pixels.unwrap();
@@ -182,7 +178,7 @@ fn an_earlier_reader_that_lets_go_leaves_the_last_one_writing_in_place() {
 /// attachment in place.
 #[test]
 fn the_last_reader_that_runs_writes_in_place() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -194,7 +190,7 @@ fn the_last_reader_that_runs_writes_in_place() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_with_image_state(
-            function_of(operations, sources, 5),
+            function_of(operations, pool, 5),
             STATE,
         ))
         .unwrap();
@@ -217,7 +213,7 @@ fn the_last_reader_that_runs_writes_in_place() {
 /// second writes a copy, although it is the output's last reader.
 #[test]
 fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
-    let (sources, pins) = chain_sources();
+    let (pool, pins) = chain_sources();
     let mut operations = pipeline_ops(None);
     operations.extend([
         uninitialized_image(pins.render_size),                   // 3
@@ -227,7 +223,7 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
         color_attachment(output_of(5), None),                    // 7
         render_pass(vec![output_of(7)], None, pins.bottom_left), // 8
     ]);
-    let textures = textures_after_one_frame(function_of(operations, sources, 8), &[color_spec()]);
+    let textures = textures_after_one_frame(function_of(operations, pool, 8), &[color_spec()]);
     assert_ne!(textures.output, textures.seeded[0]);
     assert_eq!(textures.state.as_ref(), Some(&textures.seeded[0]));
     // Exactly the copy the state's reference makes necessary, and the op
@@ -242,8 +238,8 @@ fn an_earlier_reader_that_keeps_a_reference_makes_the_last_one_write_a_copy() {
 }
 
 struct ChainPins {
-    render_size: OutputPinRef,
-    red: OutputPinRef,
+    render_size: Operand,
+    red: Operand,
     /// The triangle of the quad covering its bottom-left half.
     bottom_left: Vertices,
     /// The triangle of the quad covering its top-right half.
@@ -253,32 +249,34 @@ struct ChainPins {
 /// The range of `pipeline_ops`' vertices a pass draws.
 #[derive(Clone, Copy)]
 struct Vertices {
-    start: OutputPinRef,
-    end: OutputPinRef,
+    start: Operand,
+    end: Operand,
 }
 
-fn chain_sources() -> (Vec<Source>, ChainPins) {
-    let mut sources = vec![Source::RenderSize];
-    let red = constant(&mut sources, red());
+fn chain_sources() -> (Pool, ChainPins) {
+    let mut pool = Pool::default();
+    let red = constant(&mut pool, red());
     let mut vertices = |start, end| Vertices {
-        start: constant(&mut sources, Value::Int(IntValue(start))),
-        end: constant(&mut sources, Value::Int(IntValue(end))),
+        start: constant(&mut pool, Value::Int(IntValue(start))),
+        end: constant(&mut pool, Value::Int(IntValue(end))),
     };
     let bottom_left = vertices(0, 3);
     let top_right = vertices(1, 4);
     let pins = ChainPins {
-        render_size: OutputPinRef::Source(SourceIndex(0)),
+        render_size: Operand::RenderSize,
         red,
         bottom_left,
         top_right,
     };
-    (sources, pins)
+    (pool, pins)
 }
 
-fn function_of(operations: Vec<Operation>, sources: Vec<Source>, output_op: usize) -> Function {
+fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Function {
     Function {
         operations,
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(output_op))),
         variables: vec![],
         states: BTreeMap::new(),
@@ -334,7 +332,7 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
     ]
 }
 
-fn uninitialized_image(size: OutputPinRef) -> Operation {
+fn uninitialized_image(size: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
         label: None,
         format: FORMAT,
@@ -363,7 +361,7 @@ fn color_spec() -> TextureSpec {
     )
 }
 
-fn uninitialized_depth(size: OutputPinRef) -> Operation {
+fn uninitialized_depth(size: Operand) -> Operation {
     Operation::UninitializedDepth(OpUninitializedDepth {
         label: None,
         format: DEPTH_FORMAT,
@@ -377,7 +375,7 @@ fn depth_spec() -> TextureSpec {
 }
 
 /// `clear_color` absent: the pass loads the image.
-fn color_attachment(image: OutputPinRef, clear_color: Option<OutputPinRef>) -> Operation {
+fn color_attachment(image: Operand, clear_color: Option<Operand>) -> Operation {
     Operation::ColorAttachment(OpColorAttachment {
         label: None,
         image: InputPin::new(image),
@@ -386,7 +384,7 @@ fn color_attachment(image: OutputPinRef, clear_color: Option<OutputPinRef>) -> O
 }
 
 /// `clear_depth` absent: the pass loads the depth.
-fn depth_attachment(depth: OutputPinRef, clear_depth: Option<OutputPinRef>) -> Operation {
+fn depth_attachment(depth: Operand, clear_depth: Option<Operand>) -> Operation {
     Operation::DepthStencilAttachment(OpDepthStencilAttachment {
         label: None,
         depth: InputPin::new(depth),
@@ -396,8 +394,8 @@ fn depth_attachment(depth: OutputPinRef, clear_depth: Option<OutputPinRef>) -> O
 
 /// A pass of `pipeline_ops`' pipeline.
 fn render_pass(
-    color_attachments: Vec<OutputPinRef>,
-    depth_stencil_attachment: Option<OutputPinRef>,
+    color_attachments: Vec<Operand>,
+    depth_stencil_attachment: Option<Operand>,
     vertices: Vertices,
 ) -> Operation {
     Operation::RenderPass(Box::new(OpRenderPass {
@@ -417,7 +415,7 @@ fn render_pass(
 
 const STATE: StateId = StateId(7);
 
-fn state_write(image: OutputPinRef) -> Operation {
+fn state_write(image: Operand) -> Operation {
     Operation::StateWrite(OpStateWrite {
         label: None,
         id: STATE,

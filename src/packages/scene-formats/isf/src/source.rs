@@ -5,7 +5,7 @@
 use crate::compile::{add_isf_nodes, signature_of};
 use crate::parse_isf;
 use compiler::Signature;
-use compiler::ir::{DtnGraphInputDyn, IrGraph, codegen};
+use compiler::ir::{DtnParameterDyn, IrGraph, codegen};
 use runtime::operations::Module;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
@@ -144,14 +144,14 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         let isf = parse_isf(&self.fragment)?;
         let signature = signature_of(&isf)?;
         let mut graph = IrGraph::new();
-        // Slot `i` reads the signature's `i`th input, which a call passes as
+        // Parameter `i` reads the signature's `i`th input, which a call passes as
         // its `i`th argument.
         let input_producers: HashMap<_, _> = signature
             .inputs
             .iter()
             .enumerate()
-            .map(|(slot, pin)| {
-                let producer = graph.add_node(DtnGraphInputDyn::new(slot, pin.data_type()));
+            .map(|(index, pin)| {
+                let producer = graph.add_node(DtnParameterDyn::new(index, pin.data_type()));
                 (pin.name.clone(), producer)
             })
             .collect();

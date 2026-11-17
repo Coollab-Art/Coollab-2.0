@@ -216,8 +216,8 @@ fn each_placed_scene_costs_its_node() {
 fn a_reused_call_is_named_by_the_profile() {
     let mut functions = ModuleBuilder::new();
     let scene = functions.add(color_at_render_size(red())).unwrap();
-    let mut sources = Vec::new();
-    let tinted = variable(&mut sources, "tint");
+    let mut pool = Pool::default();
+    let tinted = variable(&mut pool, "tint");
     let entry = Function {
         operations: vec![
             Operation::Call(OpCall {
@@ -232,7 +232,9 @@ fn a_reused_call_is_named_by_the_profile() {
             }),
             flat_color(tinted, output_of(1)),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };

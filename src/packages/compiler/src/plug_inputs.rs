@@ -100,7 +100,7 @@ mod tests {
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
         let mut graph = DataGraph::new();
         graph.label = Some("test node".to_owned());
-        graph.inputs.extend(pins);
+        graph.parameters.extend(pins);
         graph
     }
 
@@ -188,8 +188,8 @@ mod tests {
     fn each_image_pin_gets_the_producer_its_name_asks_for() {
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_input::<DtyImage>("startImage");
-            graph.add_input::<DtyImage>("endImage");
+            graph.add_parameter::<DtyImage>("startImage");
+            graph.add_parameter::<DtyImage>("endImage");
             graph
         };
 
@@ -197,7 +197,7 @@ mod tests {
         let mut names_seen = Vec::new();
         plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
             names_seen.push(pin_name.to_owned());
-            parent.add_input::<DtyImage>(format!("for_{pin_name}"))
+            parent.add_parameter::<DtyImage>(format!("for_{pin_name}"))
         })
         .unwrap();
 
@@ -216,10 +216,10 @@ mod tests {
         // An unwired image port and an already-wired value port.
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_input::<DtyImage>("inputImage");
+            graph.add_parameter::<DtyImage>("inputImage");
             let constant = graph.add_node(crate::ir::DtnConstant::new(FloatValue(1.0)));
             graph
-                .inputs
+                .parameters
                 .push(InputPin::new_connected("wired", constant));
             graph
         };

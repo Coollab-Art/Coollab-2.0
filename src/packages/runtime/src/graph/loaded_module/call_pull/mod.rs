@@ -42,7 +42,7 @@ use web_time::Instant;
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
-    /// What its `GraphInput` sources read: each argument's key, and its data
+    /// What its parameters read: each argument's key, and its data
     /// once the call is made, or deciding reads it.
     arguments: Vec<CallArgument>,
     /// The call's memory: taken from the simulation by a step, which puts
@@ -954,8 +954,9 @@ impl<'a> CallPull<'a> {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
             ops: &self.ops,
-            sources: &self.function.function.sources,
+            constants: &self.function.function.constants,
             constant_keys: &self.function.constant_keys,
+            variables_read: &self.function.function.variables_read,
             arguments: &self.arguments,
             variables: shared.variables,
             render_size: shared.render_size,
@@ -985,7 +986,7 @@ impl<'a> CallPull<'a> {
             return Ok(Pulled::Ready(None));
         };
         Ok(match output {
-            OutputPinRef::Operation { op, output } => {
+            Operand::Op { op, output } => {
                 // A reused pull decided nothing: its output op is current.
                 let is_pending = !self.reused && matches!(self.ops[op.0].status, OpStatus::Pending);
                 let outputs = match (is_pending, &self.memory.root_outputs[op.0]) {
@@ -1008,7 +1009,10 @@ impl<'a> CallPull<'a> {
                     warnings: outputs.warnings.clone(),
                 }))
             }
-            OutputPinRef::Source(_) => Pulled::Ready(Some(PulledOutput {
+            Operand::Constant(_)
+            | Operand::Parameter(_)
+            | Operand::Variable(_)
+            | Operand::RenderSize => Pulled::Ready(Some(PulledOutput {
                 data: self.inputs(shared).resolve_keyed(output)?,
                 warnings: Vec::new(),
             })),
@@ -1034,8 +1038,8 @@ enum Reading {
 /// executes, reads it on one pin alone - else it would write what it reads -
 /// and `may_hand_over` its op: neither kept past the pull nor a root's.
 fn run_readers(
-    input_pins: &[Vec<OutputPinRef>],
-    argument_pins: &[Vec<OutputPinRef>],
+    input_pins: &[Vec<Operand>],
+    argument_pins: &[Vec<Operand>],
     readings: Vec<Reading>,
     may_hand_over: impl Fn(OpIndex) -> bool,
 ) -> RunReaders {
@@ -1049,7 +1053,7 @@ fn run_readers(
         };
         let reader = OpIndex(index);
         for &from in pins {
-            if let OutputPinRef::Operation { op, output } = from {
+            if let Operand::Op { op, output } = from {
                 last_reader[op.0] = Some(reader);
                 output_last_reader.insert((op, output), (reader, reading));
             }
@@ -1059,7 +1063,7 @@ fn run_readers(
     for ((op, output), (reader, reading)) in output_last_reader {
         let reading_pins = input_pins[reader.0]
             .iter()
-            .filter(|&&from| from == OutputPinRef::Operation { op, output })
+            .filter(|&&from| from == Operand::Op { op, output })
             .count();
         if reading == Reading::Executes && reading_pins == 1 && may_hand_over(op) {
             handed_over_to.entry(reader).or_default().push((op, output));
@@ -1096,10 +1100,9 @@ pub(super) fn warmable_ops(
         warmable[index] = operation.is_warmable()
             && calls_run
             && operation.inputs().iter().all(|from| match from {
-                OutputPinRef::Operation { op, .. } => warmable[op.0],
-                OutputPinRef::Source(source) => {
-                    matches!(function.sources[source.0], Source::Constant(_))
-                }
+                Operand::Op { op, .. } => warmable[op.0],
+                Operand::Constant(_) => true,
+                Operand::Parameter(_) | Operand::Variable(_) | Operand::RenderSize => false,
             });
     }
     warmable
@@ -1124,19 +1127,19 @@ fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
 mod tests {
     use super::*;
 
-    fn read(op: usize) -> OutputPinRef {
-        OutputPinRef::Operation {
+    fn read(op: usize) -> Operand {
+        Operand::Op {
             op: OpIndex(op),
             output: 0,
         }
     }
 
-    fn readers_of(input_pins: &[Vec<OutputPinRef>], readings: &[Reading]) -> RunReaders {
+    fn readers_of(input_pins: &[Vec<Operand>], readings: &[Reading]) -> RunReaders {
         run_readers(input_pins, input_pins, readings.to_vec(), |_| true)
     }
 
-    fn read_output(op: usize, output: usize) -> OutputPinRef {
-        OutputPinRef::Operation {
+    fn read_output(op: usize, output: usize) -> Operand {
+        Operand::Op {
             op: OpIndex(op),
             output,
         }

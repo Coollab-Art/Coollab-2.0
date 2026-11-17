@@ -26,7 +26,7 @@ pub(crate) struct DecidedCall<'a> {
 /// An argument of a decided call: a planned one, its pin resolved.
 #[derive(Debug, Clone)]
 enum Argument {
-    Pin(OutputPinRef),
+    Pin(Operand),
     Data(KeyedData),
     OutputOf(usize),
 }
@@ -80,7 +80,7 @@ pub(crate) fn make_call(
     module: &LoadedModule,
     mut state: StateAccess<'_>,
     shared: &mut SharedContext<'_>,
-    resolve: &dyn Fn(OutputPinRef) -> Result<Data>,
+    resolve: &dyn Fn(Operand) -> Result<Data>,
 ) -> Result<MadeCall> {
     let call = calls
         .get_mut(index)
@@ -189,7 +189,7 @@ impl<'a> CallPull<'a> {
     ) -> Result<(OpStatus, Option<Vec<Data>>)> {
         let producers = self.function.analysis.plan_inputs[op.0]
             .iter()
-            .filter_map(OutputPinRef::op);
+            .filter_map(Operand::op);
         if let Err(error) = self.materialize(module, producers, state.reborrow(), shared) {
             return Ok((OpStatus::Failed(error), None));
         }
@@ -408,7 +408,7 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<Vec<CallArgument>>> {
-        for &slot in &callee.arguments_read_while_deciding {
+        for &slot in &callee.parameters_read_while_deciding {
             let argument = arguments
                 .get(slot)
                 .with_internal_context(|| format!("no argument at slot {slot} is passed"))?;
@@ -508,7 +508,7 @@ impl<'a> CallPull<'a> {
             return DecidedOutputKey::Failed(internal_error!("a called function has no output"));
         };
         match output {
-            OutputPinRef::Operation { op, output } => {
+            Operand::Op { op, output } => {
                 if self.reused {
                     return match &self.memory.root_outputs[op.0] {
                         Some(outputs) => DecidedOutputKey::Keyed(outputs.key.of_output(output)),
@@ -532,7 +532,10 @@ impl<'a> CallPull<'a> {
                     | OpStatus::Placeholder(_) => DecidedOutputKey::Pending,
                 }
             }
-            OutputPinRef::Source(_) => match self.inputs(shared).input_key(output) {
+            Operand::Constant(_)
+            | Operand::Parameter(_)
+            | Operand::Variable(_)
+            | Operand::RenderSize => match self.inputs(shared).input_key(output) {
                 Ok(key) => DecidedOutputKey::Keyed(key),
                 Err(error) => DecidedOutputKey::Failed(error),
             },

@@ -17,7 +17,7 @@ pub(crate) struct KeyContext<'a> {
     pub inputs: PinResolver<'a>,
     pub config_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).
-    pub input_pins: &'a [Vec<OutputPinRef>],
+    pub input_pins: &'a [Vec<Operand>],
     pub state: &'a SimulationState,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
@@ -37,7 +37,7 @@ pub(crate) enum KeyKind {
     /// where it resolves to, the `path` pin giving it
     /// (`246-File Versions.md`). A hashed file is `Pure`: the hash is in its
     /// configuration.
-    FileVersion { path: OutputPinRef },
+    FileVersion { path: Operand },
 }
 
 impl KeyKind {
@@ -53,15 +53,15 @@ impl KeyKind {
 }
 
 /// What a key depends on that changes from outside the op: one of the
-/// function's arguments, or what changes from outside the function.
+/// function's parameters, or what changes from outside the function.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Leaf {
-    Argument(usize),
+    Parameter(usize),
     External(ExternalLeaf),
 }
 
-/// What a key depends on that changes from outside the function: a source
-/// read by a pin, or what an exceptional `KeyKind` folds in. Ordered, so a
+/// What a key depends on that changes from outside the function: a value
+/// a pin reads from outside, or what an exceptional `KeyKind` folds in. Ordered, so a
 /// function's set of them hashes the same on every load.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ExternalLeaf {

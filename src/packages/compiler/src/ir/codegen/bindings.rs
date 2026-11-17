@@ -13,7 +13,7 @@ impl Codegen<'_> {
     /// `121-Render Pass Bind Group Indices.md`.
     pub(super) fn codegen_bindings(
         &mut self,
-        pipeline: OutputPinRef,
+        pipeline: Operand,
         slots: &[BindingSlot],
     ) -> Result<Vec<Binding>> {
         // Resolve every pin up front: the layout lookups below borrow
@@ -44,8 +44,8 @@ impl Codegen<'_> {
     /// have the `STORAGE_BINDING` usage, which it gets here, from the binding
     /// it feeds. A producer further away is not reached: the runtime then
     /// copies its image into one that has the usage, every run.
-    fn grant_storage_usage(&mut self, from: OutputPinRef) {
-        let OutputPinRef::Operation { op, .. } = from else {
+    fn grant_storage_usage(&mut self, from: Operand) {
+        let Operand::Op { op, .. } = from else {
             return;
         };
         if let Some(Operation::UninitializedImage(image)) = self.out.operations.get_mut(op.0) {
@@ -56,7 +56,7 @@ impl Codegen<'_> {
     /// Every binding the layouts `pipeline` links declare, with its type.
     fn declared_bindings(
         &self,
-        pipeline: OutputPinRef,
+        pipeline: Operand,
     ) -> Result<Vec<(BindingLocation, wgpu::BindingType)>> {
         let mut declared = Vec::new();
         for (group_index, layout) in self.pipeline_layouts(pipeline)?.iter().enumerate() {
@@ -76,7 +76,7 @@ impl Codegen<'_> {
     /// `@group(N)`, `None` an empty group).
     fn pipeline_layouts(
         &self,
-        pipeline: OutputPinRef,
+        pipeline: Operand,
     ) -> Result<&[Option<InputPin<DtyBindGroupLayout>>]> {
         match self.operation_feeding(pipeline) {
             Some(Operation::RenderPipeline(pipeline)) => Ok(&pipeline.bind_group_layouts),
@@ -88,7 +88,7 @@ impl Codegen<'_> {
     }
 
     /// The entries of the layout a pipeline's layout pin reads.
-    fn layout_entries(&self, layout: OutputPinRef) -> Result<&[wgpu::BindGroupLayoutEntry]> {
+    fn layout_entries(&self, layout: Operand) -> Result<&[wgpu::BindGroupLayoutEntry]> {
         let Some(Operation::BindGroupLayout(layout_op)) = self.operation_feeding(layout) else {
             return Err(internal_error!(
                 "a pipeline's layout pins must be fed by BindGroupLayouts"
@@ -98,8 +98,8 @@ impl Codegen<'_> {
     }
 
     /// The operation already generated that `pin` reads, `None` for a source.
-    fn operation_feeding(&self, pin: OutputPinRef) -> Option<&Operation> {
-        let OutputPinRef::Operation { op, .. } = pin else {
+    fn operation_feeding(&self, pin: Operand) -> Option<&Operation> {
+        let Operand::Op { op, .. } = pin else {
             return None;
         };
         self.out.operations.get(op.0)
@@ -183,7 +183,7 @@ fn binding_resource(
     ty: &wgpu::BindingType,
     access: BindingAccess,
     data_type: DataType,
-    from: OutputPinRef,
+    from: Operand,
 ) -> Result<BindingResource> {
     let declared_access = BindingAccess::of(ty);
     if access.is_write() != declared_access.is_write() {

@@ -6,9 +6,9 @@ use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
+use slots::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use slots::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
 use variables::prelude::VariableId;
 
 /// A minimal render pass writing into `attachment_images` (one color
@@ -112,7 +112,7 @@ fn consuming_a_second_output_addresses_output_index_1() {
     let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
     assert_eq!(
         function.output_pin(),
-        Some(OutputPinRef::Operation {
+        Some(Operand::Op {
             op: OpIndex(pass_op),
             output: 1
         })
@@ -139,7 +139,7 @@ fn shared_producer_feeds_all_consumers_directly() {
     let uninit = op_index_where(function, |op| {
         matches!(op, Operation::UninitializedImage(_))
     });
-    let uninit_ref = OutputPinRef::Operation {
+    let uninit_ref = Operand::Op {
         op: OpIndex(uninit),
         output: 0,
     };
@@ -257,7 +257,7 @@ fn a_dyn_source_gets_the_same_handle_from_either_graph() {
 /// A constant is the odd one out of the three dynamic sources: it stores no
 /// `data_type`, deriving it from the `Value` instead - so it is the case
 /// where `DynOutputNode` earns its keep, and it still codegens to the same
-/// `Source::Constant` the typed `DtnConstant<V>` produces.
+/// `Operand::Constant` the typed `DtnConstant<V>` produces.
 #[test]
 fn a_dyn_constant_matches_its_typed_form() {
     let value = ColorValue::new(1., 0., 1., 1.);
@@ -277,8 +277,11 @@ fn a_dyn_constant_matches_its_typed_form() {
     };
 
     assert_eq!(
-        codegen_blocking(&typed).unwrap().entry_function().sources,
-        codegen_blocking(&dynamic).unwrap().entry_function().sources,
+        codegen_blocking(&typed).unwrap().entry_function().constants,
+        codegen_blocking(&dynamic)
+            .unwrap()
+            .entry_function()
+            .constants,
     );
 }
 
@@ -343,18 +346,13 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
     let output = function.output_pin().unwrap();
-    let OutputPinRef::Operation { op, .. } = output else {
+    let Operand::Op { op, .. } = output else {
         panic!("the output is an op's");
     };
     let reads_render_size = function.operations[op.0]
         .inputs()
         .iter()
-        .any(|input| match input {
-            OutputPinRef::Source(source) => {
-                matches!(function.sources[source.0], Source::RenderSize)
-            }
-            OutputPinRef::Operation { .. } => false,
-        });
+        .any(|input| matches!(input, Operand::RenderSize));
     assert!(reads_render_size);
 }
 
@@ -450,9 +448,9 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
 /// picture is the snapshot suite's business.
 fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
-    let start = transition.add_input::<DtyImage>("startImage");
-    transition.add_input::<DtyImage>("endImage");
-    transition.add_input::<DtyFloat>("progress");
+    let start = transition.add_parameter::<DtyImage>("startImage");
+    transition.add_parameter::<DtyImage>("endImage");
+    transition.add_parameter::<DtyFloat>("progress");
     let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
@@ -725,14 +723,14 @@ fn codegens_a_constant_fed_load_file() {
 
     let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
     assert_eq!(
-        function.sources.len(),
+        function.constants.len(),
         1,
-        "the path constant folded into the pool"
+        "the path constant folded into the function"
     );
     let Operation::LoadFile(load) = &function.operations[load_op] else {
         unreachable!()
     };
-    assert_eq!(load.path.from, OutputPinRef::Source(SourceIndex(0)));
+    assert_eq!(load.path.from, Operand::Constant(ConstantIndex(0)));
 }
 
 /// Each case of a match is checked against what it is called with: the
@@ -769,7 +767,7 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
             .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
         graph.add_node(file)
     };
-    let decoded = DataGraph::of_one_input::<DtyBytes, _>("bytes", |graph, bytes| {
+    let decoded = DataGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
         let mut decode = DtnDecodeImage::new();
         decode.data.connect(bytes);
         graph.add_node(decode)
@@ -831,7 +829,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
             _ => None,
         })
         .expect("expected a RenderPass operation");
-    let OutputPinRef::Operation {
+    let Operand::Op {
         op: pipeline_op, ..
     } = render_pass_op.pipeline.from
     else {
@@ -846,7 +844,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
         render_pipeline.vertex_shader.from,
         render_pipeline.fragment_shader.from,
     ] {
-        let OutputPinRef::Operation { op, .. } = shader_pin else {
+        let Operand::Op { op, .. } = shader_pin else {
             panic!("shader pin should be fed by an operation");
         };
         assert!(matches!(
@@ -1263,12 +1261,10 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             .uniforms
             .iter()
             .map(|uniform| {
-                let OutputPinRef::Source(source) = uniform.value.from else {
-                    panic!("a variable is a source");
-                };
-                let Source::Variable(id) = &function.sources[source.0] else {
+                let Operand::Variable(index) = uniform.value.from else {
                     panic!("each field reads a variable");
                 };
+                let id = &function.variables_read[index.0];
                 (uniform.offset_in_bytes, id.0.as_str())
             })
             .collect::<Vec<_>>(),
@@ -1330,15 +1326,12 @@ fn codegens_math_expression_to_source_fed_pins() {
         ]
     );
     assert!(
-        matches!(
-            math_expression.inputs[0].from,
-            OutputPinRef::Operation { .. }
-        ),
+        matches!(math_expression.inputs[0].from, Operand::Op { .. }),
         "{{WIDTH}} is fed by the split size, not read ambiently"
     );
     assert!(matches!(
         math_expression.inputs[1].from,
-        OutputPinRef::Source(_)
+        Operand::Variable(_)
     ));
 }
 
@@ -1389,11 +1382,11 @@ fn codegens_an_image_size_split_and_rebuilt() {
     // Both outputs of the one split, in its order.
     assert!(matches!(
         from_components.width.from,
-        OutputPinRef::Operation { output: 0, .. }
+        Operand::Op { output: 0, .. }
     ));
     assert!(matches!(
         from_components.height.from,
-        OutputPinRef::Operation { output: 1, .. }
+        Operand::Op { output: 1, .. }
     ));
 }
 
@@ -1454,7 +1447,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 
     let reads_a_float = {
         let mut graph = DataGraph::new();
-        let progress = graph.add_input::<DtyFloat>("progress");
+        let progress = graph.add_parameter::<DtyFloat>("progress");
         graph.set_output(progress);
         callee_compiling(graph)
     };

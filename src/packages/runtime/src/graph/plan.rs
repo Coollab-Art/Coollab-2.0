@@ -18,7 +18,7 @@ pub(crate) struct Planner<Op> {
     /// plan reads (a switcher's selector and clock, a match's option): the
     /// pull computes them before planning, and keys the op by what the plan
     /// chose of them instead.
-    pub argument_pins: fn(&Op) -> Vec<OutputPinRef>,
+    pub argument_pins: fn(&Op) -> Vec<Operand>,
     /// Its plan reads the simulation's state: the entry a state read
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
@@ -107,11 +107,11 @@ impl PlanContext<'_> {
         self.inputs.resolve(pin)
     }
 
-    pub(crate) fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
+    pub(crate) fn resolve_data(&self, from: Operand) -> Result<Data> {
         self.inputs.resolve_data(from)
     }
 
-    pub(crate) fn input_key(&self, from: OutputPinRef) -> Result<Key> {
+    pub(crate) fn input_key(&self, from: Operand) -> Result<Key> {
         self.inputs.input_key(from)
     }
 

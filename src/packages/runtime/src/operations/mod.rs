@@ -35,7 +35,6 @@ mod operation;
 mod pin;
 pub mod prelude;
 mod shader_type;
-mod source;
 mod state;
 mod text;
 mod typed_value;

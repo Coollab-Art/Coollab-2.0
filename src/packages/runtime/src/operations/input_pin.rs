@@ -1,4 +1,4 @@
-use crate::operations::pin::OutputPinRef;
+use crate::operations::pin::Operand;
 use std::marker::PhantomData;
 
 /// A consumer's typed input. In the generated `Function` it is always
@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 /// exactly one of the two, so the odd one out spells the module: `input_pin::InputPin`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InputPin<T> {
-    pub from: OutputPinRef,
+    pub from: Operand,
     data_type: PhantomData<T>,
 }
 
@@ -28,7 +28,7 @@ impl<T> std::hash::Hash for InputPin<T> {
 }
 
 impl<T> InputPin<T> {
-    pub fn new(from: OutputPinRef) -> Self {
+    pub fn new(from: Operand) -> Self {
         Self {
             from,
             data_type: PhantomData,
@@ -39,10 +39,10 @@ impl<T> InputPin<T> {
 /// An input whose data type is only known when the op is built - an
 /// `OpConvert`'s source, a uniform field: an [`InputPin`] without the type
 /// parameter, read with `GpuContext::resolve_value`. An op never holds a bare
-/// `OutputPinRef`, so its derived `Hash` never keys on an address.
+/// `Operand`, so its derived `Hash` never keys on an address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UntypedInputPin {
-    pub from: OutputPinRef,
+    pub from: Operand,
 }
 
 /// Hashes nothing, like [`InputPin`].
@@ -56,9 +56,9 @@ impl std::hash::Hash for UntypedInputPin {
 /// (`#[derive(InputPins)]`) rather than listed by hand, so a pin cannot be
 /// left out of the op's key.
 pub trait InputPins {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>);
+    fn push_inputs(&self, inputs: &mut Vec<Operand>);
 
-    fn inputs(&self) -> Vec<OutputPinRef> {
+    fn inputs(&self) -> Vec<Operand> {
         let mut inputs = Vec::new();
         self.push_inputs(&mut inputs);
         inputs
@@ -66,19 +66,19 @@ pub trait InputPins {
 }
 
 impl<T> InputPins for InputPin<T> {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+    fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         inputs.push(self.from);
     }
 }
 
 impl InputPins for UntypedInputPin {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+    fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         inputs.push(self.from);
     }
 }
 
 impl<Pins: InputPins> InputPins for Option<Pins> {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+    fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         if let Some(pins) = self {
             pins.push_inputs(inputs);
         }
@@ -86,7 +86,7 @@ impl<Pins: InputPins> InputPins for Option<Pins> {
 }
 
 impl<Pins: InputPins> InputPins for Vec<Pins> {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+    fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         for pins in self {
             pins.push_inputs(inputs);
         }
@@ -94,7 +94,7 @@ impl<Pins: InputPins> InputPins for Vec<Pins> {
 }
 
 impl<Pins: InputPins> InputPins for Box<Pins> {
-    fn push_inputs(&self, inputs: &mut Vec<OutputPinRef>) {
+    fn push_inputs(&self, inputs: &mut Vec<Operand>) {
         Pins::push_inputs(self, inputs);
     }
 }

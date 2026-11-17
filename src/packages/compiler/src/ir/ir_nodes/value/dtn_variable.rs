@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use variables::prelude::{NamedVariable, VariableId};
 
 /// Where the variable a `DtnVariable` reads comes from. The declaration rides on
-/// the node that reads it, so `codegen` emits both the `Source::Variable` and the
+/// the node that reads it, so `codegen` emits both the `Operand::Variable` and the
 /// declaration into the same `Function` - which is what lets a *gated*
 /// compilation unit declare variables at all.
 /// See `138-Variable Declarations on Nodes.md`.

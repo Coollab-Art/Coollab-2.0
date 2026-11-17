@@ -8,7 +8,7 @@ use crate::pin::{InputPin, OutputPinSpec, TypedAtConstruction};
 // included, replaces this.
 #[derive(Debug, Clone)]
 pub struct Signature {
-    /// In the order of the function's `GraphInput` slots.
+    /// In the order of the function's parameters.
     pub inputs: Vec<InputPin<TypedAtConstruction>>,
     pub output: OutputPinSpec,
 }

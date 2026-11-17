@@ -22,15 +22,14 @@ fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mu
 
 /// A function of one argument it never reads, outputting a red image.
 fn ignoring_its_argument() -> Function {
-    let mut sources = vec![Source::GraphInput {
-        slot: 0,
-        data_type: DataType::Int,
-    }];
-    let color = constant(&mut sources, red());
-    let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, red());
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     Function {
         operations: vec![flat_color(color, size)],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::from([(0, DataType::Int)]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -42,8 +41,8 @@ fn ignoring_its_argument() -> Function {
 fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     let mut functions = ModuleBuilder::new();
     let callee = functions.add(ignoring_its_argument()).unwrap();
-    let mut sources = Vec::new();
-    let argument = variable(&mut sources, "x");
+    let mut pool = Pool::default();
+    let argument = variable(&mut pool, "x");
     let entry = Function {
         operations: vec![Operation::Call(OpCall {
             label: None,
@@ -51,7 +50,9 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
             arguments: vec![UntypedInputPin { from: argument }],
             placed_by: None,
         })],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     };
@@ -74,9 +75,9 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
     let mut scenes = ModuleBuilder::new();
     let red_scene = scenes.add(color_at_render_size(red())).unwrap();
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
-    let mut sources = Vec::new();
-    let selector = int_from_an_op(&mut sources, "scene");
-    let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
+    let mut pool = Pool::default();
+    let selector = int_from_an_op(&mut pool, "scene");
+    let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let entry = Function {
         operations: vec![
             selector,
@@ -88,7 +89,9 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
                 transition: None,
             }),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
@@ -146,12 +149,9 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
         .add(Function {
             operations: vec![Operation::AudioVolume(OpAudioVolume {
                 label: None,
-                audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+                audio: InputPin::new(Operand::Parameter(0)),
             })],
-            sources: vec![Source::GraphInput {
-                slot: 0,
-                data_type: DataType::Buffer,
-            }],
+            parameters: BTreeMap::from([(0, DataType::Buffer)]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
@@ -159,13 +159,10 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
     Function {
         operations: vec![Operation::PerChannel(OpPerChannel {
             label: None,
-            audio: InputPin::new(OutputPinRef::Source(SourceIndex(0))),
+            audio: InputPin::new(Operand::Parameter(0)),
             body,
         })],
-        sources: vec![Source::GraphInput {
-            slot: 0,
-            data_type: DataType::MultiChannelBuffer,
-        }],
+        parameters: BTreeMap::from([(0, DataType::MultiChannelBuffer)]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -229,12 +226,12 @@ fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
 fn reading_a_state_steps_from_an_op() -> Arc<Module> {
     const STATE: StateId = StateId(3);
     let mut functions = ModuleBuilder::new();
-    let mut sources = vec![Source::RenderSize];
-    let color = constant(&mut sources, red());
-    let steps = int_from_an_op(&mut sources, "steps");
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, red());
+    let steps = int_from_an_op(&mut pool, "steps");
     let mut entry = Function {
         operations: vec![
-            flat_color(color, OutputPinRef::Source(SourceIndex(0))),
+            flat_color(color, Operand::RenderSize),
             Operation::StateWrite(OpStateWrite {
                 label: None,
                 id: STATE,
@@ -247,7 +244,9 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
                 steps_ago: InputPin::new(output_of(2)),
             }),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(3))),
         ..Function::default()
     };
@@ -278,10 +277,10 @@ fn a_state_read_whose_steps_come_from_an_op_is_found_while_its_entry_holds() {
 fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
     const STATE: StateId = StateId(4);
     let mut functions = ModuleBuilder::new();
-    let mut sources = Vec::new();
-    let color = variable(&mut sources, "color");
-    let one_step = constant(&mut sources, Value::Int(IntValue(1)));
-    let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+    let mut pool = Pool::default();
+    let color = variable(&mut pool, "color");
+    let one_step = constant(&mut pool, Value::Int(IntValue(1)));
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let mut scene = Function {
         operations: vec![
             flat_color(color, size),
@@ -296,7 +295,9 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
                 steps_ago: InputPin::new(one_step),
             }),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };

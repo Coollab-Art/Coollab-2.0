@@ -97,8 +97,8 @@ fn a_render_at_another_size_than_its_step_decides() {
 fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
     let mut functions = ModuleBuilder::new();
     let scene = functions.add(color_at_render_size(red())).unwrap();
-    let mut sources = Vec::new();
-    let tinted = variable(&mut sources, "tint");
+    let mut pool = Pool::default();
+    let tinted = variable(&mut pool, "tint");
     let entry = Function {
         operations: vec![
             Operation::Call(OpCall {
@@ -113,7 +113,9 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
             }),
             flat_color(tinted, output_of(1)),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };

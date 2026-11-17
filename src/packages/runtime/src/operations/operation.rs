@@ -2,7 +2,7 @@
 //! variant per `Op*` struct, run through `Execute` or, for a job, through
 //! `ExecuteJob`; each kind answers its `Traits` in its own file. Each variant
 //! holds its inputs as typed `InputPin`s (the edge lives on the pin); `Source`s
-//! and inter-operation edges are referenced via `OutputPinRef`. See
+//! and inter-operation edges are referenced via `Operand`. See
 //! `85-IrGraph and OpList.md`.
 
 use crate::graph::{
@@ -12,8 +12,8 @@ use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
 use utils::{Result, internal_error};
 
-/// The closed opcode set. `GraphInput` and the value sources are `Source`s (not
-/// here); subgraphs are inlined away by `codegen` (no variant), and a gated
+/// The closed opcode set. What enters a function from elsewhere (constants,
+/// parameters, variables, the render size) is an `Operand`, not an op; subgraphs are inlined away by `codegen` (no variant), and a gated
 /// body is a function an op calls. Each variant holds one `Op*` struct, run
 /// through `Execute`.
 #[derive(Debug, Clone, Hash, strum::IntoStaticStr, strum::EnumDiscriminants)]
@@ -268,7 +268,7 @@ impl Operation {
     }
 
     /// See `Planner::argument_pins`; none for an op making no call.
-    pub(crate) fn argument_pins(&self) -> Vec<OutputPinRef> {
+    pub(crate) fn argument_pins(&self) -> Vec<Operand> {
         for_each_operation!(self, op => match op.traits().keying {
             Keying::Plan(planner) => (planner.argument_pins)(op),
             Keying::Kind(_) => Vec::new(),
@@ -277,7 +277,7 @@ impl Operation {
 
     /// The input pins whose data its plan reads: all but its argument pins.
     /// None for an op making no call.
-    pub(crate) fn plan_inputs(&self) -> Vec<OutputPinRef> {
+    pub(crate) fn plan_inputs(&self) -> Vec<Operand> {
         if !self.makes_calls() {
             return Vec::new();
         }
@@ -307,15 +307,15 @@ impl Operation {
     /// single source of truth for an op's inputs - drives both keying
     /// (`graph/keying.rs`) and the executor's reachability (via
     /// `input_operations`). `Source` references included; the op resolves
-    /// each by `OutputPinRef`. See
+    /// each by `Operand`. See
     /// `98-Pure Operations and Derived Versioning.md`.
-    pub fn inputs(&self) -> Vec<OutputPinRef> {
+    pub fn inputs(&self) -> Vec<Operand> {
         for_each_operation!(self, op => op.inputs())
     }
 
     /// Distinct upstream operations this op reads. Drives the executor's
     /// reachability walk. `Source` references are not operations. Order is
-    /// irrelevant - ops resolve pins by `OutputPinRef`.
+    /// irrelevant - ops resolve pins by `Operand`.
     pub fn input_operations(&self) -> Vec<OpIndex> {
         let mut operands = Vec::new();
         for from in self.inputs() {

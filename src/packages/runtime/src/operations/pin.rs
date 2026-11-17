@@ -2,25 +2,44 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
 
-/// Index of a source in `Function::sources` (an unordered pool).
+/// Index of a constant in `Function::constants`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SourceIndex(pub usize);
+pub struct ConstantIndex(pub usize);
 
-/// Where a generated input pin gets its value: a cached operation output (an
-/// operand, which comes before its consumer), or a source resolved on
-/// reference. The generated counterpart of compiler's `OutputPinAddress`.
+/// Index of a variable in `Function::variables_read`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum OutputPinRef {
-    Operation { op: OpIndex, output: usize },
-    Source(SourceIndex),
+pub struct VariableIndex(pub usize);
+
+/// Everything a pin of an op can read: the output of an op before it, or a
+/// value that enters the function from elsewhere, resolved on reference and
+/// never executed. The generated counterpart of compiler's
+/// `OutputPinAddress`. See `85-IrGraph and OpList.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Operand {
+    Op {
+        op: OpIndex,
+        output: usize,
+    },
+    /// A value baked into the function.
+    Constant(ConstantIndex),
+    /// What the caller passes at this position (`Function::parameters`).
+    Parameter(usize),
+    /// The current value of a blackboard variable.
+    Variable(VariableIndex),
+    // TODO(PinSemantic) a `render_size` role parameter, forwarded to the caller, once forwarding exists.
+    /// The size the frame renders at, which a step or a render is given.
+    RenderSize,
 }
 
-impl OutputPinRef {
-    /// The op it is an output of; `None` for a source.
+impl Operand {
+    /// The op it is an output of; `None` for what enters from elsewhere.
     pub fn op(&self) -> Option<OpIndex> {
         match self {
-            OutputPinRef::Operation { op, .. } => Some(*op),
-            OutputPinRef::Source(_) => None,
+            Operand::Op { op, .. } => Some(*op),
+            Operand::Constant(_)
+            | Operand::Parameter(_)
+            | Operand::Variable(_)
+            | Operand::RenderSize => None,
         }
     }
 }

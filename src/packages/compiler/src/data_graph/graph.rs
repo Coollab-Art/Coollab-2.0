@@ -1,5 +1,5 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
-use crate::ir::{DtnGraphInput, IrGraph};
+use crate::ir::{DtnParameter, IrGraph};
 use crate::pin::{
     InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     StaticPinKind, TypedAtConstruction,
@@ -20,14 +20,14 @@ use utils::Result;
 #[derive(Debug, Clone, Default, DataNode)]
 pub struct DataGraph {
     nodes: Vec<Box<dyn ErasedDataNode>>,
-    /// Named input pins the parent feeds. `DtnGraphInput` nodes inside the body
+    /// Named input pins the parent feeds. `DtnParameter` nodes inside the body
     /// read them by index; a pin's `from` (set by the parent) is the external
     /// producer.
     // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but a
     // graph's input pins are a caller-authored *parameter signature* (the composer
     // owns the names and metadata), and a `plug_inputs.rs` test extends this
     // directly to build metadata-carrying pins. Needs a method that covers that first.
-    pub inputs: Vec<InputPin<TypedAtConstruction>>,
+    pub parameters: Vec<InputPin<TypedAtConstruction>>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
     outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -79,26 +79,27 @@ impl DataGraph {
         outputs
     }
 
-    /// Add a named, typed input pin, plus the `DtnGraphInput` source node that
+    /// Add a named, typed input pin, plus the `DtnParameter` source node that
     /// reads it from inside the body - returning that source's producer. From
     /// outside, the parent connects the pin by name like any other node's.
-    pub fn add_input<T: WithDataType + StaticPinKind + 'static>(
+    pub fn add_parameter<T: WithDataType + StaticPinKind + 'static>(
         &mut self,
         name: impl Into<String>,
     ) -> OutputPin<T> {
-        let slot = self.inputs.len();
-        self.inputs.push(InputPin::new_typed(name, T::data_type()));
-        self.add_node(DtnGraphInput::<T>::new(slot))
+        let index = self.parameters.len();
+        self.parameters
+            .push(InputPin::new_typed(name, T::data_type()));
+        self.add_node(DtnParameter::<T>::new(index))
     }
 
     /// A body of one input named `name`, whose output is what `body` makes
     /// of it: a `DtnMatchOption`'s case for a value.
-    pub fn of_one_input<T: WithDataType + StaticPinKind + 'static, P: IntoOutputPin>(
+    pub fn of_one_parameter<T: WithDataType + StaticPinKind + 'static, P: IntoOutputPin>(
         name: impl Into<String>,
         body: impl FnOnce(&mut DataGraph, OutputPin<T>) -> P,
     ) -> Self {
         let mut graph = DataGraph::new();
-        let input = graph.add_input::<T>(name);
+        let input = graph.add_parameter::<T>(name);
         let output = body(&mut graph, input);
         graph.set_output(output);
         graph

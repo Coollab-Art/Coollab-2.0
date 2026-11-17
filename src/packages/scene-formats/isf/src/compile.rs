@@ -22,12 +22,12 @@ use glsl_utils::{
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
+use slots::prelude::ColorValue;
 use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
 use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
-use slots::prelude::ColorValue;
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;
@@ -151,7 +151,7 @@ pub(super) struct NamedBuffer {
 }
 
 /// A shared-group texture binding: the name it binds under in the shader and the
-/// node producing the image (a `GraphInput` for an ISF INPUT, a `LoadImage` for
+/// node producing the image (a `DtnParameter` for an ISF INPUT, a `LoadImage` for
 /// an IMPORTED image, a `MultiChannelBufferToImage` for audio). `create_pass_nodes`
 /// turns each into a render-pass input pin + `Connection`.
 pub(super) struct SharedImageEntry {

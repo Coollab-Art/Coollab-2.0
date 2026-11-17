@@ -3,8 +3,8 @@
 use crate::ir::{DtnMipmapped, IrGraph, IrNode, TextureSampling};
 use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
 use runtime::operations::prelude::MipmapMode;
-use utils::Result;
 use slots::prelude::{EnumValueBridge, Value};
+use utils::Result;
 
 /// Gives one `DtnMipmapped` to each image that some pass reads above level
 /// 0, and binds it in the image's place wherever a pass samples that image -

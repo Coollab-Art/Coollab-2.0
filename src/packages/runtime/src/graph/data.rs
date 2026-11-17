@@ -7,9 +7,9 @@ use crate::prelude::OpIndex;
 use crate::storage_buffer_data::StorageBufferData;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
+use slots::prelude::Value;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result};
-use slots::prelude::Value;
 
 /// The universal data type that flows between operations.
 /// Most variants are cheap to clone (images and buffers are
@@ -241,7 +241,7 @@ pub struct DepthStencilAttachmentData {
 }
 
 /// A value with its key: what a function is called with, read by its
-/// `GraphInput` sources.
+/// parameters.
 #[derive(Clone, Debug)]
 pub struct KeyedData {
     pub key: Key,

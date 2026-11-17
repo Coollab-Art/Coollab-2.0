@@ -7,8 +7,8 @@
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`,
 //! `image`, `renderer_3d` and `text`) live outside this module. An `IrGraph`'s
-//! graph inputs are its `Function`'s **parameters**: a `Source::GraphInput`
-//! the container supplies per call.
+//! `DtnParameter`s are its `Function`'s **parameters**, read through
+//! `Operand::Parameter`, which the container supplies per call.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-node model; its `Ir`
@@ -106,15 +106,15 @@ pub enum IrNode {
     // Boxed: it holds its two bodies.
     MatchOption(Box<DtnMatchOptionDyn>),
     VideoPlayer(DtnVideoPlayer),
-    // Sources. The varying-data-type ones pair a typed `Dtn*<T>` builder with a
+    // What enters the function from elsewhere, lowered to an `Operand`. The
+    // varying-data-type ones pair a typed `Dtn*<T>` builder with a
     // `Dtn*Dyn` form that is both the erased payload stored here *and* a node
     // you can `add_node` when the data type is only known at runtime.
     // See `139-Dynamically-Typed Source Nodes.md`.
     Constant(DtnConstantDyn),
     Variable(DtnVariableDyn),
     RenderSize(DtnRenderSize),
-    CurrentDate(DtnCurrentDate),
-    GraphInput(DtnGraphInputDyn),
+    Parameter(DtnParameterDyn),
 }
 
 /// Run `$body` against the inner concrete node of any `IrNode` variant.
@@ -177,8 +177,7 @@ macro_rules! with_node {
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,
             IrNode::RenderSize($node) => $body,
-            IrNode::CurrentDate($node) => $body,
-            IrNode::GraphInput($node) => $body,
+            IrNode::Parameter($node) => $body,
         }
     };
 }
@@ -252,8 +251,7 @@ impl IrNode {
             | IrNode::Constant(_)
             | IrNode::Variable(_)
             | IrNode::RenderSize(_)
-            | IrNode::CurrentDate(_)
-            | IrNode::GraphInput(_) => Vec::new(),
+            | IrNode::Parameter(_) => Vec::new(),
         }
     }
 }
@@ -426,7 +424,7 @@ impl IrGraph {
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
     /// whose data type is value-dependent are built with `DtnVariable::<T>::new`,
-    /// `DtnGraphInput::<T>::new` or `DtnConstant::new` - never by hand-rolling the
+    /// `DtnParameter::<T>::new` or `DtnConstant::new` - never by hand-rolling the
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {

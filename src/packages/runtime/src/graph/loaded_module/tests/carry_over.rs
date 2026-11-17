@@ -16,21 +16,16 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     let scene = functions.add(scene).unwrap();
     let first_of_all = functions
         .add(Function {
-            sources: (0..placed_by.len())
-                .map(|slot| Source::GraphInput {
-                    slot,
-                    data_type: DataType::Image,
-                })
+            parameters: (0..placed_by.len())
+                .map(|index| (index, DataType::Image))
                 .collect(),
-            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
-                0,
-            )))),
+            output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             ..Function::default()
         })
         .unwrap();
-    let mut sources = Vec::new();
-    let color = constant(&mut sources, green());
-    let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, green());
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let mut operations: Vec<Operation> = (0..unrelated_ops_before)
         .map(|_| flat_color(color, size))
         .collect();
@@ -44,17 +39,15 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     let entry = Function {
         output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
         operations,
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(
-    function: FunctionId,
-    arguments: Vec<OutputPinRef>,
-    placed_by: Option<AuthoredId>,
-) -> Operation {
+fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<AuthoredId>) -> Operation {
     Operation::Call(OpCall {
         label: None,
         function,
@@ -154,16 +147,18 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
-    let mut sources = Vec::new();
+    let mut pool = Pool::default();
     let caller = match through_a_switcher {
         false => call(scene, vec![], None),
-        true => switcher(&mut sources, vec![scene]),
+        true => switcher(&mut pool, vec![scene]),
     };
     Arc::new(
         functions
             .finish(Function {
                 operations: vec![caller],
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })
@@ -172,9 +167,9 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
 }
 
 /// Shows scene 0 of `scenes`, then whatever the `active` variable selects.
-fn switcher(sources: &mut Vec<Source>, scenes: Vec<FunctionId>) -> Operation {
-    let active = variable(sources, "active");
-    let reset = constant(sources, Value::Bool(BoolValue(false)));
+fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>) -> Operation {
+    let active = variable(pool, "active");
+    let reset = constant(pool, Value::Bool(BoolValue(false)));
     Operation::Switcher(OpSwitcher {
         label: None,
         active_scene: InputPin::new(active),
@@ -202,16 +197,18 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
     let scenes = colors
         .map(|color| functions.add(color_at_render_size(color)).unwrap())
         .to_vec();
-    let mut sources = Vec::new();
-    let mut operations = vec![switcher(&mut sources, scenes)];
-    let color = constant(&mut sources, green());
-    let size = constant(&mut sources, Value::ImageSize(ImageSizeValue(size())));
+    let mut pool = Pool::default();
+    let mut operations = vec![switcher(&mut pool, scenes)];
+    let color = constant(&mut pool, green());
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     operations.extend((0..unrelated_ops_after).map(|_| flat_color(color, size)));
     Arc::new(
         functions
             .finish(Function {
                 operations,
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })

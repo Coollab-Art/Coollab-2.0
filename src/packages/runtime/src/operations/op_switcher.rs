@@ -309,7 +309,7 @@ mod tests {
     use super::*;
 
     fn pin<T>() -> InputPin<T> {
-        InputPin::new(OutputPinRef::Source(SourceIndex(0)))
+        InputPin::new(Operand::Parameter(0))
     }
 
     /// Two scenes and a transition: which functions they are does not matter.

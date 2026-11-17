@@ -1,11 +1,13 @@
 //! `Function`: one function of a `Module`, wgpu-free, flat and
 //! topologically ordered. Operations are the executed/cached
-//! sequence; sources are an unordered pool resolved on reference. A *gated*
+//! sequence; what enters from elsewhere (constants, parameters, variables)
+//! is read through an `Operand`, resolved on reference. A *gated*
 //! container's body is its own compilation unit, a function of the module
 //! the container calls by id. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
 use crate::operations::prelude::*;
+use slots::prelude::Value;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
@@ -15,8 +17,14 @@ pub struct Function {
     /// Operands before consumers: an op only reads ops before it, which the
     /// runtime verifies. Indexed by `OpIndex`.
     pub operations: Vec<Operation>,
-    /// Unordered pool; resolved on reference, never executed. Indexed by `SourceIndex`.
-    pub sources: Vec<Source>,
+    /// The values baked into it, read through `Operand::Constant`.
+    pub constants: Vec<Value>,
+    /// The parameters it reads, by position, through `Operand::Parameter`:
+    /// the type each argument must have. A parameter nothing reads has no
+    /// entry.
+    pub parameters: BTreeMap<usize, DataType>,
+    /// The blackboard variables it reads, through `Operand::Variable`.
+    pub variables_read: Vec<VariableId>,
     /// The pin whose value is this function's result.
     pub output: Option<FunctionOutput>,
     /// The blackboard variables **this function** declares
@@ -30,7 +38,7 @@ pub struct Function {
 /// call checks its argument types and its own against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FunctionOutput {
-    pub from: OutputPinRef,
+    pub from: Operand,
     pub data_type: DataType,
 }
 
@@ -38,7 +46,7 @@ pub struct FunctionOutput {
 impl FunctionOutput {
     /// For a function a test builds by hand: only codegen reads an output's
     /// data type, never the runtime, so any one serves.
-    pub(crate) fn untyped(from: OutputPinRef) -> Self {
+    pub(crate) fn untyped(from: Operand) -> Self {
         Self {
             from,
             data_type: DataType::Image,
@@ -46,21 +54,26 @@ impl FunctionOutput {
     }
 }
 
-/// The code: operations, sources, output and states, and how each op's pins
-/// are wired - which an op's hash leaves out but which tells two functions
-/// apart. Not `variables`, which declare how the app seeds its store; a
-/// variable's value enters a cache key when a `Source::Variable` is read.
+/// The code: operations, constants, parameters, variables read, output and
+/// states, and how each op's pins are wired - which an op's hash leaves out
+/// but which tells two functions apart. Not `variables`, which declare how
+/// the app seeds its store; a variable's value enters a cache key when an
+/// `Operand::Variable` is read.
 impl std::hash::Hash for Function {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let Function {
             operations,
-            sources,
+            constants,
+            parameters,
+            variables_read,
             output,
             variables: _,
             states,
         } = self;
         operations.hash(hasher);
-        sources.hash(hasher);
+        constants.hash(hasher);
+        parameters.hash(hasher);
+        variables_read.hash(hasher);
         output.hash(hasher);
         states.hash(hasher);
         for operation in operations {
@@ -76,22 +89,41 @@ impl Function {
         index
     }
 
-    pub fn add_source(&mut self, source: Source) -> SourceIndex {
-        let index = SourceIndex(self.sources.len());
-        self.sources.push(source);
-        index
+    pub fn add_constant(&mut self, value: Value) -> Operand {
+        self.constants.push(value);
+        Operand::Constant(ConstantIndex(self.constants.len() - 1))
+    }
+
+    pub fn add_variable_read(&mut self, id: VariableId) -> Operand {
+        self.variables_read.push(id);
+        Operand::Variable(VariableIndex(self.variables_read.len() - 1))
+    }
+
+    pub fn constant(&self, index: ConstantIndex) -> Result<&Value> {
+        self.constants
+            .get(index.0)
+            .with_internal_context(|| format!("the function has no constant {index:?}"))
+    }
+
+    pub fn variable_read(&self, index: VariableIndex) -> Result<&VariableId> {
+        self.variables_read
+            .get(index.0)
+            .with_internal_context(|| format!("the function reads no variable {index:?}"))
     }
 
     /// The pin holding the function's result.
-    pub fn output_pin(&self) -> Option<OutputPinRef> {
+    pub fn output_pin(&self) -> Option<Operand> {
         self.output.as_ref().map(|output| output.from)
     }
 
     /// Label of the operation producing this function's output, if any.
     pub fn output_label(&self) -> Option<&str> {
         match self.output_pin()? {
-            OutputPinRef::Operation { op, .. } => self.operations.get(op.0)?.user_label(),
-            OutputPinRef::Source(_) => None,
+            Operand::Op { op, .. } => self.operations.get(op.0)?.user_label(),
+            Operand::Constant(_)
+            | Operand::Parameter(_)
+            | Operand::Variable(_)
+            | Operand::RenderSize => None,
         }
     }
 

@@ -14,14 +14,14 @@ impl GpuContext<'_> {
 
     /// The key of what feeds a pin this pull: the producer's, or the source's
     /// value key. What a function passes on when it calls another with it.
-    pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
+    pub fn input_key(&self, from: Operand) -> Result<Key> {
         self.inputs.input_key(from)
     }
 
     /// What feeds a pin, with its key (`input_key`): an argument to pass on,
     /// or a value to keep. Reads a handed-over operand too, which has left
     /// `PinResolver`.
-    pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
+    pub fn resolve_keyed(&self, from: Operand) -> Result<KeyedData> {
         Ok(KeyedData {
             key: self.input_key(from)?,
             data: self.resolve_data(from)?,
@@ -57,20 +57,20 @@ impl GpuContext<'_> {
 
     /// What the pull handed over to the op for the pin reading `from`: the
     /// output itself, `None` once taken.
-    fn handed_over_slot(&mut self, from: OutputPinRef) -> Option<&mut Option<Data>> {
+    fn handed_over_slot(&mut self, from: Operand) -> Option<&mut Option<Data>> {
         let index = self.handed_over_index(from)?;
         self.handed_over.get_mut(index).map(|(_, slot)| slot)
     }
 
     /// Where the pin reading `from` is among the handed-over operands.
-    fn handed_over_index(&self, from: OutputPinRef) -> Option<usize> {
+    fn handed_over_index(&self, from: Operand) -> Option<usize> {
         handed_over_index(&self.handed_over, from)
     }
 
     /// Resolve a pin whose type is only known at construction (an
-    /// `OutputPinRef` rather than an `InputPin<Dty*>`) to its current `Value`.
+    /// `Operand` rather than an `InputPin<Dty*>`) to its current `Value`.
     /// A typed pin goes through `resolve` instead.
-    pub fn resolve_value(&self, from: OutputPinRef) -> Result<Value> {
+    pub fn resolve_value(&self, from: Operand) -> Result<Value> {
         match self.resolve_data(from)? {
             Data::Value(value) => Ok(value),
             other => Err(internal_error!(
@@ -127,7 +127,7 @@ impl GpuContext<'_> {
 
     /// Resolve a pin to its `Data`, its type unchecked: what `resolve` builds
     /// on. An op calls it only for an untyped pin.
-    pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
+    pub fn resolve_data(&self, from: Operand) -> Result<Data> {
         resolve_data(&self.inputs, &self.handed_over, from)
     }
 }
@@ -137,7 +137,7 @@ impl GpuContext<'_> {
 pub(super) fn resolve_data(
     inputs: &PinResolver<'_>,
     handed_over: &[((OpIndex, usize), Option<Data>)],
-    from: OutputPinRef,
+    from: Operand,
 ) -> Result<Data> {
     match handed_over_index(handed_over, from).and_then(|index| handed_over.get(index)) {
         Some((_, slot)) => slot.clone().with_internal_context(|| {
@@ -150,9 +150,9 @@ pub(super) fn resolve_data(
 /// Where the pin reading `from` is among the `handed_over` operands.
 fn handed_over_index(
     handed_over: &[((OpIndex, usize), Option<Data>)],
-    from: OutputPinRef,
+    from: Operand,
 ) -> Option<usize> {
-    let OutputPinRef::Operation { op, output } = from else {
+    let Operand::Op { op, output } = from else {
         return None;
     };
     handed_over

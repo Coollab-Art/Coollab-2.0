@@ -5,29 +5,31 @@ use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before
 /// it (this pull's transients, the function's roots, the store's published
-/// entries the pull found under its keys), the function's source pool, and the
-/// arguments the function was called with (`GraphInput` sources). An
-/// operation resolves its own typed pins against this via `GpuContext::resolve_*`.
+/// entries the pull found under its keys), the function's constants and the
+/// variables it reads, and the arguments it was called with (its
+/// parameters). An operation resolves its own typed pins against this via
+/// `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
 pub struct PinResolver<'a> {
     pub(crate) transients: &'a HashMap<OpIndex, TransientOutputs>,
     pub(crate) root_outputs: &'a [Option<Arc<KeyedOutputs>>],
     /// What the pull decided of each op: its key, what it found of it.
     pub(crate) ops: &'a [OpDecision<'a>],
-    pub(crate) sources: &'a [Source],
-    pub(crate) constant_keys: &'a [Option<Key>],
-    /// What the function was called with, as its `GraphInput` sources read
-    /// it.
+    pub(crate) constants: &'a [Value],
+    /// The key of each of `constants`.
+    pub(crate) constant_keys: &'a [Key],
+    pub(crate) variables_read: &'a [VariableId],
+    /// What the function was called with, as its parameters read it.
     pub(crate) arguments: &'a [CallArgument],
-    /// What a `Source::Variable` reads this pull.
+    /// What an `Operand::Variable` reads this pull.
     pub(crate) variables: &'a dyn VariableStore,
-    /// What a `Source::RenderSize` reads this pull.
+    /// What an `Operand::RenderSize` reads this pull.
     pub(crate) render_size: Option<ImageSize>,
 }
 
 /// One argument of a call: its key, and its data once something needs it -
 /// the call made, or an op deciding the call reading it
-/// (`LoadedFunction::arguments_read_while_deciding`).
+/// (`LoadedFunction::parameters_read_while_deciding`).
 #[derive(Debug, Clone)]
 pub(crate) struct CallArgument {
     pub key: Key,
@@ -57,62 +59,57 @@ impl<'a> PinResolver<'a> {
         })
     }
 
-    fn source(&self, index: SourceIndex) -> Result<&Source> {
-        self.sources
+    fn variable_read(&self, index: VariableIndex) -> Result<&VariableId> {
+        self.variables_read
             .get(index.0)
-            .with_internal_context(|| format!("source {index:?} out of range"))
+            .with_internal_context(|| format!("variable {index:?} out of range"))
     }
 
-    pub fn argument(&self, slot: usize) -> Result<&Data> {
+    /// The argument the call passes for the parameter `parameter`.
+    pub fn argument(&self, parameter: usize) -> Result<&Data> {
         self.arguments
-            .get(slot)
-            .with_internal_context(|| format!("graph input slot {slot} not supplied"))?
+            .get(parameter)
+            .with_internal_context(|| format!("no argument for the parameter {parameter}"))?
             .data
             .as_ref()
             .with_internal_context(|| {
-                format!("graph input slot {slot} read while the call is decided, which knows only its key")
+                format!("the parameter {parameter} is read while the call is decided, which knows only its key")
             })
     }
 
-    pub fn argument_key(&self, slot: usize) -> Result<Key> {
+    pub fn argument_key(&self, parameter: usize) -> Result<Key> {
         self.arguments
-            .get(slot)
+            .get(parameter)
             .map(|argument| argument.key)
-            .with_internal_context(|| format!("graph input slot {slot} not supplied"))
+            .with_internal_context(|| format!("no argument for the parameter {parameter}"))
     }
 
-    /// The key of what feeds a pin this pull: the producing op's, or the
-    /// source's, which is its value's - a constant and a variable holding the
-    /// same value key the same, which is what lets a cache serve both.
-    pub fn input_key(&self, from: OutputPinRef) -> Result<Key> {
+    /// The key of what feeds a pin this pull: the producing op's, or that of
+    /// the value entering, which is its value's - a constant and a variable
+    /// holding the same value key the same, which is what lets a cache serve
+    /// both.
+    pub fn input_key(&self, from: Operand) -> Result<Key> {
         match from {
-            OutputPinRef::Operation { op, .. } => self
+            Operand::Op { op, .. } => self
                 .ops
                 .get(op.0)
                 .and_then(|pulled| pulled.status.key())
                 .with_internal_context(|| {
                     format!("operation {op:?} has no key (operand order invariant violated)")
                 }),
-            OutputPinRef::Source(index) => match self.source(index)? {
-                Source::Constant(_) => self
-                    .constant_keys
-                    .get(index.0)
-                    .copied()
-                    .flatten()
-                    .internal_context("a constant source has no key"),
-                Source::Variable(id) => variable_key(self.variables, id),
-                Source::RenderSize => render_size_key(self.render_size),
-                Source::GraphInput { slot, .. } => self.argument_key(*slot),
-                // TODO(Runtime) Date source not produced yet.
-                source @ Source::Date => Err(internal_error!(
-                    "pin fed by source {source:?} (compiler bug)"
-                )),
-            },
+            Operand::Constant(index) => self
+                .constant_keys
+                .get(index.0)
+                .copied()
+                .with_internal_context(|| format!("constant {index:?} out of range")),
+            Operand::Variable(index) => variable_key(self.variables, self.variable_read(index)?),
+            Operand::RenderSize => render_size_key(self.render_size),
+            Operand::Parameter(parameter) => self.argument_key(parameter),
         }
     }
 
     /// What feeds a pin, with its key (`input_key`).
-    pub fn resolve_keyed(&self, from: OutputPinRef) -> Result<KeyedData> {
+    pub fn resolve_keyed(&self, from: Operand) -> Result<KeyedData> {
         Ok(KeyedData {
             key: self.input_key(from)?,
             data: self.resolve_data(from)?,
@@ -123,25 +120,25 @@ impl<'a> PinResolver<'a> {
     /// constant, a variable's current value, the render size, or a value this
     /// unit was called with. Needs no GPU state. Prefer `resolve`, or
     /// `GpuContext::resolve` in an op, which also check the pin's type.
-    pub fn resolve_data(&self, from: OutputPinRef) -> Result<Data> {
+    pub fn resolve_data(&self, from: Operand) -> Result<Data> {
         match from {
-            OutputPinRef::Operation { op, output } => self.operation_output(op, output),
-            OutputPinRef::Source(index) => match self.source(index)? {
-                Source::Constant(value) => Ok(Data::Value(value.clone())),
-                Source::Variable(id) => {
-                    Ok(Data::Value(variable(self.variables, id)?.value.to_value()))
-                }
-                Source::RenderSize => Ok(Data::Value(Value::ImageSize(ImageSizeValue(
-                    render_size_of_image_graph(self.render_size)?,
-                )))),
-                // A value this unit was called with - a transition's progress,
-                // say. The caller supplies it per invocation.
-                Source::GraphInput { slot, .. } => Ok(self.argument(*slot)?.clone()),
-                // TODO(Runtime) Date source not produced yet.
-                source @ Source::Date => Err(internal_error!(
-                    "pin fed by source {source:?} (compiler bug)"
-                )),
-            },
+            Operand::Op { op, output } => self.operation_output(op, output),
+            Operand::Constant(index) => self
+                .constants
+                .get(index.0)
+                .map(|value| Data::Value(value.clone()))
+                .with_internal_context(|| format!("constant {index:?} out of range")),
+            Operand::Variable(index) => Ok(Data::Value(
+                variable(self.variables, self.variable_read(index)?)?
+                    .value
+                    .to_value(),
+            )),
+            Operand::RenderSize => Ok(Data::Value(Value::ImageSize(ImageSizeValue(
+                render_size_of_image_graph(self.render_size)?,
+            )))),
+            // A value this unit was called with - a transition's progress,
+            // say. The caller supplies it per invocation.
+            Operand::Parameter(parameter) => Ok(self.argument(parameter)?.clone()),
         }
     }
 
@@ -177,7 +174,7 @@ pub(crate) fn variable_key(variables: &dyn VariableStore, id: &VariableId) -> Re
     Ok(hasher.finish_key())
 }
 
-/// The key of the render size, as a `Source::RenderSize` reads it.
+/// The key of the render size, as an `Operand::RenderSize` reads it.
 pub(crate) fn render_size_key(render_size: Option<ImageSize>) -> Result<Key> {
     Ok(Key::of(&Value::ImageSize(ImageSizeValue(
         render_size_of_image_graph(render_size)?,
@@ -224,7 +221,7 @@ mod tests {
     /// apart two pins of one type on the same op.
     #[test]
     fn a_pin_fed_by_the_wrong_type_names_where_it_was_resolved() {
-        let pin = InputPin::<DtyFloat>::new(OutputPinRef::Source(SourceIndex(0)));
+        let pin = InputPin::<DtyFloat>::new(Operand::Parameter(0));
         let error = into_pin_type(&pin, Data::Buffer(Arc::new(Vec::new()))).unwrap_err();
         assert!(error.to_string().contains("pin_resolver.rs"), "{error}");
     }

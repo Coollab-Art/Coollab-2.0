@@ -104,9 +104,9 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
 /// supplies them per frame.
 fn crossfade() -> Result<DataGraph> {
     let mut transition = DataGraph::new();
-    let start = transition.add_input::<DtyImage>("startImage");
-    let end = transition.add_input::<DtyImage>("endImage");
-    let progress = transition.add_input::<DtyFloat>("progress");
+    let start = transition.add_parameter::<DtyImage>("startImage");
+    let end = transition.add_parameter::<DtyImage>("endImage");
+    let progress = transition.add_parameter::<DtyFloat>("progress");
     let render_size = transition.add_node(DtnRenderSize);
 
     let sampler = transition.add_node(DtnConstantSampler::new(

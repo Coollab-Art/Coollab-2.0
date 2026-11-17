@@ -18,18 +18,18 @@ pub(super) struct LoadedFunction {
     pub(super) function: Arc<Function>,
     /// Each op's configuration key, computed once.
     pub(super) config_keys: Vec<Key>,
-    /// Each `Source::Constant`'s key, computed once; `None` for other sources.
-    pub(super) constant_keys: Vec<Option<Key>>,
+    /// Each of `Function::constants`' key, computed once.
+    pub(super) constant_keys: Vec<Key>,
     pub(super) analysis: FunctionAnalysis,
     /// What the function reads from outside its arguments - variables, the
     /// render size, files - its callees' included.
     pub(super) leaves: Vec<ExternalLeaf>,
     /// The arguments a step of it reads: with `leaves`, all a pull of it
     /// depends on, what keeps a call still (`244-Keys Kept Across Pulls.md`).
-    pub(super) arguments_read: Vec<usize>,
+    pub(super) parameters_read: Vec<usize>,
     /// By op, what it reads from outside itself directly - its own
-    /// `ExternalLeaf`, the sources its pins read, not its operands' - as
-    /// indices into `leaves` followed by `arguments_read`: an op none of
+    /// `ExternalLeaf`, what its pins read from outside the function, not its operands' - as
+    /// indices into `leaves` followed by `parameters_read`: an op none of
     /// which moved, its operands under the keys they had, keeps its key
     /// (`CallPull::kept_key`).
     pub(super) direct_leaves: Vec<Vec<usize>>,
@@ -37,7 +37,7 @@ pub(super) struct LoadedFunction {
     /// its ops, before it runs any (`CallPull::decide`): those feeding an
     /// op's plan, or what an op passes to a callee reading its own while
     /// deciding. Its caller gives it their data along with their keys.
-    pub(super) arguments_read_while_deciding: Vec<usize>,
+    pub(super) parameters_read_while_deciding: Vec<usize>,
     /// A call of it can run in a module's warm-up: every op a step of it
     /// may run is warmable, and it reads nothing a frame provides.
     pub(super) runs_at_load: bool,
@@ -92,7 +92,7 @@ pub(super) struct FunctionAnalysis {
     /// hold it.
     pub(super) publishes: Vec<bool>,
     /// What feeds each op's input pins, in order (`Operation::inputs`).
-    pub(super) input_pins: Vec<Vec<OutputPinRef>>,
+    pub(super) input_pins: Vec<Vec<Operand>>,
     /// Each op's distinct operands (`Operation::input_operations`).
     pub(super) operands: Vec<Vec<OpIndex>>,
     /// The op reads a file, or is downstream of one that does: its result
@@ -102,9 +102,9 @@ pub(super) struct FunctionAnalysis {
     pub(super) reads_files: Vec<bool>,
     pub(super) calls_at_load: Vec<CallsAtLoad>,
     /// The input pins whose data each op's plan reads (`Operation::plan_inputs`).
-    pub(super) plan_inputs: Vec<Vec<OutputPinRef>>,
+    pub(super) plan_inputs: Vec<Vec<Operand>>,
     /// The pins each op passes to its calls (`Planner::argument_pins`).
-    pub(super) argument_pins: Vec<Vec<OutputPinRef>>,
+    pub(super) argument_pins: Vec<Vec<Operand>>,
     /// The op feeds a pin whose data the pull reads while it decides another
     /// op (`pins_read_while_deciding`): published whenever it runs, so the
     /// next pull finds it rather than run it again just to decide.
@@ -130,17 +130,7 @@ impl LoadedFunction {
             .iter()
             .map(|operation| operation.config_key(&function))
             .collect::<Result<_>>()?;
-        let constant_keys = function
-            .sources
-            .iter()
-            .map(|source| match source {
-                Source::Constant(value) => Some(Key::of(value)),
-                Source::Variable(_)
-                | Source::RenderSize
-                | Source::Date
-                | Source::GraphInput { .. } => None,
-            })
-            .collect();
+        let constant_keys = function.constants.iter().map(Key::of).collect();
         // The functions each op calls.
         let callees = function
             .operations
@@ -152,9 +142,9 @@ impl LoadedFunction {
             .collect::<Result<Vec<_>>>()?;
         let (analysis, op_leaves, pins_read_while_deciding) =
             FunctionAnalysis::new(&function, &callees);
-        let (leaves, arguments_read) =
+        let (leaves, parameters_read) =
             function_leaves(&function, &analysis.reachable_in_step, &op_leaves);
-        let arguments_read_while_deciding = arguments_read_while_deciding(
+        let parameters_read_while_deciding = parameters_read_while_deciding(
             &function,
             &analysis,
             &pins_read_while_deciding,
@@ -184,10 +174,10 @@ impl LoadedFunction {
         Ok(Self {
             id,
             analysis,
-            direct_leaves: direct_leaves(&function, &leaves, &arguments_read),
+            direct_leaves: direct_leaves(&function, &leaves, &parameters_read),
             leaves,
-            arguments_read,
-            arguments_read_while_deciding,
+            parameters_read,
+            parameters_read_while_deciding,
             runs_at_load,
             retentions,
             function,
@@ -215,12 +205,12 @@ fn callee_leaves(callees: &[Vec<&LoadedFunction>]) -> Vec<Vec<ExternalLeaf>> {
         .collect()
 }
 
-/// `LoadedFunction::arguments_read_while_deciding`: those any pin read while
+/// `LoadedFunction::parameters_read_while_deciding`: those any pin read while
 /// deciding an op a step may decide comes from.
-fn arguments_read_while_deciding(
+fn parameters_read_while_deciding(
     function: &Function,
     analysis: &FunctionAnalysis,
-    pins_read_while_deciding: &[Vec<OutputPinRef>],
+    pins_read_while_deciding: &[Vec<Operand>],
     op_leaves: &[HashSet<Leaf>],
 ) -> Vec<usize> {
     let mut read = BTreeSet::new();
@@ -231,7 +221,7 @@ fn arguments_read_while_deciding(
         for pin in pins {
             read.extend(
                 pin_leaves(function, op_leaves, *pin).filter_map(|leaf| match leaf {
-                    Leaf::Argument(slot) => Some(slot),
+                    Leaf::Parameter(slot) => Some(slot),
                     Leaf::External(_) => None,
                 }),
             );
@@ -246,17 +236,17 @@ fn arguments_read_while_deciding(
 /// and the path whose file's version keys it.
 fn pins_read_while_deciding(
     operation: &Operation,
-    plan_inputs: &[OutputPinRef],
-    argument_pins: &[OutputPinRef],
+    plan_inputs: &[Operand],
+    argument_pins: &[Operand],
     callees: &[&LoadedFunction],
-) -> Vec<OutputPinRef> {
+) -> Vec<Operand> {
     let mut pins = plan_inputs.to_vec();
     if let Some(KeyKind::FileVersion { path }) = operation.key_kind() {
         pins.push(path);
     }
     let slots_read = callees
         .iter()
-        .flat_map(|callee| &callee.arguments_read_while_deciding);
+        .flat_map(|callee| &callee.parameters_read_while_deciding);
     for &slot in slots_read {
         match argument_pins.get(slot) {
             Some(pin) => pins.push(*pin),
@@ -270,13 +260,13 @@ fn pins_read_while_deciding(
 fn pin_leaves<'a>(
     function: &Function,
     op_leaves: &'a [HashSet<Leaf>],
-    from: OutputPinRef,
+    from: Operand,
 ) -> impl Iterator<Item = Leaf> + 'a {
-    let (from_op, from_source) = match from {
-        OutputPinRef::Operation { op, .. } => (Some(&op_leaves[op.0]), None),
-        OutputPinRef::Source(source) => (None, source_leaf(&function.sources[source.0])),
+    let (from_op, from_outside) = match from {
+        Operand::Op { op, .. } => (Some(&op_leaves[op.0]), None),
+        operand => (None, operand_leaf(function, operand)),
     };
-    from_op.into_iter().flatten().cloned().chain(from_source)
+    from_op.into_iter().flatten().cloned().chain(from_outside)
 }
 
 /// What each op's key depends on from outside it, its operands' and the
@@ -287,7 +277,7 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
     for (operation, from_callees) in function.operations.iter().zip(callee_leaves) {
         let mut all: HashSet<Leaf> = own_leaves(function, operation).collect();
         for from in operation.inputs() {
-            if let OutputPinRef::Operation { op, .. } = from {
+            if let Operand::Op { op, .. } = from {
                 all.extend(leaves[op.0].iter().cloned());
             }
         }
@@ -298,36 +288,33 @@ fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<Ha
 }
 
 /// What `operation` reads from outside directly: its own `ExternalLeaf`, and
-/// the sources its pins read - not its operands', nor its callees'.
+/// what enters from outside the function through its pins - not its
+/// operands', nor its callees'.
 fn own_leaves<'a>(
     function: &'a Function,
     operation: &'a Operation,
 ) -> impl Iterator<Item = Leaf> + 'a {
-    let from_sources = operation
+    let from_outside = operation
         .inputs()
         .into_iter()
-        .filter_map(|from| match from {
-            OutputPinRef::Source(source) => source_leaf(&function.sources[source.0]),
-            OutputPinRef::Operation { .. } => None,
-        });
+        .filter_map(|from| operand_leaf(function, from));
     operation
         .external_leaf()
         .map(Leaf::External)
         .into_iter()
-        .chain(from_sources)
+        .chain(from_outside)
 }
 
-/// The leaves of every reachable op and of a source the function returns as
-/// is: the external ones, and the argument slots it reads.
+/// The leaves of every reachable op and of what the function returns as is
+/// from outside it: the external ones, and the parameters it reads.
 fn function_leaves(
     function: &Function,
     reachable: &[bool],
     op_leaves: &[HashSet<Leaf>],
 ) -> (Vec<ExternalLeaf>, Vec<usize>) {
-    let output_leaf = match function.output_pin() {
-        Some(OutputPinRef::Source(source)) => source_leaf(&function.sources[source.0]),
-        Some(OutputPinRef::Operation { .. }) | None => None,
-    };
+    let output_leaf = function
+        .output_pin()
+        .and_then(|output| operand_leaf(function, output));
     let reachable_leaves = op_leaves
         .iter()
         .enumerate()
@@ -340,7 +327,7 @@ fn function_leaves(
             Leaf::External(leaf) => {
                 external.insert(leaf.clone());
             }
-            Leaf::Argument(slot) => {
+            Leaf::Parameter(slot) => {
                 arguments.insert(*slot);
             }
         }
@@ -357,11 +344,11 @@ fn function_leaves(
 fn direct_leaves(
     function: &Function,
     leaves: &[ExternalLeaf],
-    arguments_read: &[usize],
+    parameters_read: &[usize],
 ) -> Vec<Vec<usize>> {
     let index_of = |leaf: &Leaf| match leaf {
         Leaf::External(external) => leaves.iter().position(|candidate| candidate == external),
-        Leaf::Argument(slot) => arguments_read
+        Leaf::Parameter(slot) => parameters_read
             .iter()
             .position(|candidate| candidate == slot)
             .map(|index| leaves.len() + index),
@@ -392,7 +379,7 @@ impl FunctionAnalysis {
     fn new(
         function: &Function,
         callees: &[Vec<&LoadedFunction>],
-    ) -> (Self, Vec<HashSet<Leaf>>, Vec<Vec<OutputPinRef>>) {
+    ) -> (Self, Vec<HashSet<Leaf>>, Vec<Vec<Operand>>) {
         let count = function.operations.len();
         let callee_leaves = callee_leaves(callees);
         let op_leaves = op_leaves(function, &callee_leaves);
@@ -411,17 +398,17 @@ impl FunctionAnalysis {
             .map(Operation::input_operations)
             .collect();
         let consumers = consumers(&operands, &reachable);
-        let plan_inputs: Vec<Vec<OutputPinRef>> = function
+        let plan_inputs: Vec<Vec<Operand>> = function
             .operations
             .iter()
             .map(Operation::plan_inputs)
             .collect();
-        let argument_pins: Vec<Vec<OutputPinRef>> = function
+        let argument_pins: Vec<Vec<Operand>> = function
             .operations
             .iter()
             .map(Operation::argument_pins)
             .collect();
-        let pins_read_while_deciding: Vec<Vec<OutputPinRef>> = (0..count)
+        let pins_read_while_deciding: Vec<Vec<Operand>> = (0..count)
             .map(|index| {
                 pins_read_while_deciding(
                     &function.operations[index],
@@ -492,12 +479,12 @@ fn consumers(operands: &[Vec<OpIndex>], reachable: &[bool]) -> Vec<Vec<OpIndex>>
 fn ops_read_while_deciding(
     function: &Function,
     reachable: &[bool],
-    pins_read_while_deciding: &[Vec<OutputPinRef>],
+    pins_read_while_deciding: &[Vec<Operand>],
 ) -> Vec<bool> {
     let mut read = vec![false; function.operations.len()];
     for (index, pins) in pins_read_while_deciding.iter().enumerate() {
         if reachable[index] {
-            for op in pins.iter().filter_map(OutputPinRef::op) {
+            for op in pins.iter().filter_map(Operand::op) {
                 read[op.0] = true;
             }
         }
@@ -547,14 +534,17 @@ fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool>
     reads_files
 }
 
-fn source_leaf(source: &Source) -> Option<Leaf> {
-    match source {
-        Source::Constant(_) => None,
-        Source::Variable(id) => Some(Leaf::External(ExternalLeaf::Variable(id.clone()))),
-        Source::RenderSize => Some(Leaf::External(ExternalLeaf::RenderSize)),
-        Source::GraphInput { slot, .. } => Some(Leaf::Argument(*slot)),
-        // TODO(Runtime) Date source not produced yet.
-        Source::Date => None,
+/// What `operand` depends on from outside the function, unless it is an op's
+/// output (whose leaves are the op's) or a constant (part of the function).
+fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
+    match operand {
+        Operand::Op { .. } | Operand::Constant(_) => None,
+        Operand::Variable(index) => function
+            .variables_read
+            .get(index.0)
+            .map(|id| Leaf::External(ExternalLeaf::Variable(id.clone()))),
+        Operand::RenderSize => Some(Leaf::External(ExternalLeaf::RenderSize)),
+        Operand::Parameter(parameter) => Some(Leaf::Parameter(parameter)),
     }
 }
 
@@ -562,16 +552,31 @@ fn source_leaf(source: &Source) -> Option<Leaf> {
 /// range: what codegen guarantees (`Function::add_operation`) and the
 /// executor relies on, so a violation is a compiler bug.
 fn verify_operand_order(function: &Function) -> Result<()> {
-    let verify = |from: OutputPinRef, consumer: usize| match from {
-        OutputPinRef::Operation { op, .. } if op.0 >= consumer => Err(internal_error!(
+    let verify = |from: Operand, consumer: usize| match from {
+        Operand::Op { op, .. } if op.0 >= consumer => Err(internal_error!(
             "operation {consumer} reads operation {}, which comes after it (compiler bug)",
             op.0
         )),
-        OutputPinRef::Source(source) if source.0 >= function.sources.len() => Err(internal_error!(
-            "operation {consumer} reads source {}, which does not exist (compiler bug)",
-            source.0
+        Operand::Constant(index) if index.0 >= function.constants.len() => Err(internal_error!(
+            "operation {consumer} reads constant {}, which does not exist (compiler bug)",
+            index.0
         )),
-        OutputPinRef::Operation { .. } | OutputPinRef::Source(_) => Ok(()),
+        Operand::Variable(index) if index.0 >= function.variables_read.len() => {
+            Err(internal_error!(
+                "operation {consumer} reads variable {}, which does not exist (compiler bug)",
+                index.0
+            ))
+        }
+        Operand::Parameter(parameter) if !function.parameters.contains_key(&parameter) => {
+            Err(internal_error!(
+                "operation {consumer} reads parameter {parameter}, which the function does not declare (compiler bug)"
+            ))
+        }
+        Operand::Op { .. }
+        | Operand::Constant(_)
+        | Operand::Variable(_)
+        | Operand::Parameter(_)
+        | Operand::RenderSize => Ok(()),
     };
     for (consumer, operation) in function.operations.iter().enumerate() {
         for from in operation.inputs() {

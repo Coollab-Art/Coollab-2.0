@@ -25,7 +25,7 @@ impl CallPull<'_> {
             .leaves
             .iter()
             .map(|leaf| context.leaf_key(leaf));
-        let arguments = self.function.arguments_read.iter().map(|&slot| {
+        let arguments = self.function.parameters_read.iter().map(|&slot| {
             self.arguments
                 .get(slot)
                 .map(|argument| argument.key)

@@ -81,11 +81,13 @@ const TRANSPARENT: [u8; 4] = [0, 0, 0, 0];
 /// read nor the decode warms, so both are jobs at the first frame.
 fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    let mut sources = Vec::new();
-    let path = variable(&mut sources, "path");
+    let mut pool = Pool::default();
+    let path = variable(&mut pool, "path");
     let entry = Function {
         operations: load_image(&mut functions, path, content_hash).into(),
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
@@ -211,9 +213,9 @@ fn no_file_picked_shows_a_transparent_image() {
 /// The decoded image's size, drawn in the `tint` variable's color.
 fn tinted_at_the_size_of_a_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
-    let mut sources = Vec::new();
-    let path = variable(&mut sources, "path");
-    let tint = variable(&mut sources, "tint");
+    let mut pool = Pool::default();
+    let path = variable(&mut pool, "path");
+    let tint = variable(&mut pool, "tint");
     let [read, image] = load_image(&mut functions, path, None);
     let entry = Function {
         operations: vec![
@@ -225,7 +227,9 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
             }),
             flat_color(tint, output_of(2)),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(3))),
         ..Function::default()
     };
@@ -291,13 +295,8 @@ fn decoding_a_matched_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let as_they_are = functions
         .add(Function {
-            sources: vec![Source::GraphInput {
-                slot: 0,
-                data_type: DataType::Bytes,
-            }],
-            output: Some(FunctionOutput::untyped(OutputPinRef::Source(SourceIndex(
-                0,
-            )))),
+            parameters: BTreeMap::from([(0, DataType::Bytes)]),
+            output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             ..Function::default()
         })
         .unwrap();
@@ -312,8 +311,8 @@ fn decoding_a_matched_file() -> Arc<Module> {
             ..Function::default()
         })
         .unwrap();
-    let mut sources = Vec::new();
-    let path = variable(&mut sources, "path");
+    let mut pool = Pool::default();
+    let path = variable(&mut pool, "path");
     let entry = Function {
         operations: vec![
             Operation::LoadFile(OpLoadFile {
@@ -334,7 +333,9 @@ fn decoding_a_matched_file() -> Arc<Module> {
                 data: InputPin::new(output_of(1)),
             }),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };
@@ -368,21 +369,23 @@ fn a_live_decode_of_a_matched_file_is_found_once_done() {
 fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = {
-        let mut sources = Vec::new();
-        let path = variable(&mut sources, "path");
+        let mut pool = Pool::default();
+        let path = variable(&mut pool, "path");
         let operations = load_image(&mut functions, path, None).into();
         functions
             .add(Function {
                 operations,
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(1))),
                 ..Function::default()
             })
             .unwrap()
     };
-    let mut sources = Vec::new();
-    let selector = int_from_an_op(&mut sources, "scene");
-    let reset = constant(&mut sources, Value::Bool(BoolValue(false)));
+    let mut pool = Pool::default();
+    let selector = int_from_an_op(&mut pool, "scene");
+    let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let entry = Function {
         operations: vec![
             selector,
@@ -394,7 +397,9 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
                 transition: None,
             }),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
@@ -523,11 +528,13 @@ fn the_warm_up_runs_its_jobs_at_once() {
     let folder = tempfile::tempdir().unwrap();
     let red = image_file(folder.path(), "red.png", RED, 4);
     let mut functions = ModuleBuilder::new();
-    let mut sources = Vec::new();
-    let path = constant(&mut sources, Value::Path(PathValue::new(&red)));
+    let mut pool = Pool::default();
+    let path = constant(&mut pool, Value::Path(PathValue::new(&red)));
     let entry = Function {
         operations: load_image(&mut functions, path, Some(1)).into(),
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
@@ -549,13 +556,15 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
     let red = image_file(folder.path(), "red.png", RED, 4);
     let mut functions = ModuleBuilder::new();
     let scene = {
-        let mut sources = Vec::new();
-        let path = variable(&mut sources, "path");
+        let mut pool = Pool::default();
+        let path = variable(&mut pool, "path");
         let operations = load_image(&mut functions, path, None).into();
         functions
             .add(Function {
                 operations,
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(1))),
                 ..Function::default()
             })
@@ -653,20 +662,22 @@ fn a_new_simulation_finds_a_file_another_one_loaded_without_a_placeholder() {
 fn sized_by_a_loading_scene() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = {
-        let mut sources = Vec::new();
-        let path = variable(&mut sources, "path");
+        let mut pool = Pool::default();
+        let path = variable(&mut pool, "path");
         let operations = load_image(&mut functions, path, None).into();
         functions
             .add(Function {
                 operations,
-                sources,
+                constants: pool.constants,
+                variables_read: pool.variables_read,
+                parameters: BTreeMap::new(),
                 output: Some(FunctionOutput::untyped(output_of(1))),
                 ..Function::default()
             })
             .unwrap()
     };
-    let mut sources = Vec::new();
-    let color = constant(&mut sources, red());
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, red());
     let entry = Function {
         operations: vec![
             Operation::Call(OpCall {
@@ -681,7 +692,9 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
             }),
             flat_color(color, output_of(1)),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };
@@ -724,11 +737,11 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     let folder = tempfile::tempdir().unwrap();
     let red_file = image_file(folder.path(), "red.png", RED, 4);
     let green_file = image_file(folder.path(), "green.png", GREEN, 4);
-    let mut sources = Vec::new();
-    let path = variable(&mut sources, "path");
-    let width = variable(&mut sources, "width");
-    let height = constant(&mut sources, Value::Int(IntValue(4)));
-    let tint = variable(&mut sources, "tint");
+    let mut pool = Pool::default();
+    let path = variable(&mut pool, "path");
+    let width = variable(&mut pool, "width");
+    let height = constant(&mut pool, Value::Int(IntValue(4)));
+    let tint = variable(&mut pool, "tint");
     let mut functions = ModuleBuilder::new();
     let [read, image] = load_image(&mut functions, path, None);
     let mut entry = Function {
@@ -747,7 +760,9 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
             }),
             flat_color(tint, output_of(3)),
         ],
-        sources,
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
         output: Some(FunctionOutput::untyped(output_of(4))),
         ..Function::default()
     };
