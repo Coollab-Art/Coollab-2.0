@@ -83,7 +83,7 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
         set("amount", Value::Integer(IntegerValue(1))),
         set("missing", Value::Number(NumberValue(1.0))),
         // An image comes from a wire, never from a value.
-        set("inputImage", Value::Number(NumberValue(1.0))),
+        set("input_image", Value::Number(NumberValue(1.0))),
     ] {
         assert!(matches!(
             editor.run_command(command),

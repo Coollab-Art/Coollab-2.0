@@ -13,10 +13,10 @@ mod scene_id;
 pub use callable::{CallableScene, CallableScenes};
 pub use scene_id::SceneId;
 
-use compiler::Signature;
 use runtime::operations::Module;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use slots::Interface;
 use std::path::{Path, PathBuf};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
@@ -24,7 +24,7 @@ use utils::{Error, OptionExt, Result};
 /// Implemented by a format's source type: a value holding one scene of the
 /// format, its files located on disk - what a library reads and what
 /// compiling is handed. [`Self::recognizes`] and [`Self::read`] are the
-/// format-level half, about files of the format; [`Self::signature`] and
+/// format-level half, about files of the format; [`Self::interface`] and
 /// [`Self::compile`] are about the scene a value holds.
 ///
 /// A source names the files it reads by name, each located as its holder
@@ -44,10 +44,10 @@ pub trait SceneFormat:
     /// The pins of `self`: cheap - an ISF parses its header, no code. Also
     /// what loaded differently from what the source asked for, for the app
     /// to show.
-    fn signature(&self) -> Result<(Signature, Vec<Error>)>;
+    fn interface(&self) -> Result<(Interface, Vec<Error>)>;
 
     /// `self` compiled to a module of its own whose entry takes and returns
-    /// what [`Self::signature`] says: slow, so it runs in `task`, on the Cpu
+    /// what [`Self::interface`] says: slow, so it runs in `task`, on the Cpu
     /// lane, and may split its work into slices (an ISF's passes). Also what
     /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
     /// for the app to show.

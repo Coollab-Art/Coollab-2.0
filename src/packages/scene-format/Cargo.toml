@@ -8,14 +8,12 @@ publish = false
 # Internal
 compiler = {path = "../compiler"}
 runtime = {path = "../runtime"}
+slots = {path = "../slots"}
 tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 # External
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
-
-[dev-dependencies]
-slots = {path = "../slots"}
 
 [lints]
 workspace = true

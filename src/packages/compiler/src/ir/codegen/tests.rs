@@ -1,5 +1,4 @@
 use super::*;
-use crate::Signature;
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
@@ -7,7 +6,10 @@ use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
 use slots::prelude::{BoolValue, ColorValue, IntegerValue, NumberValue, PathValue, TimeValue};
-use slots::{Encoding, FloatWidth};
+use slots::{
+    Encoding, FloatWidth, InputSlot, InputSlotContract, IntWidth, Interface, OutputSlot,
+    OutputSlotContract, SlotId,
+};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use variables::prelude::VariableId;
@@ -444,13 +446,13 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
-/// `(startImage, endImage, progress) -> image`, a placeholder pass drawing
-/// over `startImage` - enough to exercise the unit boundary, where the
+/// `(from, to, progress) -> image`, a placeholder pass drawing over `from`
+/// - enough to exercise the unit boundary, where the
 /// picture is the snapshot suite's business.
 fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
-    let start = transition.add_parameter::<DtyImage>("startImage");
-    transition.add_parameter::<DtyImage>("endImage");
+    let from = transition.add_parameter::<DtyImage>("from");
+    transition.add_parameter::<DtyImage>("to");
     transition.add_parameter::<DtyNumber>("progress");
     let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
@@ -462,7 +464,7 @@ fn transition_body() -> DataGraph {
         transition.add_node(pipeline)
     };
     let mut color_attachment = DtnColorAttachment::new();
-    color_attachment.image.connect(start);
+    color_attachment.image.connect(from);
     let color_attachment = transition.add_node(color_attachment);
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
@@ -1418,31 +1420,47 @@ fn codegens_float_to_uint_with_its_rounding() {
     assert!(matches!(convert.rounding, RoundingMode::Round));
 }
 
-/// A scene of a red image, compiled on its own, and its signature.
-fn red_scene() -> (Callee, Signature) {
+/// A scene of a red image, compiled on its own, and its interface.
+fn red_scene() -> (Callee, Interface) {
     let scene = callee_compiling(flat_color_initial(ColorValue::new(1., 0., 0., 1.)));
-    let signature = Signature {
+    let interface = Interface {
         inputs: vec![],
-        output: OutputPinSpec::new("image", DataType::IMAGE),
+        outputs: vec![output_slot("image", DataType::IMAGE)],
     };
-    (scene, signature)
+    (scene, interface)
+}
+
+fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
+    OutputSlot::new(OutputSlotContract::new(
+        SlotId::new(id).unwrap(),
+        data_type.as_slot().unwrap().clone(),
+        None,
+    ))
+}
+
+fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
+    InputSlot::new(InputSlotContract::new(
+        SlotId::new(id).unwrap(),
+        data_type.as_slot().unwrap().clone(),
+        vec![accepts],
+    ))
 }
 
 /// A call whose argument or output types disagree with its module's entry
-/// fails to codegen: the signature and the module come apart.
+/// fails to codegen: the interface and the module come apart.
 #[test]
 fn a_call_disagreeing_with_its_module_is_refused() {
-    let (scene, signature) = red_scene();
-    let codegen_call = |signature: &Signature| {
+    let (scene, interface) = red_scene();
+    let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
-        let call = graph.add_node(DtnCall::new("red", signature, scene.clone()));
+        let call = graph.add_node(DtnCall::new("red", interface, scene.clone()).unwrap());
         graph.set_output(call);
         codegen_blocking(&graph)
     };
-    assert!(codegen_call(&signature).is_ok());
-    let wrong_output = Signature {
+    assert!(codegen_call(&interface).is_ok());
+    let wrong_output = Interface {
         inputs: vec![],
-        output: OutputPinSpec::new("image", DataType::NUMBER),
+        outputs: vec![output_slot("image", DataType::NUMBER)],
     };
     assert!(codegen_call(&wrong_output).is_err());
 
@@ -1455,15 +1473,17 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let mut graph = IrGraph::new();
     let mut call = DtnCall::new(
         "reads a float",
-        &Signature {
-            inputs: vec![crate::pin::InputPin::new_typed(
+        &Interface {
+            inputs: vec![input_slot(
                 "progress",
                 DataType::INTEGER,
+                Encoding::Integer(IntWidth::I64),
             )],
-            output: OutputPinSpec::new("output", DataType::NUMBER),
+            outputs: vec![output_slot("output", DataType::NUMBER)],
         },
         reads_a_float,
-    );
+    )
+    .unwrap();
     call.input_pin("progress")
         .unwrap()
         .connect(graph.add_node(DtnConstant::new(IntegerValue(1))))
@@ -1477,10 +1497,10 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 /// once: the module holds the entry and the scene.
 #[test]
 fn two_calls_of_one_module_link_it_once() {
-    let (scene, signature) = red_scene();
+    let (scene, interface) = red_scene();
     let mut graph = DataGraph::new();
-    let first = graph.add_node(DtnCall::new("first", &signature, scene.clone()));
-    graph.add_node(DtnCall::new("second", &signature, scene));
+    let first = graph.add_node(DtnCall::new("first", &interface, scene.clone()).unwrap());
+    graph.add_node(DtnCall::new("second", &interface, scene).unwrap());
     graph.set_output(first);
     let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
@@ -1489,9 +1509,9 @@ fn two_calls_of_one_module_link_it_once() {
 /// Two calls placed by one node would keep one state between them.
 #[test]
 fn two_calls_placed_by_one_node_are_refused() {
-    let (scene, signature) = red_scene();
+    let (scene, interface) = red_scene();
     let placed_by_one_node = |label: &str, scene: Callee| {
-        let mut call = DtnCall::new(label, &signature, scene);
+        let mut call = DtnCall::new(label, &interface, scene).unwrap();
         call.placed_by = Some(AuthoredId(1));
         call
     };
@@ -1515,11 +1535,11 @@ fn callee_compiling(node: impl ErasedDataNode + 'static) -> Callee {
 /// which a UI points at.
 #[test]
 fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
-    let (_, signature) = red_scene();
+    let (_, interface) = red_scene();
     let broken = Callee::new("a broken scene", None, |_| {
         Box::pin(async { Err(utils::user_error!("the scene is broken")) })
     });
-    let mut call = DtnCall::new("broken", &signature, broken);
+    let mut call = DtnCall::new("broken", &interface, broken).unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
@@ -1532,7 +1552,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
 /// pointing at the node that placed the call.
 #[test]
 fn a_callee_s_warning_points_at_the_node_placing_it() {
-    let (_, signature) = red_scene();
+    let (_, interface) = red_scene();
     let degraded = Callee::new("a degraded scene", None, |task| {
         Box::pin(async move {
             let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
@@ -1540,7 +1560,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
             Ok((module, vec![utils::user_error!("it compiled degraded")]))
         })
     });
-    let mut call = DtnCall::new("degraded", &signature, degraded);
+    let mut call = DtnCall::new("degraded", &interface, degraded).unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = IrGraph::new();
     let call = graph.add_node(call);

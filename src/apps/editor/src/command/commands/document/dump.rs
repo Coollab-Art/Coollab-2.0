@@ -86,7 +86,7 @@ fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
             let name = node
                 .payload
                 .input_pin(*input)
-                .map_or_else(|| input.0.to_string(), |pin| pin.name().to_owned());
+                .map_or_else(|| input.0.to_string(), |pin| pin.contract.id.to_string());
             (name, json!(value))
         })
         .collect();

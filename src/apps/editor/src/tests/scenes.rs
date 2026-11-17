@@ -61,7 +61,7 @@ fn undoing_the_deletion_of_a_scene_brings_back_its_nodes_and_wires() {
     let scene = add_scene(&mut editor);
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    connect(&mut editor, generator, post, "inputImage");
+    connect(&mut editor, generator, post, "input_image");
     let wired = wires(&editor);
 
     editor.run_command(scene::Delete { scene }).unwrap();
@@ -109,7 +109,7 @@ fn an_exported_scene_is_imported_into_another_project() {
     let scene = editor.shown_scene();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    connect(&mut editor, generator, post, "inputImage");
+    connect(&mut editor, generator, post, "input_image");
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("my.coollab-scene");
     editor

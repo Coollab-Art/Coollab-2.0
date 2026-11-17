@@ -2,13 +2,12 @@
 //! places - and the pin ids and helpers the commands place nodes with.
 
 use super::{NodeId, SceneId};
-use compiler::Signature;
-use compiler::pin::{InputPinView, OutputPinSpec};
 use compiler::variable_id_of_unwired_pin;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
+use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, Role};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -33,9 +32,9 @@ pub struct GraphNode {
     /// does not load (its source no longer parses), which callers must read
     /// as "nothing known yet" rather than "this node takes nothing".
     /// See `181-Pins Belong to the Node.md`.
-    pub(super) signature: Option<Arc<Signature>>,
+    pub(super) interface: Option<Arc<Interface>>,
     /// What separates this node from the other placements of its scene: the
-    /// variable-ID scope of its unwired pins. Set with `signature`.
+    /// variable-ID scope of its unwired pins. Set with `interface`.
     pub(super) instance_label: String,
 }
 
@@ -74,29 +73,29 @@ impl GraphNode {
     /// `id` is what separates two placements of one scene - it becomes the
     /// instance label, which is the variable-ID scope.
     pub fn new(scenes: &CallableScenes, authored: AuthoredNode, id: NodeId) -> Self {
-        let mut node = Self::without_signature(authored, BTreeMap::new());
+        let mut node = Self::without_interface(authored, BTreeMap::new());
         node.refresh_from_scene(scenes, id);
         node
     }
 
-    /// For the projection, which reads its signature later.
-    pub(super) fn without_signature(
+    /// For the projection, which reads its interface later.
+    pub(super) fn without_interface(
         authored: AuthoredNode,
         pin_values: BTreeMap<InputId, Value>,
     ) -> Self {
         Self {
             authored,
             pin_values,
-            signature: None,
+            interface: None,
             instance_label: String::new(),
         }
     }
 
-    /// Reads its signature and instance label again, from the scene it
+    /// Reads its interface and instance label again, from the scene it
     /// places as `scenes` now holds it.
     pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.signature = scenes.signature(self.scene()).cloned();
+        self.interface = scenes.interface(self.scene()).cloned();
     }
 
     /// What the node is called: its scene's name.
@@ -128,13 +127,11 @@ impl GraphNode {
     /// was set - comes back as the error, and the pin takes its default.
     pub fn pin_value_or_default<'a>(
         &'a self,
-        pin: &dyn InputPinView,
+        pin: &InputSlot,
         metadata: &ValueMetadata,
     ) -> (Cow<'a, Value>, Option<Error>) {
-        match self.pin_value(input_id(pin.name())) {
-            Some(value) if DataType::of_value(value) == pin.data_type() => {
-                (Cow::Borrowed(value), None)
-            }
+        match self.pin_value(input_id(pin.contract.id.as_str())) {
+            Some(value) if pin_takes(pin, value) => (Cow::Borrowed(value), None),
             Some(value) => (
                 Cow::Owned(metadata.default_value()),
                 Some(
@@ -142,7 +139,7 @@ impl GraphNode {
                         "the value set on pin \"{}\" is a {:?}, but the pin now takes a {:?}",
                         pin.label(),
                         DataType::of_value(value),
-                        pin.data_type()
+                        pin.contract.slot_type
                     )
                     .fix("set the value again, or reset it to its default"),
                 ),
@@ -153,8 +150,8 @@ impl GraphNode {
 
     /// The variable the compiled graph reads `pin` through while nothing is
     /// wired into it - the id `compiler::plug_inputs` declares it under.
-    pub fn unwired_pin_variable(&self, pin: &dyn InputPinView) -> VariableId {
-        variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.name())
+    pub fn unwired_pin_variable(&self, pin: &InputSlot) -> VariableId {
+        variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.contract.id.as_str())
     }
 
     /// The project's scenes it runs: see [`AuthoredNode::scenes`].
@@ -170,31 +167,33 @@ impl GraphNode {
     }
 
     /// The pin with this id - see [`input_id`].
-    pub fn input_pin(&self, input: InputId) -> Option<&dyn InputPinView> {
-        self.input_pins().find(|pin| input_id(pin.name()) == input)
+    pub fn input_pin(&self, input: InputId) -> Option<&InputSlot> {
+        self.input_pins()
+            .find(|pin| input_id(pin.contract.id.as_str()) == input)
     }
 
     /// The pins to draw and wire, in declaration order.
-    pub fn input_pins(&self) -> impl Iterator<Item = &dyn InputPinView> {
-        self.signature
+    pub fn input_pins(&self) -> impl Iterator<Item = &InputSlot> {
+        self.interface
             .iter()
-            .flat_map(|signature| signature.inputs.iter())
-            .map(|pin| pin as &dyn InputPinView)
+            .flat_map(|interface| interface.inputs.iter())
     }
 
-    /// The pin it outputs; `None` while its signature is unknown.
-    pub fn output_pin_spec(&self) -> Option<&OutputPinSpec> {
-        self.signature.as_ref().map(|signature| &signature.output)
+    /// The pins it outputs; none while its interface is unknown.
+    pub fn output_pins(&self) -> impl Iterator<Item = &OutputSlot> {
+        self.interface
+            .iter()
+            .flat_map(|interface| interface.outputs.iter())
     }
 
-    /// The pin an image wire plugs into - see [`first_image_input_of_signature`].
+    /// The pin an image wire plugs into - see [`first_image_input_of`].
     pub fn first_image_input(&self) -> Option<InputId> {
-        first_image_input_of_signature(self.signature.as_deref()?)
+        first_image_input_of(self.interface.as_deref()?)
     }
 
     /// The pin an image wire leaves from. `None` for a node producing no image.
     pub fn image_output(&self) -> Option<OutputId> {
-        image_output_of_signature(self.signature.as_deref()?)
+        image_output_of(self.interface.as_deref()?)
     }
 }
 
@@ -213,23 +212,37 @@ pub fn output_id(name: &str) -> OutputId {
 }
 
 /// Where a wire dropped on a node *about to be placed* would land, for the
-/// `signature` of the scene it would place. A placed one answers for itself -
+/// `interface` of the scene it would place. A placed one answers for itself -
 /// see [`GraphNode::first_image_input`].
 ///
-/// The first image input rather than the first input at all: a post-process's
-/// image is what a wire carries, and it is not always declared first. `None`
-/// for a node that takes no image.
-pub fn first_image_input_of_signature(signature: &Signature) -> Option<InputId> {
-    signature
-        .inputs
-        .iter()
-        .find(|pin| pin.data_type() == DataType::IMAGE)
-        .map(|pin| input_id(pin.name()))
+/// The input its archetype modifies (an effect's input, a transition's
+/// "from"), else its first image input: a post-process's image is what a wire
+/// carries, and it is not always declared first. `None` for a node that takes
+/// no image.
+pub fn first_image_input_of(interface: &Interface) -> Option<InputId> {
+    let plays =
+        |pin: &&InputSlot, part: ArchetypePart| pin.contract.role == Some(Role::Archetype(part));
+    let is_image = |pin: &&InputSlot| DataType::IMAGE.as_slot() == Some(&pin.contract.slot_type);
+    let inputs = || interface.inputs.iter().filter(is_image);
+    inputs()
+        .find(|pin| {
+            plays(pin, ArchetypePart::ModifierInput) || plays(pin, ArchetypePart::TransitionFrom)
+        })
+        .or_else(|| inputs().next())
+        .map(|pin| input_id(pin.contract.id.as_str()))
 }
 
-/// The pin an image wire would leave a node placing a scene of `signature`
-/// by - see [`first_image_input_of_signature`].
-pub fn image_output_of_signature(signature: &Signature) -> Option<OutputId> {
-    let output = &signature.output;
-    (output.data_type == DataType::IMAGE).then(|| output_id(&output.name))
+/// The pin an image wire would leave a node placing a scene of `interface`
+/// by - see [`first_image_input_of`].
+pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
+    interface
+        .outputs
+        .iter()
+        .find(|output| DataType::IMAGE.as_slot() == Some(&output.contract.slot_type))
+        .map(|output| output_id(output.contract.id.as_str()))
+}
+
+/// Whether `value` fits `pin`'s type.
+pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
+    DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type)
 }

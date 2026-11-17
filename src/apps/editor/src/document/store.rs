@@ -24,9 +24,9 @@ use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
-use slots::prelude::Value;
 
 const SCENES: &str = "scenes";
 const NAME: &str = "name";

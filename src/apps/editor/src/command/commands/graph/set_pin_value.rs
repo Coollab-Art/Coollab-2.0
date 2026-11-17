@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, input_id};
+use crate::document::{Edit, NodeId, input_id, pin_takes};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -50,26 +50,23 @@ impl Command for SetPinValue {
                 reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
             };
         };
-        if pin.metadata().is_none() {
+        if pin.editing.is_none() {
             return Availability::Unavailable {
                 reason: format!(
                     "pin \"{}\" takes a {:?}, which only a wire can provide",
-                    self.pin,
-                    pin.data_type()
+                    self.pin, pin.contract.slot_type
                 ),
             };
         }
         match &self.value {
-            Some(value) if DataType::of_value(value) != pin.data_type() => {
-                Availability::Unavailable {
-                    reason: format!(
-                        "pin \"{}\" takes a {:?}, not a {:?}",
-                        self.pin,
-                        pin.data_type(),
-                        DataType::of_value(value)
-                    ),
-                }
-            }
+            Some(value) if !pin_takes(pin, value) => Availability::Unavailable {
+                reason: format!(
+                    "pin \"{}\" takes a {:?}, not a {:?}",
+                    self.pin,
+                    pin.contract.slot_type,
+                    DataType::of_value(value)
+                ),
+            },
             _ => Availability::Available,
         }
     }

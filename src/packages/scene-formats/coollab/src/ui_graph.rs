@@ -12,9 +12,9 @@ use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::AuthoredId;
 use scene_format::{CallableScenes, SceneId};
+use slots::prelude::ColorValue;
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
-use slots::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -353,7 +353,7 @@ void main() {
             connections: vec![UiConnection {
                 from: UiNodeIndex(0),
                 to: UiNodeIndex(1),
-                to_input: "inputImage".into(),
+                to_input: "input_image".into(),
             }],
             root: UiNodeIndex(1),
         };
@@ -366,12 +366,12 @@ void main() {
                 UiConnection {
                     from: UiNodeIndex(0),
                     to: UiNodeIndex(1),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
                 UiConnection {
                     from: UiNodeIndex(2),
                     to: UiNodeIndex(1),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
             ],
             ..ui_graph
@@ -391,12 +391,12 @@ void main() {
                 UiConnection {
                     from: UiNodeIndex(0),
                     to: UiNodeIndex(1),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
                 UiConnection {
                     from: UiNodeIndex(2),
                     to: UiNodeIndex(1),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
             ],
             root: UiNodeIndex(1),
@@ -432,7 +432,7 @@ void main() {
             connections: vec![UiConnection {
                 from: UiNodeIndex(0),
                 to: UiNodeIndex(1),
-                to_input: "inputImage".into(),
+                to_input: "input_image".into(),
             }],
             root: UiNodeIndex(1),
         };
@@ -501,7 +501,7 @@ void main() {
             connections: vec![UiConnection {
                 from: UiNodeIndex(1),
                 to: UiNodeIndex(0),
-                to_input: "inputImage".into(),
+                to_input: "input_image".into(),
             }],
             root: UiNodeIndex(0),
         };
@@ -562,12 +562,12 @@ void main() {
                 UiConnection {
                     from: UiNodeIndex(0),
                     to: UiNodeIndex(1),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
                 UiConnection {
                     from: UiNodeIndex(1),
                     to: UiNodeIndex(0),
-                    to_input: "inputImage".into(),
+                    to_input: "input_image".into(),
                 },
             ],
             root: UiNodeIndex(1),

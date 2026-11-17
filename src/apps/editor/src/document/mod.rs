@@ -44,7 +44,6 @@ pub use person::{Person, session_name};
 pub use scene::*;
 pub use scene_file::*;
 
-use compiler::Signature;
 #[cfg(test)]
 use coollab_scenes::FileSource;
 use egui_noodle::{Graph, Node};
@@ -166,8 +165,8 @@ impl Document {
 
     /// The pins of a node placing `scene`; `None` when it is not there, or
     /// does not load.
-    pub fn signature(&self, scene: SceneId) -> Option<&Signature> {
-        self.callable_scenes.signature(scene).map(Arc::as_ref)
+    pub fn interface(&self, scene: SceneId) -> Option<&slots::Interface> {
+        self.callable_scenes.interface(scene).map(Arc::as_ref)
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -278,7 +277,7 @@ impl Document {
     pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject)> {
         let mut imported: Vec<_> = self
             .file_scenes()
-            .filter(|(id, scene)| scene.is_imported() && self.signature(*id).is_some())
+            .filter(|(id, scene)| scene.is_imported() && self.interface(*id).is_some())
             .collect();
         imported.sort_by_key(|(_, scene)| scene.name());
         imported
@@ -527,9 +526,9 @@ mod tests {
             .unwrap()
             .payload
             .input_pins()
-            .map(|pin| pin.name())
+            .map(|pin| pin.contract.id.as_str())
             .collect();
-        assert_eq!(names, vec!["inputImage"]);
+        assert_eq!(names, vec!["input_image"]);
     }
 
     #[test]
@@ -537,11 +536,11 @@ mod tests {
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "post.fs");
-        add_wire(&mut document, wire(generator, post, "inputImage"));
+        add_wire(&mut document, wire(generator, post, "input_image"));
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
-        assert_eq!(ui_graph.connections[0].to_input, "inputImage");
+        assert_eq!(ui_graph.connections[0].to_input, "input_image");
         assert_eq!(ui_graph.root, ui_graph.connections[0].to);
     }
 
@@ -552,13 +551,13 @@ mod tests {
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
-        add_wire(&mut document, wire(generator, post, "inputImage"));
+        add_wire(&mut document, wire(generator, post, "input_image"));
 
         update_copy(&mut document, "float_then_image.fs", POST_PROCESS_REORDERED);
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
-        assert_eq!(ui_graph.connections[0].to_input, "inputImage");
+        assert_eq!(ui_graph.connections[0].to_input, "input_image");
     }
 
     /// Hidden rather than rewired to whatever input took its place, and kept:
@@ -570,7 +569,7 @@ mod tests {
         let post = place(&mut document, &mut minter, "float_then_image.fs");
         add_wire(&mut document, wire(generator, post, "amount"));
 
-        // `amount` is gone, `inputImage` sits where it used to be.
+        // `amount` is gone, `input_image` sits where it used to be.
         update_copy(
             &mut document,
             "float_then_image.fs",
@@ -596,7 +595,7 @@ mod tests {
         let (mut document, mut minter) = document();
         let generator = place(&mut document, &mut minter, "generator.fs");
         let post = place(&mut document, &mut minter, "float_then_image.fs");
-        add_wire(&mut document, wire(generator, post, "inputImage"));
+        add_wire(&mut document, wire(generator, post, "input_image"));
 
         assert_eq!(document.graph().wires().len(), 1);
         assert!(

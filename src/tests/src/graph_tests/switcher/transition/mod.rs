@@ -99,13 +99,13 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
     scene
 }
 
-/// `(startImage, endImage, progress) -> image`, the signature every transition
+/// `(from, to, progress) -> image`, the signature every transition
 /// must have. The three parameters are the graph's input pins; the switcher
 /// supplies them per frame.
 fn crossfade() -> Result<DataGraph> {
     let mut transition = DataGraph::new();
-    let start = transition.add_parameter::<DtyImage>("startImage");
-    let end = transition.add_parameter::<DtyImage>("endImage");
+    let from = transition.add_parameter::<DtyImage>("from");
+    let to = transition.add_parameter::<DtyImage>("to");
     let progress = transition.add_parameter::<DtyNumber>("progress");
     let render_size = transition.add_node(DtnRenderSize);
 
@@ -127,8 +127,8 @@ fn crossfade() -> Result<DataGraph> {
     let mut pass = DtnFullscreenPass::new(include_str!("./crossfade.wgsl"), FORMAT)?;
     pass.label = Some("Crossfade".into());
     pass.color_attachment.connect(attachment);
-    pass.input_pin("t_start")?.connect(start)?;
-    pass.input_pin("t_end")?.connect(end)?;
+    pass.input_pin("t_start")?.connect(from)?;
+    pass.input_pin("t_end")?.connect(to)?;
     pass.input_pin("s_scene")?.connect(sampler)?;
     pass.input_pin("progress")?.connect(progress)?;
     let blended = transition.add_node(pass);

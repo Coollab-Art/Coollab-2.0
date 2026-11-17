@@ -2,7 +2,7 @@
 //! A scene in the library holds its source, with the files it reads found on
 //! disk and hashed - what a project copies of it, so the project never
 //! depends on where the library is (`211-Scenes and Library Copies.md`) - and
-//! its signature, the pins the menus show. Reading it is cheap: an ISF's
+//! its interface, the pins the menus show. Reading it is cheap: an ISF's
 //! header is parsed, no GLSL, no naga; a scene compiles once a project holds
 //! its copy and a graph placing it is built. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
@@ -13,9 +13,9 @@ mod source;
 
 pub use source::{FileSource, Format};
 
-use compiler::Signature;
 use isf::IsfSource;
 use scene_format::{FileOnDisk, SceneFormat};
+use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -65,8 +65,8 @@ pub struct Category {
 #[derive(Debug, Clone)]
 pub struct SceneInLibrary {
     pub id: SceneInLibraryId,
-    /// Always loads: an entry whose signature does not is rejected.
-    signature: Arc<Signature>,
+    /// Always loads: an entry whose interface does not is rejected.
+    interface: Arc<Interface>,
     /// What the library read it from: what a project copies.
     source: FileSource<FileOnDisk>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
@@ -76,7 +76,7 @@ pub struct SceneInLibrary {
 
 impl SceneInLibrary {
     /// The entry at `id`, read with the files beside it it reads; an error if
-    /// its signature does not load. Also what loaded differently than the file
+    /// its interface does not load. Also what loaded differently than the file
     /// asked for.
     pub fn read(root: &Path, id: &SceneInLibraryId) -> Result<(Self, Vec<Error>)> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
@@ -94,24 +94,24 @@ impl SceneInLibrary {
         Self::from_source(id, FileSource::Isf(source))
     }
 
-    /// The entry at `id` holding `source`; an error if its signature does
+    /// The entry at `id` holding `source`; an error if its interface does
     /// not load.
     fn from_source(
         id: &SceneInLibraryId,
         source: FileSource<FileOnDisk>,
     ) -> Result<(Self, Vec<Error>)> {
-        let (signature, warnings) = source.signature()?;
+        let (interface, warnings) = source.interface()?;
         let entry = Self {
             id: id.clone(),
-            signature: Arc::new(signature),
+            interface: Arc::new(interface),
             version_hash: source.version_hash(),
             source,
         };
         Ok((entry, warnings))
     }
 
-    pub fn signature(&self) -> &Arc<Signature> {
-        &self.signature
+    pub fn interface(&self) -> &Arc<Interface> {
+        &self.interface
     }
 
     /// What a project copies of it.
@@ -479,31 +479,26 @@ void main() { gl_FragColor = vec4(0.0); }
         SceneLibrary::new("nodes")
     }
 
-    /// The pins of an entry's scene, from its signature.
-    fn input_pins(lib: &SceneLibrary, id: &SceneInLibraryId) -> Vec<(String, DataType)> {
-        lib.find(id)
-            .unwrap()
-            .signature()
-            .inputs
-            .iter()
-            .map(|pin| (pin.name.clone(), pin.data_type()))
-            .collect()
-    }
-
-    /// An entry's pins *are* the pins its format declares, so an input the
-    /// format gives no pin to is simply absent - there is no second list
+    /// An entry's inputs *are* the slots its format declares, so an input the
+    /// format gives no slot to is simply absent - there is no second list
     /// filtering it out.
     #[test]
-    fn an_entrys_pins_are_its_signatures() {
+    fn an_entrys_inputs_are_its_interfaces() {
         let mut lib = library();
         let id = entry_id("2D", "Test", "post");
         lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
 
-        let pins = input_pins(&lib, &id);
-        let names: Vec<&str> = pins.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, vec!["inputImage"]);
-        assert_eq!(pins[0].1, DataType::IMAGE);
+        let inputs = &lib.find(&id).unwrap().interface().inputs;
+        let ids: Vec<&str> = inputs
+            .iter()
+            .map(|input| input.contract.id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["input_image"]);
+        assert_eq!(
+            Some(&inputs[0].contract.slot_type),
+            DataType::IMAGE.as_slot()
+        );
     }
 
     #[test]
@@ -520,11 +515,11 @@ void main() { gl_FragColor = vec4(0.0); }
         let mut lib = library();
         let id = entry_id("2D", "Test", "node");
         lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
-        assert!(input_pins(&lib, &id).is_empty());
+        assert!(lib.find(&id).unwrap().interface().inputs.is_empty());
 
         lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
-        assert_eq!(input_pins(&lib, &id).len(), 1);
+        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 1);
         assert_eq!(
             lib.entries().filter(|entry| entry.id == id).count(),
             1,
@@ -569,7 +564,7 @@ void main() { gl_FragColor = vec4(0.0); }
         .unwrap();
         lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
-        assert_eq!(input_pins(&lib, &id).len(), 1);
+        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 1);
     }
 
     #[test]

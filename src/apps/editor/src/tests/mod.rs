@@ -61,7 +61,7 @@ fn connect(editor: &mut TestEditor, from: NodeId, to: NodeId, input_name: &str) 
 fn generator_into_post(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let generator = place(editor, "generator.fs", Pos2::new(-300.0, -50.0));
     let post = place(editor, "post.fs", Pos2::new(0.0, -50.0));
-    connect(editor, generator, post, "inputImage");
+    connect(editor, generator, post, "input_image");
     (generator, post)
 }
 

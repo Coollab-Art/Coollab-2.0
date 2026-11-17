@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fmt;
 use utils::{Result, is_snake_case, to_snake_case, user_error};
 
@@ -44,6 +45,29 @@ macro_rules! impl_id {
                     Some(first) if first.is_ascii_digit() => format!("n{words}"),
                     Some(_) => words,
                 })
+            }
+
+            /// [`Self::normalized_from`] each of `texts`, the ones that would
+            /// repeat an earlier id or one of `taken` suffixed `_2`, `_3`...
+            pub fn normalized_distinct<'a>(
+                texts: impl IntoIterator<Item = &'a str>,
+                taken: &[Self],
+            ) -> Vec<Self> {
+                let mut used: HashSet<String> = taken.iter().map(|id| id.0.clone()).collect();
+                texts
+                    .into_iter()
+                    .map(|text| {
+                        let base = Self::normalized_from(text).0;
+                        let mut id = base.clone();
+                        let mut suffix = 2;
+                        while used.contains(&id) {
+                            id = format!("{base}_{suffix}");
+                            suffix += 1;
+                        }
+                        used.insert(id.clone());
+                        Self(id)
+                    })
+                    .collect()
             }
 
             pub fn as_str(&self) -> &str {
@@ -109,6 +133,16 @@ mod tests {
             let id = SlotId::normalized_from(text);
             assert!(SlotId::new(id.as_str()).is_ok(), "{text:?} gave {id}");
         }
+    }
+
+    /// `myInput` and `my_input` are two ISF inputs but one normalized id.
+    #[test]
+    fn normalizing_several_texts_keeps_their_ids_apart() {
+        let taken = [SlotId::new("output").unwrap()];
+        let ids =
+            SlotId::normalized_distinct(["myInput", "my_input", "output", "my input"], &taken);
+        let ids: Vec<&str> = ids.iter().map(SlotId::as_str).collect();
+        assert_eq!(ids, ["my_input", "my_input_2", "output_2", "my_input_3"]);
     }
 
     #[test]

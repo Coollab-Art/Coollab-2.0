@@ -4,13 +4,14 @@
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{DtnCall, DtnConstant, DtnRenderSize, IrGraph, codegen};
 use compiler::pin::{OutputPin, OutputPinSpec};
-use compiler::{BuiltinUniform, Callee, GlslUniformBlock, Signature};
+use compiler::{BuiltinUniform, Callee, GlslUniformBlock};
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyImage},
+    prelude::{DataType, DtyImage, IMAGE_SLOT_TYPE},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
+use slots::{ArchetypePart, Interface, OutputSlot, OutputSlotContract, Role, SlotId};
 use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -169,12 +170,15 @@ impl TypedDataNode for DtnShadertoy {
             let shader_code = shader_code.clone();
             Box::pin(async move { compile(&shader_code, task).await })
         });
-        let signature = Signature {
+        let interface = Interface {
             inputs: Vec::new(),
-            output: OutputPinSpec::new("image", DataType::IMAGE),
+            outputs: vec![OutputSlot::new(
+                OutputSlotContract::new(SlotId::normalized_from("image"), IMAGE_SLOT_TYPE, None)
+                    .with_role(Role::Archetype(ArchetypePart::GeneratorOutput)),
+            )],
         };
         graph
-            .add_node(DtnCall::new(self.label, &signature, callee))
+            .add_node(DtnCall::new(self.label, &interface, callee)?)
             .try_typed()
     }
 }

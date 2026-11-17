@@ -183,13 +183,13 @@ mod tests {
     }
 
     /// The factory sees each unwired image pin's name, so a caller can feed
-    /// `startImage` and `endImage` different pictures.
+    /// a transition's two images different pictures.
     #[test]
     fn each_image_pin_gets_the_producer_its_name_asks_for() {
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_parameter::<DtyImage>("startImage");
-            graph.add_parameter::<DtyImage>("endImage");
+            graph.add_parameter::<DtyImage>("first");
+            graph.add_parameter::<DtyImage>("second");
             graph
         };
 
@@ -201,7 +201,7 @@ mod tests {
         })
         .unwrap();
 
-        assert_eq!(names_seen, ["startImage", "endImage"]);
+        assert_eq!(names_seen, ["first", "second"]);
         let pins = node.input_pins();
         assert!(pins[0].from().is_some() && pins[1].from().is_some());
         assert_ne!(
@@ -216,7 +216,7 @@ mod tests {
         // An unwired image port and an already-wired value port.
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_parameter::<DtyImage>("inputImage");
+            graph.add_parameter::<DtyImage>("image");
             let constant = graph.add_node(crate::ir::DtnConstant::new(NumberValue(1.0)));
             graph
                 .parameters

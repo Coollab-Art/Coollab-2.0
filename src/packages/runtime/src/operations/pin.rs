@@ -104,6 +104,10 @@ macro_rules! value_kind_data_type {
     };
 }
 
+/// What an image is, as a slot: colour with alpha.
+pub const IMAGE_SLOT_TYPE: SlotType =
+    SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
+
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
 /// on `InputPin`/`OutputPin` gives compile-time wiring safety. Markers are
 /// free-standing `Dty`-prefixed structs rather than a module named `dtype`, so
@@ -187,8 +191,7 @@ macro_rules! define_pin_data_types {
         }
 
         impl DataType {
-            pub const IMAGE: DataType =
-                DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha()));
+            pub const IMAGE: DataType = DataType::Slot(IMAGE_SLOT_TYPE);
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
             /// A mono audio buffer.
             pub const BUFFER: DataType =
@@ -216,6 +219,14 @@ macro_rules! define_pin_data_types {
 
             pub const fn plumbing(kind: Plumbing) -> DataType {
                 DataType::Plumbing { kind, optional: false }
+            }
+
+            /// `None` for plumbing.
+            pub fn as_slot(&self) -> Option<&SlotType> {
+                match self {
+                    DataType::Slot(slot_type) => Some(slot_type),
+                    DataType::Plumbing { .. } => None,
+                }
             }
 
             /// What may be missing, of this type (`DtyOption`).

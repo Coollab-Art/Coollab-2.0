@@ -594,7 +594,7 @@ fn a_wire_into_a_node_a_teammate_deleted_is_left_out() {
     let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
-    connect(&mut editor, generator, post, "inputImage");
+    connect(&mut editor, generator, post, "input_image");
 
     teammate.apply(Edit::RemoveNode(post));
     editor.step_until("the deletion shows", |editor| {

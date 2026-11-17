@@ -1,7 +1,8 @@
 //! What a node, a scene or a function declares it takes and gives - its
-//! slots, gathered in a [`Signature`] - and the values that travel through
-//! them. The declarations are not wired in yet: pins still carry a
-//! `ValueMetadata` until they switch to slots. See `247-Slot Types.md`.
+//! slots, gathered in an [`Interface`] whose contract half is its
+//! [`Signature`] - and the values that travel through them. A scene declares
+//! its interface; a node's pins still carry a `ValueMetadata` until they
+//! switch to slots. See `247-Slot Types.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
 // this crate too, not only in the crates that depend on it.
@@ -9,6 +10,7 @@ extern crate self as slots;
 
 mod domain;
 mod encoding;
+mod interface;
 mod plug;
 pub mod prelude;
 mod role;
@@ -59,6 +61,7 @@ mod value;
 
 pub use domain::*;
 pub use encoding::*;
+pub use interface::*;
 pub use plug::*;
 pub use role::*;
 pub use signature::*;

@@ -55,14 +55,14 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
     let a = add(&mut editor, "generator.fs");
     let b = add(&mut editor, "generator.fs");
     let x = add(&mut editor, "post.fs");
-    connect(&mut editor, a, x, "inputImage");
-    connect(&mut editor, b, x, "inputImage");
-    assert_eq!(wires(&editor), [wire(b, x, "inputImage")].into());
+    connect(&mut editor, a, x, "input_image");
+    connect(&mut editor, b, x, "input_image");
+    assert_eq!(wires(&editor), [wire(b, x, "input_image")].into());
 
     undo(&mut editor);
-    assert_eq!(wires(&editor), [wire(a, x, "inputImage")].into());
+    assert_eq!(wires(&editor), [wire(a, x, "input_image")].into());
     redo(&mut editor);
-    assert_eq!(wires(&editor), [wire(b, x, "inputImage")].into());
+    assert_eq!(wires(&editor), [wire(b, x, "input_image")].into());
 }
 
 /// Deleting the middle of a chain bridges its ends; undoing puts the node
@@ -73,11 +73,11 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
     let a = add(&mut editor, "generator.fs");
     let b = add(&mut editor, "float_then_image.fs");
     let c = add(&mut editor, "post.fs");
-    connect(&mut editor, a, b, "inputImage");
-    connect(&mut editor, b, c, "inputImage");
+    connect(&mut editor, a, b, "input_image");
+    connect(&mut editor, b, c, "input_image");
     let before = (nodes(&editor), wires(&editor));
 
-    let bridge = wire(a, c, "inputImage");
+    let bridge = wire(a, c, "input_image");
     editor
         .run_command(commands::graph::Delete {
             nodes: vec![b],
@@ -102,8 +102,8 @@ fn a_command_that_changes_nothing_records_no_entry() {
     let mut editor = TestEditor::new();
     let a = add(&mut editor, "generator.fs");
     let x = add(&mut editor, "post.fs");
-    connect(&mut editor, a, x, "inputImage");
-    connect(&mut editor, a, x, "inputImage");
+    connect(&mut editor, a, x, "input_image");
+    connect(&mut editor, a, x, "input_image");
 
     undo(&mut editor);
     assert!(
@@ -119,17 +119,17 @@ fn inserting_a_node_into_a_wire_undoes_in_one_step() {
     let mut editor = TestEditor::new();
     let a = add(&mut editor, "generator.fs");
     let c = add(&mut editor, "post.fs");
-    connect(&mut editor, a, c, "inputImage");
+    connect(&mut editor, a, c, "input_image");
     let before = (nodes(&editor), wires(&editor));
 
     let b = editor.node(commands::graph::InsertNodeIntoWire {
         placing: entry_id("float_then_image.fs").into(),
-        wire: wire(a, c, "inputImage"),
+        wire: wire(a, c, "input_image"),
         center: Pos2::new(100.0, 0.0),
     });
     assert_eq!(
         wires(&editor),
-        [wire(a, b, "inputImage"), wire(b, c, "inputImage")].into()
+        [wire(a, b, "input_image"), wire(b, c, "input_image")].into()
     );
 
     undo(&mut editor);
@@ -208,7 +208,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
             // Connecting a node to itself is refused.
             Box::new(commands::graph::Connect {
                 from: image_output(a),
-                to: input(a, "inputImage"),
+                to: input(a, "input_image"),
             }),
         ],
     });

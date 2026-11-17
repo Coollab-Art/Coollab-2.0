@@ -88,7 +88,7 @@ void main() {{
             vertex: None,
             files: BTreeMap::new(),
         };
-        let (signature, warnings) = isf.signature()?;
+        let (interface, warnings) = isf.interface()?;
         if !warnings.is_empty() {
             return Err(Error::with_children(
                 "the side-by-side shader we generate loads with warnings",
@@ -101,7 +101,7 @@ void main() {{
             Box::pin(async move { isf.compile("side_by_side", task).await })
         });
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
-        let mut call = DtnCall::new(label, &signature, callee);
+        let mut call = DtnCall::new(label, &interface, callee)?;
         for image in &self.images {
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;

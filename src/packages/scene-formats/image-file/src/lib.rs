@@ -5,13 +5,14 @@
 use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use compiler::pin::OutputPinSpec;
-use compiler::{Signature, compile};
-use runtime::operations::prelude::DataType;
+
+use compiler::compile;
+use runtime::operations::prelude::IMAGE_SLOT_TYPE;
 use runtime::operations::{Module, is_image_file};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
+use slots::{ArchetypePart, Interface, OutputSlot, OutputSlotContract, Role, SlotId};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
@@ -55,12 +56,15 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         })
     }
 
-    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
-        let signature = Signature {
+    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+        let interface = Interface {
             inputs: Vec::new(),
-            output: OutputPinSpec::new("image", DataType::IMAGE),
+            outputs: vec![OutputSlot::new(
+                OutputSlotContract::new(SlotId::normalized_from("image"), IMAGE_SLOT_TYPE, None)
+                    .with_role(Role::Archetype(ArchetypePart::GeneratorOutput)),
+            )],
         };
-        Ok((signature, Vec::new()))
+        Ok((interface, Vec::new()))
     }
 
     /// `id_scope` labels the load: an image declares no ids. Quick: the

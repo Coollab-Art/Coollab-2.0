@@ -37,7 +37,7 @@ fn selection(editor: &TestEditor) -> BTreeSet<NodeId> {
 fn chain(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let generator = place(editor, "generator.fs", Pos2::ZERO);
     let post = place(editor, "post.fs", Pos2::new(300.0, 0.0));
-    connect(editor, generator, post, "inputImage");
+    connect(editor, generator, post, "input_image");
     (generator, post)
 }
 
@@ -119,7 +119,7 @@ fn a_duplicate_is_fed_like_its_original() {
     let mut editor = TestEditor::new();
     let (generator, post) = chain(&mut editor);
     let after = place(&mut editor, "post.fs", Pos2::new(600.0, 0.0));
-    connect(&mut editor, post, after, "inputImage");
+    connect(&mut editor, post, after, "input_image");
     let before = all_nodes(&editor);
 
     editor

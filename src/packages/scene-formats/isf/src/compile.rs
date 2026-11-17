@@ -1,21 +1,22 @@
-//! ISF compilation orchestrator: an ISF's pins read from its header
-//! ([`signature_of`]), and its shader source (+ optional vertex shader) driven
+//! ISF compilation orchestrator: an ISF's interface read from its header
+//! (`interface::interface_of`), and its shader source (+ optional vertex shader) driven
 //! through the stages declared below into a graph ([`add_isf_nodes`]), its
 //! passes' shaders compiled on slices of the task compiling it.
 
 use super::glsl_transforms::isf_v1_to_v2;
 use super::inputs::{
     add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
-    add_isf_variable_inputs, input_pin_of_isf_input,
+    add_isf_variable_inputs,
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, compute_render_size_fields};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
+use compiler::GlslUniformBlock;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
-use compiler::{GlslUniformBlock, Signature};
+
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
 };
@@ -54,20 +55,6 @@ pub(super) fn norm_pixel_function_name(image: &str) -> String {
 }
 pub(super) fn pixel_function_name(image: &str) -> String {
     format!("_coollab_img_pixel_{image}")
-}
-
-/// One pin per ISF input, named after it, in INPUTS order.
-pub(crate) fn signature_of(isf: &isf::ParsedIsf) -> Result<Signature> {
-    let inputs = isf
-        .header
-        .INPUTS
-        .iter()
-        .filter_map(|input| input_pin_of_isf_input(input).transpose())
-        .collect::<Result<Vec<_>>>()?;
-    Ok(Signature {
-        inputs,
-        output: OutputPinSpec::new("image", DataType::IMAGE),
-    })
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
@@ -264,7 +251,7 @@ fn build_shader_code(
 /// pass per PASS), returning the final pass's image, and what compiled
 /// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
 /// scopes the variable ids it declares. `input_producers` feeds each ISF
-/// input, by name: every input of its [`signature_of`] needs one. Its passes'
+/// input, by name: every input of its `interface_of` needs one. Its passes'
 /// shaders compile in parallel, each on a slice of `task`.
 #[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(

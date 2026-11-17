@@ -1,6 +1,7 @@
 use crate::{SceneFormat, SceneId};
+use compiler::Callee;
 use compiler::ir::DtnCall;
-use compiler::{Callee, Signature};
+use slots::Interface;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt};
@@ -8,7 +9,7 @@ use utils::{Error, OptionExt, Result, ResultExt};
 /// A scene ready to be placed in a graph: its pins, and its [`Callee`],
 /// compiled once, in a task of its own, by the first compile of a graph
 /// placing it, and shared by every placement and every compile while it
-/// lives. A clone shares the signature and the compile.
+/// lives. A clone shares the interface and the compile.
 ///
 /// The compile depends only on what the scene was made from, so its result,
 /// an error included, is cached with it: its holder makes a new one when that
@@ -18,10 +19,10 @@ pub struct CallableScene {
     id: SceneId,
     name: String,
     /// An error when the scene does not load: shown on the nodes placing it.
-    signature: Result<Arc<Signature>>,
-    /// What its signature loaded differently from what its source asked for
+    interface: Result<Arc<Interface>>,
+    /// What its interface loaded differently from what its source asked for
     /// (an ISF of an unsupported version read as V2).
-    signature_warnings: Vec<Error>,
+    interface_warnings: Vec<Error>,
     source_hash: u64,
     /// Keyed by the scene's id and source hash, so two scenes of the same
     /// content share one compile in flight. See
@@ -31,7 +32,7 @@ pub struct CallableScene {
 
 impl CallableScene {
     /// The scene `id` of `source`, named `name`, which also scopes the
-    /// variable ids it declares: its signature read now, which is cheap, its
+    /// variable ids it declares: its interface read now, which is cheap, its
     /// compile left for the first compile of a graph placing it.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
@@ -40,8 +41,8 @@ impl CallableScene {
         source: S,
     ) -> Self {
         let name = name.into();
-        let (signature, signature_warnings) = match source.signature() {
-            Ok((signature, warnings)) => (Ok(Arc::new(signature)), warnings),
+        let (interface, interface_warnings) = match source.interface() {
+            Ok((interface, warnings)) => (Ok(Arc::new(interface)), warnings),
             Err(error) => (Err(error), Vec::new()),
         };
         let id_scope: Arc<str> = name.as_str().into();
@@ -59,8 +60,8 @@ impl CallableScene {
         Self {
             id,
             name,
-            signature,
-            signature_warnings,
+            interface,
+            interface_warnings,
             source_hash,
             callee,
         }
@@ -87,8 +88,8 @@ impl CallableScene {
         Self {
             id,
             name,
-            signature: Err(error),
-            signature_warnings: Vec::new(),
+            interface: Err(error),
+            interface_warnings: Vec::new(),
             source_hash,
             callee,
         }
@@ -110,8 +111,8 @@ impl CallableScene {
     }
 
     /// Its pins, or why it does not load.
-    pub fn signature(&self) -> Result<&Arc<Signature>> {
-        self.signature.as_ref().map_err(Error::clone)
+    pub fn interface(&self) -> Result<&Arc<Interface>> {
+        self.interface.as_ref().map_err(Error::clone)
     }
 
     /// Its compile, which every node placing it shares.
@@ -120,12 +121,12 @@ impl CallableScene {
     }
 
     /// A node placing it, labelled `label`: it compiles with the graph
-    /// holding the node. Also what its signature loaded differently from
+    /// holding the node. Also what its interface loaded differently from
     /// what its source asked for, for the app to show on the node; what it
     /// compiled degraded comes from the compile.
     pub fn place(&self, label: impl Into<String>) -> Result<(DtnCall, Vec<Error>)> {
-        let call = DtnCall::new(label, self.signature()?, self.callee.clone());
-        Ok((call, self.signature_warnings.clone()))
+        let call = DtnCall::new(label, self.interface()?, self.callee.clone())?;
+        Ok((call, self.interface_warnings.clone()))
     }
 }
 
@@ -184,8 +185,8 @@ impl CallableScenes {
 
     /// The pins of the scene `id`; `None` when the project lacks it, or it
     /// does not load.
-    pub fn signature(&self, id: SceneId) -> Option<&Arc<Signature>> {
-        self.scenes.get(&id)?.signature.as_ref().ok()
+    pub fn interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
+        self.scenes.get(&id)?.interface.as_ref().ok()
     }
 }
 
@@ -194,11 +195,11 @@ mod tests {
     use super::*;
     use compiler::data_graph::DataGraph;
     use compiler::ir::DtnConstant;
-    use compiler::pin::OutputPinSpec;
     use runtime::operations::Module;
     use runtime::operations::prelude::DataType;
     use serde::{Deserialize, Serialize};
     use slots::prelude::NumberValue;
+    use slots::{OutputSlot, OutputSlotContract, SlotId};
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -232,12 +233,16 @@ mod tests {
             Ok(Self::default())
         }
 
-        fn signature(&self) -> Result<(Signature, Vec<Error>)> {
-            let signature = Signature {
+        fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+            let interface = Interface {
                 inputs: Vec::new(),
-                output: OutputPinSpec::new("value", DataType::NUMBER),
+                outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                    SlotId::normalized_from("value"),
+                    DataType::NUMBER.as_slot().unwrap().clone(),
+                    None,
+                ))],
             };
-            Ok((signature, Vec::new()))
+            Ok((interface, Vec::new()))
         }
 
         async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {

@@ -37,7 +37,6 @@ use crate::document::{
     AssetFile, AssetId, AssetPlan, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, SceneId, SceneNode, new_scene_id,
 };
-use compiler::Signature;
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -166,19 +165,19 @@ impl Placing {
 
     /// The pins of a node placed from it; `None` when it is gone, or does not
     /// load.
-    fn signature<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Signature> {
+    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a slots::Interface> {
         match self {
             Placing::Library(entry) => ctx
                 .library
                 .find(entry)
-                .map(|entry| entry.signature().as_ref()),
-            Placing::Scene(scene) => ctx.document.signature(*scene),
+                .map(|entry| entry.interface().as_ref()),
+            Placing::Scene(scene) => ctx.document.interface(*scene),
         }
     }
 
     /// Unavailable when it is gone.
     fn require(&self, ctx: &CommandContext) -> Availability {
-        match (self, self.signature(ctx)) {
+        match (self, self.interface(ctx)) {
             (_, Some(_)) => Availability::Available,
             (Placing::Library(entry), None) => missing_library_entry(entry),
             (Placing::Scene(scene), None) => Availability::Unavailable {
@@ -237,7 +236,7 @@ fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Scen
 /// copy of a library entry, or a scene of the project.
 fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
     placing
-        .signature(ctx)
+        .interface(ctx)
         .with_context(|| format!("{} is gone", placing.name()))?;
     Ok(AuthoredNode::Scene(SceneNode {
         scene: placing.scene(ctx)?,

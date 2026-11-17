@@ -114,7 +114,7 @@ impl Document {
         };
         graph.set_node(id, node)?;
         if let Some(projected) = graph.graph.node_mut(id)
-            && projected.payload.signature.is_none()
+            && projected.payload.interface.is_none()
         {
             projected.payload.refresh_from_scene(callable_scenes, id);
         }
@@ -269,7 +269,7 @@ impl Document {
                 .scenes()
                 .iter()
                 .any(|scene| changed_scenes.contains(scene));
-            if node.payload.signature.is_none() || scene_changed {
+            if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_scene(callable_scenes, node_id);
                 changes.nodes.insert(node_id);
             }
@@ -347,13 +347,13 @@ impl Document {
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
                             let pin_values = format!("{:?}", payload.pin_values);
-                            let has_signature = payload.signature.is_some();
+                            let has_interface = payload.interface.is_some();
                             (
                                 node,
                                 shown.pos,
                                 payload.authored.clone(),
                                 pin_values,
-                                has_signature,
+                                has_interface,
                             )
                         })
                         .collect();
@@ -387,14 +387,14 @@ impl Document {
 
 impl GraphSource {
     /// Adds the node `id` as the document stores it, or changes it to that:
-    /// its signature is dropped, to be read again, when what it places
+    /// its interface is dropped, to be read again, when what it places
     /// changed.
     fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<()> {
         match self.graph.node_mut(id) {
             Some(existing) => {
                 if existing.payload.authored != node.authored {
                     existing.payload.authored = node.authored;
-                    existing.payload.signature = None;
+                    existing.payload.interface = None;
                 }
                 existing.payload.pin_values = node.pin_values;
                 if existing.pos != node.pos {
@@ -402,7 +402,7 @@ impl GraphSource {
                 }
             }
             None => {
-                let payload = GraphNode::without_signature(node.authored, node.pin_values);
+                let payload = GraphNode::without_interface(node.authored, node.pin_values);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
@@ -426,7 +426,7 @@ impl GraphSource {
                     return false;
                 };
                 self.graph.contains(wire.from.node)
-                    && (to.payload.signature.is_none()
+                    && (to.payload.interface.is_none()
                         || to.payload.input_pin(wire.to.input).is_some())
             })
             .collect();

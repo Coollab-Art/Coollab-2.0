@@ -20,22 +20,25 @@ fn splicing_a_node_into_a_wire_routes_the_wire_through_it_in_one_undo() {
     editor
         .run_command(graph::SpliceNodeIntoWire {
             node: middle,
-            wire: wire(generator, post, "inputImage"),
-            input: input_id("inputImage"),
+            wire: wire(generator, post, "input_image"),
+            input: input_id("input_image"),
             output: output_id("image"),
         })
         .unwrap();
     assert_eq!(
         wires(&editor),
         [
-            wire(generator, middle, "inputImage"),
-            wire(middle, post, "inputImage"),
+            wire(generator, middle, "input_image"),
+            wire(middle, post, "input_image"),
         ]
         .into()
     );
 
     undo(&mut editor);
-    assert_eq!(wires(&editor), [wire(generator, post, "inputImage")].into());
+    assert_eq!(
+        wires(&editor),
+        [wire(generator, post, "input_image")].into()
+    );
 }
 
 #[test]
@@ -51,7 +54,7 @@ fn a_node_added_on_a_dangling_wire_is_wired_to_it() {
 
     assert_eq!(
         wires(&editor),
-        [wire(generator, added, "inputImage")].into()
+        [wire(generator, added, "input_image")].into()
     );
     undo(&mut editor);
     assert_eq!(nodes(&editor), [generator].into());
@@ -135,11 +138,14 @@ fn a_command_spelled_as_json_runs_like_the_typed_one() {
             "graph.connect",
             serde_json::json!({
                 "from": { "node": generator, "output": output_id("image") },
-                "to": { "node": post, "input": input_id("inputImage") },
+                "to": { "node": post, "input": input_id("input_image") },
             }),
         )
         .unwrap();
-    assert_eq!(wires(&editor), [wire(generator, post, "inputImage")].into());
+    assert_eq!(
+        wires(&editor),
+        [wire(generator, post, "input_image")].into()
+    );
 }
 
 /// An unavailable command is a routine answer with a reason, not an error,
@@ -155,7 +161,7 @@ fn an_unavailable_command_is_refused_with_a_reason() {
     let a = place(&mut editor, "generator.fs", Pos2::ZERO);
     let outcome = editor.run_command(graph::Connect {
         from: image_output(a),
-        to: crate::document::test_support::input(a, "inputImage"),
+        to: crate::document::test_support::input(a, "input_image"),
     });
     assert!(matches!(outcome, Ok(CommandCompletion::Unavailable { .. })));
     assert!(wires(&editor).is_empty());

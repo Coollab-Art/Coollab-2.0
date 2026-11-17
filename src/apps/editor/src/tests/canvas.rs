@@ -85,7 +85,7 @@ fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
         .expect("a node was added");
     assert_eq!(
         wires(&editor),
-        [wire(generator, added, "inputImage")].into()
+        [wire(generator, added, "input_image")].into()
     );
 }
 
@@ -93,7 +93,7 @@ fn a_wire_dropped_on_empty_canvas_is_completed_by_the_node_picked() {
 fn a_node_inserted_by_double_clicking_a_wire_goes_with_one_undo() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
-    let wire_before = wire(generator, post, "inputImage");
+    let wire_before = wire(generator, post, "input_image");
 
     let on_wire = wire_on_screen(&editor, wire_before);
     double_click_at(&mut editor, on_wire);
@@ -113,8 +113,8 @@ fn a_cut_through_a_node_deletes_it_and_bridges_the_chain() {
     let generator = place(&mut editor, "generator.fs", Pos2::new(-400.0, -50.0));
     let middle = place(&mut editor, "post.fs", Pos2::new(-100.0, -50.0));
     let last = place(&mut editor, "post.fs", Pos2::new(200.0, -50.0));
-    connect(&mut editor, generator, middle, "inputImage");
-    connect(&mut editor, middle, last, "inputImage");
+    connect(&mut editor, generator, middle, "input_image");
+    connect(&mut editor, middle, last, "input_image");
 
     let rect = editor.node_graph().canvas.layout().nodes[&middle].rect;
     let above = on_screen(&editor, rect.center_top() - Vec2::new(0.0, 30.0));
@@ -122,7 +122,10 @@ fn a_cut_through_a_node_deletes_it_and_bridges_the_chain() {
     drag(&mut editor, above, below, Modifiers::COMMAND);
 
     assert!(!nodes(&editor).contains(&middle));
-    assert_eq!(wires(&editor), [wire(generator, last, "inputImage")].into());
+    assert_eq!(
+        wires(&editor),
+        [wire(generator, last, "input_image")].into()
+    );
     undo(&mut editor);
     assert!(nodes(&editor).contains(&middle));
     assert_eq!(wires(&editor).len(), 2);
@@ -185,7 +188,7 @@ fn a_right_click_on_empty_canvas_places_the_node_picked() {
 fn a_right_click_on_a_wire_deletes_it() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
-    let wire = wire(generator, post, "inputImage");
+    let wire = wire(generator, post, "input_image");
     let on_wire = wire_on_screen(&editor, wire);
     click_at(&mut editor, on_wire, PointerButton::Secondary);
     assert!(wires(&editor).is_empty());

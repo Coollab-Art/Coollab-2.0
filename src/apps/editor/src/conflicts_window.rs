@@ -23,7 +23,7 @@ pub fn describe(document: &Document, field: &Field) -> String {
             let pin = document
                 .node(*node)
                 .and_then(|placed| placed.payload.input_pin(*input))
-                .map_or_else(|| "a pin".to_owned(), |pin| pin.name().to_owned());
+                .map_or_else(|| "a pin".to_owned(), |pin| pin.contract.id.to_string());
             format!("{pin} on {}", node_name(*node))
         }
         Field::SceneName(scene) => format!(

@@ -2,13 +2,15 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{add_isf_nodes, signature_of};
+use crate::compile::add_isf_nodes;
+use crate::interface::interface_of;
 use crate::parse_isf;
-use compiler::Signature;
 use compiler::ir::{DtnParameterDyn, IrGraph, codegen};
 use runtime::operations::Module;
+use runtime::operations::prelude::DataType;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
+use slots::Interface;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use tasks::TaskContext;
@@ -131,9 +133,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Self::read_beside(folder, &file_name, &fragment)
     }
 
-    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
+    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        Ok((signature_of(&isf)?, isf.warnings))
+        Ok((interface_of(&isf)?.0, isf.warnings))
     }
 
     /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
@@ -142,17 +144,21 @@ impl SceneFormat for IsfSource<FileOnDisk> {
     /// parallel, each on a slice of `task`.
     async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        let signature = signature_of(&isf)?;
+        let (interface, isf_names) = interface_of(&isf)?;
         let mut graph = IrGraph::new();
-        // Parameter `i` reads the signature's `i`th input, which a call passes as
-        // its `i`th argument.
-        let input_producers: HashMap<_, _> = signature
+        // Parameter `i` reads the interface's `i`th input, which a call passes as
+        // its `i`th argument; the shader reads it by its ISF name.
+        let input_producers: HashMap<_, _> = interface
             .inputs
             .iter()
+            .zip(isf_names)
             .enumerate()
-            .map(|(index, pin)| {
-                let producer = graph.add_node(DtnParameterDyn::new(index, pin.data_type()));
-                (pin.name.clone(), producer)
+            .map(|(index, (slot, isf_name))| {
+                let data_type = DataType::Slot(slot.contract.slot_type.clone());
+                (
+                    isf_name,
+                    graph.add_node(DtnParameterDyn::new(index, data_type)),
+                )
             })
             .collect();
         let (image, mut warnings) = add_isf_nodes(

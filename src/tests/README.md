@@ -85,9 +85,7 @@ src/isf_tests/
       config.json5
 ```
 
-An `endImage` pin is the one exception to `isf_test_image.png`: it is fed
-`test-images/test_pattern_horizontal.png` instead, so a transition has two
-distinguishable images to blend. See `test_image_for` in `src/isf_tests/mod.rs`.
+A transition's "to" image (an ISF's `endImage`) is the one exception to `isf_test_image.png`: it is fed `test-images/test_pattern_horizontal.png` instead, so a transition has two distinguishable images to blend. See `test_image_for` in `src/isf_tests/mod.rs`.
 
 A folder may hold **several entry files**, differing only by extension. Those are not several tests - they are several *sources* of the one test, rendered against a single shared reference so that they must agree (see *Sources* below).
 

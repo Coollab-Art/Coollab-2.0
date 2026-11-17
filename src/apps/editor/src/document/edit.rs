@@ -341,7 +341,7 @@ mod tests {
                 authored: scene_authored(&mut document, "generator.fs"),
                 pos: Pos2::new(50.0, 60.0),
             },
-            Edit::AddWire(wire(a, b, "inputImage")),
+            Edit::AddWire(wire(a, b, "input_image")),
             Edit::MoveNode {
                 id: a,
                 to: Pos2::new(1.0, 2.0),
@@ -367,7 +367,7 @@ mod tests {
                 input: input_id("amount"),
                 value: None,
             },
-            Edit::RemoveWire(wire(a, b, "inputImage")),
+            Edit::RemoveWire(wire(a, b, "input_image")),
             Edit::RemoveNode(c),
         ];
         for edit in edits {
@@ -420,7 +420,7 @@ mod tests {
         let mut document = Document::new();
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "post.fs");
-        add_wire(&mut document, wire(a, b, "inputImage"));
+        add_wire(&mut document, wire(a, b, "input_image"));
 
         Edit::RemoveNode(a).apply(&mut document).unwrap();
         let scene = document.scene(document.scene_of(b).unwrap()).unwrap();
@@ -437,9 +437,9 @@ mod tests {
         let a = place(&mut document, &mut minter, "generator.fs");
         let b = place(&mut document, &mut minter, "generator.fs");
         let c = place(&mut document, &mut minter, "post.fs");
-        add_wire(&mut document, wire(a, c, "inputImage"));
+        add_wire(&mut document, wire(a, c, "input_image"));
 
-        let occupied = Edit::AddWire(wire(b, c, "inputImage")).apply(&mut document);
+        let occupied = Edit::AddWire(wire(b, c, "input_image")).apply(&mut document);
         assert_eq!(occupied.unwrap_err().kind(), utils::ErrorKind::Internal);
         assert_eq!(document.graph().wires().len(), 1, "nothing was fixed up");
 
@@ -459,7 +459,7 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        let across = Edit::AddWire(wire(a, d, "inputImage")).apply(&mut document);
+        let across = Edit::AddWire(wire(a, d, "input_image")).apply(&mut document);
         assert_eq!(across.unwrap_err().kind(), utils::ErrorKind::Internal);
 
         let missing = Edit::MoveNode {

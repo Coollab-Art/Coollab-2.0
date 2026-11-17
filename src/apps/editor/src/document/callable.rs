@@ -45,7 +45,7 @@ fn derive_scene(
 ) -> CallableScene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
         let scene = CallableScene::from_source(id, name, source_hash, on_disk);
-        scene.signature()?;
+        scene.interface()?;
         Ok(scene)
     });
     loaded.unwrap_or_else(|error| {

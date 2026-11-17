@@ -64,7 +64,7 @@ pub(super) fn add_isf_variable_inputs(
     Ok(())
 }
 
-/// Every ISF image input is one of the scene's signature inputs, whose producer
+/// Every ISF image input is one of the scene's interface inputs, whose producer
 /// every pass binds directly, in the shared group.
 pub(super) fn add_isf_image_inputs(
     isf: &isf::ParsedIsf,
@@ -85,7 +85,7 @@ pub(super) fn add_isf_image_inputs(
     Ok(())
 }
 
-/// The producer of the ISF input `name`. The signature is built from the same
+/// The producer of the ISF input `name`. The interface is built from the same
 /// INPUTS, so a miss is our bug.
 fn producer_of_input(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
@@ -95,7 +95,7 @@ fn producer_of_input(
         .get(name)
         .cloned()
         .with_internal_context(|| {
-            format!("no producer for the ISF input '{name}': the signature and INPUTS disagree")
+            format!("no producer for the ISF input '{name}': the interface and INPUTS disagree")
         })
 }
 
@@ -332,34 +332,10 @@ fn add_value_input(
     uniform_block.add_field(graph, encoding.stored_as, &ubo_field_name, producer)
 }
 
-/// The signature input an ISF input declares: named after the input, typed by
-/// its logical data type, carrying the label + metadata (range, default,
-/// options) from the ISF JSON. Image inputs get a plain `Image` pin; audio
-/// inputs get none (they become capture nodes, not pins).
-pub(super) fn input_pin_of_isf_input(
-    input: &isf::VariableBlueprint,
-) -> Result<Option<InputPin<TypedAtConstruction>>> {
-    Ok(match &input.input_type {
-        isf::InputType::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::IMAGE)),
-        isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => None,
-        _ => {
-            let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();
-            let metadata = value_metadata_of_input_type(&input.input_type)
-                .with_context(|| format!("input '{}'", input.NAME))?;
-            let data_type = DataType::of_value(&metadata.default_value());
-            Some(
-                InputPin::new_typed(&input.NAME, data_type)
-                    .with_label(display_name)
-                    .with_metadata(metadata),
-            )
-        }
-    })
-}
-
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
 /// Image/audio variants are handled as texture nodes elsewhere and must not reach
 /// here (the caller filters them out).
-fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
+pub(super) fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
     let color = |[r, g, b, a]: [f64; 4]| ColorValue::new(r as f32, g as f32, b as f32, a as f32);
     Ok(match input_type {
         isf::InputType::Float {

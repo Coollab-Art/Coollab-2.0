@@ -89,7 +89,7 @@ impl Document {
             connections.push(UiConnection {
                 from: index_of(wire.from.node)?,
                 to: index_of(wire.to.node)?,
-                to_input: pin.name().to_owned(),
+                to_input: pin.contract.id.to_string(),
             });
         }
 

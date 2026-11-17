@@ -10,6 +10,7 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
+use crate::document::pin_takes;
 use crate::document::{NodeId, input_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
@@ -19,7 +20,6 @@ use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
-use runtime::operations::prelude::DataType;
 use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
 use std::collections::BTreeMap;
@@ -322,10 +322,10 @@ impl EditorState {
             .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
         for (graph, (id, node)) in nodes {
             for pin in node.payload.input_pins() {
-                let Some(metadata) = pin.metadata() else {
+                let Some(metadata) = &pin.editing else {
                     continue; // Only a wire can feed it.
                 };
-                let input = input_id(pin.name());
+                let input = input_id(pin.contract.id.as_str());
                 if graph.sources_of(InPin { node: id, input }).next().is_some() {
                     continue; // The wire drives it.
                 }
@@ -340,7 +340,7 @@ impl EditorState {
                 // A variable id names the pin, not its type: one compiled
                 // before the pin changed type waits for the compile already
                 // under way, which declares it anew.
-                if DataType::of_value(&variable.value.to_value()) != pin.data_type() {
+                if !pin_takes(pin, &variable.value.to_value()) {
                     continue;
                 }
                 let (value, misfit) = node.payload.pin_value_or_default(pin, metadata);

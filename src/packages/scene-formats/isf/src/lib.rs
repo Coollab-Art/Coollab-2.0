@@ -11,6 +11,7 @@ mod dtn_isf_render_size_expression;
 mod dtn_side_by_side;
 mod glsl_transforms;
 mod inputs;
+mod interface;
 mod parse;
 mod pass_nodes;
 mod pass_shaders;

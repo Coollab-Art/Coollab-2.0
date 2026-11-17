@@ -10,9 +10,9 @@ use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
 use loro::{ContainerID, Frontiers, ID, Index, LoroValue, PeerID, ValueOrContainer, VersionVector};
+use slots::prelude::Value;
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt};
-use slots::prelude::Value;
 
 /// A field both this session and another set, each to its own value.
 #[derive(Clone, Debug)]

@@ -10,10 +10,10 @@ use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
 use serde::{Deserialize, Serialize};
+use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, Result, user_error};
-use slots::prelude::Value;
 
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
 pub const SCENE_FILE_MIGRATIONS: &[Migration] = &[];

@@ -3,12 +3,12 @@
 //! library entry holds, what an import brings and what a project copies
 //! (`208-Project Assets.md`, `214-Scene Formats.md`).
 
-use compiler::Signature;
 use image_file::ImageSource;
 use isf::IsfSource;
 use runtime::operations::Module;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
+use slots::Interface;
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
@@ -118,10 +118,10 @@ impl SceneFormat for FileSource<FileOnDisk> {
         })
     }
 
-    fn signature(&self) -> Result<(Signature, Vec<Error>)> {
+    fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.signature(),
-            FileSource::Image(image) => image.signature(),
+            FileSource::Isf(isf) => isf.interface(),
+            FileSource::Image(image) => image.interface(),
         }
     }
 

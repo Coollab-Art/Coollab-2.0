@@ -1,7 +1,7 @@
 //! How Coollab's nodes look on the canvas: which pins they have, and their
 //! title.
 //!
-//! A node's pins are read off the node itself - the signature the payload
+//! A node's pins are read off the node itself - the interface the payload
 //! carries, taken from the same `CallableScene` the compiler places. There is
 //! no second description of a node's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
@@ -70,21 +70,23 @@ impl NodeContent for GraphContent<'_> {
     fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
         node.input_pins()
             .map(|pin| InputSpec {
-                id: input_id(pin.name()),
+                id: input_id(pin.contract.id.as_str()),
                 label: pin.label().to_owned(),
-                color: pin_color_for(&pin.data_type()),
+                color: pin_color_for(&DataType::Slot(pin.contract.slot_type.clone())),
                 policy: ConnectionPolicy::Single,
             })
             .collect()
     }
 
     fn outputs(&mut self, node: &GraphNode) -> Vec<OutputSpec> {
-        node.output_pin_spec()
-            .into_iter()
-            .map(|spec| OutputSpec {
-                id: output_id(&spec.name),
-                label: spec.name.clone(),
-                color: pin_color_for(&spec.data_type),
+        node.output_pins()
+            .map(|output| OutputSpec {
+                id: output_id(output.contract.id.as_str()),
+                label: output
+                    .label
+                    .clone()
+                    .unwrap_or_else(|| output.contract.id.to_string()),
+                color: pin_color_for(&DataType::Slot(output.contract.slot_type.clone())),
             })
             .collect()
     }

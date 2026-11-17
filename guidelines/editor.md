@@ -26,7 +26,7 @@ The node graph is our own `egui-noodle` (`src/packages/egui-noodle`, with its ow
 
 ## Nodes and pins
 
-- **A placed node's pins are its scene's signature, read from the same `CallableScene` compilation places** (`Document::signature`, `181-Pins Belong to the Node.md`), so the pins drawn and the pins compiled cannot disagree. A node not yet placed (a menu entry, a wire dropped on one) asks the scene's signature directly, through `first_image_input_of_signature` / `image_output_of_signature`. The signature is derived from the project's copy of the node's scene (`CallableScenes`, `document/callable.rs`): read it again, never edit it, and read a missing one as "nothing known yet". Don't reach behind it for the format a node was authored in: colour pins by `DataType`, and identify them by name, never by position (`176-ISF Pin Identity.md`).
+- **A placed node's pins are its scene's interface, read from the same `CallableScene` compilation places** (`Document::interface`, `181-Pins Belong to the Node.md`), so the pins drawn and the pins compiled cannot disagree. A node not yet placed (a menu entry, a wire dropped on one) asks the scene's interface directly, through `first_image_input_of` / `image_output_of`. The interface is derived from the project's copy of the node's scene (`CallableScenes`, `document/callable.rs`): read it again, never edit it, and read a missing one as "nothing known yet". Don't reach behind it for the format a node was authored in: colour pins by their slot type, find the input a wire plugs into by its archetype role, and identify pins by slot id, never by position (`176-ISF Pin Identity.md`).
 
 ## Staying buildable for the browser
 

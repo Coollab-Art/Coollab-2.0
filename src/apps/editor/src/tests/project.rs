@@ -55,7 +55,7 @@ fn every_change_is_there_after_a_restart() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
     let node = place(&mut editor, "post.fs", Pos2::new(40.0, 50.0));
-    connect(&mut editor, post, node, "inputImage");
+    connect(&mut editor, post, node, "input_image");
     editor.settle();
     let wired = wires(&editor);
 

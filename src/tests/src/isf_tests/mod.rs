@@ -12,9 +12,10 @@ use compiler::ir::DtnConstant;
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use isf::IsfSource;
 use scene_format::{CallableScene, SceneId};
+use slots::prelude::PathValue;
+use slots::{ArchetypePart, Role};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
-use slots::prelude::PathValue;
 
 pub fn tests() -> Result<Vec<TestDef>> {
     discover_tests(&KindLayout {
@@ -62,11 +63,18 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     // Labelled after the file, which names the variables of its unwired pins.
     let (mut node, _) = scene.place(isf_stem).context("Loading failed")?;
 
+    let transition_to = scene
+        .interface()?
+        .inputs
+        .iter()
+        .find(|input| input.contract.role == Some(Role::Archetype(ArchetypePart::TransitionTo)))
+        .map(|input| input.contract.id.to_string());
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
+        let image = test_image_for(transition_to.as_deref() == Some(pin_name));
         let mut load = DtnLoadImage::new();
         load.label = Some(format!("ISF test image for {pin_name}"));
         load.path
-            .connect(parent.add_node(DtnConstant::new(PathValue::new(test_image_for(pin_name)))));
+            .connect(parent.add_node(DtnConstant::new(PathValue::new(image))));
         parent.add_node(load)
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
@@ -76,13 +84,14 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(parent))
 }
 
-/// Keyed on the pin name, not the test's group, so that a transition gets two
-/// distinguishable images wherever it is filed - see
+/// Keyed on the input's role, not the test's group, so that a transition gets
+/// two distinguishable images wherever it is filed - see
 /// `161-ISF Transition Tests.md`. `drive.mjs` mirrors this mapping.
-fn test_image_for(pin_name: &str) -> PathBuf {
+fn test_image_for(is_transition_to: bool) -> PathBuf {
     let tests_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    match pin_name {
-        "endImage" => tests_root.join("test-images/test_pattern_horizontal.png"),
-        _ => tests_root.join("src/isf_tests/isf_test_image.png"),
+    if is_transition_to {
+        tests_root.join("test-images/test_pattern_horizontal.png")
+    } else {
+        tests_root.join("src/isf_tests/isf_test_image.png")
     }
 }
