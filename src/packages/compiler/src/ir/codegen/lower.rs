@@ -355,7 +355,9 @@ impl DtnCall {
             }
         }
         let returned = entry.output.as_ref().map(|output| &output.data_type);
-        if returned != Some(&self.data_type()) {
+        // A scene may declare its image more precisely than the runtime types
+        // the image it returns (an 8-bit SDR render is returned as an image).
+        if !returned.is_some_and(|returned| self.data_type().plugs_into(returned)) {
             return Err(internal_error!(
                 "the call '{}' outputs {:?}, but its function returns {returned:?}",
                 self.label,

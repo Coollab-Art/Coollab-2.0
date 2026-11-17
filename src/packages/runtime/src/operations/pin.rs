@@ -220,6 +220,29 @@ macro_rules! define_pin_data_types {
                 DataType::Plumbing { kind, optional: false }
             }
 
+            /// Whether a producer of `self` feeds a pin of `target` with
+            /// nothing to convert: the same type, or an image of a subtype.
+            // TODO(Slots) the subtype plugs through an explicit conversion op,
+            // empty when the bits are the same, once the compiler inserts them;
+            // until then an image of any kind is one RGBA texture, which nothing
+            // converts.
+            pub fn plugs_into(&self, target: &DataType) -> bool {
+                match (self, target) {
+                    (DataType::Slot(produced), DataType::Slot(expected))
+                        if produced.is_image()
+                            && expected.is_image()
+                            && produced.is_optional() == expected.is_optional() =>
+                    {
+                        produced.is_subtype_of(expected)
+                    }
+                    _ => self == target,
+                }
+            }
+
+            pub fn is_image(&self) -> bool {
+                self.as_slot().is_some_and(SlotType::is_image)
+            }
+
             /// `None` for plumbing.
             pub fn as_slot(&self) -> Option<&SlotType> {
                 match self {

@@ -16,7 +16,7 @@
 use crate::data_graph::{DataGraph, DataNode};
 use crate::ir::DtnVariableDyn;
 use crate::pin::OutputPin;
-use runtime::operations::prelude::{DataType, DtyImage};
+use runtime::operations::prelude::DtyImage;
 use utils::Result;
 use variables::prelude::*;
 
@@ -81,7 +81,7 @@ pub fn plug_unwired_image_inputs_with(
     mut make_producer: impl FnMut(&mut DataGraph, &str) -> OutputPin<DtyImage>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
-        if pin.data_type() == DataType::IMAGE && pin.from().is_none() {
+        if pin.data_type().is_image() && pin.from().is_none() {
             let producer = make_producer(graph, pin.name());
             pin.connect(producer)?;
         }
@@ -94,6 +94,7 @@ mod tests {
     use super::*;
     use crate::ir::{IrGraph, IrNode, VariableOrigin};
     use crate::pin::{InputPin, TypedAtConstruction};
+    use runtime::operations::prelude::DataType;
     use slots::prelude::*;
 
     /// A node exposing the given input pins, labeled "test node".

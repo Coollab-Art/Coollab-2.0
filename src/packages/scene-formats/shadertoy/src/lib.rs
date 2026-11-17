@@ -2,6 +2,7 @@
 //! the shader compiled with the graph; not yet a `SceneFormat`.
 
 use compiler::data_graph::{DataNode, TypedDataNode};
+use compiler::image::rendered_image_slot;
 use compiler::ir::{DtnCall, DtnConstant, DtnRenderSize, IrGraph, codegen};
 use compiler::pin::{OutputPin, OutputPinSpec};
 use compiler::{BuiltinUniform, Callee, GlslUniformBlock};
@@ -10,8 +11,8 @@ use runtime::operations::{
     prelude::{DataType, DtyImage},
     wgpu,
 };
-use slots::Interface;
 use slots::prelude::{ColorValue, Vector4Value};
+use slots::{ColorSpace, Interface};
 use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -170,7 +171,10 @@ impl TypedDataNode for DtnShadertoy {
             let shader_code = shader_code.clone();
             Box::pin(async move { compile(&shader_code, task).await })
         });
-        let interface = Interface::image_generator(None)?;
+        // Shadertoy shaders output display colours, which an 8-bit target
+        // stores as they come.
+        let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
+        let interface = Interface::image_generator(image_type, Some(encoding))?;
         graph
             .add_node(DtnCall::new(self.label, &interface, callee)?)
             .try_typed()

@@ -2,16 +2,18 @@
 //! and an effect's inputs become archetype roles here, so nothing downstream
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
+use super::compile::{determine_passes, pass_output_format};
 use super::inputs::value_metadata_of_input_type;
 use super::parse as isf;
+use compiler::image::rendered_image_slot;
 use slots::prelude::ValueMetadata;
 use slots::{
     Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InputSlot,
     InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role, SlotId, SlotType,
 };
-use utils::{Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
-/// How the passes store an image, and how a colour uniform holds a colour.
+/// How an image input is sampled, and how a colour uniform holds a colour.
 const COLOR_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F32,
     space: ColorSpace::LinearSrgb,
@@ -39,8 +41,16 @@ pub(crate) fn interface_of(isf: &isf::ParsedIsf) -> Result<(Interface, Vec<Strin
             isf_names.push(input.NAME.clone());
         }
     }
-    let output = OutputSlotContract::new(output_id, SlotType::IMAGE, Some(COLOR_ENCODING))
-        .with_role(Role::Archetype(output_part(archetype)));
+    let output = {
+        let last_pass = determine_passes(isf)
+            .pop()
+            .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
+        // ISF shaders output display colours, stored as they come.
+        let (image_type, encoding) =
+            rendered_image_slot(pass_output_format(&last_pass), ColorSpace::Srgb)?;
+        OutputSlotContract::new(output_id, image_type, Some(encoding))
+            .with_role(Role::Archetype(output_part(archetype)))
+    };
     let interface = Interface {
         inputs: input_slots,
         outputs: vec![OutputSlot::new(output)],
@@ -201,6 +211,25 @@ mod tests {
             .collect();
         assert_eq!(ids, ["my_input", "my_input_2", "image_2"]);
         assert_eq!(names, ["myInput", "my_input", "image"]);
+    }
+
+    /// The output is what the last pass renders into: 8-bit unless it asks
+    /// for floats.
+    #[test]
+    fn the_output_is_an_sdr_image_unless_the_last_pass_renders_floats() {
+        let output_type = |passes: &str| {
+            let source = format!(
+                r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
+            );
+            let (interface, _) = interface_of(&parse_isf(&source).unwrap()).unwrap();
+            interface.outputs[0].contract.slot_type.clone()
+        };
+        assert_eq!(output_type("{}").single_kind(), None);
+        assert_ne!(output_type("{}"), SlotType::IMAGE);
+        assert_eq!(
+            output_type(r#"{ "TARGET": "a" }, { "FLOAT": true }"#),
+            SlotType::IMAGE
+        );
     }
 
     #[test]

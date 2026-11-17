@@ -64,10 +64,10 @@ impl OutputSlot {
 }
 
 impl Interface {
-    /// No input, an image out: produced in `produces`, or in an encoding
-    /// known only once it is made.
-    pub fn image_generator(produces: Option<Encoding>) -> Result<Self> {
-        let output = OutputSlotContract::new(SlotId::new("image")?, SlotType::IMAGE, produces)
+    /// No input, an image of `image_type` out: produced in `produces`, or in
+    /// an encoding known only once it is made.
+    pub fn image_generator(image_type: SlotType, produces: Option<Encoding>) -> Result<Self> {
+        let output = OutputSlotContract::new(SlotId::new("image")?, image_type, produces)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {
             inputs: Vec::new(),

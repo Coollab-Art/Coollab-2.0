@@ -108,7 +108,7 @@ fn verify_no_pass_index_in_directives(code: &str) -> Result<()> {
     Ok(())
 }
 
-fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
+pub(super) fn determine_passes(isf: &isf::ParsedIsf) -> Vec<isf::Pass> {
     let mut passes = match &isf.header.PASSES {
         Some(passes) if !passes.is_empty() => passes.clone(),
         _ => vec![isf::Pass::default()],

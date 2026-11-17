@@ -108,7 +108,7 @@ impl OutputPin<TypedAtConstruction> {
     /// Recover a statically-typed producer from an erased one.
     /// Errs if the data type isn't `T`.
     pub fn try_typed<T: StaticPinKind + WithDataType>(&self) -> Result<OutputPin<T>> {
-        if self.data_type() != T::data_type() {
+        if !self.data_type().plugs_into(&T::data_type()) {
             return Err(internal_error!(
                 "cannot view a {:?} producer as {:?}",
                 self.data_type(),
@@ -222,7 +222,7 @@ fn connect_checked<K: PinKind>(
     address: OutputPinAddress,
     producer_data_type: DataType,
 ) -> Result<()> {
-    if producer_data_type != pin.data_type() {
+    if !producer_data_type.plugs_into(&pin.data_type()) {
         return Err(user_error!(
             "cannot connect a {:?} producer to the '{}' pin, which expects {:?}",
             producer_data_type,
@@ -460,6 +460,31 @@ mod tests {
 
         let mut mismatching = InputPin::new_typed("b", DataType::IMAGE);
         assert!(mismatching.connect(producer).is_err());
+    }
+
+    /// An SDR image is a colour image, but a colour image may hold values
+    /// out of [0, 1], so only the first plugs into the second.
+    #[test]
+    fn an_image_of_a_subtype_plugs_in_and_not_the_reverse() {
+        use slots::{SimpleType, SlotType, TypeKind};
+        let sdr_image = DataType::Slot(SlotType::Simple(
+            SimpleType::image(TypeKind::SdrColor).with_alpha(),
+        ));
+        let address = OutputPinAddress::new(NodeIndex(0));
+
+        let mut color_pin = InputPin::new_typed("a", DataType::IMAGE);
+        assert!(
+            color_pin
+                .connect(OutputPin::new_typed(address, sdr_image.clone()))
+                .is_ok()
+        );
+
+        let mut sdr_pin = InputPin::new_typed("b", sdr_image);
+        assert!(
+            sdr_pin
+                .connect(OutputPin::new_typed(address, DataType::IMAGE))
+                .is_err()
+        );
     }
 
     /// A static producer erases into a dynamic connect, keeping its data type.
