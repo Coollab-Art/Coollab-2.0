@@ -13,8 +13,8 @@ pub enum Role {
     /// Fires on the frame after a seek or a loop.
     TimeJump,
     CurrentDate,
-    /// The size its caller asks `for_outputs` to render at; empty for a scene
-    /// with a single image output.
+    /// The size its caller asks `for_outputs` to render at. An empty
+    /// `for_outputs` means the scene's only image output.
     RenderSize {
         for_outputs: Vec<SlotId>,
     },
@@ -28,7 +28,7 @@ pub enum Role {
     Intensity,
     RequestExit,
     Finished,
-    Normal,
+    SurfaceNormal,
     MotionVectors,
     Archetype(ArchetypePart),
 }
@@ -70,8 +70,9 @@ pub enum Archetype {
     Blend,
 }
 
+/// Whether a slot is one of the inputs or one of the outputs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Direction {
+pub enum Side {
     Input,
     Output,
 }
@@ -92,9 +93,30 @@ impl Role {
             | Role::Intensity
             | Role::RequestExit
             | Role::Finished
-            | Role::Normal
+            | Role::SurfaceNormal
             | Role::MotionVectors
             | Role::Archetype(_) => RoleScope::Local,
+        }
+    }
+
+    /// The side a slot of this role must be on; `None` when either fits.
+    pub fn side(&self) -> Option<Side> {
+        match self {
+            Role::CurrentTime
+            | Role::FrameDelta
+            | Role::FrameIndex
+            | Role::FrameRate
+            | Role::TimeJump
+            | Role::CurrentDate
+            | Role::RenderSize { .. }
+            | Role::TickProgress
+            | Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit => Some(Side::Input),
+            Role::Finished => Some(Side::Output),
+            Role::SurfaceNormal | Role::MotionVectors => None,
+            Role::Archetype(part) => Some(part.side()),
         }
     }
 
@@ -115,9 +137,9 @@ impl Role {
             Role::Mask => {
                 slot_type.shape() == Shape::Image
                     && *slot_type.kind() == TypeKind::Normalized
-                    && slot_type.is_optional()
+                    && slot_type.wrappers().optional
             }
-            Role::Normal => *slot_type.kind() == TypeKind::Direction3D,
+            Role::SurfaceNormal => *slot_type.kind() == TypeKind::Direction3D,
             Role::MotionVectors => *slot_type.kind() == TypeKind::Displacement2D,
             Role::Archetype(_) => true,
         }
@@ -125,7 +147,7 @@ impl Role {
 }
 
 impl ArchetypePart {
-    pub fn direction(self) -> Direction {
+    pub fn side(self) -> Side {
         match self {
             ArchetypePart::ModifierInput
             | ArchetypePart::AnalyzerInput
@@ -134,11 +156,11 @@ impl ArchetypePart {
             | ArchetypePart::TransitionTo
             | ArchetypePart::TransitionProgress
             | ArchetypePart::BlendOver
-            | ArchetypePart::BlendUnder => Direction::Input,
+            | ArchetypePart::BlendUnder => Side::Input,
             ArchetypePart::GeneratorOutput
             | ArchetypePart::ModifierOutput
             | ArchetypePart::TransitionOutput
-            | ArchetypePart::BlendOutput => Direction::Output,
+            | ArchetypePart::BlendOutput => Side::Output,
         }
     }
 }
@@ -215,13 +237,11 @@ mod tests {
 
     #[test]
     fn a_role_constrains_its_type_but_an_archetype_part_does_not() {
-        let time = SlotType::single(TypeKind::TimePoint);
+        let time = SlotType::single(TypeKind::TimePoint).unwrap();
         assert!(Role::CurrentTime.accepts(&time));
         assert!(!Role::FrameDelta.accepts(&time));
-        assert!(
-            Role::Archetype(ArchetypePart::TransitionFrom)
-                .accepts(&SlotType::single(TypeKind::Text))
-        );
+        let text = SlotType::single(TypeKind::Text).unwrap();
+        assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
         let mask = SlotType::image(TypeKind::Normalized).unwrap();
         assert!(
             !Role::Mask.accepts(&mask),

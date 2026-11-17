@@ -110,7 +110,7 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 - Use raw strings (`r"..."`) for multi-line string constants instead of `\n` escape sequences
 - Don't put long string on several lines by escaping the line break
 - Cite a guidelines file with its folder - `guidelines/runtime.md` - when the surrounding text doesn't already establish it (code comments, post-mortems, vault notes): a bare `runtime.md` is ambiguous with crate and module names. Inside the `guidelines/` folder itself, or in a list that just named the folder, the bare name is fine. Post-mortems and vault notes are always cited bare - those filenames are unique.
-- Don't use a fully-qualified path at the call site (`values::prelude::hash_value(...)`) - add a `use` import and call the short name (`hash_value(...)`). Only keep a qualified path when it genuinely disambiguates (two items with the same name in scope)
+- Don't use a fully-qualified path at the call site (`slots::prelude::hash_value(...)`) - add a `use` import and call the short name (`hash_value(...)`). Only keep a qualified path when it genuinely disambiguates (two items with the same name in scope)
 
 ### Dependencies
 

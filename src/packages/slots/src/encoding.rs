@@ -1,16 +1,17 @@
-use crate::{Role, TypeKind};
+use crate::{Role, TypeKind, TypeKindTag};
 use serde::{Deserialize, Serialize};
 
 /// How a value of one kind is stored: its width and that kind's own
 /// parameters (a unit, a colour space). One variant per kind, so an encoding
 /// that cannot hold its kind's values - an `Integer` in a float, a `Color`
-/// in 8 bits - cannot be written.
+/// in 8 bits - cannot be written. A Bundle has none: its layout is an
+/// encoding of its own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encoding {
     Number(FloatWidth),
     Integer(IntWidth),
-    Normalized(UnitWidth),
-    SignedNormalized(SignedUnitWidth),
+    Normalized(NormalizedWidth),
+    SignedNormalized(SignedNormalizedWidth),
     Bool,
     Text,
     RichText,
@@ -18,11 +19,11 @@ pub enum Encoding {
     Enum,
     Event,
     SdrColor {
-        width: UnitWidth,
+        width: NormalizedWidth,
         space: ColorSpace,
     },
     Color {
-        width: HalfFloatWidth,
+        width: FloatWidth,
         space: ColorSpace,
     },
     Angle {
@@ -74,24 +75,17 @@ pub enum Encoding {
     Matrix4(FloatWidth),
 }
 
-/// An unbounded float.
+/// The widths of a float with no range of its own.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum FloatWidth {
-    F32,
-    F64,
-}
-
-/// A float that may also be stored in half precision, as a texel is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum HalfFloatWidth {
     F16,
     F32,
     F64,
 }
 
-/// A value in [0, 1]: the unorm widths hold exactly that range.
+/// The widths of a value in [0, 1]: the unorm ones hold exactly that range.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum UnitWidth {
+pub enum NormalizedWidth {
     U8,
     U16,
     F16,
@@ -99,9 +93,9 @@ pub enum UnitWidth {
     F64,
 }
 
-/// A value in [-1, 1]: the snorm widths hold exactly that range.
+/// The widths of a value in [-1, 1]: the snorm ones hold exactly that range.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum SignedUnitWidth {
+pub enum SignedNormalizedWidth {
     I8,
     I16,
     F16,
@@ -122,11 +116,11 @@ pub enum DepthWidth {
     F32,
 }
 
+/// How a time or a duration is stored.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum TimeEncoding {
-    /// What time is kept in: an `f32` of seconds only resolves about 8 ms
-    /// after a day.
     NanosecondsI64,
+    /// An `f32` of seconds only resolves about 8 ms after a day.
     Seconds(FloatWidth),
 }
 
@@ -151,11 +145,11 @@ pub enum LengthUnit {
 }
 
 /// What a slot says about encodings: an input, the ones it accepts, best
-/// first; an output, the one it produces, when known before running.
+/// first; an output, the one it produces.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encodings {
     Accepts(Vec<Encoding>),
-    Static(Encoding),
+    Produces(Encoding),
     /// Known only from the data (`LoadImage` of a file of unknown colour
     /// space): the data carries it, and a conversion reads it at runtime.
     DecidedAtRuntime,
@@ -174,47 +168,50 @@ pub enum Narrowing {
 }
 
 impl Encoding {
-    /// Whether this encoding stores values of `kind`. A `Bundle` has none:
-    /// its layout is an encoding of its own.
-    pub fn is_of(&self, kind: &TypeKind) -> bool {
+    /// Whether this encoding stores values of `kind`.
+    pub fn stores(&self, kind: &TypeKind) -> bool {
+        self.kind() == kind.tag()
+    }
+
+    fn kind(&self) -> TypeKindTag {
         match self {
-            Encoding::Number(_) => matches!(kind, TypeKind::Number),
-            Encoding::Integer(_) => matches!(kind, TypeKind::Integer),
-            Encoding::Normalized(_) => matches!(kind, TypeKind::Normalized),
-            Encoding::SignedNormalized(_) => matches!(kind, TypeKind::SignedNormalized),
-            Encoding::Bool => matches!(kind, TypeKind::Bool),
-            Encoding::Text => matches!(kind, TypeKind::Text),
-            Encoding::RichText => matches!(kind, TypeKind::RichText),
-            Encoding::Path => matches!(kind, TypeKind::Path),
-            Encoding::Enum => matches!(kind, TypeKind::Enum { .. }),
-            Encoding::Event => matches!(kind, TypeKind::Event),
-            Encoding::SdrColor { .. } => matches!(kind, TypeKind::SdrColor),
-            Encoding::Color { .. } => matches!(kind, TypeKind::Color),
-            Encoding::Angle { .. } => matches!(kind, TypeKind::Angle),
-            Encoding::Phase(_) => matches!(kind, TypeKind::Phase),
-            Encoding::Length { .. } => matches!(kind, TypeKind::Length),
-            Encoding::Position2D { .. } => matches!(kind, TypeKind::Position2D),
-            Encoding::Position3D { .. } => matches!(kind, TypeKind::Position3D),
-            Encoding::Displacement2D { .. } => matches!(kind, TypeKind::Displacement2D),
-            Encoding::Direction2D(_) => matches!(kind, TypeKind::Direction2D),
-            Encoding::Direction3D(_) => matches!(kind, TypeKind::Direction3D),
-            Encoding::Rotation2D { .. } => matches!(kind, TypeKind::Rotation2D),
-            Encoding::Frequency(_) => matches!(kind, TypeKind::Frequency),
-            Encoding::Size2D { .. } => matches!(kind, TypeKind::Size2D),
-            Encoding::ImageSize(_) => matches!(kind, TypeKind::ImageSize),
-            Encoding::TimePoint(_) => matches!(kind, TypeKind::TimePoint),
-            Encoding::Duration(_) => matches!(kind, TypeKind::Duration),
-            Encoding::Date => matches!(kind, TypeKind::Date),
-            Encoding::Depth(_) => matches!(kind, TypeKind::Depth),
-            Encoding::RelativeDepth(_) => matches!(kind, TypeKind::RelativeDepth),
-            Encoding::Vector2(_) => matches!(kind, TypeKind::Vector2),
-            Encoding::Vector3(_) => matches!(kind, TypeKind::Vector3),
-            Encoding::Vector4(_) => matches!(kind, TypeKind::Vector4),
-            Encoding::IntVector2(_) => matches!(kind, TypeKind::IntVector2),
-            Encoding::IntVector3(_) => matches!(kind, TypeKind::IntVector3),
-            Encoding::IntVector4(_) => matches!(kind, TypeKind::IntVector4),
-            Encoding::Matrix3(_) => matches!(kind, TypeKind::Matrix3),
-            Encoding::Matrix4(_) => matches!(kind, TypeKind::Matrix4),
+            Encoding::Number(_) => TypeKindTag::Number,
+            Encoding::Integer(_) => TypeKindTag::Integer,
+            Encoding::Normalized(_) => TypeKindTag::Normalized,
+            Encoding::SignedNormalized(_) => TypeKindTag::SignedNormalized,
+            Encoding::Bool => TypeKindTag::Bool,
+            Encoding::Text => TypeKindTag::Text,
+            Encoding::RichText => TypeKindTag::RichText,
+            Encoding::Path => TypeKindTag::Path,
+            Encoding::Enum => TypeKindTag::Enum,
+            Encoding::Event => TypeKindTag::Event,
+            Encoding::SdrColor { .. } => TypeKindTag::SdrColor,
+            Encoding::Color { .. } => TypeKindTag::Color,
+            Encoding::Angle { .. } => TypeKindTag::Angle,
+            Encoding::Phase(_) => TypeKindTag::Phase,
+            Encoding::Length { .. } => TypeKindTag::Length,
+            Encoding::Position2D { .. } => TypeKindTag::Position2D,
+            Encoding::Position3D { .. } => TypeKindTag::Position3D,
+            Encoding::Displacement2D { .. } => TypeKindTag::Displacement2D,
+            Encoding::Direction2D(_) => TypeKindTag::Direction2D,
+            Encoding::Direction3D(_) => TypeKindTag::Direction3D,
+            Encoding::Rotation2D { .. } => TypeKindTag::Rotation2D,
+            Encoding::Frequency(_) => TypeKindTag::Frequency,
+            Encoding::Size2D { .. } => TypeKindTag::Size2D,
+            Encoding::ImageSize(_) => TypeKindTag::ImageSize,
+            Encoding::TimePoint(_) => TypeKindTag::TimePoint,
+            Encoding::Duration(_) => TypeKindTag::Duration,
+            Encoding::Date => TypeKindTag::Date,
+            Encoding::Depth(_) => TypeKindTag::Depth,
+            Encoding::RelativeDepth(_) => TypeKindTag::RelativeDepth,
+            Encoding::Vector2(_) => TypeKindTag::Vector2,
+            Encoding::Vector3(_) => TypeKindTag::Vector3,
+            Encoding::Vector4(_) => TypeKindTag::Vector4,
+            Encoding::IntVector2(_) => TypeKindTag::IntVector2,
+            Encoding::IntVector3(_) => TypeKindTag::IntVector3,
+            Encoding::IntVector4(_) => TypeKindTag::IntVector4,
+            Encoding::Matrix3(_) => TypeKindTag::Matrix3,
+            Encoding::Matrix4(_) => TypeKindTag::Matrix4,
         }
     }
 }
@@ -232,20 +229,22 @@ pub fn narrowing(role: Option<&Role>) -> Narrowing {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::OptionId;
 
     #[test]
-    fn an_encoding_belongs_to_its_own_kind_only() {
-        assert!(Encoding::Number(FloatWidth::F32).is_of(&TypeKind::Number));
-        assert!(!Encoding::Number(FloatWidth::F32).is_of(&TypeKind::Integer));
-        assert!(Encoding::Enum.is_of(&TypeKind::Enum { options: vec![] }));
+    fn an_encoding_stores_its_own_kind_only() {
+        assert!(Encoding::Number(FloatWidth::F32).stores(&TypeKind::Number));
+        assert!(!Encoding::Number(FloatWidth::F32).stores(&TypeKind::Integer));
+        let options = vec![OptionId::new("fast").unwrap()];
+        assert!(Encoding::Enum.stores(&TypeKind::Enum { options }));
         let color = Encoding::Color {
-            width: HalfFloatWidth::F16,
+            width: FloatWidth::F16,
             space: ColorSpace::LinearSrgb,
         };
-        assert!(!color.is_of(&TypeKind::SdrColor));
+        assert!(!color.stores(&TypeKind::SdrColor));
     }
 
-    /// Section C's table: a counter wraps, a seed folds, the rest clamps.
+    /// A counter wraps, a seed folds, the rest clamps.
     #[test]
     fn narrowing_depends_on_the_role() {
         assert_eq!(narrowing(Some(&Role::FrameIndex)), Narrowing::Wrap);

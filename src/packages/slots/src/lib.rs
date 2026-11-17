@@ -1,14 +1,7 @@
 //! What a node, a scene or a function declares it takes and gives - its
-//! slots - and the values that travel through them.
-//!
-//! - The declaration: a [`SlotContract`] is what binds the runtime (its
-//!   [`SlotType`], the [`Encodings`] it accepts or produces, its [`Role`], its
-//!   [`Domain`]); a function's [`Signature`] lists them. [`plug`] says what
-//!   connecting one slot to another takes. See `247-Slot Types.md`.
-//! - The values: `Value` (value only), `ValueMetadata`, and
-//!   `ValueWithMetadata` (the two paired by construction, impossible to
-//!   mismatch), plus the per-type value/metadata structs (`FloatValue` /
-//!   `FloatMetadata`, ...).
+//! slots, gathered in a [`Signature`] - and the values that travel through
+//! them. The declarations are not wired in yet: pins still carry a
+//! `ValueMetadata` until they switch to slots. See `247-Slot Types.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
 // this crate too, not only in the crates that depend on it.

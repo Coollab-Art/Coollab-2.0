@@ -6,8 +6,7 @@ use crate::{Domain, Shape, SlotType, TypeKind};
 pub enum Plug {
     /// The conversions to apply in order; none when the types are the same.
     Allowed(Vec<Conversion>),
-    /// Not a conversion but an operation with inputs of its own, offered as
-    /// a quick fix.
+    /// No plug: the operations that could bridge it, possibly none.
     Refused(Vec<QuickFix>),
 }
 
@@ -15,11 +14,9 @@ pub enum Plug {
 pub enum Conversion {
     /// The single sensible conversion, which the user is never asked about.
     Subtype,
-    /// Several readings make sense, so the user picks one on the wire.
-    Policy {
-        choices: Vec<Policy>,
-        default: Policy,
-    },
+    /// Several readings make sense, so the user picks one on the wire; the
+    /// first is the default.
+    Choice(Vec<Policy>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,50 +35,73 @@ pub enum Policy {
     Average,
 }
 
+/// A node inserted to bridge what no conversion can: an operation with
+/// inputs of its own, not a reading of the value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum QuickFix {
     SampleImage,
     AverageColor,
     /// An Optional only plugs into something that handles its absence.
-    MatchOption,
+    HandleAbsence,
 }
 
 /// A slot's type and the domain it declares, if any.
 pub type PlugEnd<'a> = (&'a SlotType, Option<&'a Domain>);
 
+impl Conversion {
+    /// The policy the wire starts with, for a choice.
+    pub fn default_policy(&self) -> Option<Policy> {
+        match self {
+            Conversion::Subtype => None,
+            Conversion::Choice(choices) => choices.first().copied(),
+        }
+    }
+}
+
 /// What plugging `from` into `to` takes.
 pub fn plug(from: PlugEnd<'_>, to: PlugEnd<'_>) -> Plug {
     let ((from_type, from_domain), (to_type, to_domain)) = (from, to);
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
-        return Plug::Refused(match from_type.kind() {
-            TypeKind::Color | TypeKind::SdrColor => {
+        return Plug::Refused(match (from_type.shape(), from_type.kind()) {
+            (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
                 vec![QuickFix::SampleImage, QuickFix::AverageColor]
             }
-            _ => vec![QuickFix::SampleImage],
+            (Shape::Image, _) => vec![QuickFix::SampleImage],
+            (Shape::Buffer | Shape::Volume | Shape::Single, _) => vec![],
         });
-    }
-    if from_type.is_optional() && !to_type.is_optional() {
-        return Plug::Refused(vec![QuickFix::MatchOption]);
     }
     let Some(mut conversions) = type_conversions(from_type, to_type) else {
         return Plug::Refused(vec![]);
     };
-    if let Some(to_domain) = to_domain {
-        let source_domain = from_domain
-            .copied()
-            .unwrap_or_else(|| Domain::of_kind(from_type.kind()));
-        if from_type.kind().is_numeric() && !to_domain.contains(&source_domain) {
-            conversions.push(Conversion::Policy {
-                choices: vec![Policy::Clamp, Policy::Wrap, Policy::Remap],
-                default: Policy::Clamp,
-            });
-        }
+    if from_type.wrappers().optional && !to_type.wrappers().optional {
+        return Plug::Refused(vec![QuickFix::HandleAbsence]);
+    }
+    let kind_maps_the_range = conversions.iter().any(|conversion| {
+        matches!(conversion, Conversion::Choice(choices) if choices.contains(&Policy::Clamp))
+    });
+    if !kind_maps_the_range
+        && to_type.kind().is_numeric()
+        && !effective_domain(to_type, to_domain).contains(&effective_domain(from_type, from_domain))
+    {
+        conversions.push(Conversion::Choice(vec![
+            Policy::Clamp,
+            Policy::Wrap,
+            Policy::Remap,
+        ]));
     }
     Plug::Allowed(conversions)
 }
 
-/// The conversions between the two types alone, or `None` when there is no
-/// sensible one.
+/// The values a slot holds: the domain it declares (verified to lie inside
+/// its kind's restriction), or that restriction.
+fn effective_domain(slot_type: &SlotType, declared: Option<&Domain>) -> Domain {
+    declared
+        .copied()
+        .unwrap_or_else(|| Domain::of_kind(slot_type.kind()))
+}
+
+/// The conversions between the two types alone, wrappers aside from
+/// optional, or `None` when there is no sensible one.
 fn type_conversions(from: &SlotType, to: &SlotType) -> Option<Vec<Conversion>> {
     if from == to {
         return Some(vec![]);
@@ -89,66 +109,58 @@ fn type_conversions(from: &SlotType, to: &SlotType) -> Option<Vec<Conversion>> {
     if from.is_subtype_of(to) {
         return Some(vec![Conversion::Subtype]);
     }
-    if from.is_maybe_infinite() && !to.is_maybe_infinite() {
+    if (from.wrappers().maybe_infinite && !to.wrappers().maybe_infinite)
+        || !from.shape().fits_into(to.shape())
+    {
         return None;
     }
-    let shape_fits =
-        from.shape() == to.shape() || (from.shape() == Shape::Single && to.shape() == Shape::Image);
-    if !shape_fits {
-        return None;
-    }
-    let mut conversions = Vec::new();
-    if from.has_alpha() && !to.has_alpha() {
-        let composes = matches!(
-            to.kind(),
-            TypeKind::Color | TypeKind::SdrColor | TypeKind::Number | TypeKind::Normalized
-        );
-        conversions.push(if composes {
-            Conversion::Policy {
-                choices: vec![Policy::DropAlpha, Policy::CompositeOver],
-                default: Policy::DropAlpha,
-            }
+    let mut conversions: Vec<Conversion> = alpha_conversion(from, to).into_iter().collect();
+    if from.kind() != to.kind() {
+        conversions.push(if from.kind().is_subkind_of(to.kind()) {
+            Conversion::Subtype
         } else {
-            Conversion::Policy {
-                choices: vec![Policy::DropAlpha],
-                default: Policy::DropAlpha,
-            }
+            kind_conversion(from.kind(), to.kind())?
         });
-    }
-    if from.kind() != to.kind() && !from.kind().is_subkind_of(to.kind()) {
-        conversions.push(kind_policy(from.kind(), to.kind())?);
-    } else if from.kind() != to.kind() {
-        conversions.push(Conversion::Subtype);
     }
     Some(conversions)
 }
 
-/// The plugs with several readings, the first choice being
-/// the default. A kind reaching a table entry through a subtype (`Integer`
-/// into `Normalized`, through `Number`) takes that entry.
-fn kind_policy(from: &TypeKind, to: &TypeKind) -> Option<Conversion> {
-    let policy = |choices: &[Policy]| {
-        choices.first().map(|&default| Conversion::Policy {
-            choices: choices.to_vec(),
-            default,
-        })
-    };
+fn alpha_conversion(from: &SlotType, to: &SlotType) -> Option<Conversion> {
+    if !from.wrappers().with_alpha || to.wrappers().with_alpha {
+        return None;
+    }
+    let composes = matches!(
+        to.kind(),
+        TypeKind::Color | TypeKind::SdrColor | TypeKind::Number | TypeKind::Normalized
+    );
+    Some(Conversion::Choice(if composes {
+        vec![Policy::DropAlpha, Policy::CompositeOver]
+    } else {
+        vec![Policy::DropAlpha]
+    }))
+}
+
+/// The conversion between two kinds neither of which is a subkind of the
+/// other, `None` when no reading makes sense. A kind reaching an entry
+/// through a subkind (`Integer` into `Normalized`, through `Number`) takes
+/// that entry.
+fn kind_conversion(from: &TypeKind, to: &TypeKind) -> Option<Conversion> {
     let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
-    match to {
-        TypeKind::Number if reaches(TypeKind::Normalized) => policy(&[Policy::AsIs, Policy::Remap]),
-        TypeKind::Number if reaches(TypeKind::Color) && !reaches(TypeKind::Number) => {
-            policy(&[Policy::Luminance, Policy::Average])
-        }
-        TypeKind::Normalized if reaches(TypeKind::SdrColor) && !reaches(TypeKind::Normalized) => {
-            policy(&[Policy::Luminance, Policy::Average])
+    let choices = match to {
+        TypeKind::Number if reaches(TypeKind::Normalized) => vec![Policy::AsIs, Policy::Remap],
+        TypeKind::Number | TypeKind::Normalized
+            if reaches(TypeKind::Color) && !reaches(TypeKind::Number) =>
+        {
+            vec![Policy::Luminance, Policy::Average]
         }
         TypeKind::Normalized if reaches(TypeKind::Number) => {
-            policy(&[Policy::Clamp, Policy::Wrap, Policy::Remap])
+            vec![Policy::Clamp, Policy::Wrap, Policy::Remap]
         }
-        TypeKind::Integer if reaches(TypeKind::Number) => policy(&[Policy::Round, Policy::Floor]),
-        TypeKind::SdrColor if reaches(TypeKind::Color) => policy(&[Policy::Clamp, Policy::Tonemap]),
-        _ => None,
-    }
+        TypeKind::Integer if reaches(TypeKind::Number) => vec![Policy::Round, Policy::Floor],
+        TypeKind::SdrColor if reaches(TypeKind::Color) => vec![Policy::Clamp, Policy::Tonemap],
+        _ => return None,
+    };
+    Some(Conversion::Choice(choices))
 }
 
 #[cfg(test)]
@@ -156,22 +168,20 @@ mod tests {
     use super::*;
 
     fn single(kind: TypeKind) -> SlotType {
-        SlotType::single(kind)
+        SlotType::single(kind).unwrap()
     }
 
     fn plugged(from: TypeKind, to: TypeKind) -> Plug {
         plug((&single(from), None), (&single(to), None))
     }
 
-    fn default_policy(plug: &Plug) -> Option<Policy> {
+    fn default_policies(plug: &Plug) -> Vec<Policy> {
         match plug {
-            Plug::Allowed(conversions) => {
-                conversions.iter().find_map(|conversion| match conversion {
-                    Conversion::Policy { default, .. } => Some(*default),
-                    Conversion::Subtype => None,
-                })
-            }
-            Plug::Refused(_) => None,
+            Plug::Allowed(conversions) => conversions
+                .iter()
+                .filter_map(Conversion::default_policy)
+                .collect(),
+            Plug::Refused(_) => vec![],
         }
     }
 
@@ -198,29 +208,35 @@ mod tests {
     /// The default reading of each plug that has several.
     #[test]
     fn a_plug_with_several_readings_asks_with_a_default() {
+        let default = |from, to| default_policies(&plugged(from, to));
         assert_eq!(
-            default_policy(&plugged(TypeKind::Normalized, TypeKind::Number)),
-            Some(Policy::AsIs)
+            default(TypeKind::Normalized, TypeKind::Number),
+            [Policy::AsIs]
         );
         assert_eq!(
-            default_policy(&plugged(TypeKind::Number, TypeKind::Normalized)),
-            Some(Policy::Clamp)
+            default(TypeKind::Number, TypeKind::Normalized),
+            [Policy::Clamp]
         );
         assert_eq!(
-            default_policy(&plugged(TypeKind::Number, TypeKind::Integer)),
-            Some(Policy::Round)
+            default(TypeKind::Number, TypeKind::Integer),
+            [Policy::Round]
         );
         assert_eq!(
-            default_policy(&plugged(TypeKind::Color, TypeKind::SdrColor)),
-            Some(Policy::Clamp)
+            default(TypeKind::Color, TypeKind::SdrColor),
+            [Policy::Clamp]
         );
         assert_eq!(
-            default_policy(&plugged(TypeKind::SdrColor, TypeKind::Normalized)),
-            Some(Policy::Luminance)
+            default(TypeKind::SdrColor, TypeKind::Normalized),
+            [Policy::Luminance]
         );
         assert_eq!(
-            default_policy(&plugged(TypeKind::Integer, TypeKind::Normalized)),
-            Some(Policy::Clamp)
+            default(TypeKind::Color, TypeKind::Normalized),
+            [Policy::Luminance, Policy::Clamp],
+            "an HDR luminance can exceed 1"
+        );
+        assert_eq!(
+            default(TypeKind::Integer, TypeKind::Normalized),
+            [Policy::Clamp]
         );
     }
 
@@ -246,37 +262,53 @@ mod tests {
     fn dropping_alpha_is_a_policy() {
         let with_alpha = single(TypeKind::Color).with_alpha().unwrap();
         let plugged = plug((&with_alpha, None), (&single(TypeKind::Color), None));
-        assert_eq!(default_policy(&plugged), Some(Policy::DropAlpha));
+        assert_eq!(default_policies(&plugged), [Policy::DropAlpha]);
     }
 
     #[test]
-    fn an_optional_needs_its_absence_handled() {
-        let optional = single(TypeKind::Number).optional();
+    fn an_optional_needs_its_absence_handled_only_when_the_rest_plugs() {
+        let optional = |kind| single(kind).optional();
         assert_eq!(
-            plug((&optional, None), (&single(TypeKind::Number), None)),
-            Plug::Refused(vec![QuickFix::MatchOption])
+            plug(
+                (&optional(TypeKind::Number), None),
+                (&single(TypeKind::Number), None)
+            ),
+            Plug::Refused(vec![QuickFix::HandleAbsence])
+        );
+        assert_eq!(
+            plug(
+                (&optional(TypeKind::Text), None),
+                (&single(TypeKind::Number), None)
+            ),
+            Plug::Refused(vec![])
         );
     }
 
-    /// A clamp is only emitted where the source's domain doesn't fit.
+    /// A clamp is only emitted where the source's domain doesn't fit, and
+    /// only once.
     #[test]
     fn a_domain_that_fits_emits_no_clamp() {
         let number = single(TypeKind::Number);
-        let up_to_ten = Domain::inclusive(0.0, 10.0);
-        let unit = Domain::inclusive(0.0, 1.0);
+        let up_to_ten = Domain::inclusive(0.0, 10.0).unwrap();
+        let unit = Domain::inclusive(0.0, 1.0).unwrap();
         assert_eq!(
             plug((&number, Some(&unit)), (&number, Some(&up_to_ten))),
             Plug::Allowed(vec![])
         );
         assert_eq!(
-            default_policy(&plug((&number, None), (&number, Some(&up_to_ten)))),
-            Some(Policy::Clamp)
+            default_policies(&plug((&number, None), (&number, Some(&up_to_ten)))),
+            [Policy::Clamp]
         );
         let normalized = single(TypeKind::Normalized);
         assert_eq!(
             plug((&normalized, None), (&normalized, Some(&up_to_ten))),
             Plug::Allowed(vec![]),
             "a Normalized carries [0, 1] in its kind"
+        );
+        let half = Domain::inclusive(0.0, 0.5).unwrap();
+        assert_eq!(
+            default_policies(&plug((&number, None), (&normalized, Some(&half)))),
+            [Policy::Clamp]
         );
     }
 }

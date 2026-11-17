@@ -6853,6 +6853,7 @@ dependencies = [
  "serde",
  "serde_json",
  "slots_derive",
+ "strum",
  "utils",
 ]
 

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use utils::{Result, user_error};
+use utils::{Result, to_snake_case, user_error};
 
 /// What names a slot for good: a saved value, a mapping and an OSC address
 /// all find it by this, so it survives a renamed label. `[a-z][a-z0-9_]*`,
@@ -33,10 +33,17 @@ macro_rules! impl_id {
 
             /// `text` in any naming convention - another format's id
             /// (`inputImage`), a CSV header (`Target Position`) - converted to
-            /// ours, deterministically. Two texts may give one id: resolving
-            /// that is the caller's, which sees them all.
+            /// ours, deterministically ([`to_snake_case`]). A text starting
+            /// with a digit gets an `n` prefix, one with no letter or digit
+            /// gives `unnamed`. Two texts may give one id: resolving that is
+            /// the caller's, which sees them all.
             pub fn normalized_from(text: &str) -> Self {
-                Self(normalized(text))
+                let words = to_snake_case(text);
+                Self(match words.chars().next() {
+                    None => "unnamed".to_owned(),
+                    Some(first) if first.is_ascii_digit() => format!("n{words}"),
+                    Some(_) => words,
+                })
             }
 
             pub fn as_str(&self) -> &str {
@@ -78,48 +85,6 @@ fn follows_convention(id: &str) -> bool {
         })
 }
 
-/// Words are split at separators, at a lowercase-to-uppercase step
-/// (`inputImage`), and before the last capital of a run followed by a
-/// lowercase letter (`URLPath` -> `url_path`); everything that is not an ASCII
-/// letter or digit is a separator.
-fn normalized(text: &str) -> String {
-    let characters: Vec<char> = text.chars().collect();
-    let mut words: Vec<String> = Vec::new();
-    let mut current = String::new();
-    let mut previous: Option<char> = None;
-    for (index, &character) in characters.iter().enumerate() {
-        if !character.is_ascii_alphanumeric() {
-            if !current.is_empty() {
-                words.push(std::mem::take(&mut current));
-            }
-        } else {
-            let starts_a_word = character.is_ascii_uppercase()
-                && previous.is_some_and(|previous| {
-                    let next_is_lowercase = characters
-                        .get(index + 1)
-                        .is_some_and(char::is_ascii_lowercase);
-                    previous.is_ascii_lowercase()
-                        || previous.is_ascii_digit()
-                        || (previous.is_ascii_uppercase() && next_is_lowercase)
-                });
-            if starts_a_word && !current.is_empty() {
-                words.push(std::mem::take(&mut current));
-            }
-            current.push(character.to_ascii_lowercase());
-        }
-        previous = Some(character);
-    }
-    if !current.is_empty() {
-        words.push(current);
-    }
-    let joined = words.join("_");
-    match joined.chars().next() {
-        None => "unnamed".to_owned(),
-        Some(first) if first.is_ascii_digit() => format!("n{joined}"),
-        Some(_) => joined,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,23 +100,16 @@ mod tests {
         assert!(SlotId::new("dotted.member").is_err());
     }
 
-    /// The conversions the ISF importer and the CSV import rely on.
     #[test]
-    fn normalizing_splits_words_at_case_changes_and_separators() {
-        let normalized = |text| SlotId::normalized_from(text).as_str().to_owned();
-        assert_eq!(normalized("inputImage"), "input_image");
-        assert_eq!(normalized("Target Position"), "target_position");
-        assert_eq!(normalized("URLPath"), "url_path");
-        assert_eq!(normalized("INPUT2"), "input2");
-        assert_eq!(normalized("input_Image"), "input_image");
-        assert_eq!(normalized("  spaced -- out  "), "spaced_out");
-        assert_eq!(normalized("blur2Radius"), "blur2_radius");
+    fn normalizing_fixes_what_snake_case_alone_leaves_invalid() {
+        assert_eq!(SlotId::normalized_from("3D Model").as_str(), "n3_d_model");
+        assert_eq!(SlotId::normalized_from("--").as_str(), "unnamed");
     }
 
     /// A normalized id must itself be valid, whatever went in.
     #[test]
     fn normalizing_always_gives_a_valid_id() {
-        for text in ["", "   ", "2d", "3D Model", "é", "__x__", "A"] {
+        for text in ["", "   ", "2d", "3D Model", "é", "__x__", "A", "inputImage"] {
             let id = SlotId::normalized_from(text);
             assert!(SlotId::new(id.as_str()).is_ok(), "{text:?} gave {id}");
         }

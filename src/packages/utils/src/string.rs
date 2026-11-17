@@ -39,9 +39,61 @@ fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
+/// `text`'s words, lowercased and joined by `_`: `inputImage` and `Target
+/// Position` give `input_image` and `target_position`. A word starts after a
+/// separator, at a lowercase-to-uppercase step, and before the last capital
+/// of a run followed by a lowercase letter (`URLPath` gives `url_path`).
+/// Anything but an ASCII letter or digit is a separator, so `Größe` gives
+/// `gr_e`; a text with no letter or digit gives `""`.
+pub fn to_snake_case(text: &str) -> String {
+    let characters: Vec<char> = text.chars().collect();
+    let mut words: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut previous: Option<char> = None;
+    for (index, &character) in characters.iter().enumerate() {
+        if !character.is_ascii_alphanumeric() {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+        } else {
+            let next_is_lowercase = characters
+                .get(index + 1)
+                .is_some_and(char::is_ascii_lowercase);
+            let starts_a_word = character.is_ascii_uppercase()
+                && previous.is_some_and(|before| {
+                    before.is_ascii_lowercase()
+                        || before.is_ascii_digit()
+                        || (before.is_ascii_uppercase() && next_is_lowercase)
+                });
+            if starts_a_word && !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            current.push(character.to_ascii_lowercase());
+        }
+        previous = Some(character);
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words.join("_")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_snake_case_splits_words_at_case_changes_and_separators() {
+        assert_eq!(to_snake_case("inputImage"), "input_image");
+        assert_eq!(to_snake_case("Target Position"), "target_position");
+        assert_eq!(to_snake_case("URLPath"), "url_path");
+        assert_eq!(to_snake_case("INPUT2"), "input2");
+        assert_eq!(to_snake_case("input_Image"), "input_image");
+        assert_eq!(to_snake_case("  spaced -- out  "), "spaced_out");
+        assert_eq!(to_snake_case("blur2Radius"), "blur2_radius");
+        assert_eq!(to_snake_case("Größe"), "gr_e");
+        assert_eq!(to_snake_case("--"), "");
+    }
 
     #[test]
     fn is_snake_case_accepts_valid_names() {
