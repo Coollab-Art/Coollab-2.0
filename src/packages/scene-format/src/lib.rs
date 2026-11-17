@@ -41,7 +41,7 @@ pub trait SceneFormat:
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
 
-    /// The pins of `self`: cheap - an ISF parses its header, no code. Also
+    /// What `self` takes and gives: cheap - an ISF parses its header, no code. Also
     /// what loaded differently from what the source asked for, for the app
     /// to show.
     fn interface(&self) -> Result<(Interface, Vec<Error>)>;

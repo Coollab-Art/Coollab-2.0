@@ -322,7 +322,7 @@ impl EditorState {
             .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
         for (graph, (id, node)) in nodes {
             for pin in node.payload.input_pins() {
-                let Some(metadata) = &pin.editing else {
+                let Some(metadata) = &pin.editing_spec else {
                     continue; // Only a wire can feed it.
                 };
                 let input = input_id(pin.contract.id.as_str());

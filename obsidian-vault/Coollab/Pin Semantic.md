@@ -2,8 +2,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What exists instead today
 
-- Roles are recovered by name convention: `inputImage` means post-process in the scene library, `startImage`/`endImage`/`progress` a transition (`106-Compile Functions Return IrNode.md`, which chose the convention over a half-built semantic system serving only the linker).
-- `compiler`'s `signature.rs` has a `TODO(PinSemantic)` for the signature type the semantics define; `coollab-scenes` leaves the kinds of scenes (generators, modifiers, transitions) to them.
+- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). Graph parameters (`DtnParameter`) and compiler pins carry no role yet: that comes with forwarding.
 
 ## What waits for it
 
@@ -24,7 +23,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## Decided, not built: `Value` reshaped to the slot types
 
-The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`). The pins switch to the input and output contracts in one pass with this reshape of `Value`, which goes through the same pins (the typed pin payloads, `DtnConstant`, `ubo_encoding`, the ISF importer, the editor):
+The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`), and the `Value` variants already carry the kinds' names (`248-Scenes Declare Slots.md`). What a value stores beyond its kind - its width, unit and colour space - waits for the compiler's conversion ops, until which every value stays 64-bit with a canonical unit:
 - One variant per type (`Number`, `Normalized`, `Angle`, `SdrColor`, `Color`...), generated from the same list as `TypeKind` and `Encoding`, so a value knows its type: a constant's output type becomes exact, the editor picks a widget from the value alone, and a Match node narrowing a supertype reads it.
 	- => NO, one variant per representation (`Float { value, unit }` shared by `Number`, `Angle`, `Length`): a value could not say its type, and a unit could mismatch it.
 	- => NO, a `{ kind, payload, encoding }` struct: it needs a runtime check that its parts agree.
@@ -33,5 +32,5 @@ The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`). The pins
 	- => NO, only 32 and 64-bit widths on the CPU: an exception to the rule, and a round trip through `f32` for 8-bit data.
 - Absence is `Option<Value>` (`Data::Option` at runtime); `Value::WithAlpha { value, alpha }` and `Value::Infinite` hold the other wrappers. An image or a buffer carries its exact type in a field its producer sets (a PNG decoder says `SdrColor`): a float texture can hold an SDR image, so the format can't tell.
 - `SlotType::accepts(&Value)`, through which every write into the value store goes.
-- `Slot`: a contract plus its label, description, `slow_to_change` and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
+- `InputSlot` exists (a contract, a label, a description and its editing information, still a `ValueMetadata`); still to come: its `slow_to_change`, a contract on compiler pins too (with forwarding, its first reader), and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
 - A `Domain` is written in its slot's own type, its bounds being values of that type: an `Integer`'s are integers (inclusive only; an `f64` can't hold every `i64`), an `Angle`'s carry their unit, a `Duration`'s are durations. The same holds for the editing spec's default, soft range and step. By the type, not the encoding: an input accepts several encodings, and its domain can't depend on which arrives. Today's `f64` bounds stand in until `Value` can hold them.

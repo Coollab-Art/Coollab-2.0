@@ -257,7 +257,7 @@ pub enum Placeholder {
 impl Placeholder {
     /// What stands in for a pending output of `data_type`, if anything does.
     pub fn of_data_type(data_type: &DataType) -> Option<Self> {
-        match data_type.clone() {
+        match *data_type {
             DataType::IMAGE => Some(Placeholder::TransparentImage),
             DataType::FONT_SYSTEM => Some(Placeholder::DefaultFont),
             _ => None,

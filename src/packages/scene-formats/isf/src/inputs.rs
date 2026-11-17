@@ -301,7 +301,8 @@ where
 
 /// Declares the shader-side UBO field for one non-image ISF input and records
 /// the producer feeding it, bridged through an explicit `DtnConvertTo` to the
-/// authoring type its shader type is fed by (e.g. Bool -> Int, Color -> Vec4).
+/// authoring type its uniform encoding is fed by (e.g. Bool -> Integer, Color ->
+/// Vector4).
 /// See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,

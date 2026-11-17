@@ -50,6 +50,7 @@ use egui_noodle::{Graph, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
+use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::{Result, ResultExt};
@@ -165,7 +166,7 @@ impl Document {
 
     /// The pins of a node placing `scene`; `None` when it is not there, or
     /// does not load.
-    pub fn interface(&self, scene: SceneId) -> Option<&slots::Interface> {
+    pub fn interface(&self, scene: SceneId) -> Option<&Interface> {
         self.callable_scenes.interface(scene).map(Arc::as_ref)
     }
 

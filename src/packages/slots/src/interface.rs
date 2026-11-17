@@ -1,5 +1,9 @@
 use crate::prelude::ValueMetadata;
-use crate::{Archetype, InputSlotContract, OutputSlotContract, Signature};
+use crate::{
+    ArchetypePart, Encoding, InputSlotContract, OutputSlotContract, Role, Signature, SlotId,
+    SlotType,
+};
+use utils::Result;
 
 /// An input as its author declares it: what binds the compiled code, and
 /// what only the UI reads.
@@ -9,7 +13,7 @@ pub struct InputSlot {
     pub label: Option<String>,
     pub description: Option<String>,
     // TODO(Slots) an `EditingSpec`, grown out of `ValueMetadata`.
-    pub editing: Option<ValueMetadata>,
+    pub editing_spec: Option<ValueMetadata>,
 }
 
 /// An output as its author declares it.
@@ -34,7 +38,7 @@ impl InputSlot {
             contract,
             label: None,
             description: None,
-            editing: None,
+            editing_spec: None,
         }
     }
 
@@ -52,9 +56,25 @@ impl OutputSlot {
             description: None,
         }
     }
+
+    /// Falls back to the id.
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(self.contract.id.as_str())
+    }
 }
 
 impl Interface {
+    /// No input, an image out: produced in `produces`, or in an encoding
+    /// known only once it is made.
+    pub fn image_generator(produces: Option<Encoding>) -> Result<Self> {
+        let output = OutputSlotContract::new(SlotId::new("image")?, SlotType::IMAGE, produces)
+            .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
+        Ok(Self {
+            inputs: Vec::new(),
+            outputs: vec![OutputSlot::new(output)],
+        })
+    }
+
     pub fn signature(&self) -> Signature {
         Signature {
             inputs: self
@@ -70,7 +90,16 @@ impl Interface {
         }
     }
 
-    pub fn archetype(&self) -> Option<Archetype> {
-        self.signature().archetype()
+    pub fn input(&self, id: &str) -> Option<&InputSlot> {
+        self.inputs
+            .iter()
+            .find(|input| input.contract.id.as_str() == id)
+    }
+
+    /// The input playing `part`; archetype parts are played once at most.
+    pub fn input_playing(&self, part: ArchetypePart) -> Option<&InputSlot> {
+        self.inputs
+            .iter()
+            .find(|input| input.contract.role == Some(Role::Archetype(part)))
     }
 }

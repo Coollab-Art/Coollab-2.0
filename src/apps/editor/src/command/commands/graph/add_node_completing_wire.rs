@@ -5,7 +5,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, first_image_input_of, image_output_of};
+use crate::document::{Edit, image_output_of, primary_image_input_of};
 use crate::node_graph::DanglingWire;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -38,7 +38,7 @@ impl Command for AddNodeCompletingWire {
             .placing
             .interface(ctx)
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let image_input = first_image_input_of(interface);
+        let image_input = primary_image_input_of(interface);
         let image_output = image_output_of(interface).map(|output| OutPin { node: id, output });
         let authored = placed_node(ctx, &self.placing)?;
         ctx.apply(Edit::AddNode {

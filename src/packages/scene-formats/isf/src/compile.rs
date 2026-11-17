@@ -1,7 +1,7 @@
-//! ISF compilation orchestrator: an ISF's interface read from its header
-//! (`interface::interface_of`), and its shader source (+ optional vertex shader) driven
-//! through the stages declared below into a graph ([`add_isf_nodes`]), its
-//! passes' shaders compiled on slices of the task compiling it.
+//! ISF compilation orchestrator: an ISF's shader source (+ optional vertex
+//! shader) driven through the stages declared below into a graph
+//! ([`add_isf_nodes`]), its passes' shaders compiled on slices of the task
+//! compiling it.
 
 use super::glsl_transforms::isf_v1_to_v2;
 use super::inputs::{
@@ -16,7 +16,6 @@ use compiler::GlslUniformBlock;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
-
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
 };

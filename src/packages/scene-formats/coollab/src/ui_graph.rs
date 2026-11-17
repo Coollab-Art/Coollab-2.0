@@ -95,7 +95,7 @@ pub fn build_data_graph(
 }
 
 /// One node into the graph, its inputs wired or filled in, and its scene's
-/// signature warnings.
+/// interface warnings.
 fn add_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,

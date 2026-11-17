@@ -12,7 +12,7 @@ pub struct Domain {
     max: Bound,
 }
 
-// TODO(Slots) bounds as values of the slot's own type (integers for an `Integer`, an `Angle` with its unit) once `Value` is reshaped to the slot types.
+// TODO(Slots) bounds as values of the slot's own type (integers for an `Integer`, an `Angle` with its unit) once a `Value` stores its encoding.
 /// Compared and hashed by its bits, so equality and hash agree: `-0.0` and
 /// `0.0` are two bounds, which costs at worst one more content id.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -32,6 +32,12 @@ impl Domain {
     pub const UNIT: Domain = Domain {
         min: Bound::Inclusive(0.0),
         max: Bound::Inclusive(1.0),
+    };
+
+    /// [0, infinity).
+    pub const NON_NEGATIVE: Domain = Domain {
+        min: Bound::Inclusive(0.0),
+        max: Bound::Unbounded,
     };
 
     /// Errors on a `NaN` bound, or a `min` above `max`.

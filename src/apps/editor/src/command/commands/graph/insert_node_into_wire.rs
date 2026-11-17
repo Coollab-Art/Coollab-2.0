@@ -5,7 +5,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
     CommandQueue, Risk, StaticRisk,
 };
-use crate::document::{Edit, GraphNode, NodeId, first_image_input_of, image_output_of};
+use crate::document::{Edit, GraphNode, NodeId, image_output_of, primary_image_input_of};
 use crate::node_graph::GraphContent;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
@@ -29,10 +29,12 @@ pub struct InsertNodeIntoWire {
 
 impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let pins = self
-            .placing
-            .interface(ctx)
-            .map(|interface| (first_image_input_of(interface), image_output_of(interface)));
+        let pins = self.placing.interface(ctx).map(|interface| {
+            (
+                primary_image_input_of(interface),
+                image_output_of(interface),
+            )
+        });
         let Some((Some(image_input), Some(image_output))) = pins else {
             // `availability` refuses this; reaching it means it was skipped.
             return Err(utils::internal_error!(
@@ -99,7 +101,7 @@ impl Command for InsertNodeIntoWire {
         let Some(interface) = self.placing.interface(ctx) else {
             return self.placing.require(ctx);
         };
-        if first_image_input_of(interface).is_none() || image_output_of(interface).is_none() {
+        if primary_image_input_of(interface).is_none() || image_output_of(interface).is_none() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",

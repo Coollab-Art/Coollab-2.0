@@ -446,9 +446,9 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
-/// `(from, to, progress) -> image`, a placeholder pass drawing over `from`
-/// - enough to exercise the unit boundary, where the
-/// picture is the snapshot suite's business.
+/// `(from, to, progress) -> image`, a placeholder pass drawing over `from`:
+/// enough to exercise the unit boundary, where the picture is the snapshot
+/// suite's business.
 fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
     let from = transition.add_parameter::<DtyImage>("from");

@@ -63,14 +63,12 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     // Labelled after the file, which names the variables of its unwired pins.
     let (mut node, _) = scene.place(isf_stem).context("Loading failed")?;
 
-    let transition_to = scene
-        .interface()?
-        .inputs
-        .iter()
-        .find(|input| input.contract.role == Some(Role::Archetype(ArchetypePart::TransitionTo)))
-        .map(|input| input.contract.id.to_string());
+    let interface = scene.interface()?;
     plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
-        let image = test_image_for(transition_to.as_deref() == Some(pin_name));
+        let role = interface
+            .input(pin_name)
+            .and_then(|input| input.contract.role.as_ref());
+        let image = test_image_for(role);
         let mut load = DtnLoadImage::new();
         load.label = Some(format!("ISF test image for {pin_name}"));
         load.path
@@ -87,11 +85,12 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
 /// Keyed on the input's role, not the test's group, so that a transition gets
 /// two distinguishable images wherever it is filed - see
 /// `161-ISF Transition Tests.md`. `drive.mjs` mirrors this mapping.
-fn test_image_for(is_transition_to: bool) -> PathBuf {
+fn test_image_for(role: Option<&Role>) -> PathBuf {
     let tests_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if is_transition_to {
-        tests_root.join("test-images/test_pattern_horizontal.png")
-    } else {
-        tests_root.join("src/isf_tests/isf_test_image.png")
+    match role {
+        Some(Role::Archetype(ArchetypePart::TransitionTo)) => {
+            tests_root.join("test-images/test_pattern_horizontal.png")
+        }
+        _ => tests_root.join("src/isf_tests/isf_test_image.png"),
     }
 }

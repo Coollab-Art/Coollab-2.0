@@ -2,7 +2,7 @@
 
 *2026 November 17*
 
-A pin's meaning was spread across its `DataType`, a per-type `ValueMetadata`, its name (transitions were found by name) and the frontend's habits. The `slots` crate now holds one vocabulary for what a node, a scene or a function declares it takes and gives: an `InputSlotContract` and an `OutputSlotContract` (an id, a `SlotType`, the encodings accepted or produced, an optional `Role` and `Domain`, and for an input a `used_when` condition and `compile_time`), a function's `Signature` listing them, and `plug`, which says what connecting two slots takes. Nothing uses it yet: the pins switch to it, and `Value` is reshaped to match, in one later pass.
+A pin's meaning was spread across its `DataType`, a per-type `ValueMetadata`, its name (transitions were found by name) and the frontend's habits. The `slots` crate now holds one vocabulary for what a node, a scene or a function declares it takes and gives: an `InputSlotContract` and an `OutputSlotContract` (an id, a `SlotType`, the encodings accepted or produced, an optional `Role` and `Domain`, and for an input a `used_when` condition and `compile_time`), a function's `Signature` listing them, and `plug`, which says what connecting two slots takes. ~~Nothing uses it yet: the pins switch to it, and `Value` is reshaped to match, in one later pass.~~ Scenes declare it, and the runtime's data types are built on it: `248-Scenes Declare Slots.md`.
 
 ## Alternatives considered
 

@@ -110,13 +110,12 @@ pub enum IntWidth {
     I32,
     I64,
     U32,
-    U64,
 }
 
 impl IntWidth {
     pub fn is_unsigned(self) -> bool {
         match self {
-            IntWidth::U32 | IntWidth::U64 => true,
+            IntWidth::U32 => true,
             IntWidth::I32 | IntWidth::I64 => false,
         }
     }
@@ -158,7 +157,7 @@ pub enum AngleUnit {
     Turns,
 }
 
-// TODO(Slots) the length units the nodes need (a fraction of the render size's height, as shaders measure?) are settled when the pins switch to slots.
+// TODO(Slots) the length units the nodes need (a fraction of the render size's height, as shaders measure?) are settled when the nodes' pins carry slot contracts.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum LengthUnit {
     Pixels,
@@ -187,7 +186,38 @@ impl Encoding {
             | Encoding::IntVector2(width)
             | Encoding::IntVector3(width)
             | Encoding::IntVector4(width) => width.is_unsigned(),
-            _ => false,
+            Encoding::Number(_)
+            | Encoding::Normalized(_)
+            | Encoding::SignedNormalized(_)
+            | Encoding::Bool(_)
+            | Encoding::Text
+            | Encoding::RichText
+            | Encoding::Path
+            | Encoding::Enum
+            | Encoding::Event(_)
+            | Encoding::SdrColor { .. }
+            | Encoding::Color { .. }
+            | Encoding::Angle { .. }
+            | Encoding::Phase(_)
+            | Encoding::Length { .. }
+            | Encoding::Position2D { .. }
+            | Encoding::Position3D { .. }
+            | Encoding::Displacement2D { .. }
+            | Encoding::Direction2D(_)
+            | Encoding::Direction3D(_)
+            | Encoding::Rotation2D { .. }
+            | Encoding::Frequency(_)
+            | Encoding::Size2D { .. }
+            | Encoding::TimePoint(_)
+            | Encoding::Duration(_)
+            | Encoding::Date
+            | Encoding::Depth(_)
+            | Encoding::RelativeDepth(_)
+            | Encoding::Vector2(_)
+            | Encoding::Vector3(_)
+            | Encoding::Vector4(_)
+            | Encoding::Matrix3(_)
+            | Encoding::Matrix4(_) => false,
         }
     }
 

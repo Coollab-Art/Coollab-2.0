@@ -1,8 +1,8 @@
 use crate::data_graph::DataNode;
 use crate::ir::{UboLayout, impl_ir_node};
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
+use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::*;
-use runtime::operations::uniform_encoding::feeding_data_type;
 use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
@@ -39,7 +39,7 @@ impl DtnUniformBuffer {
             .fields
             .iter()
             .map(|field| {
-                InputPin::new_typed(field.name.clone(), feeding_data_type(&field.encoding))
+                InputPin::new_typed(field.name.clone(), authoring_data_type_of(field.encoding))
             })
             .collect();
         Self {

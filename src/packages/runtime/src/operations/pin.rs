@@ -1,4 +1,6 @@
 use slots::{Shape, SimpleType, SlotType, TypeKind};
+use std::fmt;
+
 /// Index of an operation in `Function::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
@@ -14,7 +16,8 @@ pub struct VariableIndex(pub usize);
 /// Everything a pin of an op can read: the output of an op before it, or a
 /// value that enters the function from elsewhere, resolved on reference and
 /// never executed. The generated counterpart of compiler's
-/// `OutputPinAddress`. See `85-IrGraph and OpList.md`.
+/// `OutputPinAddress`. See `85-IrGraph and OpList.md` and
+/// `248-Scenes Declare Slots.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operand {
     Op {
@@ -77,7 +80,7 @@ macro_rules! impl_static_pin_kind {
     )* } };
 }
 
-/// One `DataType::default_metadata` match arm. Split out so the `Enum` variant
+/// One `DataType::default_metadata` branch. Split out so the `Enum` variant
 /// (matched by its literal identifier) can opt out: a dropdown's options are its
 /// domain and there is no meaningful `EnumMetadata::default()`.
 macro_rules! value_kind_default_metadata {
@@ -103,10 +106,6 @@ macro_rules! value_kind_data_type {
         DataType::Slot(SlotType::single(TypeKind::$variant))
     };
 }
-
-/// What an image is, as a slot: colour with alpha.
-pub const IMAGE_SLOT_TYPE: SlotType =
-    SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
 
 /// Pin data-type markers + their runtime `DataType` view. The phantom data type
 /// on `InputPin`/`OutputPin` gives compile-time wiring safety. Markers are
@@ -158,7 +157,7 @@ macro_rules! define_pin_data_types {
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
         /// and connection validation: a slot type, or plumbing that never meets
         /// a user (a shader, a pipeline) and so has no role, encoding or editing
-        /// hint. See `247-Slot Types.md`.
+        /// hint. See `248-Scenes Declare Slots.md`.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Slot(SlotType),
@@ -191,7 +190,7 @@ macro_rules! define_pin_data_types {
         }
 
         impl DataType {
-            pub const IMAGE: DataType = DataType::Slot(IMAGE_SLOT_TYPE);
+            pub const IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
             /// A mono audio buffer.
             pub const BUFFER: DataType =
@@ -377,6 +376,22 @@ impl<Inner: PinType> PinType for DtyOption<Inner> {
                 .map(Some)
                 .map_err(|inner| Box::new(Data::Option(Some(inner)))),
             other => Err(Box::new(other)),
+        }
+    }
+}
+
+/// For a user: the slot type, or the plumbing kind.
+impl fmt::Display for DataType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DataType::Slot(slot_type) => slot_type.fmt(formatter),
+            DataType::Plumbing { kind, optional } => {
+                if *optional {
+                    write!(formatter, "optional {kind:?}")
+                } else {
+                    write!(formatter, "{kind:?}")
+                }
+            }
         }
     }
 }

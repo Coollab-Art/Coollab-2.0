@@ -37,7 +37,6 @@ pub mod prelude;
 mod state;
 mod text;
 mod typed_value;
-pub mod uniform_encoding;
 mod value;
 
 pub use audio::*;

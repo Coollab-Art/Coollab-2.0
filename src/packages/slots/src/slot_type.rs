@@ -1,5 +1,6 @@
 use crate::SlotId;
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
@@ -22,7 +23,7 @@ pub struct SimpleType {
 }
 
 /// What wraps a slot's kind.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Wrappers {
     pub with_alpha: bool,
@@ -112,6 +113,9 @@ pub struct Member {
 }
 
 impl SlotType {
+    /// What an image is: a colour with alpha.
+    pub const IMAGE: SlotType = SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
+
     /// One value of `kind`, with no wrapper.
     pub const fn single(kind: TypeKind) -> Self {
         SlotType::Simple(SimpleType::single(kind))
@@ -127,6 +131,20 @@ impl SlotType {
             bundle,
             optional: false,
         }
+    }
+
+    /// The kind of a single value, wrapped or not; `None` for a shaped type
+    /// or a Bundle.
+    pub fn single_kind(&self) -> Option<&TypeKind> {
+        self.as_simple()
+            .filter(|simple| simple.shape() == Shape::Single)
+            .map(SimpleType::kind)
+    }
+
+    /// Of any kind, wrapped or not.
+    pub fn is_image(&self) -> bool {
+        self.as_simple()
+            .is_some_and(|simple| simple.shape() == Shape::Image)
     }
 
     pub fn optional(self) -> Self {
@@ -174,6 +192,56 @@ impl SlotType {
     }
 }
 
+impl Wrappers {
+    pub const NONE: Wrappers = Wrappers {
+        with_alpha: false,
+        maybe_infinite: false,
+        optional: false,
+    };
+}
+
+impl Default for Wrappers {
+    fn default() -> Self {
+        Wrappers::NONE
+    }
+}
+
+/// For a user: `optional Image<Color with alpha>`.
+impl fmt::Display for SlotType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (optional, described) = match self {
+            SlotType::Simple(simple) => {
+                let wrappers = simple.wrappers();
+                let mut element = format!("{:?}", simple.kind());
+                if wrappers.with_alpha {
+                    element += " with alpha";
+                }
+                if wrappers.maybe_infinite {
+                    element += " or infinity";
+                }
+                let described = match simple.shape() {
+                    Shape::Single => element,
+                    shape => format!("{shape:?}<{element}>"),
+                };
+                (wrappers.optional, described)
+            }
+            SlotType::Bundle { bundle, optional } => {
+                let members: Vec<&str> = bundle
+                    .members()
+                    .iter()
+                    .map(|member| member.id.as_str())
+                    .collect();
+                (*optional, format!("Bundle{{{}}}", members.join(", ")))
+            }
+        };
+        if optional {
+            write!(formatter, "optional {described}")
+        } else {
+            formatter.write_str(&described)
+        }
+    }
+}
+
 impl SimpleType {
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
@@ -200,11 +268,7 @@ impl SimpleType {
         Self {
             kind,
             shape,
-            wrappers: Wrappers {
-                with_alpha: false,
-                maybe_infinite: false,
-                optional: false,
-            },
+            wrappers: Wrappers::NONE,
         }
     }
 

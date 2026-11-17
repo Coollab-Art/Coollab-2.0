@@ -64,6 +64,7 @@ mod parsing;
 mod plug_inputs;
 #[cfg(test)]
 mod test_utils;
+mod uniform_field;
 
 pub mod data_graph;
 pub mod gpu_helpers;

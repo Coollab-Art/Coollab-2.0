@@ -259,11 +259,7 @@ impl Signature {
                 "whether it is used depends, through `{controlling}`, on itself"
             ));
         }
-        let target_kind = target
-            .slot_type
-            .as_simple()
-            .filter(|simple| simple.shape() == Shape::Single)
-            .map(|simple| simple.kind());
+        let target_kind = target.slot_type.single_kind();
         match (target_kind, options) {
             (Some(TypeKind::Bool), None) => Ok(()),
             (Some(TypeKind::Enum), Some(options)) => {
@@ -346,9 +342,8 @@ fn verify_unsigned(declared: &[Encoding], domain: Option<&Domain>) -> Result<()>
     if !declared.iter().any(Encoding::is_unsigned) {
         return Ok(());
     }
-    let non_negative = Domain::new(crate::Bound::Inclusive(0.0), crate::Bound::Unbounded)?;
     match domain {
-        Some(domain) if non_negative.contains(domain) => Ok(()),
+        Some(domain) if Domain::NON_NEGATIVE.contains(domain) => Ok(()),
         _ => Err(
             user_error!("an unsigned encoding needs a domain at or above 0")
                 .fix("declare its domain, or a signed width"),
@@ -548,7 +543,7 @@ mod tests {
                 vec![Encoding::Integer(IntWidth::U32)],
             )
         };
-        let natural = Domain::new(crate::Bound::Inclusive(0.0), crate::Bound::Unbounded).unwrap();
+        let natural = Domain::NON_NEGATIVE;
         assert!(signature(vec![count(Some(natural))]).verify().is_ok());
         assert!(signature(vec![count(None)]).verify().is_err());
         let any_sign = Domain::inclusive(-1.0, 1.0).unwrap();

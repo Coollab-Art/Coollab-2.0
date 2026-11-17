@@ -96,6 +96,8 @@ fn write_ubo_bytes(value: ValueRef, encoding: &Encoding, buffer: &mut Vec<u8>) -
             write_ints(buffer, [value.0], as_shader_uint)?;
         }
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
+        // TODO(PinSemantic) reached only once reflection can declare a `Bool`
+        // field: it sees a `uint`, an `Integer`.
         (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
             buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.0)));
         }

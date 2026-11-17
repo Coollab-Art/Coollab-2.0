@@ -1,18 +1,18 @@
 //! An ISF's interface, read from its header. ISF's names for a transition's
 //! and an effect's inputs become archetype roles here, so nothing downstream
-//! matches ISF names.
+//! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::inputs::value_metadata_of_input_type;
 use super::parse as isf;
-use runtime::operations::prelude::{DataType, IMAGE_SLOT_TYPE};
 use slots::prelude::ValueMetadata;
 use slots::{
-    ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InputSlot, InputSlotContract,
-    Interface, OptionId, OutputSlot, OutputSlotContract, Role, SlotId,
+    Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InputSlot,
+    InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role, SlotId, SlotType,
 };
-use utils::{OptionExt, Result, ResultExt};
+use utils::{Result, ResultExt, internal_error};
 
-const IMAGE_ENCODING: Encoding = Encoding::Color {
+/// How the passes store an image, and how a colour uniform holds a colour.
+const COLOR_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F32,
     space: ColorSpace::LinearSrgb,
 };
@@ -22,105 +22,94 @@ const IMAGE_ENCODING: Encoding = Encoding::Color {
 /// it by. A slot's id is its ISF name normalized.
 pub(crate) fn interface_of(isf: &isf::ParsedIsf) -> Result<(Interface, Vec<String>)> {
     let inputs = &isf.header.INPUTS;
-    let archetype = IsfArchetype::of(inputs);
-    let output_id = SlotId::normalized_from("image");
+    let archetype = archetype_of(inputs);
+    let output_id = SlotId::new("image")?;
     let ids = SlotId::normalized_distinct(
         inputs.iter().map(|input| input.NAME.as_str()),
         std::slice::from_ref(&output_id),
     );
-    let mut slots = Vec::new();
-    let mut names = Vec::new();
+    let mut input_slots = Vec::new();
+    let mut isf_names = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
-        let role = archetype.role_of(&input.NAME).map(Role::Archetype);
+        let role = part_played_by(archetype, &input.NAME).map(Role::Archetype);
         let slot =
             input_slot(input, id, role).with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
-            slots.push(slot);
-            names.push(input.NAME.clone());
+            input_slots.push(slot);
+            isf_names.push(input.NAME.clone());
         }
     }
-    let output = OutputSlotContract::new(output_id, IMAGE_SLOT_TYPE, Some(IMAGE_ENCODING))
-        .with_role(Role::Archetype(archetype.output_part()));
+    let output = OutputSlotContract::new(output_id, SlotType::IMAGE, Some(COLOR_ENCODING))
+        .with_role(Role::Archetype(output_part(archetype)));
     let interface = Interface {
-        inputs: slots,
+        inputs: input_slots,
         outputs: vec![OutputSlot::new(output)],
     };
     interface.signature().verify()?;
-    Ok((interface, names))
+    Ok((interface, isf_names))
 }
 
-/// What the ISF spec makes a shader by the names of its inputs: a transition
-/// takes `startImage`, `endImage` and `progress`, an effect `inputImage`.
-#[derive(Clone, Copy)]
-enum IsfArchetype {
-    Generator,
-    Effect,
-    Transition,
+/// The kind of shader the ISF spec infers from the names of its inputs: a
+/// transition takes `startImage`, `endImage` and `progress`, an effect (a
+/// modifier) `inputImage`, and anything else is a generator.
+fn archetype_of(inputs: &[isf::VariableBlueprint]) -> Archetype {
+    let has = |name: &str, is_wanted_type: fn(&isf::InputType) -> bool| {
+        inputs
+            .iter()
+            .any(|input| input.NAME == name && is_wanted_type(&input.input_type))
+    };
+    let is_image = |input_type: &isf::InputType| matches!(input_type, isf::InputType::Image {});
+    let is_float = |input_type: &isf::InputType| matches!(input_type, isf::InputType::Float { .. });
+    if has("startImage", is_image) && has("endImage", is_image) && has("progress", is_float) {
+        Archetype::Transition
+    } else if has("inputImage", is_image) {
+        Archetype::Modifier
+    } else {
+        Archetype::Generator
+    }
 }
 
-impl IsfArchetype {
-    fn of(inputs: &[isf::VariableBlueprint]) -> Self {
-        let has = |name: &str, is_wanted_type: fn(&isf::InputType) -> bool| {
-            inputs
-                .iter()
-                .any(|input| input.NAME == name && is_wanted_type(&input.input_type))
-        };
-        let is_image = |input_type: &isf::InputType| matches!(input_type, isf::InputType::Image {});
-        let is_float =
-            |input_type: &isf::InputType| matches!(input_type, isf::InputType::Float { .. });
-        if has("startImage", is_image) && has("endImage", is_image) && has("progress", is_float) {
-            IsfArchetype::Transition
-        } else if has("inputImage", is_image) {
-            IsfArchetype::Effect
-        } else {
-            IsfArchetype::Generator
-        }
+fn part_played_by(archetype: Archetype, input_name: &str) -> Option<ArchetypePart> {
+    match (archetype, input_name) {
+        (Archetype::Transition, "startImage") => Some(ArchetypePart::TransitionFrom),
+        (Archetype::Transition, "endImage") => Some(ArchetypePart::TransitionTo),
+        (Archetype::Transition, "progress") => Some(ArchetypePart::TransitionProgress),
+        (Archetype::Modifier, "inputImage") => Some(ArchetypePart::ModifierInput),
+        _ => None,
     }
+}
 
-    fn role_of(self, input_name: &str) -> Option<ArchetypePart> {
-        match (self, input_name) {
-            (IsfArchetype::Transition, "startImage") => Some(ArchetypePart::TransitionFrom),
-            (IsfArchetype::Transition, "endImage") => Some(ArchetypePart::TransitionTo),
-            (IsfArchetype::Transition, "progress") => Some(ArchetypePart::TransitionProgress),
-            (IsfArchetype::Effect, "inputImage") => Some(ArchetypePart::ModifierInput),
-            _ => None,
-        }
-    }
-
-    fn output_part(self) -> ArchetypePart {
-        match self {
-            IsfArchetype::Generator => ArchetypePart::GeneratorOutput,
-            IsfArchetype::Effect => ArchetypePart::ModifierOutput,
-            IsfArchetype::Transition => ArchetypePart::TransitionOutput,
+/// `archetype_of` makes only these three.
+fn output_part(archetype: Archetype) -> ArchetypePart {
+    match archetype {
+        Archetype::Transition => ArchetypePart::TransitionOutput,
+        Archetype::Modifier => ArchetypePart::ModifierOutput,
+        Archetype::Generator | Archetype::Analyzer | Archetype::Sink | Archetype::Blend => {
+            ArchetypePart::GeneratorOutput
         }
     }
 }
 
-/// The slot an ISF input declares, typed by its logical data type, carrying
-/// its label and its editing metadata (range, default, options). Audio inputs
-/// declare none: they become capture nodes.
+/// The slot an ISF input declares, carrying its label and its editing
+/// metadata (range, default, options). Audio inputs declare none: they become
+/// capture nodes.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
 ) -> Result<Option<InputSlot>> {
-    let (slot_type, encoding, editing) = match &input.input_type {
+    let (slot_type, encoding, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} => (IMAGE_SLOT_TYPE, IMAGE_ENCODING, None),
+        isf::InputType::Image {} => (SlotType::IMAGE, COLOR_ENCODING, None),
         input_type => {
+            let encoding = value_encoding(input_type)?;
             let metadata = value_metadata_of_input_type(input_type)?;
-            let slot_type = DataType::of_value(&metadata.default_value())
-                .as_slot()
-                .with_internal_context(|| {
-                    format!("a {} value is no slot", metadata.variant_name())
-                })?
-                .clone();
-            (slot_type, value_encoding(input_type)?, Some(metadata))
+            (SlotType::single(encoding.kind()), encoding, Some(metadata))
         }
     };
     let mut contract = InputSlotContract::new(id, slot_type, vec![encoding]);
     contract.role = role;
-    if let Some(ValueMetadata::Enum(metadata)) = &editing {
+    if let Some(ValueMetadata::Enum(metadata)) = &editing_spec {
         contract.options = OptionId::normalized_distinct(
             metadata
                 .options
@@ -133,12 +122,15 @@ fn input_slot(
         contract,
         label: Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone())),
         description: None,
-        editing,
+        editing_spec,
     }))
 }
 
-/// The uniform encoding an ISF value input is declared with: a GLSL `bool`
-/// can't be in a uniform block, so a bool is a `uint`.
+/// The encoding an ISF value input's slot accepts, which says its kind: the
+/// 32-bit value its shader reads. Not the uniform field that holds it, which
+/// `glsl_utils::ubo_encoding` declares in GLSL's own types (a colour as a
+/// `vec4`, an enum as an `int`, a bool as a `uint`, since GLSL forbids `bool`
+/// in a uniform block).
 fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
     Ok(match input_type {
         isf::InputType::Float { .. } => Encoding::Number(FloatWidth::F32),
@@ -146,16 +138,11 @@ fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
         isf::InputType::Event {} => Encoding::Event(BoolWidth::U32),
         isf::InputType::Long { .. } => Encoding::Enum,
         isf::InputType::Point2D { .. } => Encoding::Vector2(FloatWidth::F32),
-        isf::InputType::Color { .. } => Encoding::Color {
-            width: FloatWidth::F32,
-            space: ColorSpace::LinearSrgb,
-        },
+        isf::InputType::Color { .. } => COLOR_ENCODING,
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {
-            return Err(utils::internal_error!(
-                "an ISF image or audio input has no value encoding"
-            ));
+            return Err(internal_error!("an ISF image or audio input is no value"));
         }
     })
 }
@@ -180,7 +167,10 @@ mod tests {
                { "NAME": "endImage", "TYPE": "image" },
                { "NAME": "progress", "TYPE": "float" }"#,
         );
-        assert_eq!(interface.archetype(), Some(Archetype::Transition));
+        assert_eq!(
+            interface.signature().archetype(),
+            Some(Archetype::Transition)
+        );
     }
 
     /// A shader that merely has a `progress` input is no transition.
@@ -190,7 +180,7 @@ mod tests {
             r#"{ "NAME": "inputImage", "TYPE": "image" },
                { "NAME": "progress", "TYPE": "float" }"#,
         );
-        assert_eq!(interface.archetype(), Some(Archetype::Modifier));
+        assert_eq!(interface.signature().archetype(), Some(Archetype::Modifier));
         assert!(interface.inputs[1].contract.role.is_none());
     }
 

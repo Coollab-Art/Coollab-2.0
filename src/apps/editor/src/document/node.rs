@@ -7,7 +7,7 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
-use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, Role};
+use slots::{ArchetypePart, InputSlot, Interface, OutputSlot};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -15,7 +15,8 @@ use utils::{Error, user_error};
 use variables::prelude::VariableId;
 
 /// A node the user placed: what they authored on it, and the pins of the
-/// scene it places.
+/// scene it places. A pin is the editor's word for one of the scene's slots:
+/// the pin accessors hand out `InputSlot`s and `OutputSlot`s.
 #[derive(Clone, Debug)]
 pub struct GraphNode {
     pub(super) authored: AuthoredNode,
@@ -26,7 +27,7 @@ pub struct GraphNode {
     /// `210-Authored and Live Values.md`. A value whose pin is gone after a
     /// reload stays, like a wire into a missing input.
     pub(super) pin_values: BTreeMap<InputId, Value>,
-    /// The pins of the scene it places. Derived, never edited: taken from
+    /// The slots of the scene it places. Derived, never edited: taken from
     /// the same `CallableScene` compilation places, so the pins drawn and the
     /// pins compiled cannot disagree. `None` while the scene is missing or
     /// does not load (its source no longer parses), which callers must read
@@ -136,7 +137,7 @@ impl GraphNode {
                 Cow::Owned(metadata.default_value()),
                 Some(
                     user_error!(
-                        "the value set on pin \"{}\" is a {:?}, but the pin now takes a {:?}",
+                        "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
                         pin.label(),
                         DataType::of_value(value),
                         pin.contract.slot_type
@@ -186,9 +187,9 @@ impl GraphNode {
             .flat_map(|interface| interface.outputs.iter())
     }
 
-    /// The pin an image wire plugs into - see [`first_image_input_of`].
-    pub fn first_image_input(&self) -> Option<InputId> {
-        first_image_input_of(self.interface.as_deref()?)
+    /// The pin an image wire plugs into - see [`primary_image_input_of`].
+    pub fn primary_image_input(&self) -> Option<InputId> {
+        primary_image_input_of(self.interface.as_deref()?)
     }
 
     /// The pin an image wire leaves from. `None` for a node producing no image.
@@ -213,36 +214,37 @@ pub fn output_id(name: &str) -> OutputId {
 
 /// Where a wire dropped on a node *about to be placed* would land, for the
 /// `interface` of the scene it would place. A placed one answers for itself -
-/// see [`GraphNode::first_image_input`].
+/// see [`GraphNode::primary_image_input`].
 ///
 /// The input its archetype modifies (an effect's input, a transition's
 /// "from"), else its first image input: a post-process's image is what a wire
 /// carries, and it is not always declared first. `None` for a node that takes
 /// no image.
-pub fn first_image_input_of(interface: &Interface) -> Option<InputId> {
-    let plays =
-        |pin: &&InputSlot, part: ArchetypePart| pin.contract.role == Some(Role::Archetype(part));
-    let is_image = |pin: &&InputSlot| DataType::IMAGE.as_slot() == Some(&pin.contract.slot_type);
-    let inputs = || interface.inputs.iter().filter(is_image);
-    inputs()
-        .find(|pin| {
-            plays(pin, ArchetypePart::ModifierInput) || plays(pin, ArchetypePart::TransitionFrom)
+pub fn primary_image_input_of(interface: &Interface) -> Option<InputId> {
+    interface
+        .input_playing(ArchetypePart::ModifierInput)
+        .or_else(|| interface.input_playing(ArchetypePart::TransitionFrom))
+        .filter(|pin| pin.contract.slot_type.is_image())
+        .or_else(|| {
+            interface
+                .inputs
+                .iter()
+                .find(|pin| pin.contract.slot_type.is_image())
         })
-        .or_else(|| inputs().next())
         .map(|pin| input_id(pin.contract.id.as_str()))
 }
 
 /// The pin an image wire would leave a node placing a scene of `interface`
-/// by - see [`first_image_input_of`].
+/// by - see [`primary_image_input_of`].
 pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
     interface
         .outputs
         .iter()
-        .find(|output| DataType::IMAGE.as_slot() == Some(&output.contract.slot_type))
+        .find(|output| output.contract.slot_type.is_image())
         .map(|output| output_id(output.contract.id.as_str()))
 }
 
-/// Whether `value` fits `pin`'s type.
+/// Whether `value` is exactly of `pin`'s type: no subtype, no conversion.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
     DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type)
 }

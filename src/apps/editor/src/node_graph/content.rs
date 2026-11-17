@@ -13,7 +13,7 @@ use crate::document::{
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
-use runtime::operations::prelude::DataType;
+use slots::{SlotType, TypeKind};
 use std::collections::BTreeMap;
 use std::time::Duration;
 use utils::{DurationSummary, in_milliseconds};
@@ -72,7 +72,7 @@ impl NodeContent for GraphContent<'_> {
             .map(|pin| InputSpec {
                 id: input_id(pin.contract.id.as_str()),
                 label: pin.label().to_owned(),
-                color: pin_color_for(&DataType::Slot(pin.contract.slot_type.clone())),
+                color: pin_color_for(&pin.contract.slot_type),
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -82,11 +82,8 @@ impl NodeContent for GraphContent<'_> {
         node.output_pins()
             .map(|output| OutputSpec {
                 id: output_id(output.contract.id.as_str()),
-                label: output
-                    .label
-                    .clone()
-                    .unwrap_or_else(|| output.contract.id.to_string()),
-                color: pin_color_for(&DataType::Slot(output.contract.slot_type.clone())),
+                label: output.label().to_owned(),
+                color: pin_color_for(&output.contract.slot_type),
             })
             .collect()
     }
@@ -170,30 +167,35 @@ impl NodeContent for GraphContent<'_> {
     /// A node dropped on a wire takes the wire into its image input and hands
     /// its image on. A node with no image input cannot sit on a wire.
     fn splice_pins(&mut self, node: &GraphNode) -> Option<(InputId, OutputId)> {
-        Some((node.first_image_input()?, node.image_output()?))
+        Some((node.primary_image_input()?, node.image_output()?))
     }
 }
 
 const IMAGE_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0xb0);
-const FLOAT_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0x00);
+const NUMBER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0x00);
 const BOOL_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0xb0, 0x00);
-const INT_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x70, 0x00);
-const VEC2_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0x70, 0xb0);
+const INTEGER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x70, 0x00);
+const VECTOR2_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0x70, 0xb0);
 const COLOR_PIN_COLOR: Color32 = Color32::from_rgb(0xff, 0xa5, 0x00);
 const OTHER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
 
-/// Keyed on the data type, so it colours any node's pins and not just an ISF's.
-/// A bound catch-all rather than an exhaustive list: `DataType` has a long tail
-/// of types no pin the user can see carries yet, and every one of them would
-/// land on the same arm.
-fn pin_color_for(data_type: &DataType) -> Color32 {
-    match data_type.clone() {
-        DataType::IMAGE => IMAGE_PIN_COLOR,
-        DataType::NUMBER => FLOAT_PIN_COLOR,
-        DataType::BOOL => BOOL_PIN_COLOR,
-        DataType::INTEGER => INT_PIN_COLOR,
-        DataType::VECTOR2 => VEC2_PIN_COLOR,
-        DataType::COLOR => COLOR_PIN_COLOR,
+/// Keyed on the slot type, so it colours any node's pins and not just an
+/// ISF's: an image of any kind, else a single value by its kind. A bound
+/// catch-all rather than an exhaustive list: most kinds have no colour of
+/// their own yet, and every one of them would land on the same arm.
+fn pin_color_for(slot_type: &SlotType) -> Color32 {
+    if slot_type.is_image() {
+        return IMAGE_PIN_COLOR;
+    }
+    let Some(kind) = slot_type.single_kind() else {
+        return OTHER_PIN_COLOR;
+    };
+    match kind {
+        TypeKind::Number => NUMBER_PIN_COLOR,
+        TypeKind::Bool => BOOL_PIN_COLOR,
+        TypeKind::Integer => INTEGER_PIN_COLOR,
+        TypeKind::Vector2 => VECTOR2_PIN_COLOR,
+        TypeKind::Color => COLOR_PIN_COLOR,
         _ => OTHER_PIN_COLOR,
     }
 }

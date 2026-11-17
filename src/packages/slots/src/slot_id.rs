@@ -36,8 +36,8 @@ macro_rules! impl_id {
             /// (`inputImage`), a CSV header (`Target Position`) - converted to
             /// ours, deterministically ([`to_snake_case`]). A text starting
             /// with a digit gets an `n` prefix, one with no letter or digit
-            /// gives `unnamed`. Two texts may give one id: resolving that is
-            /// the caller's, which sees them all.
+            /// gives `unnamed`. Two texts may give one id:
+            /// [`Self::normalized_distinct`] keeps them apart.
             pub fn normalized_from(text: &str) -> Self {
                 let words = to_snake_case(text);
                 Self(match words.chars().next() {
@@ -47,8 +47,8 @@ macro_rules! impl_id {
                 })
             }
 
-            /// [`Self::normalized_from`] each of `texts`, the ones that would
-            /// repeat an earlier id or one of `taken` suffixed `_2`, `_3`...
+            /// Normalizes each of `texts`, suffixing `_2`, `_3`... any id that
+            /// repeats an earlier one or one of `taken`.
             pub fn normalized_distinct<'a>(
                 texts: impl IntoIterator<Item = &'a str>,
                 taken: &[Self],

@@ -1,20 +1,23 @@
-//! What a shader's uniform field is, as an `Encoding`: the 32-bit width a
-//! shader holds, as opposed to the 64-bit value the user wires in the graph.
-//! Narrowing between them happens in one place, `write_ubo_bytes`. See
-//! `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
+//! What a shader's uniform field is declared as, from the `Encoding` it
+//! holds: its GLSL type, and the authoring data type that feeds it. The
+//! field holds a 32-bit width, the user wires a 64-bit value; narrowing
+//! between them happens in one place, the runtime's `write_ubo_bytes`. See
+//! `162-Value Widths and Shader Types.md`, `118-UBO Field Type Checking.md` and
+//! `248-Scenes Declare Slots.md`.
 
-use crate::operations::pin::DataType;
+use runtime::operations::prelude::DataType;
 use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, SlotType};
 use utils::{Result, unsupported_error};
 
-/// The GLSL type a uniform field of `encoding` is declared with. Errors for
-/// an encoding no uniform holds (a 64-bit width, a text).
-pub fn glsl_type(encoding: &Encoding) -> Result<&'static str> {
+/// Errors for an encoding no uniform holds (a 64-bit width, a text).
+pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
     use FloatWidth::F32;
     use IntWidth::{I32, U32};
     Ok(match encoding {
         Encoding::Number(F32) => "float",
         Encoding::Integer(I32) => "int",
+        // TODO(PinSemantic) `Bool` and `Event` reach a field only once
+        // reflection can declare one: it sees a `uint`, an `Integer`.
         Encoding::Integer(U32)
         | Encoding::Bool(BoolWidth::U32)
         | Encoding::Event(BoolWidth::U32) => "uint",
@@ -33,8 +36,8 @@ pub fn glsl_type(encoding: &Encoding) -> Result<&'static str> {
     })
 }
 
-/// The pin type feeding a uniform field of `encoding`: one value of its kind.
-pub fn feeding_data_type(encoding: &Encoding) -> DataType {
+/// One value of the encoding's kind.
+pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
     DataType::Slot(SlotType::single(encoding.kind()))
 }
 
@@ -48,20 +51,20 @@ mod tests {
     #[test]
     fn signed_and_unsigned_fields_are_fed_by_one_kind() {
         assert_eq!(
-            feeding_data_type(&Encoding::Integer(IntWidth::U32)),
-            feeding_data_type(&Encoding::Integer(IntWidth::I32))
+            authoring_data_type_of(Encoding::Integer(IntWidth::U32)),
+            authoring_data_type_of(Encoding::Integer(IntWidth::I32))
         );
         assert_eq!(
-            feeding_data_type(&Encoding::Bool(BoolWidth::U32)),
+            authoring_data_type_of(Encoding::Bool(BoolWidth::U32)),
             DataType::Slot(SlotType::single(TypeKind::Bool))
         );
     }
 
     #[test]
     fn no_uniform_holds_a_64_bit_width() {
-        assert!(glsl_type(&Encoding::Number(FloatWidth::F64)).is_err());
+        assert!(glsl_type_of(Encoding::Number(FloatWidth::F64)).is_err());
         assert_eq!(
-            glsl_type(&Encoding::Integer(IntWidth::U32)).ok(),
+            glsl_type_of(Encoding::Integer(IntWidth::U32)).ok(),
             Some("uint")
         );
     }

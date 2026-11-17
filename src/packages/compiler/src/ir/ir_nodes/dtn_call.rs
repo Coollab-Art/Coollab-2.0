@@ -89,7 +89,7 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
     );
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
-    if let Some(editing) = &slot.editing {
+    if let Some(editing) = &slot.editing_spec {
         pin.metadata = Some(editing.clone());
     }
     pin

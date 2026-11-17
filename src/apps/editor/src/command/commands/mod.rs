@@ -41,6 +41,7 @@ use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
+use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::Path;
 use utils::{OptionExt, Result};
@@ -165,7 +166,7 @@ impl Placing {
 
     /// The pins of a node placed from it; `None` when it is gone, or does not
     /// load.
-    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a slots::Interface> {
+    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
         match self {
             Placing::Library(entry) => ctx
                 .library

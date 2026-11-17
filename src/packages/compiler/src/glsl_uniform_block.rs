@@ -6,9 +6,9 @@
 use crate::convert_to_if_needed;
 use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin};
+use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
 use runtime::DATE_ID;
 use runtime::operations::prelude::*;
-use runtime::operations::uniform_encoding::{feeding_data_type, glsl_type};
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth, IntWidth};
 use utils::{Result, contains_keyword};
@@ -48,8 +48,8 @@ impl GlslUniformBlock {
         name: &str,
         producer: impl IntoOutputPin,
     ) -> Result<()> {
-        self.declarations += &format!("{} {name};\n", glsl_type(&encoding)?);
-        let producer = convert_to_if_needed(graph, producer, feeding_data_type(&encoding))?;
+        self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
+        let producer = convert_to_if_needed(graph, producer, authoring_data_type_of(encoding))?;
         self.producers.push((name.to_owned(), producer));
         Ok(())
     }

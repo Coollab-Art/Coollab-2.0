@@ -7,11 +7,11 @@ use compiler::pin::{OutputPin, OutputPinSpec};
 use compiler::{BuiltinUniform, Callee, GlslUniformBlock};
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyImage, IMAGE_SLOT_TYPE},
+    prelude::{DataType, DtyImage},
     wgpu,
 };
+use slots::Interface;
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{ArchetypePart, Interface, OutputSlot, OutputSlotContract, Role, SlotId};
 use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -170,13 +170,7 @@ impl TypedDataNode for DtnShadertoy {
             let shader_code = shader_code.clone();
             Box::pin(async move { compile(&shader_code, task).await })
         });
-        let interface = Interface {
-            inputs: Vec::new(),
-            outputs: vec![OutputSlot::new(
-                OutputSlotContract::new(SlotId::normalized_from("image"), IMAGE_SLOT_TYPE, None)
-                    .with_role(Role::Archetype(ArchetypePart::GeneratorOutput)),
-            )],
-        };
+        let interface = Interface::image_generator(None)?;
         graph
             .add_node(DtnCall::new(self.label, &interface, callee)?)
             .try_typed()

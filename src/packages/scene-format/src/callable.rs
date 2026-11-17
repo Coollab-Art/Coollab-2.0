@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt};
 
-/// A scene ready to be placed in a graph: its pins, and its [`Callee`],
+/// A scene ready to be placed in a graph: its interface, and its [`Callee`],
 /// compiled once, in a task of its own, by the first compile of a graph
 /// placing it, and shared by every placement and every compile while it
 /// lives. A clone shares the interface and the compile.
@@ -110,7 +110,7 @@ impl CallableScene {
         self.source_hash
     }
 
-    /// Its pins, or why it does not load.
+    /// Its interface, or why it does not load.
     pub fn interface(&self) -> Result<&Arc<Interface>> {
         self.interface.as_ref().map_err(Error::clone)
     }
@@ -183,7 +183,7 @@ impl CallableScenes {
         self.scenes.get(&id).map(|scene| scene.name.as_str())
     }
 
-    /// The pins of the scene `id`; `None` when the project lacks it, or it
+    /// The interface of the scene `id`; `None` when the project lacks it, or it
     /// does not load.
     pub fn interface(&self, id: SceneId) -> Option<&Arc<Interface>> {
         self.scenes.get(&id)?.interface.as_ref().ok()
@@ -196,10 +196,9 @@ mod tests {
     use compiler::data_graph::DataGraph;
     use compiler::ir::DtnConstant;
     use runtime::operations::Module;
-    use runtime::operations::prelude::DataType;
     use serde::{Deserialize, Serialize};
     use slots::prelude::NumberValue;
-    use slots::{OutputSlot, OutputSlotContract, SlotId};
+    use slots::{OutputSlot, OutputSlotContract, SlotId, SlotType, TypeKind};
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -237,8 +236,8 @@ mod tests {
             let interface = Interface {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
-                    SlotId::normalized_from("value"),
-                    DataType::NUMBER.as_slot().unwrap().clone(),
+                    SlotId::new("value").unwrap(),
+                    SlotType::single(TypeKind::Number),
                     None,
                 ))],
             };
