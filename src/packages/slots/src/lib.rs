@@ -4,7 +4,7 @@
 //! - The declaration: a [`SlotContract`] is what binds the runtime (its
 //!   [`SlotType`], the [`Encodings`] it accepts or produces, its [`Role`], its
 //!   [`Domain`]); a function's [`Signature`] lists them. [`plug`] says what
-//!   connecting one slot to another takes.
+//!   connecting one slot to another takes. See `247-Slot Types.md`.
 //! - The values: `Value` (value only), `ValueMetadata`, and
 //!   `ValueWithMetadata` (the two paired by construction, impossible to
 //!   mismatch), plus the per-type value/metadata structs (`FloatValue` /
