@@ -1,4 +1,4 @@
-use crate::{Domain, Shape, SimpleType, SlotType, TypeKind};
+use crate::{Domain, OptionId, Shape, SimpleType, SlotType, TypeKind};
 
 /// What plugging one slot into another takes in the user graph. The compiled
 /// graph spells out every conversion as an explicit op either way.
@@ -45,8 +45,8 @@ pub enum QuickFix {
     HandleAbsence,
 }
 
-/// A slot's type and the domain it declares, if any.
-pub type PlugEnd<'a> = (&'a SlotType, Option<&'a Domain>);
+/// A slot's type, the domain it declares if any, and its options if an Enum.
+pub type PlugEnd<'a> = (&'a SlotType, Option<&'a Domain>, &'a [OptionId]);
 
 impl Conversion {
     /// The policy the wire starts with, for a choice.
@@ -59,10 +59,22 @@ impl Conversion {
 }
 
 /// What plugging `from` into `to` takes.
-pub fn plug((from, from_domain): PlugEnd<'_>, (to, to_domain): PlugEnd<'_>) -> Plug {
+pub fn plug(
+    (from, from_domain, from_options): PlugEnd<'_>,
+    (to, to_domain, to_options): PlugEnd<'_>,
+) -> Plug {
     let (SlotType::Simple(from_type), SlotType::Simple(to_type)) = (from, to) else {
         return plug_bundles(from, to);
     };
+    // An Enum only plugs into one that has every option it can send.
+    if *from_type.kind() == TypeKind::Enum
+        && *to_type.kind() == TypeKind::Enum
+        && from_options
+            .iter()
+            .any(|option| !to_options.contains(option))
+    {
+        return Plug::Refused(vec![]);
+    }
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
         return Plug::Refused(match (from_type.shape(), from_type.kind()) {
             (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
@@ -196,7 +208,7 @@ mod tests {
     }
 
     fn plugged(from: TypeKind, to: TypeKind) -> Plug {
-        plug((&single(from), None), (&single(to), None))
+        plug((&single(from), None, &[]), (&single(to), None, &[]))
     }
 
     fn default_policies(plug: &Plug) -> Vec<Policy> {
@@ -227,6 +239,22 @@ mod tests {
             plugged(TypeKind::Normalized, TypeKind::Color),
             Plug::Allowed(vec![Conversion::Subtype])
         );
+    }
+
+    /// Two enums of one kind are told apart by their options: a text
+    /// alignment does not plug into a resize placement.
+    #[test]
+    fn an_enum_plugs_only_into_one_with_all_its_options() {
+        let option = |id: &str| OptionId::new(id).unwrap();
+        let mode = single(TypeKind::Enum);
+        let fast = [option("fast")];
+        let fast_or_slow = [option("fast"), option("slow")];
+        let left = [option("left")];
+        let plugged =
+            |from: &[OptionId], to: &[OptionId]| plug((&mode, None, from), (&mode, None, to));
+        assert_eq!(plugged(&fast, &fast_or_slow), Plug::Allowed(vec![]));
+        assert_eq!(plugged(&fast_or_slow, &fast), Plug::Refused(vec![]));
+        assert_eq!(plugged(&left, &fast), Plug::Refused(vec![]));
     }
 
     /// The default reading of each plug that has several.
@@ -275,7 +303,7 @@ mod tests {
     #[test]
     fn an_image_into_a_single_value_offers_an_operation_instead() {
         let image = SlotType::image(TypeKind::Color).unwrap();
-        let refused = plug((&image, None), (&single(TypeKind::Color), None));
+        let refused = plug((&image, None, &[]), (&single(TypeKind::Color), None, &[]));
         assert_eq!(
             refused,
             Plug::Refused(vec![QuickFix::SampleImage, QuickFix::AverageColor])
@@ -286,7 +314,10 @@ mod tests {
     fn dropping_alpha_is_a_policy() {
         let with_alpha =
             SlotType::Simple(SimpleType::single(TypeKind::Color).unwrap().with_alpha());
-        let plugged = plug((&with_alpha, None), (&single(TypeKind::Color), None));
+        let plugged = plug(
+            (&with_alpha, None, &[]),
+            (&single(TypeKind::Color), None, &[]),
+        );
         assert_eq!(default_policies(&plugged), [Policy::DropAlpha]);
     }
 
@@ -295,15 +326,15 @@ mod tests {
         let optional = |kind| single(kind).optional();
         assert_eq!(
             plug(
-                (&optional(TypeKind::Number), None),
-                (&single(TypeKind::Number), None)
+                (&optional(TypeKind::Number), None, &[]),
+                (&single(TypeKind::Number), None, &[])
             ),
             Plug::Refused(vec![QuickFix::HandleAbsence])
         );
         assert_eq!(
             plug(
-                (&optional(TypeKind::Text), None),
-                (&single(TypeKind::Number), None)
+                (&optional(TypeKind::Text), None, &[]),
+                (&single(TypeKind::Number), None, &[])
             ),
             Plug::Refused(vec![])
         );
@@ -317,22 +348,31 @@ mod tests {
         let up_to_ten = Domain::inclusive(0.0, 10.0).unwrap();
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
         assert_eq!(
-            plug((&number, Some(&unit)), (&number, Some(&up_to_ten))),
+            plug(
+                (&number, Some(&unit), &[]),
+                (&number, Some(&up_to_ten), &[])
+            ),
             Plug::Allowed(vec![])
         );
         assert_eq!(
-            default_policies(&plug((&number, None), (&number, Some(&up_to_ten)))),
+            default_policies(&plug(
+                (&number, None, &[]),
+                (&number, Some(&up_to_ten), &[])
+            )),
             [Policy::Clamp]
         );
         let normalized = single(TypeKind::Normalized);
         assert_eq!(
-            plug((&normalized, None), (&normalized, Some(&up_to_ten))),
+            plug(
+                (&normalized, None, &[]),
+                (&normalized, Some(&up_to_ten), &[])
+            ),
             Plug::Allowed(vec![]),
             "a Normalized carries [0, 1] in its kind"
         );
         let half = Domain::inclusive(0.0, 0.5).unwrap();
         assert_eq!(
-            default_policies(&plug((&number, None), (&normalized, Some(&half)))),
+            default_policies(&plug((&number, None, &[]), (&normalized, Some(&half), &[]))),
             [Policy::Clamp]
         );
     }

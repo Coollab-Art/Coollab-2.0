@@ -1,6 +1,5 @@
-use crate::{OptionId, SlotId};
+use crate::SlotId;
 use serde::{Deserialize, Serialize};
-use strum::EnumDiscriminants;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
@@ -34,10 +33,8 @@ pub struct Wrappers {
 }
 
 /// A slot's meaning, regardless of how many values it holds (its shape) or
-/// how they are stored (its encoding). Its tag, [`TypeKindTag`], is what an
-/// [`crate::Encoding`] is of.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, EnumDiscriminants)]
-#[strum_discriminants(name(TypeKindTag), derive(Hash))]
+/// how they are stored (its encoding).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum TypeKind {
     Number,
     Integer,
@@ -49,9 +46,9 @@ pub enum TypeKind {
     Text,
     RichText,
     Path,
-    Enum {
-        options: Vec<OptionId>,
-    },
+    /// Its options are its slot's: they vary per slot, as a domain does
+    /// (`InputSlotContract::options`).
+    Enum,
     Event,
     /// A colour in [0, 1].
     SdrColor,
@@ -182,9 +179,6 @@ impl SimpleType {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
         }
-        if let TypeKind::Enum { options } = &kind {
-            verify_options(options)?;
-        }
         Ok(Self {
             kind,
             shape,
@@ -192,7 +186,6 @@ impl SimpleType {
         })
     }
 
-    /// Errors for an Enum with duplicated or no options.
     pub fn single(kind: TypeKind) -> Result<Self> {
         Self::new(kind, Shape::Single, Wrappers::default())
     }
@@ -288,81 +281,61 @@ impl Bundle {
     }
 }
 
-fn verify_options(options: &[OptionId]) -> Result<()> {
-    if options.is_empty() {
-        return Err(user_error!("an Enum has no option"));
-    }
-    match first_duplicate(options) {
-        Some(duplicate) => Err(user_error!("an Enum has the option `{duplicate}` twice")),
-        None => Ok(()),
-    }
-}
-
 impl TypeKind {
-    pub fn tag(&self) -> TypeKindTag {
-        TypeKindTag::from(self)
-    }
-
     /// The kinds with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
         crate::Domain::of_kind(self).is_some()
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
-    /// ([`superkinds`]). No relation involves an Enum, so beyond equality the
-    /// tags alone decide.
+    /// ([`superkinds`]).
     pub fn is_subkind_of(&self, other: &TypeKind) -> bool {
-        self == other || tag_is_subkind_of(self.tag(), other.tag())
+        self == other
+            || superkinds(*self)
+                .iter()
+                .any(|superkind| superkind.is_subkind_of(other))
     }
 }
 
-fn tag_is_subkind_of(tag: TypeKindTag, other: TypeKindTag) -> bool {
-    superkinds(tag)
-        .iter()
-        .any(|&superkind| superkind == other || tag_is_subkind_of(superkind, other))
-}
-
-/// The kinds `tag` converts into with a single sensible reading: a value kept
+/// The kinds `kind` converts into with a single sensible reading: a value kept
 /// (`Integer` into `Number`), a greyscale read as grey (`Normalized` into
 /// `SdrColor`), a meaningful vector read as a generic one.
-fn superkinds(tag: TypeKindTag) -> &'static [TypeKindTag] {
-    match tag {
-        TypeKindTag::Integer => &[TypeKindTag::Number],
-        TypeKindTag::Normalized => &[TypeKindTag::SdrColor],
-        TypeKindTag::Number | TypeKindTag::SdrColor => &[TypeKindTag::Color],
-        TypeKindTag::Text => &[TypeKindTag::RichText],
-        TypeKindTag::ImageSize => &[TypeKindTag::Size2D, TypeKindTag::IntVector2],
-        TypeKindTag::Position2D
-        | TypeKindTag::Displacement2D
-        | TypeKindTag::Direction2D
-        | TypeKindTag::Size2D
-        | TypeKindTag::IntVector2 => &[TypeKindTag::Vector2],
-        TypeKindTag::Position3D | TypeKindTag::Direction3D | TypeKindTag::IntVector3 => {
-            &[TypeKindTag::Vector3]
-        }
-        TypeKindTag::IntVector4 => &[TypeKindTag::Vector4],
-        TypeKindTag::SignedNormalized
-        | TypeKindTag::Bool
-        | TypeKindTag::RichText
-        | TypeKindTag::Path
-        | TypeKindTag::Enum
-        | TypeKindTag::Event
-        | TypeKindTag::Color
-        | TypeKindTag::Angle
-        | TypeKindTag::Phase
-        | TypeKindTag::Length
-        | TypeKindTag::Rotation2D
-        | TypeKindTag::Frequency
-        | TypeKindTag::TimePoint
-        | TypeKindTag::Duration
-        | TypeKindTag::Date
-        | TypeKindTag::Depth
-        | TypeKindTag::RelativeDepth
-        | TypeKindTag::Vector2
-        | TypeKindTag::Vector3
-        | TypeKindTag::Vector4
-        | TypeKindTag::Matrix3
-        | TypeKindTag::Matrix4 => &[],
+fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
+    match kind {
+        TypeKind::Integer => &[TypeKind::Number],
+        TypeKind::Normalized => &[TypeKind::SdrColor],
+        TypeKind::Number | TypeKind::SdrColor => &[TypeKind::Color],
+        TypeKind::Text => &[TypeKind::RichText],
+        TypeKind::ImageSize => &[TypeKind::Size2D, TypeKind::IntVector2],
+        TypeKind::Position2D
+        | TypeKind::Displacement2D
+        | TypeKind::Direction2D
+        | TypeKind::Size2D
+        | TypeKind::IntVector2 => &[TypeKind::Vector2],
+        TypeKind::Position3D | TypeKind::Direction3D | TypeKind::IntVector3 => &[TypeKind::Vector3],
+        TypeKind::IntVector4 => &[TypeKind::Vector4],
+        TypeKind::SignedNormalized
+        | TypeKind::Bool
+        | TypeKind::RichText
+        | TypeKind::Path
+        | TypeKind::Enum
+        | TypeKind::Event
+        | TypeKind::Color
+        | TypeKind::Angle
+        | TypeKind::Phase
+        | TypeKind::Length
+        | TypeKind::Rotation2D
+        | TypeKind::Frequency
+        | TypeKind::TimePoint
+        | TypeKind::Duration
+        | TypeKind::Date
+        | TypeKind::Depth
+        | TypeKind::RelativeDepth
+        | TypeKind::Vector2
+        | TypeKind::Vector3
+        | TypeKind::Vector4
+        | TypeKind::Matrix3
+        | TypeKind::Matrix4 => &[],
     }
 }
 
@@ -445,18 +418,6 @@ mod tests {
         assert!(bundle.is_subtype_of(&bundle.clone().optional()));
         assert!(!bundle.clone().optional().is_subtype_of(&bundle));
         assert!(!bundle.is_subtype_of(&other));
-    }
-
-    #[test]
-    fn an_enum_has_distinct_options() {
-        let option = || OptionId::new("fast").unwrap();
-        assert!(SimpleType::single(TypeKind::Enum { options: vec![] }).is_err());
-        assert!(
-            SimpleType::single(TypeKind::Enum {
-                options: vec![option(), option()]
-            })
-            .is_err()
-        );
     }
 
     #[test]

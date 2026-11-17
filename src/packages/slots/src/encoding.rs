@@ -1,4 +1,4 @@
-use crate::{Role, TypeKind, TypeKindTag};
+use crate::{Role, TypeKind};
 use serde::{Deserialize, Serialize};
 
 /// How a value of one kind is stored: its width and that kind's own
@@ -159,48 +159,48 @@ pub enum Narrowing {
 impl Encoding {
     /// Whether this encoding stores values of `kind`.
     pub fn stores(&self, kind: &TypeKind) -> bool {
-        self.kind() == kind.tag()
+        self.kind() == *kind
     }
 
-    fn kind(&self) -> TypeKindTag {
+    fn kind(&self) -> TypeKind {
         match self {
-            Encoding::Number(_) => TypeKindTag::Number,
-            Encoding::Integer(_) => TypeKindTag::Integer,
-            Encoding::Normalized(_) => TypeKindTag::Normalized,
-            Encoding::SignedNormalized(_) => TypeKindTag::SignedNormalized,
-            Encoding::Bool => TypeKindTag::Bool,
-            Encoding::Text => TypeKindTag::Text,
-            Encoding::RichText => TypeKindTag::RichText,
-            Encoding::Path => TypeKindTag::Path,
-            Encoding::Enum => TypeKindTag::Enum,
-            Encoding::Event => TypeKindTag::Event,
-            Encoding::SdrColor { .. } => TypeKindTag::SdrColor,
-            Encoding::Color { .. } => TypeKindTag::Color,
-            Encoding::Angle { .. } => TypeKindTag::Angle,
-            Encoding::Phase(_) => TypeKindTag::Phase,
-            Encoding::Length { .. } => TypeKindTag::Length,
-            Encoding::Position2D { .. } => TypeKindTag::Position2D,
-            Encoding::Position3D { .. } => TypeKindTag::Position3D,
-            Encoding::Displacement2D { .. } => TypeKindTag::Displacement2D,
-            Encoding::Direction2D(_) => TypeKindTag::Direction2D,
-            Encoding::Direction3D(_) => TypeKindTag::Direction3D,
-            Encoding::Rotation2D { .. } => TypeKindTag::Rotation2D,
-            Encoding::Frequency(_) => TypeKindTag::Frequency,
-            Encoding::Size2D { .. } => TypeKindTag::Size2D,
-            Encoding::ImageSize(_) => TypeKindTag::ImageSize,
-            Encoding::TimePoint(_) => TypeKindTag::TimePoint,
-            Encoding::Duration(_) => TypeKindTag::Duration,
-            Encoding::Date => TypeKindTag::Date,
-            Encoding::Depth(_) => TypeKindTag::Depth,
-            Encoding::RelativeDepth(_) => TypeKindTag::RelativeDepth,
-            Encoding::Vector2(_) => TypeKindTag::Vector2,
-            Encoding::Vector3(_) => TypeKindTag::Vector3,
-            Encoding::Vector4(_) => TypeKindTag::Vector4,
-            Encoding::IntVector2(_) => TypeKindTag::IntVector2,
-            Encoding::IntVector3(_) => TypeKindTag::IntVector3,
-            Encoding::IntVector4(_) => TypeKindTag::IntVector4,
-            Encoding::Matrix3(_) => TypeKindTag::Matrix3,
-            Encoding::Matrix4(_) => TypeKindTag::Matrix4,
+            Encoding::Number(_) => TypeKind::Number,
+            Encoding::Integer(_) => TypeKind::Integer,
+            Encoding::Normalized(_) => TypeKind::Normalized,
+            Encoding::SignedNormalized(_) => TypeKind::SignedNormalized,
+            Encoding::Bool => TypeKind::Bool,
+            Encoding::Text => TypeKind::Text,
+            Encoding::RichText => TypeKind::RichText,
+            Encoding::Path => TypeKind::Path,
+            Encoding::Enum => TypeKind::Enum,
+            Encoding::Event => TypeKind::Event,
+            Encoding::SdrColor { .. } => TypeKind::SdrColor,
+            Encoding::Color { .. } => TypeKind::Color,
+            Encoding::Angle { .. } => TypeKind::Angle,
+            Encoding::Phase(_) => TypeKind::Phase,
+            Encoding::Length { .. } => TypeKind::Length,
+            Encoding::Position2D { .. } => TypeKind::Position2D,
+            Encoding::Position3D { .. } => TypeKind::Position3D,
+            Encoding::Displacement2D { .. } => TypeKind::Displacement2D,
+            Encoding::Direction2D(_) => TypeKind::Direction2D,
+            Encoding::Direction3D(_) => TypeKind::Direction3D,
+            Encoding::Rotation2D { .. } => TypeKind::Rotation2D,
+            Encoding::Frequency(_) => TypeKind::Frequency,
+            Encoding::Size2D { .. } => TypeKind::Size2D,
+            Encoding::ImageSize(_) => TypeKind::ImageSize,
+            Encoding::TimePoint(_) => TypeKind::TimePoint,
+            Encoding::Duration(_) => TypeKind::Duration,
+            Encoding::Date => TypeKind::Date,
+            Encoding::Depth(_) => TypeKind::Depth,
+            Encoding::RelativeDepth(_) => TypeKind::RelativeDepth,
+            Encoding::Vector2(_) => TypeKind::Vector2,
+            Encoding::Vector3(_) => TypeKind::Vector3,
+            Encoding::Vector4(_) => TypeKind::Vector4,
+            Encoding::IntVector2(_) => TypeKind::IntVector2,
+            Encoding::IntVector3(_) => TypeKind::IntVector3,
+            Encoding::IntVector4(_) => TypeKind::IntVector4,
+            Encoding::Matrix3(_) => TypeKind::Matrix3,
+            Encoding::Matrix4(_) => TypeKind::Matrix4,
         }
     }
 }
@@ -220,14 +220,12 @@ impl Narrowing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::OptionId;
 
     #[test]
     fn an_encoding_stores_its_own_kind_only() {
         assert!(Encoding::Number(FloatWidth::F32).stores(&TypeKind::Number));
         assert!(!Encoding::Number(FloatWidth::F32).stores(&TypeKind::Integer));
-        let options = vec![OptionId::new("fast").unwrap()];
-        assert!(Encoding::Enum.stores(&TypeKind::Enum { options }));
+        assert!(Encoding::Enum.stores(&TypeKind::Enum));
         let color = Encoding::Color {
             width: FloatWidth::F16,
             space: ColorSpace::LinearSrgb,

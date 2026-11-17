@@ -18,6 +18,9 @@ pub struct InputSlotContract {
     pub role: Option<Role>,
     /// Values outside it are never received.
     pub domain: Option<Domain>,
+    /// An Enum's options, which are the slot's rather than its type's: they
+    /// vary per slot, as a domain does. Empty for any other kind.
+    pub options: Vec<OptionId>,
     /// No condition means always used.
     pub used_when: Option<Condition>,
     /// The value shapes the code, so it is part of the function's content id
@@ -37,6 +40,8 @@ pub struct OutputSlotContract {
     pub role: Option<Role>,
     /// Values outside it are never produced.
     pub domain: Option<Domain>,
+    /// An Enum's options; empty for any other kind.
+    pub options: Vec<OptionId>,
 }
 
 /// When an input is used, read from another input's value.
@@ -69,6 +74,7 @@ impl InputSlotContract {
             accepts,
             role: None,
             domain: None,
+            options: Vec::new(),
             used_when: None,
             compile_time: false,
         }
@@ -91,6 +97,7 @@ impl OutputSlotContract {
             produces,
             role: None,
             domain: None,
+            options: Vec::new(),
         }
     }
 
@@ -170,6 +177,7 @@ impl Signature {
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         verify_encodings(&input.slot_type, &input.accepts, Side::Input)?;
         verify_domain(&input.slot_type, input.domain.as_ref())?;
+        verify_options(&input.slot_type, &input.options)?;
         if let Some(role) = &input.role {
             self.verify_role(&input.slot_type, role, Side::Input)?;
         }
@@ -182,6 +190,7 @@ impl Signature {
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         verify_encodings(&output.slot_type, output.produces.as_slice(), Side::Output)?;
         verify_domain(&output.slot_type, output.domain.as_ref())?;
+        verify_options(&output.slot_type, &output.options)?;
         if let Some(role) = &output.role {
             self.verify_role(&output.slot_type, role, Side::Output)?;
         }
@@ -255,7 +264,8 @@ impl Signature {
             .map(|simple| simple.kind());
         match (target_kind, options) {
             (Some(TypeKind::Bool), None) => Ok(()),
-            (Some(TypeKind::Enum { options: declared }), Some(options)) => {
+            (Some(TypeKind::Enum), Some(options)) => {
+                let declared = &target.options;
                 if options.is_empty() {
                     return Err(user_error!(
                         "it is used for none of `{controlling}`'s options"
@@ -309,6 +319,23 @@ fn verify_encodings(slot_type: &SlotType, declared: &[Encoding], side: Side) -> 
     match declared.iter().find(|encoding| !encoding.stores(kind)) {
         Some(foreign) => Err(user_error!("{foreign:?} does not store a {kind:?}")),
         None => Ok(()),
+    }
+}
+
+fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
+    let is_enum = slot_type
+        .as_simple()
+        .is_some_and(|simple| *simple.kind() == TypeKind::Enum);
+    match (is_enum, options.is_empty()) {
+        (true, true) => Err(user_error!("an Enum has no option").fix("list its options")),
+        (false, false) => Err(user_error!(
+            "a {slot_type:?} has no options: only an Enum has"
+        )),
+        (true, false) => match first_duplicate(options) {
+            Some(duplicate) => Err(user_error!("it has the option `{duplicate}` twice")),
+            None => Ok(()),
+        },
+        (false, true) => Ok(()),
     }
 }
 
@@ -442,11 +469,11 @@ mod tests {
     #[test]
     fn a_condition_on_an_enum_names_its_options() {
         let fast = || OptionId::new("fast").unwrap();
-        let mode_type = SlotType::single(TypeKind::Enum {
+        let mode_type = SlotType::single(TypeKind::Enum).unwrap();
+        let mode = InputSlotContract {
             options: vec![fast()],
-        })
-        .unwrap();
-        let mode = InputSlotContract::new(id("mode"), mode_type, vec![Encoding::Enum]);
+            ..InputSlotContract::new(id("mode"), mode_type, vec![Encoding::Enum])
+        };
         let on = |options: Vec<OptionId>| InputSlotContract {
             used_when: Some(Condition::IsOneOf {
                 slot: id("mode"),
@@ -466,6 +493,31 @@ mod tests {
                 .is_err()
         );
         assert!(signature(vec![mode, on(vec![])]).verify().is_err());
+    }
+
+    #[test]
+    fn only_an_enum_has_options_and_it_has_distinct_ones() {
+        let fast = || OptionId::new("fast").unwrap();
+        let mode = |options| InputSlotContract {
+            options,
+            ..InputSlotContract::new(
+                id("mode"),
+                SlotType::single(TypeKind::Enum).unwrap(),
+                vec![Encoding::Enum],
+            )
+        };
+        assert!(signature(vec![mode(vec![fast()])]).verify().is_ok());
+        assert!(signature(vec![mode(vec![])]).verify().is_err());
+        assert!(
+            signature(vec![mode(vec![fast(), fast()])])
+                .verify()
+                .is_err()
+        );
+        let number_with_options = InputSlotContract {
+            options: vec![fast()],
+            ..number("speed")
+        };
+        assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
     #[test]

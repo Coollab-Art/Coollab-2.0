@@ -84,7 +84,7 @@ impl Domain {
             | TypeKind::Text
             | TypeKind::RichText
             | TypeKind::Path
-            | TypeKind::Enum { .. }
+            | TypeKind::Enum
             | TypeKind::Event
             | TypeKind::SdrColor
             | TypeKind::Color
