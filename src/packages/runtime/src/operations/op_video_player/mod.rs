@@ -17,7 +17,7 @@ pub struct OpVideoPlayer {
     // working directory, and the decoder reopened when the version moves:
     // today a video changed at the same path keeps its stale decoder.
     pub path: PathBuf,
-    pub time_in_seconds: InputPin<DtyFloat>,
+    pub time_in_seconds: InputPin<DtyNumber>,
 }
 
 /// Why a video player cannot run in this build, if it cannot

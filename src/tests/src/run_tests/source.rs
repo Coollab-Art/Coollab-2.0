@@ -211,7 +211,7 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
         .collect();
     match data_types.as_slice() {
         [DataType::Image] => Ok(TestOutput::Image),
-        [DataType::String] => Ok(TestOutput::Text),
+        [DataType::Text] => Ok(TestOutput::Text),
         _ => Err(user_error!(
             "a test's graph must output exactly one Image (snapshotted as a .png) or one String \
          (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \

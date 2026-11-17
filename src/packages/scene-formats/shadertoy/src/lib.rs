@@ -10,10 +10,10 @@ use runtime::operations::{
     prelude::{DataType, DtyImage, ShaderType},
     wgpu,
 };
+use slots::prelude::{ColorValue, Vector4Value};
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, Result, contains_keyword};
-use slots::prelude::{ColorValue, Vec4Value};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{
@@ -104,7 +104,7 @@ fn add_builtin_shadertoy_uniforms(
     )?;
 
     if contains_keyword(shader_code, "iMouse") {
-        let producer = graph.add_node(DtnConstant::new(Vec4Value::new(0., 0., 0., 0.)));
+        let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
         uniform_block.add_field(graph, ShaderType::Vec4, "iMouse", producer)?;
     }
 

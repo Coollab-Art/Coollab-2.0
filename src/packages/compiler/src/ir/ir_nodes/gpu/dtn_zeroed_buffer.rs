@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntegerMetadata, ValueMetadata};
 
 /// A storage buffer of `size_in_bytes` that starts at zero, the base for
 /// accumulation.
@@ -12,7 +12,7 @@ use slots::prelude::{IntMetadata, ValueMetadata};
 pub struct DtnZeroedBuffer {
     pub label: Option<String>,
     /// A positive multiple of 4.
-    pub size_in_bytes: InputPin<DtyInt>,
+    pub size_in_bytes: InputPin<DtyInteger>,
 }
 
 impl DtnZeroedBuffer {
@@ -22,7 +22,7 @@ impl DtnZeroedBuffer {
         buffer.size_in_bytes =
             buffer
                 .size_in_bytes
-                .with_metadata(ValueMetadata::Int(IntMetadata {
+                .with_metadata(ValueMetadata::Integer(IntegerMetadata {
                     default: 4,
                     min: Some(4),
                     max: None,

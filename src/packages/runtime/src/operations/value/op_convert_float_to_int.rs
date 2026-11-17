@@ -13,14 +13,14 @@ pub enum RoundingMode {
 pub struct OpConvertFloatToInt {
     pub label: Option<String>,
     pub rounding: RoundingMode,
-    pub float: InputPin<DtyFloat>,
+    pub float: InputPin<DtyNumber>,
 }
 
 impl Execute for OpConvertFloatToInt {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let float = ctx.resolve(&self.float)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Int(
-            IntValue(float_as_int(float.0, self.rounding)),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Integer(
+            IntegerValue(float_as_int(float.0, self.rounding)),
         ))]))
     }
 }

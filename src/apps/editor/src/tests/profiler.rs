@@ -9,7 +9,7 @@ use crate::command::commands::profiler::{
 use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS};
 use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
-use slots::prelude::{FloatValue, Value};
+use slots::prelude::{NumberValue, Value};
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })
@@ -129,7 +129,7 @@ fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let mut answer = editor.queue_command(graph::SetPinValue {
         node,
         pin: "amount".to_owned(),
-        value: Some(Value::Float(FloatValue(0.75))),
+        value: Some(Value::Number(NumberValue(0.75))),
     });
     editor.step();
     answer

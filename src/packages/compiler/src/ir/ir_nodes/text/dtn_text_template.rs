@@ -15,7 +15,7 @@ pub struct DtnTextTemplate {
     /// Raw template, placeholders included. Not `pub`: the pins are derived from
     /// it, so it can only be set at construction.
     pub(crate) template: String,
-    pub(crate) named_inputs: Vec<InputPin<DtyString>>,
+    pub(crate) named_inputs: Vec<InputPin<DtyText>>,
 }
 
 impl DtnTextTemplate {
@@ -33,7 +33,7 @@ impl DtnTextTemplate {
     }
 }
 
-impl_ir_node!(DtnTextTemplate => DtyString, TextTemplate);
+impl_ir_node!(DtnTextTemplate => DtyText, TextTemplate);
 
 #[cfg(test)]
 mod tests {

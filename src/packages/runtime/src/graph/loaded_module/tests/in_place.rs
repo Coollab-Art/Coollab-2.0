@@ -38,7 +38,7 @@ fn two_passes_chained_through_one_attachment_write_one_texture() {
 #[test]
 fn a_pass_chained_on_both_its_color_and_its_depth_writes_both_in_place() {
     let (mut pool, pins) = chain_sources();
-    let far = constant(&mut pool, Value::Float(FloatValue(1.0)));
+    let far = constant(&mut pool, Value::Number(NumberValue(1.0)));
     let mut operations = pipeline_ops(Some(DEPTH_FORMAT));
     operations.extend([
         uninitialized_image(pins.render_size),          // 3
@@ -257,8 +257,8 @@ fn chain_sources() -> (Pool, ChainPins) {
     let mut pool = Pool::default();
     let red = constant(&mut pool, red());
     let mut vertices = |start, end| Vertices {
-        start: constant(&mut pool, Value::Int(IntValue(start))),
-        end: constant(&mut pool, Value::Int(IntValue(end))),
+        start: constant(&mut pool, Value::Integer(IntegerValue(start))),
+        end: constant(&mut pool, Value::Integer(IntegerValue(end))),
     };
     let bottom_left = vertices(0, 3);
     let top_right = vertices(1, 4);

@@ -79,8 +79,8 @@ slots::for_each_value_variant!(define_convert_to);
 mod tests {
     use super::*;
     use crate::ir::DtnConstant;
+    use slots::prelude::{ImageSizeValue, NumberValue};
     use utils::ImageSize;
-    use slots::prelude::{FloatValue, ImageSizeValue};
 
     /// `convert_to_if_needed` inserts the explicit convert a differently-typed
     /// producer needs, and passes a matching one through untouched.
@@ -90,14 +90,14 @@ mod tests {
         let size = graph
             .add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))
             .into_output_pin();
-        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::Vec2).unwrap();
-        assert_eq!(converted.data_type(), DataType::Vec2);
+        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::Vector2).unwrap();
+        assert_eq!(converted.data_type(), DataType::Vector2);
         assert_ne!(converted.address, size.address);
 
         let float = graph
-            .add_node(DtnConstant::new(FloatValue(0.0)))
+            .add_node(DtnConstant::new(NumberValue(0.0)))
             .into_output_pin();
-        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::Float).unwrap();
+        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::Number).unwrap();
         assert_eq!(untouched.address, float.address);
     }
 
@@ -110,8 +110,8 @@ mod tests {
         let producer = graph
             .add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))
             .into_output_pin();
-        let converted = convert_to(&mut graph, producer.clone(), DataType::Vec2).unwrap();
-        assert_eq!(converted.data_type(), DataType::Vec2);
+        let converted = convert_to(&mut graph, producer.clone(), DataType::Vector2).unwrap();
+        assert_eq!(converted.data_type(), DataType::Vector2);
         assert_ne!(converted.address, producer.address);
     }
 
@@ -119,7 +119,7 @@ mod tests {
     fn convert_to_a_non_value_type_errors() {
         let mut graph = IrGraph::new();
         let producer = graph
-            .add_node(DtnConstant::new(FloatValue(0.0)))
+            .add_node(DtnConstant::new(NumberValue(0.0)))
             .into_output_pin();
         assert!(convert_to(&mut graph, producer, DataType::Image).is_err());
     }

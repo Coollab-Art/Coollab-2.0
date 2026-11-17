@@ -9,8 +9,8 @@ use runtime::operations::prelude::*;
 #[data_node(op = OpOrbitCamera)]
 pub struct DtnOrbitCamera {
     pub label: Option<String>,
-    pub orbit: InputPin<DtyVec3>,
-    pub target: InputPin<DtyVec3>,
+    pub orbit: InputPin<DtyVector3>,
+    pub target: InputPin<DtyVector3>,
     pub render_size: InputPin<DtyImageSize>,
 }
 
@@ -25,9 +25,9 @@ impl DtnOrbitCamera {
 /// rather than an `OutputPins` the caller has to look names up in.
 #[derive(StaticOutputs)]
 pub struct OrbitCameraOutputs {
-    pub view_proj: OutputPin<DtyMat4>,
-    pub eye_pos: OutputPin<DtyVec3>,
-    pub inv_view_proj: OutputPin<DtyMat4>,
+    pub view_proj: OutputPin<DtyMatrix4>,
+    pub eye_pos: OutputPin<DtyVector3>,
+    pub inv_view_proj: OutputPin<DtyMatrix4>,
 }
 
 impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);

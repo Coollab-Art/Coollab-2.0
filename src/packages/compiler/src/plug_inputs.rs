@@ -126,15 +126,15 @@ mod tests {
 
     #[test]
     fn value_port_with_metadata_gets_a_variable_with_that_metadata() {
-        let metadata = FloatMetadata {
+        let metadata = NumberMetadata {
             default: 0.25,
             min: Some(-1.0),
             max: Some(2.0),
             ..Default::default()
         };
-        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Float)
+        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Number)
             .with_label("Amount")
-            .with_metadata(ValueMetadata::Float(metadata.clone()))]);
+            .with_metadata(ValueMetadata::Number(metadata.clone()))]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
@@ -148,13 +148,13 @@ mod tests {
         assert!(id.as_str().starts_with("Amount@"));
         assert_eq!(
             variable.value,
-            ValueWithMetadata::Float(FloatValue(0.25), metadata)
+            ValueWithMetadata::Number(NumberValue(0.25), metadata)
         );
     }
 
     #[test]
     fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
-        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Float)]);
+        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Number)]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
@@ -165,7 +165,7 @@ mod tests {
         );
         let (_, variable) = &declared_variables(parent)[0];
         assert_eq!(variable.name, "threshold"); // label falls back to the name
-        assert!(matches!(variable.value, ValueWithMetadata::Float(..)));
+        assert!(matches!(variable.value, ValueWithMetadata::Number(..)));
     }
 
     /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
@@ -217,7 +217,7 @@ mod tests {
         let mut node = {
             let mut graph = DataGraph::new();
             graph.add_parameter::<DtyImage>("inputImage");
-            let constant = graph.add_node(crate::ir::DtnConstant::new(FloatValue(1.0)));
+            let constant = graph.add_node(crate::ir::DtnConstant::new(NumberValue(1.0)));
             graph
                 .parameters
                 .push(InputPin::new_connected("wired", constant));

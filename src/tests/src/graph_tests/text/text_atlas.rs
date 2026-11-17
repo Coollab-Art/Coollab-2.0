@@ -18,12 +18,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     let rich_text = {
         let mut rich_text = DtnPlainTextToRichText::new();
-        rich_text.text.connect(graph.add_node(DtnConstant::new(StringValue(
+        rich_text.text.connect(graph.add_node(DtnConstant::new(TextValue(
             "abcdefghijklmnopqrstuvwxyz\nABCDEFGHIJKLMNOPQRSTUVWXYZ\n1234567890\n !@#$%^&*()_+-=[]{};':\",./<>?|😶‍🌫️💸⚙️".to_owned(),
         ))));
         rich_text
             .font_size
-            .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(5.0))));
         rich_text.font_unit.connect(unit);
         rich_text
             .color
@@ -39,17 +39,17 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         shape.text.connect(rich_text);
         shape
             .line_height_multiplier
-            .connect(graph.add_node(DtnConstant::new(FloatValue(1.2))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.2))));
         shape
             .letter_spacing
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         shape.letter_spacing_unit.connect(unit);
         shape
             .alignment
             .connect(graph.add_node(DtnConstant::new(TextAlign::Left)));
         shape
             .max_width
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         shape.max_width_unit.connect(unit);
         shape.render_size.connect(render_size);
         graph.add_node(shape)

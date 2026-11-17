@@ -5,9 +5,9 @@ use crate::jobs::HeldJobs;
 use crate::prelude::*;
 use crate::system_variables::GLOBAL_TIME_SPEED_ID;
 use chrono::{Datelike, Timelike};
+use slots::prelude::*;
 use std::time::Duration;
 use utils::{ignore_poison, lock};
-use slots::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
 
@@ -167,7 +167,7 @@ fn update_time(
 ) -> Result<()> {
     let global_time_speed = match variables.get(VariableIdRef::new(GLOBAL_TIME_SPEED_ID)) {
         Some(NamedVariable {
-            value: ValueWithMetadata::Float(value, _),
+            value: ValueWithMetadata::Number(value, _),
             ..
         }) => value.0,
         // The app that owns the blackboard must seed it before driving

@@ -5,8 +5,8 @@ use slots::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
     pub label: Option<String>,
-    pub orbit: InputPin<DtyVec3>,
-    pub target: InputPin<DtyVec3>,
+    pub orbit: InputPin<DtyVector3>,
+    pub target: InputPin<DtyVector3>,
     pub render_size: InputPin<DtyImageSize>,
 }
 
@@ -41,9 +41,9 @@ impl Execute for OpOrbitCamera {
         // one link the `StaticOutputs` derive cannot make, since `runtime` can't
         // see that struct.
         Ok(ExecuteOutcome::Ready(vec![
-            Data::Value(Value::Mat4(Mat4Value(view_proj))),
-            Data::Value(Value::Vec3(Vec3Value(eye))),
-            Data::Value(Value::Mat4(Mat4Value(inv_view_proj))),
+            Data::Value(Value::Matrix4(Matrix4Value(view_proj))),
+            Data::Value(Value::Vector3(Vector3Value(eye))),
+            Data::Value(Value::Matrix4(Matrix4Value(inv_view_proj))),
         ]))
     }
 }

@@ -7,7 +7,7 @@ use crate::storage_buffer_data::storage_buffer_spec;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpZeroedBuffer {
     pub label: Option<String>,
-    pub size_in_bytes: InputPin<DtyInt>,
+    pub size_in_bytes: InputPin<DtyInteger>,
 }
 
 impl Execute for OpZeroedBuffer {

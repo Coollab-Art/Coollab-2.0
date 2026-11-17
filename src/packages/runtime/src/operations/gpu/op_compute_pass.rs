@@ -17,10 +17,10 @@ pub struct OpComputePass {
     /// file.
     #[input_pins]
     pub bindings: Vec<Binding>,
-    pub workgroup_count_x: InputPin<DtyInt>,
+    pub workgroup_count_x: InputPin<DtyInteger>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
-    pub workgroup_count_y: Option<InputPin<DtyInt>>,
-    pub workgroup_count_z: Option<InputPin<DtyInt>>,
+    pub workgroup_count_y: Option<InputPin<DtyInteger>>,
+    pub workgroup_count_z: Option<InputPin<DtyInteger>>,
 }
 
 impl Execute for OpComputePass {

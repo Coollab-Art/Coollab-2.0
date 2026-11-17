@@ -23,10 +23,10 @@ pub struct DtnComputePass {
     /// this order.
     #[data_node(pin_in = "resource")]
     pub(crate) bindings: Vec<BindingSlot>,
-    pub workgroup_count_x: InputPin<DtyInt>,
+    pub workgroup_count_x: InputPin<DtyInteger>,
     // Absent = 1: the identity for a lower-dimensional dispatch.
-    pub(crate) workgroup_count_y: Option<InputPin<DtyInt>>,
-    pub(crate) workgroup_count_z: Option<InputPin<DtyInt>>,
+    pub(crate) workgroup_count_y: Option<InputPin<DtyInteger>>,
+    pub(crate) workgroup_count_z: Option<InputPin<DtyInteger>>,
 }
 
 impl DtnComputePass {

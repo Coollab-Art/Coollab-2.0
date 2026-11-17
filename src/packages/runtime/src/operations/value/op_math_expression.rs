@@ -11,7 +11,7 @@ pub struct OpMathExpression {
     pub label: Option<String>,
     pub segments: Vec<Segment>,
     /// One per distinct `{name}` the expression references.
-    pub inputs: Vec<InputPin<DtyFloat>>,
+    pub inputs: Vec<InputPin<DtyNumber>>,
 }
 
 impl OpMathExpression {
@@ -46,8 +46,8 @@ impl Execute for OpMathExpression {
         let result = expression
             .eval_with_context(&context)
             .context("the math expression does not evaluate")?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Float(
-            FloatValue(result),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Number(
+            NumberValue(result),
         ))]))
     }
 }

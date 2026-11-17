@@ -93,7 +93,7 @@ macro_rules! value_kind_default_metadata {
 /// free-standing `Dty`-prefixed structs rather than a module named `dtype`, so
 /// a registered Rust enum's marker (`DtyResizePlacement`) can be emitted at the
 /// enum's own definition site by `#[derive(EnumDataType)]` - a module could
-/// not be reopened from there. The value-kind markers (`DtyFloat`, `DtyPath`,
+/// not be reopened from there. The value-kind markers (`DtyNumber`, `DtyPath`,
 /// `DtyEnum`, ...) are generated from `for_each_value_variant!` so they stay
 /// in sync with `Value`; the non-value data types (`DtyImage`,
 /// `DtyUniformBuffer`, ...) are spelled out. Each marker implements `PinKind`
@@ -210,7 +210,7 @@ pub trait PinType: WithDataType {
 }
 
 /// `PinType` for every `Value`-kind marker: its output is the variant's payload
-/// (`DtyFloat` yields a `FloatValue`).
+/// (`DtyNumber` yields a `NumberValue`).
 macro_rules! impl_value_pin_type {
     ($($variant:ident => $value:ty, $meta:ty;)*) => { pastey::paste! {
         const _: () = {

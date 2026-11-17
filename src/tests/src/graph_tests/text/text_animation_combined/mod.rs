@@ -24,12 +24,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut rich_text = DtnPlainTextToRichText::new();
         rich_text
             .text
-            .connect(graph.add_node(DtnConstant::new(StringValue(
+            .connect(graph.add_node(DtnConstant::new(TextValue(
                 "Falling & Spinning!".to_owned(),
             ))));
         rich_text
             .font_size
-            .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(5.0))));
         rich_text.font_unit.connect(unit);
         rich_text
             .color
@@ -51,8 +51,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     // Shared by both animate nodes.
-    let duration = graph.add_node(DtnConstant::new(FloatValue(1.0)));
-    let delay_per_char = graph.add_node(DtnConstant::new(FloatValue(0.1)));
+    let duration = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+    let delay_per_char = graph.add_node(DtnConstant::new(NumberValue(0.1)));
 
     let falling_text = {
         let mut animate = DtnAnimateTextFall::new();
@@ -62,7 +62,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         animate.delay_per_char.connect(delay_per_char);
         animate
             .fall_distance
-            .connect(graph.add_node(DtnConstant::new(FloatValue(20.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(20.0))));
         graph.add_node(animate)
     };
 
@@ -74,7 +74,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         animate.delay_per_char.connect(delay_per_char);
         animate
             .rotation_distance
-            .connect(graph.add_node(DtnConstant::new(FloatValue(360.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(360.0))));
         graph.add_node(animate)
     };
 
@@ -86,17 +86,17 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         shape.text.connect(animated_text);
         shape
             .line_height_multiplier
-            .connect(graph.add_node(DtnConstant::new(FloatValue(1.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))));
         shape
             .letter_spacing
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         shape.letter_spacing_unit.connect(unit);
         shape
             .alignment
             .connect(graph.add_node(DtnConstant::new(TextAlign::Left)));
         shape
             .max_width
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         shape.max_width_unit.connect(unit);
         shape.render_size.connect(render_size);
         graph.add_node(shape)

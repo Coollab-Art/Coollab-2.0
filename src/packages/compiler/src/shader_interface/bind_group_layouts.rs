@@ -166,7 +166,7 @@ mod tests {
     use crate::ir::TextureSampling;
     use crate::pin::IntoOutputPin;
     use runtime::operations::wgpu;
-    use slots::prelude::FloatValue;
+    use slots::prelude::NumberValue;
 
     fn non_empty_layout() -> BindGroupLayout {
         BindGroupLayout {
@@ -194,7 +194,7 @@ mod tests {
         (
             "x".to_owned(),
             graph
-                .add_node(DtnConstant::new(FloatValue(0.0)))
+                .add_node(DtnConstant::new(NumberValue(0.0)))
                 .into_output_pin(),
         )
     }

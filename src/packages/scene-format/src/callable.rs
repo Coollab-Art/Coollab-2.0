@@ -198,10 +198,10 @@ mod tests {
     use runtime::operations::Module;
     use runtime::operations::prelude::DataType;
     use serde::{Deserialize, Serialize};
+    use slots::prelude::NumberValue;
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
-    use slots::prelude::FloatValue;
 
     /// A format whose compile counts its calls, into a counter every clone
     /// shares.
@@ -235,7 +235,7 @@ mod tests {
         fn signature(&self) -> Result<(Signature, Vec<Error>)> {
             let signature = Signature {
                 inputs: Vec::new(),
-                output: OutputPinSpec::new("value", DataType::Float),
+                output: OutputPinSpec::new("value", DataType::Number),
             };
             Ok((signature, Vec::new()))
         }
@@ -243,7 +243,7 @@ mod tests {
         async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
             self.compiles.fetch_add(1, Ordering::Relaxed);
             let mut graph = DataGraph::new();
-            let constant = graph.add_node(DtnConstant::new(FloatValue(1.0)));
+            let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
             graph.set_output(constant);
             compiler::compile(Box::new(graph), task).await
         }

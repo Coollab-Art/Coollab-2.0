@@ -68,7 +68,7 @@ impl_ir_node!(DtnUniformBuffer => DtyUniformBuffer, UniformBuffer);
 mod tests {
     use super::*;
     use crate::ir::{DtnConstant, IntoOutputPin, IrGraph, UboField};
-    use slots::prelude::FloatValue;
+    use slots::prelude::NumberValue;
 
     fn layout(fields: Vec<(&str, ShaderType)>) -> UboLayout {
         UboLayout {
@@ -89,10 +89,10 @@ mod tests {
     #[test]
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
+        let producer = graph.add_node(DtnConstant::new(NumberValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
-        assert_eq!(pin.data_type(), DataType::Float);
+        assert_eq!(pin.data_type(), DataType::Number);
         pin.connect(producer).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
     }
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn an_unsigned_field_is_authored_as_a_signed_int() {
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Uint)]));
-        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::Int);
+        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::Integer);
     }
 
     /// A mismatched producer is rejected by the pin's connect-time type check:
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
-        let producer = graph.add_node(DtnConstant::new(FloatValue(0.0)));
+        let producer = graph.add_node(DtnConstant::new(NumberValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::IVec2)]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
@@ -121,7 +121,7 @@ mod tests {
     #[test]
     fn connect_uniforms_wires_every_field_and_rejects_a_mismatch() {
         let mut graph = IrGraph::new();
-        let float = graph.add_node(DtnConstant::new(FloatValue(0.0)));
+        let float = graph.add_node(DtnConstant::new(NumberValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![
             ("a", ShaderType::Float),
             ("b", ShaderType::Float),

@@ -67,8 +67,8 @@ mod tests {
     use crate::data_graph::DataGraph;
     use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
     use crate::pin::{NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction};
-    use runtime::operations::prelude::{DtyFloat, DtyImage};
-    use slots::prelude::{ColorValue, FloatValue};
+    use runtime::operations::prelude::{DtyImage, DtyNumber};
+    use slots::prelude::{ColorValue, NumberValue};
 
     /// A container's declared signature is what separates a legitimate
     /// *parameter* (fed per call) from a wrong body: the parameter list and the
@@ -121,16 +121,16 @@ mod tests {
     #[test]
     fn graph_outputs_report_their_producers_data_type() {
         let mut graph = DataGraph::new();
-        let constant = graph.add_node(DtnConstant::new(FloatValue(1.0)));
+        let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
         graph.set_output(constant);
 
-        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::Float);
+        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::Number);
 
         let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph).unwrap();
         let output = subgraph.output_pin().unwrap();
-        assert_eq!(output.data_type(), DataType::Float);
+        assert_eq!(output.data_type(), DataType::Number);
         assert!(output.try_typed::<DtyImage>().is_err());
-        assert!(output.try_typed::<DtyFloat>().is_ok());
+        assert!(output.try_typed::<DtyNumber>().is_ok());
     }
 }

@@ -4,11 +4,11 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::renderer_3d::model_parsing::parse_model;
 use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyFloat, DtyImage, DtyImageSize, DtyPath, DtyVec3,
+    DataType, DtyBool, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
+use slots::prelude::{BoolMetadata, NumberMetadata, PathMetadata, ValueMetadata, Vector3Metadata};
 use std::path::PathBuf;
 use utils::Result;
-use slots::prelude::{BoolMetadata, FloatMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
 /// Outputs the lit image. The camera pins are left for the caller to feed - see
@@ -19,16 +19,16 @@ pub struct DtnScene {
     pub label: Option<String>,
     pub render_size: InputPin<DtyImageSize>,
     /// Distance, azimuth, elevation - where the camera sits around `target`.
-    pub orbit: InputPin<DtyVec3>,
+    pub orbit: InputPin<DtyVector3>,
     /// The world-space point the camera looks at.
-    pub target: InputPin<DtyVec3>,
+    pub target: InputPin<DtyVector3>,
     /// Path to the HDR environment map used for image-based lighting.
     pub lighting: InputPin<DtyPath>,
     /// Whether the background skybox is rendered.
     pub render_skybox: InputPin<DtyBool>,
-    pub ao_radius: InputPin<DtyFloat>,
-    pub ao_intensity: InputPin<DtyFloat>,
-    pub ao_bias: InputPin<DtyFloat>,
+    pub ao_radius: InputPin<DtyNumber>,
+    pub ao_intensity: InputPin<DtyNumber>,
+    pub ao_bias: InputPin<DtyNumber>,
     path: PathBuf,
 }
 
@@ -41,7 +41,7 @@ impl Default for DtnScene {
         // Looking at the model from the side, one unit away. Load-bearing: this
         // is what a variable plugged into the pin starts at, and the type's own
         // default is a zero orbit sitting on the target. See `156-Scene Node.md`.
-        scene.orbit.metadata = Some(ValueMetadata::Vec3(Vec3Metadata {
+        scene.orbit.metadata = Some(ValueMetadata::Vector3(Vector3Metadata {
             default: glam::DVec3::new(1.0, 0.0, 90.0),
             ..Default::default()
         }));
@@ -52,15 +52,15 @@ impl Default for DtnScene {
             default: false,
             identity: None,
         }));
-        scene.ao_radius.metadata = Some(ValueMetadata::Float(FloatMetadata {
+        scene.ao_radius.metadata = Some(ValueMetadata::Number(NumberMetadata {
             default: 0.1,
             ..Default::default()
         }));
-        scene.ao_intensity.metadata = Some(ValueMetadata::Float(FloatMetadata {
+        scene.ao_intensity.metadata = Some(ValueMetadata::Number(NumberMetadata {
             default: 1.0,
             ..Default::default()
         }));
-        scene.ao_bias.metadata = Some(ValueMetadata::Float(FloatMetadata {
+        scene.ao_bias.metadata = Some(ValueMetadata::Number(NumberMetadata {
             default: 0.0,
             ..Default::default()
         }));

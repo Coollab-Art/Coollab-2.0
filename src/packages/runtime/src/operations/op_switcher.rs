@@ -9,7 +9,7 @@ use slots::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSwitcher {
     pub label: Option<String>,
-    pub active_scene: InputPin<DtyInt>,
+    pub active_scene: InputPin<DtyInteger>,
     /// Whether Time/FrameIndex reset on scene change.
     pub reset_time_on_scene_change: InputPin<DtyBool>,
     /// Never empty: a switcher with no scene expands to a flat color.
@@ -28,7 +28,7 @@ pub struct Transition {
     /// The clock progress is measured against.
     pub time: InputPin<DtyTime>,
     /// In seconds.
-    pub duration: InputPin<DtyFloat>,
+    pub duration: InputPin<DtyNumber>,
 }
 
 /// The transition's clock reading and duration, which only a switcher with a
@@ -198,7 +198,7 @@ impl OpSwitcher {
     fn progress_argument(progress: f64) -> KeyedData {
         // The progress is keyed by its value, so the transition's ops run as
         // it moves and stop when it stops.
-        let progress = Value::Float(FloatValue(progress));
+        let progress = Value::Number(NumberValue(progress));
         KeyedData {
             key: Key::of(&progress),
             data: Data::Value(progress),
@@ -216,7 +216,7 @@ impl OpSwitcher {
                 "a switcher with no scene reached the runtime, which its expansion makes a flat color"
             ));
         }
-        let IntValue(selected) = ctx.resolve(&self.active_scene)?;
+        let IntegerValue(selected) = ctx.resolve(&self.active_scene)?;
         let timing = match &self.transition {
             Some(transition) => Some(transition.timing(ctx)?),
             None => None,

@@ -187,10 +187,10 @@ const OTHER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
 fn pin_color_for(data_type: &DataType) -> Color32 {
     match data_type {
         DataType::Image => IMAGE_PIN_COLOR,
-        DataType::Float => FLOAT_PIN_COLOR,
+        DataType::Number => FLOAT_PIN_COLOR,
         DataType::Bool => BOOL_PIN_COLOR,
-        DataType::Int => INT_PIN_COLOR,
-        DataType::Vec2 => VEC2_PIN_COLOR,
+        DataType::Integer => INT_PIN_COLOR,
+        DataType::Vector2 => VEC2_PIN_COLOR,
         DataType::Color => COLOR_PIN_COLOR,
         _ => OTHER_PIN_COLOR,
     }

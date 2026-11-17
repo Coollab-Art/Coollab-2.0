@@ -10,8 +10,8 @@ use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyImage, StateId};
 use shadertoy::DtnShadertoy;
-use std::num::NonZeroUsize;
 use slots::prelude::*;
+use std::num::NonZeroUsize;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.
 
@@ -41,7 +41,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut delayed_image = DtnStateRead::new(&state);
         delayed_image
             .steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(STEPS_AGO.into()))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(STEPS_AGO.into()))));
         graph.add_node(delayed_image)
     };
 

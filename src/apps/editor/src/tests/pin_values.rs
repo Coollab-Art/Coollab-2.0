@@ -9,7 +9,7 @@ use crate::document::test_support::POST_PROCESS_WITH_FLOAT;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
-use slots::prelude::{FloatValue, IntValue, Value};
+use slots::prelude::{IntegerValue, NumberValue, Value};
 
 fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor
@@ -23,7 +23,7 @@ fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
 
 fn amount_variable(editor: &TestEditor, node: NodeId) -> f64 {
     match editor.pin_variable(node, "amount") {
-        Some(Value::Float(FloatValue(value))) => value,
+        Some(Value::Number(NumberValue(value))) => value,
         other => panic!("the amount pin reads a float variable, not {other:?}"),
     }
 }
@@ -37,7 +37,7 @@ fn a_pin_value_reaches_the_graph_and_undo_puts_the_default_back() {
     set_amount(
         &mut editor,
         node,
-        Some(Value::Float(FloatValue(default + 0.25))),
+        Some(Value::Number(NumberValue(default + 0.25))),
     );
     assert_eq!(amount_variable(&editor, node), default + 0.25);
 
@@ -59,12 +59,12 @@ fn consecutive_values_on_one_pin_are_one_undo_entry() {
     set_amount(
         &mut editor,
         node,
-        Some(Value::Float(FloatValue(default + 0.1))),
+        Some(Value::Number(NumberValue(default + 0.1))),
     );
     set_amount(
         &mut editor,
         node,
-        Some(Value::Float(FloatValue(default + 0.2))),
+        Some(Value::Number(NumberValue(default + 0.2))),
     );
     undo(&mut editor);
     assert_eq!(amount_variable(&editor, node), default);
@@ -80,10 +80,10 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
         value: Some(value),
     };
     for command in [
-        set("amount", Value::Int(IntValue(1))),
-        set("missing", Value::Float(FloatValue(1.0))),
+        set("amount", Value::Integer(IntegerValue(1))),
+        set("missing", Value::Number(NumberValue(1.0))),
         // An image comes from a wire, never from a value.
-        set("inputImage", Value::Float(FloatValue(1.0))),
+        set("inputImage", Value::Number(NumberValue(1.0))),
     ] {
         assert!(matches!(
             editor.run_command(command),
@@ -98,7 +98,7 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
 fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
     let mut editor = TestEditor::new();
     let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
-    set_amount(&mut editor, node, Some(Value::Float(FloatValue(0.5))));
+    set_amount(&mut editor, node, Some(Value::Number(NumberValue(0.5))));
 
     let as_bool = POST_PROCESS_WITH_FLOAT.replace(r#""TYPE": "float""#, r#""TYPE": "bool""#);
     reload_library_file(&mut editor, "float_then_image.fs", &as_bool);

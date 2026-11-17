@@ -9,8 +9,8 @@ use crate::document::NodeId;
 use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
+use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
-use slots::prelude::{FloatValue, Value};
 
 #[test]
 fn an_idle_editor_asks_for_no_frame() {
@@ -48,7 +48,7 @@ fn moving_a_slider_recompiles_nothing() {
             .run_command(graph::SetPinValue {
                 node,
                 pin: "amount".to_owned(),
-                value: Some(Value::Float(FloatValue(f64::from(step) / 100.0))),
+                value: Some(Value::Number(NumberValue(f64::from(step) / 100.0))),
             })
             .unwrap();
     }
@@ -67,7 +67,7 @@ fn a_pin_value_shows_in_the_preview_the_frame_after_it_is_set() {
     let mut answer = editor.queue_command(graph::SetPinValue {
         node,
         pin: "amount".to_owned(),
-        value: Some(Value::Float(FloatValue(0.75))),
+        value: Some(Value::Number(NumberValue(0.75))),
     });
     // Its commands run after the preview rendered: the value is set, not
     // shown yet.

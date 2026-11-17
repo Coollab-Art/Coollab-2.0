@@ -33,15 +33,15 @@ pub struct DtnRenderPass {
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     /// The (inclusive) lower bound of the drawn range. Unset = 0.
-    pub(crate) vertex_start: Option<InputPin<DtyInt>>,
+    pub(crate) vertex_start: Option<InputPin<DtyInteger>>,
     /// The (exclusive) upper bound of the drawn range; with `vertex_start` unset
     /// or 0, this is the number of vertices (or indices) drawn. Absent means
     /// "everything the buffers hold", which each buffer answers for itself -
     /// the index count when indices are bound, else the count the per-vertex
     /// buffers agree on. Connect it for a sub-range or an animated one.
-    pub(crate) vertex_end: Option<InputPin<DtyInt>>,
-    pub(crate) instance_start: Option<InputPin<DtyInt>>,
-    pub(crate) instance_end: Option<InputPin<DtyInt>>,
+    pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_start: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_end: Option<InputPin<DtyInteger>>,
 }
 
 impl DtnRenderPass {

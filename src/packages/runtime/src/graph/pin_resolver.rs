@@ -221,7 +221,7 @@ mod tests {
     /// apart two pins of one type on the same op.
     #[test]
     fn a_pin_fed_by_the_wrong_type_names_where_it_was_resolved() {
-        let pin = InputPin::<DtyFloat>::new(Operand::Parameter(0));
+        let pin = InputPin::<DtyNumber>::new(Operand::Parameter(0));
         let error = into_pin_type(&pin, Data::Buffer(Arc::new(Vec::new()))).unwrap_err();
         assert!(error.to_string().contains("pin_resolver.rs"), "{error}");
     }

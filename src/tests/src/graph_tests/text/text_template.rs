@@ -12,8 +12,8 @@ use slots::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let name = graph.add_node(DtnConstant::new(StringValue("Coollab".to_owned())));
-    let verb = graph.add_node(DtnConstant::new(StringValue("means".to_owned())));
+    let name = graph.add_node(DtnConstant::new(TextValue("Coollab".to_owned())));
+    let verb = graph.add_node(DtnConstant::new(TextValue("means".to_owned())));
 
     let mut text = DtnTextTemplate::new("{name} {verb} it, and {name} {verb} it {{literally}}");
     text.input_pin("name")?.connect(name)?;

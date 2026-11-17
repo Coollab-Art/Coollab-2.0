@@ -28,20 +28,20 @@ pub enum ShaderType {
 
 impl ShaderType {
     /// The authoring type that feeds a field of this shader type. Many-to-one:
-    /// `int` and `uint` are both authored as a single signed [`DataType::Int`],
+    /// `int` and `uint` are both authored as a single signed [`DataType::Integer`],
     /// and the sign/width narrowing is `write_ubo_bytes`' job.
     pub fn authoring_data_type(self) -> DataType {
         match self {
-            Self::Float => DataType::Float,
-            Self::Int | Self::Uint => DataType::Int,
-            Self::Vec2 => DataType::Vec2,
-            Self::Vec3 => DataType::Vec3,
-            Self::Vec4 => DataType::Vec4,
-            Self::IVec2 | Self::UVec2 => DataType::IVec2,
-            Self::IVec3 | Self::UVec3 => DataType::IVec3,
-            Self::IVec4 | Self::UVec4 => DataType::IVec4,
-            Self::Mat3 => DataType::Mat3,
-            Self::Mat4 => DataType::Mat4,
+            Self::Float => DataType::Number,
+            Self::Int | Self::Uint => DataType::Integer,
+            Self::Vec2 => DataType::Vector2,
+            Self::Vec3 => DataType::Vector3,
+            Self::Vec4 => DataType::Vector4,
+            Self::IVec2 | Self::UVec2 => DataType::IntVector2,
+            Self::IVec3 | Self::UVec3 => DataType::IntVector3,
+            Self::IVec4 | Self::UVec4 => DataType::IntVector4,
+            Self::Mat3 => DataType::Matrix3,
+            Self::Mat4 => DataType::Matrix4,
         }
     }
 }

@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::prelude::{StringValue, Value};
+use slots::prelude::{TextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseString {
@@ -12,8 +12,8 @@ impl Execute for OpParseString {
         let bytes = ctx.resolve(&self.data)?.0;
         let string = String::from_utf8(bytes.to_vec())
             .context("ParseString failed to parse bytes as UTF-8")?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
-            StringValue(string),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Text(
+            TextValue(string),
         ))]))
     }
 }

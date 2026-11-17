@@ -4,12 +4,12 @@ use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::MeshData;
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMat4, DtyVec3,
+    DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMatrix4, DtyVector3,
 };
 use runtime::operations::wgpu;
+use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
-use slots::prelude::ColorValue;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -26,8 +26,8 @@ const DARK_GREY: ColorValue = ColorValue {
 pub struct DtnWireframeRenderer {
     pub label: Option<String>,
     pub render_size: InputPin<DtyImageSize>,
-    pub view_proj: InputPin<DtyMat4>,
-    pub eye_pos: InputPin<DtyVec3>,
+    pub view_proj: InputPin<DtyMatrix4>,
+    pub eye_pos: InputPin<DtyVector3>,
     meshes: Vec<MeshData>,
 }
 

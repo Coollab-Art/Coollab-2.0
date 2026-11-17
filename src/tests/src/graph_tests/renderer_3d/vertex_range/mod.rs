@@ -7,7 +7,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
-use runtime::operations::{prelude::DtyInt, wgpu};
+use runtime::operations::{prelude::DtyInteger, wgpu};
 use slots::prelude::*;
 use variables::prelude::*;
 
@@ -65,12 +65,15 @@ fn three_triangles() -> Vec<f32> {
 }
 
 /// The json5 config overrides these per variant to render a sub-range.
-fn uint_variable(name: &str, default: u32) -> DtnVariable<DtyInt> {
-    DtnVariable::<DtyInt>::new(
+fn uint_variable(name: &str, default: u32) -> DtnVariable<DtyInteger> {
+    DtnVariable::<DtyInteger>::new(
         VariableId(name.to_owned()),
         NamedVariable {
             name: name.to_owned(),
-            value: ValueWithMetadata::Int(IntValue(default.into()), IntMetadata::default()),
+            value: ValueWithMetadata::Integer(
+                IntegerValue(default.into()),
+                IntegerMetadata::default(),
+            ),
         },
     )
 }

@@ -5,7 +5,7 @@ use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::*;
-use slots::prelude::{ColorValue, FloatMetadata, ValueMetadata};
+use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
 /// self-contained generator node); only the active one runs - except during a
@@ -19,7 +19,7 @@ pub struct DtnSwitcher {
     /// variable so the graph can drive it (a MIDI node, an expression over
     /// time); left unwired, the frontend plugs the blackboard variable that a
     /// scene card, the inspector or OSC writes.
-    pub active_scene: InputPin<DtyInt>,
+    pub active_scene: InputPin<DtyInteger>,
     /// Whether the incoming scene's Time and FrameIndex restart on a switch.
     pub reset_time_on_scene_change: InputPin<DtyBool>,
     /// The clock a transition's progress is measured against. Exists only
@@ -28,7 +28,7 @@ pub struct DtnSwitcher {
     time: Option<InputPin<DtyTime>>,
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[data_node(no_setter)]
-    transition_duration: Option<InputPin<DtyFloat>>,
+    transition_duration: Option<InputPin<DtyNumber>>,
     /// One scene per switchable branch - each a unit of its own, compiled on
     /// its own (`add_scene`).
     scenes: Vec<Callee>,
@@ -86,12 +86,12 @@ impl DtnSwitcher {
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedDataNode>>) {
         self.time = transition.is_some().then(|| InputPin::new("time"));
         self.transition_duration = transition.is_some().then(|| {
-            // Its own metadata rather than `FloatMetadata::default()`, whose
+            // Its own metadata rather than `NumberMetadata::default()`, whose
             // zero would make every switch an instant cut and the transition
             // dead on arrival for anyone who just picks one.
             InputPin::new("transition_duration")
                 .with_description("In seconds")
-                .with_metadata(ValueMetadata::Float(FloatMetadata {
+                .with_metadata(ValueMetadata::Number(NumberMetadata {
                     default: 0.5,
                     identity: None,
                     min: Some(0.0),
@@ -103,7 +103,7 @@ impl DtnSwitcher {
             Callee::body(
                 "a switcher's transition",
                 transition,
-                vec![DataType::Image, DataType::Image, DataType::Float],
+                vec![DataType::Image, DataType::Image, DataType::Number],
                 vec![DataType::Image],
             )
         });
@@ -111,7 +111,7 @@ impl DtnSwitcher {
 
     /// The crossfade and the two pins that exist only alongside it. `None` for
     /// a cut - and then neither pin is in the node's pin surface either.
-    pub fn transition(&self) -> Option<(&Callee, &InputPin<DtyTime>, &InputPin<DtyFloat>)> {
+    pub fn transition(&self) -> Option<(&Callee, &InputPin<DtyTime>, &InputPin<DtyNumber>)> {
         Some((
             self.transition.as_ref()?,
             self.time.as_ref()?,

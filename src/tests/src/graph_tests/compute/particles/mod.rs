@@ -14,8 +14,8 @@ use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyStorageBuffer, StateId};
-use std::num::NonZeroUsize;
 use slots::prelude::*;
+use std::num::NonZeroUsize;
 
 const PARTICLE_COUNT: i64 = 64;
 
@@ -39,13 +39,13 @@ fn advance(
         let mut previous_positions = DtnStateRead::new(positions);
         previous_positions
             .steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(previous_positions)
     };
     let advanced_positions = {
         let mut pass = DtnAllInOneComputePass::new(ADVANCE_WGSL)?;
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntValue(PARTICLE_COUNT))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(previous_positions)?;
         graph.add_node(pass).output_pin_named("positions")?
     };
@@ -76,13 +76,13 @@ fn initial_positions() -> Result<DataGraph> {
         zeroed
             .size_in_bytes
             // A `vec2f` per particle.
-            .connect(graph.add_node(DtnConstant::new(IntValue(PARTICLE_COUNT * 8))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT * 8))));
         graph.add_node(zeroed)
     };
     let grid = {
         let mut pass = DtnAllInOneComputePass::new(GRID_WGSL)?;
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntValue(PARTICLE_COUNT))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(zeroed)?;
         graph.add_node(pass)
     };

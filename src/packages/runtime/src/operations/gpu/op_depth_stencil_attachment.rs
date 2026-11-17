@@ -7,7 +7,7 @@ use crate::prelude::*;
 pub struct OpDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
-    pub clear_depth: Option<InputPin<DtyFloat>>,
+    pub clear_depth: Option<InputPin<DtyNumber>>,
 }
 
 impl Execute for OpDepthStencilAttachment {

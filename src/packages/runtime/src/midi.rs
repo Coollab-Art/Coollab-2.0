@@ -1,10 +1,10 @@
 // See `58-MIDI Controller.md`
+use slots::prelude::*;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use utils::{Error, Result};
 use utils::{ResultExt, lock, user_error};
-use slots::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
 
@@ -301,12 +301,12 @@ fn apply_action(
 /// caller can surface the bad mapping.
 pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
     match value {
-        ValueWithMetadata::Float(value, meta) => {
+        ValueWithMetadata::Number(value, meta) => {
             let min = meta.min_or_fallback();
             let max = meta.max_or_fallback();
             value.0 = min + normalized_value * (max - min);
         }
-        ValueWithMetadata::Int(value, meta) => {
+        ValueWithMetadata::Integer(value, meta) => {
             let min = meta.min_or_fallback();
             let max = meta.max_or_fallback();
             value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max);
@@ -324,19 +324,19 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         ValueWithMetadata::Event(value, _) => {
             value.trigger_on_next_frame();
         }
-        ValueWithMetadata::Vec2(_, _)
-        | ValueWithMetadata::Vec3(_, _)
-        | ValueWithMetadata::Vec4(_, _)
-        | ValueWithMetadata::IVec2(_, _)
-        | ValueWithMetadata::IVec3(_, _)
-        | ValueWithMetadata::IVec4(_, _)
-        | ValueWithMetadata::Mat3(_, _)
-        | ValueWithMetadata::Mat4(_, _)
+        ValueWithMetadata::Vector2(_, _)
+        | ValueWithMetadata::Vector3(_, _)
+        | ValueWithMetadata::Vector4(_, _)
+        | ValueWithMetadata::IntVector2(_, _)
+        | ValueWithMetadata::IntVector3(_, _)
+        | ValueWithMetadata::IntVector4(_, _)
+        | ValueWithMetadata::Matrix3(_, _)
+        | ValueWithMetadata::Matrix4(_, _)
         | ValueWithMetadata::Color(_, _)
         | ValueWithMetadata::Date(_, _)
         | ValueWithMetadata::Time(_, _)
         | ValueWithMetadata::FrameIndex(_, _)
-        | ValueWithMetadata::String(_, _)
+        | ValueWithMetadata::Text(_, _)
         | ValueWithMetadata::Path(_, _)
         | ValueWithMetadata::ImageSize(_, _)
         | ValueWithMetadata::RichText(_, _) => {

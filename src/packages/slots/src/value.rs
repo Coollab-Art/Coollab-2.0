@@ -9,22 +9,22 @@ use crate::val_color::*;
 use crate::val_date::*;
 use crate::val_enum::*;
 use crate::val_event::*;
-use crate::val_float::*;
 use crate::val_frame_index::*;
 use crate::val_image_size::*;
-use crate::val_int::*;
-use crate::val_ivec2::*;
-use crate::val_ivec3::*;
-use crate::val_ivec4::*;
-use crate::val_mat3::*;
-use crate::val_mat4::*;
+use crate::val_int_vector2::*;
+use crate::val_int_vector3::*;
+use crate::val_int_vector4::*;
+use crate::val_integer::*;
+use crate::val_matrix3::*;
+use crate::val_matrix4::*;
+use crate::val_number::*;
 use crate::val_path::*;
 use crate::val_rich_text::*;
-use crate::val_string::*;
+use crate::val_text::*;
 use crate::val_time::*;
-use crate::val_vec2::*;
-use crate::val_vec3::*;
-use crate::val_vec4::*;
+use crate::val_vector2::*;
+use crate::val_vector3::*;
+use crate::val_vector4::*;
 use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
@@ -37,24 +37,24 @@ use std::hash::{Hash, Hasher};
 macro_rules! for_each_value_variant {
     ($callback:ident) => {
         $callback! {
-            Float => FloatValue, FloatMetadata;
-            Int => IntValue, IntMetadata;
+            Number => NumberValue, NumberMetadata;
+            Integer => IntegerValue, IntegerMetadata;
             Enum => EnumValue, EnumMetadata;
             Bool => BoolValue, BoolMetadata;
             Event => EventValue, EventMetadata;
-            Vec2 => Vec2Value, Vec2Metadata;
-            Vec3 => Vec3Value, Vec3Metadata;
-            Vec4 => Vec4Value, Vec4Metadata;
-            IVec2 => IVec2Value, IVec2Metadata;
-            IVec3 => IVec3Value, IVec3Metadata;
-            IVec4 => IVec4Value, IVec4Metadata;
-            Mat3 => Mat3Value, Mat3Metadata;
-            Mat4 => Mat4Value, Mat4Metadata;
+            Vector2 => Vector2Value, Vector2Metadata;
+            Vector3 => Vector3Value, Vector3Metadata;
+            Vector4 => Vector4Value, Vector4Metadata;
+            IntVector2 => IntVector2Value, IntVector2Metadata;
+            IntVector3 => IntVector3Value, IntVector3Metadata;
+            IntVector4 => IntVector4Value, IntVector4Metadata;
+            Matrix3 => Matrix3Value, Matrix3Metadata;
+            Matrix4 => Matrix4Value, Matrix4Metadata;
             Color => ColorValue, ColorMetadata;
             Date => DateValue, DateMetadata;
             Time => TimeValue, TimeMetadata;
             FrameIndex => FrameIndexValue, FrameIndexMetadata;
-            String => StringValue, StringMetadata;
+            Text => TextValue, TextMetadata;
             RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
             ImageSize => ImageSizeValue, ImageSizeMetadata;
@@ -88,7 +88,7 @@ macro_rules! define_value_types {
         }
 
         impl ValueRef<'_> {
-            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
+            /// The variant's name (`"Vector2"`, `"Time"`, ...), for error messages.
             pub fn variant_name(&self) -> &'static str {
                 match self {
                     $(ValueRef::$variant(..) => stringify!($variant),)*
@@ -158,7 +158,7 @@ macro_rules! define_value_types {
         }
 
         impl ValueMetadata {
-            /// The variant's name (`"Vec2"`, `"Time"`, ...), for error messages.
+            /// The variant's name (`"Vector2"`, `"Time"`, ...), for error messages.
             pub fn variant_name(&self) -> &'static str {
                 match self {
                     $(ValueMetadata::$variant(..) => stringify!($variant),)*
@@ -203,23 +203,23 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
     hasher.write(value.variant_name().as_bytes());
     match value {
         ValueRef::Enum(value) => value.hash_into(hasher),
-        ValueRef::Float(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Int(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Number(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Integer(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Bool(value) => hasher.write_u8(value.0 as u8),
         ValueRef::Event(value) => hasher.write_u8(value.triggered() as u8),
-        ValueRef::Vec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Vec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Vec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::IVec4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Mat3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Mat4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vector2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vector3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Vector4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IntVector2(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IntVector3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::IntVector4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Matrix3(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Matrix4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Color(value) => hasher.write(bytemuck::bytes_of(value)),
         ValueRef::Date(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
         ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
-        ValueRef::String(value) => hash_text(&value.0, hasher),
+        ValueRef::Text(value) => hash_text(&value.0, hasher),
         ValueRef::RichText(value) => {
             hasher.write_usize(value.0.len());
             for char_data in &value.0 {
@@ -253,8 +253,8 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
     // and the caller prepends its own context in front of this.
     let not_a_number = |detail: &str| -> Error { user_error!("{} {detail}", value.variant_name()) };
     match value {
-        ValueRef::Float(value) => Ok(value.0),
-        ValueRef::Int(value) => Ok(value.0 as f64),
+        ValueRef::Number(value) => Ok(value.0),
+        ValueRef::Integer(value) => Ok(value.0 as f64),
         ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
         ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
         ValueRef::FrameIndex(value) => Ok(value.frame_index() as f64),
@@ -266,19 +266,19 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         ValueRef::Time(_) => Err(not_a_number(
             "carries a unit - convert it with a time-to-float node first, to choose the component and the unit",
         )),
-        ValueRef::Vec2(_)
-        | ValueRef::Vec3(_)
-        | ValueRef::Vec4(_)
-        | ValueRef::IVec2(_)
-        | ValueRef::IVec3(_)
-        | ValueRef::IVec4(_)
-        | ValueRef::Mat3(_)
-        | ValueRef::Mat4(_)
+        ValueRef::Vector2(_)
+        | ValueRef::Vector3(_)
+        | ValueRef::Vector4(_)
+        | ValueRef::IntVector2(_)
+        | ValueRef::IntVector3(_)
+        | ValueRef::IntVector4(_)
+        | ValueRef::Matrix3(_)
+        | ValueRef::Matrix4(_)
         | ValueRef::Color(_)
         | ValueRef::ImageSize(_) => Err(not_a_number(
             "holds several numbers - pick a single component out of it first",
         )),
-        ValueRef::Date(_) | ValueRef::String(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
+        ValueRef::Date(_) | ValueRef::Text(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
             Err(not_a_number("is not a number"))
         }
     }
@@ -297,16 +297,16 @@ mod tests {
     fn glam_backed_values_are_the_arrays_their_schema_declares() {
         let cases = [
             (
-                Value::Vec2(Vec2Value(glam::DVec2::new(1.0, 2.0))),
-                json!({ "Vec2": [1.0, 2.0] }),
+                Value::Vector2(Vector2Value(glam::DVec2::new(1.0, 2.0))),
+                json!({ "Vector2": [1.0, 2.0] }),
             ),
             (
-                Value::IVec3(IVec3Value(glam::I64Vec3::new(1, 2, 3))),
-                json!({ "IVec3": [1, 2, 3] }),
+                Value::IntVector3(IntVector3Value(glam::I64Vec3::new(1, 2, 3))),
+                json!({ "IntVector3": [1, 2, 3] }),
             ),
             (
-                Value::Mat3(Mat3Value(glam::DMat3::IDENTITY)),
-                json!({ "Mat3": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }),
+                Value::Matrix3(Matrix3Value(glam::DMat3::IDENTITY)),
+                json!({ "Matrix3": [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0] }),
             ),
             (
                 Value::Date(DateValue(glam::DVec4::new(1.0, 2.0, 3.0, 4.0))),
@@ -333,7 +333,10 @@ mod tests {
         // The message is a clause a caller prefixes with its own context, so it
         // has to lead with the type name and stay grammatical after a colon.
         assert!(error.starts_with("Time "), "{error}");
-        assert_eq!(value_as_f64(&Value::Float(FloatValue(5.0))).ok(), Some(5.0));
+        assert_eq!(
+            value_as_f64(&Value::Number(NumberValue(5.0))).ok(),
+            Some(5.0)
+        );
     }
 
     /// `values` hashed in sequence, as a derived hash does.
@@ -350,8 +353,8 @@ mod tests {
     #[test]
     fn values_of_different_types_hash_differently() {
         let zeros = [
-            Value::Int(IntValue(0)),
-            Value::Float(FloatValue(0.0)),
+            Value::Integer(IntegerValue(0)),
+            Value::Number(NumberValue(0.0)),
             Value::Bool(BoolValue(false)),
         ];
         for (index, first) in zeros.iter().enumerate() {
@@ -369,7 +372,7 @@ mod tests {
     /// splits between two of them must change the hash.
     #[test]
     fn two_texts_in_sequence_hash_by_where_they_split() {
-        let text = |text: &str| Value::String(StringValue(text.to_owned()));
+        let text = |text: &str| Value::Text(TextValue(text.to_owned()));
         assert_ne!(
             hash_of(&[text("a"), text("bc")]),
             hash_of(&[text("ab"), text("c")])
@@ -396,9 +399,9 @@ mod tests {
     #[test]
     fn string_hash_changes_with_value() {
         let first =
-            ValueWithMetadata::String(StringValue("a/b.png".to_owned()), StringMetadata::default());
+            ValueWithMetadata::Text(TextValue("a/b.png".to_owned()), TextMetadata::default());
         let second =
-            ValueWithMetadata::String(StringValue("a/c.png".to_owned()), StringMetadata::default());
+            ValueWithMetadata::Text(TextValue("a/c.png".to_owned()), TextMetadata::default());
         assert_ne!(hash_of([first.value()]), hash_of([second.value()]));
     }
 
@@ -406,7 +409,7 @@ mod tests {
     /// silently - that leaves the variable at its old value with no trace.
     #[test]
     fn setting_a_mismatched_variant_errors_instead_of_dropping_the_write() {
-        let mut value = ValueWithMetadata::Float(FloatValue(1.5), FloatMetadata::default());
+        let mut value = ValueWithMetadata::Number(NumberValue(1.5), NumberMetadata::default());
         let error = value
             .set_value(&Value::Bool(BoolValue(true)))
             .expect_err("a Bool must not be settable on a Float");
@@ -416,13 +419,13 @@ mod tests {
 
     #[test]
     fn setting_a_matching_variant_replaces_the_value() {
-        let mut value = ValueWithMetadata::Float(FloatValue(1.5), FloatMetadata::default());
-        value.set_value(&Value::Float(FloatValue(2.5))).unwrap();
+        let mut value = ValueWithMetadata::Number(NumberValue(1.5), NumberMetadata::default());
+        value.set_value(&Value::Number(NumberValue(2.5))).unwrap();
         assert_eq!(float_of(&value), 2.5);
     }
 
     fn float_of(value: &ValueWithMetadata) -> f64 {
-        let ValueRef::Float(float) = value.value() else {
+        let ValueRef::Number(float) = value.value() else {
             panic!("expected a Float");
         };
         float.0

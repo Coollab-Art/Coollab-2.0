@@ -44,7 +44,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             vertices,
         )?;
         pass.input_pin("u_color")?
-            .connect(graph.add_node(DtnConstant::new(Vec4Value([1.0, 0.0, 1.0, 1.0].into()))))?;
+            .connect(graph.add_node(DtnConstant::new(Vector4Value([1.0, 0.0, 1.0, 1.0].into()))))?;
         graph.add_node(pass)
     };
 

@@ -25,4 +25,4 @@ impl DtnConvertTimeToFloat {
     }
 }
 
-impl_ir_node!(DtnConvertTimeToFloat => DtyFloat, ConvertTimeToFloat);
+impl_ir_node!(DtnConvertTimeToFloat => DtyNumber, ConvertTimeToFloat);

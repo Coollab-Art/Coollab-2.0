@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::prelude::{FloatValue, Value};
+use slots::prelude::{NumberValue, Value};
 
 /// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
 /// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.
@@ -20,8 +20,8 @@ impl Execute for OpAudioVolume {
             (sum_of_squares / samples.len() as f32).sqrt()
         };
 
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Float(
-            FloatValue(rms.into()),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Number(
+            NumberValue(rms.into()),
         ))]))
     }
 }

@@ -78,7 +78,7 @@ fn blue_beside_triangle_over_it(
         let mut pass = DtnRenderPass::new();
         pass.label = Some("triangle over blue".into());
         pass.pipeline.connect(pipeline);
-        pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+        pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
         pass.add_color_attachment("color", attachment);
         graph.add_node(pass).output_pin_named("color")?
     };
@@ -105,7 +105,7 @@ fn cleared_to_blue(
     let mut pass = DtnRenderPass::new();
     pass.label = Some("blue".into());
     pass.pipeline.connect(pipeline);
-    pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(0))));
+    pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(0))));
     pass.add_color_attachment("color", attachment);
     graph
         .add_node(pass)

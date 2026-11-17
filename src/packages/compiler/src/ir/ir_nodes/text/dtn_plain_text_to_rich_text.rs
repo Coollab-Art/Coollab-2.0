@@ -9,8 +9,8 @@ use runtime::operations::prelude::*;
 #[data_node(op = OpPlainTextToRichText)]
 pub struct DtnPlainTextToRichText {
     pub label: Option<String>,
-    pub text: InputPin<DtyString>,
-    pub font_size: InputPin<DtyFloat>,
+    pub text: InputPin<DtyText>,
+    pub font_size: InputPin<DtyNumber>,
     pub font_unit: InputPin<DtyFontUnit>,
     pub color: InputPin<DtyColor>,
 }

@@ -1,10 +1,10 @@
 use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{DataType, DtyDepthStencilAttachment, DtyFloat, DtyImageSize};
+use runtime::operations::prelude::{DataType, DtyDepthStencilAttachment, DtyImageSize, DtyNumber};
 use runtime::operations::wgpu;
+use slots::prelude::NumberValue;
 use utils::Result;
-use slots::prelude::FloatValue;
 
 /// The depth every fresh depth buffer starts at: nothing has been drawn, so every
 /// pixel is as far away as possible and any geometry passes `Less`.
@@ -23,7 +23,7 @@ pub struct DtnInitialDepthStencilAttachment {
     /// Absent (the default) clears to the far plane - what a fresh depth buffer
     /// wants almost every time. Add the pin with `set_clear_depth` to clear to
     /// something else.
-    pub(crate) clear_depth: Option<InputPin<DtyFloat>>,
+    pub(crate) clear_depth: Option<InputPin<DtyNumber>>,
 }
 
 impl DtnInitialDepthStencilAttachment {
@@ -49,7 +49,7 @@ impl TypedDataNode for DtnInitialDepthStencilAttachment {
         let size = self.size.require_producer()?;
         let clear_depth = match &self.clear_depth {
             Some(pin) => pin.require_producer()?,
-            None => graph.add_node(DtnConstant::new(FloatValue(FAR_PLANE))),
+            None => graph.add_node(DtnConstant::new(NumberValue(FAR_PLANE))),
         };
 
         let depth = {

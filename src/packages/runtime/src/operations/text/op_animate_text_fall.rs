@@ -6,12 +6,12 @@ pub struct OpAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     /// Time in seconds.
-    pub time: InputPin<DtyFloat>,
+    pub time: InputPin<DtyNumber>,
     /// How long each character's fall lasts, in seconds.
-    pub duration: InputPin<DtyFloat>,
-    pub delay_per_char: InputPin<DtyFloat>,
+    pub duration: InputPin<DtyNumber>,
+    pub delay_per_char: InputPin<DtyNumber>,
     /// How far above its final position each character starts, in pixels.
-    pub fall_distance: InputPin<DtyFloat>,
+    pub fall_distance: InputPin<DtyNumber>,
 }
 
 impl Execute for OpAnimateTextFall {

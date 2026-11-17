@@ -13,11 +13,11 @@ use variables::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let value = graph.add_node(DtnVariable::<DtyFloat>::new(
+    let value = graph.add_node(DtnVariable::<DtyNumber>::new(
         VariableId("value".to_owned()),
         NamedVariable {
             name: "value".to_owned(),
-            value: ValueWithMetadata::Float(FloatValue(2.5), FloatMetadata::default()),
+            value: ValueWithMetadata::Number(NumberValue(2.5), NumberMetadata::default()),
         },
     ));
 

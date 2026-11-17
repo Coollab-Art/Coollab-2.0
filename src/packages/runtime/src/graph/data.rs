@@ -13,7 +13,7 @@ use utils::{Error, OptionExt, Result};
 
 /// The universal data type that flows between operations.
 /// Most variants are cheap to clone (images and buffers are
-/// `Arc`-backed); the exception is `Value::String` / `Value::Path`, whose clone
+/// `Arc`-backed); the exception is `Value::Text` / `Value::Path`, whose clone
 /// heap-allocates - acceptable in practice since these are typically small (might need to optimize later if it's a problem).
 /// See `85-IrGraph and OpList.md`.
 #[derive(Clone, Debug, strum::IntoStaticStr)]

@@ -14,9 +14,9 @@ use isf::IsfSource;
 use runtime::operations::prelude::{DtyImage, StateId};
 use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
+use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -50,7 +50,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut previous_frame = DtnStateRead::new(&state);
         previous_frame
             .steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(previous_frame)
     };
 

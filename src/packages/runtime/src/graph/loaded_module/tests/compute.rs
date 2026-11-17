@@ -46,8 +46,8 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
 fn accumulating_module() -> Arc<Module> {
     let mut pool = Pool::default();
     let render_size = Operand::RenderSize;
-    let value_count = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT)));
-    let size_in_bytes = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT * 4)));
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let size_in_bytes = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT * 4)));
     let count = variable(&mut pool, "count");
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
@@ -218,7 +218,7 @@ fn buffer_state_module() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let zeroed = {
         let mut pool = Pool::default();
-        let size_in_bytes = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT * 4)));
+        let size_in_bytes = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT * 4)));
         functions
             .add(Function {
                 operations: vec![Operation::ZeroedBuffer(OpZeroedBuffer {
@@ -235,8 +235,8 @@ fn buffer_state_module() -> Arc<Module> {
     };
     let mut pool = Pool::default();
     let render_size = Operand::RenderSize;
-    let value_count = constant(&mut pool, Value::Int(IntValue(VALUE_COUNT)));
-    let steps_ago = constant(&mut pool, Value::Int(IntValue(1)));
+    let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
+    let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
@@ -403,7 +403,7 @@ fn a_shared_target_overwritten_is_never_copied() {
 fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut pool = Pool::default();
     let render_size = Operand::RenderSize;
-    let one = constant(&mut pool, Value::Int(IntValue(1)));
+    let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let operations = vec![
         compute_shader(FIRST_PIXEL_WGSL), // 0
         layout(vec![wgpu::BindingType::StorageTexture {

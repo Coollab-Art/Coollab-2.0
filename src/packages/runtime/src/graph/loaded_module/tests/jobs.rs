@@ -740,7 +740,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     let mut pool = Pool::default();
     let path = variable(&mut pool, "path");
     let width = variable(&mut pool, "width");
-    let height = constant(&mut pool, Value::Int(IntValue(4)));
+    let height = constant(&mut pool, Value::Integer(IntegerValue(4)));
     let tint = variable(&mut pool, "tint");
     let mut functions = ModuleBuilder::new();
     let [read, image] = load_image(&mut functions, path, None);
@@ -775,7 +775,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
     set(
         &mut blackboard,
         "width",
-        ValueWithMetadata::Int(IntValue(4), IntMetadata::default()),
+        ValueWithMetadata::Integer(IntegerValue(4), IntegerMetadata::default()),
     );
     for (tint, file) in [
         (red(), &red_file),

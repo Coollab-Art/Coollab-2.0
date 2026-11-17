@@ -11,9 +11,9 @@ use crate::document::test_support::{entry_id, image_output, input};
 use crate::test_harness::TestEditor;
 use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
+use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
 use utils::{DebugOptionKind, Result};
-use slots::prelude::{FloatValue, Value};
 
 /// A scenario: its name, and how it measures.
 pub(super) type Scenario = (&'static str, fn(&Sampler) -> Result<ScenarioMeasurements>);
@@ -125,7 +125,7 @@ fn set_pin_value_until_shown(sampler: &Sampler) -> Result<ScenarioMeasurements> 
             .run_command(SetPinValue {
                 node,
                 pin: "amount".to_owned(),
-                value: Some(Value::Float(FloatValue(f64::from(sample % 100) / 100.0))),
+                value: Some(Value::Number(NumberValue(f64::from(sample % 100) / 100.0))),
             })
             .expect("the amount pin takes a float");
     })

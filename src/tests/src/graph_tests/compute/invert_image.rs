@@ -33,7 +33,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         pass.input_pin("s_source")?.connect(sampler)?;
         // Fully inverted, so the reference can't be mistaken for the source.
         pass.input_pin("amount")?
-            .connect(graph.add_node(DtnConstant::new(FloatValue(1.0))))?;
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))?;
         graph.add_node(pass)
     };
 

@@ -34,8 +34,8 @@ pub struct OpConvertTimeToFloat {
 impl Execute for OpConvertTimeToFloat {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let time = ctx.resolve(&self.time)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Float(
-            FloatValue(time_component_as_f64(&time, self.component, self.unit)),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Number(
+            NumberValue(time_component_as_f64(&time, self.component, self.unit)),
         ))]))
     }
 }

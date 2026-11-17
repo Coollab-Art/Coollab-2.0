@@ -17,4 +17,4 @@ impl DtnParseString {
     }
 }
 
-impl_ir_node!(DtnParseString => DtyString, ParseString);
+impl_ir_node!(DtnParseString => DtyText, ParseString);

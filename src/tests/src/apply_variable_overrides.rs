@@ -1,6 +1,6 @@
+use slots::prelude::*;
 use std::collections::HashMap;
 use utils::{OptionExt, ResultExt, user_error};
-use slots::prelude::*;
 use variables::prelude::*;
 
 /// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or the
@@ -57,12 +57,12 @@ fn apply_json_to_value(
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
     match value {
-        ValueWithMetadata::Float(value, _meta) => {
+        ValueWithMetadata::Number(value, _meta) => {
             value.0 = json_value.as_f64().with_context(|| {
                 format!("Expected a number for Float variable, got {json_value}")
             })?;
         }
-        ValueWithMetadata::Int(value, _meta) => {
+        ValueWithMetadata::Integer(value, _meta) => {
             value.0 = json_value.as_i64().with_context(|| {
                 format!("Expected an integer for Int variable, got {json_value}")
             })?;
@@ -100,31 +100,33 @@ fn apply_json_to_value(
                 value.trigger_on_next_frame();
             }
         }
-        ValueWithMetadata::Vec2(value, _meta) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Vec2")?);
+        ValueWithMetadata::Vector2(value, _meta) => {
+            value.0 = glam::DVec2::from_array(floats(json_value, "Vector2")?);
         }
-        ValueWithMetadata::Vec3(value, _meta) => {
-            value.0 = glam::DVec3::from_array(floats(json_value, "Vec3")?);
+        ValueWithMetadata::Vector3(value, _meta) => {
+            value.0 = glam::DVec3::from_array(floats(json_value, "Vector3")?);
         }
-        ValueWithMetadata::Vec4(value, _meta) => {
-            value.0 = glam::DVec4::from_array(floats(json_value, "Vec4")?);
+        ValueWithMetadata::Vector4(value, _meta) => {
+            value.0 = glam::DVec4::from_array(floats(json_value, "Vector4")?);
         }
-        ValueWithMetadata::IVec2(value, _meta) => {
-            value.0 = glam::I64Vec2::from_array(ints(json_value, "IVec2")?);
+        ValueWithMetadata::IntVector2(value, _meta) => {
+            value.0 = glam::I64Vec2::from_array(ints(json_value, "IntVector2")?);
         }
-        ValueWithMetadata::IVec3(value, _meta) => {
-            value.0 = glam::I64Vec3::from_array(ints(json_value, "IVec3")?);
+        ValueWithMetadata::IntVector3(value, _meta) => {
+            value.0 = glam::I64Vec3::from_array(ints(json_value, "IntVector3")?);
         }
-        ValueWithMetadata::IVec4(value, _meta) => {
-            value.0 = glam::I64Vec4::from_array(ints(json_value, "IVec4")?);
+        ValueWithMetadata::IntVector4(value, _meta) => {
+            value.0 = glam::I64Vec4::from_array(ints(json_value, "IntVector4")?);
         }
-        ValueWithMetadata::Mat3(value, _meta) => {
-            value.0 =
-                glam::DMat3::from_rows_slice(matrix_rows::<3>(json_value, "Mat3")?.as_flattened());
+        ValueWithMetadata::Matrix3(value, _meta) => {
+            value.0 = glam::DMat3::from_rows_slice(
+                matrix_rows::<3>(json_value, "Matrix3")?.as_flattened(),
+            );
         }
-        ValueWithMetadata::Mat4(value, _meta) => {
-            value.0 =
-                glam::DMat4::from_rows_slice(matrix_rows::<4>(json_value, "Mat4")?.as_flattened());
+        ValueWithMetadata::Matrix4(value, _meta) => {
+            value.0 = glam::DMat4::from_rows_slice(
+                matrix_rows::<4>(json_value, "Matrix4")?.as_flattened(),
+            );
         }
         ValueWithMetadata::Color(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "Color")?;
@@ -146,7 +148,7 @@ fn apply_json_to_value(
             })?;
             value.set_frame_index(frame_index);
         }
-        ValueWithMetadata::String(value, _meta) => {
+        ValueWithMetadata::Text(value, _meta) => {
             value.0 = json_value
                 .as_str()
                 .with_context(|| {
@@ -301,24 +303,26 @@ mod tests {
 
     #[test]
     fn uint_override_reads_a_non_negative_integer() {
-        let mut value = ValueWithMetadata::Int(IntValue(0), IntMetadata::default());
+        let mut value = ValueWithMetadata::Integer(IntegerValue(0), IntegerMetadata::default());
         apply_json_to_value(&mut value, &serde_json::json!(42)).unwrap();
         assert_eq!(
             value,
-            ValueWithMetadata::Int(IntValue(42), IntMetadata::default())
+            ValueWithMetadata::Integer(IntegerValue(42), IntegerMetadata::default())
         );
     }
 
     #[test]
     fn ivec3_override_reads_an_integer_array() {
-        let mut value =
-            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
+        let mut value = ValueWithMetadata::IntVector3(
+            IntVector3Value(glam::I64Vec3::ZERO),
+            IntVector3Metadata::default(),
+        );
         apply_json_to_value(&mut value, &serde_json::json!([1, -2, 3])).unwrap();
         assert_eq!(
             value,
-            ValueWithMetadata::IVec3(
-                IVec3Value(glam::I64Vec3::new(1, -2, 3)),
-                IVec3Metadata::default()
+            ValueWithMetadata::IntVector3(
+                IntVector3Value(glam::I64Vec3::new(1, -2, 3)),
+                IntVector3Metadata::default()
             )
         );
     }
@@ -328,14 +332,14 @@ mod tests {
     #[test]
     fn mat3_override_reads_row_major_rows() {
         let mut value =
-            ValueWithMetadata::Mat3(Mat3Value(glam::DMat3::ZERO), Mat3Metadata::default());
+            ValueWithMetadata::Matrix3(Matrix3Value(glam::DMat3::ZERO), Matrix3Metadata::default());
         apply_json_to_value(
             &mut value,
             &serde_json::json!([[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]]),
         )
         .unwrap();
         match value {
-            ValueWithMetadata::Mat3(value, _) => assert_eq!(
+            ValueWithMetadata::Matrix3(value, _) => assert_eq!(
                 value.0.to_rows_array(),
                 [0., 1., 2., 3., 4., 5., 6., 7., 8.]
             ),
@@ -345,22 +349,20 @@ mod tests {
 
     #[test]
     fn vector_override_with_wrong_length_errors() {
-        let mut value =
-            ValueWithMetadata::IVec3(IVec3Value(glam::I64Vec3::ZERO), IVec3Metadata::default());
+        let mut value = ValueWithMetadata::IntVector3(
+            IntVector3Value(glam::I64Vec3::ZERO),
+            IntVector3Metadata::default(),
+        );
         assert!(apply_json_to_value(&mut value, &serde_json::json!([1, 2])).is_err());
     }
 
     #[test]
     fn string_override_round_trips() {
-        let mut value =
-            ValueWithMetadata::String(StringValue(String::new()), StringMetadata::default());
+        let mut value = ValueWithMetadata::Text(TextValue(String::new()), TextMetadata::default());
         apply_json_to_value(&mut value, &serde_json::json!("a/b/c.png")).unwrap();
         assert_eq!(
             value,
-            ValueWithMetadata::String(
-                StringValue("a/b/c.png".to_owned()),
-                StringMetadata::default()
-            )
+            ValueWithMetadata::Text(TextValue("a/b/c.png".to_owned()), TextMetadata::default())
         );
     }
 

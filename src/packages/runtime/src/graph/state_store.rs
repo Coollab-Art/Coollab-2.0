@@ -156,13 +156,13 @@ impl StateStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::prelude::{IntValue, Value};
+    use slots::prelude::{IntegerValue, Value};
 
     fn dummy_value() -> KeyedData {
         // Any data is enough: these tests never touch the GPU.
         KeyedData {
             key: Key::of(&0u8),
-            data: Data::Value(Value::Int(IntValue(0))),
+            data: Data::Value(Value::Integer(IntegerValue(0))),
         }
     }
 

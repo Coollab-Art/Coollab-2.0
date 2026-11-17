@@ -19,8 +19,8 @@ impl DtnSplitImageSize {
 
 #[derive(StaticOutputs)]
 pub struct SplitImageSizeOutputs {
-    pub width: OutputPin<DtyInt>,
-    pub height: OutputPin<DtyInt>,
+    pub width: OutputPin<DtyInteger>,
+    pub height: OutputPin<DtyInteger>,
 }
 
 impl_ir_node!(DtnSplitImageSize => outputs SplitImageSizeOutputs, SplitImageSize);

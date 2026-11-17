@@ -1,6 +1,6 @@
 use crate::audio::MultiChannelBufferData;
 use crate::prelude::*;
-use slots::prelude::{FloatValue, Value};
+use slots::prelude::{NumberValue, Value};
 
 /// Calls `body` once per channel of its multi-channel audio input: a
 /// function from a channel's buffer, its one parameter, to a buffer or a
@@ -45,7 +45,7 @@ impl Execute for OpPerChannel {
             };
             match output.data {
                 Data::Buffer(buffer) => result_channels.push(buffer),
-                Data::Value(Value::Float(FloatValue(value))) => {
+                Data::Value(Value::Number(NumberValue(value))) => {
                     result_channels.push(Arc::new(vec![value as f32]))
                 }
                 _ => {

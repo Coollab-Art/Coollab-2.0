@@ -9,9 +9,9 @@ use super::{
 use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
+use slots::prelude::Value;
 use std::collections::BTreeSet;
 use utils::{OptionExt, Result, internal_error};
-use slots::prelude::Value;
 
 /// An atomic change to the document. Kept few: anything a command wants to
 /// do to the model is a sequence of these.
@@ -299,8 +299,8 @@ mod tests {
     use crate::document::new_scene_id;
     use crate::document::test_support::*;
     use crate::document::{AssetFile, NodeIdMinter, input_id};
+    use slots::prelude::NumberValue;
     use std::collections::{BTreeMap, BTreeSet};
-    use slots::prelude::FloatValue;
 
     /// What the round-trip tests compare: the wires, and where every node is,
     /// what it is and the values set on its pins.
@@ -354,12 +354,12 @@ mod tests {
             Edit::SetPinValue {
                 id: b,
                 input: input_id("amount"),
-                value: Some(Value::Float(FloatValue(0.25))),
+                value: Some(Value::Number(NumberValue(0.25))),
             },
             Edit::SetPinValue {
                 id: b,
                 input: input_id("amount"),
-                value: Some(Value::Float(FloatValue(0.75))),
+                value: Some(Value::Number(NumberValue(0.75))),
             },
             // And back to the default.
             Edit::SetPinValue {

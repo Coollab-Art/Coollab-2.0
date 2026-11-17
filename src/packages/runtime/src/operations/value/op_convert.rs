@@ -56,66 +56,68 @@ type Conversion = fn(&Value) -> Option<Value>;
 /// `is_convertible` both read.
 fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
     let conversion: Conversion = match (from, to) {
-        (DataType::ImageSize, DataType::Vec2) => |value| match value {
-            Value::ImageSize(size) => Some(Value::Vec2(Vec2Value(glam::DVec2::new(
+        (DataType::ImageSize, DataType::Vector2) => |value| match value {
+            Value::ImageSize(size) => Some(Value::Vector2(Vector2Value(glam::DVec2::new(
                 size.0.width() as f64,
                 size.0.height() as f64,
             )))),
             _ => None,
         },
-        (DataType::ImageSize, DataType::IVec2) => |value| match value {
-            Value::ImageSize(size) => Some(Value::IVec2(IVec2Value(glam::I64Vec2::new(
+        (DataType::ImageSize, DataType::IntVector2) => |value| match value {
+            Value::ImageSize(size) => Some(Value::IntVector2(IntVector2Value(glam::I64Vec2::new(
                 size.0.width().into(),
                 size.0.height().into(),
             )))),
             _ => None,
         },
-        (DataType::Int, DataType::Float) => |value| match value {
-            Value::Int(value) => Some(Value::Float(FloatValue(value.0 as f64))),
+        (DataType::Integer, DataType::Number) => |value| match value {
+            Value::Integer(value) => Some(Value::Number(NumberValue(value.0 as f64))),
             _ => None,
         },
-        (DataType::Bool, DataType::Float) => |value| match value {
-            Value::Bool(value) => Some(Value::Float(FloatValue(if value.0 { 1. } else { 0. }))),
+        (DataType::Bool, DataType::Number) => |value| match value {
+            Value::Bool(value) => Some(Value::Number(NumberValue(if value.0 { 1. } else { 0. }))),
             _ => None,
         },
-        (DataType::Bool, DataType::Int) => |value| match value {
-            Value::Bool(value) => Some(Value::Int(IntValue(if value.0 { 1 } else { 0 }))),
+        (DataType::Bool, DataType::Integer) => |value| match value {
+            Value::Bool(value) => Some(Value::Integer(IntegerValue(if value.0 { 1 } else { 0 }))),
             _ => None,
         },
-        (DataType::Event, DataType::Int) => |value| match value {
-            Value::Event(value) => {
-                Some(Value::Int(IntValue(if value.triggered() { 1 } else { 0 })))
-            }
+        (DataType::Event, DataType::Integer) => |value| match value {
+            Value::Event(value) => Some(Value::Integer(IntegerValue(if value.triggered() {
+                1
+            } else {
+                0
+            }))),
             _ => None,
         },
-        (DataType::Enum, DataType::Int) => |value| match value {
-            Value::Enum(value) => Some(Value::Int(IntValue(enum_as_int(value)))),
+        (DataType::Enum, DataType::Integer) => |value| match value {
+            Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_as_int(value)))),
             _ => None,
         },
-        (DataType::Enum, DataType::Float) => |value| match value {
-            Value::Enum(value) => Some(Value::Float(FloatValue(enum_as_int(value) as f64))),
+        (DataType::Enum, DataType::Number) => |value| match value {
+            Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
         },
-        (DataType::FrameIndex, DataType::Int) => |value| match value {
-            Value::FrameIndex(value) => Some(Value::Int(IntValue(value.frame_index()))),
+        (DataType::FrameIndex, DataType::Integer) => |value| match value {
+            Value::FrameIndex(value) => Some(Value::Integer(IntegerValue(value.frame_index()))),
             _ => None,
         },
-        (DataType::IVec2, DataType::Vec2) => |value| match value {
-            Value::IVec2(value) => Some(Value::Vec2(Vec2Value(value.0.as_dvec2()))),
+        (DataType::IntVector2, DataType::Vector2) => |value| match value {
+            Value::IntVector2(value) => Some(Value::Vector2(Vector2Value(value.0.as_dvec2()))),
             _ => None,
         },
-        (DataType::IVec3, DataType::Vec3) => |value| match value {
-            Value::IVec3(value) => Some(Value::Vec3(Vec3Value(value.0.as_dvec3()))),
+        (DataType::IntVector3, DataType::Vector3) => |value| match value {
+            Value::IntVector3(value) => Some(Value::Vector3(Vector3Value(value.0.as_dvec3()))),
             _ => None,
         },
-        (DataType::IVec4, DataType::Vec4) => |value| match value {
-            Value::IVec4(value) => Some(Value::Vec4(Vec4Value(value.0.as_dvec4()))),
+        (DataType::IntVector4, DataType::Vector4) => |value| match value {
+            Value::IntVector4(value) => Some(Value::Vector4(Vector4Value(value.0.as_dvec4()))),
             _ => None,
         },
         // TODO(Convert) graduates to a dedicated node carrying a colorspace
         // config when one is needed. See `120-Convert Redesign.md`.
-        (DataType::Color, DataType::Vec4) => |value| match value {
-            Value::Color(value) => Some(Value::Vec4(Vec4Value(glam::DVec4::new(
+        (DataType::Color, DataType::Vector4) => |value| match value {
+            Value::Color(value) => Some(Value::Vector4(Vector4Value(glam::DVec4::new(
                 value.r as f64,
                 value.g as f64,
                 value.b as f64,
@@ -125,8 +127,8 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
         },
         // TODO(Convert) graduates to a dedicated node carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
-        (DataType::Date, DataType::Vec4) => |value| match value {
-            Value::Date(value) => Some(Value::Vec4(Vec4Value(value.0))),
+        (DataType::Date, DataType::Vector4) => |value| match value {
+            Value::Date(value) => Some(Value::Vector4(Vector4Value(value.0))),
             _ => None,
         },
         _ => return None,
@@ -156,8 +158,8 @@ mod tests {
     fn image_size_to_vec2() {
         let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
         assert_eq!(
-            convert_value(&value, &DataType::Vec2).unwrap(),
-            Value::Vec2(Vec2Value(glam::DVec2::new(1920.0, 1080.0)))
+            convert_value(&value, &DataType::Vector2).unwrap(),
+            Value::Vector2(Vector2Value(glam::DVec2::new(1920.0, 1080.0)))
         );
     }
 
@@ -169,9 +171,10 @@ mod tests {
 
     #[test]
     fn bool_converts_to_int_zero_or_one() {
-        let to_int = |bool| convert_value(&Value::Bool(BoolValue(bool)), &DataType::Int).unwrap();
-        assert_eq!(to_int(true), Value::Int(IntValue(1)));
-        assert_eq!(to_int(false), Value::Int(IntValue(0)));
+        let to_int =
+            |bool| convert_value(&Value::Bool(BoolValue(bool)), &DataType::Integer).unwrap();
+        assert_eq!(to_int(true), Value::Integer(IntegerValue(1)));
+        assert_eq!(to_int(false), Value::Integer(IntegerValue(0)));
     }
 
     /// An off-list enum (no `as_int`) converts to the sentinel that drives the
@@ -181,8 +184,8 @@ mod tests {
         let off_list = EnumValue::label_only("not-a-real-option");
         assert!(off_list.as_int().is_none());
         assert_eq!(
-            convert_value(&Value::Enum(off_list), &DataType::Int).unwrap(),
-            Value::Int(IntValue(OFF_LIST_ENUM_INT))
+            convert_value(&Value::Enum(off_list), &DataType::Integer).unwrap(),
+            Value::Integer(IntegerValue(OFF_LIST_ENUM_INT))
         );
     }
 }

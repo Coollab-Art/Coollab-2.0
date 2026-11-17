@@ -20,14 +20,14 @@ pub struct OpRenderPass {
     pub color_attachments: Vec<InputPin<DtyColorAttachment>>,
     pub vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub index_buffer: Option<InputPin<DtyIndexBuffer>>,
-    pub vertex_start: Option<InputPin<DtyInt>>,
+    pub vertex_start: Option<InputPin<DtyInteger>>,
     /// The (exclusive) upper bound of the drawn range. Absent means "draw
     /// everything the buffers hold", which each buffer can answer for itself:
     /// the index count when indices are bound, else the count the per-vertex
     /// buffers agree on. Connect it to draw a sub-range or to animate one.
-    pub vertex_end: Option<InputPin<DtyInt>>,
-    pub instance_start: Option<InputPin<DtyInt>>,
-    pub instance_end: Option<InputPin<DtyInt>>,
+    pub vertex_end: Option<InputPin<DtyInteger>>,
+    pub instance_start: Option<InputPin<DtyInteger>>,
+    pub instance_end: Option<InputPin<DtyInteger>>,
 }
 
 impl OpRenderPass {

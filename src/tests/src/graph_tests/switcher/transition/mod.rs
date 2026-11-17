@@ -20,7 +20,7 @@ use compiler::gpu_helpers::{
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
-    DtyFloat, DtyImage, DtyInt, DtyTime, MipmapMode, RoundingMode, SamplerAddressModes,
+    DtyImage, DtyInteger, DtyNumber, DtyTime, MipmapMode, RoundingMode, SamplerAddressModes,
     SamplerFilter, TimeComponent, TimeUnit,
 };
 use runtime::operations::wgpu;
@@ -58,7 +58,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     switcher.input_pin("time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(0.25))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(0.25))))?;
 
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
@@ -70,7 +70,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 fn scene_index_over_time(
     graph: &mut DataGraph,
     time: OutputPin<DtyTime>,
-) -> Result<OutputPin<DtyInt>> {
+) -> Result<OutputPin<DtyInteger>> {
     let seconds = {
         let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
         convert.time.connect(time);
@@ -106,7 +106,7 @@ fn crossfade() -> Result<DataGraph> {
     let mut transition = DataGraph::new();
     let start = transition.add_parameter::<DtyImage>("startImage");
     let end = transition.add_parameter::<DtyImage>("endImage");
-    let progress = transition.add_parameter::<DtyFloat>("progress");
+    let progress = transition.add_parameter::<DtyNumber>("progress");
     let render_size = transition.add_node(DtnRenderSize);
 
     let sampler = transition.add_node(DtnConstantSampler::new(

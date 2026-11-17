@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
-pub struct FloatValue(pub f64);
+pub struct NumberValue(pub f64);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct FloatMetadata {
+pub struct NumberMetadata {
     pub default: f64,
     pub identity: Option<f64>,
     pub min: Option<f64>,
@@ -18,9 +18,9 @@ pub struct FloatMetadata {
                             // is_logarithmic: bool,
 }
 
-impl FloatMetadata {
-    pub fn default_value(&self) -> FloatValue {
-        FloatValue(self.default)
+impl NumberMetadata {
+    pub fn default_value(&self) -> NumberValue {
+        NumberValue(self.default)
     }
 
     pub fn min_or_fallback(&self) -> f64 {
@@ -32,7 +32,7 @@ impl FloatMetadata {
     }
 }
 
-impl Default for FloatMetadata {
+impl Default for NumberMetadata {
     fn default() -> Self {
         Self {
             default: 0.0,

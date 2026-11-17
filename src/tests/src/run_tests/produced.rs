@@ -7,12 +7,12 @@ use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
 use runtime::{Await, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
+use slots::prelude::*;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 use utils::{ImageSize, OptionExt, ResultExt, user_error};
-use slots::prelude::*;
 use variables::prelude::*;
 
 /// One frame's worth of output, in whichever form its test produces.
@@ -80,7 +80,7 @@ pub(super) fn produce_up_to_target_frame(
         Frame::Value(value) => {
             let value = value
                 .context("the graph has no output node, so it produced nothing to snapshot")?;
-            let Value::String(text) = value else {
+            let Value::Text(text) = value else {
                 return Err(user_error!(
                     "expected the graph to output a String, got {:?} (its output pin said String)",
                     DataType::of_value(&value)

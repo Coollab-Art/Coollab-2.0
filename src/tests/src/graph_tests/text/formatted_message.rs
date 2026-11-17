@@ -15,7 +15,7 @@ use slots::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let label = graph.add_node(DtnConstant::new(StringValue("aspect".to_owned())));
+    let label = graph.add_node(DtnConstant::new(TextValue("aspect".to_owned())));
     let exact = spelled(&mut graph, 1.3333334, FloatTextFormat::Shortest);
     let rounded = spelled(&mut graph, 1.3333334, FloatTextFormat::Decimals(2));
     let whole = spelled(&mut graph, 1.3333334, FloatTextFormat::Decimals(0));
@@ -31,9 +31,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn spelled(graph: &mut DataGraph, value: f64, format: FloatTextFormat) -> OutputPin<DtyString> {
+fn spelled(graph: &mut DataGraph, value: f64, format: FloatTextFormat) -> OutputPin<DtyText> {
     let mut node = DtnFloatToText::new(format);
     node.float
-        .connect(graph.add_node(DtnConstant::new(FloatValue(value))));
+        .connect(graph.add_node(DtnConstant::new(NumberValue(value))));
     graph.add_node(node)
 }

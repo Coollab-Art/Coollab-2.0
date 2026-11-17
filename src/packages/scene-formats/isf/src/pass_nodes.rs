@@ -19,9 +19,9 @@ use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout}
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
+use slots::prelude::*;
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
-use slots::prelude::*;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 
@@ -148,7 +148,7 @@ fn create_render_size_expressions(
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which no INPUT declares")
                     })
                     .fix("declare it in INPUTS")?;
-                let producer = convert_to_if_needed(graph, producer, DataType::Float)
+                let producer = convert_to_if_needed(graph, producer, DataType::Number)
                     .with_context(|| {
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which is not a number")
                     })?;
@@ -177,7 +177,7 @@ impl IsfExpansion<'_> {
             let producer = self.graph.add_node(image_size);
             uniforms.push((
                 size_field_name(&entry.name),
-                convert_to_if_needed(self.graph, producer, DataType::Vec2)?,
+                convert_to_if_needed(self.graph, producer, DataType::Vector2)?,
             ));
         }
         // A TARGET several passes render into gets one field, sized as the last
@@ -193,7 +193,7 @@ impl IsfExpansion<'_> {
                 convert_to_if_needed(
                     self.graph,
                     self.render_size_expressions[&render_size_key(pass)],
-                    DataType::Vec2,
+                    DataType::Vector2,
                 )?,
             ));
         }
@@ -205,7 +205,7 @@ impl IsfExpansion<'_> {
                 convert_to_if_needed(
                     self.graph,
                     self.render_size_expressions[key],
-                    DataType::Vec2,
+                    DataType::Vector2,
                 )?,
             ));
         }
@@ -256,7 +256,7 @@ impl IsfExpansion<'_> {
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
         // (a triangle, or the custom-vertex quad), shared as one constant node.
-        let vertex_end = graph.add_node(DtnConstant::new(IntValue(vertex_count.into())));
+        let vertex_end = graph.add_node(DtnConstant::new(IntegerValue(vertex_count.into())));
         let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
         let mut output: Option<OutputPin<DtyImage>> = None;
         for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
@@ -397,7 +397,7 @@ impl<'b> NamedBufferReads<'b> {
                 let state = buffer.persistent_state.as_ref()?;
                 let mut read = DtnStateRead::new(state);
                 read.steps_ago
-                    .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+                    .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
                 Some((buffer.name.clone(), graph.add_node(read)))
             })
             .collect();
@@ -552,7 +552,7 @@ fn add_render_pass(
     pipeline: OutputPin<DtyRenderPipeline>,
     output_format: wgpu::TextureFormat,
     render_size: OutputPin<DtyImageSize>,
-    vertex_end: OutputPin<DtyInt>,
+    vertex_end: OutputPin<DtyInteger>,
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyImage>> {
     let color_attachment = {

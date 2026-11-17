@@ -16,14 +16,14 @@ pub enum FloatTextFormat {
 pub struct OpFloatToText {
     pub label: Option<String>,
     pub format: FloatTextFormat,
-    pub float: InputPin<DtyFloat>,
+    pub float: InputPin<DtyNumber>,
 }
 
 impl Execute for OpFloatToText {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let float = ctx.resolve(&self.float)?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
-            StringValue(float_as_text(float.0, self.format)),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Text(
+            TextValue(float_as_text(float.0, self.format)),
         ))]))
     }
 }

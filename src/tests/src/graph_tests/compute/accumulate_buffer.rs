@@ -30,7 +30,7 @@ fn zeroed_values(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
     let mut values = DtnZeroedBuffer::new();
     values
         .size_in_bytes
-        .connect(graph.add_node(DtnConstant::new(IntValue(VALUE_COUNT * 4))));
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT * 4))));
     graph.add_node(values).into_output_pin()
 }
 
@@ -56,7 +56,7 @@ fn dispatch_adding_into(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = DtnAllInOneComputePass::new(wgsl)?;
     pass.invocation_count_x
-        .connect(graph.add_node(DtnConstant::new(IntValue(VALUE_COUNT))));
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT))));
     pass.input_pin("values")?.connect(values)?;
     graph.add_node(pass).output_pin_named("values")
 }

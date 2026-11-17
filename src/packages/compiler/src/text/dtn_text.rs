@@ -5,11 +5,11 @@ use crate::ir::{
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::text::{DtnLoadFont, DtnRenderText};
 use runtime::operations::prelude::{
-    DataType, DtyColor, DtyFloat, DtyFontUnit, DtyImage, DtyImageSize, DtyPath, DtyString,
+    DataType, DtyColor, DtyFontUnit, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyText,
     DtyTextAlign,
 };
+use slots::prelude::{ColorMetadata, ColorValue, NumberMetadata, ValueMetadata};
 use utils::Result;
-use slots::prelude::{ColorMetadata, ColorValue, FloatMetadata, ValueMetadata};
 
 /// Which markup the `text` pin is written in. Config rather than a pin: it picks
 /// which conversion node the graph contains, so changing it restructures the
@@ -33,16 +33,16 @@ pub enum TextMarkup {
 pub struct DtnText {
     pub label: Option<String>,
     markup: TextMarkup,
-    pub text: InputPin<DtyString>,
+    pub text: InputPin<DtyText>,
     /// A font file to load. Empty uses the default font, the embedded Roboto.
     pub font_path: InputPin<DtyPath>,
-    pub font_size: InputPin<DtyFloat>,
+    pub font_size: InputPin<DtyNumber>,
     pub color: InputPin<DtyColor>,
-    pub line_height_multiplier: InputPin<DtyFloat>,
-    pub letter_spacing: InputPin<DtyFloat>,
+    pub line_height_multiplier: InputPin<DtyNumber>,
+    pub letter_spacing: InputPin<DtyNumber>,
     pub alignment: InputPin<DtyTextAlign>,
     /// 0 means unbounded - the text never wraps.
-    pub max_width: InputPin<DtyFloat>,
+    pub max_width: InputPin<DtyNumber>,
     /// The unit `font_size`, `letter_spacing` and `max_width` are all measured in.
     pub unit: InputPin<DtyFontUnit>,
     pub render_size: InputPin<DtyImageSize>,
@@ -54,11 +54,11 @@ impl DtnText {
             label: None,
             markup,
         });
-        node.font_size.metadata = Some(ValueMetadata::Float(FloatMetadata {
+        node.font_size.metadata = Some(ValueMetadata::Number(NumberMetadata {
             default: 5.0,
             ..Default::default()
         }));
-        node.line_height_multiplier.metadata = Some(ValueMetadata::Float(FloatMetadata {
+        node.line_height_multiplier.metadata = Some(ValueMetadata::Number(NumberMetadata {
             default: 1.2,
             ..Default::default()
         }));
@@ -151,26 +151,26 @@ mod tests {
     use crate::ir::{DtnConstant, DtnRenderSize};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::TextAlign;
-    use slots::prelude::{FloatValue, FontUnit, PathValue, StringValue};
+    use slots::prelude::{FontUnit, NumberValue, PathValue, TextValue};
 
     fn wired(markup: TextMarkup, graph: &mut IrGraph) -> DtnText {
         let mut text = DtnText::new(markup);
         text.text
-            .connect(graph.add_node(DtnConstant::new(StringValue("hi".to_owned()))));
+            .connect(graph.add_node(DtnConstant::new(TextValue("hi".to_owned()))));
         text.font_path
             .connect(graph.add_node(DtnConstant::new(PathValue::new(""))));
         text.font_size
-            .connect(graph.add_node(DtnConstant::new(FloatValue(5.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(5.0))));
         text.color
             .connect(graph.add_node(DtnConstant::new(ColorValue::new(1., 1., 1., 1.))));
         text.line_height_multiplier
-            .connect(graph.add_node(DtnConstant::new(FloatValue(1.2))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.2))));
         text.letter_spacing
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         text.alignment
             .connect(graph.add_node(DtnConstant::new(TextAlign::Left)));
         text.max_width
-            .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))));
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         text.unit
             .connect(graph.add_node(DtnConstant::new(FontUnit::Vh)));
         text.render_size.connect(graph.add_node(DtnRenderSize));
@@ -210,7 +210,7 @@ mod tests {
     fn the_pins_whose_type_default_would_render_nothing_carry_a_real_one() {
         let text = DtnText::new(TextMarkup::Plain);
         for pin in [&text.font_size, &text.line_height_multiplier] {
-            let Some(ValueMetadata::Float(metadata)) = &pin.metadata else {
+            let Some(ValueMetadata::Number(metadata)) = &pin.metadata else {
                 panic!("{} has no float metadata", pin.name);
             };
             assert!(metadata.default > 0.0, "{} defaults to 0", pin.name);

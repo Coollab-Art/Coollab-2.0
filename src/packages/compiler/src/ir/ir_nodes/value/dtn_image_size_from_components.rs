@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntegerMetadata, ValueMetadata};
 use utils::ImageSize;
 
 /// A dimension outside `ImageSize`'s range is a user error at execute; the pins'
@@ -11,8 +11,8 @@ use utils::ImageSize;
 #[data_node(op = OpImageSizeFromComponents)]
 pub struct DtnImageSizeFromComponents {
     pub label: Option<String>,
-    pub width: InputPin<DtyInt>,
-    pub height: InputPin<DtyInt>,
+    pub width: InputPin<DtyInteger>,
+    pub height: InputPin<DtyInteger>,
 }
 
 impl DtnImageSizeFromComponents {
@@ -31,7 +31,7 @@ impl DtnImageSizeFromComponents {
 /// Reads `ImageSize`'s own bounds rather than restating them, so the editor and
 /// `ImageSize::new` cannot disagree about what a valid dimension is.
 pub(crate) fn dimension_metadata(default: i64) -> ValueMetadata {
-    ValueMetadata::Int(IntMetadata {
+    ValueMetadata::Integer(IntegerMetadata {
         default,
         min: Some(ImageSize::MIN_DIMENSION.into()),
         max: Some(ImageSize::MAX_DIMENSION.into()),

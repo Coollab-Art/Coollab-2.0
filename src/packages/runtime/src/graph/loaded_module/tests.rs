@@ -222,7 +222,7 @@ fn set_float(blackboard: &mut Blackboard, id: &str, value: f64) {
     set(
         blackboard,
         id,
-        ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
+        ValueWithMetadata::Number(NumberValue(value), NumberMetadata::default()),
     );
 }
 
@@ -230,7 +230,7 @@ fn set_int(blackboard: &mut Blackboard, id: &str, value: i64) {
     set(
         blackboard,
         id,
-        ValueWithMetadata::Int(IntValue(value), IntMetadata::default()),
+        ValueWithMetadata::Integer(IntegerValue(value), IntegerMetadata::default()),
     );
 }
 
@@ -720,7 +720,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
     let scenes_ids = vec![scenes.add(scene_0).unwrap(), scenes.add(scene_1).unwrap()];
     let hidden = scenes_ids[1];
     let mut pool = Pool::default();
-    let active = constant(&mut pool, Value::Int(IntValue(0)));
+    let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
@@ -1042,7 +1042,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         VariableId("gain".to_owned()),
         NamedVariable {
             name: "gain".to_owned(),
-            value: ValueWithMetadata::Float(FloatValue(0.5), FloatMetadata::default()),
+            value: ValueWithMetadata::Number(NumberValue(0.5), NumberMetadata::default()),
         },
     );
     let audio = KeyedData {
@@ -1077,7 +1077,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         channels.into_channels()[0][0]
     };
     assert_eq!(gain_out(&blackboard), 0.5);
-    let ValueWithMetadata::Float(gain, _) = &mut blackboard
+    let ValueWithMetadata::Number(gain, _) = &mut blackboard
         .get_mut(VariableIdRef::new("gain"))
         .unwrap()
         .value
@@ -1135,7 +1135,7 @@ fn a_call_with_another_argument_recomputes() {
     assert_eq!(state.executed_ops(), [OpIndex(0)]);
     let output = call(argument(vec![0.25; 8], 2), &mut state);
     assert_eq!(state.executed_ops(), [OpIndex(0)]);
-    let Data::Value(Value::Float(FloatValue(volume))) = output.data.data else {
+    let Data::Value(Value::Number(NumberValue(volume))) = output.data.data else {
         panic!("a volume is a float");
     };
     assert!((volume - 0.25).abs() < 1e-6);
@@ -1149,7 +1149,7 @@ fn render_size_feedback() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
-    let steps_ago = constant(&mut pool, Value::Int(IntValue(1)));
+    let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let mut entry = Function {
         operations: vec![
             flat_color(color, Operand::RenderSize),
@@ -1253,7 +1253,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
     const STATE: StateId = StateId(3);
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
-    let steps_ago = constant(&mut pool, Value::Int(IntValue(steps_ago)));
+    let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(steps_ago)));
     let mut operations = Vec::new();
     if let Some(written) = written {
         let color = constant(&mut pool, written);
@@ -1403,13 +1403,13 @@ fn a_call_is_never_published() {
 fn the_workgroup_count_chain_divides_exactly() {
     let workgroup_count = |invocations: u32, workgroup_size: u32| {
         let mut pool = Pool::default();
-        let invocations = constant(&mut pool, Value::Int(IntValue(invocations.into())));
+        let invocations = constant(&mut pool, Value::Integer(IntegerValue(invocations.into())));
         let function = Function {
             operations: vec![
                 Operation::Convert(OpConvert {
                     label: None,
                     input: UntypedInputPin { from: invocations },
-                    to: DataType::Float,
+                    to: DataType::Number,
                 }),
                 Operation::MathExpression(OpMathExpression {
                     label: None,
@@ -1433,7 +1433,8 @@ fn the_workgroup_count_chain_divides_exactly() {
             variables: vec![],
             states: BTreeMap::new(),
         };
-        let Data::Value(Value::Int(IntValue(count))) = pull_entry(function).data.data else {
+        let Data::Value(Value::Integer(IntegerValue(count))) = pull_entry(function).data.data
+        else {
             panic!("a workgroup count is an int");
         };
         count

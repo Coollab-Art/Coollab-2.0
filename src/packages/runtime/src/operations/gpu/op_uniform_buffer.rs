@@ -86,79 +86,79 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
     };
     match shader_type {
         ShaderType::Float => {
-            let ValueRef::Float(value) = value else {
+            let ValueRef::Number(value) = value else {
                 return Err(mismatch());
             };
             write_floats(buffer, [value.0]);
         }
         ShaderType::Int => {
-            let ValueRef::Int(value) = value else {
+            let ValueRef::Integer(value) = value else {
                 return Err(mismatch());
             };
             buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_int(value.0)?));
         }
         ShaderType::Uint => {
-            let ValueRef::Int(value) = value else {
+            let ValueRef::Integer(value) = value else {
                 return Err(mismatch());
             };
             buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_uint(value.0)?));
         }
         ShaderType::Vec2 => {
-            let ValueRef::Vec2(value) = value else {
+            let ValueRef::Vector2(value) = value else {
                 return Err(mismatch());
             };
             write_floats(buffer, value.0.to_array());
         }
         ShaderType::Vec3 => {
-            let ValueRef::Vec3(value) = value else {
+            let ValueRef::Vector3(value) = value else {
                 return Err(mismatch());
             };
             write_floats(buffer, value.0.to_array());
         }
         ShaderType::Vec4 => {
-            let ValueRef::Vec4(value) = value else {
+            let ValueRef::Vector4(value) = value else {
                 return Err(mismatch());
             };
             write_floats(buffer, value.0.to_array());
         }
         ShaderType::IVec2 => {
-            let ValueRef::IVec2(value) = value else {
+            let ValueRef::IntVector2(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
         ShaderType::IVec3 => {
-            let ValueRef::IVec3(value) = value else {
+            let ValueRef::IntVector3(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
         ShaderType::IVec4 => {
-            let ValueRef::IVec4(value) = value else {
+            let ValueRef::IntVector4(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
         ShaderType::UVec2 => {
-            let ValueRef::IVec2(value) = value else {
+            let ValueRef::IntVector2(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
         ShaderType::UVec3 => {
-            let ValueRef::IVec3(value) = value else {
+            let ValueRef::IntVector3(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
         ShaderType::UVec4 => {
-            let ValueRef::IVec4(value) = value else {
+            let ValueRef::IntVector4(value) = value else {
                 return Err(mismatch());
             };
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
         ShaderType::Mat3 => {
-            let ValueRef::Mat3(value) = value else {
+            let ValueRef::Matrix3(value) = value else {
                 return Err(mismatch());
             };
             // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
@@ -170,7 +170,7 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
             }
         }
         ShaderType::Mat4 => {
-            let ValueRef::Mat4(value) = value else {
+            let ValueRef::Matrix4(value) = value else {
                 return Err(mismatch());
             };
             write_floats(buffer, value.0.to_cols_array());
@@ -241,7 +241,7 @@ mod tests {
     /// A 64-bit `Int` covers `u32` exactly.
     #[test]
     fn the_full_uint_range_reaches_an_unsigned_field() {
-        let widest = Value::Int(IntValue(u32::MAX.into()));
+        let widest = Value::Integer(IntegerValue(u32::MAX.into()));
         assert_eq!(
             bytes_of(&widest, ShaderType::Uint).unwrap(),
             u32::MAX.to_ne_bytes()
@@ -252,22 +252,28 @@ mod tests {
     /// buys the 64-bit authoring types their safety.
     #[test]
     fn an_out_of_range_int_errors_rather_than_wrapping() {
-        assert!(bytes_of(&Value::Int(IntValue(-1)), ShaderType::Uint).is_err());
+        assert!(bytes_of(&Value::Integer(IntegerValue(-1)), ShaderType::Uint).is_err());
         assert!(
             bytes_of(
-                &Value::Int(IntValue(i64::from(u32::MAX) + 1)),
+                &Value::Integer(IntegerValue(i64::from(u32::MAX) + 1)),
                 ShaderType::Uint
             )
             .is_err()
         );
         assert!(
             bytes_of(
-                &Value::Int(IntValue(i64::from(i32::MAX) + 1)),
+                &Value::Integer(IntegerValue(i64::from(i32::MAX) + 1)),
                 ShaderType::Int
             )
             .is_err()
         );
-        assert!(bytes_of(&Value::Int(IntValue(i32::MAX.into())), ShaderType::Int).is_ok());
+        assert!(
+            bytes_of(
+                &Value::Integer(IntegerValue(i32::MAX.into())),
+                ShaderType::Int
+            )
+            .is_ok()
+        );
     }
 
     /// std140 pads each `mat3` column (a vec3) to 16 bytes, which glam does not
@@ -275,7 +281,7 @@ mod tests {
     #[test]
     fn mat3_columns_are_padded_to_sixteen_bytes() {
         let matrix = glam::DMat3::from_cols_array(&[1., 2., 3., 4., 5., 6., 7., 8., 9.]);
-        let bytes = bytes_of(&Value::Mat3(Mat3Value(matrix)), ShaderType::Mat3).unwrap();
+        let bytes = bytes_of(&Value::Matrix3(Matrix3Value(matrix)), ShaderType::Mat3).unwrap();
         assert_eq!(bytes.len(), 48);
         let floats: Vec<f32> = bytes
             .as_chunks::<4>()

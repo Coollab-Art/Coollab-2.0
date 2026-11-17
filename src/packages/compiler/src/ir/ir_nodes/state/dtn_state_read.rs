@@ -4,7 +4,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntegerMetadata, ValueMetadata};
 
 /// Outputs the value `state` had `steps_ago` steps back (`>= 1`: the value
 /// this step writes is not there yet when the read runs), or on a miss its
@@ -14,7 +14,7 @@ use slots::prelude::{IntMetadata, ValueMetadata};
 #[data_node(no_default)]
 pub struct DtnStateRead<T: WithDataType> {
     pub state: StateSpec<T>,
-    pub steps_ago: InputPin<DtyInt>,
+    pub steps_ago: InputPin<DtyInteger>,
 }
 
 impl<T: WithDataType> DtnStateRead<T> {
@@ -28,7 +28,7 @@ impl<T: WithDataType> DtnStateRead<T> {
         // treats a bad value as a miss.
         node.steps_ago = node
             .steps_ago
-            .with_metadata(ValueMetadata::Int(IntMetadata {
+            .with_metadata(ValueMetadata::Integer(IntegerMetadata {
                 default: 1,
                 min: Some(1),
                 max: Some(i64::try_from(state.history_depth.get()).unwrap_or(i64::MAX)),
@@ -65,7 +65,7 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
 #[data_node(no_default)]
 pub struct DtnStateReadDyn {
     pub state: StateSpecDyn,
-    pub steps_ago: InputPin<DtyInt>,
+    pub steps_ago: InputPin<DtyInteger>,
 }
 
 impl DtnStateReadDyn {

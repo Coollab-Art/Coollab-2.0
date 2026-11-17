@@ -12,7 +12,7 @@ pub struct DtnDepthStencilAttachment {
     pub label: Option<String>,
     pub depth: InputPin<DtyDepth>,
     /// Absent, the pass loads/preserves the incoming depth instead of clearing.
-    pub(crate) clear_depth: Option<InputPin<DtyFloat>>,
+    pub(crate) clear_depth: Option<InputPin<DtyNumber>>,
 }
 
 impl DtnDepthStencilAttachment {

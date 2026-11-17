@@ -9,7 +9,7 @@ use runtime::operations::prelude::*;
 pub struct DtnConvertFloatToInt {
     pub label: Option<String>,
     pub rounding: RoundingMode,
-    pub float: InputPin<DtyFloat>,
+    pub float: InputPin<DtyNumber>,
 }
 
 impl DtnConvertFloatToInt {
@@ -21,4 +21,4 @@ impl DtnConvertFloatToInt {
     }
 }
 
-impl_ir_node!(DtnConvertFloatToInt => DtyInt, ConvertFloatToInt);
+impl_ir_node!(DtnConvertFloatToInt => DtyInteger, ConvertFloatToInt);

@@ -17,7 +17,7 @@ pub struct DtnMathExpression {
     /// Raw expression, placeholders included. Not `pub`: the pins are derived
     /// from it, so it can only be set at construction.
     pub(crate) expression: String,
-    pub(crate) named_inputs: Vec<InputPin<DtyFloat>>,
+    pub(crate) named_inputs: Vec<InputPin<DtyNumber>>,
 }
 
 impl DtnMathExpression {
@@ -35,7 +35,7 @@ impl DtnMathExpression {
     }
 }
 
-impl_ir_node!(DtnMathExpression => DtyFloat, MathExpression);
+impl_ir_node!(DtnMathExpression => DtyNumber, MathExpression);
 
 #[cfg(test)]
 mod tests {

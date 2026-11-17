@@ -90,12 +90,12 @@ mod tests {
     #[test]
     fn a_value_keys_by_content() {
         assert_eq!(
-            Key::of(&Value::Float(FloatValue(1.5))),
-            Key::of(&Value::Float(FloatValue(1.5)))
+            Key::of(&Value::Number(NumberValue(1.5))),
+            Key::of(&Value::Number(NumberValue(1.5)))
         );
         assert_ne!(
-            Key::of(&Value::Float(FloatValue(1.5))),
-            Key::of(&Value::Float(FloatValue(2.0)))
+            Key::of(&Value::Number(NumberValue(1.5))),
+            Key::of(&Value::Number(NumberValue(2.0)))
         );
     }
 }

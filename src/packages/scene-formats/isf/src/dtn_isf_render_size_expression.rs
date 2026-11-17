@@ -19,7 +19,7 @@ pub struct DtnIsfRenderSizeExpression {
     height: Option<DimensionExpression>,
     /// One pin per `$name` the expressions reference, `$WIDTH`/`$HEIGHT` aside,
     /// derived from those expressions in `new` and named after the `$name`.
-    named_inputs: Vec<InputPin<DtyFloat>>,
+    named_inputs: Vec<InputPin<DtyNumber>>,
 }
 
 /// One dimension's expression, translated out of the ISF spelling once at
@@ -78,7 +78,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
         let mut dimension = |graph: &mut IrGraph,
                              expression: &Option<DimensionExpression>,
                              dimension: Dimension|
-         -> Result<OutputPin<DtyInt>> {
+         -> Result<OutputPin<DtyInteger>> {
             let Some(expression) = expression else {
                 return Ok(render_size.pixels(graph, dimension));
             };
@@ -134,8 +134,8 @@ struct RenderSizeComponents {
 
 #[derive(Default)]
 struct ComponentNodes {
-    pixels: Option<OutputPin<DtyInt>>,
-    as_float: Option<OutputPin<DtyFloat>>,
+    pixels: Option<OutputPin<DtyInteger>>,
+    as_float: Option<OutputPin<DtyNumber>>,
 }
 
 impl RenderSizeComponents {
@@ -144,7 +144,7 @@ impl RenderSizeComponents {
     }
 
     /// The dimension as a pixel count, which is what an `ImageSize` is made of.
-    fn pixels(&mut self, graph: &mut IrGraph, dimension: Dimension) -> OutputPin<DtyInt> {
+    fn pixels(&mut self, graph: &mut IrGraph, dimension: Dimension) -> OutputPin<DtyInteger> {
         if let Some(pixels) = self.nodes(dimension).pixels {
             return pixels;
         }
@@ -167,13 +167,13 @@ impl RenderSizeComponents {
         &mut self,
         graph: &mut IrGraph,
         dimension: Dimension,
-    ) -> Result<OutputPin<DtyFloat>> {
+    ) -> Result<OutputPin<DtyNumber>> {
         if let Some(cached) = self.nodes(dimension).as_float {
             return Ok(cached);
         }
         let pixels = self.pixels(graph, dimension);
         let as_float = {
-            let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
+            let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
             convert.input.connect(pixels)?;
             graph.add_node(convert)
         };

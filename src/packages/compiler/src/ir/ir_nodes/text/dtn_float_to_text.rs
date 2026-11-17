@@ -14,7 +14,7 @@ use runtime::operations::prelude::*;
 pub struct DtnFloatToText {
     pub label: Option<String>,
     pub format: FloatTextFormat,
-    pub float: InputPin<DtyFloat>,
+    pub float: InputPin<DtyNumber>,
 }
 
 impl DtnFloatToText {
@@ -27,4 +27,4 @@ impl DtnFloatToText {
     }
 }
 
-impl_ir_node!(DtnFloatToText => DtyString, FloatToText);
+impl_ir_node!(DtnFloatToText => DtyText, FloatToText);

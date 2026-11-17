@@ -79,18 +79,18 @@ impl Blackboard {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::prelude::{FloatMetadata, FloatValue, ValueWithMetadata};
+    use slots::prelude::{NumberMetadata, NumberValue, ValueWithMetadata};
 
     fn make_var(value: f64, name: &str) -> NamedVariable {
         NamedVariable {
             name: name.to_owned(),
-            value: ValueWithMetadata::Float(FloatValue(value), FloatMetadata::default()),
+            value: ValueWithMetadata::Number(NumberValue(value), NumberMetadata::default()),
         }
     }
 
     fn float_value(named: &NamedVariable) -> f64 {
         match &named.value {
-            ValueWithMetadata::Float(value, _) => value.0,
+            ValueWithMetadata::Number(value, _) => value.0,
             _ => unreachable!(),
         }
     }

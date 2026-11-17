@@ -5,7 +5,8 @@ use crate::shader_interface::{
     ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
 };
 use runtime::operations::prelude::{
-    BindingAccess, DataType, DtyFloat, DtyImageSize, DtyInt, RoundingMode, ShaderStage, WriteMode,
+    BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, RoundingMode, ShaderStage,
+    WriteMode,
 };
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
@@ -49,9 +50,9 @@ pub struct DtnAllInOneComputePass {
     /// How many shader invocations to run, *not* how many workgroups - those are
     /// derived by dividing by the reflected `@workgroup_size`. `x` is required;
     /// an absent `y` or `z` means 1.
-    pub invocation_count_x: InputPin<DtyInt>,
-    pub(crate) invocation_count_y: Option<InputPin<DtyInt>>,
-    pub(crate) invocation_count_z: Option<InputPin<DtyInt>>,
+    pub invocation_count_x: InputPin<DtyInteger>,
+    pub(crate) invocation_count_y: Option<InputPin<DtyInteger>>,
+    pub(crate) invocation_count_z: Option<InputPin<DtyInteger>>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
@@ -229,14 +230,14 @@ impl DtnAllInOneComputePass {
 // `DtnMathExpression` is float-only today. See `Integer Math Nodes.md`.
 fn workgroup_count_for(
     graph: &mut IrGraph,
-    invocations: OutputPin<DtyInt>,
+    invocations: OutputPin<DtyInteger>,
     workgroup_size: u32,
-) -> Result<OutputPin<DtyInt>> {
+) -> Result<OutputPin<DtyInteger>> {
     if workgroup_size == 1 {
         return Ok(invocations); // One invocation per workgroup - nothing to divide.
     }
     let as_float = {
-        let mut convert = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
+        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
         convert.input.connect(invocations)?;
         graph.add_node(convert)
     };
@@ -257,7 +258,7 @@ mod tests {
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
-    use slots::prelude::{FloatValue, IntValue, PathValue};
+    use slots::prelude::{IntegerValue, NumberValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
 struct Params { brightness: f32 };
@@ -289,8 +290,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             inputs,
             vec![
                 ("output_size", DataType::ImageSize),
-                ("invocation_count_x", DataType::Int),
-                ("brightness", DataType::Float),
+                ("invocation_count_x", DataType::Integer),
+                ("brightness", DataType::Number),
                 ("t_source", DataType::Image),
                 ("s_source", DataType::Sampler),
                 ("output_tex", DataType::Image),
@@ -330,7 +331,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(
             inputs,
             vec![
-                ("invocation_count_x", DataType::Int),
+                ("invocation_count_x", DataType::Integer),
                 ("weights", DataType::StorageBuffer),
                 ("sums", DataType::StorageBuffer),
                 ("accumulated", DataType::Image),
@@ -353,7 +354,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let mut graph = IrGraph::new();
         let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
         pass.input_pin("weights").unwrap().connect(buffer).unwrap();
         pass.input_pin("sums").unwrap().connect(buffer).unwrap();
@@ -394,14 +395,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let mut graph = IrGraph::new();
         let mut pass = DtnAllInOneComputePass::new(TWO_GROUPS).unwrap();
         pass.invocation_count_x
-            .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
         for name in ["first", "weights", "second"] {
             pass.input_pin(name).unwrap().connect(buffer).unwrap();
         }
         pass.input_pin("gain")
             .unwrap()
-            .connect(graph.add_node(DtnConstant::new(FloatValue(1.))))
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.))))
             .unwrap();
         let written: Vec<String> = pass
             .interface
@@ -439,7 +440,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 .unwrap()
                 .connect(graph.add_node(DtnRenderSize));
             pass.invocation_count_x
-                .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+                .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
             if wire_target {
                 let image = rgba8_image(&mut graph);
                 pass.input_pin("output_tex")
@@ -481,7 +482,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let mut buffer = DtnZeroedBuffer::new();
         buffer
             .size_in_bytes
-            .connect(graph.add_node(DtnConstant::new(IntValue(16))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(16))));
         graph.add_node(buffer)
     }
 
@@ -499,7 +500,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let mut graph = IrGraph::new();
             let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
             pass.invocation_count_x
-                .connect(graph.add_node(DtnConstant::new(IntValue(4))));
+                .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
             let buffer = zeroed_buffer(&mut graph);
             pass.input_pin("weights").unwrap().connect(buffer).unwrap();
             if unwired != "sums" {
@@ -543,7 +544,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let compute_pass = {
             let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
             pass.output_size().unwrap().connect(render_size);
-            let count = graph.add_node(DtnConstant::new(IntValue(64)));
+            let count = graph.add_node(DtnConstant::new(IntegerValue(64)));
             pass.invocation_count_x.connect(count);
             pass.set_invocation_count_y(count);
             pass.input_pin("t_source").unwrap().connect(image).unwrap();
@@ -553,7 +554,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 .unwrap();
             pass.input_pin("brightness")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(FloatValue(0.5))))
+                .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))))
                 .unwrap();
             graph.add_node(pass).unwrap()
         };
@@ -574,7 +575,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                     .connect(graph.add_node(DtnRenderSize));
             } else {
                 pass.invocation_count_x
-                    .connect(graph.add_node(DtnConstant::new(IntValue(64))));
+                    .connect(graph.add_node(DtnConstant::new(IntegerValue(64))));
             }
             assert!(graph.add_node(pass).is_err());
         }

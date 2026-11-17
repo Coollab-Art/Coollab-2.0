@@ -26,7 +26,7 @@ impl ConvertNode {
 /// data type (a convert has no fixed `From`; it accepts whatever it's given),
 /// then wire the `input` pin:
 /// ```ignore
-/// let mut convert = DtnConvertTo::<DtyVec2>::new_from(producer.data_type());
+/// let mut convert = DtnConvertTo::<DtyVector2>::new_from(producer.data_type());
 /// convert.input.connect(producer)?;
 /// let converted = graph.add_node(convert);
 /// ```

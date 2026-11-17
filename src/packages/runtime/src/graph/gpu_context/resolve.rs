@@ -28,8 +28,8 @@ impl GpuContext<'_> {
         })
     }
 
-    /// Resolve a typed pin to its Rust payload (`InputPin<DtyFloat>` yields a
-    /// `FloatValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
+    /// Resolve a typed pin to its Rust payload (`InputPin<DtyNumber>` yields a
+    /// `NumberValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
     /// type is a compiler bug, reported by `into_pin_type`.
     #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
@@ -84,7 +84,7 @@ impl GpuContext<'_> {
     /// names the pin, since a count pin is otherwise indistinguishable from its
     /// siblings in the message.
     #[track_caller]
-    pub fn resolve_count(&self, pin: &InputPin<DtyInt>, pin_name: &str) -> Result<u32> {
+    pub fn resolve_count(&self, pin: &InputPin<DtyInteger>, pin_name: &str) -> Result<u32> {
         let value = self.resolve(pin)?;
         u32::try_from(value.0).map_err(|_| {
             user_error!(
@@ -103,7 +103,7 @@ impl GpuContext<'_> {
     #[track_caller]
     pub fn resolve_optional_count(
         &self,
-        pin: &Option<InputPin<DtyInt>>,
+        pin: &Option<InputPin<DtyInteger>>,
         pin_name: &str,
     ) -> Result<Option<u32>> {
         // A `match`, not `map`: a closure would end the `#[track_caller]` chain.

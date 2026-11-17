@@ -29,7 +29,7 @@ fn ignoring_its_argument() -> Function {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::from([(0, DataType::Int)]),
+        parameters: BTreeMap::from([(0, DataType::Integer)]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -279,7 +279,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
     let color = variable(&mut pool, "color");
-    let one_step = constant(&mut pool, Value::Int(IntValue(1)));
+    let one_step = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let mut scene = Function {
         operations: vec![

@@ -9,7 +9,7 @@ use crate::prelude::*;
 pub struct OpStateRead {
     pub label: Option<String>,
     pub id: StateId,
-    pub steps_ago: InputPin<DtyInt>,
+    pub steps_ago: InputPin<DtyInteger>,
 }
 
 impl OpStateRead {

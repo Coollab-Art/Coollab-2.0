@@ -3,7 +3,7 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, VertexAttributes};
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInt,
+    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
     DtyVertexBuffer, IndexData, ShaderStage,
 };
 use runtime::operations::wgpu;
@@ -51,10 +51,10 @@ pub struct DtnMeshPass {
     /// The drawn range. All four absent by default, and the pass then draws
     /// every vertex and instance its buffers hold; connect one to draw a
     /// sub-range, or to animate it from a variable.
-    pub(crate) vertex_start: Option<InputPin<DtyInt>>,
-    pub(crate) vertex_end: Option<InputPin<DtyInt>>,
-    pub(crate) instance_start: Option<InputPin<DtyInt>>,
-    pub(crate) instance_end: Option<InputPin<DtyInt>>,
+    pub(crate) vertex_start: Option<InputPin<DtyInteger>>,
+    pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_start: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_end: Option<InputPin<DtyInteger>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     vertex_wgsl: String,
     fragment_wgsl: String,
@@ -427,7 +427,7 @@ impl TypedDataNode for DtnMeshPass {
 /// The producer wired into an optional draw-range pin. Absent (`None`) is how the
 /// caller says "draw everything", so a pin that exists and is unplugged is a
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
-fn draw_range_producer(pin: &InputPin<DtyInt>) -> Result<OutputPin<DtyInt>> {
+fn draw_range_producer(pin: &InputPin<DtyInteger>) -> Result<OutputPin<DtyInteger>> {
     pin.producer().ok_or_else(|| {
         internal_error!(
             "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",
@@ -484,7 +484,7 @@ mod tests {
     use crate::ir::DtnRenderSize;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
-    use slots::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
+    use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
 
     const VERTEX: &str = r"
 struct VertexInput {
@@ -567,11 +567,11 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
         assert_eq!(
             names_and_types,
             vec![
-                ("tint", DataType::Vec4),
-                ("roughness", DataType::Float),
+                ("tint", DataType::Vector4),
+                ("roughness", DataType::Number),
                 ("t_base_color", DataType::Image),
                 ("s_base_color", DataType::Sampler),
-                ("view_proj", DataType::Mat4),
+                ("view_proj", DataType::Matrix4),
             ]
         );
     }
@@ -942,15 +942,15 @@ fn main() -> GBuffer {
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::ONE))))
+                .connect(graph.add_node(DtnConstant::new(Vector4Value(glam::DVec4::ONE))))
                 .unwrap();
             pass.input_pin("roughness")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(FloatValue(0.5))))
+                .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))))
                 .unwrap();
             pass.input_pin("view_proj")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Mat4Value(glam::DMat4::IDENTITY))))
+                .connect(graph.add_node(DtnConstant::new(Matrix4Value(glam::DMat4::IDENTITY))))
                 .unwrap();
             // Interleaved, so codegen sees a multi-attribute layout too, and fed
             // by a real buffer node so the whole edge is exercised.

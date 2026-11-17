@@ -6,8 +6,8 @@ use crate::document::{Edit, NodeId, input_id};
 use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::Result;
 use slots::prelude::Value;
+use utils::Result;
 
 /// Set the value of one of a node's value pins - what a slider in the node's
 /// body will send. Consecutive values on the same pin merge into one undo
@@ -17,7 +17,7 @@ pub struct SetPinValue {
     pub node: NodeId,
     /// The pin's `NAME`, as the shader declares it.
     pub pin: String,
-    /// `{"Float": 0.5}`, `{"Int": 2}`, `{"Vec2": [0.1, 0.2]}`... `null`
+    /// `{"Number": 0.5}`, `{"Integer": 2}`, `{"Vector2": [0.1, 0.2]}`... `null`
     /// puts the pin back to its default.
     pub value: Option<Value>,
 }

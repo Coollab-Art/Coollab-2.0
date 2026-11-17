@@ -16,13 +16,15 @@ use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImage, DtyImageSize, DtyMat4, DtyPath, DtySampler, DtyVec3, MipmapMode,
-    SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtyBool, DtyImage, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3,
+    MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
+use slots::prelude::{
+    ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
+};
 use utils::OptionExt;
 use utils::Result;
-use slots::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -53,14 +55,14 @@ struct IblResources {
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
     pub render_size: InputPin<DtyImageSize>,
-    pub view_proj: InputPin<DtyMat4>,
-    pub eye_pos: InputPin<DtyVec3>,
-    pub inv_view_proj: InputPin<DtyMat4>,
+    pub view_proj: InputPin<DtyMatrix4>,
+    pub eye_pos: InputPin<DtyVector3>,
+    pub inv_view_proj: InputPin<DtyMatrix4>,
     pub lighting: InputPin<DtyPath>,
     pub render_skybox: InputPin<DtyBool>,
-    pub ao_radius: InputPin<runtime::operations::prelude::DtyFloat>,
-    pub ao_intensity: InputPin<runtime::operations::prelude::DtyFloat>,
-    pub ao_bias: InputPin<runtime::operations::prelude::DtyFloat>,
+    pub ao_radius: InputPin<runtime::operations::prelude::DtyNumber>,
+    pub ao_intensity: InputPin<runtime::operations::prelude::DtyNumber>,
+    pub ao_bias: InputPin<runtime::operations::prelude::DtyNumber>,
     model_data: ModelData,
 }
 
@@ -117,8 +119,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 64, 32,
             )?)));
             pass.output_size()?.connect(irr_size);
-            let count_x = graph.add_node(DtnConstant::new(IntValue(64)));
-            let count_y = graph.add_node(DtnConstant::new(IntValue(32)));
+            let count_x = graph.add_node(DtnConstant::new(IntegerValue(64)));
+            let count_y = graph.add_node(DtnConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
             pass.set_invocation_count_y(count_y);
             pass.input_pin("t_environment")?.connect(env_image)?;
@@ -144,8 +146,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let prefilter_size = graph.add_node(DtnConstant::new(ImageSizeValue(
             utils::ImageSize::new(256, 128)?,
         )));
-        let pf_count_x = graph.add_node(DtnConstant::new(IntValue(256)));
-        let pf_count_y = graph.add_node(DtnConstant::new(IntValue(128)));
+        let pf_count_x = graph.add_node(DtnConstant::new(IntegerValue(256)));
+        let pf_count_y = graph.add_node(DtnConstant::new(IntegerValue(128)));
 
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
@@ -156,7 +158,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             pass.set_invocation_count_y(pf_count_y);
             pass.input_pin("t_environment")?.connect(env_image)?;
             pass.input_pin("s_environment")?.connect(env_sampler)?;
-            let roughness_const = graph.add_node(DtnConstant::new(FloatValue(roughness)));
+            let roughness_const = graph.add_node(DtnConstant::new(NumberValue(roughness)));
             pass.input_pin("roughness")?.connect(roughness_const)?;
             let out = graph
                 .add_node(pass)?
@@ -386,7 +388,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ssao_pass.input_pin("radius")?.connect(ao_radius)?;
         ssao_pass.input_pin("bias")?.connect(ao_bias)?;
         ssao_pass.input_pin("intensity")?.connect(ao_intensity)?;
-        let kernel_size_val = graph.add_node(DtnConstant::new(IntValue(ssao_kernel_size as i64)));
+        let kernel_size_val =
+            graph.add_node(DtnConstant::new(IntegerValue(ssao_kernel_size as i64)));
         ssao_pass
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
@@ -550,7 +553,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 // Bind dynamic lights for forward pass
                 for (li, l) in self.model_data.lights.iter().enumerate() {
-                    let type_val = IntValue(l.light_type.into());
+                    let type_val = IntegerValue(l.light_type.into());
                     let pos_val = vec4_value(glam::Vec4::new(
                         l.position[0],
                         l.position[1],
@@ -565,7 +568,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     ));
                     let color_val =
                         vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-                    let range_val = FloatValue(l.range.into());
+                    let range_val = NumberValue(l.range.into());
                     let angles_val = vec4_value(glam::Vec4::new(
                         l.inner_cone_angle,
                         l.outer_cone_angle,
@@ -696,8 +699,8 @@ fn skybox_pass(
     lit_image: OutputPin<TypedAtConstruction>,
     env_image: OutputPin<DtyImage>,
     env_sampler: OutputPin<DtySampler>,
-    inv_view_proj: OutputPin<DtyMat4>,
-    eye_pos: OutputPin<DtyVec3>,
+    inv_view_proj: OutputPin<DtyMatrix4>,
+    eye_pos: OutputPin<DtyVector3>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass =
@@ -709,7 +712,11 @@ fn skybox_pass(
     pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
     pass.input_pin("render_skybox")?
-        .connect(convert_to_if_needed(graph, render_skybox, DataType::Int)?)?;
+        .connect(convert_to_if_needed(
+            graph,
+            render_skybox,
+            DataType::Integer,
+        )?)?;
 
     let composite = {
         let mut initial = DtnInitialColorAttachment::new(COMPOSITE_FORMAT);
@@ -753,7 +760,7 @@ fn tonemapping_pass(
 fn lighting_pass(
     graph: &mut IrGraph,
     gbuffer: &OutputPins,
-    eye_pos: OutputPin<DtyVec3>,
+    eye_pos: OutputPin<DtyVector3>,
     lights: &[LightData],
     ibl: &IblResources,
     ao_texture: OutputPin<DtyImage>,
@@ -816,7 +823,7 @@ fn lighting_pass(
 
     // Feed lights to the lighting pass
     for (i, l) in lights.iter().enumerate() {
-        let type_val = IntValue(l.light_type.into());
+        let type_val = IntegerValue(l.light_type.into());
         let pos_val = vec4_value(glam::Vec4::new(
             l.position[0],
             l.position[1],
@@ -830,7 +837,7 @@ fn lighting_pass(
             0.0,
         ));
         let color_val = vec4_value(glam::Vec4::new(l.color[0], l.color[1], l.color[2], 0.0));
-        let range_val = FloatValue(l.range.into());
+        let range_val = NumberValue(l.range.into());
         let angles_val = vec4_value(glam::Vec4::new(
             l.inner_cone_angle,
             l.outer_cone_angle,
@@ -895,9 +902,9 @@ fn connect_material(
             1.0,
         )))))?;
     pass.input_pin("metallic")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.metallic.into()))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(material.metallic.into()))))?;
     pass.input_pin("roughness")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.roughness.into()))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(material.roughness.into()))))?;
 
     let mut flags: u32 = 0;
     if material.unlit {
@@ -910,36 +917,38 @@ fn connect_material(
         flags |= 4;
     }
     pass.input_pin("flags")?
-        .connect(graph.add_node(DtnConstant::new(IntValue(flags.into()))))?;
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(flags.into()))))?;
     pass.input_pin("alpha_cutoff")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.alpha_cutoff.into()))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(material.alpha_cutoff.into()))))?;
     pass.input_pin("occlusion_strength")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(
+        .connect(graph.add_node(DtnConstant::new(NumberValue(
             material.occlusion_strength.into(),
         ))))?;
     pass.input_pin("ior")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(material.ior.into()))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(material.ior.into()))))?;
     pass.input_pin("thickness_factor")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(
+        .connect(graph.add_node(DtnConstant::new(NumberValue(
             material.thickness_factor.into(),
         ))))?;
     pass.input_pin("attenuation_distance")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(
+        .connect(graph.add_node(DtnConstant::new(NumberValue(
             material.attenuation_distance.into(),
         ))))?;
     pass.input_pin("transmission_factor")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(
+        .connect(graph.add_node(DtnConstant::new(NumberValue(
             material.transmission_factor.into(),
         ))))?;
     pass.input_pin("pad0")?
-        .connect(graph.add_node(DtnConstant::new(FloatValue(0.0))))?;
+        .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))))?;
     pass.input_pin("attenuation_color")?
-        .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::new(
-            material.attenuation_color[0].into(),
-            material.attenuation_color[1].into(),
-            material.attenuation_color[2].into(),
-            0.0,
-        )))))?;
+        .connect(
+            graph.add_node(DtnConstant::new(Vector4Value(glam::DVec4::new(
+                material.attenuation_color[0].into(),
+                material.attenuation_color[1].into(),
+                material.attenuation_color[2].into(),
+                0.0,
+            )))),
+        )?;
 
     const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
     // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
@@ -1052,6 +1061,6 @@ fn flat_fallback_image(
 
 /// Model data is f32 (that is what the importer produces), while the value
 /// vocabulary is f64 - widen at this one boundary.
-fn vec4_value(value: glam::Vec4) -> Vec4Value {
-    Vec4Value(value.as_dvec4())
+fn vec4_value(value: glam::Vec4) -> Vector4Value {
+    Vector4Value(value.as_dvec4())
 }

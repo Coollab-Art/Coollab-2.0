@@ -6,12 +6,12 @@ pub struct OpAnimateTextScale {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     /// Time in seconds.
-    pub time: InputPin<DtyFloat>,
+    pub time: InputPin<DtyNumber>,
     /// How long each character's scaling lasts, in seconds.
-    pub duration: InputPin<DtyFloat>,
-    pub delay_per_char: InputPin<DtyFloat>,
-    pub start_scale: InputPin<DtyFloat>,
-    pub end_scale: InputPin<DtyFloat>,
+    pub duration: InputPin<DtyNumber>,
+    pub delay_per_char: InputPin<DtyNumber>,
+    pub start_scale: InputPin<DtyNumber>,
+    pub end_scale: InputPin<DtyNumber>,
 }
 
 impl Execute for OpAnimateTextScale {

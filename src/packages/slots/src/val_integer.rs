@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
-pub struct IntValue(pub i64);
+pub struct IntegerValue(pub i64);
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct IntMetadata {
+pub struct IntegerMetadata {
     pub default: i64,
     pub min: Option<i64>,
     pub max: Option<i64>,
@@ -16,9 +16,9 @@ pub struct IntMetadata {
                             // is_logarithmic: bool,
 }
 
-impl IntMetadata {
-    pub fn default_value(&self) -> IntValue {
-        IntValue(self.default)
+impl IntegerMetadata {
+    pub fn default_value(&self) -> IntegerValue {
+        IntegerValue(self.default)
     }
 
     pub fn min_or_fallback(&self) -> i64 {
@@ -34,7 +34,7 @@ impl IntMetadata {
     clippy::derivable_impls,
     reason = "an explicit `impl Default` documents each default as a design choice"
 )]
-impl Default for IntMetadata {
+impl Default for IntegerMetadata {
     fn default() -> Self {
         Self {
             default: 0,

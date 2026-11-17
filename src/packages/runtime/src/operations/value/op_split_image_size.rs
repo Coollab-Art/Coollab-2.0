@@ -15,8 +15,8 @@ impl Execute for OpSplitImageSize {
         // the one link the `StaticOutputs` derive cannot make, since `runtime`
         // can't see that struct.
         Ok(ExecuteOutcome::Ready(vec![
-            Data::Value(Value::Int(IntValue(size.width().into()))),
-            Data::Value(Value::Int(IntValue(size.height().into()))),
+            Data::Value(Value::Integer(IntegerValue(size.width().into()))),
+            Data::Value(Value::Integer(IntegerValue(size.height().into()))),
         ]))
     }
 }

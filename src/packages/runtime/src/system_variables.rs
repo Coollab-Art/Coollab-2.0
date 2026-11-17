@@ -6,8 +6,8 @@
 //! than restated at each use site.
 
 use crate::operations::Module;
-use utils::Result;
 use slots::prelude::*;
+use utils::Result;
 use variables::prelude::*;
 
 pub const DATE_ID: &str = "/Exposed/date";
@@ -49,9 +49,9 @@ fn register_system_variables(store: &mut dyn VariableStore) {
         VariableId(GLOBAL_TIME_SPEED_ID.to_owned()),
         NamedVariable {
             name: "Global Time Speed".to_owned(),
-            value: ValueWithMetadata::Float(
-                FloatValue(1.0),
-                FloatMetadata {
+            value: ValueWithMetadata::Number(
+                NumberValue(1.0),
+                NumberMetadata {
                     default: 1.0,
                     identity: None,
                     min: Some(0.0),

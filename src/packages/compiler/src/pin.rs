@@ -7,7 +7,7 @@
 //! compiler's pin is "fat": it also carries the display name, description, and
 //! the value-editing metadata the editor needs. `codegen` validates that the pin
 //! is plugged and erases this to the thin pin. One generic pin covers both
-//! typings via `PinKind`: `InputPin<DtyFloat>` is statically typed,
+//! typings via `PinKind`: `InputPin<DtyNumber>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
 //! `connect` wires any producer (see `ConnectInto`): infallible `()` for a
 //! statically-typed producer into a same-typed pin (a mismatch is a compile
@@ -72,7 +72,7 @@ impl<K: PinKind<Stored = ()>> StaticPinKind for K {}
 
 /// A producer's typed output handle in the editable IR - what `connect` accepts,
 /// so every producer carries its data type: statically via a `Dty*` marker
-/// (`OutputPin<DtyFloat>`, nothing stored) or at runtime via
+/// (`OutputPin<DtyNumber>`, nothing stored) or at runtime via
 /// `TypedAtConstruction` (the `DataType` is stored). Erases to
 /// `OutputPin<TypedAtConstruction>` via `IntoOutputPin` (always safe: it keeps
 /// its data type).
@@ -447,14 +447,14 @@ impl<K: PinKind> InputPinView for InputPin<K> {
 mod tests {
     use super::*;
     use crate::data_graph::DataNode;
-    use runtime::operations::prelude::DtyFloat;
+    use runtime::operations::prelude::DtyNumber;
 
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
     #[test]
     fn connect_checks_the_data_type() {
-        let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Float);
+        let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Number);
 
-        let mut matching = InputPin::new_typed("a", DataType::Float);
+        let mut matching = InputPin::new_typed("a", DataType::Number);
         assert!(matching.connect(producer.clone()).is_ok());
         assert_eq!(matching.from, Some(OutputPinAddress::new(NodeIndex(0))));
 
@@ -465,9 +465,9 @@ mod tests {
     /// A static producer erases into a dynamic connect, keeping its data type.
     #[test]
     fn static_producer_erases_and_is_checked() {
-        use runtime::operations::prelude::DtyFloat;
-        let producer = OutputPin::<DtyFloat>::new(OutputPinAddress::new(NodeIndex(3)));
-        let mut pin = InputPin::new_typed("a", DataType::Float);
+        use runtime::operations::prelude::DtyNumber;
+        let producer = OutputPin::<DtyNumber>::new(OutputPinAddress::new(NodeIndex(3)));
+        let mut pin = InputPin::new_typed("a", DataType::Number);
         assert!(pin.connect(producer).is_ok());
         assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));
     }
@@ -498,9 +498,9 @@ mod tests {
     /// One of each pin shape, so the derive's handling of all three is observable.
     #[derive(Debug, DataNode)]
     struct DtnPinShapes {
-        plain: InputPin<DtyFloat>,
-        optional: Option<InputPin<DtyFloat>>,
-        many: Vec<InputPin<DtyFloat>>,
+        plain: InputPin<DtyNumber>,
+        optional: Option<InputPin<DtyNumber>>,
+        many: Vec<InputPin<DtyNumber>>,
     }
 
     impl DtnPinShapes {

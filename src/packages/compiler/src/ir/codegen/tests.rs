@@ -6,7 +6,7 @@ use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
-use slots::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
+use slots::prelude::{BoolValue, ColorValue, IntegerValue, NumberValue, PathValue, TimeValue};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use variables::prelude::VariableId;
@@ -33,7 +33,7 @@ fn add_render_pass(
 
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
     for (index, image) in attachment_images.into_iter().enumerate() {
         let mut color_attachment = DtnColorAttachment::new();
         color_attachment.image.connect(image).unwrap();
@@ -161,9 +161,9 @@ fn shared_producer_feeds_all_consumers_directly() {
 fn convert_node_codegens_with_its_target_type() {
     let mut graph = IrGraph::new();
     let producer = graph.add_node(test_variable("s", DataType::ImageSize));
-    let mut convert = DtnConvertTo::<DtyVec2>::new_from(DataType::ImageSize);
+    let mut convert = DtnConvertTo::<DtyVector2>::new_from(DataType::ImageSize);
     convert.input.connect(producer).unwrap();
-    let converted: OutputPin<DtyVec2> = graph.add_node(convert);
+    let converted: OutputPin<DtyVector2> = graph.add_node(convert);
     graph.set_output(converted);
     let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
@@ -175,7 +175,7 @@ fn convert_node_codegens_with_its_target_type() {
             _ => None,
         })
         .expect("expected a Convert operation");
-    assert_eq!(convert.to, DataType::Vec2);
+    assert_eq!(convert.to, DataType::Vector2);
 }
 
 /// The dedicated Time -> Float node carries its component/unit config into
@@ -209,8 +209,8 @@ fn convert_time_to_float_codegens_with_its_config() {
 #[test]
 fn unsupported_conversion_fails_to_codegen() {
     let mut graph = IrGraph::new();
-    let producer = graph.add_node(test_variable("x", DataType::Float));
-    let mut convert = DtnConvertTo::<DtyMat4>::new_from(DataType::Float);
+    let producer = graph.add_node(test_variable("x", DataType::Number));
+    let mut convert = DtnConvertTo::<DtyMatrix4>::new_from(DataType::Number);
     convert.input.connect(producer).unwrap();
     let converted = graph.add_node(convert);
     graph.set_output(converted);
@@ -309,7 +309,7 @@ fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
     let mut switcher = DtnSwitcher::new();
     switcher
         .active_scene
-        .connect(graph.add_node(DtnConstant::new(IntValue(0))));
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(0))));
     switcher
         .reset_time_on_scene_change
         .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
@@ -326,7 +326,7 @@ fn with_transition(
 ) -> Result<()> {
     switcher.set_transition(Some(transition));
     let time = graph.add_node(DtnConstant::new(TimeValue::ZERO));
-    let duration = graph.add_node(DtnConstant::new(FloatValue(1.0)));
+    let duration = graph.add_node(DtnConstant::new(NumberValue(1.0)));
     switcher.input_pin("time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
@@ -450,7 +450,7 @@ fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
     let start = transition.add_parameter::<DtyImage>("startImage");
     transition.add_parameter::<DtyImage>("endImage");
-    transition.add_parameter::<DtyFloat>("progress");
+    transition.add_parameter::<DtyNumber>("progress");
     let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
     let pipeline = {
@@ -465,7 +465,7 @@ fn transition_body() -> DataGraph {
     let color_attachment = transition.add_node(color_attachment);
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntValue(3))));
+    render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntegerValue(3))));
     render_pass.add_color_attachment("attachment_0", color_attachment);
     let drawn = transition.add_node(render_pass);
     transition.set_output(drawn.output_pin().unwrap());
@@ -516,7 +516,7 @@ fn codegens_a_state_read_and_write() {
     let read = {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(read)
     };
 
@@ -571,7 +571,7 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
         let mut inner_read = DtnStateRead::new(&inner_state);
         inner_read
             .steps_ago
-            .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+            .connect(inner.add_node(DtnConstant::new(IntegerValue(1))));
         inner.add_node(inner_read)
     };
     let mut inner_write = DtnStateWrite::new(&inner_state);
@@ -587,7 +587,7 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
         let mut parent_read = DtnStateRead::new(&parent_state);
         parent_read
             .steps_ago
-            .connect(parent.add_node(DtnConstant::new(IntValue(1))));
+            .connect(parent.add_node(DtnConstant::new(IntegerValue(1))));
         parent.add_node(parent_read)
     };
     let mut parent_write = DtnStateWrite::new(&parent_state);
@@ -609,7 +609,7 @@ fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
     let read = {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
-            .connect(inner.add_node(DtnConstant::new(IntValue(1))));
+            .connect(inner.add_node(DtnConstant::new(IntegerValue(1))));
         inner.add_node(read)
     };
     let mut write = DtnStateWrite::new(&state);
@@ -636,7 +636,7 @@ fn two_nodes_declaring_one_state_differently_are_refused() {
             transparent_generator(),
         ));
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(read)
     };
     let mut write = DtnStateWrite::new(&image_state(StateId(0)));
@@ -654,7 +654,7 @@ fn a_state_written_twice_is_refused() {
     let read = {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(read)
     };
     for _ in 0..2 {
@@ -678,7 +678,7 @@ fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
             flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
         ));
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(read)
     };
     let mut write = DtnStateWrite::new(&image_state(StateId(0)));
@@ -698,7 +698,7 @@ fn a_state_read_but_not_written_in_its_graph_is_refused() {
     let read = {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         graph.add_node(read)
     };
     graph.set_output(read);
@@ -812,7 +812,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
 
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
     attach_color_attachment(&mut graph, &mut render_pass);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
@@ -927,7 +927,7 @@ fn codegen_pass_over_layouts(
     let mut render_pass = DtnRenderPass::new();
     bind(&mut graph, &mut render_pass);
     render_pass.pipeline.connect(pipeline);
-    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+    render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
     attach_color_attachment(&mut graph, &mut render_pass);
     let pass = graph.add_node(render_pass);
     graph.set_output(pass.output_pin().unwrap());
@@ -1057,7 +1057,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
         let mut pass = DtnComputePass::new();
         pass.pipeline.connect(pipeline);
         pass.workgroup_count_x
-            .connect(graph.add_node(DtnConstant::new(IntValue(1))));
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         pass.add_bindings(vec![binding_slot(
             "image",
             location(0, 0),
@@ -1214,8 +1214,8 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
 #[test]
 fn codegens_uniform_buffer_matching_fields_by_name() {
     let mut graph = IrGraph::new();
-    let float_var = graph.add_node(test_variable("a", DataType::Float));
-    let vec4_var = graph.add_node(test_variable("b", DataType::Vec4));
+    let float_var = graph.add_node(test_variable("a", DataType::Number));
+    let vec4_var = graph.add_node(test_variable("b", DataType::Vector4));
 
     let layout = UboLayout {
         size: 32,
@@ -1283,11 +1283,11 @@ fn codegens_math_expression_to_source_fed_pins() {
         let mut size = DtnSplitImageSize::new();
         size.size.connect(graph.add_node(DtnRenderSize));
         let pixels = graph.add_node(size).width;
-        let mut as_float = DtnConvertTo::<DtyFloat>::new_from(DataType::Int);
+        let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
         as_float.input.connect(pixels).unwrap();
         graph.add_node(as_float)
     };
-    let scale = graph.add_node(test_variable("scale", DataType::Float));
+    let scale = graph.add_node(test_variable("scale", DataType::Number));
 
     let expression = {
         let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
@@ -1396,7 +1396,7 @@ fn codegens_an_image_size_split_and_rebuilt() {
 fn codegens_float_to_uint_with_its_rounding() {
     let mut graph = IrGraph::new();
 
-    let float = graph.add_node(test_variable("scale", DataType::Float));
+    let float = graph.add_node(test_variable("scale", DataType::Number));
     let rounded = {
         let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
         rounded.float.connect(float).unwrap();
@@ -1441,13 +1441,13 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     assert!(codegen_call(&signature).is_ok());
     let wrong_output = Signature {
         inputs: vec![],
-        output: OutputPinSpec::new("image", DataType::Float),
+        output: OutputPinSpec::new("image", DataType::Number),
     };
     assert!(codegen_call(&wrong_output).is_err());
 
     let reads_a_float = {
         let mut graph = DataGraph::new();
-        let progress = graph.add_parameter::<DtyFloat>("progress");
+        let progress = graph.add_parameter::<DtyNumber>("progress");
         graph.set_output(progress);
         callee_compiling(graph)
     };
@@ -1455,14 +1455,17 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let mut call = DtnCall::new(
         "reads a float",
         &Signature {
-            inputs: vec![crate::pin::InputPin::new_typed("progress", DataType::Int)],
-            output: OutputPinSpec::new("output", DataType::Float),
+            inputs: vec![crate::pin::InputPin::new_typed(
+                "progress",
+                DataType::Integer,
+            )],
+            output: OutputPinSpec::new("output", DataType::Number),
         },
         reads_a_float,
     );
     call.input_pin("progress")
         .unwrap()
-        .connect(graph.add_node(DtnConstant::new(IntValue(1))))
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(1))))
         .unwrap();
     let call = graph.add_node(call);
     graph.set_output(call);

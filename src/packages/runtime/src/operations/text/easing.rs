@@ -8,9 +8,9 @@ use slots::prelude::{RichChar, RichTextValue, Value};
 pub fn animate_staggered(
     ctx: &GpuContext,
     text: &InputPin<DtyRichText>,
-    time: &InputPin<DtyFloat>,
-    duration: &InputPin<DtyFloat>,
-    delay_per_char: &InputPin<DtyFloat>,
+    time: &InputPin<DtyNumber>,
+    duration: &InputPin<DtyNumber>,
+    delay_per_char: &InputPin<DtyNumber>,
     mut animate: impl FnMut(&mut RichChar, f32),
 ) -> Result<ExecuteOutcome> {
     let RichTextValue(mut text) = ctx.resolve(text)?;

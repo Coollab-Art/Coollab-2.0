@@ -9,7 +9,7 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use runtime::operations::prelude::DtyInt;
+use runtime::operations::prelude::DtyInteger;
 use slots::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
 
@@ -19,11 +19,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut switcher = DtnSwitcher::new();
     switcher
         .active_scene
-        .connect(graph.add_node(DtnVariable::<DtyInt>::new(
+        .connect(graph.add_node(DtnVariable::<DtyInteger>::new(
             VariableId("active_scene".to_owned()),
             NamedVariable {
                 name: "active_scene".to_owned(),
-                value: ValueWithMetadata::Int(IntValue(0), IntMetadata::default()),
+                value: ValueWithMetadata::Integer(IntegerValue(0), IntegerMetadata::default()),
             },
         )));
     switcher

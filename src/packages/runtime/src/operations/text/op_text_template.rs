@@ -12,7 +12,7 @@ pub struct OpTextTemplate {
     pub label: Option<String>,
     pub segments: Vec<Segment>,
     /// One per distinct `{name}` the template references.
-    pub inputs: Vec<InputPin<DtyString>>,
+    pub inputs: Vec<InputPin<DtyText>>,
 }
 
 impl Execute for OpTextTemplate {
@@ -29,8 +29,8 @@ impl Execute for OpTextTemplate {
                 }
             }
         }
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::String(
-            StringValue(text),
+        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Text(
+            TextValue(text),
         ))]))
     }
 }

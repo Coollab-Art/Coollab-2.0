@@ -14,7 +14,7 @@ pub struct RichTextStyle {
 impl RichTextStyle {
     pub fn resolve(
         ctx: &GpuContext,
-        font_size: &InputPin<DtyFloat>,
+        font_size: &InputPin<DtyNumber>,
         font_unit: &InputPin<DtyFontUnit>,
         color: &InputPin<DtyColor>,
     ) -> Result<Self> {

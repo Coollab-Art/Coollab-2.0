@@ -22,10 +22,10 @@ use crate::test_harness::TestEditor;
 use crate::whos_here::live_persons;
 use egui::{Pos2, Vec2};
 use loro::{ExportMode, LoroDoc};
+use slots::prelude::{NumberValue, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use slots::prelude::{FloatValue, Value};
 
 /// Another session of the project, writing into its folder as another
 /// window would, or a teammate's copy synced in: a document of its own,
@@ -898,14 +898,14 @@ fn a_pin_value_both_set_is_offered_and_settled() {
         .run_command(graph::SetPinValue {
             node,
             pin: "amount".to_owned(),
-            value: Some(Value::Float(FloatValue(0.25))),
+            value: Some(Value::Number(NumberValue(0.25))),
         })
         .unwrap();
     editor.settle();
     teammate.apply(Edit::SetPinValue {
         id: node,
         input: input_id("amount"),
-        value: Some(Value::Float(FloatValue(0.75))),
+        value: Some(Value::Number(NumberValue(0.75))),
     });
     editor.step_until("the conflict is found", |editor| {
         !conflicts(editor).is_empty()
@@ -917,7 +917,7 @@ fn a_pin_value_both_set_is_offered_and_settled() {
     let value =
         editor.document().node(node).unwrap().payload.pin_values()[&input_id("amount")].clone();
     let expected = if conflict.kept_mine { 0.75 } else { 0.25 };
-    assert_eq!(value, Value::Float(FloatValue(expected)));
+    assert_eq!(value, Value::Number(NumberValue(expected)));
 }
 
 /// A scene both sessions renamed is offered, and using the other name

@@ -367,8 +367,8 @@ fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMeta
             IDENTITY,
             MIN,
             MAX,
-        } => ValueMetadata::Float(FloatMetadata {
-            default: DEFAULT.unwrap_or(FloatMetadata::default().default),
+        } => ValueMetadata::Number(NumberMetadata {
+            default: DEFAULT.unwrap_or(NumberMetadata::default().default),
             identity: *IDENTITY,
             min: *MIN,
             max: *MAX,
@@ -428,10 +428,10 @@ fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMeta
             IDENTITY,
             MIN,
             MAX,
-        } => ValueMetadata::Vec2(Vec2Metadata {
+        } => ValueMetadata::Vector2(Vector2Metadata {
             default: DEFAULT
                 .map(glam::DVec2::from)
-                .unwrap_or(Vec2Metadata::default().default),
+                .unwrap_or(Vector2Metadata::default().default),
             identity: IDENTITY.map(glam::DVec2::from),
             min: MIN.map(glam::DVec2::from),
             max: MAX.map(glam::DVec2::from),

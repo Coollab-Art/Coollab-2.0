@@ -4,10 +4,10 @@ use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
+use slots::prelude::IntegerValue;
 use std::sync::LazyLock;
 use utils::{Error, Result};
 use utils::{ResultExt, internal_error};
-use slots::prelude::IntValue;
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
@@ -168,7 +168,7 @@ impl TypedDataNode for DtnFullscreenPass {
             let color_attachment = self.color_attachment.require_producer()?;
             render_pass.add_color_attachment("color", color_attachment);
             // Bufferless: three vertices, no vertex or index buffer.
-            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntValue(3))));
+            render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
             render_pass.add_bindings(bindings)?;
             graph.add_node(render_pass)
         };
@@ -212,7 +212,7 @@ mod tests {
     use crate::image::DtnLoadImage;
     use crate::test_utils::{codegen_blocking, compile_blocking};
     use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
-    use slots::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
+    use slots::prelude::{ColorValue, NumberValue, PathValue, Vector4Value};
 
     const FRAGMENT_WITH_UBO: &str = r"
 struct Params { brightness: f32, tint: vec4f };
@@ -242,8 +242,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
             names_and_types,
             vec![
                 ("color_attachment", DataType::ColorAttachment),
-                ("brightness", DataType::Float),
-                ("tint", DataType::Vec4),
+                ("brightness", DataType::Number),
+                ("tint", DataType::Vector4),
                 ("t_diffuse", DataType::Image),
                 ("s_diffuse", DataType::Sampler),
             ]
@@ -334,11 +334,11 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 .unwrap();
             pass.input_pin("brightness")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(FloatValue(0.5))))
+                .connect(graph.add_node(DtnConstant::new(NumberValue(0.5))))
                 .unwrap();
             pass.input_pin("tint")
                 .unwrap()
-                .connect(graph.add_node(DtnConstant::new(Vec4Value(glam::DVec4::ONE))))
+                .connect(graph.add_node(DtnConstant::new(Vector4Value(glam::DVec4::ONE))))
                 .unwrap();
             graph.add_node(pass).unwrap()
         };

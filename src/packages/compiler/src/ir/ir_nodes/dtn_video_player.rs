@@ -13,7 +13,7 @@ use runtime::operations::prelude::*;
 pub struct DtnVideoPlayer {
     pub label: Option<String>,
     pub path: PathBuf,
-    pub time_in_seconds: InputPin<DtyFloat>,
+    pub time_in_seconds: InputPin<DtyNumber>,
 }
 
 impl DtnVideoPlayer {
