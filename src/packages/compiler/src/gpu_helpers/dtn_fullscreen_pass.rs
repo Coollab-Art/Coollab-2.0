@@ -116,7 +116,7 @@ impl DtnFullscreenPass {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("color", DataType::Image)]
+        vec![OutputPinSpec::new("color", DataType::IMAGE)]
     }
 }
 
@@ -241,11 +241,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         assert_eq!(
             names_and_types,
             vec![
-                ("color_attachment", DataType::ColorAttachment),
-                ("brightness", DataType::Number),
-                ("tint", DataType::Vector4),
-                ("t_diffuse", DataType::Image),
-                ("s_diffuse", DataType::Sampler),
+                ("color_attachment", DataType::COLOR_ATTACHMENT),
+                ("brightness", DataType::NUMBER),
+                ("tint", DataType::VECTOR4),
+                ("t_diffuse", DataType::IMAGE),
+                ("s_diffuse", DataType::SAMPLER),
             ]
         );
     }
@@ -264,7 +264,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         let image_producer =
-            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Image);
+            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::IMAGE);
         assert!(
             pass.input_pin("s_diffuse")
                 .unwrap()

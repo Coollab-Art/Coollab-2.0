@@ -92,7 +92,7 @@ mod tests {
         let producer = graph.add_node(DtnConstant::new(NumberValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
         let pin = ubo.input_pin("a").unwrap();
-        assert_eq!(pin.data_type(), DataType::Number);
+        assert_eq!(pin.data_type(), DataType::NUMBER);
         pin.connect(producer).unwrap();
         assert_eq!(ubo.uniforms[0].from, Some(producer.address));
     }
@@ -102,7 +102,7 @@ mod tests {
     #[test]
     fn an_unsigned_field_is_authored_as_a_signed_int() {
         let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Uint)]));
-        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::Integer);
+        assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::INTEGER);
     }
 
     /// A mismatched producer is rejected by the pin's connect-time type check:

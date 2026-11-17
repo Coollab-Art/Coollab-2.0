@@ -89,19 +89,19 @@ pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
         wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             ..
-        } => Ok(DataType::UniformBuffer),
+        } => Ok(DataType::UNIFORM_BUFFER),
         wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { .. },
             ..
-        } => Ok(DataType::StorageBuffer),
+        } => Ok(DataType::STORAGE_BUFFER),
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             ..
-        } => Ok(DataType::DepthImage),
+        } => Ok(DataType::DEPTH_IMAGE),
         wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. } => {
-            Ok(DataType::Image)
+            Ok(DataType::IMAGE)
         }
-        wgpu::BindingType::Sampler(_) => Ok(DataType::Sampler),
+        wgpu::BindingType::Sampler(_) => Ok(DataType::SAMPLER),
         other => Err(unsupported_error!(
             "a binding of type {other:?} is not supported"
         )),
@@ -130,7 +130,7 @@ impl ShaderInterface {
             for entry in &layout.entries {
                 let data_type = data_type_of_binding(&entry.entry.ty)
                     .with_context(|| format!("the shader input '{}'", entry.name))?;
-                if data_type == DataType::UniformBuffer {
+                if data_type == DataType::UNIFORM_BUFFER {
                     let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                     for field in &ubo_layout.fields {
                         inputs.push(InputPin::new_typed(

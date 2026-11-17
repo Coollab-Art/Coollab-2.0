@@ -38,7 +38,7 @@ impl DtnInitialDepthStencilAttachment {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new(
             "attachment",
-            DataType::DepthStencilAttachment,
+            DataType::DEPTH_STENCIL_ATTACHMENT,
         )]
     }
 }

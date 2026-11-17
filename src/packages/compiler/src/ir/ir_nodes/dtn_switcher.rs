@@ -61,7 +61,7 @@ impl DtnSwitcher {
             "a switcher's scene",
             scene,
             Vec::new(),
-            vec![DataType::Image],
+            vec![DataType::IMAGE],
         ));
     }
 
@@ -103,8 +103,8 @@ impl DtnSwitcher {
             Callee::body(
                 "a switcher's transition",
                 transition,
-                vec![DataType::Image, DataType::Image, DataType::Number],
-                vec![DataType::Image],
+                vec![DataType::IMAGE, DataType::IMAGE, DataType::NUMBER],
+                vec![DataType::IMAGE],
             )
         });
     }
@@ -149,7 +149,7 @@ impl TypedDataNode for DtnSwitcher {
 impl DtnSwitcher {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", DataType::Image)]
+        vec![OutputPinSpec::new("output", DataType::IMAGE)]
     }
 }
 

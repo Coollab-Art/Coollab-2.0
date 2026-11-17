@@ -47,7 +47,7 @@ impl DtnShadertoy {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::Image)]
+        vec![OutputPinSpec::new("image", DataType::IMAGE)]
     }
 }
 
@@ -165,7 +165,7 @@ impl TypedDataNode for DtnShadertoy {
         });
         let signature = Signature {
             inputs: Vec::new(),
-            output: OutputPinSpec::new("image", DataType::Image),
+            output: OutputPinSpec::new("image", DataType::IMAGE),
         };
         graph
             .add_node(DtnCall::new(self.label, &signature, callee))

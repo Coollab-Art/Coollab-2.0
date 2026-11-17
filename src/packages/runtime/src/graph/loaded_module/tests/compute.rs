@@ -264,7 +264,7 @@ fn buffer_state_module() -> Arc<Module> {
         states: BTreeMap::from([(
             STATE,
             StateDeclaration {
-                data_type: DataType::StorageBuffer,
+                data_type: DataType::STORAGE_BUFFER,
                 history_depth: NonZeroUsize::MIN,
                 initial: zeroed,
             },

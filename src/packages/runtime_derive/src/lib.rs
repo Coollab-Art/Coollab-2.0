@@ -9,7 +9,7 @@ use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Registers a Rust enum as a graph pin type: emits its `Dty{Name}` pin marker
 /// at the enum's definition site, plus the `WithDataType`/`PinKind` impls
-/// (mapping to the erased `DataType::Enum`) and the `TypedValue` impl making
+/// (mapping to the erased `DataType::ENUM`) and the `TypedValue` impl making
 /// the enum itself a typed constant. Requires `EnumValueBridge` - derive both.
 /// Errors at compile time on a non-enum. See `124-Typed Enum Pins.md`.
 #[proc_macro_derive(EnumDataType)]
@@ -30,14 +30,14 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 
         impl ::runtime::operations::prelude::WithDataType for #marker {
             fn data_type() -> ::runtime::operations::prelude::DataType {
-                ::runtime::operations::prelude::DataType::Enum
+                ::runtime::operations::prelude::DataType::ENUM
             }
         }
 
         impl ::runtime::operations::prelude::PinKind for #marker {
             type Stored = ();
             fn data_type_of(_: &()) -> ::runtime::operations::prelude::DataType {
-                ::runtime::operations::prelude::DataType::Enum
+                ::runtime::operations::prelude::DataType::ENUM
             }
             fn default_metadata(_: &()) -> ::core::option::Option<::slots::prelude::ValueMetadata> {
                 <#name as ::slots::prelude::EnumValueBridge>::dropdown_metadata()

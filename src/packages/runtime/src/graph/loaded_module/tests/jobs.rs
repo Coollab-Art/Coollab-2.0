@@ -295,7 +295,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let as_they_are = functions
         .add(Function {
-            parameters: BTreeMap::from([(0, DataType::Bytes)]),
+            parameters: BTreeMap::from([(0, DataType::BYTES)]),
             output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             ..Function::default()
         })

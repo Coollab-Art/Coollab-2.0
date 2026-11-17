@@ -29,7 +29,7 @@ fn ignoring_its_argument() -> Function {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::from([(0, DataType::Integer)]),
+        parameters: BTreeMap::from([(0, DataType::INTEGER)]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -151,7 +151,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
                 label: None,
                 audio: InputPin::new(Operand::Parameter(0)),
             })],
-            parameters: BTreeMap::from([(0, DataType::Buffer)]),
+            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
@@ -162,7 +162,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
             audio: InputPin::new(Operand::Parameter(0)),
             body,
         })],
-        parameters: BTreeMap::from([(0, DataType::MultiChannelBuffer)]),
+        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }

@@ -41,7 +41,7 @@ impl DtnWireframeRenderer {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::Image)]
+        vec![OutputPinSpec::new("image", DataType::IMAGE)]
     }
 }
 

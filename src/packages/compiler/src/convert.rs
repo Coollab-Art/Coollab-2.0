@@ -39,37 +39,14 @@ macro_rules! define_convert_to {
         ) -> Result<OutputPin<TypedAtConstruction>> {
             let producer = producer.into_output_pin();
             let from = producer.data_type();
-            Ok(match to {
-                $(
-                    DataType::$variant => pastey::paste! {{
-                        let mut convert = DtnConvertTo::<[<Dty $variant>]>::new_from(from);
-                        convert.input.connect(producer)?;
-                        graph.add_node(convert).into_output_pin()
-                    }},
-                )*
-                DataType::Image
-                | DataType::DepthImage
-                | DataType::Bytes
-                | DataType::UniformBuffer
-                | DataType::StorageBuffer
-                | DataType::Buffer
-                | DataType::MultiChannelBuffer
-                | DataType::Shader
-                | DataType::RenderPipeline
-                | DataType::ComputePipeline
-                | DataType::BindGroupLayout
-                | DataType::Sampler
-                | DataType::IndexBuffer
-                | DataType::VertexBuffer
-                | DataType::ColorAttachment
-                | DataType::DepthStencilAttachment
-                | DataType::FontSystem
-                | DataType::TextLayout
-                | DataType::GlyphInfoMap
-                | DataType::Option(_) => {
-                    return Err(internal_error!("cannot convert a value to {to:?}"));
+            $(
+                if to == pastey::paste! { DataType::[<$variant:snake:upper>] } {
+                    let mut convert = pastey::paste! { DtnConvertTo::<[<Dty $variant>]>::new_from(from) };
+                    convert.input.connect(producer)?;
+                    return Ok(graph.add_node(convert).into_output_pin());
                 }
-            })
+            )*
+            Err(internal_error!("cannot convert a value to {to:?}"))
         }
     };
 }
@@ -90,14 +67,14 @@ mod tests {
         let size = graph
             .add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))
             .into_output_pin();
-        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::Vector2).unwrap();
-        assert_eq!(converted.data_type(), DataType::Vector2);
+        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::VECTOR2).unwrap();
+        assert_eq!(converted.data_type(), DataType::VECTOR2);
         assert_ne!(converted.address, size.address);
 
         let float = graph
             .add_node(DtnConstant::new(NumberValue(0.0)))
             .into_output_pin();
-        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::Number).unwrap();
+        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::NUMBER).unwrap();
         assert_eq!(untouched.address, float.address);
     }
 
@@ -110,8 +87,8 @@ mod tests {
         let producer = graph
             .add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))
             .into_output_pin();
-        let converted = convert_to(&mut graph, producer.clone(), DataType::Vector2).unwrap();
-        assert_eq!(converted.data_type(), DataType::Vector2);
+        let converted = convert_to(&mut graph, producer.clone(), DataType::VECTOR2).unwrap();
+        assert_eq!(converted.data_type(), DataType::VECTOR2);
         assert_ne!(converted.address, producer.address);
     }
 
@@ -121,6 +98,6 @@ mod tests {
         let producer = graph
             .add_node(DtnConstant::new(NumberValue(0.0)))
             .into_output_pin();
-        assert!(convert_to(&mut graph, producer, DataType::Image).is_err());
+        assert!(convert_to(&mut graph, producer, DataType::IMAGE).is_err());
     }
 }

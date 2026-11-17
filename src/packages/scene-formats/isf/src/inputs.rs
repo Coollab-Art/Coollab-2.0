@@ -340,7 +340,7 @@ pub(super) fn input_pin_of_isf_input(
     input: &isf::VariableBlueprint,
 ) -> Result<Option<InputPin<TypedAtConstruction>>> {
     Ok(match &input.input_type {
-        isf::InputType::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::Image)),
+        isf::InputType::Image {} => Some(InputPin::new_typed(input.NAME.clone(), DataType::IMAGE)),
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => None,
         _ => {
             let display_name = input.LABEL.as_ref().unwrap_or(&input.NAME).clone();

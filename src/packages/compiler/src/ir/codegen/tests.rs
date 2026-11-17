@@ -160,8 +160,8 @@ fn shared_producer_feeds_all_consumers_directly() {
 #[test]
 fn convert_node_codegens_with_its_target_type() {
     let mut graph = IrGraph::new();
-    let producer = graph.add_node(test_variable("s", DataType::ImageSize));
-    let mut convert = DtnConvertTo::<DtyVector2>::new_from(DataType::ImageSize);
+    let producer = graph.add_node(test_variable("s", DataType::IMAGE_SIZE));
+    let mut convert = DtnConvertTo::<DtyVector2>::new_from(DataType::IMAGE_SIZE);
     convert.input.connect(producer).unwrap();
     let converted: OutputPin<DtyVector2> = graph.add_node(convert);
     graph.set_output(converted);
@@ -175,7 +175,7 @@ fn convert_node_codegens_with_its_target_type() {
             _ => None,
         })
         .expect("expected a Convert operation");
-    assert_eq!(convert.to, DataType::Vector2);
+    assert_eq!(convert.to, DataType::VECTOR2);
 }
 
 /// The dedicated Time -> Float node carries its component/unit config into
@@ -183,7 +183,7 @@ fn convert_node_codegens_with_its_target_type() {
 #[test]
 fn convert_time_to_float_codegens_with_its_config() {
     let mut graph = IrGraph::new();
-    let time = graph.add_node(test_variable("t", DataType::Time));
+    let time = graph.add_node(test_variable("t", DataType::TIME));
     let time_to_float = {
         let mut time_to_float =
             DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
@@ -209,8 +209,8 @@ fn convert_time_to_float_codegens_with_its_config() {
 #[test]
 fn unsupported_conversion_fails_to_codegen() {
     let mut graph = IrGraph::new();
-    let producer = graph.add_node(test_variable("x", DataType::Number));
-    let mut convert = DtnConvertTo::<DtyMatrix4>::new_from(DataType::Number);
+    let producer = graph.add_node(test_variable("x", DataType::NUMBER));
+    let mut convert = DtnConvertTo::<DtyMatrix4>::new_from(DataType::NUMBER);
     convert.input.connect(producer).unwrap();
     let converted = graph.add_node(convert);
     graph.set_output(converted);
@@ -241,7 +241,7 @@ fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
 /// alone can't say what type it is.
 #[test]
 fn a_dyn_source_gets_the_same_handle_from_either_graph() {
-    let node = test_variable("v", DataType::Color);
+    let node = test_variable("v", DataType::COLOR);
 
     let mut ir_graph = IrGraph::new();
     let from_ir_graph = ir_graph.add_node(node.clone());
@@ -249,8 +249,8 @@ fn a_dyn_source_gets_the_same_handle_from_either_graph() {
     let mut data_graph = DataGraph::new();
     let from_data_graph = data_graph.add_node(node);
 
-    assert_eq!(from_ir_graph.data_type(), DataType::Color);
-    assert_eq!(from_data_graph.data_type(), DataType::Color);
+    assert_eq!(from_ir_graph.data_type(), DataType::COLOR);
+    assert_eq!(from_data_graph.data_type(), DataType::COLOR);
     assert_eq!(from_ir_graph.address, from_data_graph.address);
 }
 
@@ -271,7 +271,7 @@ fn a_dyn_constant_matches_its_typed_form() {
     let dynamic = {
         let mut graph = IrGraph::new();
         let constant = graph.add_node(DtnConstantDyn::new(value.into_value()));
-        assert_eq!(constant.data_type(), DataType::Color);
+        assert_eq!(constant.data_type(), DataType::COLOR);
         graph.set_output(constant);
         graph
     };
@@ -292,7 +292,7 @@ fn scene_declaring(variable: &str) -> DataGraph {
     flat_color.size.connect(scene.add_node(DtnRenderSize));
     flat_color.color.connect(
         scene
-            .add_node(test_variable(variable, DataType::Color))
+            .add_node(test_variable(variable, DataType::COLOR))
             .try_typed::<DtyColor>()
             .unwrap(),
     );
@@ -486,7 +486,7 @@ fn declaring_one_variable_twice_in_a_unit_errors() {
 /// A flat-color image driven by a colour variable named `id` - an operation
 /// (so codegen always visits it) that reads exactly one variable.
 fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
-    let color = graph.add_node(test_variable(id, DataType::Color));
+    let color = graph.add_node(test_variable(id, DataType::COLOR));
     let size = graph.add_node(DtnRenderSize);
     let mut flat = DtnFlatColorImage::new();
     flat.color.connect(color).unwrap();
@@ -549,7 +549,7 @@ fn codegens_a_state_read_and_write() {
         .expect("expected a StateRead operation");
     assert_eq!(state_write.id, state_read.id);
     let declaration = function.state(state_read.id).unwrap();
-    assert_eq!(declaration.data_type, DataType::Image);
+    assert_eq!(declaration.data_type, DataType::IMAGE);
     assert_eq!(declaration.history_depth.get(), 2);
     let initial = module.function(declaration.initial).unwrap();
     assert!(
@@ -1214,8 +1214,8 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
 #[test]
 fn codegens_uniform_buffer_matching_fields_by_name() {
     let mut graph = IrGraph::new();
-    let float_var = graph.add_node(test_variable("a", DataType::Number));
-    let vec4_var = graph.add_node(test_variable("b", DataType::Vector4));
+    let float_var = graph.add_node(test_variable("a", DataType::NUMBER));
+    let vec4_var = graph.add_node(test_variable("b", DataType::VECTOR4));
 
     let layout = UboLayout {
         size: 32,
@@ -1283,11 +1283,11 @@ fn codegens_math_expression_to_source_fed_pins() {
         let mut size = DtnSplitImageSize::new();
         size.size.connect(graph.add_node(DtnRenderSize));
         let pixels = graph.add_node(size).width;
-        let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
+        let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         as_float.input.connect(pixels).unwrap();
         graph.add_node(as_float)
     };
-    let scale = graph.add_node(test_variable("scale", DataType::Number));
+    let scale = graph.add_node(test_variable("scale", DataType::NUMBER));
 
     let expression = {
         let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
@@ -1396,7 +1396,7 @@ fn codegens_an_image_size_split_and_rebuilt() {
 fn codegens_float_to_uint_with_its_rounding() {
     let mut graph = IrGraph::new();
 
-    let float = graph.add_node(test_variable("scale", DataType::Number));
+    let float = graph.add_node(test_variable("scale", DataType::NUMBER));
     let rounded = {
         let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
         rounded.float.connect(float).unwrap();
@@ -1422,7 +1422,7 @@ fn red_scene() -> (Callee, Signature) {
     let scene = callee_compiling(flat_color_initial(ColorValue::new(1., 0., 0., 1.)));
     let signature = Signature {
         inputs: vec![],
-        output: OutputPinSpec::new("image", DataType::Image),
+        output: OutputPinSpec::new("image", DataType::IMAGE),
     };
     (scene, signature)
 }
@@ -1441,7 +1441,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     assert!(codegen_call(&signature).is_ok());
     let wrong_output = Signature {
         inputs: vec![],
-        output: OutputPinSpec::new("image", DataType::Number),
+        output: OutputPinSpec::new("image", DataType::NUMBER),
     };
     assert!(codegen_call(&wrong_output).is_err());
 
@@ -1457,9 +1457,9 @@ fn a_call_disagreeing_with_its_module_is_refused() {
         &Signature {
             inputs: vec![crate::pin::InputPin::new_typed(
                 "progress",
-                DataType::Integer,
+                DataType::INTEGER,
             )],
-            output: OutputPinSpec::new("output", DataType::Number),
+            output: OutputPinSpec::new("output", DataType::NUMBER),
         },
         reads_a_float,
     );

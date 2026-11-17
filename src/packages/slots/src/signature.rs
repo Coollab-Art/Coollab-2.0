@@ -369,7 +369,7 @@ mod tests {
     fn number(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SlotType::single(TypeKind::Number).unwrap(),
+            SlotType::single(TypeKind::Number),
             vec![Encoding::Number(FloatWidth::F32)],
         )
     }
@@ -377,7 +377,7 @@ mod tests {
     fn toggle(name: &str) -> InputSlotContract {
         InputSlotContract::new(
             id(name),
-            SlotType::single(TypeKind::Bool).unwrap(),
+            SlotType::single(TypeKind::Bool),
             vec![Encoding::Bool],
         )
     }
@@ -396,7 +396,7 @@ mod tests {
         };
         OutputSlotContract::new(
             id(name),
-            SlotType::image(TypeKind::SdrColor).unwrap(),
+            SlotType::image(TypeKind::SdrColor),
             Some(encoding),
         )
     }
@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn a_condition_on_an_enum_names_its_options() {
         let fast = || OptionId::new("fast").unwrap();
-        let mode_type = SlotType::single(TypeKind::Enum).unwrap();
+        let mode_type = SlotType::single(TypeKind::Enum);
         let mode = InputSlotContract {
             options: vec![fast()],
             ..InputSlotContract::new(id("mode"), mode_type, vec![Encoding::Enum])
@@ -502,7 +502,7 @@ mod tests {
             options,
             ..InputSlotContract::new(
                 id("mode"),
-                SlotType::single(TypeKind::Enum).unwrap(),
+                SlotType::single(TypeKind::Enum),
                 vec![Encoding::Enum],
             )
         };
@@ -524,7 +524,7 @@ mod tests {
     fn a_role_must_accept_its_slots_type_and_side() {
         let time = number("time").with_role(Role::CurrentTime);
         assert!(signature(vec![time]).verify().is_err());
-        let event = SlotType::single(TypeKind::Event).unwrap();
+        let event = SlotType::single(TypeKind::Event);
         let finished = InputSlotContract::new(id("done"), event, vec![Encoding::Event]);
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
@@ -543,7 +543,7 @@ mod tests {
         assert!(signature(vec![on_toggle]).verify().is_err());
         let normalized = InputSlotContract::new(
             id("amount"),
-            SlotType::single(TypeKind::Normalized).unwrap(),
+            SlotType::single(TypeKind::Normalized),
             vec![Encoding::Normalized(NormalizedWidth::F32)],
         );
         let too_wide = InputSlotContract {
@@ -575,7 +575,7 @@ mod tests {
         let size = |outputs: Vec<SlotId>| {
             InputSlotContract::new(
                 id("size"),
-                SlotType::single(TypeKind::ImageSize).unwrap(),
+                SlotType::single(TypeKind::ImageSize),
                 vec![Encoding::ImageSize(IntWidth::I32)],
             )
             .with_role(Role::RenderSize {

@@ -115,10 +115,10 @@ impl DtnRenderPass {
         let mut pins: Vec<OutputPinSpec> = self
             .color_attachments
             .iter()
-            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::Image))
+            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::IMAGE))
             .collect();
         if self.depth_stencil_attachment.is_some() {
-            pins.push(OutputPinSpec::new("depth", DataType::DepthImage));
+            pins.push(OutputPinSpec::new("depth", DataType::DEPTH_IMAGE));
         }
         pins
     }

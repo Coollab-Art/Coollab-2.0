@@ -12,14 +12,14 @@ pub struct DtyFontUnit;
 
 impl WithDataType for DtyFontUnit {
     fn data_type() -> DataType {
-        DataType::Enum
+        DataType::ENUM
     }
 }
 
 impl PinKind for DtyFontUnit {
     type Stored = ();
     fn data_type_of(_: &()) -> DataType {
-        DataType::Enum
+        DataType::ENUM
     }
     fn default_metadata(_: &()) -> Option<ValueMetadata> {
         FontUnit::dropdown_metadata().map(ValueMetadata::Enum)

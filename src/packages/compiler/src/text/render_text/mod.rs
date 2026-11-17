@@ -9,8 +9,8 @@ use runtime::operations::prelude::{
     SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use utils::Result;
 use slots::prelude::ColorValue;
+use utils::Result;
 
 /// sRGB, so the hardware encodes on store and decodes on sample; the glyph
 /// coverage blending in between happens in linear space.
@@ -40,7 +40,7 @@ impl DtnRenderText {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::Image)]
+        vec![OutputPinSpec::new("image", DataType::IMAGE)]
     }
 }
 

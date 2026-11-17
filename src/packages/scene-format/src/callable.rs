@@ -235,7 +235,7 @@ mod tests {
         fn signature(&self) -> Result<(Signature, Vec<Error>)> {
             let signature = Signature {
                 inputs: Vec::new(),
-                output: OutputPinSpec::new("value", DataType::Number),
+                output: OutputPinSpec::new("value", DataType::NUMBER),
             };
             Ok((signature, Vec::new()))
         }

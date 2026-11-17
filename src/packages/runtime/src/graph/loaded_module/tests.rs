@@ -68,7 +68,7 @@ fn declare_image_state(
     function.states.insert(
         id,
         StateDeclaration {
-            data_type: DataType::Image,
+            data_type: DataType::IMAGE,
             history_depth: NonZeroUsize::MIN,
             initial,
         },
@@ -289,7 +289,7 @@ fn load_image(
                 label: None,
                 data: InputPin::new(Operand::Parameter(0)),
             })],
-            parameters: BTreeMap::from([(0, DataType::Bytes)]),
+            parameters: BTreeMap::from([(0, DataType::BYTES)]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
@@ -855,7 +855,7 @@ fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> FunctionId {
     functions
         .add(Function {
             operations,
-            parameters: BTreeMap::from([(0, DataType::Path)]),
+            parameters: BTreeMap::from([(0, DataType::PATH)]),
             output: Some(FunctionOutput::untyped(output)),
             ..Function::default()
         })
@@ -1007,7 +1007,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         .add(Function {
             operations: vec![],
             constants: vec![],
-            parameters: BTreeMap::from([(0, DataType::Buffer)]),
+            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
             variables_read: vec![VariableId("gain".to_owned())],
             output: Some(FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))),
             variables: vec![],
@@ -1021,7 +1021,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             body,
         })],
         constants: vec![],
-        parameters: BTreeMap::from([(0, DataType::MultiChannelBuffer)]),
+        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
         variables_read: vec![],
         output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
@@ -1098,7 +1098,7 @@ fn a_call_with_another_argument_recomputes() {
             audio: InputPin::new(Operand::Parameter(0)),
         })],
         constants: vec![],
-        parameters: BTreeMap::from([(0, DataType::MultiChannelBuffer)]),
+        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
         variables_read: vec![],
         output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
@@ -1341,7 +1341,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         .add(Function {
             operations: vec![],
             constants: vec![],
-            parameters: BTreeMap::from([(0, DataType::Image), (1, DataType::Image)]),
+            parameters: BTreeMap::from([(0, DataType::IMAGE), (1, DataType::IMAGE)]),
             variables_read: vec![],
             output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             variables: vec![],
@@ -1409,7 +1409,7 @@ fn the_workgroup_count_chain_divides_exactly() {
                 Operation::Convert(OpConvert {
                     label: None,
                     input: UntypedInputPin { from: invocations },
-                    to: DataType::Number,
+                    to: DataType::NUMBER,
                 }),
                 Operation::MathExpression(OpMathExpression {
                     label: None,

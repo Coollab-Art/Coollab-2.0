@@ -20,7 +20,7 @@ impl DtnLoadFont {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", DataType::FontSystem)]
+        vec![OutputPinSpec::new("output", DataType::FONT_SYSTEM)]
     }
 }
 

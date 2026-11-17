@@ -55,34 +55,34 @@ type Conversion = fn(&Value) -> Option<Value>;
 /// Every conversion there is: the one table `convert_value` and
 /// `is_convertible` both read.
 fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
-    let conversion: Conversion = match (from, to) {
-        (DataType::ImageSize, DataType::Vector2) => |value| match value {
+    let conversion: Conversion = match (from.clone(), to.clone()) {
+        (DataType::IMAGE_SIZE, DataType::VECTOR2) => |value| match value {
             Value::ImageSize(size) => Some(Value::Vector2(Vector2Value(glam::DVec2::new(
                 size.0.width() as f64,
                 size.0.height() as f64,
             )))),
             _ => None,
         },
-        (DataType::ImageSize, DataType::IntVector2) => |value| match value {
+        (DataType::IMAGE_SIZE, DataType::INT_VECTOR2) => |value| match value {
             Value::ImageSize(size) => Some(Value::IntVector2(IntVector2Value(glam::I64Vec2::new(
                 size.0.width().into(),
                 size.0.height().into(),
             )))),
             _ => None,
         },
-        (DataType::Integer, DataType::Number) => |value| match value {
+        (DataType::INTEGER, DataType::NUMBER) => |value| match value {
             Value::Integer(value) => Some(Value::Number(NumberValue(value.0 as f64))),
             _ => None,
         },
-        (DataType::Bool, DataType::Number) => |value| match value {
+        (DataType::BOOL, DataType::NUMBER) => |value| match value {
             Value::Bool(value) => Some(Value::Number(NumberValue(if value.0 { 1. } else { 0. }))),
             _ => None,
         },
-        (DataType::Bool, DataType::Integer) => |value| match value {
+        (DataType::BOOL, DataType::INTEGER) => |value| match value {
             Value::Bool(value) => Some(Value::Integer(IntegerValue(if value.0 { 1 } else { 0 }))),
             _ => None,
         },
-        (DataType::Event, DataType::Integer) => |value| match value {
+        (DataType::EVENT, DataType::INTEGER) => |value| match value {
             Value::Event(value) => Some(Value::Integer(IntegerValue(if value.triggered() {
                 1
             } else {
@@ -90,33 +90,33 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
             }))),
             _ => None,
         },
-        (DataType::Enum, DataType::Integer) => |value| match value {
+        (DataType::ENUM, DataType::INTEGER) => |value| match value {
             Value::Enum(value) => Some(Value::Integer(IntegerValue(enum_as_int(value)))),
             _ => None,
         },
-        (DataType::Enum, DataType::Number) => |value| match value {
+        (DataType::ENUM, DataType::NUMBER) => |value| match value {
             Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
         },
-        (DataType::FrameIndex, DataType::Integer) => |value| match value {
+        (DataType::FRAME_INDEX, DataType::INTEGER) => |value| match value {
             Value::FrameIndex(value) => Some(Value::Integer(IntegerValue(value.frame_index()))),
             _ => None,
         },
-        (DataType::IntVector2, DataType::Vector2) => |value| match value {
+        (DataType::INT_VECTOR2, DataType::VECTOR2) => |value| match value {
             Value::IntVector2(value) => Some(Value::Vector2(Vector2Value(value.0.as_dvec2()))),
             _ => None,
         },
-        (DataType::IntVector3, DataType::Vector3) => |value| match value {
+        (DataType::INT_VECTOR3, DataType::VECTOR3) => |value| match value {
             Value::IntVector3(value) => Some(Value::Vector3(Vector3Value(value.0.as_dvec3()))),
             _ => None,
         },
-        (DataType::IntVector4, DataType::Vector4) => |value| match value {
+        (DataType::INT_VECTOR4, DataType::VECTOR4) => |value| match value {
             Value::IntVector4(value) => Some(Value::Vector4(Vector4Value(value.0.as_dvec4()))),
             _ => None,
         },
         // TODO(Convert) graduates to a dedicated node carrying a colorspace
         // config when one is needed. See `120-Convert Redesign.md`.
-        (DataType::Color, DataType::Vector4) => |value| match value {
+        (DataType::COLOR, DataType::VECTOR4) => |value| match value {
             Value::Color(value) => Some(Value::Vector4(Vector4Value(glam::DVec4::new(
                 value.r as f64,
                 value.g as f64,
@@ -127,7 +127,7 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
         },
         // TODO(Convert) graduates to a dedicated node carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
-        (DataType::Date, DataType::Vector4) => |value| match value {
+        (DataType::DATE, DataType::VECTOR4) => |value| match value {
             Value::Date(value) => Some(Value::Vector4(Vector4Value(value.0))),
             _ => None,
         },
@@ -158,7 +158,7 @@ mod tests {
     fn image_size_to_vec2() {
         let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
         assert_eq!(
-            convert_value(&value, &DataType::Vector2).unwrap(),
+            convert_value(&value, &DataType::VECTOR2).unwrap(),
             Value::Vector2(Vector2Value(glam::DVec2::new(1920.0, 1080.0)))
         );
     }
@@ -166,13 +166,13 @@ mod tests {
     #[test]
     fn unsupported_pair_errors() {
         let value = Value::Path(PathValue::new("a/b.png"));
-        assert!(convert_value(&value, &DataType::Image).is_err());
+        assert!(convert_value(&value, &DataType::IMAGE).is_err());
     }
 
     #[test]
     fn bool_converts_to_int_zero_or_one() {
         let to_int =
-            |bool| convert_value(&Value::Bool(BoolValue(bool)), &DataType::Integer).unwrap();
+            |bool| convert_value(&Value::Bool(BoolValue(bool)), &DataType::INTEGER).unwrap();
         assert_eq!(to_int(true), Value::Integer(IntegerValue(1)));
         assert_eq!(to_int(false), Value::Integer(IntegerValue(0)));
     }
@@ -184,7 +184,7 @@ mod tests {
         let off_list = EnumValue::label_only("not-a-real-option");
         assert!(off_list.as_int().is_none());
         assert_eq!(
-            convert_value(&Value::Enum(off_list), &DataType::Integer).unwrap(),
+            convert_value(&Value::Enum(off_list), &DataType::INTEGER).unwrap(),
             Value::Integer(IntegerValue(OFF_LIST_ENUM_INT))
         );
     }

@@ -8,11 +8,11 @@ use compiler::variable_id_of_unwired_pin;
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
+use slots::prelude::{Value, ValueMetadata};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, user_error};
-use slots::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
 
 /// A node the user placed: what they authored on it, and the pins of the
@@ -223,7 +223,7 @@ pub fn first_image_input_of_signature(signature: &Signature) -> Option<InputId> 
     signature
         .inputs
         .iter()
-        .find(|pin| pin.data_type() == DataType::Image)
+        .find(|pin| pin.data_type() == DataType::IMAGE)
         .map(|pin| input_id(pin.name()))
 }
 
@@ -231,5 +231,5 @@ pub fn first_image_input_of_signature(signature: &Signature) -> Option<InputId> 
 /// by - see [`first_image_input_of_signature`].
 pub fn image_output_of_signature(signature: &Signature) -> Option<OutputId> {
     let output = &signature.output;
-    (output.data_type == DataType::Image).then(|| output_id(&output.name))
+    (output.data_type == DataType::IMAGE).then(|| output_id(&output.name))
 }

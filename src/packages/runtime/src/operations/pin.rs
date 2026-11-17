@@ -1,3 +1,4 @@
+use slots::{Shape, SimpleType, SlotType, TypeKind};
 /// Index of an operation in `Function::operations` (topological order).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OpIndex(pub usize);
@@ -65,12 +66,12 @@ pub trait PinKind {
 /// with the `TypedAtConstruction` impl.
 macro_rules! impl_static_pin_kind {
     ($($marker:ident),* $(,)?) => { pastey::paste! { $(
-        impl WithDataType for [<Dty $marker>] { fn data_type() -> DataType { DataType::$marker } }
+        impl WithDataType for [<Dty $marker>] { fn data_type() -> DataType { DataType::[<$marker:snake:upper>] } }
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
-            fn data_type_of(_: &()) -> DataType { DataType::$marker }
+            fn data_type_of(_: &()) -> DataType { DataType::[<$marker:snake:upper>] }
             fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
-                DataType::$marker.default_metadata()
+                DataType::[<$marker:snake:upper>].default_metadata()
             }
         }
     )* } };
@@ -85,6 +86,21 @@ macro_rules! value_kind_default_metadata {
     };
     ($variant:ident, $meta:ty) => {
         Some(ValueMetadata::$variant(<$meta>::default()))
+    };
+}
+
+/// The `DataType` of one value kind: a slot of that kind, or for `Time` and
+/// `FrameIndex`, the variable clocks no slot kind fits, a legacy plumbing kind
+/// the Clock replaces (`TODO(PinSemantic)`).
+macro_rules! value_kind_data_type {
+    (Time) => {
+        DataType::plumbing(Plumbing::LegacyTime)
+    };
+    (FrameIndex) => {
+        DataType::plumbing(Plumbing::LegacyFrameIndex)
+    };
+    ($variant:ident) => {
+        DataType::Slot(SlotType::single(TypeKind::$variant))
     };
 }
 
@@ -136,15 +152,22 @@ macro_rules! define_pin_data_types {
         }
 
         /// Runtime (non-phantom) view of a pin's data type, for the editor/UI
-        /// and connection validation.
+        /// and connection validation: a slot type, or plumbing that never meets
+        /// a user (a shader, a pipeline) and so has no role, encoding or editing
+        /// hint. See `247-Slot Types.md`.
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
-            Image,
-            DepthImage,
+            Slot(SlotType),
+            Plumbing { kind: Plumbing, optional: bool },
+        }
+
+        /// The data types that are not slot types.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum Plumbing {
             Bytes,
             UniformBuffer,
             StorageBuffer,
-            Buffer,
+            // TODO(Audio) a channel Table, once Tables exist.
             MultiChannelBuffer,
             Shader,
             RenderPipeline,
@@ -158,9 +181,50 @@ macro_rules! define_pin_data_types {
             FontSystem,
             TextLayout,
             GlyphInfoMap,
-            /// What may be missing, of the type it holds (`DtyOption`).
-            Option(Box<DataType>),
-            $( $variant, )*
+            // TODO(PinSemantic) the variable clocks, which the Clock replaces.
+            LegacyTime,
+            LegacyFrameIndex,
+        }
+
+        impl DataType {
+            pub const IMAGE: DataType =
+                DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha()));
+            pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
+            /// A mono audio buffer.
+            pub const BUFFER: DataType =
+                DataType::Slot(SlotType::Simple(SimpleType::shaped(TypeKind::Number, Shape::Buffer)));
+            pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
+            pub const UNIFORM_BUFFER: DataType = DataType::plumbing(Plumbing::UniformBuffer);
+            pub const STORAGE_BUFFER: DataType = DataType::plumbing(Plumbing::StorageBuffer);
+            pub const MULTI_CHANNEL_BUFFER: DataType = DataType::plumbing(Plumbing::MultiChannelBuffer);
+            pub const SHADER: DataType = DataType::plumbing(Plumbing::Shader);
+            pub const RENDER_PIPELINE: DataType = DataType::plumbing(Plumbing::RenderPipeline);
+            pub const COMPUTE_PIPELINE: DataType = DataType::plumbing(Plumbing::ComputePipeline);
+            pub const BIND_GROUP_LAYOUT: DataType = DataType::plumbing(Plumbing::BindGroupLayout);
+            pub const SAMPLER: DataType = DataType::plumbing(Plumbing::Sampler);
+            pub const INDEX_BUFFER: DataType = DataType::plumbing(Plumbing::IndexBuffer);
+            pub const VERTEX_BUFFER: DataType = DataType::plumbing(Plumbing::VertexBuffer);
+            pub const COLOR_ATTACHMENT: DataType = DataType::plumbing(Plumbing::ColorAttachment);
+            pub const DEPTH_STENCIL_ATTACHMENT: DataType =
+                DataType::plumbing(Plumbing::DepthStencilAttachment);
+            pub const FONT_SYSTEM: DataType = DataType::plumbing(Plumbing::FontSystem);
+            pub const TEXT_LAYOUT: DataType = DataType::plumbing(Plumbing::TextLayout);
+            pub const GLYPH_INFO_MAP: DataType = DataType::plumbing(Plumbing::GlyphInfoMap);
+            pastey::paste! {
+                $( pub const [<$variant:snake:upper>]: DataType = value_kind_data_type!($variant); )*
+            }
+
+            pub const fn plumbing(kind: Plumbing) -> DataType {
+                DataType::Plumbing { kind, optional: false }
+            }
+
+            /// What may be missing, of this type (`DtyOption`).
+            pub fn optional(self) -> DataType {
+                match self {
+                    DataType::Slot(slot_type) => DataType::Slot(slot_type.optional()),
+                    DataType::Plumbing { kind, .. } => DataType::Plumbing { kind, optional: true },
+                }
+            }
         }
 
         /// Maps a phantom data-type marker to its runtime `DataType`.
@@ -175,7 +239,7 @@ macro_rules! define_pin_data_types {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.
             pub fn of_value(value: &slots::prelude::Value) -> DataType {
                 match value {
-                    $( slots::prelude::Value::$variant(..) => DataType::$variant, )*
+                    $( slots::prelude::Value::$variant(..) => value_kind_data_type!($variant), )*
                 }
             }
 
@@ -187,11 +251,13 @@ macro_rules! define_pin_data_types {
             /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
             pub fn default_metadata(&self) -> Option<slots::prelude::ValueMetadata> {
                 use slots::prelude::*;
-                match self {
-                    $( DataType::$variant => value_kind_default_metadata!($variant, $meta), )*
-                    // Every non-value data type, present and future, is not value-drivable.
-                    _ => None,
-                }
+                $(
+                    if *self == value_kind_data_type!($variant) {
+                        return value_kind_default_metadata!($variant, $meta);
+                    }
+                )*
+                // Every non-value data type, present and future, is not value-drivable.
+                None
             }
         }
     };
@@ -276,7 +342,7 @@ pub struct DtyOption<Inner>(std::marker::PhantomData<Inner>);
 
 impl<Inner: WithDataType> WithDataType for DtyOption<Inner> {
     fn data_type() -> DataType {
-        DataType::Option(Box::new(Inner::data_type()))
+        Inner::data_type().optional()
     }
 }
 

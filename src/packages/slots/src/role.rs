@@ -242,12 +242,12 @@ mod tests {
 
     #[test]
     fn a_role_constrains_its_type_but_an_archetype_part_does_not() {
-        let time = SlotType::single(TypeKind::TimePoint).unwrap();
+        let time = SlotType::single(TypeKind::TimePoint);
         assert!(Role::CurrentTime.accepts(&time));
         assert!(!Role::FrameDelta.accepts(&time));
-        let text = SlotType::single(TypeKind::Text).unwrap();
+        let text = SlotType::single(TypeKind::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
-        let mask = SlotType::image(TypeKind::Normalized).unwrap();
+        let mask = SlotType::image(TypeKind::Normalized);
         assert!(
             !Role::Mask.accepts(&mask),
             "a mask must be optional: absent means everywhere"

@@ -503,7 +503,7 @@ void main() { gl_FragColor = vec4(0.0); }
         let pins = input_pins(&lib, &id);
         let names: Vec<&str> = pins.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, vec!["inputImage"]);
-        assert_eq!(pins[0].1, DataType::Image);
+        assert_eq!(pins[0].1, DataType::IMAGE);
     }
 
     #[test]

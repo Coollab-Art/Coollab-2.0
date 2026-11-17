@@ -3,8 +3,8 @@ use crate::ir::{DtnConstant, DtnDecodeImage, DtnFlatColorImage, DtnLoadFile, IrG
 use crate::load_file::load_and_decode;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage, DtyPath};
-use utils::{ImageSize, Result};
 use slots::prelude::{ColorValue, ImageSizeValue};
+use utils::{ImageSize, Result};
 
 /// Loads an image from disk: reads the file, then decodes it. With no file
 /// picked yet, a transparent image: an empty value, not a degraded one.
@@ -24,7 +24,7 @@ impl DtnLoadImage {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", DataType::Image)]
+        vec![OutputPinSpec::new("output", DataType::IMAGE)]
     }
 }
 

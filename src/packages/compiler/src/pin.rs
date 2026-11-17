@@ -452,13 +452,13 @@ mod tests {
     /// `connect` accepts a matching producer and rejects a `DataType` mismatch.
     #[test]
     fn connect_checks_the_data_type() {
-        let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::Number);
+        let producer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::NUMBER);
 
-        let mut matching = InputPin::new_typed("a", DataType::Number);
+        let mut matching = InputPin::new_typed("a", DataType::NUMBER);
         assert!(matching.connect(producer.clone()).is_ok());
         assert_eq!(matching.from, Some(OutputPinAddress::new(NodeIndex(0))));
 
-        let mut mismatching = InputPin::new_typed("b", DataType::Image);
+        let mut mismatching = InputPin::new_typed("b", DataType::IMAGE);
         assert!(mismatching.connect(producer).is_err());
     }
 
@@ -467,14 +467,14 @@ mod tests {
     fn static_producer_erases_and_is_checked() {
         use runtime::operations::prelude::DtyNumber;
         let producer = OutputPin::<DtyNumber>::new(OutputPinAddress::new(NodeIndex(3)));
-        let mut pin = InputPin::new_typed("a", DataType::Number);
+        let mut pin = InputPin::new_typed("a", DataType::NUMBER);
         assert!(pin.connect(producer).is_ok());
         assert_eq!(pin.from, Some(OutputPinAddress::new(NodeIndex(3))));
     }
 
     /// A registered Rust enum's pin carries its full dropdown from construction
     /// (options from `EnumValueBridge::variants()`, first variant as default) -
-    /// unlike a bare `DataType::Enum` pin, which carries no metadata (the
+    /// unlike a bare `DataType::ENUM` pin, which carries no metadata (the
     /// options are unknowable from the data type alone).
     #[test]
     fn registered_enum_pin_carries_its_dropdown_metadata() {
@@ -489,7 +489,7 @@ mod tests {
         assert_eq!(metadata.default.as_str(), Some("Fit"));
 
         assert!(
-            InputPin::new_typed("mode", DataType::Enum)
+            InputPin::new_typed("mode", DataType::ENUM)
                 .metadata
                 .is_none()
         );

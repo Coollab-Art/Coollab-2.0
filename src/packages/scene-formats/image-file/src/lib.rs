@@ -11,10 +11,10 @@ use runtime::operations::prelude::DataType;
 use runtime::operations::{Module, is_image_file};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
+use slots::prelude::PathValue;
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
-use slots::prelude::PathValue;
 
 /// The name an image's one file goes by, for a caller matching files by name
 /// across two sources.
@@ -58,7 +58,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     fn signature(&self) -> Result<(Signature, Vec<Error>)> {
         let signature = Signature {
             inputs: Vec::new(),
-            output: OutputPinSpec::new("image", DataType::Image),
+            output: OutputPinSpec::new("image", DataType::IMAGE),
         };
         Ok((signature, Vec::new()))
     }

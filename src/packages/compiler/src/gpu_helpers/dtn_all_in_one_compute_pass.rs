@@ -237,7 +237,7 @@ fn workgroup_count_for(
         return Ok(invocations); // One invocation per workgroup - nothing to divide.
     }
     let as_float = {
-        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
+        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         convert.input.connect(invocations)?;
         graph.add_node(convert)
     };
@@ -289,12 +289,12 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(
             inputs,
             vec![
-                ("output_size", DataType::ImageSize),
-                ("invocation_count_x", DataType::Integer),
-                ("brightness", DataType::Number),
-                ("t_source", DataType::Image),
-                ("s_source", DataType::Sampler),
-                ("output_tex", DataType::Image),
+                ("output_size", DataType::IMAGE_SIZE),
+                ("invocation_count_x", DataType::INTEGER),
+                ("brightness", DataType::NUMBER),
+                ("t_source", DataType::IMAGE),
+                ("s_source", DataType::SAMPLER),
+                ("output_tex", DataType::IMAGE),
             ]
         );
         let outputs: Vec<(String, DataType)> = pass
@@ -302,7 +302,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .into_iter()
             .map(|spec| (spec.name, spec.data_type))
             .collect();
-        assert_eq!(outputs, vec![("output_tex".to_owned(), DataType::Image)]);
+        assert_eq!(outputs, vec![("output_tex".to_owned(), DataType::IMAGE)]);
     }
 
     const ACCUMULATING: &str = r"
@@ -331,10 +331,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(
             inputs,
             vec![
-                ("invocation_count_x", DataType::Integer),
-                ("weights", DataType::StorageBuffer),
-                ("sums", DataType::StorageBuffer),
-                ("accumulated", DataType::Image),
+                ("invocation_count_x", DataType::INTEGER),
+                ("weights", DataType::STORAGE_BUFFER),
+                ("sums", DataType::STORAGE_BUFFER),
+                ("accumulated", DataType::IMAGE),
             ]
         );
         let outputs: Vec<String> = pass

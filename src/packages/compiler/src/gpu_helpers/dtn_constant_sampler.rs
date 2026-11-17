@@ -41,7 +41,7 @@ impl DtnConstantSampler {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("sampler", DataType::Sampler)]
+        vec![OutputPinSpec::new("sampler", DataType::SAMPLER)]
     }
 }
 

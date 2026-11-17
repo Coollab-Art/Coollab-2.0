@@ -66,7 +66,7 @@ pub(crate) fn signature_of(isf: &isf::ParsedIsf) -> Result<Signature> {
         .collect::<Result<Vec<_>>>()?;
     Ok(Signature {
         inputs,
-        output: OutputPinSpec::new("image", DataType::Image),
+        output: OutputPinSpec::new("image", DataType::IMAGE),
     })
 }
 

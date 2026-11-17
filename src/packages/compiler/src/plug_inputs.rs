@@ -81,7 +81,7 @@ pub fn plug_unwired_image_inputs_with(
     mut make_producer: impl FnMut(&mut DataGraph, &str) -> OutputPin<DtyImage>,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
-        if pin.data_type() == DataType::Image && pin.from().is_none() {
+        if pin.data_type() == DataType::IMAGE && pin.from().is_none() {
             let producer = make_producer(graph, pin.name());
             pin.connect(producer)?;
         }
@@ -132,7 +132,7 @@ mod tests {
             max: Some(2.0),
             ..Default::default()
         };
-        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::Number)
+        let mut node = node_with_ports([InputPin::new_typed("amount", DataType::NUMBER)
             .with_label("Amount")
             .with_metadata(ValueMetadata::Number(metadata.clone()))]);
 
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
-        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::Number)]);
+        let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::NUMBER)]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
@@ -168,12 +168,12 @@ mod tests {
         assert!(matches!(variable.value, ValueWithMetadata::Number(..)));
     }
 
-    /// A bare `DataType::Enum` pin has no options (its domain is unknowable from
+    /// A bare `DataType::ENUM` pin has no options (its domain is unknowable from
     /// the data type alone), so it must NOT become a variable - codegen will
     /// error on the unplugged pin instead of the user getting an empty dropdown.
     #[test]
     fn enum_port_without_metadata_is_not_exposed() {
-        let mut node = node_with_ports([InputPin::new_typed("mode", DataType::Enum)]);
+        let mut node = node_with_ports([InputPin::new_typed("mode", DataType::ENUM)]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();

@@ -113,13 +113,13 @@ pub struct Member {
 
 impl SlotType {
     /// One value of `kind`, with no wrapper.
-    pub fn single(kind: TypeKind) -> Result<Self> {
-        SimpleType::single(kind).map(SlotType::Simple)
+    pub const fn single(kind: TypeKind) -> Self {
+        SlotType::Simple(SimpleType::single(kind))
     }
 
     /// An image of `kind`.
-    pub fn image(kind: TypeKind) -> Result<Self> {
-        SimpleType::image(kind).map(SlotType::Simple)
+    pub const fn image(kind: TypeKind) -> Self {
+        SlotType::Simple(SimpleType::image(kind))
     }
 
     pub fn bundle(bundle: Bundle) -> Self {
@@ -186,20 +186,37 @@ impl SimpleType {
         })
     }
 
-    pub fn single(kind: TypeKind) -> Result<Self> {
-        Self::new(kind, Shape::Single, Wrappers::default())
+    pub const fn single(kind: TypeKind) -> Self {
+        Self::shaped(kind, Shape::Single)
     }
 
-    pub fn image(kind: TypeKind) -> Result<Self> {
-        Self::new(kind, Shape::Image, Wrappers::default())
+    pub const fn image(kind: TypeKind) -> Self {
+        Self::shaped(kind, Shape::Image)
     }
 
-    pub fn with_alpha(self) -> Self {
-        let wrappers = Wrappers {
-            with_alpha: true,
-            ..self.wrappers
-        };
-        Self { wrappers, ..self }
+    /// `kind` in `shape`, with no wrapper: always valid, since only infinity
+    /// is refused to some kinds.
+    pub const fn shaped(kind: TypeKind, shape: Shape) -> Self {
+        Self {
+            kind,
+            shape,
+            wrappers: Wrappers {
+                with_alpha: false,
+                maybe_infinite: false,
+                optional: false,
+            },
+        }
+    }
+
+    pub const fn with_alpha(self) -> Self {
+        Self {
+            wrappers: Wrappers {
+                with_alpha: true,
+                maybe_infinite: self.wrappers.maybe_infinite,
+                optional: self.wrappers.optional,
+            },
+            ..self
+        }
     }
 
     pub fn allowing_infinity(self) -> Result<Self> {
@@ -395,13 +412,13 @@ mod tests {
     use super::*;
 
     fn single(kind: TypeKind) -> SimpleType {
-        SimpleType::single(kind).unwrap()
+        SimpleType::single(kind)
     }
 
     fn depth_member(id: &str) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
-            slot_type: SlotType::single(TypeKind::Depth).unwrap(),
+            slot_type: SlotType::single(TypeKind::Depth),
         }
     }
 
@@ -462,7 +479,7 @@ mod tests {
     #[test]
     fn a_single_value_is_a_constant_image_but_an_image_is_no_single_value() {
         let color = single(TypeKind::Color);
-        let image = SimpleType::image(TypeKind::Color).unwrap();
+        let image = SimpleType::image(TypeKind::Color);
         let buffer = SimpleType::new(TypeKind::Color, Shape::Buffer, Wrappers::default()).unwrap();
         assert!(color.is_subtype_of(&image));
         assert!(!image.is_subtype_of(&color));

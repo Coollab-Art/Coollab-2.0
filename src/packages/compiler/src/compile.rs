@@ -89,11 +89,11 @@ mod tests {
         };
         generator.set_output(flat_color);
 
-        assert!(verify_signature(&generator, &[], &[DataType::Image]).is_ok());
+        assert!(verify_signature(&generator, &[], &[DataType::IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
-        assert!(verify_signature(&generator, &[DataType::Buffer], &[DataType::Image]).is_err());
+        assert!(verify_signature(&generator, &[DataType::BUFFER], &[DataType::IMAGE]).is_err());
         // Right parameters, wrong output type.
-        assert!(verify_signature(&generator, &[], &[DataType::Buffer]).is_err());
+        assert!(verify_signature(&generator, &[], &[DataType::BUFFER]).is_err());
     }
 
     /// A `DataGraph` child may only read a child added before it - a forward
@@ -107,7 +107,7 @@ mod tests {
             .size
             .connect(OutputPin::<TypedAtConstruction>::new_typed(
                 OutputPinAddress::new(NodeIndex(7)),
-                DataType::ImageSize,
+                DataType::IMAGE_SIZE,
             ))
             .unwrap();
         graph.add_node(flat_color);
@@ -124,12 +124,12 @@ mod tests {
         let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
         graph.set_output(constant);
 
-        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::Number);
+        assert_eq!(graph.output_pin_specs()[0].data_type, DataType::NUMBER);
 
         let mut parent = IrGraph::new();
         let subgraph = parent.add_node(graph).unwrap();
         let output = subgraph.output_pin().unwrap();
-        assert_eq!(output.data_type(), DataType::Number);
+        assert_eq!(output.data_type(), DataType::NUMBER);
         assert!(output.try_typed::<DtyImage>().is_err());
         assert!(output.try_typed::<DtyNumber>().is_ok());
     }

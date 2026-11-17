@@ -148,7 +148,7 @@ fn create_render_size_expressions(
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which no INPUT declares")
                     })
                     .fix("declare it in INPUTS")?;
-                let producer = convert_to_if_needed(graph, producer, DataType::Number)
+                let producer = convert_to_if_needed(graph, producer, DataType::NUMBER)
                     .with_context(|| {
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which is not a number")
                     })?;
@@ -177,7 +177,7 @@ impl IsfExpansion<'_> {
             let producer = self.graph.add_node(image_size);
             uniforms.push((
                 size_field_name(&entry.name),
-                convert_to_if_needed(self.graph, producer, DataType::Vector2)?,
+                convert_to_if_needed(self.graph, producer, DataType::VECTOR2)?,
             ));
         }
         // A TARGET several passes render into gets one field, sized as the last
@@ -193,7 +193,7 @@ impl IsfExpansion<'_> {
                 convert_to_if_needed(
                     self.graph,
                     self.render_size_expressions[&render_size_key(pass)],
-                    DataType::Vector2,
+                    DataType::VECTOR2,
                 )?,
             ));
         }
@@ -205,7 +205,7 @@ impl IsfExpansion<'_> {
                 convert_to_if_needed(
                     self.graph,
                     self.render_size_expressions[key],
-                    DataType::Vector2,
+                    DataType::VECTOR2,
                 )?,
             ));
         }

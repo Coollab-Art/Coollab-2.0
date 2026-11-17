@@ -66,7 +66,7 @@ impl DtnIsfRenderSizeExpression {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("size", DataType::ImageSize)]
+        vec![OutputPinSpec::new("size", DataType::IMAGE_SIZE)]
     }
 }
 
@@ -173,7 +173,7 @@ impl RenderSizeComponents {
         }
         let pixels = self.pixels(graph, dimension);
         let as_float = {
-            let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::Integer);
+            let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
             convert.input.connect(pixels)?;
             graph.add_node(convert)
         };

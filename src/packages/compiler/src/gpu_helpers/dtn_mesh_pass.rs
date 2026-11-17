@@ -297,12 +297,12 @@ impl DtnMeshPass {
             .map(|index| {
                 OutputPinSpec::new(
                     self.color_targets[index].attachment.name.clone(),
-                    DataType::Image,
+                    DataType::IMAGE,
                 )
             })
             .collect();
         if self.depth_stencil_attachment.is_some() {
-            pins.push(OutputPinSpec::new("depth", DataType::DepthImage));
+            pins.push(OutputPinSpec::new("depth", DataType::DEPTH_IMAGE));
         }
         pins
     }
@@ -549,7 +549,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     fn color_attachment_producer() -> OutputPin<TypedAtConstruction> {
         OutputPin::new_typed(
             OutputPinAddress::new(NodeIndex(0)),
-            DataType::ColorAttachment,
+            DataType::COLOR_ATTACHMENT,
         )
     }
 
@@ -567,11 +567,11 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
         assert_eq!(
             names_and_types,
             vec![
-                ("tint", DataType::Vector4),
-                ("roughness", DataType::Number),
-                ("t_base_color", DataType::Image),
-                ("s_base_color", DataType::Sampler),
-                ("view_proj", DataType::Matrix4),
+                ("tint", DataType::VECTOR4),
+                ("roughness", DataType::NUMBER),
+                ("t_base_color", DataType::IMAGE),
+                ("s_base_color", DataType::SAMPLER),
+                ("view_proj", DataType::MATRIX4),
             ]
         );
     }
@@ -709,7 +709,7 @@ fn main() -> @location(0) vec4f {
         let mut pass = fully_fed_pass();
         pass.set_depth_stencil_attachment(OutputPin::new_typed(
             OutputPinAddress::new(NodeIndex(0)),
-            DataType::DepthStencilAttachment,
+            DataType::DEPTH_STENCIL_ATTACHMENT,
         ))
         .unwrap();
         assert!(IrGraph::new().add_node(pass).is_err());
@@ -748,7 +748,7 @@ fn main() {}
         ));
         pass.set_depth_stencil_attachment(OutputPin::new_typed(
             OutputPinAddress::new(NodeIndex(0)),
-            DataType::DepthStencilAttachment,
+            DataType::DEPTH_STENCIL_ATTACHMENT,
         ))
         .unwrap();
         let pass = IrGraph::new().add_node(pass).unwrap();

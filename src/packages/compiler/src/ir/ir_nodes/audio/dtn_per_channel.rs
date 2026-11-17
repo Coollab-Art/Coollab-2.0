@@ -24,8 +24,8 @@ impl DtnPerChannel {
             body: Callee::body(
                 "a per-channel body",
                 Box::new(body),
-                vec![DataType::Buffer],
-                vec![DataType::Buffer],
+                vec![DataType::BUFFER],
+                vec![DataType::BUFFER],
             ),
         })
     }

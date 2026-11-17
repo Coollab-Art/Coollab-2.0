@@ -204,7 +204,7 @@ mod tests {
     use super::*;
 
     fn single(kind: TypeKind) -> SlotType {
-        SlotType::single(kind).unwrap()
+        SlotType::single(kind)
     }
 
     fn plugged(from: TypeKind, to: TypeKind) -> Plug {
@@ -302,7 +302,7 @@ mod tests {
 
     #[test]
     fn an_image_into_a_single_value_offers_an_operation_instead() {
-        let image = SlotType::image(TypeKind::Color).unwrap();
+        let image = SlotType::image(TypeKind::Color);
         let refused = plug((&image, None, &[]), (&single(TypeKind::Color), None, &[]));
         assert_eq!(
             refused,
@@ -312,8 +312,7 @@ mod tests {
 
     #[test]
     fn dropping_alpha_is_a_policy() {
-        let with_alpha =
-            SlotType::Simple(SimpleType::single(TypeKind::Color).unwrap().with_alpha());
+        let with_alpha = SlotType::Simple(SimpleType::single(TypeKind::Color).with_alpha());
         let plugged = plug(
             (&with_alpha, None, &[]),
             (&single(TypeKind::Color), None, &[]),

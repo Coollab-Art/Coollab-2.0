@@ -180,7 +180,7 @@ mod tests {
                 audio: InputPin::new(Operand::Parameter(0)),
                 body: callee,
             })],
-            parameters: BTreeMap::from([(0, DataType::Buffer)]),
+            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
             ..Function::default()
         }
     }
@@ -211,7 +211,7 @@ mod tests {
             })
             .unwrap();
         let entry = Function {
-            parameters: BTreeMap::from([(0, DataType::Buffer)]),
+            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
             variables: vec![time("Time")],
             ..Function::default()
         };
@@ -249,7 +249,7 @@ mod tests {
                 color: InputPin::new(Operand::Parameter(color)),
                 size: InputPin::new(Operand::RenderSize),
             })],
-            parameters: BTreeMap::from([(0, DataType::Color), (1, DataType::Color)]),
+            parameters: BTreeMap::from([(0, DataType::COLOR), (1, DataType::COLOR)]),
             output: Some(FunctionOutput::untyped(Operand::Op {
                 op: OpIndex(0),
                 output: 0,
