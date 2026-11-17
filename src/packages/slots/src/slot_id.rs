@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use utils::{Result, to_snake_case, user_error};
+use utils::{Result, is_snake_case, to_snake_case, user_error};
 
 /// What names a slot for good: a saved value, a mapping and an OSC address
 /// all find it by this, so it survives a renamed label. `[a-z][a-z0-9_]*`,
@@ -75,14 +75,9 @@ macro_rules! impl_id {
 impl_id!(SlotId, "slot");
 impl_id!(OptionId, "option");
 
+/// Snake case starting with a letter: what [`SlotId::normalized_from`] makes.
 fn follows_convention(id: &str) -> bool {
-    let mut characters = id.chars();
-    characters
-        .next()
-        .is_some_and(|first| first.is_ascii_lowercase())
-        && characters.all(|character| {
-            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
-        })
+    id.starts_with(|first: char| first.is_ascii_lowercase()) && is_snake_case(id)
 }
 
 #[cfg(test)]
@@ -98,6 +93,7 @@ mod tests {
         assert!(SlotId::new("inputImage").is_err());
         assert!(SlotId::new("with space").is_err());
         assert!(SlotId::new("dotted.member").is_err());
+        assert!(SlotId::new("double__underscore").is_err());
     }
 
     #[test]

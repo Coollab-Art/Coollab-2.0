@@ -216,13 +216,15 @@ impl Encoding {
     }
 }
 
-/// How narrowing an integer to 32 bits treats a value that doesn't fit,
-/// decided by the role its slot plays.
-pub fn narrowing(role: Option<&Role>) -> Narrowing {
-    match role {
-        Some(Role::FrameIndex) => Narrowing::Wrap,
-        Some(Role::Seed) => Narrowing::Fold,
-        _ => Narrowing::Clamp,
+impl Narrowing {
+    /// How narrowing an integer to 32 bits treats a value that doesn't fit,
+    /// decided by the role its slot plays.
+    pub fn for_role(role: Option<&Role>) -> Narrowing {
+        match role {
+            Some(Role::FrameIndex) => Narrowing::Wrap,
+            Some(Role::Seed) => Narrowing::Fold,
+            _ => Narrowing::Clamp,
+        }
     }
 }
 
@@ -247,9 +249,15 @@ mod tests {
     /// A counter wraps, a seed folds, the rest clamps.
     #[test]
     fn narrowing_depends_on_the_role() {
-        assert_eq!(narrowing(Some(&Role::FrameIndex)), Narrowing::Wrap);
-        assert_eq!(narrowing(Some(&Role::Seed)), Narrowing::Fold);
-        assert_eq!(narrowing(Some(&Role::Intensity)), Narrowing::Clamp);
-        assert_eq!(narrowing(None), Narrowing::Clamp);
+        assert_eq!(
+            Narrowing::for_role(Some(&Role::FrameIndex)),
+            Narrowing::Wrap
+        );
+        assert_eq!(Narrowing::for_role(Some(&Role::Seed)), Narrowing::Fold);
+        assert_eq!(
+            Narrowing::for_role(Some(&Role::Intensity)),
+            Narrowing::Clamp
+        );
+        assert_eq!(Narrowing::for_role(None), Narrowing::Clamp);
     }
 }

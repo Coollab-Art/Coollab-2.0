@@ -13,6 +13,7 @@ mod fs;
 mod hex_id;
 mod histogram;
 mod image_size;
+mod iter;
 mod math;
 mod path;
 #[cfg(not(target_arch = "wasm32"))]
@@ -33,6 +34,7 @@ pub use error::*;
 pub use fs::*;
 pub use histogram::*;
 pub use image_size::*;
+pub use iter::*;
 pub use math::*;
 pub use path::*;
 #[cfg(not(target_arch = "wasm32"))]

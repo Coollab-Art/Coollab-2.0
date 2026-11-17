@@ -1,8 +1,7 @@
 use crate::{OptionId, SlotId};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use strum::EnumDiscriminants;
-use utils::{Result, user_error};
+use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: a kind, a shape, and the wrappers as flags so they
 /// never nest. Built through [`SlotType::new`], which refuses the few
@@ -148,19 +147,19 @@ impl SlotType {
     }
 
     pub fn with_alpha(self) -> Result<Self> {
-        let wrappers = Wrappers {
+        let wrappers = self.wrappers;
+        self.with_wrappers(Wrappers {
             with_alpha: true,
-            ..self.wrappers
-        };
-        Self::new(self.kind, self.shape, wrappers)
+            ..wrappers
+        })
     }
 
     pub fn allowing_infinity(self) -> Result<Self> {
-        let wrappers = Wrappers {
+        let wrappers = self.wrappers;
+        self.with_wrappers(Wrappers {
             maybe_infinite: true,
-            ..self.wrappers
-        };
-        Self::new(self.kind, self.shape, wrappers)
+            ..wrappers
+        })
     }
 
     pub fn optional(self) -> Self {
@@ -169,6 +168,10 @@ impl SlotType {
             ..self.wrappers
         };
         Self { wrappers, ..self }
+    }
+
+    fn with_wrappers(self, wrappers: Wrappers) -> Result<Self> {
+        Self::new(self.kind, self.shape, wrappers)
     }
 
     pub fn kind(&self) -> &TypeKind {
@@ -211,11 +214,9 @@ impl Bundle {
         if members.is_empty() {
             return Err(user_error!("a Bundle has no member"));
         }
-        let mut seen = HashSet::new();
-        if let Some(duplicate) = members.iter().find(|member| !seen.insert(&member.id)) {
+        if let Some(duplicate) = first_duplicate(members.iter().map(|member| &member.id)) {
             return Err(user_error!(
-                "two members of a Bundle have the id `{}`",
-                duplicate.id
+                "two members of a Bundle have the id `{duplicate}`"
             ));
         }
         Ok(Self {
@@ -237,8 +238,7 @@ fn verify_options(options: &[OptionId]) -> Result<()> {
     if options.is_empty() {
         return Err(user_error!("an Enum has no option"));
     }
-    let mut seen = HashSet::new();
-    match options.iter().find(|option| !seen.insert(*option)) {
+    match first_duplicate(options) {
         Some(duplicate) => Err(user_error!("an Enum has the option `{duplicate}` twice")),
         None => Ok(()),
     }
@@ -249,104 +249,67 @@ impl TypeKind {
         TypeKindTag::from(self)
     }
 
+    /// The kinds with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
-        match self {
-            TypeKind::Number
-            | TypeKind::Integer
-            | TypeKind::Normalized
-            | TypeKind::SignedNormalized
-            | TypeKind::Angle
-            | TypeKind::Phase
-            | TypeKind::Length
-            | TypeKind::Frequency
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth => true,
-            TypeKind::Bool
-            | TypeKind::Text
-            | TypeKind::RichText
-            | TypeKind::Path
-            | TypeKind::Enum { .. }
-            | TypeKind::Event
-            | TypeKind::SdrColor
-            | TypeKind::Color
-            | TypeKind::Position2D
-            | TypeKind::Position3D
-            | TypeKind::Displacement2D
-            | TypeKind::Direction2D
-            | TypeKind::Direction3D
-            | TypeKind::Rotation2D
-            | TypeKind::Size2D
-            | TypeKind::ImageSize
-            | TypeKind::Date
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::IntVector2
-            | TypeKind::IntVector3
-            | TypeKind::IntVector4
-            | TypeKind::Matrix3
-            | TypeKind::Matrix4
-            | TypeKind::Bundle(_) => false,
-        }
+        crate::Domain::of_kind(self).is_some()
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
-    /// ([`Self::direct_superkinds`]).
+    /// ([`superkinds`]). No relation involves an Enum or a Bundle, so beyond
+    /// equality the tags alone decide.
     pub fn is_subkind_of(&self, other: &TypeKind) -> bool {
-        self == other
-            || self
-                .direct_superkinds()
-                .iter()
-                .any(|superkind| superkind.is_subkind_of(other))
+        self == other || tag_is_subkind_of(self.tag(), other.tag())
     }
+}
 
-    /// The kinds `self` converts into with a single sensible reading: a value
-    /// kept (`Integer` into `Number`), a greyscale read as grey (`Normalized`
-    /// into `SdrColor`), a meaningful vector read as a generic one.
-    fn direct_superkinds(&self) -> Vec<TypeKind> {
-        match self {
-            TypeKind::Integer => vec![TypeKind::Number],
-            TypeKind::Normalized => vec![TypeKind::SdrColor],
-            TypeKind::Number => vec![TypeKind::Color],
-            TypeKind::SdrColor => vec![TypeKind::Color],
-            TypeKind::Text => vec![TypeKind::RichText],
-            TypeKind::ImageSize => vec![TypeKind::Size2D, TypeKind::IntVector2],
-            TypeKind::Position2D
-            | TypeKind::Displacement2D
-            | TypeKind::Direction2D
-            | TypeKind::Size2D => {
-                vec![TypeKind::Vector2]
-            }
-            TypeKind::Position3D | TypeKind::Direction3D => vec![TypeKind::Vector3],
-            TypeKind::IntVector2 => vec![TypeKind::Vector2],
-            TypeKind::IntVector3 => vec![TypeKind::Vector3],
-            TypeKind::IntVector4 => vec![TypeKind::Vector4],
-            TypeKind::SignedNormalized
-            | TypeKind::Bool
-            | TypeKind::RichText
-            | TypeKind::Path
-            | TypeKind::Enum { .. }
-            | TypeKind::Event
-            | TypeKind::Color
-            | TypeKind::Angle
-            | TypeKind::Phase
-            | TypeKind::Length
-            | TypeKind::Rotation2D
-            | TypeKind::Frequency
-            | TypeKind::TimePoint
-            | TypeKind::Duration
-            | TypeKind::Date
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth
-            | TypeKind::Vector2
-            | TypeKind::Vector3
-            | TypeKind::Vector4
-            | TypeKind::Matrix3
-            | TypeKind::Matrix4
-            | TypeKind::Bundle(_) => vec![],
+fn tag_is_subkind_of(tag: TypeKindTag, other: TypeKindTag) -> bool {
+    superkinds(tag)
+        .iter()
+        .any(|&superkind| superkind == other || tag_is_subkind_of(superkind, other))
+}
+
+/// The kinds `tag` converts into with a single sensible reading: a value kept
+/// (`Integer` into `Number`), a greyscale read as grey (`Normalized` into
+/// `SdrColor`), a meaningful vector read as a generic one.
+fn superkinds(tag: TypeKindTag) -> &'static [TypeKindTag] {
+    match tag {
+        TypeKindTag::Integer => &[TypeKindTag::Number],
+        TypeKindTag::Normalized => &[TypeKindTag::SdrColor],
+        TypeKindTag::Number | TypeKindTag::SdrColor => &[TypeKindTag::Color],
+        TypeKindTag::Text => &[TypeKindTag::RichText],
+        TypeKindTag::ImageSize => &[TypeKindTag::Size2D, TypeKindTag::IntVector2],
+        TypeKindTag::Position2D
+        | TypeKindTag::Displacement2D
+        | TypeKindTag::Direction2D
+        | TypeKindTag::Size2D
+        | TypeKindTag::IntVector2 => &[TypeKindTag::Vector2],
+        TypeKindTag::Position3D | TypeKindTag::Direction3D | TypeKindTag::IntVector3 => {
+            &[TypeKindTag::Vector3]
         }
+        TypeKindTag::IntVector4 => &[TypeKindTag::Vector4],
+        TypeKindTag::SignedNormalized
+        | TypeKindTag::Bool
+        | TypeKindTag::RichText
+        | TypeKindTag::Path
+        | TypeKindTag::Enum
+        | TypeKindTag::Event
+        | TypeKindTag::Color
+        | TypeKindTag::Angle
+        | TypeKindTag::Phase
+        | TypeKindTag::Length
+        | TypeKindTag::Rotation2D
+        | TypeKindTag::Frequency
+        | TypeKindTag::TimePoint
+        | TypeKindTag::Duration
+        | TypeKindTag::Date
+        | TypeKindTag::Depth
+        | TypeKindTag::RelativeDepth
+        | TypeKindTag::Vector2
+        | TypeKindTag::Vector3
+        | TypeKindTag::Vector4
+        | TypeKindTag::Matrix3
+        | TypeKindTag::Matrix4
+        | TypeKindTag::Bundle => &[],
     }
 }
 

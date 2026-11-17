@@ -59,8 +59,7 @@ impl Conversion {
 }
 
 /// What plugging `from` into `to` takes.
-pub fn plug(from: PlugEnd<'_>, to: PlugEnd<'_>) -> Plug {
-    let ((from_type, from_domain), (to_type, to_domain)) = (from, to);
+pub fn plug((from_type, from_domain): PlugEnd<'_>, (to_type, to_domain): PlugEnd<'_>) -> Plug {
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
         return Plug::Refused(match (from_type.shape(), from_type.kind()) {
             (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
@@ -76,12 +75,12 @@ pub fn plug(from: PlugEnd<'_>, to: PlugEnd<'_>) -> Plug {
     if from_type.wrappers().optional && !to_type.wrappers().optional {
         return Plug::Refused(vec![QuickFix::HandleAbsence]);
     }
-    let kind_maps_the_range = conversions.iter().any(|conversion| {
-        matches!(conversion, Conversion::Choice(choices) if choices.contains(&Policy::Clamp))
-    });
-    if !kind_maps_the_range
-        && to_type.kind().is_numeric()
-        && !effective_domain(to_type, to_domain).contains(&effective_domain(from_type, from_domain))
+    // The one place a range is enforced, whatever the kinds: a kind's own
+    // restriction (`Normalized` in [0, 1]) is its domain too.
+    if let Some(target) = to_domain
+        .copied()
+        .or_else(|| Domain::of_kind(to_type.kind()))
+        && !target.contains(&source_range(from_type, from_domain))
     {
         conversions.push(Conversion::Choice(vec![
             Policy::Clamp,
@@ -92,12 +91,19 @@ pub fn plug(from: PlugEnd<'_>, to: PlugEnd<'_>) -> Plug {
     Plug::Allowed(conversions)
 }
 
-/// The values a slot holds: the domain it declares (verified to lie inside
-/// its kind's restriction), or that restriction.
-fn effective_domain(slot_type: &SlotType, declared: Option<&Domain>) -> Domain {
+/// The values a source can send: the domain it declares, or its kind's. A
+/// kind with no domain sends anything once read as a number (an HDR colour's
+/// luminance), except an SDR colour, whose channels are in [0, 1].
+fn source_range(slot_type: &SlotType, declared: Option<&Domain>) -> Domain {
+    let kind = slot_type.kind();
     declared
         .copied()
-        .unwrap_or_else(|| Domain::of_kind(slot_type.kind()))
+        .or_else(|| Domain::of_kind(kind))
+        .unwrap_or(if kind.is_subkind_of(&TypeKind::SdrColor) {
+            Domain::UNIT
+        } else {
+            Domain::UNBOUNDED
+        })
 }
 
 /// The conversions between the two types alone, wrappers aside from
@@ -116,11 +122,14 @@ fn type_conversions(from: &SlotType, to: &SlotType) -> Option<Vec<Conversion>> {
     }
     let mut conversions: Vec<Conversion> = alpha_conversion(from, to).into_iter().collect();
     if from.kind() != to.kind() {
-        conversions.push(if from.kind().is_subkind_of(to.kind()) {
-            Conversion::Subtype
+        if from.kind().is_subkind_of(to.kind()) {
+            conversions.push(Conversion::Subtype);
         } else {
-            kind_conversion(from.kind(), to.kind())?
-        });
+            let choices = kind_choices(from.kind(), to.kind())?;
+            if !choices.is_empty() {
+                conversions.push(Conversion::Choice(choices));
+            }
+        }
     }
     Some(conversions)
 }
@@ -140,11 +149,12 @@ fn alpha_conversion(from: &SlotType, to: &SlotType) -> Option<Conversion> {
     }))
 }
 
-/// The conversion between two kinds neither of which is a subkind of the
-/// other, `None` when no reading makes sense. A kind reaching an entry
-/// through a subkind (`Integer` into `Normalized`, through `Number`) takes
-/// that entry.
-fn kind_conversion(from: &TypeKind, to: &TypeKind) -> Option<Conversion> {
+/// The readings between two kinds neither of which is a subkind of the other,
+/// the first being the default: none when the value plugs as is and only its
+/// range needs enforcing, which the domain check does; `None` when no reading
+/// makes sense. A kind reaching an entry through a subkind (`Integer` into
+/// `Normalized`, through `Number`) takes that entry.
+fn kind_choices(from: &TypeKind, to: &TypeKind) -> Option<Vec<Policy>> {
     let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
     let choices = match to {
         TypeKind::Number if reaches(TypeKind::Normalized) => vec![Policy::AsIs, Policy::Remap],
@@ -153,14 +163,12 @@ fn kind_conversion(from: &TypeKind, to: &TypeKind) -> Option<Conversion> {
         {
             vec![Policy::Luminance, Policy::Average]
         }
-        TypeKind::Normalized if reaches(TypeKind::Number) => {
-            vec![Policy::Clamp, Policy::Wrap, Policy::Remap]
-        }
+        TypeKind::Normalized if reaches(TypeKind::Number) => vec![],
         TypeKind::Integer if reaches(TypeKind::Number) => vec![Policy::Round, Policy::Floor],
         TypeKind::SdrColor if reaches(TypeKind::Color) => vec![Policy::Clamp, Policy::Tonemap],
         _ => return None,
     };
-    Some(Conversion::Choice(choices))
+    Some(choices)
 }
 
 #[cfg(test)]

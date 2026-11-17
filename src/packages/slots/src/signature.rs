@@ -4,7 +4,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, first_duplicate, user_error};
 
 /// The part of a slot the compiled code depends on: what changes what the
 /// node receives or how it behaves. Its label and editing hints are for the
@@ -32,6 +32,15 @@ pub enum Condition {
         slot: SlotId,
         options: Vec<OptionId>,
     },
+}
+
+impl Condition {
+    /// The input whose value decides.
+    pub fn controlling_slot(&self) -> &SlotId {
+        match self {
+            Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => slot,
+        }
+    }
 }
 
 /// What a function takes and gives, in order. Declarations are user errors
@@ -90,21 +99,30 @@ impl Signature {
                     .with_context(|| format!("in slot `{}`", slot.id))?;
             }
         }
-        verify_unique_archetype_parts(&self.inputs, &self.outputs)
+        match first_duplicate(self.archetype_parts()) {
+            Some(part) => Err(user_error!("two slots play {part:?}")),
+            None => Ok(()),
+        }
     }
 
     /// The archetype the slots' parts make, if any.
     pub fn archetype(&self) -> Option<Archetype> {
-        let parts: Vec<ArchetypePart> = self
-            .inputs
+        let parts: Vec<ArchetypePart> = self.archetype_parts().collect();
+        Archetype::of(&parts)
+    }
+
+    fn archetype_parts(&self) -> impl Iterator<Item = ArchetypePart> {
+        self.inputs
             .iter()
             .chain(&self.outputs)
             .filter_map(|slot| match &slot.role {
                 Some(Role::Archetype(part)) => Some(*part),
                 _ => None,
             })
-            .collect();
-        Archetype::of(&parts)
+    }
+
+    fn input(&self, id: &SlotId) -> Option<&SlotContract> {
+        self.inputs.iter().find(|input| &input.id == id)
     }
 
     fn verify_slot(&self, slot: &SlotContract, side: Side) -> Result<()> {
@@ -165,14 +183,12 @@ impl Signature {
     }
 
     fn verify_condition(&self, slot: &SlotContract, condition: &Condition) -> Result<()> {
-        let (controlling, options) = match condition {
-            Condition::IsTrue(controlling) => (controlling, None),
-            Condition::IsOneOf {
-                slot: controlling,
-                options,
-            } => (controlling, Some(options)),
+        let controlling = condition.controlling_slot();
+        let options = match condition {
+            Condition::IsTrue(_) => None,
+            Condition::IsOneOf { options, .. } => Some(options),
         };
-        let Some(target) = self.inputs.iter().find(|input| &input.id == controlling) else {
+        let Some(target) = self.input(controlling) else {
             return Err(user_error!(
                 "it is used depending on `{controlling}`, which is not an input"
             ));
@@ -206,19 +222,14 @@ impl Signature {
         let mut visited = HashSet::new();
         let mut current = slot;
         while let Some(condition) = &current.used_when {
-            let controlling = match condition {
-                Condition::IsTrue(controlling)
-                | Condition::IsOneOf {
-                    slot: controlling, ..
-                } => controlling,
-            };
+            let controlling = condition.controlling_slot();
             if controlling == &slot.id {
                 return true;
             }
             if !visited.insert(controlling) {
                 return false;
             }
-            match self.inputs.iter().find(|input| &input.id == controlling) {
+            match self.input(controlling) {
                 Some(next) => current = next,
                 None => return false,
             }
@@ -228,10 +239,9 @@ impl Signature {
 }
 
 fn verify_unique_ids(slots: &[SlotContract]) -> Result<()> {
-    let mut seen = HashSet::new();
-    match slots.iter().find(|slot| !seen.insert(&slot.id)) {
+    match first_duplicate(slots.iter().map(|slot| &slot.id)) {
         Some(duplicate) => {
-            Err(user_error!("two slots have the id `{}`", duplicate.id).fix("rename one of them"))
+            Err(user_error!("two slots have the id `{duplicate}`").fix("rename one of them"))
         }
         None => Ok(()),
     }
@@ -239,10 +249,10 @@ fn verify_unique_ids(slots: &[SlotContract]) -> Result<()> {
 
 fn verify_encodings(slot: &SlotContract, side: Side) -> Result<()> {
     let kind = slot.slot_type.kind();
-    let declared: Vec<_> = match (&slot.encodings, side) {
-        (Encodings::Accepts(encodings), Side::Input) => encodings.iter().collect(),
-        (Encodings::Produces(encoding), Side::Output) => vec![encoding],
-        (Encodings::DecidedAtRuntime, Side::Output) => vec![],
+    let declared: &[Encoding] = match (&slot.encodings, side) {
+        (Encodings::Accepts(encodings), Side::Input) => encodings,
+        (Encodings::Produces(encoding), Side::Output) => std::slice::from_ref(encoding),
+        (Encodings::DecidedAtRuntime, Side::Output) => &[],
         (encodings, side) => {
             return Err(user_error!(
                 "an {side:?} cannot declare its encodings as {encodings:?}"
@@ -269,30 +279,15 @@ fn verify_domain(slot: &SlotContract) -> Result<()> {
         return Ok(());
     };
     let kind = slot.slot_type.kind();
-    if !kind.is_numeric() {
+    let Some(of_kind) = Domain::of_kind(kind) else {
         return Err(user_error!("a {kind:?} has no domain"));
-    }
-    if !Domain::of_kind(kind).contains(domain) {
+    };
+    if !of_kind.contains(domain) {
         return Err(user_error!(
             "its domain reaches outside what a {kind:?} holds"
         ));
     }
     Ok(())
-}
-
-fn verify_unique_archetype_parts(inputs: &[SlotContract], outputs: &[SlotContract]) -> Result<()> {
-    let mut seen = HashSet::new();
-    let duplicate = inputs
-        .iter()
-        .chain(outputs)
-        .find_map(|slot| match &slot.role {
-            Some(Role::Archetype(part)) if !seen.insert(*part) => Some(*part),
-            _ => None,
-        });
-    match duplicate {
-        Some(part) => Err(user_error!("two slots play {part:?}")),
-        None => Ok(()),
-    }
 }
 
 #[cfg(test)]

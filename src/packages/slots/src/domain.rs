@@ -27,20 +27,19 @@ impl Domain {
         max: Bound::Unbounded,
     };
 
+    /// [0, 1].
+    pub const UNIT: Domain = Domain {
+        min: Bound::Inclusive(0.0),
+        max: Bound::Inclusive(1.0),
+    };
+
     /// Errors on a `NaN` bound, or a `min` above `max`.
     pub fn new(min: Bound, max: Bound) -> Result<Self> {
-        let value = |bound: Bound| match bound {
-            Bound::Unbounded => None,
-            Bound::Inclusive(value) | Bound::Exclusive(value) => Some(value),
-        };
-        if [value(min), value(max)]
-            .into_iter()
-            .flatten()
-            .any(f64::is_nan)
-        {
+        let (low, high) = (min.value(), max.value());
+        if [low, high].into_iter().flatten().any(f64::is_nan) {
             return Err(user_error!("a domain bound is NaN"));
         }
-        if let (Some(low), Some(high)) = (value(min), value(max))
+        if let (Some(low), Some(high)) = (low, high)
             && low > high
         {
             return Err(
@@ -62,41 +61,41 @@ impl Domain {
         self.max
     }
 
-    /// The restriction a kind carries in itself (`Normalized` in [0, 1]):
-    /// the domain of a slot that declares none.
-    pub fn of_kind(kind: &TypeKind) -> Self {
-        let from = |min: Bound, max: Bound| Self { min, max };
+    /// The values a slot of `kind` can hold when it declares no domain, or
+    /// `None` for a kind with no domain at all: only the numeric kinds have
+    /// one. Some carry a restriction in themselves (`Normalized` in [0, 1]).
+    pub fn of_kind(kind: &TypeKind) -> Option<Self> {
+        let from = |min: Bound, max: Bound| Some(Self { min, max });
         match kind {
-            TypeKind::Normalized | TypeKind::SdrColor => {
-                from(Bound::Inclusive(0.0), Bound::Inclusive(1.0))
-            }
+            TypeKind::Normalized => Some(Self::UNIT),
             TypeKind::SignedNormalized => from(Bound::Inclusive(-1.0), Bound::Inclusive(1.0)),
             TypeKind::Phase => from(Bound::Inclusive(0.0), Bound::Exclusive(1.0)),
-            TypeKind::ImageSize => from(Bound::Inclusive(1.0), Bound::Unbounded),
-            TypeKind::Size2D => from(Bound::Inclusive(0.0), Bound::Unbounded),
             TypeKind::Number
             | TypeKind::Integer
-            | TypeKind::Bool
+            | TypeKind::Angle
+            | TypeKind::Length
+            | TypeKind::Frequency
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Depth
+            | TypeKind::RelativeDepth => Some(Self::UNBOUNDED),
+            TypeKind::Bool
             | TypeKind::Text
             | TypeKind::RichText
             | TypeKind::Path
             | TypeKind::Enum { .. }
             | TypeKind::Event
+            | TypeKind::SdrColor
             | TypeKind::Color
-            | TypeKind::Angle
-            | TypeKind::Length
             | TypeKind::Position2D
             | TypeKind::Position3D
             | TypeKind::Displacement2D
             | TypeKind::Direction2D
             | TypeKind::Direction3D
             | TypeKind::Rotation2D
-            | TypeKind::Frequency
-            | TypeKind::TimePoint
-            | TypeKind::Duration
+            | TypeKind::Size2D
+            | TypeKind::ImageSize
             | TypeKind::Date
-            | TypeKind::Depth
-            | TypeKind::RelativeDepth
             | TypeKind::Vector2
             | TypeKind::Vector3
             | TypeKind::Vector4
@@ -105,16 +104,19 @@ impl Domain {
             | TypeKind::IntVector4
             | TypeKind::Matrix3
             | TypeKind::Matrix4
-            | TypeKind::Bundle(_) => Self::UNBOUNDED,
+            | TypeKind::Bundle(_) => None,
         }
     }
 
     /// Every value of `other` is in `self`.
     pub fn contains(&self, other: &Domain) -> bool {
-        lower_contains(self.min, other.min) && upper_contains(self.max, other.max)
+        lower_contains(self.min, other.min)
+            && lower_contains(self.max.negated(), other.max.negated())
     }
 }
 
+/// Whether `outer`, a lower bound, lets through everything `inner` does. An
+/// upper bound is a lower one, negated.
 fn lower_contains(outer: Bound, inner: Bound) -> bool {
     match (outer, inner) {
         (Bound::Unbounded, _) => true,
@@ -127,19 +129,22 @@ fn lower_contains(outer: Bound, inner: Bound) -> bool {
     }
 }
 
-fn upper_contains(outer: Bound, inner: Bound) -> bool {
-    match (outer, inner) {
-        (Bound::Unbounded, _) => true,
-        (_, Bound::Unbounded) => false,
-        (Bound::Inclusive(outer), Bound::Inclusive(inner) | Bound::Exclusive(inner)) => {
-            outer >= inner
-        }
-        (Bound::Exclusive(outer), Bound::Exclusive(inner)) => outer >= inner,
-        (Bound::Exclusive(outer), Bound::Inclusive(inner)) => outer > inner,
-    }
-}
-
 impl Bound {
+    fn value(self) -> Option<f64> {
+        match self {
+            Bound::Unbounded => None,
+            Bound::Inclusive(value) | Bound::Exclusive(value) => Some(value),
+        }
+    }
+
+    fn negated(self) -> Bound {
+        match self {
+            Bound::Unbounded => Bound::Unbounded,
+            Bound::Inclusive(value) => Bound::Inclusive(-value),
+            Bound::Exclusive(value) => Bound::Exclusive(-value),
+        }
+    }
+
     fn bits(self) -> (u8, u64) {
         match self {
             Bound::Unbounded => (0, 0),
@@ -228,8 +233,12 @@ mod tests {
     }
 
     #[test]
-    fn a_kind_without_a_restriction_is_unbounded() {
-        assert_eq!(Domain::of_kind(&TypeKind::Number), Domain::UNBOUNDED);
-        assert!(inclusive(0.0, 1.0).contains(&Domain::of_kind(&TypeKind::Normalized)));
+    fn only_numeric_kinds_have_a_domain() {
+        assert_eq!(Domain::of_kind(&TypeKind::Number), Some(Domain::UNBOUNDED));
+        assert_eq!(
+            Domain::of_kind(&TypeKind::Normalized),
+            Some(inclusive(0.0, 1.0))
+        );
+        assert_eq!(Domain::of_kind(&TypeKind::Text), None);
     }
 }
