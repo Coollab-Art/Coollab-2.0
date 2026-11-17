@@ -8,8 +8,10 @@ use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin};
 use runtime::DATE_ID;
 use runtime::operations::prelude::*;
-use utils::{Result, contains_keyword};
+use runtime::operations::uniform_encoding::{feeding_data_type, glsl_type};
 use slots::prelude::*;
+use slots::{Encoding, FloatWidth, IntWidth};
+use utils::{Result, contains_keyword};
 use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.
@@ -38,16 +40,16 @@ impl GlslUniformBlock {
 
     /// Declares the field `name` and records `producer` feeding it, through an
     /// explicit `DtnConvertTo` when its type is not the authoring type
-    /// `shader_type` is fed by (a `FrameIndex` feeding an `int`).
+    /// `encoding` is fed by (a `FrameIndex` feeding an `int`).
     pub fn add_field(
         &mut self,
         graph: &mut IrGraph,
-        shader_type: ShaderType,
+        encoding: Encoding,
         name: &str,
         producer: impl IntoOutputPin,
     ) -> Result<()> {
-        self.declarations += &format!("{shader_type} {name};\n");
-        let producer = convert_to_if_needed(graph, producer, shader_type.authoring_data_type())?;
+        self.declarations += &format!("{} {name};\n", glsl_type(&encoding)?);
+        let producer = convert_to_if_needed(graph, producer, feeding_data_type(&encoding))?;
         self.producers.push((name.to_owned(), producer));
         Ok(())
     }
@@ -77,27 +79,27 @@ impl GlslUniformBlock {
                 convert.time.connect(time);
                 graph.add_node(convert).into_output_pin()
             };
-            let (shader_type, producer) = match builtin {
+            let (encoding, producer) = match builtin {
                 BuiltinUniform::Time => (
-                    ShaderType::Float,
+                    Encoding::Number(FloatWidth::F32),
                     time_component(graph, TimeComponent::Time),
                 ),
                 BuiltinUniform::TimeDelta => (
-                    ShaderType::Float,
+                    Encoding::Number(FloatWidth::F32),
                     time_component(graph, TimeComponent::DeltaTime),
                 ),
                 // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
                 // focused Time pass should give it its own derived-value node.
                 BuiltinUniform::FrameRate => (
-                    ShaderType::Float,
+                    Encoding::Number(FloatWidth::F32),
                     time_component(graph, TimeComponent::FrameRate),
                 ),
                 BuiltinUniform::FrameIndex => (
-                    ShaderType::Int,
+                    Encoding::Integer(IntWidth::I32),
                     frame_index_variable(graph, id_scope).into_output_pin(),
                 ),
                 BuiltinUniform::Date => (
-                    ShaderType::Vec4,
+                    Encoding::Vector4(FloatWidth::F32),
                     graph
                         .add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
                             DATE_ID.to_owned(),
@@ -105,7 +107,7 @@ impl GlslUniformBlock {
                         .into_output_pin(),
                 ),
             };
-            self.add_field(graph, shader_type, name, producer)?;
+            self.add_field(graph, encoding, name, producer)?;
         }
         Ok(())
     }

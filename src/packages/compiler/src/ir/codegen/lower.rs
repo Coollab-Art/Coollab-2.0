@@ -131,7 +131,7 @@ impl Lower for DtnUniformBuffer {
                 Ok(Uniform {
                     offset_in_bytes: field.offset,
                     value: codegen.lower_untyped_pin(pin)?,
-                    shader_type: field.shader_type,
+                    encoding: field.encoding,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

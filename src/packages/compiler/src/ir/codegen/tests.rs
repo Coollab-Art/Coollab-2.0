@@ -7,6 +7,7 @@ use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
 use slots::prelude::{BoolValue, ColorValue, IntegerValue, NumberValue, PathValue, TimeValue};
+use slots::{Encoding, FloatWidth};
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 use variables::prelude::VariableId;
@@ -1223,12 +1224,12 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             UboField {
                 name: "a".to_owned(),
                 offset: 0,
-                shader_type: ShaderType::Float,
+                encoding: Encoding::Number(FloatWidth::F32),
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
-                shader_type: ShaderType::Vec4,
+                encoding: Encoding::Vector4(FloatWidth::F32),
             },
         ],
     };

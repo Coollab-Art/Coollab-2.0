@@ -1,4 +1,4 @@
-use runtime::operations::prelude::ShaderType;
+use slots::Encoding;
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
 /// shader's block declaration at graph-build time. Consumed at codegen (each
@@ -19,5 +19,5 @@ pub struct UboField {
     /// Byte offset inside the buffer.
     pub offset: u32,
     /// The type the shader declared this field as (reflected from it).
-    pub shader_type: ShaderType,
+    pub encoding: Encoding,
 }

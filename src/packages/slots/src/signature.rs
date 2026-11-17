@@ -176,6 +176,7 @@ impl Signature {
 
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         verify_encodings(&input.slot_type, &input.accepts, Side::Input)?;
+        verify_unsigned(&input.accepts, input.domain.as_ref())?;
         verify_domain(&input.slot_type, input.domain.as_ref())?;
         verify_options(&input.slot_type, &input.options)?;
         if let Some(role) = &input.role {
@@ -189,6 +190,7 @@ impl Signature {
 
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         verify_encodings(&output.slot_type, output.produces.as_slice(), Side::Output)?;
+        verify_unsigned(output.produces.as_slice(), output.domain.as_ref())?;
         verify_domain(&output.slot_type, output.domain.as_ref())?;
         verify_options(&output.slot_type, &output.options)?;
         if let Some(role) = &output.role {
@@ -339,6 +341,21 @@ fn verify_options(slot_type: &SlotType, options: &[OptionId]) -> Result<()> {
     }
 }
 
+/// An unsigned width holds only a slot that never receives a negative value.
+fn verify_unsigned(declared: &[Encoding], domain: Option<&Domain>) -> Result<()> {
+    if !declared.iter().any(Encoding::is_unsigned) {
+        return Ok(());
+    }
+    let non_negative = Domain::new(crate::Bound::Inclusive(0.0), crate::Bound::Unbounded)?;
+    match domain {
+        Some(domain) if non_negative.contains(domain) => Ok(()),
+        _ => Err(
+            user_error!("an unsigned encoding needs a domain at or above 0")
+                .fix("declare its domain, or a signed width"),
+        ),
+    }
+}
+
 fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
     let Some(domain) = domain else {
         return Ok(());
@@ -360,7 +377,7 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ColorSpace, FloatWidth, IntWidth, NormalizedWidth};
+    use crate::{BoolWidth, ColorSpace, FloatWidth, IntWidth, NormalizedWidth};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -378,7 +395,7 @@ mod tests {
         InputSlotContract::new(
             id(name),
             SlotType::single(TypeKind::Bool),
-            vec![Encoding::Bool],
+            vec![Encoding::Bool(BoolWidth::Native)],
         )
     }
 
@@ -427,7 +444,7 @@ mod tests {
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
         let wrong = InputSlotContract {
-            accepts: vec![Encoding::Bool],
+            accepts: vec![Encoding::Bool(BoolWidth::Native)],
             ..number("radius")
         };
         assert!(signature(vec![wrong]).verify().is_err());
@@ -520,12 +537,31 @@ mod tests {
         assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
+    /// Being unsigned is a domain: a `u32` holds only a non-negative slot.
+    #[test]
+    fn an_unsigned_encoding_needs_a_non_negative_domain() {
+        let count = |domain| InputSlotContract {
+            domain,
+            ..InputSlotContract::new(
+                id("count"),
+                SlotType::single(TypeKind::Integer),
+                vec![Encoding::Integer(IntWidth::U32)],
+            )
+        };
+        let natural = Domain::new(crate::Bound::Inclusive(0.0), crate::Bound::Unbounded).unwrap();
+        assert!(signature(vec![count(Some(natural))]).verify().is_ok());
+        assert!(signature(vec![count(None)]).verify().is_err());
+        let any_sign = Domain::inclusive(-1.0, 1.0).unwrap();
+        assert!(signature(vec![count(Some(any_sign))]).verify().is_err());
+    }
+
     #[test]
     fn a_role_must_accept_its_slots_type_and_side() {
         let time = number("time").with_role(Role::CurrentTime);
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
-        let finished = InputSlotContract::new(id("done"), event, vec![Encoding::Event]);
+        let finished =
+            InputSlotContract::new(id("done"), event, vec![Encoding::Event(BoolWidth::Native)]);
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
                 .verify()

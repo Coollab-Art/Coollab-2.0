@@ -91,11 +91,11 @@ Each crate's `lib.rs` (`main.rs` for an app without a library) says what it is f
 
 An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src/operations/`), run through the `Execute` trait with `&self`: it keeps nothing between runs - what lasts is the simulation's state, reached through the context. A `*Desc` is only the description of a wgpu object an op creates (`BindGroupLayoutDesc`, `VertexBufferLayoutDesc`). **IR-level description types carry no `Desc` suffix** - `shader_interface::BindGroupLayout`, `UboLayout`. See `222-Flat Module.md`.
 
-### Data vs Value vs ShaderType
+### Data vs Value vs Encoding
 
 - `Data` (`runtime`) - the node-flow union: a `Value`, or an image, a buffer...
 - `Value` (`slots`) - the CPU **authoring** vocabulary a user wires on a pin: 64-bit, with no unsigned integer.
-- `ShaderType` (`runtime`) - the 32-bit **representation** a shader declares a uniform to be; `write_ubo_bytes` is the one place a `Value` narrows to it.
+- `Encoding` (`slots`) - how a value is stored: its width, and later its unit and colour space. A uniform field declares the 32-bit one it holds (`Number(F32)`, `Integer(U32)`); `write_ubo_bytes` is the one place a `Value` narrows to it.
 
 See `162-Value Widths and Shader Types.md`.
 

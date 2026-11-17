@@ -34,10 +34,10 @@ mod op_video_player;
 mod operation;
 mod pin;
 pub mod prelude;
-mod shader_type;
 mod state;
 mod text;
 mod typed_value;
+pub mod uniform_encoding;
 mod value;
 
 pub use audio::*;

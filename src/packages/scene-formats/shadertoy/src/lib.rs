@@ -7,10 +7,11 @@ use compiler::pin::{OutputPin, OutputPinSpec};
 use compiler::{BuiltinUniform, Callee, GlslUniformBlock, Signature};
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyImage, ShaderType},
+    prelude::{DataType, DtyImage},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
+use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, Result, contains_keyword};
@@ -105,7 +106,12 @@ fn add_builtin_shadertoy_uniforms(
 
     if contains_keyword(shader_code, "iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
-        uniform_block.add_field(graph, ShaderType::Vec4, "iMouse", producer)?;
+        uniform_block.add_field(
+            graph,
+            Encoding::Vector4(FloatWidth::F32),
+            "iMouse",
+            producer,
+        )?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
@@ -115,7 +121,7 @@ fn add_builtin_shadertoy_uniforms(
         let render_size = graph.add_node(DtnRenderSize);
         uniform_block.add_field(
             graph,
-            ShaderType::Vec2, // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
+            Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             render_size,
         )?;

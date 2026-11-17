@@ -6,18 +6,18 @@ use serde::{Deserialize, Serialize};
 /// that cannot hold its kind's values - an `Integer` in a float, a `Color`
 /// in 8 bits - cannot be written. A Bundle has none: its layout is an
 /// encoding of its own.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Encoding {
     Number(FloatWidth),
     Integer(IntWidth),
     Normalized(NormalizedWidth),
     SignedNormalized(SignedNormalizedWidth),
-    Bool,
+    Bool(BoolWidth),
     Text,
     RichText,
     Path,
     Enum,
-    Event,
+    Event(BoolWidth),
     SdrColor {
         width: NormalizedWidth,
         space: ColorSpace,
@@ -103,10 +103,31 @@ pub enum SignedNormalizedWidth {
     F64,
 }
 
+/// The unsigned widths hold only a slot whose domain is at or above 0: being
+/// unsigned is a domain, not a type (`162-Value Widths and Shader Types.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum IntWidth {
     I32,
     I64,
+    U32,
+    U64,
+}
+
+impl IntWidth {
+    pub fn is_unsigned(self) -> bool {
+        match self {
+            IntWidth::U32 | IntWidth::U64 => true,
+            IntWidth::I32 | IntWidth::I64 => false,
+        }
+    }
+}
+
+/// How a truth value is stored: as itself, or as a `u32` where a uniform
+/// block forbids `bool`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum BoolWidth {
+    Native,
+    U32,
 }
 
 /// The depth formats a GPU stores.
@@ -157,23 +178,37 @@ pub enum Narrowing {
 }
 
 impl Encoding {
+    /// Whether it stores integers without a sign, which only a slot whose
+    /// domain is at or above 0 may declare.
+    pub fn is_unsigned(&self) -> bool {
+        match self {
+            Encoding::Integer(width)
+            | Encoding::ImageSize(width)
+            | Encoding::IntVector2(width)
+            | Encoding::IntVector3(width)
+            | Encoding::IntVector4(width) => width.is_unsigned(),
+            _ => false,
+        }
+    }
+
     /// Whether this encoding stores values of `kind`.
     pub fn stores(&self, kind: &TypeKind) -> bool {
         self.kind() == *kind
     }
 
-    fn kind(&self) -> TypeKind {
+    /// The kind this encoding stores.
+    pub fn kind(&self) -> TypeKind {
         match self {
             Encoding::Number(_) => TypeKind::Number,
             Encoding::Integer(_) => TypeKind::Integer,
             Encoding::Normalized(_) => TypeKind::Normalized,
             Encoding::SignedNormalized(_) => TypeKind::SignedNormalized,
-            Encoding::Bool => TypeKind::Bool,
+            Encoding::Bool(_) => TypeKind::Bool,
             Encoding::Text => TypeKind::Text,
             Encoding::RichText => TypeKind::RichText,
             Encoding::Path => TypeKind::Path,
             Encoding::Enum => TypeKind::Enum,
-            Encoding::Event => TypeKind::Event,
+            Encoding::Event(_) => TypeKind::Event,
             Encoding::SdrColor { .. } => TypeKind::SdrColor,
             Encoding::Color { .. } => TypeKind::Color,
             Encoding::Angle { .. } => TypeKind::Angle,

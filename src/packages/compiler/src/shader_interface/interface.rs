@@ -13,6 +13,7 @@ use crate::data_graph::GraphBuilder;
 use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{BindingAccess, DataType};
+use runtime::operations::uniform_encoding::feeding_data_type;
 use runtime::operations::wgpu;
 use std::collections::HashSet;
 use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -135,7 +136,7 @@ impl ShaderInterface {
                     for field in &ubo_layout.fields {
                         inputs.push(InputPin::new_typed(
                             field.name.clone(),
-                            field.shader_type.authoring_data_type(),
+                            feeding_data_type(&field.encoding),
                         ));
                     }
                     ubos.push(UboBinding {

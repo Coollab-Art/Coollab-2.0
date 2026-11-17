@@ -5,7 +5,7 @@
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use super::mip_reads::{LevelReads, textures_read_above_level_zero};
 use crate::ir::{TextureSampling, UboField, UboLayout};
-use runtime::operations::prelude::ShaderType;
+use slots::{Encoding, FloatWidth, IntWidth};
 
 use runtime::operations::wgpu;
 use std::collections::{BTreeMap, BTreeSet};
@@ -356,22 +356,22 @@ fn ubo_layout_from_struct(
                     .clone()
                     .with_context(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
-                shader_type: reflect_field_shader_type(module, member.ty, block_name)?,
+                encoding: reflect_field_encoding(module, member.ty, block_name)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
     Ok(UboLayout { size: span, fields })
 }
 
-/// Maps a UBO field's naga type to the `ShaderType` it was declared with. Only
+/// Maps a UBO field's naga type to the `Encoding` it was declared with. Only
 /// the std140 scalar/vector/matrix types are supported; anything else (`bvec`,
 /// a non-square matrix, f16/f64) errors here rather than silently
 /// mis-serializing.
-fn reflect_field_shader_type(
+fn reflect_field_encoding(
     module: &naga::Module,
     ty: naga::Handle<naga::ir::Type>,
     block_name: &str,
-) -> Result<ShaderType> {
+) -> Result<Encoding> {
     use naga::ir::{ScalarKind, TypeInner, VectorSize};
     let inner = &module.types[ty].inner;
     let unsupported = || -> utils::Error {
@@ -379,21 +379,21 @@ fn reflect_field_shader_type(
     };
     Ok(match inner {
         TypeInner::Scalar(scalar) => match scalar.kind {
-            ScalarKind::Float => ShaderType::Float,
-            ScalarKind::Sint => ShaderType::Int,
-            ScalarKind::Uint => ShaderType::Uint,
+            ScalarKind::Float => Encoding::Number(FloatWidth::F32),
+            ScalarKind::Sint => Encoding::Integer(IntWidth::I32),
+            ScalarKind::Uint => Encoding::Integer(IntWidth::U32),
             _ => return Err(unsupported()),
         },
         TypeInner::Vector { size, scalar } => match (scalar.kind, size) {
-            (ScalarKind::Float, VectorSize::Bi) => ShaderType::Vec2,
-            (ScalarKind::Float, VectorSize::Tri) => ShaderType::Vec3,
-            (ScalarKind::Float, VectorSize::Quad) => ShaderType::Vec4,
-            (ScalarKind::Sint, VectorSize::Bi) => ShaderType::IVec2,
-            (ScalarKind::Sint, VectorSize::Tri) => ShaderType::IVec3,
-            (ScalarKind::Sint, VectorSize::Quad) => ShaderType::IVec4,
-            (ScalarKind::Uint, VectorSize::Bi) => ShaderType::UVec2,
-            (ScalarKind::Uint, VectorSize::Tri) => ShaderType::UVec3,
-            (ScalarKind::Uint, VectorSize::Quad) => ShaderType::UVec4,
+            (ScalarKind::Float, VectorSize::Bi) => Encoding::Vector2(FloatWidth::F32),
+            (ScalarKind::Float, VectorSize::Tri) => Encoding::Vector3(FloatWidth::F32),
+            (ScalarKind::Float, VectorSize::Quad) => Encoding::Vector4(FloatWidth::F32),
+            (ScalarKind::Sint, VectorSize::Bi) => Encoding::IntVector2(IntWidth::I32),
+            (ScalarKind::Sint, VectorSize::Tri) => Encoding::IntVector3(IntWidth::I32),
+            (ScalarKind::Sint, VectorSize::Quad) => Encoding::IntVector4(IntWidth::I32),
+            (ScalarKind::Uint, VectorSize::Bi) => Encoding::IntVector2(IntWidth::U32),
+            (ScalarKind::Uint, VectorSize::Tri) => Encoding::IntVector3(IntWidth::U32),
+            (ScalarKind::Uint, VectorSize::Quad) => Encoding::IntVector4(IntWidth::U32),
             _ => return Err(unsupported()),
         },
         TypeInner::Matrix {
@@ -401,8 +401,8 @@ fn reflect_field_shader_type(
             rows,
             scalar,
         } if scalar.kind == ScalarKind::Float => match (columns, rows) {
-            (VectorSize::Tri, VectorSize::Tri) => ShaderType::Mat3,
-            (VectorSize::Quad, VectorSize::Quad) => ShaderType::Mat4,
+            (VectorSize::Tri, VectorSize::Tri) => Encoding::Matrix3(FloatWidth::F32),
+            (VectorSize::Quad, VectorSize::Quad) => Encoding::Matrix4(FloatWidth::F32),
             _ => return Err(unsupported()),
         },
         _ => return Err(unsupported()),
@@ -900,11 +900,11 @@ void main() { color = tint * scale; }
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.offset, field.shader_type))
+                .map(|field| (field.name.as_str(), field.offset, field.encoding))
                 .collect::<Vec<_>>(),
             vec![
-                ("scale", 0, ShaderType::Float),
-                ("tint", 16, ShaderType::Vec4),
+                ("scale", 0, Encoding::Number(FloatWidth::F32)),
+                ("tint", 16, Encoding::Vector4(FloatWidth::F32)),
             ]
         );
         assert_eq!(layout.size, 32);
@@ -950,17 +950,17 @@ void main() { color = vec4(a + float(b) + float(c) + d.x + e.y + f.z + float(g.x
             layout
                 .fields
                 .iter()
-                .map(|field| (field.name.as_str(), field.shader_type))
+                .map(|field| (field.name.as_str(), field.encoding))
                 .collect::<Vec<_>>(),
             vec![
-                ("a", ShaderType::Float),
-                ("b", ShaderType::Int),
-                ("c", ShaderType::Uint),
-                ("d", ShaderType::Vec2),
-                ("e", ShaderType::Vec3),
-                ("f", ShaderType::Vec4),
-                ("g", ShaderType::IVec2),
-                ("h", ShaderType::UVec4),
+                ("a", Encoding::Number(FloatWidth::F32)),
+                ("b", Encoding::Integer(IntWidth::I32)),
+                ("c", Encoding::Integer(IntWidth::U32)),
+                ("d", Encoding::Vector2(FloatWidth::F32)),
+                ("e", Encoding::Vector3(FloatWidth::F32)),
+                ("f", Encoding::Vector4(FloatWidth::F32)),
+                ("g", Encoding::IntVector2(IntWidth::I32)),
+                ("h", Encoding::IntVector4(IntWidth::U32)),
             ]
         );
     }

@@ -1,6 +1,7 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth};
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -10,7 +11,7 @@ pub struct Uniform {
     pub value: UntypedInputPin,
     /// What the shader declared this field as - the encoding the resolved value
     /// is narrowed into. Reflected off the shader, not inferred from the value.
-    pub shader_type: ShaderType,
+    pub encoding: Encoding,
 }
 
 /// Takes a buffer from the store's free list each time it runs - which is
@@ -70,97 +71,65 @@ impl Uniform {
     fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
         out.clear();
         let value = ctx.resolve_value(self.value.from)?;
-        write_ubo_bytes((&value).into(), self.shader_type, out)
+        write_ubo_bytes((&value).into(), &self.encoding, out)
     }
 }
 
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: out of
 /// range is a user error, a wrong kind is our bug. See
 /// `162-Value Widths and Shader Types.md` and `118-UBO Field Type Checking.md`.
-fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8>) -> Result<()> {
+fn write_ubo_bytes(value: ValueRef, encoding: &Encoding, buffer: &mut Vec<u8>) -> Result<()> {
+    use FloatWidth::F32;
+    use IntWidth::{I32, U32};
+    let variant_name = value.variant_name();
     let mismatch = || -> Error {
         internal_error!(
-            "a {} value reached a uniform field declared '{shader_type}' - a conversion was skipped",
-            value.variant_name()
+            "a {variant_name} value reached a uniform field declared {encoding:?} - a conversion was skipped"
         )
     };
-    match shader_type {
-        ShaderType::Float => {
-            let ValueRef::Number(value) = value else {
-                return Err(mismatch());
-            };
-            write_floats(buffer, [value.0]);
+    match (encoding, value) {
+        (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
+        (Encoding::Integer(I32), ValueRef::Integer(value)) => {
+            write_ints(buffer, [value.0], as_shader_int)?;
         }
-        ShaderType::Int => {
-            let ValueRef::Integer(value) = value else {
-                return Err(mismatch());
-            };
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_int(value.0)?));
+        (Encoding::Integer(U32), ValueRef::Integer(value)) => {
+            write_ints(buffer, [value.0], as_shader_uint)?;
         }
-        ShaderType::Uint => {
-            let ValueRef::Integer(value) = value else {
-                return Err(mismatch());
-            };
-            buffer.extend_from_slice(bytemuck::bytes_of(&as_shader_uint(value.0)?));
+        // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
+        (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.0)));
         }
-        ShaderType::Vec2 => {
-            let ValueRef::Vector2(value) = value else {
-                return Err(mismatch());
-            };
-            write_floats(buffer, value.0.to_array());
+        (Encoding::Event(BoolWidth::U32), ValueRef::Event(value)) => {
+            buffer.extend_from_slice(bytemuck::bytes_of(&u32::from(value.triggered())));
         }
-        ShaderType::Vec3 => {
-            let ValueRef::Vector3(value) = value else {
-                return Err(mismatch());
-            };
-            write_floats(buffer, value.0.to_array());
+        (Encoding::Vector2(F32), ValueRef::Vector2(value)) => {
+            write_floats(buffer, value.0.to_array())
         }
-        ShaderType::Vec4 => {
-            let ValueRef::Vector4(value) = value else {
-                return Err(mismatch());
-            };
-            write_floats(buffer, value.0.to_array());
+        (Encoding::Vector3(F32), ValueRef::Vector3(value)) => {
+            write_floats(buffer, value.0.to_array())
         }
-        ShaderType::IVec2 => {
-            let ValueRef::IntVector2(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::Vector4(F32), ValueRef::Vector4(value)) => {
+            write_floats(buffer, value.0.to_array())
+        }
+        (Encoding::IntVector2(I32), ValueRef::IntVector2(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
-        ShaderType::IVec3 => {
-            let ValueRef::IntVector3(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::IntVector3(I32), ValueRef::IntVector3(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
-        ShaderType::IVec4 => {
-            let ValueRef::IntVector4(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::IntVector4(I32), ValueRef::IntVector4(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_int)?;
         }
-        ShaderType::UVec2 => {
-            let ValueRef::IntVector2(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::IntVector2(U32), ValueRef::IntVector2(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
-        ShaderType::UVec3 => {
-            let ValueRef::IntVector3(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::IntVector3(U32), ValueRef::IntVector3(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
-        ShaderType::UVec4 => {
-            let ValueRef::IntVector4(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::IntVector4(U32), ValueRef::IntVector4(value)) => {
             write_ints(buffer, value.0.to_array(), as_shader_uint)?;
         }
-        ShaderType::Mat3 => {
-            let ValueRef::Matrix3(value) = value else {
-                return Err(mismatch());
-            };
+        (Encoding::Matrix3(F32), ValueRef::Matrix3(value)) => {
             // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
             // (glam packs a Mat3 as 3 tight vec3s, which is *not* the std140
             // layout, so pad each column explicitly.)
@@ -169,12 +138,10 @@ fn write_ubo_bytes(value: ValueRef, shader_type: ShaderType, buffer: &mut Vec<u8
                 buffer.extend_from_slice(&[0u8; 4]);
             }
         }
-        ShaderType::Mat4 => {
-            let ValueRef::Matrix4(value) = value else {
-                return Err(mismatch());
-            };
-            write_floats(buffer, value.0.to_cols_array());
+        (Encoding::Matrix4(F32), ValueRef::Matrix4(value)) => {
+            write_floats(buffer, value.0.to_cols_array())
         }
+        _ => return Err(mismatch()),
     }
     Ok(())
 }
@@ -232,9 +199,9 @@ fn as_shader_uint(value: i64) -> Result<u32> {
 mod tests {
     use super::*;
 
-    fn bytes_of(value: &Value, shader_type: ShaderType) -> Result<Vec<u8>> {
+    fn bytes_of(value: &Value, encoding: Encoding) -> Result<Vec<u8>> {
         let mut buffer = Vec::new();
-        write_ubo_bytes(value.into(), shader_type, &mut buffer)?;
+        write_ubo_bytes(value.into(), &encoding, &mut buffer)?;
         Ok(buffer)
     }
 
@@ -243,7 +210,7 @@ mod tests {
     fn the_full_uint_range_reaches_an_unsigned_field() {
         let widest = Value::Integer(IntegerValue(u32::MAX.into()));
         assert_eq!(
-            bytes_of(&widest, ShaderType::Uint).unwrap(),
+            bytes_of(&widest, Encoding::Integer(IntWidth::U32)).unwrap(),
             u32::MAX.to_ne_bytes()
         );
     }
@@ -252,25 +219,31 @@ mod tests {
     /// buys the 64-bit authoring types their safety.
     #[test]
     fn an_out_of_range_int_errors_rather_than_wrapping() {
-        assert!(bytes_of(&Value::Integer(IntegerValue(-1)), ShaderType::Uint).is_err());
+        assert!(
+            bytes_of(
+                &Value::Integer(IntegerValue(-1)),
+                Encoding::Integer(IntWidth::U32)
+            )
+            .is_err()
+        );
         assert!(
             bytes_of(
                 &Value::Integer(IntegerValue(i64::from(u32::MAX) + 1)),
-                ShaderType::Uint
+                Encoding::Integer(IntWidth::U32)
             )
             .is_err()
         );
         assert!(
             bytes_of(
                 &Value::Integer(IntegerValue(i64::from(i32::MAX) + 1)),
-                ShaderType::Int
+                Encoding::Integer(IntWidth::I32)
             )
             .is_err()
         );
         assert!(
             bytes_of(
                 &Value::Integer(IntegerValue(i32::MAX.into())),
-                ShaderType::Int
+                Encoding::Integer(IntWidth::I32)
             )
             .is_ok()
         );
@@ -281,7 +254,11 @@ mod tests {
     #[test]
     fn mat3_columns_are_padded_to_sixteen_bytes() {
         let matrix = glam::DMat3::from_cols_array(&[1., 2., 3., 4., 5., 6., 7., 8., 9.]);
-        let bytes = bytes_of(&Value::Matrix3(Matrix3Value(matrix)), ShaderType::Mat3).unwrap();
+        let bytes = bytes_of(
+            &Value::Matrix3(Matrix3Value(matrix)),
+            Encoding::Matrix3(FloatWidth::F32),
+        )
+        .unwrap();
         assert_eq!(bytes.len(), 48);
         let floats: Vec<f32> = bytes
             .as_chunks::<4>()
@@ -298,7 +275,11 @@ mod tests {
     /// encoding garbage into the buffer.
     #[test]
     fn a_wrong_kind_value_is_an_internal_error() {
-        let error = bytes_of(&Value::Bool(BoolValue(true)), ShaderType::Mat3).unwrap_err();
+        let error = bytes_of(
+            &Value::Bool(BoolValue(true)),
+            Encoding::Matrix3(FloatWidth::F32),
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::Internal);
     }
 }

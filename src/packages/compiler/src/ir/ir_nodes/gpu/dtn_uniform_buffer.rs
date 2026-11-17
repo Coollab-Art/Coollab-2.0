@@ -2,6 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::{UboLayout, impl_ir_node};
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
+use runtime::operations::uniform_encoding::feeding_data_type;
 use utils::Result;
 
 /// A UBO field name paired with the producer that feeds it. Collected while
@@ -38,7 +39,7 @@ impl DtnUniformBuffer {
             .fields
             .iter()
             .map(|field| {
-                InputPin::new_typed(field.name.clone(), field.shader_type.authoring_data_type())
+                InputPin::new_typed(field.name.clone(), feeding_data_type(&field.encoding))
             })
             .collect();
         Self {
@@ -69,16 +70,17 @@ mod tests {
     use super::*;
     use crate::ir::{DtnConstant, IntoOutputPin, IrGraph, UboField};
     use slots::prelude::NumberValue;
+    use slots::{Encoding, FloatWidth, IntWidth};
 
-    fn layout(fields: Vec<(&str, ShaderType)>) -> UboLayout {
+    fn layout(fields: Vec<(&str, Encoding)>) -> UboLayout {
         UboLayout {
             size: 0,
             fields: fields
                 .into_iter()
-                .map(|(name, shader_type)| UboField {
+                .map(|(name, encoding)| UboField {
                     name: name.to_owned(),
                     offset: 0,
-                    shader_type,
+                    encoding,
                 })
                 .collect(),
         }
@@ -90,7 +92,7 @@ mod tests {
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(DtnConstant::new(NumberValue(0.0)));
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", Encoding::Number(FloatWidth::F32))]));
         let pin = ubo.input_pin("a").unwrap();
         assert_eq!(pin.data_type(), DataType::NUMBER);
         pin.connect(producer).unwrap();
@@ -101,7 +103,7 @@ mod tests {
     /// `int` field - the many-to-one collapse that removed the `Uint` value.
     #[test]
     fn an_unsigned_field_is_authored_as_a_signed_int() {
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Uint)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", Encoding::Integer(IntWidth::U32))]));
         assert_eq!(ubo.input_pin("a").unwrap().data_type(), DataType::INTEGER);
     }
 
@@ -112,7 +114,8 @@ mod tests {
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();
         let producer = graph.add_node(DtnConstant::new(NumberValue(0.0)));
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::IVec2)]));
+        let mut ubo =
+            DtnUniformBuffer::new(layout(vec![("a", Encoding::IntVector2(IntWidth::I32))]));
         assert!(ubo.input_pin("a").unwrap().connect(producer).is_err());
     }
 
@@ -123,8 +126,8 @@ mod tests {
         let mut graph = IrGraph::new();
         let float = graph.add_node(DtnConstant::new(NumberValue(0.0)));
         let mut ubo = DtnUniformBuffer::new(layout(vec![
-            ("a", ShaderType::Float),
-            ("b", ShaderType::Float),
+            ("a", Encoding::Number(FloatWidth::F32)),
+            ("b", Encoding::Number(FloatWidth::F32)),
         ]));
         ubo.connect_uniforms(vec![
             ("b".to_owned(), float.into_output_pin()),
@@ -137,7 +140,8 @@ mod tests {
                 .all(|pin| pin.from == Some(float.address))
         );
 
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::IVec2)]));
+        let mut ubo =
+            DtnUniformBuffer::new(layout(vec![("a", Encoding::IntVector2(IntWidth::I32))]));
         assert!(
             ubo.connect_uniforms(vec![("a".to_owned(), float.into_output_pin())])
                 .is_err()
@@ -147,7 +151,7 @@ mod tests {
     /// An unknown field name is rejected at lookup.
     #[test]
     fn unknown_field_is_rejected() {
-        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", ShaderType::Float)]));
+        let mut ubo = DtnUniformBuffer::new(layout(vec![("a", Encoding::Number(FloatWidth::F32))]));
         assert!(ubo.input_pin("missing").is_err());
     }
 }

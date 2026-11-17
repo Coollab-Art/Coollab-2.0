@@ -1,6 +1,6 @@
 // The authoring vocabulary: 64-bit, and deliberately without an unsigned
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
-// encodings are `ShaderType`, not a `Value`.
+// encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
 use utils::{Error, Result, internal_error, user_error};
 
