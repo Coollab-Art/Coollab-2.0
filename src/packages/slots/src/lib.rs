@@ -1,13 +1,27 @@
-//! CPU value vocabulary: `Value` (value only), `ValueMetadata`, and
-//! `ValueWithMetadata` (the two paired by construction, impossible to
-//! mismatch), plus the per-type value/metadata structs (`FloatValue` /
-//! `FloatMetadata`, ...).
+//! What a node, a scene or a function declares it takes and gives - its
+//! slots - and the values that travel through them.
+//!
+//! - The declaration: a [`SlotContract`] is what binds the runtime (its
+//!   [`SlotType`], the [`Encodings`] it accepts or produces, its [`Role`], its
+//!   [`Domain`]); a function's [`Signature`] lists them. [`plug`] says what
+//!   connecting one slot to another takes.
+//! - The values: `Value` (value only), `ValueMetadata`, and
+//!   `ValueWithMetadata` (the two paired by construction, impossible to
+//!   mismatch), plus the per-type value/metadata structs (`FloatValue` /
+//!   `FloatMetadata`, ...).
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
 // this crate too, not only in the crates that depend on it.
 extern crate self as slots;
 
+mod domain;
+mod encoding;
+mod plug;
 pub mod prelude;
+mod role;
+mod signature;
+mod slot_id;
+mod slot_type;
 mod val_bool;
 mod val_color;
 mod val_color_gradient;
@@ -31,12 +45,17 @@ mod val_vec2;
 mod val_vec3;
 mod val_vec4;
 mod value;
-mod slot_id;
 
+pub use domain::*;
+pub use encoding::*;
+pub use plug::*;
+pub use role::*;
+pub use signature::*;
+pub use slot_id::{OptionId, SlotId};
+pub use slot_type::*;
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same
 // `slots::EnumValueBridge` path (the path the derive's generated impl targets)
 // so `#[derive(slots::EnumValueBridge)]` brings both - same trait+derive
 // share-a-name pattern as `serde::Serialize`.
-pub use val_enum::EnumValueBridge;
 pub use slots_derive::EnumValueBridge;
-pub use slot_id::{OptionId, SlotId};
+pub use val_enum::EnumValueBridge;

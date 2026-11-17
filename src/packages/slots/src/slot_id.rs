@@ -22,8 +22,11 @@ macro_rules! impl_id {
             pub fn new(id: impl Into<String>) -> Result<Self> {
                 let id = id.into();
                 if !follows_convention(&id) {
-                    return Err(user_error!(concat!("\"{}\" is not a valid ", $what, " id"), id)
-                        .fix("use lowercase ASCII letters, digits and `_`, starting with a letter"));
+                    return Err(
+                        user_error!(concat!("\"{}\" is not a valid ", $what, " id"), id).fix(
+                            "use lowercase ASCII letters, digits and `_`, starting with a letter",
+                        ),
+                    );
                 }
                 Ok(Self(id))
             }
@@ -70,7 +73,9 @@ fn follows_convention(id: &str) -> bool {
     characters
         .next()
         .is_some_and(|first| first.is_ascii_lowercase())
-        && characters.all(|character| character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_')
+        && characters.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || character == '_'
+        })
 }
 
 /// Words are split at separators, at a lowercase-to-uppercase step
@@ -90,7 +95,9 @@ fn normalized(text: &str) -> String {
         } else {
             let starts_a_word = character.is_ascii_uppercase()
                 && previous.is_some_and(|previous| {
-                    let next_is_lowercase = characters.get(index + 1).is_some_and(char::is_ascii_lowercase);
+                    let next_is_lowercase = characters
+                        .get(index + 1)
+                        .is_some_and(char::is_ascii_lowercase);
                     previous.is_ascii_lowercase()
                         || previous.is_ascii_digit()
                         || (previous.is_ascii_uppercase() && next_is_lowercase)
