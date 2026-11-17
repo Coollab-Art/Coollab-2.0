@@ -31,6 +31,7 @@ mod val_vec2;
 mod val_vec3;
 mod val_vec4;
 mod value;
+mod slot_id;
 
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same
 // `slots::EnumValueBridge` path (the path the derive's generated impl targets)
@@ -38,3 +39,4 @@ mod value;
 // share-a-name pattern as `serde::Serialize`.
 pub use val_enum::EnumValueBridge;
 pub use slots_derive::EnumValueBridge;
+pub use slot_id::{OptionId, SlotId};
