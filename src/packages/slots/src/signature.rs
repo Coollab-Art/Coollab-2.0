@@ -10,7 +10,7 @@ use utils::{Result, ResultExt, first_duplicate, user_error};
 /// node receives or how it behaves. Its label and editing hints are for the
 /// UI only, and live beside it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct InputContract {
+pub struct InputSlotContract {
     pub id: SlotId,
     pub slot_type: SlotType,
     /// Best first. A Bundle accepts none of its own: its members do.
@@ -27,7 +27,7 @@ pub struct InputContract {
 
 /// The part of an output the compiled code depends on.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct OutputContract {
+pub struct OutputSlotContract {
     pub id: SlotId,
     pub slot_type: SlotType,
     /// `None` when known only from the data (`LoadImage` of a file of unknown
@@ -55,11 +55,11 @@ pub enum Condition {
 /// internal.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Signature {
-    pub inputs: Vec<InputContract>,
-    pub outputs: Vec<OutputContract>,
+    pub inputs: Vec<InputSlotContract>,
+    pub outputs: Vec<OutputSlotContract>,
 }
 
-impl InputContract {
+impl InputSlotContract {
     /// An input accepting `accepts`, best first, with no role, domain or
     /// condition.
     pub fn new(id: SlotId, slot_type: SlotType, accepts: Vec<Encoding>) -> Self {
@@ -82,7 +82,7 @@ impl InputContract {
     }
 }
 
-impl OutputContract {
+impl OutputSlotContract {
     /// An output producing `produces`, or one decided only at runtime.
     pub fn new(id: SlotId, slot_type: SlotType, produces: Option<Encoding>) -> Self {
         Self {
@@ -163,11 +163,11 @@ impl Signature {
         })
     }
 
-    fn input(&self, id: &SlotId) -> Option<&InputContract> {
+    fn input(&self, id: &SlotId) -> Option<&InputSlotContract> {
         self.inputs.iter().find(|input| &input.id == id)
     }
 
-    fn verify_input(&self, input: &InputContract) -> Result<()> {
+    fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         verify_encodings(&input.slot_type, &input.accepts, Side::Input)?;
         verify_domain(&input.slot_type, input.domain.as_ref())?;
         if let Some(role) = &input.role {
@@ -179,7 +179,7 @@ impl Signature {
         Ok(())
     }
 
-    fn verify_output(&self, output: &OutputContract) -> Result<()> {
+    fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
         verify_encodings(&output.slot_type, output.produces.as_slice(), Side::Output)?;
         verify_domain(&output.slot_type, output.domain.as_ref())?;
         if let Some(role) = &output.role {
@@ -232,7 +232,7 @@ impl Signature {
         Ok(())
     }
 
-    fn verify_condition(&self, input: &InputContract, condition: &Condition) -> Result<()> {
+    fn verify_condition(&self, input: &InputSlotContract, condition: &Condition) -> Result<()> {
         let controlling = condition.controlling_slot();
         let options = match condition {
             Condition::IsTrue(_) => None,
@@ -273,7 +273,7 @@ impl Signature {
     }
 
     /// Following `used_when` from `input` leads back to it.
-    fn controls_itself(&self, input: &InputContract) -> bool {
+    fn controls_itself(&self, input: &InputSlotContract) -> bool {
         let mut visited = HashSet::new();
         let mut current = input;
         while let Some(condition) = &current.used_when {
@@ -339,42 +339,42 @@ mod tests {
         SlotId::new(text).unwrap()
     }
 
-    fn number(name: &str) -> InputContract {
-        InputContract::new(
+    fn number(name: &str) -> InputSlotContract {
+        InputSlotContract::new(
             id(name),
             SlotType::single(TypeKind::Number).unwrap(),
             vec![Encoding::Number(FloatWidth::F32)],
         )
     }
 
-    fn toggle(name: &str) -> InputContract {
-        InputContract::new(
+    fn toggle(name: &str) -> InputSlotContract {
+        InputSlotContract::new(
             id(name),
             SlotType::single(TypeKind::Bool).unwrap(),
             vec![Encoding::Bool],
         )
     }
 
-    fn used_when(input: InputContract, controlling: &str) -> InputContract {
-        InputContract {
+    fn used_when(input: InputSlotContract, controlling: &str) -> InputSlotContract {
+        InputSlotContract {
             used_when: Some(Condition::IsTrue(id(controlling))),
             ..input
         }
     }
 
-    fn image_output(name: &str) -> OutputContract {
+    fn image_output(name: &str) -> OutputSlotContract {
         let encoding = Encoding::SdrColor {
             width: NormalizedWidth::U8,
             space: ColorSpace::Srgb,
         };
-        OutputContract::new(
+        OutputSlotContract::new(
             id(name),
             SlotType::image(TypeKind::SdrColor).unwrap(),
             Some(encoding),
         )
     }
 
-    fn signature(inputs: Vec<InputContract>) -> Signature {
+    fn signature(inputs: Vec<InputSlotContract>) -> Signature {
         Signature {
             inputs,
             outputs: vec![image_output("image")],
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
-        let wrong = InputContract {
+        let wrong = InputSlotContract {
             accepts: vec![Encoding::Bool],
             ..number("radius")
         };
@@ -408,7 +408,7 @@ mod tests {
 
     #[test]
     fn an_input_accepts_at_least_one_encoding() {
-        let wrong = InputContract {
+        let wrong = InputSlotContract {
             accepts: vec![],
             ..number("radius")
         };
@@ -446,8 +446,8 @@ mod tests {
             options: vec![fast()],
         })
         .unwrap();
-        let mode = InputContract::new(id("mode"), mode_type, vec![Encoding::Enum]);
-        let on = |options: Vec<OptionId>| InputContract {
+        let mode = InputSlotContract::new(id("mode"), mode_type, vec![Encoding::Enum]);
+        let on = |options: Vec<OptionId>| InputSlotContract {
             used_when: Some(Condition::IsOneOf {
                 slot: id("mode"),
                 options,
@@ -473,7 +473,7 @@ mod tests {
         let time = number("time").with_role(Role::CurrentTime);
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event).unwrap();
-        let finished = InputContract::new(id("done"), event, vec![Encoding::Event]);
+        let finished = InputSlotContract::new(id("done"), event, vec![Encoding::Event]);
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
                 .verify()
@@ -484,17 +484,17 @@ mod tests {
     #[test]
     fn a_domain_belongs_to_a_numeric_kind_and_inside_its_restriction() {
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
-        let on_toggle = InputContract {
+        let on_toggle = InputSlotContract {
             domain: Some(unit),
             ..toggle("glow")
         };
         assert!(signature(vec![on_toggle]).verify().is_err());
-        let normalized = InputContract::new(
+        let normalized = InputSlotContract::new(
             id("amount"),
             SlotType::single(TypeKind::Normalized).unwrap(),
             vec![Encoding::Normalized(NormalizedWidth::F32)],
         );
-        let too_wide = InputContract {
+        let too_wide = InputSlotContract {
             domain: Some(Domain::inclusive(0.0, 2.0).unwrap()),
             ..normalized
         };
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn an_archetype_part_is_played_once_and_on_its_side() {
         let from = || number("from").with_role(Role::Archetype(ArchetypePart::TransitionFrom));
-        let twice = InputContract {
+        let twice = InputSlotContract {
             id: id("again"),
             ..from()
         };
@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn a_render_size_names_image_outputs_or_the_only_one() {
         let size = |outputs: Vec<SlotId>| {
-            InputContract::new(
+            InputSlotContract::new(
                 id("size"),
                 SlotType::single(TypeKind::ImageSize).unwrap(),
                 vec![Encoding::ImageSize(IntWidth::I32)],

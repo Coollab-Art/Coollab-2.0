@@ -2,7 +2,7 @@
 
 *2026 November 17*
 
-A pin's meaning was spread across its `DataType`, a per-type `ValueMetadata`, its name (transitions were found by name) and the frontend's habits. The `slots` crate now holds one vocabulary for what a node, a scene or a function declares it takes and gives: an `InputContract` and an `OutputContract` (an id, a `SlotType`, the encodings accepted or produced, an optional `Role` and `Domain`, and for an input a `used_when` condition and `compile_time`), a function's `Signature` listing them, and `plug`, which says what connecting two slots takes. Nothing uses it yet: the pins switch to it, and `Value` is reshaped to match, in one later pass.
+A pin's meaning was spread across its `DataType`, a per-type `ValueMetadata`, its name (transitions were found by name) and the frontend's habits. The `slots` crate now holds one vocabulary for what a node, a scene or a function declares it takes and gives: an `InputSlotContract` and an `OutputSlotContract` (an id, a `SlotType`, the encodings accepted or produced, an optional `Role` and `Domain`, and for an input a `used_when` condition and `compile_time`), a function's `Signature` listing them, and `plug`, which says what connecting two slots takes. Nothing uses it yet: the pins switch to it, and `Value` is reshaped to match, in one later pass.
 
 ## Alternatives considered
 
@@ -20,6 +20,6 @@ A pin's meaning was spread across its `DataType`, a per-type `ValueMetadata`, it
 
 **An input and an output contract, vs one `SlotContract` for both.** One type had to check at run time that an input listed the encodings it accepts and an output the one it produces, and that only an input had a `used_when`; two types make the wrong side unwritable. A slot id is unique across inputs and outputs together, so a name never means two slots.
 
-**"Contract", vs `SlotSignature`, and "slot" vs another word.** A function's `Signature` lists contracts, so a `SlotSignature` would have read as "a signature of a slot". "Contract" is the part the compiled code depends on; a `Slot` will be the whole declaration, label and editing hints included. "Port" and "socket" clash with MIDI and OSC ports, "pin" stays the UI word for the dot on a node, and "parameter" is a function's.
+**"Contract", vs `SlotSignature`, and "slot" vs another word.** `InputSlotContract` rather than `InputContract`: used unqualified, "input" alone says nothing about slots, next to the codebase's `InputPin`. A function's `Signature` lists contracts, so a `SlotSignature` would have read as "a signature of a slot". "Contract" is the part the compiled code depends on; a `Slot` will be the whole declaration, label and editing hints included. "Port" and "socket" clash with MIDI and OSC ports, "pin" stays the UI word for the dot on a node, and "parameter" is a function's.
 
 **`SlotId` with its own validation, vs `utils::is_snake_case`.** An id is `[a-z][a-z0-9_]*`, which is also a valid OSC address segment; `is_snake_case` accepts `""`, `"_"` and a leading digit. `normalized_from` converts an id in another convention (`inputImage`, a CSV header) rather than a label, labels being display only.
