@@ -23,4 +23,4 @@ impl DtnUninitializedDepth {
     }
 }
 
-impl_ir_node!(DtnUninitializedDepth => DtyDepth, UninitializedDepth);
+impl_ir_node!(DtnUninitializedDepth => DtyDepthImage, UninitializedDepth);

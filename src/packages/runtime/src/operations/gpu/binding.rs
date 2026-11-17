@@ -23,7 +23,7 @@ pub struct Binding {
 pub enum BindingResource {
     UniformBuffer(InputPin<DtyUniformBuffer>),
     Texture(InputPin<DtyImage>),
-    DepthTexture(InputPin<DtyDepth>),
+    DepthTexture(InputPin<DtyDepthImage>),
     Sampler(InputPin<DtySampler>),
     /// `format` is the one the shader declares: an image of another format
     /// is bound through a converted copy.

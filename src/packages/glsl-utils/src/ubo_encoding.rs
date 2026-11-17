@@ -23,15 +23,34 @@ pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
         logical_override: None,
     };
     Ok(match value_type {
-        ValueMetadata::Number(_) | ValueMetadata::Time(_) => stored(ShaderType::Float),
+        ValueMetadata::Number(_)
+        | ValueMetadata::Time(_)
+        | ValueMetadata::Normalized(_)
+        | ValueMetadata::SignedNormalized(_)
+        | ValueMetadata::Angle(_)
+        | ValueMetadata::Phase(_)
+        | ValueMetadata::Length(_)
+        | ValueMetadata::Rotation2D(_)
+        | ValueMetadata::Frequency(_)
+        | ValueMetadata::Depth(_)
+        | ValueMetadata::RelativeDepth(_)
+        | ValueMetadata::TimePoint(_)
+        | ValueMetadata::Duration(_) => stored(ShaderType::Float),
         ValueMetadata::Integer(_) | ValueMetadata::Enum(_) | ValueMetadata::FrameIndex(_) => {
             stored(ShaderType::Int)
         }
-        ValueMetadata::Vector2(_) => stored(ShaderType::Vec2),
-        ValueMetadata::Vector3(_) => stored(ShaderType::Vec3),
-        ValueMetadata::Vector4(_) | ValueMetadata::Color(_) | ValueMetadata::Date(_) => {
-            stored(ShaderType::Vec4)
-        }
+        ValueMetadata::Vector2(_)
+        | ValueMetadata::Position2D(_)
+        | ValueMetadata::Displacement2D(_)
+        | ValueMetadata::Direction2D(_)
+        | ValueMetadata::Size2D(_) => stored(ShaderType::Vec2),
+        ValueMetadata::Vector3(_)
+        | ValueMetadata::Position3D(_)
+        | ValueMetadata::Direction3D(_) => stored(ShaderType::Vec3),
+        ValueMetadata::Vector4(_)
+        | ValueMetadata::Color(_)
+        | ValueMetadata::SdrColor(_)
+        | ValueMetadata::Date(_) => stored(ShaderType::Vec4),
         ValueMetadata::ImageSize(_) | ValueMetadata::IntVector2(_) => stored(ShaderType::IVec2),
         ValueMetadata::IntVector3(_) => stored(ShaderType::IVec3),
         ValueMetadata::IntVector4(_) => stored(ShaderType::IVec4),

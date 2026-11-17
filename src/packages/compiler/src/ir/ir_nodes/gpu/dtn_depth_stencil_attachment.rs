@@ -10,7 +10,7 @@ use runtime::operations::prelude::*;
 #[data_node(op = OpDepthStencilAttachment)]
 pub struct DtnDepthStencilAttachment {
     pub label: Option<String>,
-    pub depth: InputPin<DtyDepth>,
+    pub depth: InputPin<DtyDepthImage>,
     /// Absent, the pass loads/preserves the incoming depth instead of clearing.
     pub(crate) clear_depth: Option<InputPin<DtyNumber>>,
 }

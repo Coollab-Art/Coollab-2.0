@@ -118,7 +118,7 @@ impl DtnRenderPass {
             .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::Image))
             .collect();
         if self.depth_stencil_attachment.is_some() {
-            pins.push(OutputPinSpec::new("depth", DataType::Depth));
+            pins.push(OutputPinSpec::new("depth", DataType::DepthImage));
         }
         pins
     }

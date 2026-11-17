@@ -3,7 +3,7 @@ use crate::prelude::*;
 use slots::prelude::{EnumValueBridge, Value};
 
 impl GpuContext<'_> {
-    /// Resolve an image-category pin (`DtyImage` or `DtyDepth`) to a GPU texture.
+    /// Resolve an image-category pin (`DtyImage` or `DtyDepthImage`) to a GPU texture.
     #[track_caller]
     pub fn resolve_image<T: PinType<Output = ImageData>>(
         &mut self,

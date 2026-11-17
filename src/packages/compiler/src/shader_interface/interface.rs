@@ -97,7 +97,7 @@ pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             ..
-        } => Ok(DataType::Depth),
+        } => Ok(DataType::DepthImage),
         wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. } => {
             Ok(DataType::Image)
         }

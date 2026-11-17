@@ -2,7 +2,7 @@ use crate::data_graph::*;
 use crate::gpu_helpers::DtnFullscreenPass;
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{DataType, DtyDepth, DtyImage};
+use runtime::operations::prelude::{DataType, DtyDepthImage, DtyImage};
 use runtime::operations::wgpu;
 use utils::Result;
 
@@ -14,7 +14,7 @@ use utils::Result;
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnDepthToImage {
     pub label: Option<String>,
-    pub depth: InputPin<DtyDepth>,
+    pub depth: InputPin<DtyDepthImage>,
 }
 
 impl DtnDepthToImage {

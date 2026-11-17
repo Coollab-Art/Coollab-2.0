@@ -52,6 +52,13 @@ fn find_variable_id(blackboard: &Blackboard, key: &VariableId) -> Option<Variabl
         .map(|(id, _)| id.clone())
 }
 
+/// `json_value` as a number, for a `kind` value.
+fn number(json_value: &serde_json::Value, kind: &str) -> utils::Result<f64> {
+    json_value
+        .as_f64()
+        .with_context(|| format!("Expected a number for {kind} variable, got {json_value}"))
+}
+
 fn apply_json_to_value(
     value: &mut ValueWithMetadata,
     json_value: &serde_json::Value,
@@ -86,6 +93,59 @@ fn apply_json_to_value(
                     "Expected an integer value or a label string for Enum variable, got {json_value}"
                 ));
             }
+        }
+        ValueWithMetadata::Normalized(value, _meta) => {
+            value.0 = number(json_value, "Normalized")?;
+        }
+        ValueWithMetadata::SignedNormalized(value, _meta) => {
+            value.0 = number(json_value, "SignedNormalized")?;
+        }
+        ValueWithMetadata::Angle(value, _meta) => {
+            value.0 = number(json_value, "Angle")?;
+        }
+        ValueWithMetadata::Phase(value, _meta) => {
+            value.0 = number(json_value, "Phase")?;
+        }
+        ValueWithMetadata::Length(value, _meta) => {
+            value.0 = number(json_value, "Length")?;
+        }
+        ValueWithMetadata::Rotation2D(value, _meta) => {
+            value.0 = number(json_value, "Rotation2D")?;
+        }
+        ValueWithMetadata::Frequency(value, _meta) => {
+            value.0 = number(json_value, "Frequency")?;
+        }
+        ValueWithMetadata::Depth(value, _meta) => {
+            value.0 = number(json_value, "Depth")?;
+        }
+        ValueWithMetadata::RelativeDepth(value, _meta) => {
+            value.0 = number(json_value, "RelativeDepth")?;
+        }
+        ValueWithMetadata::Position2D(value, _meta) => {
+            value.0 = glam::DVec2::from_array(floats(json_value, "Position2D")?);
+        }
+        ValueWithMetadata::Displacement2D(value, _meta) => {
+            value.0 = glam::DVec2::from_array(floats(json_value, "Displacement2D")?);
+        }
+        ValueWithMetadata::Direction2D(value, _meta) => {
+            value.0 = glam::DVec2::from_array(floats(json_value, "Direction2D")?);
+        }
+        ValueWithMetadata::Size2D(value, _meta) => {
+            value.0 = glam::DVec2::from_array(floats(json_value, "Size2D")?);
+        }
+        ValueWithMetadata::Position3D(value, _meta) => {
+            value.0 = glam::DVec3::from_array(floats(json_value, "Position3D")?);
+        }
+        ValueWithMetadata::Direction3D(value, _meta) => {
+            value.0 = glam::DVec3::from_array(floats(json_value, "Direction3D")?);
+        }
+        ValueWithMetadata::TimePoint(TimePointValue(nanoseconds), _)
+        | ValueWithMetadata::Duration(DurationValue(nanoseconds), _) => {
+            *nanoseconds = seconds_to_nanoseconds(number(json_value, "time")?);
+        }
+        ValueWithMetadata::SdrColor(value, _meta) => {
+            let [r, g, b, a] = floats(json_value, "SdrColor")?;
+            value.0 = ColorValue::new(r as f32, g as f32, b as f32, a as f32);
         }
         ValueWithMetadata::Bool(value, _meta) => {
             value.0 = json_value

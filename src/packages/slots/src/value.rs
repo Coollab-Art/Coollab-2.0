@@ -4,24 +4,42 @@
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
 use utils::{Error, Result, internal_error, user_error};
 
+use crate::val_angle::*;
 use crate::val_bool::*;
 use crate::val_color::*;
 use crate::val_date::*;
+use crate::val_depth::*;
+use crate::val_direction2d::*;
+use crate::val_direction3d::*;
+use crate::val_displacement2d::*;
+use crate::val_duration::*;
 use crate::val_enum::*;
 use crate::val_event::*;
 use crate::val_frame_index::*;
+use crate::val_frequency::*;
 use crate::val_image_size::*;
 use crate::val_int_vector2::*;
 use crate::val_int_vector3::*;
 use crate::val_int_vector4::*;
 use crate::val_integer::*;
+use crate::val_length::*;
 use crate::val_matrix3::*;
 use crate::val_matrix4::*;
+use crate::val_normalized::*;
 use crate::val_number::*;
 use crate::val_path::*;
+use crate::val_phase::*;
+use crate::val_position2d::*;
+use crate::val_position3d::*;
+use crate::val_relative_depth::*;
 use crate::val_rich_text::*;
+use crate::val_rotation2d::*;
+use crate::val_sdr_color::*;
+use crate::val_signed_normalized::*;
+use crate::val_size2d::*;
 use crate::val_text::*;
 use crate::val_time::*;
+use crate::val_time_point::*;
 use crate::val_vector2::*;
 use crate::val_vector3::*;
 use crate::val_vector4::*;
@@ -58,6 +76,24 @@ macro_rules! for_each_value_variant {
             RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
             ImageSize => ImageSizeValue, ImageSizeMetadata;
+            Angle => AngleValue, AngleMetadata;
+            Depth => DepthValue, DepthMetadata;
+            Direction2D => Direction2DValue, Direction2DMetadata;
+            Direction3D => Direction3DValue, Direction3DMetadata;
+            Displacement2D => Displacement2DValue, Displacement2DMetadata;
+            Duration => DurationValue, DurationMetadata;
+            Frequency => FrequencyValue, FrequencyMetadata;
+            Length => LengthValue, LengthMetadata;
+            Normalized => NormalizedValue, NormalizedMetadata;
+            Phase => PhaseValue, PhaseMetadata;
+            Position2D => Position2DValue, Position2DMetadata;
+            Position3D => Position3DValue, Position3DMetadata;
+            RelativeDepth => RelativeDepthValue, RelativeDepthMetadata;
+            Rotation2D => Rotation2DValue, Rotation2DMetadata;
+            SdrColor => SdrColorValue, SdrColorMetadata;
+            SignedNormalized => SignedNormalizedValue, SignedNormalizedMetadata;
+            Size2D => Size2DValue, Size2DMetadata;
+            TimePoint => TimePointValue, TimePointMetadata;
         }
     };
 }
@@ -236,6 +272,30 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         }
         ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Normalized(NormalizedValue(scalar))
+        | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
+        | ValueRef::Angle(AngleValue(scalar))
+        | ValueRef::Phase(PhaseValue(scalar))
+        | ValueRef::Length(LengthValue(scalar))
+        | ValueRef::Rotation2D(Rotation2DValue(scalar))
+        | ValueRef::Frequency(FrequencyValue(scalar))
+        | ValueRef::Depth(DepthValue(scalar))
+        | ValueRef::RelativeDepth(RelativeDepthValue(scalar)) => {
+            hasher.write(bytemuck::bytes_of(scalar))
+        }
+        ValueRef::Position2D(Position2DValue(vector))
+        | ValueRef::Displacement2D(Displacement2DValue(vector))
+        | ValueRef::Direction2D(Direction2DValue(vector))
+        | ValueRef::Size2D(Size2DValue(vector)) => hasher.write(bytemuck::bytes_of(vector)),
+        ValueRef::Position3D(Position3DValue(vector))
+        | ValueRef::Direction3D(Direction3DValue(vector)) => {
+            hasher.write(bytemuck::bytes_of(vector))
+        }
+        ValueRef::TimePoint(TimePointValue(nanoseconds))
+        | ValueRef::Duration(DurationValue(nanoseconds)) => {
+            hasher.write(bytemuck::bytes_of(nanoseconds))
+        }
+        ValueRef::SdrColor(value) => hasher.write(bytemuck::bytes_of(&value.0)),
     }
 }
 
@@ -255,6 +315,15 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
     match value {
         ValueRef::Number(value) => Ok(value.0),
         ValueRef::Integer(value) => Ok(value.0 as f64),
+        ValueRef::Normalized(NormalizedValue(scalar))
+        | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
+        | ValueRef::Angle(AngleValue(scalar))
+        | ValueRef::Phase(PhaseValue(scalar))
+        | ValueRef::Length(LengthValue(scalar))
+        | ValueRef::Rotation2D(Rotation2DValue(scalar))
+        | ValueRef::Frequency(FrequencyValue(scalar))
+        | ValueRef::Depth(DepthValue(scalar))
+        | ValueRef::RelativeDepth(RelativeDepthValue(scalar)) => Ok(*scalar),
         ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
         ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
         ValueRef::FrameIndex(value) => Ok(value.frame_index() as f64),
@@ -263,7 +332,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         }),
         // Not "can't be a number" but "must not be one implicitly": the unit is
         // the caller's to choose, via the dedicated time-to-float conversion.
-        ValueRef::Time(_) => Err(not_a_number(
+        ValueRef::Time(_) | ValueRef::TimePoint(_) | ValueRef::Duration(_) => Err(not_a_number(
             "carries a unit - convert it with a time-to-float node first, to choose the component and the unit",
         )),
         ValueRef::Vector2(_)
@@ -275,6 +344,13 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Matrix3(_)
         | ValueRef::Matrix4(_)
         | ValueRef::Color(_)
+        | ValueRef::SdrColor(_)
+        | ValueRef::Position2D(_)
+        | ValueRef::Displacement2D(_)
+        | ValueRef::Direction2D(_)
+        | ValueRef::Size2D(_)
+        | ValueRef::Position3D(_)
+        | ValueRef::Direction3D(_)
         | ValueRef::ImageSize(_) => Err(not_a_number(
             "holds several numbers - pick a single component out of it first",
         )),

@@ -311,6 +311,33 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
             let max = meta.max_or_fallback();
             value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max);
         }
+        ValueWithMetadata::Normalized(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::SignedNormalized(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (-1.0, 1.0));
+        }
+        ValueWithMetadata::Angle(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::Phase(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::Length(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::Rotation2D(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::Frequency(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::Depth(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
+        ValueWithMetadata::RelativeDepth(value, meta) => {
+            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        }
         ValueWithMetadata::Bool(value, _) => {
             value.0 = normalized_value >= 0.5;
         }
@@ -333,6 +360,15 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::Matrix3(_, _)
         | ValueWithMetadata::Matrix4(_, _)
         | ValueWithMetadata::Color(_, _)
+        | ValueWithMetadata::SdrColor(_, _)
+        | ValueWithMetadata::Position2D(_, _)
+        | ValueWithMetadata::Displacement2D(_, _)
+        | ValueWithMetadata::Direction2D(_, _)
+        | ValueWithMetadata::Size2D(_, _)
+        | ValueWithMetadata::Position3D(_, _)
+        | ValueWithMetadata::Direction3D(_, _)
+        | ValueWithMetadata::TimePoint(_, _)
+        | ValueWithMetadata::Duration(_, _)
         | ValueWithMetadata::Date(_, _)
         | ValueWithMetadata::Time(_, _)
         | ValueWithMetadata::FrameIndex(_, _)
@@ -344,10 +380,17 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
                 "a MIDI fader cannot drive a {} variable",
                 value.value().variant_name()
             )
-            .fix("map the fader to a Float, Int, Bool, Enum or Event variable instead"));
+            .fix("map the fader to a single number, a Bool, an Enum or an Event instead"));
         }
     }
     Ok(())
+}
+
+/// `normalized_value` mapped into `min`..`max`, or into `fallback` for an
+/// open end.
+fn lerp_in(normalized_value: f64, min: Option<f64>, max: Option<f64>, fallback: (f64, f64)) -> f64 {
+    let (min, max) = (min.unwrap_or(fallback.0), max.unwrap_or(fallback.1));
+    min + normalized_value * (max - min)
 }
 
 /// Parse raw MIDI bytes into a MidiEvent

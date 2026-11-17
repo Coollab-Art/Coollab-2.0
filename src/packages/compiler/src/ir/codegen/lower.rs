@@ -197,7 +197,10 @@ impl Lower for DtnImageSize {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        if !matches!(self.image.data_type(), DataType::Image | DataType::Depth) {
+        if !matches!(
+            self.image.data_type(),
+            DataType::Image | DataType::DepthImage
+        ) {
             return Err(internal_error!(
                 "ImageSize expects an image or depth texture, got {:?}",
                 self.image.data_type()

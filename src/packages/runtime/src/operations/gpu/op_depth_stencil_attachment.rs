@@ -6,7 +6,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDepthStencilAttachment {
     pub label: Option<String>,
-    pub depth: InputPin<DtyDepth>,
+    pub depth: InputPin<DtyDepthImage>,
     pub clear_depth: Option<InputPin<DtyNumber>>,
 }
 

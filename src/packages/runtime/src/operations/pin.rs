@@ -109,7 +109,7 @@ macro_rules! define_pin_data_types {
         // turns a wgpu validation crash into a connect-time error. Runtime still
         // carries it as `Data::Image` (the format distinguishes it). See
         // `127-Depth Texture Type.md`.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepth;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyDepthImage;
         // The raw contents of a file. Deliberately not a `Value` kind: a `Value`
         // is serialized into project files and hashed every frame, which a
         // multi-megabyte blob has no business being.
@@ -140,7 +140,7 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         pub enum DataType {
             Image,
-            Depth,
+            DepthImage,
             Bytes,
             UniformBuffer,
             StorageBuffer,
@@ -168,7 +168,7 @@ macro_rules! define_pin_data_types {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(Image, Depth, Bytes, UniformBuffer, StorageBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, StorageBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         impl DataType {
@@ -248,8 +248,8 @@ macro_rules! impl_data_pin_type {
 }
 impl_data_pin_type! {
     Image => Image, crate::image_data::ImageData;
-    // A depth texture travels as `Data::Image` too - see `DtyDepth`.
-    Depth => Image, crate::image_data::ImageData;
+    // A depth texture travels as `Data::Image` too - see `DtyDepthImage`.
+    DepthImage => Image, crate::image_data::ImageData;
     Bytes => Bytes, crate::graph::BytesData;
     UniformBuffer => UniformBuffer, crate::graph::UniformBufferData;
     StorageBuffer => StorageBuffer, crate::storage_buffer_data::StorageBufferData;
