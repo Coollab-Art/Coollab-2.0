@@ -114,15 +114,15 @@ impl ScenesShown {
 }
 
 impl OpSwitcher {
-    /// The transition's call slot, after the scenes', each at its index:
+    /// The transition's callee index, after the scenes', each at its index:
     /// each scene keeps its own state.
-    fn transition_slot(&self) -> usize {
+    fn transition_callee(&self) -> usize {
         self.scenes.len()
     }
 
-    /// The function each call slot runs: the scenes, then the transition
-    /// (`transition_slot`).
-    fn slot_functions(&self) -> Vec<FunctionId> {
+    /// The function each callee runs: the scenes, then the transition
+    /// (`transition_callee`).
+    fn callee_functions(&self) -> Vec<FunctionId> {
         let transition = self
             .transition
             .as_ref()
@@ -227,7 +227,7 @@ impl OpSwitcher {
         }
         // Scenes are generators (no parent inputs).
         let scene = |index: usize| PlannedCall {
-            slot: index,
+            callee: index,
             arguments: Vec::new(),
         };
         let mut calls = vec![scene(shown.incoming)];
@@ -239,7 +239,7 @@ impl OpSwitcher {
             calls.push(scene(outgoing));
             output = calls.len();
             calls.push(PlannedCall {
-                slot: self.transition_slot(),
+                callee: self.transition_callee(),
                 // (from: the outgoing scene, to: the incoming one, progress).
                 arguments: vec![
                     PlannedArgument::OutputOf(1),
@@ -294,7 +294,7 @@ impl OpTraits for OpSwitcher {
         placeholder_while_pending: |_| None,
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
-            call_slots: |op, _| Ok(CallSlots::Fixed(op.slot_functions())),
+            callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
             argument_pins: |_| Vec::new(),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),

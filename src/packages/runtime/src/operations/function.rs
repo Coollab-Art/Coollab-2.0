@@ -101,20 +101,20 @@ impl Function {
             .with_internal_context(|| format!("the function declares no state {id:?}"))
     }
 
-    /// What the call slots of its op `op` run.
-    pub fn call_slots(&self, op: OpIndex) -> Result<CallSlots> {
+    /// What the calls of its op `op` run.
+    pub fn callees_of(&self, op: OpIndex) -> Result<Callees> {
         self.operations
             .get(op.0)
             .with_internal_context(|| format!("the function has no op {op:?}"))?
-            .call_slots(self)
+            .callees(self)
     }
 
-    /// Every function this one calls: its ops' call slots' and each state's
+    /// Every function this one calls: its ops' callees and each state's
     /// initial.
     pub fn callees(&self) -> Result<Vec<FunctionId>> {
         let mut callees = Vec::new();
         for operation in &self.operations {
-            callees.extend(operation.call_slots(self)?.into_functions());
+            callees.extend(operation.callees(self)?.into_functions());
         }
         callees.extend(self.states.values().map(|state| state.initial));
         Ok(callees)

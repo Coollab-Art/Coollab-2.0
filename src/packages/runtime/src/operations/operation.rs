@@ -236,11 +236,11 @@ impl Operation {
         for_each_operation!(self, op => op.label.as_deref())
     }
 
-    /// See `Planner::call_slots`: none for an op making no call.
-    pub fn call_slots(&self, function: &Function) -> Result<CallSlots> {
+    /// See `Planner::callees`: none for an op making no call.
+    pub fn callees(&self, function: &Function) -> Result<Callees> {
         for_each_operation!(self, op => match op.traits().keying {
-            Keying::Plan(planner) => (planner.call_slots)(op, function),
-            Keying::Kind(_) => Ok(CallSlots::None),
+            Keying::Plan(planner) => (planner.callees)(op, function),
+            Keying::Kind(_) => Ok(Callees::None),
         })
     }
 
@@ -369,35 +369,35 @@ pub(crate) enum RunsAs<'a> {
     Job(&'a dyn ExecuteJob),
 }
 
-/// What an op's call slots run (`Operation::call_slots`).
+/// What an op's calls run (`Operation::callees`), by callee index.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CallSlots {
+pub enum Callees {
     /// The op makes no call.
     None,
-    /// One function per slot: a switcher's scenes then its transition, a
+    /// One function per callee: a switcher's scenes then its transition, a
     /// call's callee, a state read's initial, a match's `some` then `none`.
     Fixed(Vec<FunctionId>),
-    /// The same function at every slot: a per-channel body, once per
+    /// The same function for every callee: a per-channel body, once per
     /// channel.
     Repeated(FunctionId),
 }
 
-impl CallSlots {
-    /// `None` for a slot the op never calls.
-    pub fn function_at(&self, slot: usize) -> Option<FunctionId> {
+impl Callees {
+    /// `None` for a callee the op never calls.
+    pub fn function_at(&self, callee: usize) -> Option<FunctionId> {
         match self {
-            CallSlots::None => None,
-            CallSlots::Fixed(functions) => functions.get(slot).copied(),
-            CallSlots::Repeated(function) => Some(*function),
+            Callees::None => None,
+            Callees::Fixed(functions) => functions.get(callee).copied(),
+            Callees::Repeated(function) => Some(*function),
         }
     }
 
-    /// Every function a slot runs.
+    /// Every function a callee runs.
     pub fn into_functions(self) -> Vec<FunctionId> {
         match self {
-            CallSlots::None => Vec::new(),
-            CallSlots::Fixed(functions) => functions,
-            CallSlots::Repeated(function) => vec![function],
+            Callees::None => Vec::new(),
+            Callees::Fixed(functions) => functions,
+            Callees::Repeated(function) => vec![function],
         }
     }
 }

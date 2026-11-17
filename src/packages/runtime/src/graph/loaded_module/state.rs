@@ -25,7 +25,7 @@ pub struct CallPath {
 pub(crate) struct CallLink {
     pub caller: CallPath,
     pub site: CallSite,
-    pub slot: usize,
+    pub callee: usize,
 }
 
 impl CallPath {
@@ -40,33 +40,33 @@ impl CallPath {
         self.last.is_none()
     }
 
-    /// The path of the `slot`-th call made by `op`, one of the ops of
+    /// The path of the `callee`-th call made by `op`, one of the ops of
     /// `function`, which runs at this path.
-    pub(crate) fn child(&self, function: &Function, op: OpIndex, slot: usize) -> Self {
+    pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: usize) -> Self {
         let site = CallSite::of(function, op);
         Self {
-            key: Key::of(&(self.key, site, slot)),
+            key: Key::of(&(self.key, site, callee)),
             last: Some(Arc::new(CallLink {
                 caller: self.clone(),
                 site,
-                slot,
+                callee,
             })),
         }
     }
 
-    /// What the `slot`-th call made by `op`, one of the ops of `function`,
+    /// What the `callee`-th call made by `op`, one of the ops of `function`,
     /// which runs at this path, runs, and the path of that call.
     pub(crate) fn call_at(
         &self,
         function: &Function,
         op: OpIndex,
-        slot: usize,
+        callee: usize,
     ) -> Result<(FunctionId, Self)> {
-        let callee = function
-            .call_slots(op)?
-            .function_at(slot)
-            .with_internal_context(|| format!("the op makes no call at slot {slot}"))?;
-        Ok((callee, self.child(function, op, slot)))
+        let function_id = function
+            .callees_of(op)?
+            .function_at(callee)
+            .with_internal_context(|| format!("the op makes no call {callee}"))?;
+        Ok((function_id, self.child(function, op, callee)))
     }
 
     /// `None` at the entry.
@@ -117,7 +117,7 @@ impl std::fmt::Debug for CallPath {
         let mut links = Vec::new();
         let mut path = self;
         while let Some(link) = path.last_link() {
-            links.push((link.site, link.slot));
+            links.push((link.site, link.callee));
             path = &link.caller;
         }
         links.reverse();

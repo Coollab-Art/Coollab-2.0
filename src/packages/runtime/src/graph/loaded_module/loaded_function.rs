@@ -146,7 +146,7 @@ impl LoadedFunction {
             .operations
             .iter()
             .map(|operation| {
-                let ids = operation.call_slots(&function)?.into_functions();
+                let ids = operation.callees(&function)?.into_functions();
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;

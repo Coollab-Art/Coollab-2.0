@@ -120,11 +120,9 @@ impl<'a> CallPathResolver<'a> {
             return Ok(None);
         }
         let previous = previous_op
-            .call_slots(previous_caller)?
-            .function_at(link.slot);
-        let current = current_op
-            .call_slots(current_caller)?
-            .function_at(link.slot);
+            .callees(previous_caller)?
+            .function_at(link.callee);
+        let current = current_op.callees(current_caller)?.function_at(link.callee);
         Ok(previous
             .zip(current)
             .map(|(previous, current)| ResolvedCall { previous, current }))

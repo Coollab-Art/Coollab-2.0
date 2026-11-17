@@ -10,9 +10,9 @@ use crate::prelude::*;
 
 /// How an op kind plans the calls it makes.
 pub(crate) struct Planner<Op> {
-    /// The function each of its call slots runs, given the function holding
-    /// it: the one place that says it. Its plan only chooses which slots run.
-    pub call_slots: fn(&Op, &Function) -> Result<CallSlots>,
+    /// The function each of its calls runs, given the function holding it:
+    /// the one place that says it. Its plan only chooses which calls run.
+    pub callees: fn(&Op, &Function) -> Result<Callees>,
     /// The pins it passes to the calls it makes (`PlannedArgument::Pin`): a
     /// call's arguments. Its other pins are its plan inputs, whose data its
     /// plan reads (a switcher's selector and clock, a match's option): the
@@ -66,11 +66,11 @@ impl CallPlan {
     }
 }
 
-/// A call an op makes: which slot, whose function `Operation::call_slots`
+/// A call an op makes: which of its callees, whose function `Operation::callees`
 /// says, and with what.
 #[derive(Debug, Clone)]
 pub(crate) struct PlannedCall {
-    pub slot: usize,
+    pub callee: usize,
     pub arguments: Vec<PlannedArgument>,
 }
 

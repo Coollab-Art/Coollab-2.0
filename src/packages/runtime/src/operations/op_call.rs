@@ -25,8 +25,8 @@ pub struct OpCall {
 }
 
 impl OpCall {
-    /// The call slot of the function it runs, its only one.
-    pub(crate) const FUNCTION_SLOT: usize = 0;
+    /// The callee index of the function it runs, its only one.
+    pub(crate) const FUNCTION_CALLEE: usize = 0;
 
     /// Not the node placing it: two placements of a scene with the same
     /// arguments compute the same output, and share it
@@ -49,7 +49,7 @@ impl OpCall {
         CallPlan::calls(
             Key::of(&()),
             vec![PlannedCall {
-                slot: Self::FUNCTION_SLOT,
+                callee: Self::FUNCTION_CALLEE,
                 arguments,
             }],
             Some(0),
@@ -72,7 +72,7 @@ impl OpTraits for OpCall {
         placeholder_while_pending: |_| None,
         config_key: |op, _| Ok(op.config_key()),
         keying: Keying::Plan(Planner {
-            call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.function])),
+            callees: |op, _| Ok(Callees::Fixed(vec![op.function])),
             argument_pins: |op| op.arguments.iter().map(|argument| argument.from).collect(),
             reads_state: false,
             plan: |op, _| Ok(op.plan()),

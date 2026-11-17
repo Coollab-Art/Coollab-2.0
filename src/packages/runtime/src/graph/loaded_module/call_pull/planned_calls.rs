@@ -255,11 +255,11 @@ impl<'a> CallPull<'a> {
         for call in calls {
             let call = self
                 .with_pins_resolved(op, call)
-                .and_then(|(slot, arguments)| {
+                .and_then(|(callee, arguments)| {
                     self.decide_call(
                         module,
                         op,
-                        slot,
+                        callee,
                         arguments,
                         &mut decided,
                         state.reborrow(),
@@ -293,7 +293,7 @@ impl<'a> CallPull<'a> {
         Ok(output_keys)
     }
 
-    /// `call`'s slot and its arguments, each pin it passes resolved to what
+    /// `call`'s callee index and its arguments, each pin it passes resolved to what
     /// feeds it (`Planner::argument_pins`).
     fn with_pins_resolved(&self, op: OpIndex, call: PlannedCall) -> Result<(usize, Vec<Argument>)> {
         let argument_pins = &self.function.analysis.argument_pins[op.0];
@@ -312,10 +312,10 @@ impl<'a> CallPull<'a> {
                 })
             })
             .collect::<Result<_>>()?;
-        Ok((call.slot, arguments))
+        Ok((call.callee, arguments))
     }
 
-    /// Decides the call to `slot` with `arguments`, which `op` plans after
+    /// Decides the call to `callee` with `arguments`, which `op` plans after
     /// the `earlier` ones: a pull of its callee, keyed by its arguments'
     /// keys, given the data of those its callee reads while deciding.
     #[expect(
@@ -326,7 +326,7 @@ impl<'a> CallPull<'a> {
         &mut self,
         module: &'a LoadedModule,
         op: OpIndex,
-        slot: usize,
+        callee: usize,
         arguments: Vec<Argument>,
         earlier: &mut [DecidedCall<'a>],
         mut state: StateAccess<'_>,
@@ -336,8 +336,8 @@ impl<'a> CallPull<'a> {
             arguments,
             state: CallState::Made(None),
         };
-        let (callee, path) = self.path.call_at(&self.function.function, op, slot)?;
-        let callee = module.function(callee)?;
+        let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
+        let callee = module.function(function_id)?;
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
             return Ok(pending(arguments));
         };

@@ -24,7 +24,7 @@ impl OpPerChannel {
             .map(|(index, channel)| PlannedCall {
                 // Called per channel, so each keeps its own state, and keyed
                 // per channel, so the body's ops run for each.
-                slot: index,
+                callee: index,
                 arguments: vec![PlannedArgument::Data(KeyedData {
                     key: Key::of(&(audio_key, index)),
                     data: Data::Buffer(channel),
@@ -71,8 +71,8 @@ impl OpTraits for OpPerChannel {
         placeholder_while_pending: |_| None,
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
-            // Called at the slot of each channel.
-            call_slots: |op, _| Ok(CallSlots::Repeated(op.body)),
+            // Called once per channel, the callee index being the channel's.
+            callees: |op, _| Ok(Callees::Repeated(op.body)),
             argument_pins: |_| Vec::new(),
             reads_state: false,
             plan: |op, ctx| op.plan(ctx),

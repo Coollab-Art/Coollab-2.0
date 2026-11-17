@@ -19,23 +19,23 @@ pub struct OpMatchOption {
 }
 
 impl OpMatchOption {
-    pub(crate) const SOME_SLOT: usize = 0;
-    pub(crate) const NONE_SLOT: usize = 1;
+    pub(crate) const SOME_CALLEE: usize = 0;
+    pub(crate) const NONE_CALLEE: usize = 1;
 }
 
 impl OpMatchOption {
     /// The case the option takes: `some` with the value it holds, or `none`.
     fn plan(&self, ctx: &PlanContext<'_>) -> Result<CallPlan> {
-        let (slot, arguments) = match ctx.resolve_data(self.option.from)? {
+        let (callee, arguments) = match ctx.resolve_data(self.option.from)? {
             Data::Option(Some(value)) => {
                 // Keyed by the option holding it, which holds nothing else.
                 let argument = KeyedData {
                     key: ctx.input_key(self.option.from)?,
                     data: *value,
                 };
-                (Self::SOME_SLOT, vec![PlannedArgument::Data(argument)])
+                (Self::SOME_CALLEE, vec![PlannedArgument::Data(argument)])
             }
-            Data::Option(None) => (Self::NONE_SLOT, Vec::new()),
+            Data::Option(None) => (Self::NONE_CALLEE, Vec::new()),
             other => {
                 return Err(internal_error!(
                     "a match on an option was fed {other:?} (compiler bug)"
@@ -43,8 +43,8 @@ impl OpMatchOption {
             }
         };
         Ok(CallPlan::calls(
-            Key::of(&slot),
-            vec![PlannedCall { slot, arguments }],
+            Key::of(&callee),
+            vec![PlannedCall { callee, arguments }],
             Some(0),
         ))
     }
@@ -65,8 +65,8 @@ impl OpTraits for OpMatchOption {
         placeholder_while_pending: |op| op.placeholder_while_pending,
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
-            // `SOME_SLOT` then `NONE_SLOT`.
-            call_slots: |op, _| Ok(CallSlots::Fixed(vec![op.some, op.none])),
+            // `SOME_CALLEE` then `NONE_CALLEE`.
+            callees: |op, _| Ok(Callees::Fixed(vec![op.some, op.none])),
             argument_pins: |_| Vec::new(),
             reads_state: false,
             plan: |op, ctx| op.plan(ctx),

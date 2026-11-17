@@ -13,8 +13,8 @@ pub struct OpStateRead {
 }
 
 impl OpStateRead {
-    /// The call slot of the state's initial-value function, its only one.
-    pub(crate) const INITIAL_SLOT: usize = 0;
+    /// The callee index of the state's initial-value function, its only one.
+    pub(crate) const INITIAL_CALLEE: usize = 0;
 
     /// The entry it samples, or on a miss its call to the initial-value
     /// function, keyed by why it missed: a miss outside `1..=history_depth`
@@ -57,7 +57,7 @@ impl OpStateRead {
             // What it warns of, which the initial's output key does not say.
             Key::of(&(miss, steps_ago)),
             vec![PlannedCall {
-                slot: Self::INITIAL_SLOT,
+                callee: Self::INITIAL_CALLEE,
                 arguments: Vec::new(),
             }],
             Some(0),
@@ -86,7 +86,7 @@ impl OpTraits for OpStateRead {
         keying: Keying::Plan(Planner {
             // The state's initial is declared by the function holding the read
             // (`229-State Across Recompiles.md`).
-            call_slots: |op, function| Ok(CallSlots::Fixed(vec![function.state(op.id)?.initial])),
+            callees: |op, function| Ok(Callees::Fixed(vec![function.state(op.id)?.initial])),
             argument_pins: |_| Vec::new(),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),
