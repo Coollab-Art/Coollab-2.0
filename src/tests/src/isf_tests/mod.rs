@@ -14,7 +14,7 @@ use isf::IsfSource;
 use scene_format::{CallableScene, SceneId};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
-use values::prelude::PathValue;
+use slots::prelude::PathValue;
 
 pub fn tests() -> Result<Vec<TestDef>> {
     discover_tests(&KindLayout {

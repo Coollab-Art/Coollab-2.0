@@ -94,7 +94,7 @@ mod tests {
     use super::*;
     use crate::ir::{IrGraph, IrNode, VariableOrigin};
     use crate::pin::{InputPin, TypedAtConstruction};
-    use values::prelude::*;
+    use slots::prelude::*;
 
     /// A node exposing the given input pins, labeled "test node".
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {

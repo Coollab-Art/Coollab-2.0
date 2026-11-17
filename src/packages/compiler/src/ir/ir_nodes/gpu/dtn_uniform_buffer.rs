@@ -68,7 +68,7 @@ impl_ir_node!(DtnUniformBuffer => DtyUniformBuffer, UniformBuffer);
 mod tests {
     use super::*;
     use crate::ir::{DtnConstant, IntoOutputPin, IrGraph, UboField};
-    use values::prelude::FloatValue;
+    use slots::prelude::FloatValue;
 
     fn layout(fields: Vec<(&str, ShaderType)>) -> UboLayout {
         UboLayout {

@@ -6,7 +6,7 @@ use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
 use crate::quit::Quit;
 use coollab_scenes::SceneLibrary;
-use values::prelude::Value;
+use slots::prelude::Value;
 use variables::prelude::VariableStore;
 
 /// What `test_harness` reads and does, which the editor itself never needs.

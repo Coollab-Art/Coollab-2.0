@@ -27,7 +27,7 @@ use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
 use utils::{Error, Result, ResultExt, contains_keyword, unsupported_error, user_error};
-use values::prelude::ColorValue;
+use slots::prelude::ColorValue;
 
 /// Bind group index for the shared group (the single UBO + input images/audio).
 pub(super) const SHARED_BIND_GROUP: u32 = 0;

@@ -1,6 +1,6 @@
 use crate::audio::MultiChannelBufferData;
 use crate::prelude::*;
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 /// Calls `body` once per channel of its multi-channel audio input: a
 /// function from a channel's buffer, its one `GraphInput`, to a buffer or a

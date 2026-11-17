@@ -1,5 +1,5 @@
 use egui::{Color32, Rect, Vec2};
-use values::prelude::{ColorGradient, ColorStop, ColorValue};
+use slots::prelude::{ColorGradient, ColorStop, ColorValue};
 
 const GRADIENT_BAR_HEIGHT: f32 = 30.0;
 const SEGMENT_WIDTH: f32 = 20.0;

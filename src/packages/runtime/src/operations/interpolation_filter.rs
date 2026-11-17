@@ -1,6 +1,6 @@
 use crate::operations::wgpu;
 use runtime_derive::EnumDataType;
-use values::EnumValueBridge;
+use slots::EnumValueBridge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]
 pub enum InterpolationFilter {

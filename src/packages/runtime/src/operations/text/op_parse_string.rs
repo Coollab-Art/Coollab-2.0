@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::{StringValue, Value};
+use slots::prelude::{StringValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseString {

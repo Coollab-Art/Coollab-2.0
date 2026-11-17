@@ -1,12 +1,12 @@
-//! Derive macro for the `values` crate. Split out because proc-macro code
+//! Derive macro for the `slots` crate. Split out because proc-macro code
 //! must live in its own `proc-macro = true` crate; the `EnumValueBridge` trait
-//! it implements and the value types live in `values`.
+//! it implements and the value types live in `slots`.
 
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
-/// Derives `values::EnumValueBridge` for a unit-only enum: generates
+/// Derives `slots::EnumValueBridge` for a unit-only enum: generates
 /// `NAME`/`variants`/`label`/`from_label` from the type and variant names, plus
 /// a `From<Enum> for ValueWithMetadata` conversion (so `MyEnum::Variant.into()`
 /// works). Errors at compile time on a non-enum or a variant with fields.
@@ -35,7 +35,7 @@ pub fn derive_enum_value_bridge(input: TokenStream) -> TokenStream {
     }
 
     quote! {
-        impl ::values::EnumValueBridge for #name {
+        impl ::slots::EnumValueBridge for #name {
             const NAME: &'static str = stringify!(#name);
             fn variants() -> &'static [Self] {
                 &[#(#name::#variants),*]
@@ -53,9 +53,9 @@ pub fn derive_enum_value_bridge(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl ::core::convert::From<#name> for ::values::prelude::ValueWithMetadata {
+        impl ::core::convert::From<#name> for ::slots::prelude::ValueWithMetadata {
             fn from(value: #name) -> Self {
-                <#name as ::values::EnumValueBridge>::to_value_with_metadata(value)
+                <#name as ::slots::EnumValueBridge>::to_value_with_metadata(value)
             }
         }
     }

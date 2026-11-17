@@ -12,7 +12,7 @@ runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
 tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
-values = {path = "../../values"}
+slots = {path = "../../slots"}
 variables = {path = "../../variables"}
 # External
 schemars = {workspace = true, features = ["derive"]}

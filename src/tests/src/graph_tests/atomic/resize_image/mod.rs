@@ -8,7 +8,7 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

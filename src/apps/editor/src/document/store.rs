@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
-use values::prelude::Value;
+use slots::prelude::Value;
 
 const SCENES: &str = "scenes";
 const NAME: &str = "name";

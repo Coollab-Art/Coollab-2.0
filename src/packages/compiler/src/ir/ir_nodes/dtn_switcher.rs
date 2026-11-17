@@ -5,7 +5,7 @@ use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::*;
-use values::prelude::{ColorValue, FloatMetadata, ValueMetadata};
+use slots::prelude::{ColorValue, FloatMetadata, ValueMetadata};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
 /// self-contained generator node); only the active one runs - except during a

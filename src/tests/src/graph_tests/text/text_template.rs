@@ -7,7 +7,7 @@
 use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

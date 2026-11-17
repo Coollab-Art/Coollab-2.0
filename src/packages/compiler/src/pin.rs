@@ -21,7 +21,7 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
-use values::prelude::ValueMetadata;
+use slots::prelude::ValueMetadata;
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
@@ -479,7 +479,7 @@ mod tests {
     #[test]
     fn registered_enum_pin_carries_its_dropdown_metadata() {
         use runtime::operations::prelude::{DtyResizePlacement, ResizePlacement};
-        use values::prelude::EnumValueBridge;
+        use slots::prelude::EnumValueBridge;
 
         let pin = InputPin::<DtyResizePlacement>::new("placement");
         let Some(ValueMetadata::Enum(metadata)) = &pin.metadata else {

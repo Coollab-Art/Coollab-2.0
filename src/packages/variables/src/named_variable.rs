@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use values::prelude::ValueWithMetadata;
+use slots::prelude::ValueWithMetadata;
 
 /// A Blackboard entry: a `ValueWithMetadata` plus the display name the user
 /// sees / OSC addresses by. The name is editor/blackboard-layer information,

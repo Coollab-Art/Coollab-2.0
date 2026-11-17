@@ -7,7 +7,7 @@
 //! `DtyEnum`. See `94-Typed Node Creation.md` and `124-Typed Enum Pins.md`.
 
 use crate::operations::pin::WithDataType;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// A concrete value type whose pin data type is known at compile time. Lets
 /// `DtnConstant<V>` produce a typed output without the caller naming the
@@ -29,4 +29,4 @@ macro_rules! impl_typed_value {
         )*
     } };
 }
-values::for_each_value_variant!(impl_typed_value);
+slots::for_each_value_variant!(impl_typed_value);

@@ -73,14 +73,14 @@ macro_rules! define_convert_to {
         }
     };
 }
-values::for_each_value_variant!(define_convert_to);
+slots::for_each_value_variant!(define_convert_to);
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ir::DtnConstant;
     use utils::ImageSize;
-    use values::prelude::{FloatValue, ImageSizeValue};
+    use slots::prelude::{FloatValue, ImageSizeValue};
 
     /// `convert_to_if_needed` inserts the explicit convert a differently-typed
     /// producer needs, and passes a matching one through untouched.

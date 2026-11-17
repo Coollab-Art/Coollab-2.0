@@ -10,7 +10,7 @@ use crate::test_harness::TestEditor;
 use egui::{Modifiers, PointerButton, Pos2, Vec2};
 use egui_noodle::testing;
 use std::collections::BTreeSet;
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 #[test]
 fn an_idle_editor_asks_for_no_frame() {

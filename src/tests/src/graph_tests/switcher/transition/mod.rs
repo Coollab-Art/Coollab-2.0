@@ -24,7 +24,7 @@ use runtime::operations::prelude::{
     SamplerFilter, TimeComponent, TimeUnit,
 };
 use runtime::operations::wgpu;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

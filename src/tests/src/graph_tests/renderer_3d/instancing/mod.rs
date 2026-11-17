@@ -8,7 +8,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::{prelude::DtyInt, wgpu};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

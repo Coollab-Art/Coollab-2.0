@@ -2,7 +2,7 @@
 
 use crate::graph::PullKind;
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// See `54-Switcher Node.md`. Each scene is a function it calls; only the
 /// active one runs, except while a transition is under way.

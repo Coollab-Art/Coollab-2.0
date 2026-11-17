@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 #[derive(Debug, Clone, Copy, Hash)]
 pub enum RoundingMode {

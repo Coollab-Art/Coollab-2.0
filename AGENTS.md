@@ -94,7 +94,7 @@ An op is its own data (`Operation`, one variant per `Op*` struct in `runtime/src
 ### Data vs Value vs ShaderType
 
 - `Data` (`runtime`) - the node-flow union: a `Value`, or an image, a buffer...
-- `Value` (`values`) - the CPU **authoring** vocabulary a user wires on a pin: 64-bit, with no unsigned integer.
+- `Value` (`slots`) - the CPU **authoring** vocabulary a user wires on a pin: 64-bit, with no unsigned integer.
 - `ShaderType` (`runtime`) - the 32-bit **representation** a shader declares a uniform to be; `write_ubo_bytes` is the one place a `Value` narrows to it.
 
 See `162-Value Widths and Shader Types.md`.

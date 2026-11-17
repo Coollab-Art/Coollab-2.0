@@ -3,7 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use utils::ImageSize;
-use values::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntMetadata, ValueMetadata};
 
 /// A dimension outside `ImageSize`'s range is a user error at execute; the pins'
 /// `min` keeps the editor from offering one in the first place.

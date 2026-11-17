@@ -4,7 +4,7 @@ use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyDepthStencilAttachment, DtyFloat, DtyImageSize};
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::FloatValue;
+use slots::prelude::FloatValue;
 
 /// The depth every fresh depth buffer starts at: nothing has been drawn, so every
 /// pixel is as far away as possible and any geometry passes `Less`.

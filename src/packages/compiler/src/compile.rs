@@ -68,7 +68,7 @@ mod tests {
     use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
     use crate::pin::{NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction};
     use runtime::operations::prelude::{DtyFloat, DtyImage};
-    use values::prelude::{ColorValue, FloatValue};
+    use slots::prelude::{ColorValue, FloatValue};
 
     /// A container's declared signature is what separates a legitimate
     /// *parameter* (fed per call) from a wrong body: the parameter list and the

@@ -7,7 +7,7 @@ use runtime::operations::prelude::DataType;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
-use values::prelude::Value;
+use slots::prelude::Value;
 
 /// Set the value of one of a node's value pins - what a slider in the node's
 /// body will send. Consecutive values on the same pin merge into one undo

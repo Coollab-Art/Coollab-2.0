@@ -8,7 +8,7 @@ publish = false
 ref-cast = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 utils = {path = "../utils"}
-values = {path = "../values"}
+slots = {path = "../slots"}
 
 [lints]
 workspace = true

@@ -1,6 +1,6 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// Converts a value pin from one data type to another (e.g. `ImageSize` -> `Vec2`
 /// so a float uniform can read an integer size). The target type is fixed config.

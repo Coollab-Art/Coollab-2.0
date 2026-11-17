@@ -9,7 +9,7 @@ use crate::command::commands::profiler::{
 use crate::debug_options::{PROFILER_OP_PROFILE, PROFILER_SCOPE_TIMINGS};
 use crate::test_harness::TestEditor;
 use egui_kittest::kittest::Queryable;
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 fn is_unavailable(completion: CommandCompletion) -> bool {
     matches!(completion, CommandCompletion::Unavailable { .. })

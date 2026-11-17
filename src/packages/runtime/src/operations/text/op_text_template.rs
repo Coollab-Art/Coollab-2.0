@@ -1,6 +1,6 @@
 use super::Segment;
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// Assembles text from literal parts and `{name}` placeholders, baked into
 /// `segments` by codegen; its label is the template as the author wrote it. It

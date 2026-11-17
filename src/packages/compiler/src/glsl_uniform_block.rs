@@ -9,7 +9,7 @@ use crate::pin::{IntoOutputPin, OutputPin};
 use runtime::DATE_ID;
 use runtime::operations::prelude::*;
 use utils::{Result, contains_keyword};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.

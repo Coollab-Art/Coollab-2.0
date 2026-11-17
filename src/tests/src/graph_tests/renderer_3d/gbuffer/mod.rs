@@ -19,7 +19,7 @@ use runtime::operations::prelude::{
     DtyImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

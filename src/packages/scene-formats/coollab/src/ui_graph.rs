@@ -14,7 +14,7 @@ use runtime::operations::AuthoredId;
 use scene_format::{CallableScenes, SceneId};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
-use values::prelude::ColorValue;
+use slots::prelude::ColorValue;
 
 /// Addresses a node within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

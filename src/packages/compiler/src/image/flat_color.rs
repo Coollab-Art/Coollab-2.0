@@ -2,7 +2,7 @@ use crate::data_graph::{DataGraph, GraphBuilder};
 use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
 use crate::pin::OutputPin;
 use runtime::operations::prelude::DtyImage;
-use values::prelude::ColorValue;
+use slots::prelude::ColorValue;
 
 /// A single-colour image filling the render size - the flat producer a pass
 /// falls back to when it has no real image to read. A free function rather than

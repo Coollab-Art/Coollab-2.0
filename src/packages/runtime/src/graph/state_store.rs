@@ -156,7 +156,7 @@ impl StateStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::{IntValue, Value};
+    use slots::prelude::{IntValue, Value};
 
     fn dummy_value() -> KeyedData {
         // Any data is enough: these tests never touch the GPU.

@@ -1,6 +1,6 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.

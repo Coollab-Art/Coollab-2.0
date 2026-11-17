@@ -283,7 +283,7 @@ const OUR_TARGETS: &[&str] = &[
     "profiler",
     "tasks",
     "utils",
-    "values",
+    "slots",
     "variables",
 ];
 

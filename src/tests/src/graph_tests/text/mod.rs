@@ -15,7 +15,7 @@ use compiler::ir::*;
 use compiler::pin::OutputPin;
 use compiler::text::DtnLoadFont;
 use runtime::operations::prelude::DtyFontSystem;
-use values::prelude::*;
+use slots::prelude::*;
 
 graph_tests!(
     float_to_text_decimals,

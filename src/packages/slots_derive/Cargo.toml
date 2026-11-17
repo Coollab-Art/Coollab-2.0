@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "values_derive"
+name = "slots_derive"
 license = "BSL-1.0"
 publish = false
 

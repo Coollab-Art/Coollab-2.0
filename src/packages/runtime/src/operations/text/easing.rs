@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::{RichChar, RichTextValue, Value};
+use slots::prelude::{RichChar, RichTextValue, Value};
 
 /// The output of a text animation op: `text` with `animate` called on each
 /// of its characters with its eased progress (`staggered_ease_out_cubic`),

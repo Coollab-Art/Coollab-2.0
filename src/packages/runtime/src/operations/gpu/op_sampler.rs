@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use runtime_derive::EnumDataType;
-use values::EnumValueBridge;
+use slots::EnumValueBridge;
 
 /// How a sampler interpolates between texels within a mip level - the domain a
 /// hardware sampler supports, which is why this is not the resize ops'

@@ -9,7 +9,7 @@ use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
 use utils::ImageSize;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

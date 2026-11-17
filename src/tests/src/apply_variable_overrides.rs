@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use utils::{OptionExt, ResultExt, user_error};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 /// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or the

@@ -52,7 +52,7 @@ derivative = {workspace = true}
 profiling = {workspace = true, features = ["profile-with-tracing"]}
 tasks = {path = "../../packages/tasks"}
 utils = {path = "../../packages/utils"}
-values = {path = "../../packages/values"}
+slots = {path = "../../packages/slots"}
 variables = {path = "../../packages/variables"}
 # External
 egui = {workspace = true, features = ["serde"]}

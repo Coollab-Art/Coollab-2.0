@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
-use values::prelude::PathValue;
+use slots::prelude::PathValue;
 
 /// The name an image's one file goes by, for a caller matching files by name
 /// across two sources.

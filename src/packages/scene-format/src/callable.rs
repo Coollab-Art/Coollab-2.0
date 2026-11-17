@@ -201,7 +201,7 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
-    use values::prelude::FloatValue;
+    use slots::prelude::FloatValue;
 
     /// A format whose compile counts its calls, into a counter every clone
     /// shares.

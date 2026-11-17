@@ -12,7 +12,7 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 use utils::{ImageSize, OptionExt, ResultExt, user_error};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 /// One frame's worth of output, in whichever form its test produces.

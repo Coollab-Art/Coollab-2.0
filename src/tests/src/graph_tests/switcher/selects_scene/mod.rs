@@ -10,7 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::DtyInt;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::{NamedVariable, VariableId};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

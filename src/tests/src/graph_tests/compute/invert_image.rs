@@ -10,7 +10,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
 use compiler::ir::*;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

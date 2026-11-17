@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::SystemTime;
 use utils::ImageSize;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 use wgpu::util::StagingBelt;
 

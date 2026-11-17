@@ -23,7 +23,7 @@ use strum::IntoEnumIterator;
 use utils::ImageSize;
 use utils::ResultExt;
 use utils::user_error;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 /// Renders every frame of the variant, and returns their results.

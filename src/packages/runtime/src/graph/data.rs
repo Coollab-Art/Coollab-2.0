@@ -9,7 +9,7 @@ use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result};
-use values::prelude::Value;
+use slots::prelude::Value;
 
 /// The universal data type that flows between operations.
 /// Most variants are cheap to clone (images and buffers are

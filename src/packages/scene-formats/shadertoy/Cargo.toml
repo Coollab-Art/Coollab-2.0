@@ -11,7 +11,7 @@ glsl-utils = {path = "../../glsl-utils"}
 runtime = {path = "../../runtime"}
 tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
-values = {path = "../../values"}
+slots = {path = "../../slots"}
 # External
 naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}
 

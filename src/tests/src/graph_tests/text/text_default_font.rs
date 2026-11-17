@@ -7,7 +7,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::{DtnText, TextMarkup};
 use runtime::operations::prelude::TextAlign;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

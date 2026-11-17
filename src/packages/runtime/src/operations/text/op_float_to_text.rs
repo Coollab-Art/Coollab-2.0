@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// How a float is spelled as text.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]

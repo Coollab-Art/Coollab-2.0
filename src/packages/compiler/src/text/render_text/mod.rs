@@ -10,7 +10,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use utils::Result;
-use values::prelude::ColorValue;
+use slots::prelude::ColorValue;
 
 /// sRGB, so the hardware encodes on store and decodes on sample; the glyph
 /// coverage blending in between happens in linear space.

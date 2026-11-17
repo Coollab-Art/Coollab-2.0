@@ -29,7 +29,7 @@ use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DtyImage, DtyImageSize};
 use std::path::{Path, PathBuf};
 use utils::user_error;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then

@@ -257,7 +257,7 @@ mod tests {
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
-    use values::prelude::{FloatValue, IntValue, PathValue};
+    use slots::prelude::{FloatValue, IntValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
 struct Params { brightness: f32 };

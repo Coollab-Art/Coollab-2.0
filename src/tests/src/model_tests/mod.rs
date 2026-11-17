@@ -75,16 +75,16 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         let radius = size.length() * 1.5;
 
         // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
-        scene.orbit.metadata = Some(values::prelude::ValueMetadata::Vec3(
-            values::prelude::Vec3Metadata {
-                default: values::prelude::glam::DVec3::new(radius.max(1.0).into(), 0.0, 90.0),
+        scene.orbit.metadata = Some(slots::prelude::ValueMetadata::Vec3(
+            slots::prelude::Vec3Metadata {
+                default: slots::prelude::glam::DVec3::new(radius.max(1.0).into(), 0.0, 90.0),
                 ..Default::default()
             },
         ));
 
         // Point the camera at the bounding box center
-        scene.target.metadata = Some(values::prelude::ValueMetadata::Vec3(
-            values::prelude::Vec3Metadata {
+        scene.target.metadata = Some(slots::prelude::ValueMetadata::Vec3(
+            slots::prelude::Vec3Metadata {
                 default: center.into(),
                 ..Default::default()
             },

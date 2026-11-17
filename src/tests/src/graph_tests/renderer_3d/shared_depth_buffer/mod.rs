@@ -14,7 +14,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::{DtyImageSize, IndexData};
 use runtime::operations::wgpu;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

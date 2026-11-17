@@ -1,6 +1,6 @@
 use crate::operations::text::Segment;
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// Evaluates a math expression to a single float. The expression references its
 /// inputs by `{name}` placeholder (`floor({width}/2.0)`), baked into `segments`

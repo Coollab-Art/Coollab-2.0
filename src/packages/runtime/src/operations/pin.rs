@@ -38,7 +38,7 @@ pub trait PinKind {
     /// (`EnumValueBridge::dropdown_metadata`), other value kinds use their
     /// metadata type's defaults, non-value kinds (Image, Buffer, ...) carry
     /// `None`. See `133-ISF Inputs as Boundary Ports.md`.
-    fn default_metadata(stored: &Self::Stored) -> Option<values::prelude::ValueMetadata>;
+    fn default_metadata(stored: &Self::Stored) -> Option<slots::prelude::ValueMetadata>;
 }
 
 /// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
@@ -50,7 +50,7 @@ macro_rules! impl_static_pin_kind {
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
             fn data_type_of(_: &()) -> DataType { DataType::$marker }
-            fn default_metadata(_: &()) -> Option<values::prelude::ValueMetadata> {
+            fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
                 DataType::$marker.default_metadata()
             }
         }
@@ -154,9 +154,9 @@ macro_rules! define_pin_data_types {
 
         impl DataType {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.
-            pub fn of_value(value: &values::prelude::Value) -> DataType {
+            pub fn of_value(value: &slots::prelude::Value) -> DataType {
                 match value {
-                    $( values::prelude::Value::$variant(..) => DataType::$variant, )*
+                    $( slots::prelude::Value::$variant(..) => DataType::$variant, )*
                 }
             }
 
@@ -166,8 +166,8 @@ macro_rules! define_pin_data_types {
             /// for `Enum`, whose options (its domain) are unknowable from the bare
             /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
             /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
-            pub fn default_metadata(&self) -> Option<values::prelude::ValueMetadata> {
-                use values::prelude::*;
+            pub fn default_metadata(&self) -> Option<slots::prelude::ValueMetadata> {
+                use slots::prelude::*;
                 match self {
                     $( DataType::$variant => value_kind_default_metadata!($variant, $meta), )*
                     // Every non-value data type, present and future, is not value-drivable.
@@ -177,7 +177,7 @@ macro_rules! define_pin_data_types {
         }
     };
 }
-values::for_each_value_variant!(define_pin_data_types);
+slots::for_each_value_variant!(define_pin_data_types);
 
 /// What resolving an `InputPin<Self>` yields: the Rust payload of the one `Data`
 /// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
@@ -196,7 +196,7 @@ macro_rules! impl_value_pin_type {
     ($($variant:ident => $value:ty, $meta:ty;)*) => { pastey::paste! {
         const _: () = {
             use crate::graph::Data;
-            use values::prelude::*;
+            use slots::prelude::*;
             $(
                 impl PinType for [<Dty $variant>] {
                     type Output = $value;
@@ -211,7 +211,7 @@ macro_rules! impl_value_pin_type {
         };
     } };
 }
-values::for_each_value_variant!(impl_value_pin_type);
+slots::for_each_value_variant!(impl_value_pin_type);
 
 /// `PinType` for the non-value markers, each naming the `Data` variant it reads.
 macro_rules! impl_data_pin_type {
@@ -266,7 +266,7 @@ impl<Inner: WithDataType> PinKind for DtyOption<Inner> {
     fn data_type_of(_: &()) -> DataType {
         Self::data_type()
     }
-    fn default_metadata(_: &()) -> Option<values::prelude::ValueMetadata> {
+    fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
         None
     }
 }

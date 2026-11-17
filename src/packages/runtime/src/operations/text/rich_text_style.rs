@@ -1,6 +1,6 @@
 use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
-use values::prelude::{FontUnit, RichChar};
+use slots::prelude::{FontUnit, RichChar};
 
 /// The uniform style every `RichChar` a text-to-rich-text conversion op
 /// (`OpPlainTextToRichText`, `OpMarkdownToRichText`) produces starts with,

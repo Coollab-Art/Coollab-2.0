@@ -8,7 +8,7 @@ publish = false
 # Internal
 runtime = {path = "../runtime"}
 utils = {path = "../utils"}
-values = {path = "../values"}
+slots = {path = "../slots"}
 # External
 glsl-lang = {workspace = true, features = ["lexer-full", "parser-expr"]}
 naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}

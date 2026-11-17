@@ -15,7 +15,7 @@ schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 
 [dev-dependencies]
-values = {path = "../values"}
+slots = {path = "../slots"}
 
 [lints]
 workspace = true

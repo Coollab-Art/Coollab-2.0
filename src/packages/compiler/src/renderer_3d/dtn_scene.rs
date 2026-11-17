@@ -8,7 +8,7 @@ use runtime::operations::prelude::{
 };
 use std::path::PathBuf;
 use utils::Result;
-use values::prelude::{BoolMetadata, FloatMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
+use slots::prelude::{BoolMetadata, FloatMetadata, PathMetadata, ValueMetadata, Vec3Metadata};
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
 /// Outputs the lit image. The camera pins are left for the caller to feed - see

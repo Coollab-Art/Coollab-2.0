@@ -7,7 +7,7 @@ use runtime::operations::wgpu;
 use std::sync::LazyLock;
 use utils::{Error, Result};
 use utils::{ResultExt, internal_error};
-use values::prelude::IntValue;
+use slots::prelude::IntValue;
 
 /// The vertex stage every `DtnFullscreenPass` pairs its fragment with. Draws one
 /// oversized bufferless triangle covering the viewport, handing the fragment
@@ -212,7 +212,7 @@ mod tests {
     use crate::image::DtnLoadImage;
     use crate::test_utils::{codegen_blocking, compile_blocking};
     use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
-    use values::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
+    use slots::prelude::{ColorValue, FloatValue, PathValue, Vec4Value};
 
     const FRAGMENT_WITH_UBO: &str = r"
 struct Params { brightness: f32, tint: vec4f };

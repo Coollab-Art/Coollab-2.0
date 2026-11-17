@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// An image size's width and height, as two outputs.
 #[derive(Debug, Clone, Hash, InputPins)]

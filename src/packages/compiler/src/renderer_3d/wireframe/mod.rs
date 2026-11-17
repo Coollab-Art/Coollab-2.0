@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::OptionExt;
 use utils::Result;
-use values::prelude::ColorValue;
+use slots::prelude::ColorValue;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 

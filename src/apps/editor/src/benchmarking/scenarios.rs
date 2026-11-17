@@ -13,7 +13,7 @@ use benchmark::ScenarioMeasurements;
 use egui::{Event, Key, Modifiers, MouseWheelUnit, Pos2, Vec2};
 use std::collections::BTreeSet;
 use utils::{DebugOptionKind, Result};
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 /// A scenario: its name, and how it measures.
 pub(super) type Scenario = (&'static str, fn(&Sampler) -> Result<ScenarioMeasurements>);

@@ -16,7 +16,7 @@ use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

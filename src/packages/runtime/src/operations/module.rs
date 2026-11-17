@@ -171,7 +171,7 @@ mod tests {
     use super::*;
     use crate::operations::input_pin::InputPin;
     use std::collections::BTreeMap;
-    use values::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
+    use slots::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
 
     fn calling(callee: FunctionId) -> Function {
         Function {

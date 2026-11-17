@@ -24,4 +24,4 @@ pub use crate::value::*;
 pub use glam;
 // The `EnumValueBridge` derive macro, alongside the trait of the same name
 // (brought in via `val_enum::*`) - same pattern as `serde::Serialize`.
-pub use values_derive::EnumValueBridge;
+pub use slots_derive::EnumValueBridge;

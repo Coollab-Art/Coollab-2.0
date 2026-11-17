@@ -3,9 +3,9 @@
 //! mismatch), plus the per-type value/metadata structs (`FloatValue` /
 //! `FloatMetadata`, ...).
 
-// So the `EnumValueBridge` derive's emitted `::values::...` paths resolve inside
+// So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
 // this crate too, not only in the crates that depend on it.
-extern crate self as values;
+extern crate self as slots;
 
 pub mod prelude;
 mod val_bool;
@@ -33,8 +33,8 @@ mod val_vec4;
 mod value;
 
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same
-// `values::EnumValueBridge` path (the path the derive's generated impl targets)
-// so `#[derive(values::EnumValueBridge)]` brings both - same trait+derive
+// `slots::EnumValueBridge` path (the path the derive's generated impl targets)
+// so `#[derive(slots::EnumValueBridge)]` brings both - same trait+derive
 // share-a-name pattern as `serde::Serialize`.
 pub use val_enum::EnumValueBridge;
-pub use values_derive::EnumValueBridge;
+pub use slots_derive::EnumValueBridge;

@@ -36,7 +36,7 @@ scene-format = {path = "../packages/scene-format"}
 shadertoy = {path = "../packages/scene-formats/shadertoy"}
 tasks = {path = "../packages/tasks"}
 utils = {path = "../packages/utils"}
-values = {path = "../packages/values"}
+slots = {path = "../packages/slots"}
 variables = {path = "../packages/variables"}
 # External
 clap = {workspace = true, features = ["derive"]}

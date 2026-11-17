@@ -1,7 +1,7 @@
 use crate::operations::interpolation_filter::InterpolationFilter;
 use runtime_derive::EnumDataType;
 use utils::Rect;
-use values::EnumValueBridge;
+use slots::EnumValueBridge;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ResizeBehaviour {

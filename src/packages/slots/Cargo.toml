@@ -1,6 +1,6 @@
 [package]
 edition = "2024"
-name = "values"
+name = "slots"
 license = "BSL-1.0"
 publish = false
 
@@ -10,7 +10,7 @@ glam = {workspace = true, features = ["bytemuck", "serde"]}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 utils = {path = "../utils"}
-values_derive = {path = "../values_derive"}
+slots_derive = {path = "../slots_derive"}
 
 [dev-dependencies]
 serde_json = {workspace = true}

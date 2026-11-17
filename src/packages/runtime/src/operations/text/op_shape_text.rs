@@ -2,8 +2,8 @@ use crate::operations::text::font_unit_pin::DtyFontUnit;
 use crate::prelude::*;
 use runtime_derive::EnumDataType;
 use utils::lock;
-use values::EnumValueBridge;
-use values::prelude::FontUnit;
+use slots::EnumValueBridge;
+use slots::prelude::FontUnit;
 
 /// Horizontal text alignment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, EnumValueBridge, EnumDataType)]

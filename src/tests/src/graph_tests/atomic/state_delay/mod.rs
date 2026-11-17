@@ -11,7 +11,7 @@ use compiler::ir::*;
 use runtime::operations::prelude::{DtyImage, StateId};
 use shadertoy::DtnShadertoy;
 use std::num::NonZeroUsize;
-use values::prelude::*;
+use slots::prelude::*;
 
 // TODO(Text) the test image should be showing the frame index as text in the middle of the image. This makes it a lot easier to visually confirm the thing is working as expected.
 

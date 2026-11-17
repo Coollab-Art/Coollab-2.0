@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// Which scalar of a `Time` value to extract.
 #[derive(Debug, Clone, Copy, Hash)]

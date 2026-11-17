@@ -25,7 +25,7 @@ use loro::{ExportMode, LoroDoc};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 /// Another session of the project, writing into its folder as another
 /// window would, or a teammate's copy synced in: a document of its own,

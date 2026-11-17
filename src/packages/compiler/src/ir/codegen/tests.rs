@@ -8,7 +8,7 @@ use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blockin
 use runtime::operations::wgpu;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use values::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
+use slots::prelude::{BoolValue, ColorValue, FloatValue, IntValue, PathValue, TimeValue};
 use variables::prelude::VariableId;
 
 /// A minimal render pass writing into `attachment_images` (one color

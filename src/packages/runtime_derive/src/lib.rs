@@ -39,16 +39,16 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
             fn data_type_of(_: &()) -> ::runtime::operations::prelude::DataType {
                 ::runtime::operations::prelude::DataType::Enum
             }
-            fn default_metadata(_: &()) -> ::core::option::Option<::values::prelude::ValueMetadata> {
-                <#name as ::values::prelude::EnumValueBridge>::dropdown_metadata()
-                    .map(::values::prelude::ValueMetadata::Enum)
+            fn default_metadata(_: &()) -> ::core::option::Option<::slots::prelude::ValueMetadata> {
+                <#name as ::slots::prelude::EnumValueBridge>::dropdown_metadata()
+                    .map(::slots::prelude::ValueMetadata::Enum)
             }
         }
 
         impl ::runtime::operations::prelude::TypedValue for #name {
             type DataType = #marker;
-            fn into_value(self) -> ::values::prelude::Value {
-                <#name as ::values::prelude::EnumValueBridge>::to_value(self)
+            fn into_value(self) -> ::slots::prelude::Value {
+                <#name as ::slots::prelude::EnumValueBridge>::to_value(self)
             }
         }
     }

@@ -1249,11 +1249,11 @@ dependencies = [
  "runtime",
  "serde",
  "serde_json",
+ "slots",
  "tasks",
  "tempfile",
  "tracing",
  "utils",
- "values",
  "variables",
 ]
 
@@ -1340,9 +1340,9 @@ dependencies = [
  "isf",
  "runtime",
  "scene-format",
+ "slots",
  "tasks",
  "utils",
- "values",
 ]
 
 [[package]]
@@ -1918,6 +1918,7 @@ dependencies = [
  "serde",
  "serde_json",
  "skrifa 0.44.0",
+ "slots",
  "strum",
  "sys-locale",
  "tasks",
@@ -1931,7 +1932,6 @@ dependencies = [
  "trash",
  "ureq",
  "utils",
- "values",
  "variables",
  "walkdir",
  "web-time",
@@ -2903,8 +2903,8 @@ dependencies = [
  "glsl-lang",
  "naga 30.0.1",
  "runtime",
+ "slots",
  "utils",
- "values",
 ]
 
 [[package]]
@@ -3436,9 +3436,9 @@ dependencies = [
  "scene-format",
  "schemars",
  "serde",
+ "slots",
  "tasks",
  "utils",
- "values",
 ]
 
 [[package]]
@@ -3546,11 +3546,11 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "slots",
  "tasks",
  "tempfile",
  "tracing",
  "utils",
- "values",
  "variables",
 ]
 
@@ -6298,13 +6298,13 @@ dependencies = [
  "runtime_derive",
  "serde",
  "siphasher",
+ "slots",
  "strum",
  "sys-locale",
  "sysinfo",
  "tempfile",
  "tracing",
  "utils",
- "values",
  "variables",
  "walkdir",
  "web-time",
@@ -6486,9 +6486,9 @@ dependencies = [
  "runtime",
  "schemars",
  "serde",
+ "slots",
  "tasks",
  "utils",
- "values",
 ]
 
 [[package]]
@@ -6725,9 +6725,9 @@ dependencies = [
  "glsl-utils",
  "naga 30.0.1",
  "runtime",
+ "slots",
  "tasks",
  "utils",
- "values",
 ]
 
 [[package]]
@@ -6841,6 +6841,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
 dependencies = [
  "version_check",
+]
+
+[[package]]
+name = "slots"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "glam",
+ "schemars",
+ "serde",
+ "serde_json",
+ "slots_derive",
+ "utils",
+]
+
+[[package]]
+name = "slots_derive"
+version = "0.0.0"
+dependencies = [
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -7247,11 +7268,11 @@ dependencies = [
  "serde",
  "serde_json",
  "shadertoy",
+ "slots",
  "strum",
  "tasks",
  "tempfile",
  "utils",
- "values",
  "variables",
 ]
 
@@ -7899,34 +7920,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
-name = "values"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "glam",
- "schemars",
- "serde",
- "serde_json",
- "utils",
- "values_derive",
-]
-
-[[package]]
-name = "values_derive"
-version = "0.0.0"
-dependencies = [
- "quote",
- "syn 3.0.10",
-]
-
-[[package]]
 name = "variables"
 version = "0.0.0"
 dependencies = [
  "ref-cast",
  "serde",
+ "slots",
  "utils",
- "values",
 ]
 
 [[package]]

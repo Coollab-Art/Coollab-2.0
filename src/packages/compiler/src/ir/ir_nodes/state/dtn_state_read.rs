@@ -4,7 +4,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use values::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntMetadata, ValueMetadata};
 
 /// Outputs the value `state` had `steps_ago` steps back (`>= 1`: the value
 /// this step writes is not there yet when the read runs), or on a miss its

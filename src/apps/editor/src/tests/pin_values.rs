@@ -9,7 +9,7 @@ use crate::document::test_support::POST_PROCESS_WITH_FLOAT;
 use crate::errors::StatusKey;
 use crate::test_harness::TestEditor;
 use egui::Pos2;
-use values::prelude::{FloatValue, IntValue, Value};
+use slots::prelude::{FloatValue, IntValue, Value};
 
 fn set_amount(editor: &mut TestEditor, node: NodeId, value: Option<Value>) {
     editor

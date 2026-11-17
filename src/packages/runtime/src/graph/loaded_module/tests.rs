@@ -14,7 +14,7 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use utils::lock;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 mod carry_over;

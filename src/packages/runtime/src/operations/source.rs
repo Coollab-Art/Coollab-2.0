@@ -5,7 +5,7 @@
 //! See `85-IrGraph and OpList.md`.
 
 use crate::operations::prelude::DataType;
-use values::prelude::Value;
+use slots::prelude::Value;
 use variables::prelude::VariableId;
 
 #[derive(Debug, Clone, PartialEq, Hash)]

@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::{ImageSizeValue, Value};
+use slots::prelude::{ImageSizeValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpImageSize {

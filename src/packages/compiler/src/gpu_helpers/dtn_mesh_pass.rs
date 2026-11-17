@@ -484,7 +484,7 @@ mod tests {
     use crate::ir::DtnRenderSize;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
-    use values::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
+    use slots::prelude::{ColorValue, FloatValue, Mat4Value, PathValue, Vec4Value};
 
     const VERTEX: &str = r"
 struct VertexInput {

@@ -21,7 +21,7 @@ use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
-use values::prelude::*;
+use slots::prelude::*;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 

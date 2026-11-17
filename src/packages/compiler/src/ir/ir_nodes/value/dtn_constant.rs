@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use values::prelude::Value;
+use slots::prelude::Value;
 
 /// A fixed value baked into the graph. Generic over the value type so `add_node`
 /// infers the output data type (`DtnConstant::new(PathValue::new(..))` ->

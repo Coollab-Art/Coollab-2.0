@@ -1,10 +1,10 @@
 use crate::prelude::*;
-use values::prelude::{EnumValueBridge, FontUnit, Value, ValueMetadata};
+use slots::prelude::{EnumValueBridge, FontUnit, Value, ValueMetadata};
 
 /// Pin data-type marker for [`FontUnit`], plus the impls `#[derive(EnumDataType)]`
 /// would have emitted. Hand-written for the one reason that derive cannot serve:
 /// it generates `::runtime::` paths at the enum's *definition* site, and
-/// `FontUnit` is defined in `values`, which cannot depend on `runtime`. Keep this
+/// `FontUnit` is defined in `slots`, which cannot depend on `runtime`. Keep this
 /// in step with `runtime_derive`'s `EnumDataType` if that changes.
 /// See `164-Text Rendering as IR Nodes.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -8,7 +8,7 @@ publish = false
 # Internal
 runtime_derive = {path = "../runtime_derive"}
 utils = {path = "../utils"}
-values = {path = "../values"}
+slots = {path = "../slots"}
 variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive"]}

@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
     DtyTextAlign,
 };
 use utils::Result;
-use values::prelude::{ColorMetadata, ColorValue, FloatMetadata, ValueMetadata};
+use slots::prelude::{ColorMetadata, ColorValue, FloatMetadata, ValueMetadata};
 
 /// Which markup the `text` pin is written in. Config rather than a pin: it picks
 /// which conversion node the graph contains, so changing it restructures the
@@ -151,7 +151,7 @@ mod tests {
     use crate::ir::{DtnConstant, DtnRenderSize};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::TextAlign;
-    use values::prelude::{FloatValue, FontUnit, PathValue, StringValue};
+    use slots::prelude::{FloatValue, FontUnit, PathValue, StringValue};
 
     fn wired(markup: TextMarkup, graph: &mut IrGraph) -> DtnText {
         let mut text = DtnText::new(markup);

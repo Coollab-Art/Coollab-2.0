@@ -22,7 +22,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::OptionExt;
 use utils::Result;
-use values::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
+use slots::prelude::{ColorValue, FloatValue, ImageSizeValue, IntValue, PathValue, Vec4Value};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

@@ -4,7 +4,7 @@ use crate::load_file::load_and_decode;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{DataType, DtyImage, DtyPath};
 use utils::{ImageSize, Result};
-use values::prelude::{ColorValue, ImageSizeValue};
+use slots::prelude::{ColorValue, ImageSizeValue};
 
 /// Loads an image from disk: reads the file, then decodes it. With no file
 /// picked yet, a transparent image: an empty value, not a degraded one.

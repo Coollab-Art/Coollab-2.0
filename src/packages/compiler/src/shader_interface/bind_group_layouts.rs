@@ -166,7 +166,7 @@ mod tests {
     use crate::ir::TextureSampling;
     use crate::pin::IntoOutputPin;
     use runtime::operations::wgpu;
-    use values::prelude::FloatValue;
+    use slots::prelude::FloatValue;
 
     fn non_empty_layout() -> BindGroupLayout {
         BindGroupLayout {

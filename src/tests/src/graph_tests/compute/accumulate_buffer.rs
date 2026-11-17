@@ -11,7 +11,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use values::prelude::*;
+use slots::prelude::*;
 
 const VALUE_COUNT: i64 = 64;
 

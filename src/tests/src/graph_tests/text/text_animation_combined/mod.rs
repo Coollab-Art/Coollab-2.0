@@ -9,7 +9,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::DtnRenderText;
 use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

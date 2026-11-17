@@ -1,6 +1,6 @@
 use crate::graph::loaded_module::OpDecision;
 use crate::prelude::*;
-use values::prelude::{ImageSizeValue, Value, hash_value};
+use slots::prelude::{ImageSizeValue, Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before

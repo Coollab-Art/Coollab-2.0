@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use utils::{Error, Result};
 use utils::{ResultExt, lock, user_error};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
 

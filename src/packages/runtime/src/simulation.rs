@@ -7,7 +7,7 @@ use crate::system_variables::GLOBAL_TIME_SPEED_ID;
 use chrono::{Datelike, Timelike};
 use std::time::Duration;
 use utils::{ignore_poison, lock};
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 use web_time::Instant;
 

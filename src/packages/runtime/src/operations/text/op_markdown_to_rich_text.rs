@@ -1,6 +1,6 @@
 use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
-use values::prelude::{RichChar, RichTextValue, Value};
+use slots::prelude::{RichChar, RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMarkdownToRichText {
@@ -81,7 +81,7 @@ fn parse_inline_markdown(input: &str, style: &RichTextStyle) -> Vec<RichChar> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use values::prelude::FontUnit;
+    use slots::prelude::FontUnit;
 
     fn parse(input: &str) -> Vec<RichChar> {
         let style = RichTextStyle {

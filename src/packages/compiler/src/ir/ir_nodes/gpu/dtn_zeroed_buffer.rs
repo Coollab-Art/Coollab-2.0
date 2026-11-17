@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use values::prelude::{IntMetadata, ValueMetadata};
+use slots::prelude::{IntMetadata, ValueMetadata};
 
 /// A storage buffer of `size_in_bytes` that starts at zero, the base for
 /// accumulation.

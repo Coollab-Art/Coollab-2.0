@@ -11,7 +11,7 @@ use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},
     wgpu,
 };
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

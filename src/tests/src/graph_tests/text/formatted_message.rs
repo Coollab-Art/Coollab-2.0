@@ -10,7 +10,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

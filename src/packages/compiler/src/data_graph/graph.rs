@@ -193,7 +193,7 @@ mod tests {
     use super::*;
     use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
     use crate::test_utils::codegen_blocking;
-    use values::prelude::ColorValue;
+    use slots::prelude::ColorValue;
 
     /// Two children wired to each other flatten into one `IrGraph`, and the
     /// graph's named output resolves to the right expanded producer.

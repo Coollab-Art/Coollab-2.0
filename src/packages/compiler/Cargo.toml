@@ -10,7 +10,7 @@ ir_derive = {path = "../ir_derive"}
 runtime = {path = "../runtime"}
 tasks = {path = "../tasks"}
 utils = {path = "../utils"}
-values = {path = "../values"}
+slots = {path = "../slots"}
 variables = {path = "../variables"}
 # External
 derivative = {workspace = true}

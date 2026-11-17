@@ -1,6 +1,6 @@
 use crate::operations::text::rich_text_style::RichTextStyle;
 use crate::prelude::*;
-use values::prelude::{RichTextValue, Value};
+use slots::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPlainTextToRichText {

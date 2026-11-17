@@ -12,7 +12,7 @@ use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,
 };
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {

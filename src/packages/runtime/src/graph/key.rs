@@ -68,7 +68,7 @@ mod tests {
     use super::*;
     use crate::operations::input_pin::InputPin;
     use crate::operations::prelude::*;
-    use values::prelude::*;
+    use slots::prelude::*;
 
     #[test]
     fn an_op_hash_is_its_configuration_not_its_pin_addresses() {

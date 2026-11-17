@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use values::prelude::{FloatValue, Value};
+use slots::prelude::{FloatValue, Value};
 
 /// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
 /// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.

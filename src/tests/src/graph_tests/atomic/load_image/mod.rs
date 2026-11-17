@@ -16,7 +16,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use std::sync::Arc;
-use values::prelude::*;
+use slots::prelude::*;
 use variables::prelude::*;
 
 /// `DtnLoadImage` fed by a constant path, output straight to the graph.

@@ -13,7 +13,7 @@ use runtime::operations::{
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, Result, contains_keyword};
-use values::prelude::{ColorValue, Vec4Value};
+use slots::prelude::{ColorValue, Vec4Value};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{

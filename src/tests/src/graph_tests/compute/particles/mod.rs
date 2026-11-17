@@ -15,7 +15,7 @@ use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyStorageBuffer, StateId};
 use std::num::NonZeroUsize;
-use values::prelude::*;
+use slots::prelude::*;
 
 const PARTICLE_COUNT: i64 = 64;
 

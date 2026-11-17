@@ -1,6 +1,6 @@
 use crate::graph::pin_resolver::into_pin_type;
 use crate::prelude::*;
-use values::prelude::{EnumValueBridge, Value};
+use slots::prelude::{EnumValueBridge, Value};
 
 impl GpuContext<'_> {
     /// Resolve an image-category pin (`DtyImage` or `DtyDepth`) to a GPU texture.

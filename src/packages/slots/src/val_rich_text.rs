@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// An `Enum` value rather than a string, so a graph cannot carry an unrecognized
 /// unit at all. The matching `DtyFontUnit` pin marker is hand-written in
 /// `runtime` instead of derived here: `EnumDataType` emits `::runtime::` paths,
-/// and `values` cannot depend on `runtime`.
+/// and `slots` cannot depend on `runtime`.
 #[derive(
     Serialize,
     Deserialize,

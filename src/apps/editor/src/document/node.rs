@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use utils::{Error, user_error};
-use values::prelude::{Value, ValueMetadata};
+use slots::prelude::{Value, ValueMetadata};
 use variables::prelude::VariableId;
 
 /// A node the user placed: what they authored on it, and the pins of the

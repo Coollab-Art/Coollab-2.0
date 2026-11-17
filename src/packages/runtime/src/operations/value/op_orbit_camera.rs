@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use glam::dcamera::rh;
-use values::prelude::*;
+use slots::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {

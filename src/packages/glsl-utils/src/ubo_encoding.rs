@@ -5,7 +5,7 @@
 use runtime::operations::prelude::ShaderType;
 use utils::Result;
 use utils::internal_error;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub struct UboEncoding {
     pub stored_as: ShaderType,

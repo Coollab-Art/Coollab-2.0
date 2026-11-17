@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use utils::ImageSize;
-use values::prelude::*;
+use slots::prelude::*;
 
 /// A dimension outside `ImageSize`'s valid range is a user error, surfaced
 /// rather than clamped - the pins carry a `min` so the editor won't offer one.

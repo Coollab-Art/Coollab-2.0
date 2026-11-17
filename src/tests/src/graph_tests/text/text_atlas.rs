@@ -6,7 +6,7 @@ use crate::graph_tests::text::default_font;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::TextAlign;
-use values::prelude::*;
+use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
