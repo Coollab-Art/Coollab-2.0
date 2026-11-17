@@ -1,19 +1,20 @@
 use crate::{
-    Archetype, ArchetypePart, Domain, Encoding, Encodings, OptionId, Role, Shape, Side, SlotId,
-    SlotType, TypeKind,
+    Archetype, ArchetypePart, Domain, Encoding, OptionId, Role, Shape, Side, SlotId, SlotType,
+    TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
 
-/// The part of a slot the compiled code depends on: what changes what the
+/// The part of an input the compiled code depends on: what changes what the
 /// node receives or how it behaves. Its label and editing hints are for the
 /// UI only, and live beside it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct SlotContract {
+pub struct InputContract {
     pub id: SlotId,
     pub slot_type: SlotType,
-    pub encodings: Encodings,
+    /// Best first. A Bundle accepts none of its own: its members do.
+    pub accepts: Vec<Encoding>,
     pub role: Option<Role>,
     /// Values outside it are never received.
     pub domain: Option<Domain>,
@@ -22,6 +23,20 @@ pub struct SlotContract {
     /// The value shapes the code, so it is part of the function's content id
     /// and changing it recompiles.
     pub compile_time: bool,
+}
+
+/// The part of an output the compiled code depends on.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct OutputContract {
+    pub id: SlotId,
+    pub slot_type: SlotType,
+    /// `None` when known only from the data (`LoadImage` of a file of unknown
+    /// colour space): the data carries it, and a conversion reads it at
+    /// runtime. A Bundle produces none of its own.
+    pub produces: Option<Encoding>,
+    pub role: Option<Role>,
+    /// Values outside it are never produced.
+    pub domain: Option<Domain>,
 }
 
 /// When an input is used, read from another input's value.
@@ -34,35 +49,29 @@ pub enum Condition {
     },
 }
 
-impl Condition {
-    /// The input whose value decides.
-    pub fn controlling_slot(&self) -> &SlotId {
-        match self {
-            Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => slot,
-        }
-    }
-}
-
-/// What a function takes and gives, in order. Declarations are user errors
-/// when they fail [`Self::verify`]; a caller declaring its own nodes
-/// re-classifies them as internal.
+/// What a function takes and gives, in order. Its slots' ids are unique
+/// across inputs and outputs. Declarations are user errors when they fail
+/// [`Self::verify`]; a caller declaring its own nodes re-classifies them as
+/// internal.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Signature {
-    pub inputs: Vec<SlotContract>,
-    pub outputs: Vec<SlotContract>,
+    pub inputs: Vec<InputContract>,
+    pub outputs: Vec<OutputContract>,
 }
 
-impl SlotContract {
-    /// An input accepting `encodings`, best first, with no role, domain or
+impl InputContract {
+    /// An input accepting `accepts`, best first, with no role, domain or
     /// condition.
-    pub fn input(id: SlotId, slot_type: SlotType, encodings: Vec<Encoding>) -> Self {
-        Self::new(id, slot_type, Encodings::Accepts(encodings))
-    }
-
-    /// An output producing `encoding`, or one decided only at runtime.
-    pub fn output(id: SlotId, slot_type: SlotType, encoding: Option<Encoding>) -> Self {
-        let encodings = encoding.map_or(Encodings::DecidedAtRuntime, Encodings::Produces);
-        Self::new(id, slot_type, encodings)
+    pub fn new(id: SlotId, slot_type: SlotType, accepts: Vec<Encoding>) -> Self {
+        Self {
+            id,
+            slot_type,
+            accepts,
+            role: None,
+            domain: None,
+            used_when: None,
+            compile_time: false,
+        }
     }
 
     pub fn with_role(self, role: Role) -> Self {
@@ -71,16 +80,33 @@ impl SlotContract {
             ..self
         }
     }
+}
 
-    fn new(id: SlotId, slot_type: SlotType, encodings: Encodings) -> Self {
+impl OutputContract {
+    /// An output producing `produces`, or one decided only at runtime.
+    pub fn new(id: SlotId, slot_type: SlotType, produces: Option<Encoding>) -> Self {
         Self {
             id,
             slot_type,
-            encodings,
+            produces,
             role: None,
             domain: None,
-            used_when: None,
-            compile_time: false,
+        }
+    }
+
+    pub fn with_role(self, role: Role) -> Self {
+        Self {
+            role: Some(role),
+            ..self
+        }
+    }
+}
+
+impl Condition {
+    /// The input whose value decides.
+    pub fn controlling_slot(&self) -> &SlotId {
+        match self {
+            Condition::IsTrue(slot) | Condition::IsOneOf { slot, .. } => slot,
         }
     }
 }
@@ -92,12 +118,18 @@ impl Signature {
 
     /// Errors on the first slot that breaks a rule a declaration must follow.
     pub fn verify(&self) -> Result<()> {
-        for (slots, side) in [(&self.inputs, Side::Input), (&self.outputs, Side::Output)] {
-            verify_unique_ids(slots)?;
-            for slot in slots {
-                self.verify_slot(slot, side)
-                    .with_context(|| format!("in slot `{}`", slot.id))?;
-            }
+        if let Some(duplicate) = first_duplicate(self.slots().map(|(id, _)| id)) {
+            return Err(
+                user_error!("two slots have the id `{duplicate}`").fix("rename one of them")
+            );
+        }
+        for input in &self.inputs {
+            self.verify_input(input)
+                .with_context(|| format!("in input `{}`", input.id))?;
+        }
+        for output in &self.outputs {
+            self.verify_output(output)
+                .with_context(|| format!("in output `{}`", output.id))?;
         }
         match first_duplicate(self.archetype_parts()) {
             Some(part) => Err(user_error!("two slots play {part:?}")),
@@ -111,42 +143,55 @@ impl Signature {
         Archetype::of(&parts)
     }
 
-    fn archetype_parts(&self) -> impl Iterator<Item = ArchetypePart> {
-        self.inputs
+    /// Every slot's id and role, inputs first.
+    fn slots(&self) -> impl Iterator<Item = (&SlotId, Option<&Role>)> {
+        let inputs = self
+            .inputs
             .iter()
-            .chain(&self.outputs)
-            .filter_map(|slot| match &slot.role {
-                Some(Role::Archetype(part)) => Some(*part),
-                _ => None,
-            })
+            .map(|input| (&input.id, input.role.as_ref()));
+        let outputs = self
+            .outputs
+            .iter()
+            .map(|output| (&output.id, output.role.as_ref()));
+        inputs.chain(outputs)
     }
 
-    fn input(&self, id: &SlotId) -> Option<&SlotContract> {
+    fn archetype_parts(&self) -> impl Iterator<Item = ArchetypePart> {
+        self.slots().filter_map(|(_, role)| match role {
+            Some(Role::Archetype(part)) => Some(*part),
+            _ => None,
+        })
+    }
+
+    fn input(&self, id: &SlotId) -> Option<&InputContract> {
         self.inputs.iter().find(|input| &input.id == id)
     }
 
-    fn verify_slot(&self, slot: &SlotContract, side: Side) -> Result<()> {
-        verify_encodings(slot, side)?;
-        verify_domain(slot)?;
-        if let Some(role) = &slot.role {
-            self.verify_role(slot, role, side)?;
+    fn verify_input(&self, input: &InputContract) -> Result<()> {
+        verify_encodings(&input.slot_type, &input.accepts, Side::Input)?;
+        verify_domain(&input.slot_type, input.domain.as_ref())?;
+        if let Some(role) = &input.role {
+            self.verify_role(&input.slot_type, role, Side::Input)?;
         }
-        if let Some(condition) = &slot.used_when {
-            if side == Side::Output {
-                return Err(user_error!(
-                    "an output has no `used_when`: it is always produced"
-                ));
-            }
-            self.verify_condition(slot, condition)?;
+        if let Some(condition) = &input.used_when {
+            self.verify_condition(input, condition)?;
         }
         Ok(())
     }
 
-    fn verify_role(&self, slot: &SlotContract, role: &Role, side: Side) -> Result<()> {
-        if !role.accepts(&slot.slot_type) {
+    fn verify_output(&self, output: &OutputContract) -> Result<()> {
+        verify_encodings(&output.slot_type, output.produces.as_slice(), Side::Output)?;
+        verify_domain(&output.slot_type, output.domain.as_ref())?;
+        if let Some(role) = &output.role {
+            self.verify_role(&output.slot_type, role, Side::Output)?;
+        }
+        Ok(())
+    }
+
+    fn verify_role(&self, slot_type: &SlotType, role: &Role, side: Side) -> Result<()> {
+        if !role.accepts(slot_type) {
             return Err(user_error!(
-                "a {:?} slot cannot play the {role:?} role",
-                slot.slot_type
+                "a {slot_type:?} slot cannot play the {role:?} role"
             ));
         }
         if let Some(expected) = role.side()
@@ -160,7 +205,12 @@ impl Signature {
             let image_outputs: Vec<&SlotId> = self
                 .outputs
                 .iter()
-                .filter(|output| output.slot_type.shape() == Shape::Image)
+                .filter(|output| {
+                    output
+                        .slot_type
+                        .as_simple()
+                        .is_some_and(|simple| simple.shape() == Shape::Image)
+                })
                 .map(|output| &output.id)
                 .collect();
             if for_outputs.is_empty() && image_outputs.len() != 1 {
@@ -182,7 +232,7 @@ impl Signature {
         Ok(())
     }
 
-    fn verify_condition(&self, slot: &SlotContract, condition: &Condition) -> Result<()> {
+    fn verify_condition(&self, input: &InputContract, condition: &Condition) -> Result<()> {
         let controlling = condition.controlling_slot();
         let options = match condition {
             Condition::IsTrue(_) => None,
@@ -193,14 +243,19 @@ impl Signature {
                 "it is used depending on `{controlling}`, which is not an input"
             ));
         };
-        if self.controls_itself(slot) {
+        if self.controls_itself(input) {
             return Err(user_error!(
                 "whether it is used depends, through `{controlling}`, on itself"
             ));
         }
-        match (target.slot_type.kind(), options, target.slot_type.shape()) {
-            (TypeKind::Bool, None, Shape::Single) => Ok(()),
-            (TypeKind::Enum { options: declared }, Some(options), Shape::Single) => {
+        let target_kind = target
+            .slot_type
+            .as_simple()
+            .filter(|simple| simple.shape() == Shape::Single)
+            .map(|simple| simple.kind());
+        match (target_kind, options) {
+            (Some(TypeKind::Bool), None) => Ok(()),
+            (Some(TypeKind::Enum { options: declared }), Some(options)) => {
                 if options.is_empty() {
                     return Err(user_error!(
                         "it is used for none of `{controlling}`'s options"
@@ -217,13 +272,13 @@ impl Signature {
         }
     }
 
-    /// Following `used_when` from `slot` leads back to it.
-    fn controls_itself(&self, slot: &SlotContract) -> bool {
+    /// Following `used_when` from `input` leads back to it.
+    fn controls_itself(&self, input: &InputContract) -> bool {
         let mut visited = HashSet::new();
-        let mut current = slot;
+        let mut current = input;
         while let Some(condition) = &current.used_when {
             let controlling = condition.controlling_slot();
-            if controlling == &slot.id {
+            if controlling == &input.id {
                 return true;
             }
             if !visited.insert(controlling) {
@@ -238,53 +293,38 @@ impl Signature {
     }
 }
 
-fn verify_unique_ids(slots: &[SlotContract]) -> Result<()> {
-    match first_duplicate(slots.iter().map(|slot| &slot.id)) {
-        Some(duplicate) => {
-            Err(user_error!("two slots have the id `{duplicate}`").fix("rename one of them"))
+fn verify_encodings(slot_type: &SlotType, declared: &[Encoding], side: Side) -> Result<()> {
+    let Some(simple) = slot_type.as_simple() else {
+        if declared.is_empty() {
+            return Ok(());
         }
-        None => Ok(()),
-    }
-}
-
-fn verify_encodings(slot: &SlotContract, side: Side) -> Result<()> {
-    let kind = slot.slot_type.kind();
-    let declared: &[Encoding] = match (&slot.encodings, side) {
-        (Encodings::Accepts(encodings), Side::Input) => encodings,
-        (Encodings::Produces(encoding), Side::Output) => std::slice::from_ref(encoding),
-        (Encodings::DecidedAtRuntime, Side::Output) => &[],
-        (encodings, side) => {
-            return Err(user_error!(
-                "an {side:?} cannot declare its encodings as {encodings:?}"
-            ));
-        }
-    };
-    let is_bundle = matches!(kind, TypeKind::Bundle(_));
-    if is_bundle && !declared.is_empty() {
         return Err(user_error!("a Bundle declares no encoding: its members do"));
-    }
-    if !is_bundle && side == Side::Input && declared.is_empty() {
+    };
+    if side == Side::Input && declared.is_empty() {
         return Err(
             user_error!("an input accepts no encoding").fix("list the encodings it accepts")
         );
     }
+    let kind = simple.kind();
     match declared.iter().find(|encoding| !encoding.stores(kind)) {
         Some(foreign) => Err(user_error!("{foreign:?} does not store a {kind:?}")),
         None => Ok(()),
     }
 }
 
-fn verify_domain(slot: &SlotContract) -> Result<()> {
-    let Some(domain) = &slot.domain else {
+fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
+    let Some(domain) = domain else {
         return Ok(());
     };
-    let kind = slot.slot_type.kind();
-    let Some(of_kind) = Domain::of_kind(kind) else {
-        return Err(user_error!("a {kind:?} has no domain"));
+    let of_kind = slot_type
+        .as_simple()
+        .and_then(|simple| Domain::of_kind(simple.kind()));
+    let Some(of_kind) = of_kind else {
+        return Err(user_error!("a {slot_type:?} has no domain"));
     };
     if !of_kind.contains(domain) {
         return Err(user_error!(
-            "its domain reaches outside what a {kind:?} holds"
+            "its domain reaches outside what a {slot_type:?} holds"
         ));
     }
     Ok(())
@@ -299,42 +339,42 @@ mod tests {
         SlotId::new(text).unwrap()
     }
 
-    fn number(name: &str) -> SlotContract {
-        SlotContract::input(
+    fn number(name: &str) -> InputContract {
+        InputContract::new(
             id(name),
             SlotType::single(TypeKind::Number).unwrap(),
             vec![Encoding::Number(FloatWidth::F32)],
         )
     }
 
-    fn toggle(name: &str) -> SlotContract {
-        SlotContract::input(
+    fn toggle(name: &str) -> InputContract {
+        InputContract::new(
             id(name),
             SlotType::single(TypeKind::Bool).unwrap(),
             vec![Encoding::Bool],
         )
     }
 
-    fn used_when(slot: SlotContract, controlling: &str) -> SlotContract {
-        SlotContract {
+    fn used_when(input: InputContract, controlling: &str) -> InputContract {
+        InputContract {
             used_when: Some(Condition::IsTrue(id(controlling))),
-            ..slot
+            ..input
         }
     }
 
-    fn image_output(name: &str) -> SlotContract {
+    fn image_output(name: &str) -> OutputContract {
         let encoding = Encoding::SdrColor {
             width: NormalizedWidth::U8,
             space: ColorSpace::Srgb,
         };
-        SlotContract::output(
+        OutputContract::new(
             id(name),
             SlotType::image(TypeKind::SdrColor).unwrap(),
             Some(encoding),
         )
     }
 
-    fn signature(inputs: Vec<SlotContract>) -> Signature {
+    fn signature(inputs: Vec<InputContract>) -> Signature {
         Signature {
             inputs,
             outputs: vec![image_output("image")],
@@ -348,27 +388,28 @@ mod tests {
     }
 
     #[test]
-    fn two_inputs_cannot_share_an_id() {
+    fn two_slots_cannot_share_an_id_even_on_both_sides() {
         assert!(
             signature(vec![number("radius"), number("radius")])
                 .verify()
                 .is_err()
         );
+        assert!(signature(vec![number("image")]).verify().is_err());
     }
 
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
-        let wrong = SlotContract {
-            encodings: Encodings::Accepts(vec![Encoding::Bool]),
+        let wrong = InputContract {
+            accepts: vec![Encoding::Bool],
             ..number("radius")
         };
         assert!(signature(vec![wrong]).verify().is_err());
     }
 
     #[test]
-    fn an_input_cannot_declare_what_it_produces() {
-        let wrong = SlotContract {
-            encodings: Encodings::DecidedAtRuntime,
+    fn an_input_accepts_at_least_one_encoding() {
+        let wrong = InputContract {
+            accepts: vec![],
             ..number("radius")
         };
         assert!(signature(vec![wrong]).verify().is_err());
@@ -382,11 +423,8 @@ mod tests {
                 .verify()
                 .is_err()
         );
-        assert!(
-            signature(vec![used_when(number("strength"), "missing")])
-                .verify()
-                .is_err()
-        );
+        let on_nothing = used_when(number("strength"), "missing");
+        assert!(signature(vec![on_nothing]).verify().is_err());
     }
 
     #[test]
@@ -404,28 +442,26 @@ mod tests {
     #[test]
     fn a_condition_on_an_enum_names_its_options() {
         let fast = || OptionId::new("fast").unwrap();
-        let mode = SlotContract::input(
-            id("mode"),
-            SlotType::single(TypeKind::Enum {
-                options: vec![fast()],
-            })
-            .unwrap(),
-            vec![Encoding::Enum],
-        );
-        let on = |options: Vec<OptionId>| SlotContract {
+        let mode_type = SlotType::single(TypeKind::Enum {
+            options: vec![fast()],
+        })
+        .unwrap();
+        let mode = InputContract::new(id("mode"), mode_type, vec![Encoding::Enum]);
+        let on = |options: Vec<OptionId>| InputContract {
             used_when: Some(Condition::IsOneOf {
                 slot: id("mode"),
                 options,
             }),
             ..number("speed")
         };
+        let slow = OptionId::new("slow").unwrap();
         assert!(
             signature(vec![mode.clone(), on(vec![fast()])])
                 .verify()
                 .is_ok()
         );
         assert!(
-            signature(vec![mode.clone(), on(vec![OptionId::new("slow").unwrap()])])
+            signature(vec![mode.clone(), on(vec![slow])])
                 .verify()
                 .is_err()
         );
@@ -434,16 +470,10 @@ mod tests {
 
     #[test]
     fn a_role_must_accept_its_slots_type_and_side() {
-        assert!(
-            signature(vec![number("time").with_role(Role::CurrentTime)])
-                .verify()
-                .is_err()
-        );
-        let finished = SlotContract::input(
-            id("done"),
-            SlotType::single(TypeKind::Event).unwrap(),
-            vec![Encoding::Event],
-        );
+        let time = number("time").with_role(Role::CurrentTime);
+        assert!(signature(vec![time]).verify().is_err());
+        let event = SlotType::single(TypeKind::Event).unwrap();
+        let finished = InputContract::new(id("done"), event, vec![Encoding::Event]);
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
                 .verify()
@@ -454,17 +484,17 @@ mod tests {
     #[test]
     fn a_domain_belongs_to_a_numeric_kind_and_inside_its_restriction() {
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
-        let on_toggle = SlotContract {
+        let on_toggle = InputContract {
             domain: Some(unit),
             ..toggle("glow")
         };
         assert!(signature(vec![on_toggle]).verify().is_err());
-        let normalized = SlotContract::input(
+        let normalized = InputContract::new(
             id("amount"),
             SlotType::single(TypeKind::Normalized).unwrap(),
             vec![Encoding::Normalized(NormalizedWidth::F32)],
         );
-        let too_wide = SlotContract {
+        let too_wide = InputContract {
             domain: Some(Domain::inclusive(0.0, 2.0).unwrap()),
             ..normalized
         };
@@ -474,16 +504,16 @@ mod tests {
     #[test]
     fn an_archetype_part_is_played_once_and_on_its_side() {
         let from = || number("from").with_role(Role::Archetype(ArchetypePart::TransitionFrom));
-        let twice = SlotContract {
+        let twice = InputContract {
             id: id("again"),
             ..from()
         };
         assert!(signature(vec![from(), twice]).verify().is_err());
+        let misplaced =
+            image_output("image").with_role(Role::Archetype(ArchetypePart::TransitionFrom));
         let on_an_output = Signature {
             inputs: vec![],
-            outputs: vec![
-                image_output("image").with_role(Role::Archetype(ArchetypePart::TransitionFrom)),
-            ],
+            outputs: vec![misplaced],
         };
         assert!(on_an_output.verify().is_err());
     }
@@ -491,7 +521,7 @@ mod tests {
     #[test]
     fn a_render_size_names_image_outputs_or_the_only_one() {
         let size = |outputs: Vec<SlotId>| {
-            SlotContract::input(
+            InputContract::new(
                 id("size"),
                 SlotType::single(TypeKind::ImageSize).unwrap(),
                 vec![Encoding::ImageSize(IntWidth::I32)],
@@ -513,15 +543,15 @@ mod tests {
     #[test]
     fn the_archetype_comes_from_the_parts() {
         let part = |name: &str, part| number(name).with_role(Role::Archetype(part));
+        let output =
+            image_output("image").with_role(Role::Archetype(ArchetypePart::TransitionOutput));
         let transition = Signature {
             inputs: vec![
                 part("from", ArchetypePart::TransitionFrom),
                 part("to", ArchetypePart::TransitionTo),
                 part("progress", ArchetypePart::TransitionProgress),
             ],
-            outputs: vec![
-                image_output("image").with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
-            ],
+            outputs: vec![output],
         };
         assert_eq!(transition.archetype(), Some(Archetype::Transition));
         assert_eq!(signature(vec![]).archetype(), None);

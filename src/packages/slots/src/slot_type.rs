@@ -3,13 +3,20 @@ use serde::{Deserialize, Serialize};
 use strum::EnumDiscriminants;
 use utils::{Result, first_duplicate, user_error};
 
-/// What a slot holds: a kind, a shape, and the wrappers as flags so they
-/// never nest. Built through [`SlotType::new`], which refuses the few
-/// combinations the fields alone allow, so every `SlotType` is valid. See
-/// `247-Slot Types.md`.
+/// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
+/// named members. See `247-Slot Types.md`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-#[serde(try_from = "SlotTypeParts", into = "SlotTypeParts")]
-pub struct SlotType {
+pub enum SlotType {
+    Simple(SimpleType),
+    Bundle { bundle: Bundle, optional: bool },
+}
+
+/// A kind, a shape, and the wrappers as flags so they never nest. Built
+/// through [`SimpleType::new`], which refuses the combinations the fields
+/// alone allow, so every `SimpleType` is valid.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "SimpleTypeParts", into = "SimpleTypeParts")]
+pub struct SimpleType {
     kind: TypeKind,
     shape: Shape,
     wrappers: Wrappers,
@@ -80,7 +87,6 @@ pub enum TypeKind {
     IntVector4,
     Matrix3,
     Matrix4,
-    Bundle(Bundle),
 }
 
 /// How many values a slot holds, laid out how.
@@ -93,8 +99,8 @@ pub enum Shape {
     Volume,
 }
 
-/// Named members produced and requested together. A shape never contains a
-/// Bundle: a Bundle of shaped members is how one is shaped.
+/// Named members produced and requested together. It has no shape, alpha
+/// or infinity of its own: a Bundle of shaped members is how one is shaped.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "BundleParts", into = "BundleParts")]
 pub struct Bundle {
@@ -109,19 +115,70 @@ pub struct Member {
 }
 
 impl SlotType {
+    /// One value of `kind`, with no wrapper.
+    pub fn single(kind: TypeKind) -> Result<Self> {
+        SimpleType::single(kind).map(SlotType::Simple)
+    }
+
+    /// An image of `kind`.
+    pub fn image(kind: TypeKind) -> Result<Self> {
+        SimpleType::image(kind).map(SlotType::Simple)
+    }
+
+    pub fn bundle(bundle: Bundle) -> Self {
+        SlotType::Bundle {
+            bundle,
+            optional: false,
+        }
+    }
+
+    pub fn optional(self) -> Self {
+        match self {
+            SlotType::Simple(simple) => SlotType::Simple(simple.optional()),
+            SlotType::Bundle { bundle, .. } => SlotType::Bundle {
+                bundle,
+                optional: true,
+            },
+        }
+    }
+
+    pub fn is_optional(&self) -> bool {
+        match self {
+            SlotType::Simple(simple) => simple.wrappers.optional,
+            SlotType::Bundle { optional, .. } => *optional,
+        }
+    }
+
+    /// The simple type, unless this is a Bundle.
+    pub fn as_simple(&self) -> Option<&SimpleType> {
+        match self {
+            SlotType::Simple(simple) => Some(simple),
+            SlotType::Bundle { .. } => None,
+        }
+    }
+
+    /// Every value of `self` is a valid value of `other`, with one sensible
+    /// conversion, so the user graph plugs it without asking. The compiled
+    /// graph still spells the conversion out. A Bundle is only its own
+    /// subtype, until Bundles match by their members.
+    pub fn is_subtype_of(&self, other: &SlotType) -> bool {
+        match (self, other) {
+            (SlotType::Simple(simple), SlotType::Simple(other)) => simple.is_subtype_of(other),
+            (
+                SlotType::Bundle { bundle, optional },
+                SlotType::Bundle {
+                    bundle: other,
+                    optional: other_optional,
+                },
+            ) => bundle == other && (!optional || *other_optional),
+            (SlotType::Simple(_), SlotType::Bundle { .. })
+            | (SlotType::Bundle { .. }, SlotType::Simple(_)) => false,
+        }
+    }
+}
+
+impl SimpleType {
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
-        let is_bundle = matches!(kind, TypeKind::Bundle(_));
-        if is_bundle && shape != Shape::Single {
-            return Err(
-                user_error!("a Bundle cannot be a {shape:?}").fix("shape its members instead")
-            );
-        }
-        if is_bundle && (wrappers.with_alpha || wrappers.maybe_infinite) {
-            return Err(
-                user_error!("a Bundle has no alpha and no infinity of its own")
-                    .fix("put them on its members"),
-            );
-        }
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
         }
@@ -135,31 +192,29 @@ impl SlotType {
         })
     }
 
-    /// One value of `kind`, with no wrapper. Errors for an Enum with
-    /// duplicated or no options.
+    /// Errors for an Enum with duplicated or no options.
     pub fn single(kind: TypeKind) -> Result<Self> {
         Self::new(kind, Shape::Single, Wrappers::default())
     }
 
-    /// An image of `kind`. Errors for a Bundle, which has no shape of its own.
     pub fn image(kind: TypeKind) -> Result<Self> {
         Self::new(kind, Shape::Image, Wrappers::default())
     }
 
-    pub fn with_alpha(self) -> Result<Self> {
-        let wrappers = self.wrappers;
-        self.with_wrappers(Wrappers {
+    pub fn with_alpha(self) -> Self {
+        let wrappers = Wrappers {
             with_alpha: true,
-            ..wrappers
-        })
+            ..self.wrappers
+        };
+        Self { wrappers, ..self }
     }
 
     pub fn allowing_infinity(self) -> Result<Self> {
-        let wrappers = self.wrappers;
-        self.with_wrappers(Wrappers {
+        let wrappers = Wrappers {
             maybe_infinite: true,
-            ..wrappers
-        })
+            ..self.wrappers
+        };
+        Self::new(self.kind, self.shape, wrappers)
     }
 
     pub fn optional(self) -> Self {
@@ -168,10 +223,6 @@ impl SlotType {
             ..self.wrappers
         };
         Self { wrappers, ..self }
-    }
-
-    fn with_wrappers(self, wrappers: Wrappers) -> Result<Self> {
-        Self::new(self.kind, self.shape, wrappers)
     }
 
     pub fn kind(&self) -> &TypeKind {
@@ -186,16 +237,19 @@ impl SlotType {
         self.wrappers
     }
 
-    /// Every value of `self` is a valid value of `other`, with one sensible
-    /// conversion, so the user graph plugs it without asking. The compiled
-    /// graph still spells the conversion out.
-    pub fn is_subtype_of(&self, other: &SlotType) -> bool {
+    pub fn is_subtype_of(&self, other: &SimpleType) -> bool {
         let (wrappers, others) = (self.wrappers, other.wrappers);
         self.shape.fits_into(other.shape)
             && (!wrappers.optional || others.optional)
             && (!wrappers.with_alpha || others.with_alpha)
             && (!wrappers.maybe_infinite || others.maybe_infinite)
             && self.kind.is_subkind_of(&other.kind)
+    }
+}
+
+impl From<SimpleType> for SlotType {
+    fn from(simple: SimpleType) -> Self {
+        SlotType::Simple(simple)
     }
 }
 
@@ -255,8 +309,8 @@ impl TypeKind {
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
-    /// ([`superkinds`]). No relation involves an Enum or a Bundle, so beyond
-    /// equality the tags alone decide.
+    /// ([`superkinds`]). No relation involves an Enum, so beyond equality the
+    /// tags alone decide.
     pub fn is_subkind_of(&self, other: &TypeKind) -> bool {
         self == other || tag_is_subkind_of(self.tag(), other.tag())
     }
@@ -308,14 +362,13 @@ fn superkinds(tag: TypeKindTag) -> &'static [TypeKindTag] {
         | TypeKindTag::Vector3
         | TypeKindTag::Vector4
         | TypeKindTag::Matrix3
-        | TypeKindTag::Matrix4
-        | TypeKindTag::Bundle => &[],
+        | TypeKindTag::Matrix4 => &[],
     }
 }
 
-/// The serialized form, checked by [`SlotType::new`] when read.
+/// The serialized form, checked by [`SimpleType::new`] when read.
 #[derive(Serialize, Deserialize)]
-struct SlotTypeParts {
+struct SimpleTypeParts {
     kind: TypeKind,
     #[serde(default)]
     shape: Shape,
@@ -323,19 +376,19 @@ struct SlotTypeParts {
     wrappers: Wrappers,
 }
 
-impl TryFrom<SlotTypeParts> for SlotType {
+impl TryFrom<SimpleTypeParts> for SimpleType {
     type Error = utils::Error;
-    fn try_from(parts: SlotTypeParts) -> Result<Self> {
-        SlotType::new(parts.kind, parts.shape, parts.wrappers)
+    fn try_from(parts: SimpleTypeParts) -> Result<Self> {
+        SimpleType::new(parts.kind, parts.shape, parts.wrappers)
     }
 }
 
-impl From<SlotType> for SlotTypeParts {
-    fn from(slot_type: SlotType) -> Self {
+impl From<SimpleType> for SimpleTypeParts {
+    fn from(simple: SimpleType) -> Self {
         Self {
-            kind: slot_type.kind,
-            shape: slot_type.shape,
-            wrappers: slot_type.wrappers,
+            kind: simple.kind,
+            shape: simple.shape,
+            wrappers: simple.wrappers,
         }
     }
 }
@@ -368,32 +421,15 @@ impl From<Bundle> for BundleParts {
 mod tests {
     use super::*;
 
-    fn single(kind: TypeKind) -> SlotType {
-        SlotType::single(kind).unwrap()
+    fn single(kind: TypeKind) -> SimpleType {
+        SimpleType::single(kind).unwrap()
     }
 
     fn depth_member(id: &str) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
-            slot_type: single(TypeKind::Depth),
+            slot_type: SlotType::single(TypeKind::Depth).unwrap(),
         }
-    }
-
-    fn bundle() -> TypeKind {
-        TypeKind::Bundle(Bundle::new(vec![depth_member("depth")], false).unwrap())
-    }
-
-    #[test]
-    fn a_shape_never_contains_a_bundle() {
-        assert!(SlotType::image(bundle()).is_err());
-        assert!(SlotType::new(bundle(), Shape::Buffer, Wrappers::default()).is_err());
-        assert!(single(bundle()).optional().wrappers().optional);
-    }
-
-    #[test]
-    fn a_bundle_has_no_alpha_or_infinity_of_its_own() {
-        assert!(single(bundle()).with_alpha().is_err());
-        assert!(single(bundle()).allowing_infinity().is_err());
     }
 
     #[test]
@@ -403,11 +439,20 @@ mod tests {
     }
 
     #[test]
+    fn a_bundle_is_only_its_own_subtype() {
+        let bundle = SlotType::bundle(Bundle::new(vec![depth_member("depth")], false).unwrap());
+        let other = SlotType::bundle(Bundle::new(vec![depth_member("other")], false).unwrap());
+        assert!(bundle.is_subtype_of(&bundle.clone().optional()));
+        assert!(!bundle.clone().optional().is_subtype_of(&bundle));
+        assert!(!bundle.is_subtype_of(&other));
+    }
+
+    #[test]
     fn an_enum_has_distinct_options() {
         let option = || OptionId::new("fast").unwrap();
-        assert!(SlotType::single(TypeKind::Enum { options: vec![] }).is_err());
+        assert!(SimpleType::single(TypeKind::Enum { options: vec![] }).is_err());
         assert!(
-            SlotType::single(TypeKind::Enum {
+            SimpleType::single(TypeKind::Enum {
                 options: vec![option(), option()]
             })
             .is_err()
@@ -445,7 +490,7 @@ mod tests {
     fn a_wrapper_can_be_added_by_a_subtype_but_never_dropped() {
         let number = single(TypeKind::Number);
         let optional = number.clone().optional();
-        let with_alpha = number.clone().with_alpha().unwrap();
+        let with_alpha = number.clone().with_alpha();
         let infinite = number.clone().allowing_infinity().unwrap();
         for wrapped in [optional, with_alpha, infinite] {
             assert!(number.is_subtype_of(&wrapped));
@@ -456,18 +501,18 @@ mod tests {
     #[test]
     fn a_single_value_is_a_constant_image_but_an_image_is_no_single_value() {
         let color = single(TypeKind::Color);
-        let image = SlotType::image(TypeKind::Color).unwrap();
-        let buffer = SlotType::new(TypeKind::Color, Shape::Buffer, Wrappers::default()).unwrap();
+        let image = SimpleType::image(TypeKind::Color).unwrap();
+        let buffer = SimpleType::new(TypeKind::Color, Shape::Buffer, Wrappers::default()).unwrap();
         assert!(color.is_subtype_of(&image));
         assert!(!image.is_subtype_of(&color));
         assert!(!color.is_subtype_of(&buffer));
     }
 
     #[test]
-    fn a_slot_type_read_from_json_is_checked() {
+    fn a_simple_type_read_from_json_is_checked() {
         let image = serde_json::json!({"kind": "Color", "shape": "Image", "with_alpha": true});
-        assert!(serde_json::from_value::<SlotType>(image).is_ok());
+        assert!(serde_json::from_value::<SimpleType>(image).is_ok());
         let infinite_text = serde_json::json!({"kind": "Text", "maybe_infinite": true});
-        assert!(serde_json::from_value::<SlotType>(infinite_text).is_err());
+        assert!(serde_json::from_value::<SimpleType>(infinite_text).is_err());
     }
 }

@@ -24,7 +24,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## Decided, not built: `Value` reshaped to the slot types
 
-The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`). The pins switch to `SlotContract`s in one pass with this reshape of `Value`, which goes through the same pins (the typed pin payloads, `DtnConstant`, `ubo_encoding`, the ISF importer, the editor):
+The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`). The pins switch to the input and output contracts in one pass with this reshape of `Value`, which goes through the same pins (the typed pin payloads, `DtnConstant`, `ubo_encoding`, the ISF importer, the editor):
 - One variant per type (`Number`, `Normalized`, `Angle`, `SdrColor`, `Color`...), generated from the same list as `TypeKind` and `Encoding`, so a value knows its type: a constant's output type becomes exact, the editor picks a widget from the value alone, and a Match node narrowing a supertype reads it.
 	- => NO, one variant per representation (`Float { value, unit }` shared by `Number`, `Angle`, `Length`): a value could not say its type, and a unit could mismatch it.
 	- => NO, a `{ kind, payload, encoding }` struct: it needs a runtime check that its parts agree.
@@ -33,4 +33,5 @@ The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`). The pins
 	- => NO, only 32 and 64-bit widths on the CPU: an exception to the rule, and a round trip through `f32` for 8-bit data.
 - Absence is `Option<Value>` (`Data::Option` at runtime); `Value::WithAlpha { value, alpha }` and `Value::Infinite` hold the other wrappers. An image or a buffer carries its exact type in a field its producer sets (a PNG decoder says `SdrColor`): a float texture can hold an SDR image, so the format can't tell.
 - `SlotType::accepts(&Value)`, through which every write into the value store goes.
-- `Slot`: a `SlotContract` plus its label, description, `slow_to_change` and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
+- `Slot`: a contract plus its label, description, `slow_to_change` and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
+- A `Domain` is written in its slot's own type, its bounds being values of that type: an `Integer`'s are integers (inclusive only; an `f64` can't hold every `i64`), an `Angle`'s carry their unit, a `Duration`'s are durations. The same holds for the editing spec's default, soft range and step. By the type, not the encoding: an input accepts several encodings, and its domain can't depend on which arrives. Today's `f64` bounds stand in until `Value` can hold them.

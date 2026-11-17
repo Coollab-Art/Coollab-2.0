@@ -123,8 +123,13 @@ impl Role {
     /// Whether a slot of `slot_type` may play this role. An archetype part
     /// takes any type: a transition between Numbers is a transition.
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
-        let single =
-            |kind: TypeKind| slot_type.shape() == Shape::Single && *slot_type.kind() == kind;
+        if let Role::Archetype(_) = self {
+            return true;
+        }
+        let Some(simple) = slot_type.as_simple() else {
+            return false;
+        };
+        let single = |kind: TypeKind| simple.shape() == Shape::Single && *simple.kind() == kind;
         match self {
             Role::CurrentTime => single(TypeKind::TimePoint),
             Role::FrameDelta => single(TypeKind::Duration),
@@ -135,12 +140,12 @@ impl Role {
             Role::RenderSize { .. } => single(TypeKind::ImageSize),
             Role::TickProgress | Role::Intensity => single(TypeKind::Normalized),
             Role::Mask => {
-                slot_type.shape() == Shape::Image
-                    && *slot_type.kind() == TypeKind::Normalized
-                    && slot_type.wrappers().optional
+                simple.shape() == Shape::Image
+                    && *simple.kind() == TypeKind::Normalized
+                    && simple.wrappers().optional
             }
-            Role::SurfaceNormal => *slot_type.kind() == TypeKind::Direction3D,
-            Role::MotionVectors => *slot_type.kind() == TypeKind::Displacement2D,
+            Role::SurfaceNormal => *simple.kind() == TypeKind::Direction3D,
+            Role::MotionVectors => *simple.kind() == TypeKind::Displacement2D,
             Role::Archetype(_) => true,
         }
     }

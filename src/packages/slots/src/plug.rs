@@ -1,4 +1,4 @@
-use crate::{Domain, Shape, SlotType, TypeKind};
+use crate::{Domain, Shape, SimpleType, SlotType, TypeKind};
 
 /// What plugging one slot into another takes in the user graph. The compiled
 /// graph spells out every conversion as an explicit op either way.
@@ -59,7 +59,10 @@ impl Conversion {
 }
 
 /// What plugging `from` into `to` takes.
-pub fn plug((from_type, from_domain): PlugEnd<'_>, (to_type, to_domain): PlugEnd<'_>) -> Plug {
+pub fn plug((from, from_domain): PlugEnd<'_>, (to, to_domain): PlugEnd<'_>) -> Plug {
+    let (SlotType::Simple(from_type), SlotType::Simple(to_type)) = (from, to) else {
+        return plug_bundles(from, to);
+    };
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
         return Plug::Refused(match (from_type.shape(), from_type.kind()) {
             (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
@@ -91,10 +94,23 @@ pub fn plug((from_type, from_domain): PlugEnd<'_>, (to_type, to_domain): PlugEnd
     Plug::Allowed(conversions)
 }
 
+/// A Bundle plugs only into itself, until Bundles match by their members.
+fn plug_bundles(from: &SlotType, to: &SlotType) -> Plug {
+    if from == to {
+        Plug::Allowed(vec![])
+    } else if from.is_subtype_of(to) {
+        Plug::Allowed(vec![Conversion::Subtype])
+    } else if from.clone().optional() == to.clone().optional() {
+        Plug::Refused(vec![QuickFix::HandleAbsence])
+    } else {
+        Plug::Refused(vec![])
+    }
+}
+
 /// The values a source can send: the domain it declares, or its kind's. A
 /// kind with no domain sends anything once read as a number (an HDR colour's
 /// luminance), except an SDR colour, whose channels are in [0, 1].
-fn source_range(slot_type: &SlotType, declared: Option<&Domain>) -> Domain {
+fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
     let kind = slot_type.kind();
     declared
         .copied()
@@ -108,7 +124,7 @@ fn source_range(slot_type: &SlotType, declared: Option<&Domain>) -> Domain {
 
 /// The conversions between the two types alone, wrappers aside from
 /// optional, or `None` when there is no sensible one.
-fn type_conversions(from: &SlotType, to: &SlotType) -> Option<Vec<Conversion>> {
+fn type_conversions(from: &SimpleType, to: &SimpleType) -> Option<Vec<Conversion>> {
     if from == to {
         return Some(vec![]);
     }
@@ -134,7 +150,7 @@ fn type_conversions(from: &SlotType, to: &SlotType) -> Option<Vec<Conversion>> {
     Some(conversions)
 }
 
-fn alpha_conversion(from: &SlotType, to: &SlotType) -> Option<Conversion> {
+fn alpha_conversion(from: &SimpleType, to: &SimpleType) -> Option<Conversion> {
     if !from.wrappers().with_alpha || to.wrappers().with_alpha {
         return None;
     }
@@ -268,7 +284,8 @@ mod tests {
 
     #[test]
     fn dropping_alpha_is_a_policy() {
-        let with_alpha = single(TypeKind::Color).with_alpha().unwrap();
+        let with_alpha =
+            SlotType::Simple(SimpleType::single(TypeKind::Color).unwrap().with_alpha());
         let plugged = plug((&with_alpha, None), (&single(TypeKind::Color), None));
         assert_eq!(default_policies(&plugged), [Policy::DropAlpha]);
     }

@@ -144,17 +144,6 @@ pub enum LengthUnit {
     Meters,
 }
 
-/// What a slot says about encodings: an input, the ones it accepts, best
-/// first; an output, the one it produces.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum Encodings {
-    Accepts(Vec<Encoding>),
-    Produces(Encoding),
-    /// Known only from the data (`LoadImage` of a file of unknown colour
-    /// space): the data carries it, and a conversion reads it at runtime.
-    DecidedAtRuntime,
-}
-
 /// What the compiler does where it narrows a value's integer width: the user
 /// never picks it, since encodings are invisible to them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -12,6 +12,7 @@ pub struct Domain {
     max: Bound,
 }
 
+// TODO(Slots) bounds as values of the slot's own type (integers for an `Integer`, an `Angle` with its unit) once `Value` is reshaped to the slot types.
 /// Compared and hashed by its bits, so equality and hash agree: `-0.0` and
 /// `0.0` are two bounds, which costs at worst one more content id.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -103,8 +104,7 @@ impl Domain {
             | TypeKind::IntVector3
             | TypeKind::IntVector4
             | TypeKind::Matrix3
-            | TypeKind::Matrix4
-            | TypeKind::Bundle(_) => None,
+            | TypeKind::Matrix4 => None,
         }
     }
 
