@@ -28,6 +28,7 @@ use isf::DtnSideBySide;
 use runtime::operations::prelude::{DtyImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::*;
+use slots::Encoding;
 
 pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -95,7 +96,7 @@ fn cleared_to_blue(
     pipeline: OutputPin<DtyRenderPipeline>,
 ) -> Result<OutputPin<DtyImage>> {
     let attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

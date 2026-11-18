@@ -12,6 +12,7 @@ use runtime::operations::wgpu;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::Result;
+use slots::Encoding;
 
 /// sRGB, so the hardware encodes on store and decodes on sample; the glyph
 /// coverage blending in between happens in linear space.
@@ -62,7 +63,10 @@ impl TypedDataNode for DtnRenderText {
         };
 
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+            // Stored in an `*Srgb` view: the hardware encodes what the pass
+            // blends in linear.
+            let mut attachment =
+                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).stored_as(COLOR_FORMAT);
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment

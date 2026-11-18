@@ -11,6 +11,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
+use runtime::encoding_of_format;
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -200,7 +201,9 @@ impl DtnAllInOneComputePass {
                         })?
                         .require_producer()?;
                     let target = {
-                        let mut target = DtnUninitializedImage::new(format);
+                        // A reflected storage texture says no more than its format.
+                        let mut target =
+                            DtnUninitializedImage::stored_as(encoding_of_format(format)?, format);
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };
@@ -255,6 +258,7 @@ fn workgroup_count_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::Encoding;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
@@ -487,7 +491,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     }
 
     fn rgba8_image(graph: &mut IrGraph) -> OutputPin<DtyImage> {
-        let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     }

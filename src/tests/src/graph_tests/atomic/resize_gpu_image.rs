@@ -10,13 +10,14 @@ use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
 use slots::prelude::*;
 use utils::ImageSize;
+use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
     let gradient = {
         let attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(
                 graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(320, 180)?))),
             );

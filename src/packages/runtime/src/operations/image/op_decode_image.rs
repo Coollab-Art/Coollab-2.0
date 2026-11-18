@@ -57,14 +57,15 @@ fn decode(bytes: &[u8], key: Key) -> Result<ImageData> {
         image,
         image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
     );
-    let color_space = if is_hdr {
-        ColorSpace::LinearRgb
+    // TODO(Image) a 16-bit PNG is uploaded in 8 bits: keep it in 16.
+    let encoding = if is_hdr {
+        Encoding::Color {
+            width: FloatWidth::F32,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
+        }
     } else {
-        ColorSpace::Srgb
+        Encoding::SRGB_U8_STRAIGHT
     };
-    Ok(ImageData::from_cpu(
-        key,
-        CpuImage(Arc::new(image)),
-        color_space,
-    ))
+    Ok(ImageData::from_cpu(key, CpuImage(Arc::new(image)), encoding))
 }

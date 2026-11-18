@@ -11,6 +11,7 @@ use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
+use slots::Encoding;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -106,7 +107,7 @@ fn initial_color_attachment(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
 ) -> Result<OutputPin<DtyColorAttachment>> {
-    let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
     attachment.size.connect(render_size);
     attachment
         .clear_color

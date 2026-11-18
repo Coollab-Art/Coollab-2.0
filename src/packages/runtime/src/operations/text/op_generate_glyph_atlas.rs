@@ -1,4 +1,4 @@
-use crate::image_data::{ColorSpace, CpuImage, ImageData};
+use crate::image_data::{CpuImage, ImageData};
 use crate::prelude::*;
 use utils::lock;
 
@@ -102,7 +102,7 @@ impl Execute for OpGenerateGlyphAtlas {
         let atlas_image = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
-            ColorSpace::Srgb,
+            Encoding::SRGB_U8_STRAIGHT,
         );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the

@@ -49,7 +49,7 @@ fn add_render_pass(
 }
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
-    let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+    let mut uninit = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
     uninit.size.connect(graph.test_render_size_parameter());
     graph.add_node(uninit).into_output_pin()
 }
@@ -1102,7 +1102,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
         graph.add_node(pipeline)
     };
     let image = {
-        let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     };

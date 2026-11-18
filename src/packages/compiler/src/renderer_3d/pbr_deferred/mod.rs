@@ -26,11 +26,19 @@ use slots::prelude::{
 };
 use utils::OptionExt;
 use utils::Result;
+use runtime::encoding_of_format;
+use slots::{AlphaEncoding, ColorSpace, Encoding, FloatWidth, NormalizedWidth};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const COMPOSITE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The lit image the composite writes: linear light, in `COMPOSITE_FORMAT`.
+const COMPOSITE_ENCODING: Encoding = Encoding::Color {
+    width: FloatWidth::F16,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
 const WORLD_POSITION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -265,7 +273,9 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 None => {
                     for (target, format) in TARGETS {
                         let attachment = {
-                            let mut attachment = DtnInitialColorAttachment::new(format);
+                            // A GBuffer target holds data: what its format holds.
+                            let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(format)?)
+                                .stored_as(format);
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
@@ -396,7 +406,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            let mut initial = DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -443,7 +453,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(wgpu::TextureFormat::R8Unorm);
+            let mut initial = DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -721,7 +731,7 @@ fn skybox_pass(
         )?)?;
 
     let composite = {
-        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_FORMAT);
+        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING);
         initial.size.connect(render_size);
         initial
             .clear_color
@@ -744,7 +754,7 @@ fn tonemapping_pass(
     pass.input_pin("t_linear")?.connect(linear_image)?;
 
     let composite = {
-        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_FORMAT);
+        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING);
         initial.size.connect(render_size);
         initial
             .clear_color

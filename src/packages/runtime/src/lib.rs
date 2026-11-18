@@ -56,7 +56,9 @@ pub use gpu::wgpu_context::{
     OutOfGpuMemory, configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };
 pub use graph::{CallPath, Key, PullKind};
-pub use image_data::{ColorSpace, ImageData, PendingReadback, ReadbackData};
+pub use image_data::{
+    ImageData, PendingReadback, ReadbackData, encoding_of_format, texture_format_of,
+};
 pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
     Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,

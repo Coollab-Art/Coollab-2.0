@@ -5,6 +5,7 @@ use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyDepthImage, DtyImage};
 use runtime::operations::wgpu;
 use utils::Result;
+use slots::Encoding;
 
 /// Visualizes a depth texture as a grayscale color image, so depth can be
 /// inspected / snapshot-tested / fed into an image consumer (a depth texture
@@ -54,7 +55,7 @@ impl TypedDataNode for DtnDepthToImage {
         // the attachment loads the uninitialized image rather than clearing it.
         let color_attachment = {
             let init_image = {
-                let mut init_image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
+                let mut init_image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT)?;
                 init_image.size.connect(depth_size);
                 graph.add_node(init_image)
             };

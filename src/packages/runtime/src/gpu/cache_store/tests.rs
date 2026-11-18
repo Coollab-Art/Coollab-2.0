@@ -112,7 +112,7 @@ fn publish_texture_with(
             outputs: vec![Data::Image(ImageData::from_gpu(
                 key,
                 texture,
-                ColorSpace::Srgb,
+                Encoding::SRGB_U8_STRAIGHT,
             ))],
             warnings: Vec::new(),
         }),
@@ -271,7 +271,7 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
             outputs: vec![Data::Image(ImageData::from_gpu(
                 shared,
                 texture.clone(),
-                ColorSpace::Srgb,
+                Encoding::SRGB_U8_STRAIGHT,
             ))],
             warnings: Vec::new(),
         }),

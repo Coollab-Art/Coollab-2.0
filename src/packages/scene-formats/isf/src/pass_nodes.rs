@@ -23,6 +23,7 @@ use slots::prelude::*;
 use slots::{Encoding, FloatWidth, InheritedRole};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use runtime::encoding_of_format;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 
@@ -570,7 +571,7 @@ fn add_render_pass(
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyImage>> {
     let color_attachment = {
-        let mut color_attachment = DtnInitialColorAttachment::new(output_format);
+        let mut color_attachment = DtnInitialColorAttachment::new(encoding_of_format(output_format)?);
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color

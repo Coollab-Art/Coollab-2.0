@@ -16,6 +16,7 @@ use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
 use slots::prelude::*;
+use slots::Encoding;
 
 /// The six indices fit in either width, so the two sources differ in nothing but
 /// the format the buffer declares.
@@ -54,7 +55,7 @@ fn indexed_quad(indices: IndexData) -> Result<Box<dyn ErasedDataNode>> {
     let render_size = graph.render_size();
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

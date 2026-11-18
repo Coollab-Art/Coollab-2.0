@@ -20,6 +20,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
+use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -58,7 +59,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     };
 
     let make_transparent_color_attachment = |graph: &mut DataGraph| {
-        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color
@@ -114,7 +115,7 @@ fn lighting_pass(
         wgpu::TextureFormat::Rgba8Unorm,
     )?;
     pass.label = Some("Lighting Pass".into());
-    let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
     attachment.size.connect(render_size);
     attachment
         .clear_color

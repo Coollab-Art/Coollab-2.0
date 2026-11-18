@@ -4,6 +4,10 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
     pub label: Option<String>,
+    /// What its pixels hold.
+    pub encoding: Encoding,
+    /// How they are stored: `texture_format_of(encoding)`, or its `*Srgb`
+    /// view, for a pass the hardware encodes into.
     pub format: wgpu::TextureFormat,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
@@ -21,7 +25,7 @@ impl Execute for OpUninitializedImage {
             ctx.shared.gpu.device.features(),
         ))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, ColorSpace::LinearRgb),
+            ImageData::from_gpu(ctx.output_key(0), texture, self.encoding),
         )]))
     }
 }

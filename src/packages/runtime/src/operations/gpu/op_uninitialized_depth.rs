@@ -12,7 +12,7 @@ impl Execute for OpUninitializedDepth {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_depth_spec(size, self.format))?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(
-            ImageData::from_gpu(ctx.output_key(0), texture, ColorSpace::LinearRgb),
+            ImageData::from_gpu(ctx.output_key(0), texture, depth_encoding(self.format)),
         )]))
     }
 }
@@ -29,6 +29,15 @@ impl OpTraits for OpUninitializedDepth {
         audio_input_duration: |_| None,
         unsupported: || None,
     };
+}
+
+/// What a depth texture of `format` holds: 16-bit unorm, or what a shader
+/// reads as a float.
+fn depth_encoding(format: wgpu::TextureFormat) -> Encoding {
+    match format {
+        wgpu::TextureFormat::Depth16Unorm => Encoding::Depth(DepthWidth::U16),
+        _ => Encoding::Depth(DepthWidth::F32),
+    }
 }
 
 /// The texture an `OpUninitializedDepth` acquires.

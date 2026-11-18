@@ -15,6 +15,7 @@ use compiler::pin::*;
 use runtime::operations::prelude::{DtyImageSize, IndexData};
 use runtime::operations::wgpu;
 use slots::prelude::*;
+use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -39,7 +40,7 @@ fn near_yellow_triangle(
     };
 
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

@@ -26,6 +26,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole};
+use slots::Encoding;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -104,7 +105,7 @@ fn crossfade() -> Result<DataGraph> {
         SamplerAddressModes::default(),
     ));
     let attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(FORMAT);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

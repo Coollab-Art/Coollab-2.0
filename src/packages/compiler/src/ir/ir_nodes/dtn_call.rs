@@ -59,7 +59,8 @@ impl DtnCall {
             output: OutputPinSpec::new(
                 output.contract.id.as_str(),
                 DataType::Slot(output.contract.slot_type.clone()),
-            ),
+            )
+            .with_produces(output.contract.produces.clone()),
             tick_rate: None,
             rate_current_time: None,
             rate_time_jump: None,
@@ -136,6 +137,7 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
+    pin.accepts = Some(slot.contract.accepts.clone());
     if let Some(editing) = &slot.editing_spec {
         pin.metadata = Some(editing.clone());
     }

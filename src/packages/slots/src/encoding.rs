@@ -192,6 +192,14 @@ pub enum Narrowing {
 }
 
 impl Encoding {
+    /// An 8-bit sRGB colour with straight alpha: what a PNG holds, and what a
+    /// shader reading raw texture bytes sees.
+    pub const SRGB_U8_STRAIGHT: Encoding = Encoding::SdrColor {
+        width: NormalizedWidth::U8,
+        space: ColorSpace::Srgb,
+        alpha: AlphaEncoding::Straight,
+    };
+
     /// A colour of `kind` - an `SdrColor` or a `Color` - stored as given.
     /// Refuses what cannot hold it faithfully: a linear colour in 8 bits
     /// bands its dark tones, and a colour of any range fits no unorm width.

@@ -223,6 +223,7 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::Encoding;
     use crate::data_graph::DataGraph;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
@@ -336,7 +337,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
         let pass = {
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -398,7 +399,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .connect(graph.add_node(DtnConstant::new(*mode)));
                 graph.add_node(sampler)
             };
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -454,7 +455,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let render_size = graph.test_render_size_parameter();
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
-        let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color

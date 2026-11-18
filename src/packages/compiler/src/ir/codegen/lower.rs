@@ -153,6 +153,7 @@ impl Lower for DtnUninitializedImage {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
             label: self.label.clone(),
+            encoding: self.encoding,
             format: self.format,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),

@@ -116,7 +116,7 @@ impl Binding {
                         "binding the storage texture at group {}, binding {}",
                         self.location.group_index, self.location.binding_index
                     )
-                });
+                })?;
                 BoundResource::storage(image.bindable_texture(required, &mut ctx.frame_context())?)
             }
             BindingResource::StorageBuffer {
@@ -186,7 +186,7 @@ pub(crate) fn writable_texture(
     ctx: &mut GpuContext,
 ) -> Result<(ImageData, PooledTexture)> {
     if mode == WriteMode::Update {
-        warn_if_narrowing(ctx, &image, format, doing);
+        warn_if_narrowing(ctx, &image, format, doing)?;
     }
     let image = image.into_writable(
         ctx.output_key(output_index),

@@ -479,6 +479,7 @@ fn verify_vertex_buffers(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::Encoding;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
@@ -915,7 +916,7 @@ fn main() -> GBuffer {
             graph.add_node(sampler)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -1024,7 +1025,7 @@ fn main() -> GBuffer {
         )
         .unwrap();
         let attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color

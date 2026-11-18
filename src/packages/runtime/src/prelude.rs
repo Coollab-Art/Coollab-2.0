@@ -7,6 +7,7 @@ pub use crate::gpu::texture_blitter::BlitSettings;
 pub use crate::gpu::wgpu_context::{GpuDevice, WgpuContext};
 pub use crate::graph::*;
 pub use crate::image_data::*;
+pub use slots::{AlphaEncoding, ColorSpace, DepthWidth, Encoding, FloatWidth, NormalizedWidth};
 pub use crate::operations::input_pin::InputPin;
 pub use crate::operations::prelude::*;
 pub use crate::storage_buffer_data::*;

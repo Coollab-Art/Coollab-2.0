@@ -21,7 +21,7 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use slots::prelude::ValueMetadata;
-use slots::{InheritedRole, Role};
+use slots::{Accepts, InheritedRole, Produces, Role};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -252,6 +252,9 @@ pub struct InputPin<K: PinKind> {
     /// What part it plays: left unplugged, its graph forwards it to its own
     /// parameter of that role (`DataGraph::add_node`).
     pub role: Option<Role>,
+    /// The encodings it accepts, best first: the compiler converts what
+    /// arrives in another. `None` for a kind with a single encoding.
+    pub accepts: Option<Accepts>,
     stored: K::Stored,
 }
 
@@ -292,6 +295,11 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
+    pub fn with_accepts(mut self, accepts: Accepts) -> Self {
+        self.accepts = Some(accepts);
+        self
+    }
+
     /// Whether the pin plays the inherited `role`.
     pub fn plays(&self, role: &InheritedRole) -> bool {
         // TODO(Slots) once a scene has several outputs, a render-size role
@@ -310,6 +318,7 @@ impl<K: PinKind> InputPin<K> {
             description: self.description,
             metadata: self.metadata,
             role: self.role,
+            accepts: self.accepts,
         }
     }
 }
@@ -327,6 +336,7 @@ impl<K: StaticPinKind> InputPin<K> {
             description: None,
             metadata: K::default_metadata(&()),
             role: None,
+            accepts: None,
             stored: (),
         }
     }
@@ -372,6 +382,7 @@ impl InputPin<TypedAtConstruction> {
             description: None,
             metadata: data_type.default_metadata(),
             role: None,
+            accepts: None,
             stored: data_type,
         }
     }
@@ -419,6 +430,7 @@ pub trait InputPinView {
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
     fn role(&self) -> Option<&Role>;
+    fn accepts(&self) -> Option<&Accepts>;
     fn from(&self) -> Option<OutputPinAddress>;
     /// The object-safe connect primitive: a type-erased pin can only be checked
     /// at connect time. It takes the already-erased producer because object-safe
@@ -456,6 +468,9 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     }
     fn role(&self) -> Option<&Role> {
         self.role.as_ref()
+    }
+    fn accepts(&self) -> Option<&Accepts> {
+        self.accepts.as_ref()
     }
     fn from(&self) -> Option<OutputPinAddress> {
         self.from
@@ -585,6 +600,8 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
+    /// The encoding it produces. `None` for a kind with a single encoding.
+    pub produces: Option<Produces>,
 }
 
 impl OutputPinSpec {
@@ -592,6 +609,14 @@ impl OutputPinSpec {
         Self {
             name: name.into(),
             data_type,
+            produces: None,
+        }
+    }
+
+    pub fn with_produces(self, produces: Produces) -> Self {
+        Self {
+            produces: Some(produces),
+            ..self
         }
     }
 }

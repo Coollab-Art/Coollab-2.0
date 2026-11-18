@@ -8,27 +8,72 @@ use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ColorSpace {
-    Srgb,
-    LinearRgb,
+/// The texture format an image of `encoding` is uploaded in: an sRGB colour
+/// stays raw in unorm bytes, which a shader decodes itself
+/// (`59-Surface Color Space Handling.md`).
+pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
+    use slots::{DepthWidth, FloatWidth, NormalizedWidth};
+    use wgpu::TextureFormat;
+    Ok(match encoding {
+        Encoding::SdrColor {
+            width: NormalizedWidth::U8,
+            space: slots::ColorSpace::Srgb,
+            ..
+        } => TextureFormat::Rgba8Unorm,
+        Encoding::SdrColor {
+            width: NormalizedWidth::U16,
+            ..
+        } => TextureFormat::Rgba16Unorm,
+        Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            ..
+        }
+        | Encoding::Color {
+            width: FloatWidth::F16,
+            ..
+        } => TextureFormat::Rgba16Float,
+        Encoding::SdrColor {
+            width: NormalizedWidth::F32,
+            ..
+        }
+        | Encoding::Color {
+            width: FloatWidth::F32,
+            ..
+        } => TextureFormat::Rgba32Float,
+        Encoding::Normalized(NormalizedWidth::U8) => TextureFormat::R8Unorm,
+        Encoding::Normalized(NormalizedWidth::F32) | Encoding::Number(FloatWidth::F32) => {
+            TextureFormat::R32Float
+        }
+        Encoding::Depth(DepthWidth::U16) => TextureFormat::Depth16Unorm,
+        Encoding::Depth(DepthWidth::F32) => TextureFormat::Depth32Float,
+        encoding => {
+            return Err(unsupported_error!(
+                "an image whose pixels are stored as {encoding:?}"
+            ));
+        }
+    })
 }
 
-impl ColorSpace {
-    /// `Rgba8Unorm` for sRGB: raw bytes without hardware encoding/decoding, because ISF
-    /// shaders work in sRGB and expect to read raw sRGB values from textures (see
-    /// `59-Surface Color Space Handling.md`). `Rgba32Float` for linear RGB, whose HDR
-    /// values 8 bits would clamp and quantize.
-    // TODO(Image) linear data is stored as is, never converted to the sRGB the shaders expect,
-    // so it looks too dark (e.g. convert it via a GPU conversion pass).
-    fn default_texture_format(self) -> wgpu::TextureFormat {
-        match self {
-            ColorSpace::Srgb => wgpu::TextureFormat::Rgba8Unorm,
-            // TODO(ColorSpace): this is a temporary fix to make hdr look correct, find a better solution
-            // (used to be Rgba8Unorm instead of Rgba32Float but we need the extra precision for HDR)
-            ColorSpace::LinearRgb => wgpu::TextureFormat::Rgba32Float,
+/// What a texture of `format` holds when its maker declares no more: a
+/// storage texture reflected from a shader, a GBuffer target. A colour is
+/// taken as sRGB in 8 bits, linear in a float.
+pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
+    use wgpu::TextureFormat;
+    let linear = |width| Encoding::Color {
+        width,
+        space: ColorSpace::LinearSrgb,
+        alpha: AlphaEncoding::Straight,
+    };
+    Ok(match format {
+        TextureFormat::Rgba8Unorm => Encoding::SRGB_U8_STRAIGHT,
+        TextureFormat::Rgba16Float => linear(FloatWidth::F16),
+        TextureFormat::Rgba32Float => linear(FloatWidth::F32),
+        TextureFormat::R8Unorm => Encoding::Normalized(NormalizedWidth::U8),
+        TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
+        format => {
+            return Err(unsupported_error!("an image stored as {format:?}"));
         }
-    }
+    })
 }
 
 /// An image: what identifies its pixels, its color space, and the one
@@ -43,7 +88,9 @@ pub struct ImageData {
     /// one from what it was made from.
     key: Key,
     content: ImageContent,
-    color_space: ColorSpace, // TODO(Image) should be attached to the cpu image, because we might have several instances of the cpu data, one for each color space
+    /// What its pixels mean: its texture's format, or what its CPU pixels
+    /// are uploaded in (`texture_format_of`), says how they are stored.
+    encoding: Encoding,
 }
 
 #[derive(Clone, Debug)]
@@ -98,11 +145,11 @@ impl std::fmt::Debug for CpuImage {
 }
 
 impl ImageData {
-    pub fn from_cpu(key: Key, image: CpuImage, color_space: ColorSpace) -> Self {
+    pub fn from_cpu(key: Key, image: CpuImage, encoding: Encoding) -> Self {
         Self {
             key,
             content: ImageContent::Cpu(image),
-            color_space,
+            encoding,
         }
     }
 
@@ -123,15 +170,15 @@ impl ImageData {
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(
                 image::RgbaImage::from_pixel(size.width(), size.height(), pixel),
             ))),
-            ColorSpace::Srgb,
+            Encoding::SRGB_U8_STRAIGHT,
         )
     }
 
-    pub fn from_gpu(key: Key, texture: PooledTexture, color_space: ColorSpace) -> Self {
+    pub fn from_gpu(key: Key, texture: PooledTexture, encoding: Encoding) -> Self {
         Self {
             key,
             content: ImageContent::Gpu(texture),
-            color_space,
+            encoding,
         }
     }
 
@@ -139,8 +186,8 @@ impl ImageData {
         self.key
     }
 
-    pub fn color_space(&self) -> ColorSpace {
-        self.color_space
+    pub fn encoding(&self) -> &Encoding {
+        &self.encoding
     }
 
     pub fn size(&self) -> Result<ImageSize> {
@@ -199,7 +246,7 @@ impl ImageData {
             },
         )?;
         let key = Key::of(&(self.key, target_size, settings));
-        Ok(ImageData::from_gpu(key, destination, self.color_space))
+        Ok(ImageData::from_gpu(key, destination, self.encoding))
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -226,13 +273,13 @@ impl ImageData {
             (ImageContent::Gpu(texture), WriteMode::Update) => Ok(ImageData::from_gpu(
                 key,
                 copied(texture, required, ctx)?,
-                self.color_space,
+                self.encoding,
             )),
             // A CPU image the op holds alone is uploaded straight into the
             // texture written, keeping no upload.
             (ImageContent::Cpu(cpu), WriteMode::Update)
                 if cpu.is_uniquely_held()
-                    && required.format == self.color_space.default_texture_format()
+                    && required.format == texture_format_of(&self.encoding)?
                     && self.existing_upload(ctx).is_none() =>
             {
                 ctx.frame.count(Counter::InPlaceWrites);
@@ -243,7 +290,7 @@ impl ImageData {
                 Ok(ImageData::from_gpu(
                     key,
                     copied(&upload, required, ctx)?,
-                    self.color_space,
+                    self.encoding,
                 ))
             }
             (ImageContent::Gpu(texture), WriteMode::Overwrite) => {
@@ -252,11 +299,11 @@ impl ImageData {
                     required,
                     ctx.gpu.device.features(),
                 ))?;
-                Ok(ImageData::from_gpu(key, fresh, self.color_space))
+                Ok(ImageData::from_gpu(key, fresh, self.encoding))
             }
             (ImageContent::Cpu(_), WriteMode::Overwrite) => {
                 let fresh = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
-                Ok(ImageData::from_gpu(key, fresh, self.color_space))
+                Ok(ImageData::from_gpu(key, fresh, self.encoding))
             }
         }
     }
@@ -288,7 +335,7 @@ impl ImageData {
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
             ImageContent::Cpu(cpu) if self.existing_upload(ctx).is_none() => {
-                let format = self.color_space.default_texture_format();
+                let format = texture_format_of(&self.encoding)?;
                 if !renders_as_float(format, features) {
                     return Ok(unchanged());
                 }
@@ -306,15 +353,15 @@ impl ImageData {
             }
         };
         ctx.generate_mipmaps(&destination)?;
-        Ok(ImageData::from_gpu(key, destination, self.color_space))
+        Ok(ImageData::from_gpu(key, destination, self.encoding))
     }
 
     /// The format of its texture: its own, or the one its pixels are
     /// uploaded in.
-    pub fn format(&self) -> wgpu::TextureFormat {
+    pub fn format(&self) -> Result<wgpu::TextureFormat> {
         match &self.content {
-            ImageContent::Gpu(texture) => texture.format(),
-            ImageContent::Cpu(_) => self.color_space.default_texture_format(),
+            ImageContent::Gpu(texture) => Ok(texture.format()),
+            ImageContent::Cpu(_) => texture_format_of(&self.encoding),
         }
     }
 
@@ -331,9 +378,9 @@ impl ImageData {
             ctx,
             &texture,
             cpu,
-            self.color_space.default_texture_format(),
+            texture_format_of(&self.encoding)?,
         )?;
-        Ok(ImageData::from_gpu(key, texture, self.color_space))
+        Ok(ImageData::from_gpu(key, texture, self.encoding))
     }
 
     /// The texture a pass writes the image into as `required` when it is on
@@ -344,7 +391,7 @@ impl ImageData {
         ctx: &FrameContext<'_>,
     ) -> Result<TextureSpec> {
         Ok(writable_spec(
-            upload_spec(self.size()?, self.color_space.default_texture_format()),
+            upload_spec(self.size()?, texture_format_of(&self.encoding)?),
             required,
             ctx.gpu.device.features(),
         ))
@@ -365,16 +412,16 @@ impl ImageData {
         let texture = upload_cpu_pixels(
             ctx,
             cpu,
-            self.color_space.default_texture_format(),
+            texture_format_of(&self.encoding)?,
             upload_spec,
         )?;
-        let key = self.upload_key();
+        let key = self.upload_key()?;
         let upload = Arc::new(KeyedOutputs {
             key,
             outputs: vec![Data::Image(ImageData::from_gpu(
                 self.key,
                 texture.clone(),
-                self.color_space,
+                self.encoding,
             ))],
             warnings: Vec::new(),
         });
@@ -387,7 +434,7 @@ impl ImageData {
 
     /// The upload of its pixels, by this frame or an earlier one.
     fn existing_upload(&self, ctx: &FrameContext<'_>) -> Option<PooledTexture> {
-        let key = self.upload_key();
+        let key = self.upload_key().ok()?;
         let upload = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))?;
         match upload.outputs.first() {
             Some(Data::Image(ImageData {
@@ -399,8 +446,8 @@ impl ImageData {
     }
 
     /// What the upload of its pixels is kept under.
-    fn upload_key(&self) -> Key {
-        Key::of(&(self.key, self.color_space.default_texture_format()))
+    fn upload_key(&self) -> Result<Key> {
+        Ok(Key::of(&(self.key, texture_format_of(&self.encoding)?)))
     }
 
     /// What its pixels take in RAM, when they are there.
@@ -849,10 +896,11 @@ pub(crate) fn warn_if_narrowing(
     image: &ImageData,
     format: wgpu::TextureFormat,
     doing: impl FnOnce() -> String,
-) {
-    if let Some(warning) = narrowing_conversion(image.format(), format) {
+) -> Result<()> {
+    if let Some(warning) = narrowing_conversion(image.format()?, format) {
         ctx.warn(warning.context(doing()));
     }
+    Ok(())
 }
 
 /// `cpu`'s pixels uploaded into level 0 of a `format` texture of `spec`.
@@ -973,7 +1021,7 @@ mod tests {
         let first_pull = uploads_in_pull(&runtime, &store, 1, &[red(1), red(1), red(2)]);
         assert_eq!(first_pull[0], first_pull[1]);
         assert_ne!(first_pull[0], first_pull[2]);
-        let upload_key = red(1).upload_key();
+        let upload_key = red(1).upload_key().unwrap();
         assert!(store.get(upload_key).is_none());
         uploads_in_pull(&runtime, &store, 2, &[red(1)]);
         let published = store.get(upload_key).unwrap();
@@ -1248,7 +1296,7 @@ mod tests {
                 depth_or_array_layers: 1,
             },
         );
-        ImageData::from_gpu(Key::of(&1u8), texture, ColorSpace::Srgb)
+        ImageData::from_gpu(Key::of(&1u8), texture, Encoding::SRGB_U8_STRAIGHT)
     }
 
     /// The uploads `images` get in one frame of pull `pull`.

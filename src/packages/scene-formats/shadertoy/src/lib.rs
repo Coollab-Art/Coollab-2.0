@@ -264,7 +264,7 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
     pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
+        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
             .clear_color
