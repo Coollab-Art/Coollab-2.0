@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
@@ -11,6 +12,7 @@ pub struct DtnOrbitCamera {
     pub label: Option<String>,
     pub orbit: InputPin<DtyVector3>,
     pub target: InputPin<DtyVector3>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 

@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{
     DtnGenerateGlyphAtlas, DtnMarkdownToRichText, DtnPlainTextToRichText, DtnShapeText, IrGraph,
@@ -45,6 +46,7 @@ pub struct DtnText {
     pub max_width: InputPin<DtyNumber>,
     /// The unit `font_size`, `letter_spacing` and `max_width` are all measured in.
     pub unit: InputPin<DtyFontUnit>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 

@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY,
@@ -30,6 +31,7 @@ pub struct DtnRenderText {
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The atlas bitmap, sampled per glyph.
     pub atlas: InputPin<DtyImage>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 

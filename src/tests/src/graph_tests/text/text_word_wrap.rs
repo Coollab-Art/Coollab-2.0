@@ -32,7 +32,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .connect(graph.add_node(DtnConstant::new(NumberValue(600.0))));
         text.unit
             .connect(graph.add_node(DtnConstant::new(FontUnit::Vh)));
-        text.render_size.connect(graph.render_size());
         graph.add_node(text)
     };
 

@@ -64,7 +64,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(animate)
     };
 
-    let render_size = graph.render_size();
 
     let layout = {
         let mut shape = DtnShapeText::new();
@@ -84,7 +83,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .max_width
             .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         shape.max_width_unit.connect(unit);
-        shape.render_size.connect(render_size);
         graph.add_node(shape)
     };
 
@@ -100,7 +98,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         render.layout.connect(layout);
         render.glyph_info.connect(atlas.glyph_info);
         render.atlas.connect(atlas.image);
-        render.render_size.connect(render_size);
         graph.add_node(render)
     };
 

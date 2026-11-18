@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
@@ -22,6 +23,7 @@ pub struct DtnShapeText {
     pub max_width_unit: InputPin<DtyFontUnit>,
     /// What the `Vh` units are relative to: feed it the render size
     /// (`DataGraph::render_size`).
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 

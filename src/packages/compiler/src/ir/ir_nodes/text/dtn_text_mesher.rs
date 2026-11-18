@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
@@ -14,6 +15,7 @@ pub struct DtnTextMesher {
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The canvas to center the text in: feed it the render size
     /// (`DataGraph::render_size`).
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 

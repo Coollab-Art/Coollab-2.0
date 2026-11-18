@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
@@ -25,6 +26,7 @@ const DARK_GREY: ColorValue = ColorValue {
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnWireframeRenderer {
     pub label: Option<String>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
     pub eye_pos: InputPin<DtyVector3>,

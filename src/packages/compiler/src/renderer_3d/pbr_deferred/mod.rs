@@ -1,3 +1,4 @@
+use slots::InheritedRole;
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
@@ -54,6 +55,7 @@ struct IblResources {
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
     pub view_proj: InputPin<DtyMatrix4>,
     pub eye_pos: InputPin<DtyVector3>,
