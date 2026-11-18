@@ -140,5 +140,5 @@ Purely cosmetic conventions - they don't change behavior, they keep the codebase
 
 ### Workflow
 
-- **Don't run `cargo clippy` mid-task** - `/end-session-recap` runs it once at the end. Plain `cargo build` already surfaces compiler warnings; clippy adds the lint pass on top and belongs at the recap boundary
+- **Don't run `cargo clippy` mid-task** - `/end-session-recap` runs it once at the end. `cargo check -p <crate>` already surfaces compiler warnings; clippy adds the lint pass on top and belongs at the recap boundary
 - **Don't format mid-task either** - `/end-session-recap` formats every changed file once, at the end, so the diff the user reviews doesn't churn. **Never run `cargo fmt --all`**, nor bare `cargo fmt` from `src/`: it also formats the path dependencies, the `naga` fork among them. If it happens anyway, revert with `git -C src-external/<fork> checkout -- .`. No check can guard this: `rustfmt.toml`'s `ignore` key is nightly-only.

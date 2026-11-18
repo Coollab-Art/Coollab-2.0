@@ -110,6 +110,8 @@ Run the sections in this order:
 7. **Commit**.
 8. **Splits** last - each lands as a commit of its own.
 
+Overlap what doesn't share a resource: launch the test sweep's cargo commands in the background at the start, one after the other (never two cargo at once), and do the writing of steps 2, 4 and 5 while they run. Once the code review starts, fork the writing still left (a fork inherits this conversation, which the post-mortem and vault notes need) and triage the review meanwhile. The commit waits for both.
+
 ## 10. Tone
 
 Be terse. The orchestrator's job is to *route*, not to write. When dispatching, pass the relevant context to the specialized command - don't restate its rules here.
