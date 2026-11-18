@@ -86,12 +86,9 @@ fn main(
         out.albedo_metallic = vec4<f32>(0.0);
         out.normal_roughness = vec4<f32>(0.0);
         
-        // TODO(Color) the composite is linear, and tonemapped after: an
-        // unlit colour encoded here is encoded twice.
+        // Linear, like the lit composite: the root encodes it.
         let linear_color = material.base_color.rgb * bc_tex.rgb;
-        let final_color = pow(linear_color, vec3<f32>(1.0 / 2.2));
-        
-        out.composite = vec4<f32>(final_color, 1.0);
+        out.composite = vec4<f32>(linear_color, 1.0);
         out.world_position = vec4<f32>(in.world_position.xyz, 1.0);
     } else {
         out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
