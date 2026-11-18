@@ -516,12 +516,12 @@ mod tests {
         (Document::new(), NodeIdMinter::new().unwrap())
     }
 
-    /// `post.fs` declares an audio input and an image one, and the compiler
+    /// `audio.fs` declares an audio input and an image one, and the compiler
     /// gives a pin to only the image - so the editor draws only the image.
     #[test]
     fn an_audio_input_declares_no_pin() {
         let (mut document, mut minter) = document();
-        let post = place(&mut document, &mut minter, "post.fs");
+        let post = place(&mut document, &mut minter, "audio.fs");
         let names: Vec<&str> = document
             .node(post)
             .unwrap()

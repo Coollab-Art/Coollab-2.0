@@ -7,9 +7,23 @@ use egui::Pos2;
 use egui_noodle::Wire;
 use utils::Error;
 
+pub const POST_PROCESS: &str = r#"/*
+{
+  "DESCRIPTION": "post process",
+  "CATEGORIES": [],
+  "INPUTS": [
+{ "NAME": "inputImage", "TYPE": "image" }
+  ]
+}
+*/
+void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
+"#;
+
 /// Declares an audio input *before* the image one, so a translation that
 /// used positions in `meta.INPUTS` would wire the image to the wrong pin:
-/// the compiler declares no pin for an audio input.
+/// the compiler declares no pin for an audio input. Only for tests that never
+/// run it: running it opens the machine's microphone, and a machine without
+/// one (a CI runner) reports that as an error.
 pub const POST_PROCESS_WITH_AUDIO: &str = r#"/*
 {
   "DESCRIPTION": "post process",
@@ -117,7 +131,10 @@ pub fn library() -> SceneLibrary {
         .add_or_replace_isf(&entry_id("generator.fs"), GENERATOR.into())
         .unwrap();
     library
-        .add_or_replace_isf(&entry_id("post.fs"), POST_PROCESS_WITH_AUDIO.into())
+        .add_or_replace_isf(&entry_id("post.fs"), POST_PROCESS.into())
+        .unwrap();
+    library
+        .add_or_replace_isf(&entry_id("audio.fs"), POST_PROCESS_WITH_AUDIO.into())
         .unwrap();
     library
         .add_or_replace_isf(
