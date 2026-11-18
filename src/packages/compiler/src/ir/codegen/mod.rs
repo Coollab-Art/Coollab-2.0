@@ -316,9 +316,7 @@ impl Codegen<'_> {
                     .map(|role| {
                         role_inputs
                             .iter()
-                            .position(|input| {
-                                input.role.as_ref().and_then(Role::inherited) == Some(role)
-                            })
+                            .position(|input| input.plays(role))
                             .with_internal_context(|| {
                                 format!("a container has no pin of the {role} role its body reads")
                             })

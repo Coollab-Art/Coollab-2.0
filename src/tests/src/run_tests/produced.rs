@@ -129,7 +129,7 @@ pub(crate) fn advance(
     Ok(match render_size {
         Some(render_size) => Frame::Image {
             image: runtime
-                .render::<Await>(simulation, blackboard, &roles, render_size, profiler)
+                .render::<Await>(simulation, blackboard, &roles, profiler)
                 .and_then(|render| render.into_done())
                 .context("Failed to render")?,
             rendered_size: render_size,

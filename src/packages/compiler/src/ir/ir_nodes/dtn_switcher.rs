@@ -8,7 +8,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
-use slots::{InheritedRole, Role};
+use slots::InheritedRole;
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -182,12 +182,7 @@ impl TypedDataNode for DtnSwitcher {
         let render_size = self
             .role_inputs
             .iter()
-            .find(|input| {
-                matches!(
-                    input.role,
-                    Some(Role::Inherited(InheritedRole::RenderSize { .. }))
-                )
-            })
+            .find(|input| input.plays(&InheritedRole::render_size()))
             .internal_context("a switcher has a render size pin")?
             .require_producer()?
             .try_typed::<DtyImageSize>()?;

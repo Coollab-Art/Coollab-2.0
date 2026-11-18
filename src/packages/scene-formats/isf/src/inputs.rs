@@ -13,32 +13,20 @@ use glsl_utils::ubo_encoding;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
-/// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
-pub(super) fn add_builtin_isf_uniforms(
-    variables_read: &HashSet<String>,
-    id_scope: &str,
-    current_date: Option<OutputPin<DtyDate>>,
-    uniform_block: &mut GlslUniformBlock,
-    graph: &mut IrGraph,
-) -> Result<()> {
-    uniform_block.add_builtins(
-        graph,
-        variables_read,
-        &[
-            (BuiltinUniform::Time, "TIME"),
-            (BuiltinUniform::TimeDelta, "TIMEDELTA"),
-            (BuiltinUniform::FrameIndex, "FRAMEINDEX"),
-            (BuiltinUniform::Date, "DATE"),
-        ],
-        id_scope,
-        current_date,
-    )
-}
+/// The builtins an ISF reads, by their ISF names. TIMEDELTA, DATE, FRAMEINDEX
+/// and IMG_SIZE were introduced in the ISF v2 spec, but the official
+/// implementation (VVISFKit) defines them for v1 too - so we do the same. See
+/// `20-ISF Versions.md`.
+pub(super) const ISF_BUILTINS: &[(BuiltinUniform, &str)] = &[
+    (BuiltinUniform::Time, "TIME"),
+    (BuiltinUniform::TimeDelta, "TIMEDELTA"),
+    (BuiltinUniform::FrameIndex, "FRAMEINDEX"),
+    (BuiltinUniform::Date, "DATE"),
+];
 
 pub(super) fn add_isf_variable_inputs(
     isf: &isf::ParsedIsf,

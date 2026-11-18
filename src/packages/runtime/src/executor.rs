@@ -445,7 +445,7 @@ impl Runtime {
 
     /// Renders `simulation` as its last step left it, given what `roles`
     /// gives (an export answers the render size with its own), fitted to
-    /// `fit_to`, the sink's size, usually the size `roles` gives; `None` for a graph with no output node, which has no
+    /// the render size `roles` gives; `None` for a graph with no output node, which has no
     /// image to show - or, [`LiveEvaluation::Loading`], none to show yet.
     /// What degrades the render is dropped: the warnings shown are the
     /// step's (`Simulation::warnings`). Publishes no op output, and what it
@@ -460,7 +460,6 @@ impl Runtime {
         simulation: &Simulation,
         variables: &dyn VariableStore,
         roles: RoleProvider<'_>,
-        fit_to: ImageSize,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
         // TODO(Slots) the sinks fit what reaches them, each with its own
@@ -468,7 +467,7 @@ impl Runtime {
         // Enforce the invariant that the graph always outputs an image at the
         // requested size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
-        // them into `fit_to` here, in one place, instead of injecting a resize node
+        // them into the render size here, in one place, instead of injecting a resize node
         // into the graph, kept like an op's output so a still graph resizes it once.
         // See `81-Render Size at the Output Boundary.md`.
         let fit_to_render_size = ResizeBehaviour {
@@ -481,11 +480,17 @@ impl Runtime {
             roles,
             profiler,
             |output, ctx| match output.map(|output| output.data.data) {
-                Some(Data::Image(image_data)) => Ok(Some(image_data.fitted_to_render_size(
-                    fit_to,
-                    fit_to_render_size,
-                    ctx,
-                )?)),
+                Some(Data::Image(image_data)) => {
+                    let Value::ImageSize(render_size) = roles(&InheritedRole::render_size())?
+                    else {
+                        return Err(internal_error!("a render size is an image size"));
+                    };
+                    Ok(Some(image_data.fitted_to_render_size(
+                        render_size.0,
+                        fit_to_render_size,
+                        ctx,
+                    )?))
+                }
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
             },

@@ -2,17 +2,16 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::{IsfParameters, add_isf_nodes};
+use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
-use compiler::declare_role_parameters;
-use compiler::ir::{DtnParameterDyn, IrGraph, codegen};
+use compiler::declare_parameters;
+use compiler::ir::{IrGraph, codegen};
 use runtime::operations::Module;
-use runtime::operations::prelude::DataType;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::{Interface, Role};
-use std::collections::{BTreeMap, HashMap};
+use slots::Interface;
+use std::collections::BTreeMap;
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt};
@@ -136,7 +135,8 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        Ok((interface_of(&isf, self.vertex.as_deref())?.0, isf.warnings))
+        let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
+        Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
     }
 
     /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
@@ -145,47 +145,22 @@ impl SceneFormat for IsfSource<FileOnDisk> {
     /// parallel, each on a slice of `task`.
     async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        let (interface, isf_names) = interface_of(&isf, self.vertex.as_deref())?;
+        let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
+        let (interface, isf_names) = interface_of(&isf, &stages.variables_read)?;
         let mut graph = IrGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
-        // its `i`th argument; the shader reads it by its ISF name, the passes
-        // and the builtins a role's by its role. Its roles come last.
-        let mut input_producers = HashMap::new();
-        let mut roles = Vec::new();
-        for (index, (slot, isf_name)) in interface.inputs.iter().zip(isf_names).enumerate() {
-            match isf_name {
-                Some(isf_name) => {
-                    let data_type = DataType::Slot(slot.contract.slot_type.clone());
-                    let mut parameter = DtnParameterDyn::new(index, data_type);
-                    parameter.role = slot.contract.role.clone();
-                    input_producers.insert(isf_name, graph.add_node(parameter));
-                }
-                None => roles.push(
-                    slot.contract
-                        .role
-                        .as_ref()
-                        .and_then(Role::inherited)
-                        .cloned()
-                        .internal_context(
-                            "an ISF input with no ISF name plays an inherited role",
-                        )?,
-                ),
-            }
-        }
-        let first_role_index = interface.inputs.len() - roles.len();
-        let role_producers = declare_role_parameters(&mut graph, &roles, first_role_index)?;
+        // its `i`th argument; the shader reads an ISF input by its ISF name, the
+        // passes and the builtins a role by its role.
+        let (inputs, roles) = declare_parameters(&mut graph, &interface.inputs);
         let parameters = IsfParameters {
-            inputs: input_producers,
-            render_size: role_producers
-                .render_size
-                .internal_context("an ISF scene takes the render size")?,
-            current_date: role_producers.current_date,
+            inputs: isf_names.into_iter().zip(inputs).collect(),
+            roles,
         };
         let (image, mut warnings) = add_isf_nodes(
             task,
             &mut graph,
             &isf,
-            self.vertex.as_deref(),
+            stages,
             &self.files,
             id_scope,
             &parameters,

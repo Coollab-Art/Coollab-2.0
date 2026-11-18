@@ -7,8 +7,8 @@ use crate::pin::{
 use crate::roles::{connect_role_inputs, role_input};
 use runtime::operations::prelude::{DtyImageSize, WithDataType};
 use slots::InheritedRole;
-use utils::OptionExt;
-use utils::Result;
+use std::collections::HashMap;
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
 /// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a node
@@ -36,7 +36,10 @@ pub struct DataGraph {
     role_parameters: Vec<InputPin<TypedAtConstruction>>,
     /// Which of `nodes` read which parameter: a graph nested in another reads
     /// what its parent plugged into the parameter instead.
-    parameter_nodes: Vec<(NodeIndex, ParameterRef)>,
+    parameter_nodes: HashMap<NodeIndex, ParameterRef>,
+    /// Why a node's role pin could not be forwarded when it was added
+    /// (`add_node` returns no `Result`): the expansion reports it.
+    forwarding_error: Option<Error>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
     outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -113,7 +116,7 @@ impl DataGraph {
             .push(InputPin::new_typed(name, T::data_type()));
         let producer = self.add_node(DtnParameter::<T>::new(index));
         self.parameter_nodes
-            .push((producer.address.node, ParameterRef::Positional(index)));
+            .insert(producer.address.node, ParameterRef::Positional(index));
         producer
     }
 
@@ -143,7 +146,7 @@ impl DataGraph {
         let position = match self
             .role_parameters
             .iter()
-            .position(|parameter| parameter.role == input.role)
+            .position(|parameter| parameter.plays(role))
         {
             Some(position) => position,
             None => {
@@ -151,13 +154,21 @@ impl DataGraph {
                 self.role_parameters.len() - 1
             }
         };
+        let parameter = ParameterRef::Role(position);
+        if let Some((&node, _)) = self
+            .parameter_nodes
+            .iter()
+            .find(|&(_, read)| *read == parameter)
+        {
+            let address = OutputPinAddress { node, output: 0 };
+            return OutputPin::new_typed(address, input.data_type());
+        }
         // A placeholder: its index is known once every positional parameter
         // is, at expansion (`expand_children`).
-        let mut parameter = DtnParameterDyn::new(position, input.data_type());
-        parameter.role = input.role;
-        let producer = self.add_node(parameter);
-        self.parameter_nodes
-            .push((producer.address.node, ParameterRef::Role(position)));
+        let mut node = DtnParameterDyn::new(position, input.data_type());
+        node.role = input.role;
+        let producer = self.add_node(node);
+        self.parameter_nodes.insert(producer.address.node, parameter);
         producer
     }
 
@@ -170,9 +181,11 @@ impl DataGraph {
         // should declare its own render size, for the outputs it plugs them
         // into.
         let forwarded = connect_role_inputs(node, |role| Some(self.role_parameter(role)));
-        // Only a pin of the role's type is given its parameter, which then
-        // plugs into it.
-        debug_assert!(forwarded.is_ok(), "{forwarded:?}");
+        if let Err(error) = forwarded
+            && self.forwarding_error.is_none()
+        {
+            self.forwarding_error = Some(error);
+        }
     }
 
     /// Set the single (primary) output, named `"output"`.
@@ -196,16 +209,12 @@ impl DataGraph {
         nodes: Vec<Box<dyn ErasedDataNode>>,
         parameters: &[InputPin<TypedAtConstruction>],
         role_parameters: &[InputPin<TypedAtConstruction>],
-        parameter_nodes: &[(NodeIndex, ParameterRef)],
+        parameter_nodes: &HashMap<NodeIndex, ParameterRef>,
         graph: &mut IrGraph,
     ) -> Result<Vec<OutputPins>> {
         let mut expanded: Vec<OutputPins> = Vec::with_capacity(nodes.len());
         for (index, mut node) in nodes.into_iter().enumerate() {
-            let parameter = parameter_nodes
-                .iter()
-                .find(|(node, _)| node.0 == index)
-                .map(|&(_, parameter)| parameter);
-            if let Some(parameter) = parameter {
+            if let Some(&parameter) = parameter_nodes.get(&NodeIndex(index)) {
                 let pin = match parameter {
                     ParameterRef::Positional(position) => parameters.get(position),
                     ParameterRef::Role(position) => role_parameters.get(position),
@@ -291,8 +300,12 @@ impl TypedDataNode for DataGraph {
             parameters,
             role_parameters,
             parameter_nodes,
+            forwarding_error,
             ..
         } = self;
+        if let Some(error) = forwarding_error {
+            return Err(error).context("forwarding a node's role pin to the graph's parameter");
+        }
         let expanded = Self::expand_children(
             nodes,
             &parameters,

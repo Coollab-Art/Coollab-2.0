@@ -32,8 +32,9 @@ pub struct CallableScene {
 
 impl CallableScene {
     /// The scene `id` of `source`, named `name`, which also scopes the
-    /// variable ids it declares: its interface read now, which is cheap, its
-    /// compile left for the first compile of a graph placing it.
+    /// variable ids it declares: its interface read now (a GLSL scene's
+    /// parses its code, to find the builtins it reads), its compile left for
+    /// the first compile of a graph placing it.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
         id: SceneId,
         name: impl Into<String>,

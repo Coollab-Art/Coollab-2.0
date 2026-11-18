@@ -437,7 +437,6 @@ fn render_at(
             simulation,
             blackboard,
             &roles_at(render_size),
-            render_size,
             None,
         )
         .unwrap()

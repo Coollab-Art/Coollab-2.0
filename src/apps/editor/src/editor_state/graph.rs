@@ -395,7 +395,7 @@ impl EditorState {
         let roles = role_values(render_size, runtime::wall_clock_date());
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped.and_then(|_| {
-            runtime.render::<Live>(simulation, blackboard, &roles, render_size, Some(profiler))
+            runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler))
         });
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.

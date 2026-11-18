@@ -127,7 +127,7 @@ fn live_frame(
         )
         .unwrap();
     let rendered = runtime
-        .render::<Live>(simulation, blackboard, &roles_at(size()), size(), None)
+        .render::<Live>(simulation, blackboard, &roles_at(size()), None)
         .unwrap();
     let loading = matches!(rendered, LiveEvaluation::Loading(_));
     assert_eq!(loading, matches!(stepped, LiveEvaluation::Loading(_)));
@@ -495,7 +495,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     // The step pending twice was finished twice: one step.
     assert_eq!(simulation.state.step_count, 1);
     let image = runtime
-        .render::<Await>(&simulation, &blackboard, &roles_at(size()), size(), None)
+        .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap()
@@ -797,7 +797,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
             .unwrap();
         assert!(matches!(stepped, LiveEvaluation::Loading(())));
         runtime
-            .render::<Live>(&simulation, &blackboard, &roles_at(size()), size(), None)
+            .render::<Live>(&simulation, &blackboard, &roles_at(size()), None)
             .unwrap();
     }
     // The size, asked for in the two frames before, was published by the

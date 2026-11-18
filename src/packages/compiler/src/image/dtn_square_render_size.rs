@@ -2,23 +2,15 @@ use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use slots::{InheritedRole, Role};
+use slots::InheritedRole;
 use utils::Result;
 
 /// A render size of height x height
 #[derive(Debug, Clone, DataNode)]
-#[data_node(no_default)]
 pub struct DtnSquareRenderSize {
     pub label: Option<String>,
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
-}
-
-impl Default for DtnSquareRenderSize {
-    fn default() -> Self {
-        let mut node = dtn_square_render_size_with_pins!({ label: None });
-        node.render_size.role = Some(Role::Inherited(InheritedRole::render_size()));
-        node
-    }
 }
 
 impl DtnSquareRenderSize {

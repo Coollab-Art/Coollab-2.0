@@ -31,7 +31,9 @@ pub fn unshadowed_variables_read(translation_unit: &ast::TranslationUnit) -> Has
         &mut translation_unit.clone(),
         InitializerScope::IncludesDeclaredNames,
         |name| {
-            read.insert(name.to_owned());
+            if !read.contains(name) {
+                read.insert(name.to_owned());
+            }
             None
         },
     );

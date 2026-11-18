@@ -22,7 +22,7 @@ The render size and the date used to reach an op from outside every function: `O
 
 **The driver answers per role, vs a struct or a role-keyed map of arguments.** `step` and `render` take a `RoleProvider`, a closure asked once for each role parameter the entry function reads: a still image reading no render size is never asked one, and each driver matches every inherited role explicitly (an error arm for one it doesn't give yet), so adding a role makes each driver decide. A `RoleArguments` map with typed setters was rejected: computed whether read or not, with a forgotten role found only at runtime.
 
-**`render` takes its own role values, vs reusing the last step's.** An export renders the preview's state at its own size without stepping it (`preview_png.rs`), which "render takes none" could not express. The output fit keeps a separate `fit_to` size until the sinks fit what reaches them: it is the sink's size, not a role.
+**`render` takes its own role values, vs reusing the last step's.** An export renders the preview's state at its own size without stepping it (`preview_png.rs`), which "render takes none" could not express. ~~The output fit keeps a separate `fit_to` size until the sinks fit what reaches them: it is the sink's size, not a role.~~ The output fit reads the render size the render is given: every driver passed the same size twice, and the sinks take the fit over in step 5 anyway.
 
 **A pin carries a role, vs a whole slot contract.** Forwarding is the only reader, and it reads the role alone. The id would repeat the pin's name, the encodings have no reader before the conversion ops exist, and the type is the pin's `DataType` already.
 

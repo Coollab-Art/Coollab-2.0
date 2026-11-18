@@ -5,30 +5,19 @@ use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use compiler::{Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
-use slots::{InheritedRole, Role};
+use slots::InheritedRole;
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
 #[derive(Debug, Clone, DataNode)]
-#[data_node(no_default)]
 pub struct DtnSideBySide {
     pub label: Option<String>,
     images: Vec<InputPin<DtyImage>>,
     /// What its compositing pass renders at.
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
-}
-
-impl Default for DtnSideBySide {
-    fn default() -> Self {
-        let mut node = dtn_side_by_side_with_pins!({
-            label: None,
-            images: Vec::new(),
-        });
-        node.render_size.role = Some(Role::Inherited(InheritedRole::render_size()));
-        node
-    }
 }
 
 impl DtnSideBySide {
@@ -121,10 +110,10 @@ void main() {{
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;
         }
-        let roles = RoleProducers {
-            render_size: Some(self.render_size.require_producer()?),
-            current_date: None,
-        };
+        let roles = RoleProducers::new().with(
+            InheritedRole::render_size(),
+            self.render_size.require_producer()?,
+        );
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
         graph.add_node(call).try_typed()
     }

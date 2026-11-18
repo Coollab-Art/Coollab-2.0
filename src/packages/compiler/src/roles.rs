@@ -5,10 +5,12 @@
 use crate::Callee;
 use crate::data_graph::DataNode;
 use crate::ir::{DtnParameterDyn, IrGraph};
-use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyDate, DtyImageSize};
-use slots::{InheritedRole, Role};
-use utils::{Result, internal_error};
+use crate::pin::{
+    InputPin, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction,
+};
+use runtime::operations::prelude::{DataType, WithDataType};
+use slots::{InheritedRole, InputSlot, Role};
+use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
 pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
@@ -57,62 +59,57 @@ pub fn connect_role_inputs(
 
 /// What plays each inherited role a builder reads or wires: a unit's role
 /// parameters, for a format whose code reads them by role.
-#[derive(Debug, Clone, Copy)]
-pub struct RoleProducers {
-    pub render_size: Option<OutputPin<DtyImageSize>>,
-    pub current_date: Option<OutputPin<DtyDate>>,
-}
+#[derive(Debug, Clone, Default)]
+pub struct RoleProducers(Vec<(InheritedRole, OutputPin<TypedAtConstruction>)>);
 
 impl RoleProducers {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// These, with `role` played by `producer`.
+    pub fn with(mut self, role: InheritedRole, producer: impl IntoOutputPin) -> Self {
+        self.0.push((role, producer.into_output_pin()));
+        self
+    }
+
     /// What plays `role`, for `connect_role_inputs`.
     pub fn producer_of(&self, role: &InheritedRole) -> Option<OutputPin<TypedAtConstruction>> {
-        match role {
-            InheritedRole::RenderSize { .. } => {
-                self.render_size.map(IntoOutputPin::into_output_pin)
-            }
-            InheritedRole::CurrentDate => self.current_date.map(IntoOutputPin::into_output_pin),
-            InheritedRole::CurrentTime
-            | InheritedRole::FrameDelta
-            | InheritedRole::FrameIndex
-            | InheritedRole::FrameRate
-            | InheritedRole::TimeJump
-            | InheritedRole::TickProgress => None,
-        }
+        self.0
+            .iter()
+            .find(|(played, _)| played == role)
+            .map(|(_, producer)| producer.clone())
+    }
+
+    /// What plays `role`, which the builder cannot do without.
+    pub fn required<K: StaticPinKind + WithDataType>(
+        &self,
+        role: &InheritedRole,
+    ) -> Result<OutputPin<K>> {
+        self.producer_of(role)
+            .with_internal_context(|| format!("nothing plays the {role} role"))?
+            .try_typed()
     }
 }
 
-/// Declares on `graph` one parameter per role of `roles`, the first at
-/// `first_index`: the role parameters a scene's interface lists after its
-/// positional inputs.
-pub fn declare_role_parameters(
+/// Declares on `graph` one parameter per input of `inputs`, parameter `i`
+/// reading input `i`: the producers of the inputs playing no inherited role,
+/// in order, and what plays each inherited role.
+pub fn declare_parameters(
     graph: &mut IrGraph,
-    roles: &[InheritedRole],
-    first_index: usize,
-) -> Result<RoleProducers> {
-    let mut producers = RoleProducers {
-        render_size: None,
-        current_date: None,
-    };
-    for (index, role) in (first_index..).zip(roles) {
-        let parameter = DtnParameterDyn::new(index, DataType::Slot(role.slot_type()))
-            .with_role(Role::Inherited(role.clone()));
+    inputs: &[InputSlot],
+) -> (Vec<OutputPin<TypedAtConstruction>>, RoleProducers) {
+    let mut positional = Vec::new();
+    let mut roles = RoleProducers::new();
+    for (index, slot) in inputs.iter().enumerate() {
+        let contract = &slot.contract;
+        let mut parameter = DtnParameterDyn::new(index, DataType::Slot(contract.slot_type.clone()));
+        parameter.role = contract.role.clone();
         let producer = graph.add_node(parameter);
-        match role {
-            InheritedRole::RenderSize { .. } => {
-                producers.render_size = Some(producer.try_typed()?);
-            }
-            InheritedRole::CurrentDate => producers.current_date = Some(producer.try_typed()?),
-            InheritedRole::CurrentTime
-            | InheritedRole::FrameDelta
-            | InheritedRole::FrameIndex
-            | InheritedRole::FrameRate
-            | InheritedRole::TimeJump
-            | InheritedRole::TickProgress => {
-                return Err(internal_error!(
-                    "no role parameter of the {role} role is produced yet"
-                ));
-            }
+        match contract.role.as_ref().and_then(Role::inherited) {
+            Some(role) => roles = roles.with(role.clone(), producer),
+            None => positional.push(producer),
         }
     }
-    Ok(producers)
+    (positional, roles)
 }

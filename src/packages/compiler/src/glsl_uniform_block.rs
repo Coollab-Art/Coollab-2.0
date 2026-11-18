@@ -5,11 +5,12 @@
 
 use crate::convert_to_if_needed;
 use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
+use crate::RoleProducers;
 use crate::pin::{IntoOutputPin, OutputPin};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, IntWidth};
+use slots::{Encoding, FloatWidth, InheritedRole, IntWidth};
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
 use variables::prelude::*;
@@ -22,6 +23,40 @@ pub enum BuiltinUniform {
     FrameRate,
     FrameIndex,
     Date,
+}
+
+impl BuiltinUniform {
+    /// The inherited role its value plays, which the unit reading it declares
+    /// a parameter of.
+    // TODO(Time) the time builtins become roles too (step 4 of the slots plan).
+    pub fn role(self) -> Option<InheritedRole> {
+        match self {
+            BuiltinUniform::Date => Some(InheritedRole::CurrentDate),
+            BuiltinUniform::Time
+            | BuiltinUniform::TimeDelta
+            | BuiltinUniform::FrameRate
+            | BuiltinUniform::FrameIndex => None,
+        }
+    }
+}
+
+/// The inherited roles the `builtins` among `variables_read` play, each once:
+/// the role parameters a unit reading them declares, which `add_builtins`
+/// then reads.
+pub fn builtin_roles_read(
+    variables_read: &HashSet<String>,
+    builtins: &[(BuiltinUniform, &str)],
+) -> Vec<InheritedRole> {
+    let mut roles = Vec::new();
+    for &(builtin, name) in builtins {
+        if let Some(role) = builtin.role()
+            && variables_read.contains(name)
+            && !roles.contains(&role)
+        {
+            roles.push(role);
+        }
+    }
+    roles
 }
 
 /// The fields of a uniform block, as GLSL declarations, and the producer
@@ -58,15 +93,15 @@ impl GlslUniformBlock {
     /// is among the `variables_read` by the shader
     /// (`glsl_utils::unshadowed_variables_read`): only those, since a field
     /// fed by the time re-renders the shader every frame. `id_scope` scopes
-    /// the variables they read. `current_date` must be `Some` when the shader
-    /// reads a date builtin.
+    /// the variables they read; `roles` plays the roles they read
+    /// (`builtin_roles_read`).
     pub fn add_builtins(
         &mut self,
         graph: &mut IrGraph,
         variables_read: &HashSet<String>,
         builtins: &[(BuiltinUniform, &str)],
         id_scope: &str,
-        current_date: Option<OutputPin<DtyDate>>,
+        roles: &RoleProducers,
     ) -> Result<()> {
         // Made on first need, and shared by every field derived from it.
         let mut time: Option<OutputPin<DtyTime>> = None;
@@ -101,11 +136,11 @@ impl GlslUniformBlock {
                 ),
                 BuiltinUniform::Date => (
                     Encoding::Vector4(FloatWidth::F32),
-                    current_date
+                    roles
+                        .producer_of(&InheritedRole::CurrentDate)
                         .with_internal_context(|| {
                             format!("the code reads {name}, but its unit declares no current date")
-                        })?
-                        .into_output_pin(),
+                        })?,
                 ),
             };
             self.add_field(graph, encoding, name, producer)?;
@@ -151,7 +186,13 @@ mod tests {
         let variables_read = variables_read.iter().map(|&name| name.to_owned()).collect();
         let mut block = GlslUniformBlock::new();
         block
-            .add_builtins(&mut IrGraph::new(), &variables_read, ISF_NAMES, "scope", None)
+            .add_builtins(
+                &mut IrGraph::new(),
+                &variables_read,
+                ISF_NAMES,
+                "scope",
+                &RoleProducers::new(),
+            )
             .unwrap();
         block.producers.into_iter().map(|(name, _)| name).collect()
     }

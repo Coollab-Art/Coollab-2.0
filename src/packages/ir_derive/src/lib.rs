@@ -38,6 +38,8 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   (`color: InputPin::new("color")`), for any node that has such a pin - opt
 ///   out with `#[data_node(no_default)]` when another field has no `Default` of its
 ///   own or wants a non-default value;
+/// - a pin field marked `#[data_node(inherited_role = <InheritedRole expression>)]`
+///   plays that role in both, which its graph forwards (`DataGraph::add_node`);
 /// - a `<snake_case_name>_with_pins!` macro injecting those same initializers into
 ///   a struct literal, plus `None` for every optional pin, for exactly those
 ///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
@@ -81,9 +83,9 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
         }
     };
 
-    let pin_fields: Vec<(&syn::Ident, PinShape)> = fields
+    let pin_fields: Vec<(&syn::Field, PinShape)> = fields
         .iter()
-        .filter_map(|field| Some((field.ident.as_ref()?, field_pin_shape(field)?)))
+        .filter_map(|field| Some((field, field_pin_shape(field)?)))
         .collect();
     let injected_pins = with_pins_initializers(&pin_fields);
     let has_plain_pin = pin_fields
@@ -173,7 +175,7 @@ enum Access {
 
 /// One push/extend per pin field, in declaration order.
 fn pin_enumeration(
-    pin_fields: &[(&syn::Ident, PinShape)],
+    pin_fields: &[(&syn::Field, PinShape)],
     access: Access,
 ) -> Vec<proc_macro2::TokenStream> {
     let (reference, cast, vec_iter) = match access {
@@ -190,6 +192,7 @@ fn pin_enumeration(
     };
     pin_fields
         .iter()
+        .map(|(field, shape)| (&field.ident, shape))
         .map(|(field, shape)| match shape {
             PinShape::One => quote! { pins.push(#reference self.#field as #cast); },
             PinShape::Optional => quote! {
@@ -211,25 +214,61 @@ fn pin_enumeration(
 /// two can't drift, and each optional pin as `None` - the only state one can start in,
 /// since its `set_<field>` is the only way it comes into being. `Vec` pins are absent;
 /// their contents come from the data the constructor is holding.
-fn with_pins_initializers(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
+fn with_pins_initializers(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
         .filter_map(|(field, shape)| match shape {
-            PinShape::One => {
-                Some(quote! { #field: ::compiler::pin::InputPin::new(stringify!(#field)) })
+            PinShape::One => Some(plain_pin_initializer(field)),
+            PinShape::Optional => {
+                let ident = &field.ident;
+                Some(quote! { #ident: ::core::option::Option::None })
             }
-            PinShape::Optional => Some(quote! { #field: ::core::option::Option::None }),
             PinShape::Many | PinShape::ManyNested { .. } => None,
         })
         .collect()
 }
 
+/// A plain pin's field initializer: named from its field identifier, playing
+/// the role its `inherited_role` attribute gives, if any.
+fn plain_pin_initializer(field: &syn::Field) -> proc_macro2::TokenStream {
+    let ident = &field.ident;
+    let pin = quote! { ::compiler::pin::InputPin::new(stringify!(#ident)) };
+    match inherited_role(&field.attrs) {
+        Ok(Some(role)) => quote! { #ident: #pin.with_role(::slots::Role::Inherited(#role)) },
+        Ok(None) => quote! { #ident: #pin },
+        Err(error) => error.to_compile_error(),
+    }
+}
+
+/// The expression of a `#[data_node(inherited_role = ..)]` attribute, if present.
+fn inherited_role(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
+    let mut found = None;
+    for attr in attrs {
+        if !attr.path().is_ident("data_node") {
+            continue;
+        }
+        attr.parse_nested_meta(|meta| {
+            if meta.path.is_ident("inherited_role") {
+                found = Some(meta.value()?.parse()?);
+            } else if meta.input.peek(syn::Token![=]) {
+                // Another flag's value (`pin_in = ".."`): skip it.
+                let _: syn::Lit = meta.value()?.parse()?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(found)
+}
+
 /// The field identifier of every pin named after one, for `DECLARED_PIN_NAMES`.
-fn declared_pin_names(pin_fields: &[(&syn::Ident, PinShape)]) -> Vec<proc_macro2::TokenStream> {
+fn declared_pin_names(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
         .filter(|(_, shape)| !matches!(shape, PinShape::Many | PinShape::ManyNested { .. }))
-        .map(|(field, _)| quote! { stringify!(#field) })
+        .map(|(field, _)| {
+            let ident = &field.ident;
+            quote! { stringify!(#ident) }
+        })
         .collect()
 }
 
@@ -244,9 +283,7 @@ fn generated_default(
     let field_defaults = fields.iter().map(|field| {
         let ident = &field.ident;
         match pin_shape(&field.ty) {
-            Some(PinShape::One) => {
-                quote! { #ident: ::compiler::pin::InputPin::new(stringify!(#ident)) }
-            }
+            Some(PinShape::One) => plain_pin_initializer(field),
             _ => quote! { #ident: ::core::default::Default::default() },
         }
     });

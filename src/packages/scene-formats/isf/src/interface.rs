@@ -2,12 +2,12 @@
 //! and an effect's inputs become archetype roles here, so nothing downstream
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
-use super::compile::{
-    determine_passes, parse_and_adapt_isf_glsl, pass_output_format, variables_read,
-};
-use super::inputs::value_metadata_of_input_type;
+use super::compile::{determine_passes, pass_output_format};
+use super::inputs::{ISF_BUILTINS, value_metadata_of_input_type};
 use super::parse as isf;
+use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
+use std::collections::HashSet;
 use slots::prelude::ValueMetadata;
 use slots::{
     Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
@@ -23,18 +23,17 @@ const COLOR_ENCODING: Encoding = Encoding::Color {
 };
 
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
-/// role its code reads (the render size always, the date when it reads
-/// `DATE`), then the image it outputs - and the ISF name of each input slot
-/// its shader reads it by, `None` for a role's. A slot's id is its ISF name
-/// normalized.
+/// role its code reads (`roles_read`, from the `variables_read` by its
+/// stages), then the image it outputs - and the ISF name each slot of an ISF
+/// input is read by, in order. A slot's id is its ISF name normalized.
 pub(crate) fn interface_of(
     isf: &isf::ParsedIsf,
-    vertex: Option<&str>,
-) -> Result<(Interface, Vec<Option<String>>)> {
+    variables_read: &HashSet<String>,
+) -> Result<(Interface, Vec<String>)> {
     let inputs = &isf.header.INPUTS;
     let archetype = archetype_of(inputs);
     let output_id = SlotId::new("image")?;
-    let role_inputs = roles_read(isf, vertex)?
+    let role_inputs = roles_read(variables_read)
         .into_iter()
         .map(InputSlot::of_inherited_role)
         .collect::<Result<Vec<_>>>()?;
@@ -52,13 +51,10 @@ pub(crate) fn interface_of(
             input_slot(input, id, role).with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
-            isf_names.push(Some(input.NAME.clone()));
+            isf_names.push(input.NAME.clone());
         }
     }
-    for slot in role_inputs {
-        input_slots.push(slot);
-        isf_names.push(None);
-    }
+    input_slots.extend(role_inputs);
     let output = {
         let last_pass = determine_passes(isf)
             .pop()
@@ -78,21 +74,11 @@ pub(crate) fn interface_of(
 }
 
 /// The inherited roles the code reads: its passes always render at the
-/// render size, and it reads the date through `DATE`, in either stage, as
-/// its compile finds it.
-pub(crate) fn roles_read(
-    isf: &isf::ParsedIsf,
-    vertex: Option<&str>,
-) -> Result<Vec<InheritedRole>> {
-    let fragment = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-    let vertex = vertex
-        .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
-        .transpose()?;
+/// render size, and its builtins read theirs (the date through `DATE`).
+fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
     let mut roles = vec![InheritedRole::render_size()];
-    if variables_read(&fragment, vertex.as_ref()).contains("DATE") {
-        roles.push(InheritedRole::CurrentDate);
-    }
-    Ok(roles)
+    roles.extend(builtin_roles_read(variables_read, ISF_BUILTINS));
+    roles
 }
 
 /// The kind of shader the ISF spec infers from the names of its inputs: a
@@ -196,16 +182,23 @@ fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compile::ParsedStages;
     use crate::parse_isf;
     use slots::Archetype;
 
-    fn interface(inputs: &str) -> (Interface, Vec<Option<String>>) {
+    fn interface(inputs: &str) -> (Interface, Vec<String>) {
         interface_with_code(inputs, "gl_FragColor = vec4(0.0);")
     }
 
-    fn interface_with_code(inputs: &str, main: &str) -> (Interface, Vec<Option<String>>) {
+    fn interface_with_code(inputs: &str, main: &str) -> (Interface, Vec<String>) {
         let source = format!(r#"/*{{ "INPUTS": [{inputs}] }}*/ void main() {{ {main} }}"#);
-        interface_of(&parse_isf(&source).unwrap(), None).unwrap()
+        interface_of_source(&source)
+    }
+
+    fn interface_of_source(source: &str) -> (Interface, Vec<String>) {
+        let isf = parse_isf(source).unwrap();
+        let stages = ParsedStages::parse(isf.code, None).unwrap();
+        interface_of(&isf, &stages.variables_read).unwrap()
     }
 
     #[test]
@@ -248,11 +241,7 @@ mod tests {
             .map(|input| input.contract.id.as_str())
             .collect();
         assert_eq!(ids, ["my_input", "my_input_2", "image_2", "render_size"]);
-        assert_eq!(
-            names,
-            [Some("myInput"), Some("my_input"), Some("image"), None]
-                .map(|name| name.map(str::to_owned))
-        );
+        assert_eq!(names, ["myInput", "my_input", "image"]);
     }
 
     /// Its passes render at the render size, so it always takes one; the date
@@ -290,7 +279,7 @@ mod tests {
             let source = format!(
                 r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
             );
-            let (interface, _) = interface_of(&parse_isf(&source).unwrap(), None).unwrap();
+            let (interface, _) = interface_of_source(&source);
             interface.outputs[0].contract.slot_type.clone()
         };
         assert_eq!(output_type("{}").single_kind(), None);

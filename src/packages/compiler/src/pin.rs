@@ -20,7 +20,7 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use slots::Role;
+use slots::{InheritedRole, Role};
 use slots::prelude::ValueMetadata;
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
@@ -290,6 +290,11 @@ impl<K: PinKind> InputPin<K> {
     pub fn with_role(mut self, role: Role) -> Self {
         self.role = Some(role);
         self
+    }
+
+    /// Whether the pin plays the inherited `role`.
+    pub fn plays(&self, role: &InheritedRole) -> bool {
+        self.role.as_ref().and_then(Role::inherited) == Some(role)
     }
 
     /// The same pin with its data type a value, every other field kept.

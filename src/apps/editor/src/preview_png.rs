@@ -51,7 +51,6 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             simulation,
                             blackboard,
                             &role_values(size, date),
-                            size,
                             None,
                         )?
                         .try_map(|image| {

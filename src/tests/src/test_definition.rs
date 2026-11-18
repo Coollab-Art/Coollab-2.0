@@ -9,7 +9,7 @@ use slots::InheritedRole;
 use slots::prelude::{DateValue, ImageSizeValue, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use utils::{ImageSize, OptionExt, number_of_digits};
+use utils::{ImageSize, OptionExt, ResultExt, number_of_digits};
 use variables::prelude::VariableId;
 
 /// What a test's graph produces, and so what its reference file is. Not declared
@@ -191,7 +191,7 @@ impl TestInputs {
                 .render_size
                 .map(|size| Value::ImageSize(ImageSizeValue(size)))
                 .context("the scene reads the render size, but it outputs a value, so it has none")
-                .map_err(|error| error.fix("output an image, or read no render size")),
+                .fix("output an image, or read no render size"),
             InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
             // TODO(Time) the test clock gives these.
             InheritedRole::CurrentTime

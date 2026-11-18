@@ -6,12 +6,12 @@ use compiler::image::rendered_image_slot;
 use compiler::ir::{DtnCall, DtnConstant, IrGraph, codegen};
 use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{
-    BuiltinUniform, Callee, GlslUniformBlock, connect_role_inputs, declare_role_parameters,
-    role_input,
+    BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read,
+    connect_role_inputs, declare_parameters, role_input,
 };
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyDate, DtyImage, DtyImageSize},
+    prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
@@ -20,7 +20,7 @@ use slots::{Encoding, FloatWidth};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result};
+use utils::{Error, Result};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{
@@ -34,6 +34,15 @@ use glsl_utils::{
 const UBO_NAME: &str = "_coollab_UniformBufferObject";
 const BIND_GROUP_INDEX: u32 = 0;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// The builtins a Shadertoy reads, by their Shadertoy names.
+const SHADERTOY_BUILTINS: &[(BuiltinUniform, &str)] = &[
+    (BuiltinUniform::Time, "iTime"),
+    (BuiltinUniform::TimeDelta, "iTimeDelta"),
+    (BuiltinUniform::FrameRate, "iFrameRate"),
+    (BuiltinUniform::FrameIndex, "iFrame"),
+    (BuiltinUniform::Date, "iDate"),
+];
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a node: its pins are the roles it reads (the render size, the date for
@@ -96,21 +105,29 @@ fn variables_read(shader_code: &str) -> Result<HashSet<String>> {
 }
 
 /// The inherited roles the shader reads: it always renders at the render
-/// size, and reads the date through `iDate`. Its compile declares one
-/// parameter per role, in this order.
+/// size, and its builtins read theirs (the date through `iDate`).
 fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
     let mut roles = vec![InheritedRole::render_size()];
-    if variables_read.contains("iDate") {
-        roles.push(InheritedRole::CurrentDate);
-    }
+    roles.extend(builtin_roles_read(variables_read, SHADERTOY_BUILTINS));
     roles
+}
+
+/// A shader reading `roles`: one input per role, the image it renders out.
+fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interface> {
+    // Shadertoy shaders output display colours, which an 8-bit target
+    // stores as they come.
+    let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
+    let mut interface = Interface::image_generator(image_type, Some(encoding))?;
+    for role in roles {
+        interface.inputs.push(InputSlot::of_inherited_role(role)?);
+    }
+    Ok(interface)
 }
 
 fn add_builtin_shadertoy_uniforms(
     variables_read: &HashSet<String>,
     id_scope: &str,
-    render_size: OutputPin<DtyImageSize>,
-    current_date: Option<OutputPin<DtyDate>>,
+    roles: &RoleProducers,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
@@ -121,19 +138,7 @@ fn add_builtin_shadertoy_uniforms(
     // uniform samplerXX iChannel0..3;          // input channel. XX = 2D/Cube
     // uniform float     iSampleRate;           // sound sample rate (i.e., 44100)
 
-    uniform_block.add_builtins(
-        graph,
-        variables_read,
-        &[
-            (BuiltinUniform::Time, "iTime"),
-            (BuiltinUniform::TimeDelta, "iTimeDelta"),
-            (BuiltinUniform::FrameRate, "iFrameRate"),
-            (BuiltinUniform::FrameIndex, "iFrame"),
-            (BuiltinUniform::Date, "iDate"),
-        ],
-        id_scope,
-        current_date,
-    )?;
+    uniform_block.add_builtins(graph, variables_read, SHADERTOY_BUILTINS, id_scope, roles)?;
 
     if variables_read.contains("iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
@@ -153,7 +158,7 @@ fn add_builtin_shadertoy_uniforms(
             graph,
             Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
-            render_size,
+            roles.required::<DtyImageSize>(&InheritedRole::render_size())?,
         )?;
     }
     Ok(())
@@ -194,25 +199,22 @@ impl TypedDataNode for DtnShadertoy {
     /// Appends a call of the shader, compiled with the graph: its GLSL
     /// compiles on a slice of the task compiling it, not here.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let roles = roles_read(&variables_read(&self.shader_code)?);
+        let roles = self
+            .role_inputs
+            .iter()
+            .filter_map(|pin| pin.role.as_ref().and_then(Role::inherited).cloned());
+        let interface = interface_of(roles)?;
         let shader_code: Arc<str> = self.shader_code.into();
         let callee = Callee::new("the Shadertoy shader", None, move |task| {
             let shader_code = shader_code.clone();
             Box::pin(async move { compile(&shader_code, task).await })
         });
-        // Shadertoy shaders output display colours, which an 8-bit target
-        // stores as they come.
-        let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
-        let mut interface = Interface::image_generator(image_type, Some(encoding))?;
-        for role in roles {
-            interface.inputs.push(InputSlot::of_inherited_role(role)?);
-        }
         let mut call = DtnCall::new(self.label, &interface, callee)?;
         // Its own role pins, passed on to the call's.
         connect_role_inputs(&mut call, |role| {
             self.role_inputs
                 .iter()
-                .find(|input| input.role.as_ref().and_then(Role::inherited) == Some(role))?
+                .find(|input| input.plays(role))?
                 .producer()
         })?;
         graph.add_node(call).try_typed()
@@ -227,19 +229,16 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     // Parse once and apply the foreign-GLSL fixes.
     let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
     let variables_read = unshadowed_variables_read(&fragment_unit);
-    // Its parameters, one per role it reads, in `roles_read`'s order.
-    let roles = declare_role_parameters(&mut graph, &roles_read(&variables_read), 0)?;
-    let render_size = roles
-        .render_size
-        .internal_context("a Shadertoy reads the render size")?;
+    // Its parameters, one per role it reads.
+    let (_, roles) = declare_parameters(&mut graph, &interface_of(roles_read(&variables_read))?.inputs);
+    let render_size = roles.required::<DtyImageSize>(&InheritedRole::render_size())?;
     let (fragment_shader, uniform_block) = {
         let fragment_code = ast::emit(&fragment_unit);
         let mut uniform_block = GlslUniformBlock::new();
         add_builtin_shadertoy_uniforms(
             &variables_read,
             id_scope,
-            render_size,
-            roles.current_date,
+            &roles,
             &mut uniform_block,
             &mut graph,
         )?;

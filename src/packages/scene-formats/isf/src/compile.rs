@@ -5,14 +5,14 @@
 
 use super::glsl_transforms::isf_v1_to_v2;
 use super::inputs::{
-    add_builtin_isf_uniforms, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
+    ISF_BUILTINS, add_imported_images, add_isf_audio_inputs, add_isf_image_inputs,
     add_isf_variable_inputs,
 };
 use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, compute_render_size_fields};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
-use compiler::GlslUniformBlock;
+use compiler::{GlslUniformBlock, RoleProducers};
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -23,6 +23,7 @@ use glsl_utils::{
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
+use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
@@ -61,15 +62,44 @@ pub(super) fn pixel_function_name(image: &str) -> String {
 pub(crate) struct IsfParameters {
     /// Each ISF input's, by its ISF name.
     pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
-    pub render_size: OutputPin<DtyImageSize>,
-    /// Declared only when the code reads `DATE`.
-    pub current_date: Option<OutputPin<DtyDate>>,
+    /// The render size always, the date when the code reads `DATE`.
+    pub roles: RoleProducers,
+}
+
+/// An ISF's stages, parsed and adapted once, and the variables they read
+/// that they do not declare: the builtins (`TIME`, `DATE`...) its host
+/// provides.
+pub(crate) struct ParsedStages {
+    pub fragment: ast::TranslationUnit,
+    pub vertex: Option<ast::TranslationUnit>,
+    pub variables_read: HashSet<String>,
+}
+
+impl ParsedStages {
+    /// Applies only the fixes that don't need the image names: see
+    /// `parse_and_adapt_isf_glsl`.
+    pub fn parse(fragment: &str, vertex: Option<&str>) -> Result<Self> {
+        let fragment = parse_and_adapt_isf_glsl(fragment, naga::ShaderStage::Fragment)?;
+        let vertex = vertex
+            .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
+            .transpose()?;
+        let variables_read = [Some(&fragment), vertex.as_ref()]
+            .into_iter()
+            .flatten()
+            .flat_map(unshadowed_variables_read)
+            .collect();
+        Ok(Self {
+            fragment,
+            vertex,
+            variables_read,
+        })
+    }
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
 /// and sampler aliasing run later, in `ShaderCodeBuilder::build`, once the image names
 /// are known.
-pub(super) fn parse_and_adapt_isf_glsl(
+fn parse_and_adapt_isf_glsl(
     raw_code: &str,
     stage: naga::ShaderStage,
 ) -> Result<ast::TranslationUnit> {
@@ -98,19 +128,6 @@ pub(super) fn parse_and_adapt_isf_glsl(
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
     isf_v1_to_v2(&mut translation_unit);
     Ok(translation_unit)
-}
-
-/// The variables its stages read that no declaration of theirs owns: the
-/// builtins (`TIME`, `DATE`...) its host provides.
-pub(super) fn variables_read(
-    fragment: &ast::TranslationUnit,
-    vertex: Option<&ast::TranslationUnit>,
-) -> HashSet<String> {
-    [Some(fragment), vertex]
-        .into_iter()
-        .flatten()
-        .flat_map(unshadowed_variables_read)
-        .collect()
 }
 
 /// We preprocess once with `PASSINDEX` undefined, so a directive branching on it would
@@ -237,12 +254,12 @@ fn build_shader_code(
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    add_builtin_isf_uniforms(
-        variables_read,
-        id_scope,
-        parameters.current_date,
-        &mut uniform_block,
+    uniform_block.add_builtins(
         graph,
+        variables_read,
+        ISF_BUILTINS,
+        id_scope,
+        &parameters.roles,
     )?;
     add_isf_variable_inputs(
         isf,
@@ -274,30 +291,30 @@ fn build_shader_code(
     Ok((code_builder, uniform_block, shared_image_entries))
 }
 
-/// Appends the whole compiled ISF `isf`, with its `vertex` shader and the
-/// `files` its IMPORTED images name, into `graph` (UBOs, pipelines, one render
-/// pass per PASS), returning the final pass's image, and what compiled
-/// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
-/// scopes the variable ids it declares. `parameters` feed each ISF input, by
-/// name (every input of its `interface_of` needs one), and the roles it
-/// reads. Its passes' shaders compile in parallel, each on a slice of `task`.
+/// Appends the whole compiled ISF `isf`, with its `stages` and the `files`
+/// its IMPORTED images name, into `graph` (UBOs, pipelines, one render pass
+/// per PASS), returning the final pass's image, and what compiled degraded (a
+/// pass reading a buffer no pass wrote yet this frame). `id_scope` scopes the
+/// variable ids it declares. `parameters` feed each ISF input, by name (every
+/// input of its `interface_of` needs one), and the roles it reads. Its
+/// passes' shaders compile in parallel, each on a slice of `task`.
 #[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
     graph: &mut IrGraph,
     isf: &isf::ParsedIsf<'_>,
-    vertex: Option<&str>,
+    stages: ParsedStages,
     files: &BTreeMap<String, FileOnDisk>,
     id_scope: &str,
     parameters: &IsfParameters,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
-    // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
-    // image-dependent passes (image-call expansion, sampler aliasing) run later in
-    // `ShaderCodeBuilder::build`, once the image names are known.
-    let fragment_unit = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
-    let custom_vertex_unit = vertex
-        .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
-        .transpose()?;
+    // The image-dependent passes (image-call expansion, sampler aliasing) run
+    // in `ShaderCodeBuilder::build`, once the image names are known.
+    let ParsedStages {
+        fragment: fragment_unit,
+        vertex: custom_vertex_unit,
+        variables_read,
+    } = stages;
 
     // Varyings (both old `varying` and modern `in type name;` declarations) require a vertex shader.
     if custom_vertex_unit.is_none() && has_varying_declarations(&fragment_unit) {
@@ -307,7 +324,6 @@ pub(crate) async fn add_isf_nodes(
         .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
-    let variables_read = variables_read(&fragment_unit, custom_vertex_unit.as_ref());
 
     let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes);
@@ -350,7 +366,9 @@ pub(crate) async fn add_isf_nodes(
         &passes,
         &shared_image_entries,
         &parameters.inputs,
-        parameters.render_size,
+        parameters
+            .roles
+            .required(&InheritedRole::render_size())?,
         graph,
     )?;
 

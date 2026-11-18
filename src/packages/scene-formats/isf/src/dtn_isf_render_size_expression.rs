@@ -2,7 +2,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
-use slots::{InheritedRole, Role};
+use slots::InheritedRole;
 use utils::OptionExt;
 use utils::Result;
 
@@ -22,6 +22,7 @@ pub struct DtnIsfRenderSizeExpression {
     /// derived from those expressions in `new` and named after the `$name`.
     named_inputs: Vec<InputPin<DtyNumber>>,
     /// What `$WIDTH`/`$HEIGHT` and a dimension with no expression read.
+    #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
 
@@ -59,14 +60,12 @@ impl DtnIsfRenderSizeExpression {
                 }
             }
         }
-        let mut node = dtn_isf_render_size_expression_with_pins!({
+        dtn_isf_render_size_expression_with_pins!({
             label: None,
             width,
             height,
             named_inputs: names.into_iter().map(InputPin::new).collect(),
-        });
-        node.render_size.role = Some(Role::Inherited(InheritedRole::render_size()));
-        node
+        })
     }
 
     /// The pins named after a `$name` the expressions reference.

@@ -45,15 +45,6 @@ pub enum InheritedRole {
     TickProgress,
 }
 
-/// Whether every slot of a role in a subtree, left unplugged, gets the same
-/// value: inherited ones are filled from the level above, local ones are
-/// each node's own.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RoleScope {
-    Inherited,
-    Local,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ArchetypePart {
     GeneratorOutput,
@@ -90,14 +81,6 @@ pub enum Side {
 }
 
 impl Role {
-    pub fn scope(&self) -> RoleScope {
-        if self.is_inherited() {
-            RoleScope::Inherited
-        } else {
-            RoleScope::Local
-        }
-    }
-
     pub fn is_inherited(&self) -> bool {
         self.inherited().is_some()
     }

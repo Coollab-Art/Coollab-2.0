@@ -19,6 +19,7 @@ use compiler::{RoleProducers, connect_role_inputs, convert_to_if_needed};
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
+use slots::InheritedRole;
 use slots::prelude::*;
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -399,10 +400,7 @@ impl<'b> NamedBufferReads<'b> {
             .collect();
         // A persistent buffer reads last frame from its state, transparent on
         // the first frame - the expected ISF cleared-buffer start.
-        let roles = RoleProducers {
-            render_size: Some(render_size),
-            current_date: None,
-        };
+        let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
         let mut sources = HashMap::new();
         for buffer in buffers {
             let Some(state) = &buffer.persistent_state else {
