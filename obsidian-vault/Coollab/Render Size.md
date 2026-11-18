@@ -1,5 +1,13 @@
-The requested render size is enforced by the [[Runtime]] at the output boundary (`Runtime::render` fits the graph output to render_size with Fit/letterbox), not by a node inside the graph. So any graph - hand-built or compiled - always outputs at the requested size, regardless of what its output node produces (image at native size, video, ISF pass with a custom WIDTH/HEIGHT).
-
-- Optimization: this boundary fit is NOT node-cached, so a graph whose output size differs from render_size (ISF custom WIDTH/HEIGHT, video, load_image) does one extra GPU blit every frame even when nothing changed. Could cache it keyed on (output node version + render_size) so a static scene skips the reblit. Negligible today (the surface blit already runs every frame), but worth keeping in mind. ([[Performance]])
+The root graph a driver renders fits its own image to the render size it gives (`compiler::compile_root`, Fit/letterbox, Linear), and `Runtime::render` returns the output as it is: see `253-Root Fitted to the Render Size.md`. A scene placed in a graph keeps its own size (an image file its native resolution) until it reaches the root.
 
 - See also [[Reduce the render size of any runtime node]] for the user-facing feature of lowering the render size of individual nodes to trade quality for speed.
+
+## Deferred to the Sizes plan
+
+What section F of the Slots plan described, which nothing consumes yet (`253-Root Fitted to the Render Size.md`):
+- [ ] A `render_size` per output (`for_outputs`), for a scene with several image outputs: today a scene has one output, and `InputPin::plays` compares roles exactly (`TODO(Slots)` there), so a render size `for` some outputs would match nothing
+- [ ] Scenes with several outputs: codegen refuses a graph with more than one (`TODO(Slots)` in `codegen_function`)
+- [ ] Size promises on outputs (`exact`, `scaled`, `free`), so the root's fit is planned only where a `free` output meets a sized demand, and a UI knows where to show a fit control
+- [ ] The fit policy chosen by the driver (an export option, two screens of different aspects) or on a wire, instead of the compiler's constant `Fit` + `Linear`
+- [ ] `slow_to_resize` on an image input: commit a size change on release
+- [ ] The `input_size` and `duration` queries

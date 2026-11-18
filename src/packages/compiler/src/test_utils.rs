@@ -38,10 +38,10 @@ pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
     })
 }
 
-/// `crate::compile`, its warnings dropped.
+/// `crate::compile_unit`, its warnings dropped.
 pub(crate) fn compile_blocking(node: Box<dyn ErasedDataNode>) -> Result<Module> {
     TASKS.run_and_wait("compile", |task| async move {
-        Ok(crate::compile(node, &task).await?.0)
+        Ok(crate::compile_unit(node, &task).await?.0)
     })
 }
 

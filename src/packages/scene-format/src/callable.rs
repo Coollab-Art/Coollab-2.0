@@ -255,7 +255,7 @@ mod tests {
             let mut graph = DataGraph::new();
             let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
             graph.set_output(constant);
-            compiler::compile(Box::new(graph), task).await
+            compiler::compile_unit(Box::new(graph), task).await
         }
     }
 
@@ -277,7 +277,7 @@ mod tests {
         graph.set_output(first);
         tasks
             .run_and_wait("build", move |task| async move {
-                compiler::compile(Box::new(graph), &task).await
+                compiler::compile_root(Box::new(graph), &task).await
             })
             .unwrap();
         tasks.shutdown();

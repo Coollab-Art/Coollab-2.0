@@ -3,8 +3,8 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Resizes an image to `target_size`: a resize the author places, and the fit
-/// of a root's image to its render size (`fitted_to_render_size`).
+/// Resizes an image to `target_size`, placed and filtered as its pins say; an
+/// image already at that size passes through.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpResizeImage)]
 pub struct DtnResizeImage {

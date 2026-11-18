@@ -1,23 +1,69 @@
-//! The compiler's entry point, and the signature check a gated container's
+//! The compiler's entry points, and the signature check a gated container's
 //! body goes through.
 
-use crate::data_graph::{DataNode, ErasedDataNode};
-use crate::ir::{IrGraph, codegen};
-use runtime::operations::prelude::{DataType, Module};
+use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use crate::ir::{DtnConstant, DtnResizeImage, IrGraph, codegen};
+use runtime::operations::prelude::{
+    DataType, DtyImage, InterpolationFilter, Module, ResizePlacement,
+};
 use slots::Role;
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
 
+/// What a driver renders, compiled: `root` through [`compile_unit`], its image
+/// output - if it has one - first fitted, letterboxed, to the render size the
+/// driver gives. Only the root is sized: a scene placed in it keeps its own
+/// size (`253-Root Fitted to the Render Size.md`).
+pub async fn compile_root(
+    root: Box<dyn ErasedDataNode>,
+    task: &TaskContext,
+) -> Result<(Module, Vec<Error>)> {
+    compile_unit(fitted_to_render_size(root)?, task).await
+}
+
 /// **The whole compiler**: expand `node`, then codegen it into the module the
 /// runtime runs, `node` its entry function, and what compiled degraded. What
 /// the unit calls - a scene, a gated container's body - compiles in a task of
-/// its own, a child of `task`, and is linked in. See `222-Flat Module.md`.
+/// its own, a child of `task`, and is linked in. A scene compiles as a unit;
+/// what a driver renders compiles through [`compile_root`]. See
+/// `222-Flat Module.md`.
 #[tracing::instrument(skip_all)]
-pub async fn compile(
+pub async fn compile_unit(
     node: Box<dyn ErasedDataNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
     codegen(expand(node)?, task).await
+}
+
+/// `root` fitted to the render size, when it outputs an image.
+fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
+    let outputs_an_image = matches!(
+        root.output_pin_specs().as_slice(),
+        [output] if output.data_type.plugs_into(&DataType::IMAGE)
+    );
+    if !outputs_an_image {
+        return Ok(root);
+    }
+    let mut graph = DataGraph::new();
+    let image = graph
+        .add_erased_node(root)
+        .output_pin()?
+        .try_typed::<DtyImage>()?;
+    let fitted = {
+        let mut fitted = DtnResizeImage::new();
+        fitted.label = Some("Fit to the render size".into());
+        fitted.image.connect(image);
+        fitted.target_size.connect(graph.render_size());
+        fitted
+            .placement
+            .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+        fitted
+            .filter
+            .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+        graph.add_node(fitted)
+    };
+    graph.set_output(fitted);
+    Ok(Box::new(graph))
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
@@ -76,11 +122,61 @@ pub(crate) fn verify_signature(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data_graph::DataGraph;
-    use crate::ir::{DtnConstant, DtnFlatColorImage};
+    use crate::image::flat_color_image;
+    use crate::ir::DtnFlatColorImage;
     use crate::pin::{NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction};
-    use runtime::operations::prelude::{DtyImage, DtyNumber};
-    use slots::prelude::{ColorValue, NumberValue};
+    use crate::test_utils::compile_blocking;
+    use runtime::operations::prelude::{DtyNumber, Operation};
+    use slots::InheritedRole;
+    use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
+    use utils::ImageSize;
+
+    /// An image root of its own size is fitted to the render size its
+    /// driver gives: it reads it, into a resize.
+    #[test]
+    fn an_image_root_is_fitted_to_the_render_size() {
+        let unfitted = compile_blocking(Box::new(fixed_size_image())).unwrap();
+        assert!(!reads_the_render_size(&unfitted));
+        let fitted = fitted_to_render_size(Box::new(fixed_size_image())).unwrap();
+        let module = compile_blocking(fitted).unwrap();
+        assert!(reads_the_render_size(&module));
+        assert!(
+            module
+                .entry_function()
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ResizeImage(_)))
+        );
+    }
+
+    /// A value has no size: it is left as it is, and reads no render size.
+    #[test]
+    fn a_value_root_is_not_fitted() {
+        let mut graph = DataGraph::new();
+        let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+        graph.set_output(number);
+        let root = fitted_to_render_size(Box::new(graph)).unwrap();
+        assert!(!reads_the_render_size(&compile_blocking(root).unwrap()));
+    }
+
+    /// A 4x4 red image, whatever the render size.
+    fn fixed_size_image() -> DataGraph {
+        let mut graph = DataGraph::new();
+        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+            ImageSize::new(4, 4).unwrap(),
+        )));
+        let image = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
+        graph.set_output(image);
+        graph
+    }
+
+    fn reads_the_render_size(module: &Module) -> bool {
+        module
+            .entry_function()
+            .parameters
+            .values()
+            .any(|parameter| parameter.role == Some(Role::Inherited(InheritedRole::render_size())))
+    }
 
     /// A container's declared signature is what separates a legitimate
     /// *parameter* (fed per call) from a wrong body: the parameter list and the

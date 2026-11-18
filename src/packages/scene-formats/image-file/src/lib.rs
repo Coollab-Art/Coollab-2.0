@@ -2,7 +2,7 @@
 //! it looks like any generator, which is the point - a scene is anything with
 //! an interface (`208-Project Assets.md`).
 
-use compiler::compile;
+use compiler::compile_unit;
 use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
@@ -73,6 +73,6 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         load.path.connect(path);
         let image = graph.add_node(load);
         graph.set_output(image);
-        compile(Box::new(graph), task).await
+        compile_unit(Box::new(graph), task).await
     }
 }

@@ -9,7 +9,7 @@ use super::inputs::{
     add_isf_variable_inputs,
 };
 use super::parse as isf;
-use super::pass_nodes::{IsfExpansion, compute_render_size_fields};
+use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::image::flat_color_initial;
@@ -173,7 +173,15 @@ pub(super) struct NamedBuffer {
     pub format: wgpu::TextureFormat,
     /// The state keeping its last frame; `None` for a transient buffer.
     pub persistent_state: Option<StateSpec<DtyImage>>,
-    pub has_custom_size: bool,
+    /// Its size, as the last pass rendering into it says: what its persistent
+    /// state keeps, and what the shader's size field reads.
+    pub size: RenderSizeKey,
+}
+
+impl NamedBuffer {
+    pub fn has_custom_size(&self) -> bool {
+        has_custom_size(&self.size)
+    }
 }
 
 /// A shared-group texture binding: the name it binds under in the shader and the
@@ -185,12 +193,9 @@ pub(super) struct SharedImageEntry {
     pub producer: OutputPin<DtyImage>,
 }
 
-fn has_custom_size(pass: &isf::Pass) -> bool {
-    pass.WIDTH
-        .as_ref()
-        .is_some_and(|width| width.trim() != "$WIDTH")
-        || pass
-            .HEIGHT
+fn has_custom_size((width, height): &RenderSizeKey) -> bool {
+    width.as_ref().is_some_and(|width| width.trim() != "$WIDTH")
+        || height
             .as_ref()
             .is_some_and(|height| height.trim() != "$HEIGHT")
 }
@@ -211,9 +216,13 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
     let mut named_buffers: Vec<NamedBuffer> = Vec::new();
     for pass in passes {
         if let Some(target) = &pass.TARGET {
-            // A TARGET several passes render into is one buffer, as its first
-            // pass describes it.
-            if named_buffers.iter().any(|buffer| buffer.name == *target) {
+            // A TARGET several passes render into is one buffer, of the format
+            // its first pass says, of the size its last one does.
+            if let Some(buffer) = named_buffers
+                .iter_mut()
+                .find(|buffer| buffer.name == *target)
+            {
+                buffer.size = render_size_key(pass);
                 continue;
             }
             let format = pass_output_format(pass);
@@ -231,7 +240,7 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
                 name: target.clone(),
                 format,
                 persistent_state,
-                has_custom_size: has_custom_size(pass),
+                size: render_size_key(pass),
             });
         }
     }
@@ -364,6 +373,7 @@ pub(crate) async fn add_isf_nodes(
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
     let shared_ubo = expansion.add_shared_ubo(
         uniform_block,
+        &named_buffers,
         &render_size_fields.output_fields,
         // All passes compile from the same fragment source (only the PASSINDEX and
         // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's
@@ -411,15 +421,15 @@ mod tests {
         let mut pass = isf::Pass::default();
         pass.WIDTH = None;
         pass.HEIGHT = None;
-        assert!(!has_custom_size(&pass));
+        assert!(!has_custom_size(&render_size_key(&pass)));
         pass.WIDTH = Some("$WIDTH".into());
         pass.HEIGHT = None;
-        assert!(!has_custom_size(&pass));
+        assert!(!has_custom_size(&render_size_key(&pass)));
         pass.WIDTH = Some("$HEIGHT".into());
         pass.HEIGHT = None;
-        assert!(has_custom_size(&pass));
+        assert!(has_custom_size(&render_size_key(&pass)));
         pass.WIDTH = Some("$WIDTH*2".into());
         pass.HEIGHT = None;
-        assert!(has_custom_size(&pass));
+        assert!(has_custom_size(&render_size_key(&pass)));
     }
 }

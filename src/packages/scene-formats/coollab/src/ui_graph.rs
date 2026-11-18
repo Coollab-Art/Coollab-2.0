@@ -328,7 +328,7 @@ void main() {
             ..Config::default()
         })?;
         let compiled = tasks.run_and_wait("compile", |task| async move {
-            compiler::compile(Box::new(graph), &task).await
+            compiler::compile_root(Box::new(graph), &task).await
         });
         tasks.shutdown();
         let (module, compile_warnings) = compiled?;

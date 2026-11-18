@@ -16,8 +16,9 @@
 //! **expand** turns a node into nodes in an `IrGraph` (a composite becomes
 //! atomics) - that is what `graph.add_node(node)` does, for every node;
 //! **codegen** turns one built graph into a `Function` of the `Module`;
-//! **`compile`** is the composition, run once for the root and once per
-//! [`Callee`] the root reaches - a gated container's body, a scene a `DtnCall`
+//! **`compile_unit`** is the composition, run once per unit: the root -
+//! through `compile_root`, which first fits its image to the render size - and
+//! each [`Callee`] the root reaches - a gated container's body, a scene a `DtnCall`
 //! places - each compiled on its own, in a task of its own, and linked in as
 //! a function the caller calls. Expansion is synchronous, so any node can be
 //! added anywhere; the asynchrony is codegen's, which starts every callee
@@ -77,7 +78,7 @@ pub mod shader_interface;
 pub mod text;
 
 pub use callee::{Callee, CompileFuture, Compiled};
-pub use compile::{compile, expand};
+pub use compile::{compile_root, compile_unit, expand};
 pub use convert::convert_to_if_needed;
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,

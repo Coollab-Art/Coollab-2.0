@@ -1,6 +1,6 @@
-//! `DtnResizeImage` on an image already on the GPU - a shader's output - which
-//! `resize_image` never reaches: its sources are files, loaded on the CPU and
-//! resized there. A 16:9 gradient fitted into the 4:3 render size, so the bars
+//! `DtnResizeImage` on an image already on the GPU - a shader's output -
+//! where `resize_image`'s sources are files loaded on the CPU, which the op
+//! uploads before resizing. A 16:9 gradient fitted into the 4:3 render size, so the bars
 //! above and below it must come out transparent, cleared by the blit's own pass.
 
 use crate::Result;

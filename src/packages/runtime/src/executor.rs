@@ -321,17 +321,6 @@ impl Runtime {
         self.with_frame(|ctx| image_data.to_gpu_texture(ctx))
     }
 
-    /// The image with its mip chain, on the GPU, for a display that shows it
-    /// smaller than it is: a sampler reading its levels filters it rather
-    /// than aliasing. Under [`ImageData::mipmapped_key`].
-    pub fn mipmapped(&mut self, image_data: &ImageData) -> Result<(ImageData, PooledTexture)> {
-        self.with_frame(|ctx| {
-            let mipmapped = image_data.mipmapped(image_data.mipmapped_key(), ctx)?;
-            let texture = mipmapped.to_gpu_texture(ctx)?;
-            Ok((mipmapped, texture))
-        })
-    }
-
     /// Delivers what the GPU has finished since the last call: the map
     /// callback a `PendingReadback` waits on. Once per frame, by the thread
     /// that owns the queue. A `queue.submit` delivers too, but a frame whose
@@ -415,7 +404,7 @@ impl Runtime {
                     }
                     loaded.step_entry(state, roles, shared)
                 },
-                |output, _| {
+                |output| {
                     *warnings = output.map(|output| output.warnings).unwrap_or_default();
                     Ok(())
                 },
@@ -454,7 +443,7 @@ impl Runtime {
             variables,
             roles,
             profiler,
-            |output, _| match output.map(|output| output.data.data) {
+            |output| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data)),
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
@@ -477,7 +466,7 @@ impl Runtime {
             variables,
             roles,
             profiler,
-            |output, _| match output.map(|output| output.data.data) {
+            |output| match output.map(|output| output.data.data) {
                 Some(Data::Value(value)) => Ok(Some(value)),
                 Some(_) => Err(internal_error!("Output node should produce a Value")),
                 None => Ok(None),
@@ -494,7 +483,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
-        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
     ) -> Result<M::Outcome<T>> {
         let (evaluation, held) = self.checked_pull::<M, T>(
             simulation.generation,
@@ -525,9 +514,7 @@ impl Runtime {
     /// `generation` - bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
     /// `finish_output` runs on the output (`None` for a side-effect-only
-    /// graph, with no output node) inside the same frame, before its one
-    /// submit: what the boundary does to the output - fitting it to the
-    /// render size - is GPU work of the frame too. Returns the jobs the pull
+    /// graph, with no output node). Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
     fn checked_pull<M: EvaluationMode, T>(
@@ -536,7 +523,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
         if let Some(error) = self.wgpu.device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
@@ -574,7 +561,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
+        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
         let timer = profiler
             .as_deref_mut()
@@ -608,9 +595,7 @@ impl Runtime {
                 Pulled::Ready(output) => (output, false),
                 Pulled::Pending => (None, true),
             };
-            let outcome = M::outcome(pending, loading, &held, || {
-                finish_output(output, &mut runtime.frame_context(frame))
-            });
+            let outcome = M::outcome(pending, loading, &held, || finish_output(output));
             finished_timer = frame.finish_timing();
             outcome
         });

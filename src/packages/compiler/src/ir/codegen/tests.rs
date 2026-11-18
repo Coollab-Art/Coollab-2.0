@@ -1610,7 +1610,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     let degraded = Callee::new("a degraded scene", None, |task| {
         Box::pin(async move {
             let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
-            let (module, _) = crate::compile(Box::new(graph), task).await?;
+            let (module, _) = crate::compile_unit(Box::new(graph), task).await?;
             Ok((module, vec![utils::user_error!("it compiled degraded")]))
         })
     });

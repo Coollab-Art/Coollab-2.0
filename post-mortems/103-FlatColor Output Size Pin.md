@@ -2,7 +2,7 @@
 
 *2026 June 29*
 
-`IrnFlatColor` produced its image via `ImageLibrary::get_flat_color()`, which returned a cached **1x1** pixel (a perf optimization). The output boundary (`Runtime::render`) fits every graph output into `render_size` with `ResizePlacement::Fit` - preserve aspect ratio, letterbox. A 1x1 image has aspect ratio 1.0, so fitting it into e.g. 128x96 gives `scale = min(128/1, 96) = 96` -> a 96x96 centered square with transparent bars, instead of filling the frame. The fix gives `IrnFlatColor` a `size: IrInputPin<dtype::ImageSize>` (normally wired to `IrnRenderSize`) and generates the image at that size, so the boundary resize becomes a no-op clone. Implemented; the `flat_color` and `frame_history_delay` (magenta warmup) irgraph refs were refreshed from buggy-square to full-fill, all other snapshots unchanged.
+`IrnFlatColor` produced its image via `ImageLibrary::get_flat_color()`, which returned a cached **1x1** pixel (a perf optimization). ~~The output boundary (`Runtime::render`) fits~~ The root graph's fit (`253-Root Fitted to the Render Size.md`) fits every graph output into `render_size` with `ResizePlacement::Fit` - preserve aspect ratio, letterbox. A 1x1 image has aspect ratio 1.0, so fitting it into e.g. 128x96 gives `scale = min(128/1, 96) = 96` -> a 96x96 centered square with transparent bars, instead of filling the frame. The fix gives `IrnFlatColor` a `size: IrInputPin<dtype::ImageSize>` (normally wired to `IrnRenderSize`) and generates the image at that size, so the boundary resize becomes a no-op clone. Implemented; the `flat_color` and `frame_history_delay` (magenta warmup) irgraph refs were refreshed from buggy-square to full-fill, all other snapshots unchanged.
 
 ## Alternatives considered
 

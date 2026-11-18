@@ -153,9 +153,8 @@ impl ImageData {
         }
     }
 
-    /// On the GPU when the image already is - made there, or its pixels
-    /// uploaded - since the GPU resizes faster, and on the CPU otherwise. The
-    /// two filter differently, so each derives a key of its own.
+    /// On the GPU, uploading a CPU image first - straight into its mip chain
+    /// when a linear filter shrinks it; itself when already at `target_size`.
     pub fn resized(
         &self,
         target_size: ImageSize,
@@ -167,35 +166,40 @@ impl ImageData {
             return Ok(self.clone());
         }
         ctx.frame.count(Counter::Resizes);
-        let key = |resized_on: ResizedOn| Key::of(&(self.key, target_size, settings, resized_on));
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));
-
+        // Shrinking with a Linear filter, the blit reads the source's levels
+        // (`blit.wgsl`).
+        let shrinks = target_size.width() < source_size.width()
+            || target_size.height() < source_size.height();
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
-        let texture = match &self.content {
-            ImageContent::Gpu(texture) => texture.clone(),
-            ImageContent::Cpu(cpu) => match self.existing_upload(ctx) {
-                Some(upload) => upload,
-                None => {
-                    return self.resized_cpu(
-                        key(ResizedOn::Cpu),
-                        cpu,
-                        target_size,
-                        destination_rect,
-                        settings.filter,
-                    );
-                }
-            },
+        let source = if shrinks && settings.filter == InterpolationFilter::Linear {
+            self.mipmapped(Key::of(&("mipmapped", self.key)), ctx)?
+                .to_gpu_texture(ctx)?
+        } else {
+            self.to_gpu_texture(ctx)?
         };
-        self.resized_gpu(
-            key(ResizedOn::Gpu),
-            &texture,
-            target_size,
-            destination_rect,
-            settings.filter,
-            ctx,
-        )
+        let destination = ctx.acquire_texture(&TextureSpec {
+            size: target_size,
+            format: source.format(),
+            usage: source.usage()
+                | wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING,
+            mip_level_count: 1,
+        })?;
+        ctx.blit(
+            source.whole_view(),
+            &destination,
+            BlitSettings {
+                destination_rect,
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                filter: settings.filter.to_wgpu(),
+                source_is_srgb: false,
+            },
+        )?;
+        let key = Key::of(&(self.key, target_size, settings));
+        Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -305,12 +309,6 @@ impl ImageData {
         Ok(ImageData::from_gpu(key, destination, self.color_space))
     }
 
-    /// The key of [`Self::mipmapped`]'s image, for a reader outside the graph
-    /// (an op's output takes the op's key).
-    pub fn mipmapped_key(&self) -> Key {
-        Key::of(&("mipmapped", self.key))
-    }
-
     /// The format of its texture: its own, or the one its pixels are
     /// uploaded in.
     pub fn format(&self) -> wgpu::TextureFormat {
@@ -349,91 +347,6 @@ impl ImageData {
             upload_spec(self.size()?, self.color_space.default_texture_format()),
             required,
             ctx.gpu.device.features(),
-        ))
-    }
-
-    fn resized_gpu(
-        &self,
-        key: Key,
-        source: &PooledTexture,
-        target_size: ImageSize,
-        destination_rect: Rect<f32>,
-        filter: InterpolationFilter,
-        ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
-        let destination = ctx.acquire_texture(&TextureSpec {
-            size: target_size,
-            format: source.format(),
-            usage: source.usage()
-                | wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            mip_level_count: 1,
-        })?;
-        // Shrinking with a Linear filter, the blit reads the source's levels
-        // (`blit.wgsl`).
-        let source_size = source.spec().size;
-        let shrinks = target_size.width() < source_size.width()
-            || target_size.height() < source_size.height();
-        let mipmapped_source = if shrinks && filter == InterpolationFilter::Linear {
-            Some(
-                self.mipmapped(self.mipmapped_key(), ctx)?
-                    .to_gpu_texture(ctx)?,
-            )
-        } else {
-            None
-        };
-        let source = mipmapped_source.as_ref().unwrap_or(source);
-
-        ctx.blit(
-            source.whole_view(),
-            &destination,
-            BlitSettings {
-                destination_rect,
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                filter: filter.to_wgpu(),
-                source_is_srgb: false,
-            },
-        )?;
-
-        Ok(ImageData::from_gpu(key, destination, self.color_space))
-    }
-
-    fn resized_cpu(
-        &self,
-        key: Key,
-        cpu: &CpuImage,
-        target_size: ImageSize,
-        destination_rect: Rect<f32>,
-        filter: InterpolationFilter,
-    ) -> Result<ImageData> {
-        let filter_type = match filter {
-            InterpolationFilter::Nearest => image::imageops::FilterType::Nearest,
-            InterpolationFilter::Linear => image::imageops::FilterType::Triangle,
-            // TODO(Image) we could expose the nice filters that the image crate has
-            // But they wouldn't be available on the GPU path, so we would have to go through CPU always which is costly, but some users might accept that tradeoff.
-        };
-
-        // Resize source to fit the destination rect dimensions
-        // TODO(Image) the image crate's resampling clamps float pixels to 0-1, so an HDR image
-        // resized on the CPU loses what is brighter than white, unlike on the GPU.
-        let destination_width = destination_rect.w.round() as u32;
-        let destination_height = destination_rect.h.round() as u32;
-        let resized_source = cpu.0.resize_exact(
-            destination_width.max(1),
-            destination_height.max(1),
-            filter_type,
-        );
-
-        let target = pasted_on_transparent(
-            &resized_source,
-            target_size,
-            destination_rect.x.round() as i64,
-            destination_rect.y.round() as i64,
-        );
-        Ok(ImageData::from_cpu(
-            key,
-            CpuImage(Arc::new(target)),
-            self.color_space,
         ))
     }
 
@@ -543,43 +456,6 @@ impl ImageData {
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingReadback> {
         let gpu_texture = self.to_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
         submit_gpu_readback(ctx, &gpu_texture)
-    }
-}
-
-/// Which side resized an image: the GPU's blitter and the CPU's filter give
-/// different pixels, so it is part of the result's key.
-#[derive(Hash)]
-enum ResizedOn {
-    Gpu,
-    Cpu,
-}
-
-/// `source` pasted at `(x, y)` on a transparent image of `size`, as RGBA at
-/// the source's depth: an HDR image stays float. (`DynamicImage`'s own
-/// pixels are 8-bit, so pasting one `DynamicImage` on another would clamp.)
-fn pasted_on_transparent(
-    source: &image::DynamicImage,
-    size: ImageSize,
-    x: i64,
-    y: i64,
-) -> image::DynamicImage {
-    use image::{ColorType, DynamicImage, ImageBuffer, imageops::replace};
-    match source.color() {
-        ColorType::Rgb32F | ColorType::Rgba32F => {
-            let mut target = ImageBuffer::new(size.width(), size.height());
-            replace(&mut target, &source.to_rgba32f(), x, y);
-            DynamicImage::ImageRgba32F(target)
-        }
-        ColorType::L16 | ColorType::La16 | ColorType::Rgb16 | ColorType::Rgba16 => {
-            let mut target = ImageBuffer::new(size.width(), size.height());
-            replace(&mut target, &source.to_rgba16(), x, y);
-            DynamicImage::ImageRgba16(target)
-        }
-        _ => {
-            let mut target = ImageBuffer::new(size.width(), size.height());
-            replace(&mut target, &source.to_rgba8(), x, y);
-            DynamicImage::ImageRgba8(target)
-        }
     }
 }
 
@@ -1110,55 +986,6 @@ mod tests {
             panic!("an upload is published as a texture");
         };
         assert_eq!(**published, third_pull[0]);
-    }
-
-    /// The GPU's blitter and the CPU's filter give different pixels: one key
-    /// never names both.
-    #[test]
-    fn a_resize_on_the_gpu_and_one_on_the_cpu_have_different_keys() {
-        let runtime = Runtime::new_headless().unwrap();
-        let store = CacheStore::default();
-        let behaviour = ResizeBehaviour {
-            placement: ResizePlacement::Fit,
-            filter: InterpolationFilter::Linear,
-        };
-        let half = ImageSize::new(2, 2).unwrap();
-        in_frame(&runtime, &store, 1, |ctx| {
-            let image = red(1);
-            let on_the_cpu = image.resized(half, behaviour, ctx).unwrap();
-            assert!(!on_the_cpu.is_made_on_gpu());
-            image.to_gpu_texture(ctx).unwrap();
-            let on_the_gpu = image.resized(half, behaviour, ctx).unwrap();
-            assert!(on_the_gpu.is_made_on_gpu());
-            assert_ne!(on_the_cpu.key(), on_the_gpu.key());
-        });
-    }
-
-    /// A resize on the CPU keeps a float image's precision, rather than
-    /// quantizing it to 8 bits.
-    #[test]
-    fn a_cpu_resize_keeps_float_precision() {
-        let runtime = Runtime::new_headless().unwrap();
-        let store = CacheStore::default();
-        let fine = image::Rgba32FImage::from_pixel(4, 4, image::Rgba([0.3, 0.6, 0.001, 1.]));
-        let image = ImageData::from_cpu(
-            Key::of(&1u8),
-            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(fine))),
-            ColorSpace::LinearRgb,
-        );
-        let behaviour = ResizeBehaviour {
-            placement: ResizePlacement::Fit,
-            filter: InterpolationFilter::Nearest,
-        };
-        let resized = in_frame(&runtime, &store, 1, |ctx| {
-            image
-                .resized(ImageSize::new(2, 2).unwrap(), behaviour, ctx)
-                .unwrap()
-        });
-        let ImageContent::Cpu(cpu) = &resized.content else {
-            panic!("an image with no upload is resized on the CPU");
-        };
-        assert_eq!(cpu.0.to_rgba32f().get_pixel(0, 0).0, [0.3, 0.6, 0.001, 1.]);
     }
 
     /// A readback dropped before it is read leaves its buffer unmapped: the

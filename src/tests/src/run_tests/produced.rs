@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
-use utils::{ImageSize, OptionExt, ResultExt, user_error};
+use utils::{ImageSize, OptionExt, ResultExt, internal_error, user_error};
 use variables::prelude::*;
 
 /// One frame's worth of output, in whichever form its test produces.
@@ -137,13 +137,19 @@ pub(crate) fn advance(
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     Ok(match render_size {
-        Some(render_size) => Frame::Image {
-            image: runtime
+        Some(render_size) => {
+            let image = runtime
                 .render::<Await>(simulation, blackboard, &roles, profiler)
                 .and_then(|render| render.into_done())
-                .context("Failed to render")?,
-            rendered_size: render_size,
-        },
+                .context("Failed to render")?;
+            if let Some(image) = &image {
+                verify_rendered_at(image, render_size)?;
+            }
+            Frame::Image {
+                image,
+                rendered_size: render_size,
+            }
+        }
         None => Frame::Value(
             runtime
                 .execute_value::<Await>(simulation, blackboard, &roles, profiler)
@@ -151,6 +157,18 @@ pub(crate) fn advance(
                 .context("Failed to execute")?,
         ),
     })
+}
+
+/// The root's image is the size its driver asked for: what its fit to the
+/// render size guarantees (`253-Root Fitted to the Render Size.md`).
+fn verify_rendered_at(image: &ImageData, render_size: ImageSize) -> Result<()> {
+    let size = image.size()?;
+    if size != render_size {
+        return Err(internal_error!(
+            "the root rendered at {size:?}, not at the render size {render_size:?}: it was compiled without its fit"
+        ));
+    }
+    Ok(())
 }
 
 pub(super) fn save_reference(

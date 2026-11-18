@@ -16,7 +16,6 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
-use compiler::image::fitted_to_render_size;
 use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
@@ -144,8 +143,7 @@ impl Task for PreviewCompile {
             build_data_graph(&self.ui_graph, &self.callable_scenes)?
         };
         task.checkpoint()?;
-        let (module, compile_warnings) =
-            compiler::compile(fitted_to_render_size(Box::new(graph))?, &task).await?;
+        let (module, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
         warnings.extend(compile_warnings);
         let module = Arc::new(module);
         task.checkpoint()?;
@@ -428,12 +426,12 @@ impl EditorState {
             Err(error) => return Err(error),
         };
         // Two images of one key hold the same pixels: the one bound already
-        // shows this frame. The root is fitted to the panel's size, so it is
-        // shown as it is: a frame rendered before the panel was resized may
-        // alias for that frame.
+        // shows this frame.
         if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
             return Ok(());
         }
+        // The root renders at the panel's size; the frame just after a resize
+        // may alias.
         let texture = runtime.to_gpu_texture(&image)?;
         let view = texture.whole_view().clone();
 

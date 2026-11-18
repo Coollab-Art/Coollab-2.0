@@ -82,7 +82,7 @@ impl Callee {
         let node: Arc<dyn ErasedDataNode> = Arc::new(node);
         Self::new(name, None, move |task| {
             let node = node.clone_box();
-            Box::pin(async move { crate::compile(node, task).await })
+            Box::pin(async move { crate::compile_unit(node, task).await })
         })
     }
 

@@ -293,9 +293,10 @@ impl<K: PinKind> InputPin<K> {
     }
 
     /// Whether the pin plays the inherited `role`.
-    // TODO(Slots) a render size `for` some outputs matches only the same
-    // outputs here: decide how it matches once a scene has several.
     pub fn plays(&self, role: &InheritedRole) -> bool {
+        // TODO(Slots) once a scene has several outputs, a render-size role
+        // scoped to some of them (`for_outputs`) should match only a pin
+        // scoped to the same outputs; equality matches nothing else.
         self.role.as_ref().and_then(Role::inherited) == Some(role)
     }
 

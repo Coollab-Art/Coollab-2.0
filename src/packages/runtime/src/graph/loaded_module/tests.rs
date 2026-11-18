@@ -15,7 +15,7 @@ use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use utils::lock;
+use utils::{internal_error, lock};
 use variables::prelude::*;
 
 mod call_steps;
@@ -59,7 +59,7 @@ fn render_size_parameter() -> Parameter {
 fn roles_at(size: ImageSize) -> impl Fn(&InheritedRole) -> Result<Value> {
     move |role: &InheritedRole| match role {
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
-        role => Err(utils::internal_error!("no {role}")),
+        role => Err(internal_error!("no {role}")),
     }
 }
 
@@ -1533,7 +1533,7 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
     let stepped = runtime.step::<Await>(
         &mut simulation,
         &mut Blackboard::default(),
-        &|role: &InheritedRole| Err(utils::internal_error!("no {role}")),
+        &|role: &InheritedRole| Err(internal_error!("no {role}")),
         None,
     );
     assert!(stepped.is_err());
@@ -1578,7 +1578,7 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
     let mut blackboard = Blackboard::default();
-    let no_role = |role: &InheritedRole| Err(utils::internal_error!("asked for the {role}"));
+    let no_role = |role: &InheritedRole| Err(internal_error!("asked for the {role}"));
     runtime
         .step::<Await>(&mut simulation, &mut blackboard, &no_role, None)
         .unwrap()
