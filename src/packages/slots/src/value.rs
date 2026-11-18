@@ -267,7 +267,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
             }
         }
         ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
-        ValueRef::ImageEncoding(value) => hash_text(&format!("{:?}", value.0), hasher),
+        ValueRef::ImageEncoding(value) => value.0.hash(&mut &mut *hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Normalized(NormalizedValue(scalar))
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))

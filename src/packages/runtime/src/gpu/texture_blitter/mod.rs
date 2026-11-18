@@ -31,7 +31,8 @@ pub struct BlitSettings {
 
 /// What a blit does to a colour once sampled, in this order: unpremultiply,
 /// decode sRGB to linear, encode linear to sRGB, premultiply. A destination
-/// of an `*Srgb` format encodes in hardware after it.
+/// of an `*Srgb` format encodes in hardware after it. See
+/// `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ColorConversion {
     pub unpremultiply: bool,
@@ -45,11 +46,9 @@ impl ColorConversion {
     /// and alphas, their widths left to the formats. Errs for what is not a
     /// colour.
     pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
-        let parts = |encoding: &Encoding| match encoding {
-            Encoding::SdrColor { space, alpha, .. } | Encoding::Color { space, alpha, .. } => {
-                Ok((*space, *alpha))
-            }
-            encoding => Err(internal_error!("{encoding:?} is no colour to convert")),
+        let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
+            (Some(space), Some(alpha)) => Ok((space, alpha)),
+            _ => Err(internal_error!("{encoding:?} is no colour to convert")),
         };
         let ((from_space, from_alpha), (to_space, to_alpha)) = (parts(from)?, parts(to)?);
         let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;

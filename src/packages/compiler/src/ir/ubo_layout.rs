@@ -22,7 +22,7 @@ pub struct UboField {
     pub offset: u32,
     /// What the field holds, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more
-    /// (`UboLayout::declare_field_encoding`).
+    /// (`UboLayout::declare_field`).
     pub encoding: Encoding,
     /// The role its value plays, which decides how an integer narrows into
     /// it (`Narrowing::for_role`).

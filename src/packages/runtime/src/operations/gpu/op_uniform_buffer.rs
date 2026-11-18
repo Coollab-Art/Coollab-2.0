@@ -79,8 +79,8 @@ impl Uniform {
 
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: an
 /// integer out of range narrows as `narrowing` says, a wrong kind is our bug.
-/// See `162-Value Widths and Shader Types.md` and `118-UBO Field Type
-/// Checking.md`.
+/// See `162-Value Widths and Shader Types.md`,
+/// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
 fn write_ubo_bytes(
     value: ValueRef,
     encoding: &Encoding,
@@ -118,7 +118,7 @@ fn write_ubo_bytes(
             },
             ValueRef::SdrColor(SdrColorValue(color)),
         ) => {
-            if !same_colour(encoding, &ColorValue::ENCODING) {
+            if !encoding.has_same_space_and_alpha(&ColorValue::ENCODING) {
                 return Err(mismatch());
             }
             write_floats(buffer, [color.r, color.g, color.b, color.a].map(f64::from));
@@ -189,16 +189,6 @@ fn write_ints<const N: usize, T: bytemuck::Pod>(
     for component in components {
         buffer.extend_from_slice(bytemuck::bytes_of(&narrow(component)));
     }
-}
-
-/// Whether two colour encodings hold a colour the same way, whatever their
-/// width.
-fn same_colour(a: &Encoding, b: &Encoding) -> bool {
-    let space = |encoding: &Encoding| match encoding {
-        Encoding::SdrColor { space, .. } | Encoding::Color { space, .. } => Some(*space),
-        _ => None,
-    };
-    a.alpha() == b.alpha() && space(a) == space(b)
 }
 
 #[cfg(test)]

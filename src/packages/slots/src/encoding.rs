@@ -1,5 +1,5 @@
 use crate::{ClockRole, InheritedRole, Role, TypeKind};
-use utils::{Result, user_error};
+use utils::{Result, internal_error, user_error};
 use serde::{Deserialize, Serialize};
 
 /// How a value of one kind is stored: its width and that kind's own
@@ -184,7 +184,8 @@ pub enum LengthUnit {
 /// never picks it, since encodings are invisible to them.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Narrowing {
-    /// A counter keeps working: `frame_index % n` after the wrap.
+    /// A counter keeps working: it wraps into the non-negative range, so
+    /// `frame_index % n` goes on (a negative `%` is undefined in GLSL).
     Wrap,
     /// The high half mixed into the low one, so distinct seeds stay distinct.
     Fold,
@@ -238,7 +239,7 @@ impl Encoding {
                     alpha,
                 })
             }
-            kind => Err(user_error!("a {kind:?} is no colour")),
+            kind => Err(internal_error!("a {kind:?} is no colour")),
         }
     }
 
@@ -248,6 +249,35 @@ impl Encoding {
             Encoding::SdrColor { alpha, .. } | Encoding::Color { alpha, .. } => Some(*alpha),
             _ => None,
         }
+    }
+
+    /// Its colour space, for a colour.
+    pub fn color_space(&self) -> Option<ColorSpace> {
+        match self {
+            Encoding::SdrColor { space, .. } | Encoding::Color { space, .. } => Some(*space),
+            _ => None,
+        }
+    }
+
+    /// Whether data in this encoding is data in `other`, bit for bit: the
+    /// same encoding, or an SDR colour in the float width, space and alpha of
+    /// an `other` of any range (`SdrColor < Color`).
+    pub fn holds_as(&self, other: &Encoding) -> bool {
+        if self == other {
+            return true;
+        }
+        match (self, other) {
+            (Encoding::SdrColor { width, space, alpha }, Encoding::Color { .. }) => {
+                Encoding::color(&TypeKind::Color, *space, *alpha, *width).is_ok_and(|read| read == *other)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether two colour encodings hold a colour in the same space and
+    /// alpha, whatever their widths.
+    pub fn has_same_space_and_alpha(&self, other: &Encoding) -> bool {
+        self.color_space() == other.color_space() && self.alpha() == other.alpha()
     }
 
     /// Whether it stores integers without a sign, which only a slot whose
@@ -356,11 +386,10 @@ impl Narrowing {
         }
     }
 
-    /// `value` in an `i32`.
     pub fn to_i32(self, value: i64) -> i32 {
         match self {
-            #[expect(clippy::cast_possible_truncation, reason = "wrapping is the point")]
-            Narrowing::Wrap => value as i32,
+            #[expect(clippy::cast_possible_truncation, reason = "wrapped into range first")]
+            Narrowing::Wrap => value.rem_euclid(1 << 31) as i32,
             #[expect(clippy::cast_possible_truncation, reason = "the high half is mixed in first")]
             Narrowing::Fold => (value ^ (value >> 32)) as i32,
             #[expect(clippy::cast_possible_truncation, reason = "clamped into range first")]
@@ -368,11 +397,10 @@ impl Narrowing {
         }
     }
 
-    /// `value` in a `u32`.
     pub fn to_u32(self, value: i64) -> u32 {
         match self {
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "wrapping is the point")]
-            Narrowing::Wrap => value as u32,
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "wrapped into range first")]
+            Narrowing::Wrap => value.rem_euclid(1 << 32) as u32,
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the high half is mixed in first")]
             Narrowing::Fold => (value ^ (value >> 32)) as u32,
             #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped into range first")]
@@ -426,7 +454,7 @@ mod tests {
     #[test]
     fn narrowing_keeps_what_each_role_needs() {
         let past_i32 = i64::from(i32::MAX) + 3;
-        assert_eq!(Narrowing::Wrap.to_i32(past_i32), i32::MIN + 2);
+        assert_eq!(Narrowing::Wrap.to_i32(past_i32), 2);
         assert_eq!(Narrowing::Clamp.to_i32(past_i32), i32::MAX);
         assert_eq!(Narrowing::Clamp.to_i32(-past_i32), i32::MIN);
         assert_eq!(Narrowing::Clamp.to_u32(-1), 0);

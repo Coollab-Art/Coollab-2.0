@@ -89,7 +89,7 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     var color = blit_color(position.xy);
     if ((params.conversion & UNPREMULTIPLY) != 0u) {
-        color = vec4<f32>(select(color.rgb / color.a, vec3<f32>(0.0), color.a == 0.0), color.a);
+        color = vec4<f32>(color.rgb / max(color.a, 1e-6), color.a);
     }
     if ((params.conversion & DECODE_SRGB) != 0u) {
         color = vec4<f32>(srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a);

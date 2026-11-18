@@ -36,7 +36,7 @@ impl BuiltinUniform {
     }
 
     /// The field it is declared as, times in seconds as GLSL formats read
-    /// them. A frame index wraps past an `i32`, by its role.
+    /// them.
     fn encoding(self) -> Encoding {
         match self {
             BuiltinUniform::Time => Encoding::TimePoint(TimeEncoding::Seconds(FloatWidth::F32)),
@@ -96,18 +96,7 @@ impl GlslUniformBlock {
         encoding: Encoding,
         name: &str,
         producer: impl IntoOutputPin,
-    ) -> Result<()> {
-        self.add_field_playing(graph, encoding, None, name, producer)
-    }
-
-    /// [`Self::add_field`], for a value playing `role`.
-    fn add_field_playing(
-        &mut self,
-        graph: &mut IrGraph,
-        encoding: Encoding,
         role: Option<Role>,
-        name: &str,
-        producer: impl IntoOutputPin,
     ) -> Result<()> {
         self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
         let producer = convert_to_if_needed(graph, producer, authoring_data_type_of(encoding))?;
@@ -152,7 +141,9 @@ impl GlslUniformBlock {
             let producer = roles.producer_of(&role).with_internal_context(|| {
                 format!("the code reads {name}, but its unit declares no {role} parameter")
             })?;
-            self.add_field_playing(graph, builtin.encoding(), Some(Role::Inherited(role)), name, producer)?;
+            // Its role decides how an integer narrows into it: a frame
+            // index wraps.
+            self.add_field(graph, builtin.encoding(), name, producer, Some(Role::Inherited(role)))?;
         }
         Ok(())
     }

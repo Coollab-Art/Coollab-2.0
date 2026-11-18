@@ -48,9 +48,9 @@ pub struct WindowOutput {
     /// The blit's parameters, rewritten each frame: presenting runs outside
     /// any pull, with no frame or store to upload them through.
     blit_params: wgpu::Buffer,
-    /// The surface encodes in hardware: the preview's sRGB values are decoded
-    /// first, so they come out as they are.
-    surface_is_srgb: bool,
+    /// An `*Srgb` one encodes in hardware: the preview's sRGB values are
+    /// decoded first, so they come out as they are.
+    surface_format: wgpu::TextureFormat,
 }
 
 impl WindowOutput {
@@ -85,7 +85,7 @@ impl WindowOutput {
                     })
                 },
             )?,
-            surface_is_srgb: swapchain_format.is_srgb(),
+            surface_format: swapchain_format,
         })
     }
 }
@@ -126,7 +126,7 @@ impl Output for WindowOutput {
             load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
             conversion: ColorConversion {
-                decode_srgb: self.surface_is_srgb,
+                decode_srgb: self.surface_format.is_srgb(),
                 ..ColorConversion::default()
             },
         };

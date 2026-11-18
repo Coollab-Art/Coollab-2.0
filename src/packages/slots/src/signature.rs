@@ -17,8 +17,10 @@ pub struct InputSlotContract {
     /// Best first. A Bundle accepts none of its own - an empty list - its
     /// members do.
     pub accepts: Accepts,
-    /// The input whose encoding this one shares: the compiler converts both
-    /// to one, the earliest in their lists.
+    /// The input whose encoding this one shares, the earliest in their
+    /// lists. Verified, but no conversion follows it yet.
+    // TODO(Slots) `insert_conversions` agrees the inputs of a group on one
+    // encoding, once a node declares one (a blend's two layers).
     pub same_encoding_as: Option<SlotId>,
     pub role: Option<Role>,
     /// Values outside it are never received.
@@ -181,6 +183,7 @@ impl Signature {
 
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         self.verify_accepts(input)?;
+        self.verify_same_encoding_as(input)?;
         verify_domain(&input.slot_type, input.domain.as_ref())?;
         verify_options(&input.slot_type, &input.options)?;
         if let Some(role) = &input.role {
@@ -205,21 +208,6 @@ impl Signature {
     /// What `input` accepts holds its kind, accepts something, reads only
     /// inputs that exist, and premultiplies only a type with alpha.
     fn verify_accepts(&self, input: &InputSlotContract) -> Result<()> {
-        if let Some(shared) = &input.same_encoding_as {
-            match self.input(shared) {
-                Some(other) if other.slot_type.single_kind() == input.slot_type.single_kind() => {}
-                Some(_) => {
-                    return Err(user_error!(
-                        "it shares its encoding with `{shared}`, of another kind"
-                    ));
-                }
-                None => {
-                    return Err(user_error!(
-                        "it shares its encoding with `{shared}`, which is not an input"
-                    ));
-                }
-            }
-        }
         let Some(simple) = input.slot_type.as_simple() else {
             return match &input.accepts {
                 Accepts::List(list) if list.is_empty() => Ok(()),
@@ -264,6 +252,20 @@ impl Signature {
         }
     }
 
+    /// The input `input` shares its encoding with exists, and is of its kind.
+    fn verify_same_encoding_as(&self, input: &InputSlotContract) -> Result<()> {
+        let Some(shared) = &input.same_encoding_as else {
+            return Ok(());
+        };
+        match self.input(shared) {
+            Some(other) if other.slot_type.single_kind() == input.slot_type.single_kind() => Ok(()),
+            Some(_) => Err(user_error!("it shares its encoding with `{shared}`, of another kind")),
+            None => Err(user_error!(
+                "it shares its encoding with `{shared}`, which is not an input"
+            )),
+        }
+    }
+
     /// What `output` produces holds its kind, reads only inputs that exist,
     /// and premultiplies only a type with alpha.
     fn verify_produces(&self, output: &OutputSlotContract) -> Result<()> {
@@ -281,7 +283,7 @@ impl Signature {
                 verify_alpha(&output.slot_type, encoding.alpha())?;
                 Vec::new()
             }
-            Produces::SameAs(slot) | Produces::FromSlot(slot) => vec![slot],
+            Produces::SameAs(slot) | Produces::NamedBy(slot) => vec![slot],
             Produces::AtRuntime => Vec::new(),
             Produces::Color(ColorProduces { space, alpha, width }) => {
                 if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
@@ -435,14 +437,14 @@ fn verify_alpha(
 
 fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
     match part {
-        Part::FromSlot(slot) => Some(slot),
+        Part::NamedBy(slot) => Some(slot),
         Part::List(_) => None,
     }
 }
 
 fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
     match produced {
-        Produced::SameAs(slot) | Produced::FromSlot(slot) => Some(slot),
+        Produced::SameAs(slot) | Produced::NamedBy(slot) => Some(slot),
         Produced::Fixed(_) | Produced::AtRuntime => None,
     }
 }

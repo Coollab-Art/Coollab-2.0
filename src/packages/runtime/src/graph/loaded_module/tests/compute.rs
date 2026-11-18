@@ -103,7 +103,6 @@ fn draw(
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             encoding: Encoding::SRGB_U8_STRAIGHT,
-            format: wgpu::TextureFormat::Rgba8Unorm,
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // first + 3
@@ -417,7 +416,6 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         Operation::UninitializedImage(OpUninitializedImage {
             label: None,
             encoding: Encoding::SRGB_U8_STRAIGHT,
-            format: wgpu::TextureFormat::Rgba8Unorm,
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 3

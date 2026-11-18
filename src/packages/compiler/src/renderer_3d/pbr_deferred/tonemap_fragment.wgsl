@@ -18,11 +18,8 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
     
-    // Tone mapping (ACES)
+    // Tone mapping (ACES). It stays linear: the root converts it to the
+    // encoding its caller asks.
     let mapped_color = aces_film(sample.rgb);
-    
-    // It stays linear: the root converts it to the encoding its caller asks.
-    let final_color = mapped_color;
-    
-    return vec4<f32>(final_color, sample.a);
+    return vec4<f32>(mapped_color, sample.a);
 }

@@ -173,7 +173,7 @@ impl ShaderInterface {
     /// Declares what the uniform field `name` holds
     /// (`UboLayout::declare_field`), and gives its pin of `inputs`,
     /// not plugged yet, that type.
-    pub(crate) fn declare_ubo_field_encoding(
+    pub(crate) fn declare_ubo_field(
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
         name: &str,

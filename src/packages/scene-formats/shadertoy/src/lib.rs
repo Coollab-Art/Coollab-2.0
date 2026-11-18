@@ -146,6 +146,7 @@ fn add_builtin_shadertoy_uniforms(
             Encoding::Vector4(FloatWidth::F32),
             "iMouse",
             producer,
+            None,
         )?;
     }
 
@@ -158,6 +159,7 @@ fn add_builtin_shadertoy_uniforms(
             Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             roles.required::<DtyImageSize>(&InheritedRole::render_size())?,
+            None,
         )?;
     }
     Ok(())

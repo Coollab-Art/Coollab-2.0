@@ -187,6 +187,7 @@ impl IsfExpansion<'_> {
                 Encoding::Vector2(FloatWidth::F32),
                 &size_field_name(&entry.name),
                 producer,
+                None,
             )?;
         }
         for buffer in named_buffers {
@@ -195,6 +196,7 @@ impl IsfExpansion<'_> {
                 Encoding::Vector2(FloatWidth::F32),
                 &size_field_name(&buffer.name),
                 self.render_size_expressions[&buffer.size],
+                None,
             )?;
         }
         // Each output (no-TARGET) pass reads the render size in its RENDERSIZE
@@ -205,6 +207,7 @@ impl IsfExpansion<'_> {
                 Encoding::Vector2(FloatWidth::F32),
                 field,
                 self.render_size_expressions[key],
+                None,
             )?;
         }
 

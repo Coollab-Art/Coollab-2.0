@@ -17,7 +17,7 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
     Ok(match encoding {
         Encoding::SdrColor {
             width: NormalizedWidth::U8,
-            space: slots::ColorSpace::Srgb,
+            space: ColorSpace::Srgb,
             ..
         } => TextureFormat::Rgba8Unorm,
         Encoding::SdrColor {
@@ -76,7 +76,7 @@ pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
     })
 }
 
-/// An image: what identifies its pixels, its color space, and the one
+/// An image: what identifies its pixels, their encoding, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
 /// upload to the GPU, when needed, is a store entry keyed by its key and
 /// format, shared by every image of that key and dropped on its own.
@@ -88,8 +88,11 @@ pub struct ImageData {
     /// one from what it was made from.
     key: Key,
     content: ImageContent,
-    /// What its pixels mean: its texture's format, or what its CPU pixels
-    /// are uploaded in (`texture_format_of`), says how they are stored.
+    /// What its pixels mean. How they are stored is its texture's format, or
+    /// `texture_format_of(encoding)` for CPU pixels.
+    // TODO(Image) refuse an encoding no texture stores when the image is
+    // made, and keep its format: `format` and `upload_key` would no longer
+    // fail, nor `existing_upload` turn that failure into `None`.
     encoding: Encoding,
 }
 
@@ -365,7 +368,7 @@ impl ImageData {
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        if &self.encoding == target {
+        if self.encoding.holds_as(target) {
             return Ok(self.clone());
         }
         let conversion = ColorConversion::between(&self.encoding, target)?;
@@ -430,10 +433,10 @@ impl ImageData {
         ))
     }
 
-    // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
-    /// The image as a texture: its own, or its pixels uploaded in the color
-    /// space's default format - once for every image of its key, kept in the
-    /// store when its key is asked for again in a later step.
+    /// The image as a texture: its own, or its pixels uploaded in its
+    /// encoding's format (`texture_format_of`) - once for every image of its
+    /// key, kept in the store when its key is asked for again in a later
+    /// step.
     pub fn to_gpu_texture(&self, ctx: &mut FrameContext<'_>) -> Result<PooledTexture> {
         let cpu = match &self.content {
             ImageContent::Gpu(texture) => return Ok(texture.clone()),

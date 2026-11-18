@@ -55,7 +55,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     }
 
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        // A file's colour space is known only once it is read.
+        // A file's encoding is known only once it is read.
         Ok((
             Interface::image_generator(SlotType::IMAGE, Produces::AtRuntime)?,
             Vec::new(),

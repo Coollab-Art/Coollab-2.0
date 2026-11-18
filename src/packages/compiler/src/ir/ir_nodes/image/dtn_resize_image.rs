@@ -6,12 +6,11 @@ use slots::{Accepts, AlphaEncoding, ColorAccepts, ColorSpace, NormalizedWidth, P
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an
 /// image already at that size passes through. It filters linear,
-/// premultiplied light: averaging what pixels emit is linear's job (an Oklab
-/// downscale of a fine black and white checkerboard gives its perceived
-/// lightness, sRGB about 0.39, instead of the light it emits, about 0.73), and
-/// a straight colour would bleed the colour of transparent pixels.
+/// premultiplied light, which the compiler converts its input to
+/// (`254-Encodings as Contracts.md`).
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpResizeImage)]
+#[data_node(no_default)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
@@ -22,7 +21,13 @@ pub struct DtnResizeImage {
 
 impl DtnResizeImage {
     pub fn new() -> Self {
-        let mut node = Self::default();
+        Self::default()
+    }
+}
+
+impl Default for DtnResizeImage {
+    fn default() -> Self {
+        let mut node = dtn_resize_image_with_pins!({ label: None });
         node.image = node.image.with_accepts(Accepts::Color(ColorAccepts {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),

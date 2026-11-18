@@ -254,7 +254,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             match &previous_pass {
                 // Subsequent passes load the previous pass's targets.
                 Some(previous) => {
-                    for (target, format) in TARGETS {
+                    for (target, format, _) in TARGETS {
                         let attachment = {
                             let mut color = DtnColorAttachment::new();
                             color.image.connect(previous.output_pin_named(target)?)?;
@@ -271,11 +271,13 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
                 // The first pass clears them.
                 None => {
-                    for (target, format) in TARGETS {
+                    for (target, format, encoding) in TARGETS {
                         let attachment = {
-                            // A GBuffer target holds data: what its format holds.
-                            let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(format)?)
-                                .stored_as(format);
+                            let encoding = match encoding {
+                                Some(encoding) => encoding,
+                                None => encoding_of_format(format)?,
+                            };
+                            let mut attachment = DtnInitialColorAttachment::new(encoding);
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
@@ -652,12 +654,13 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
     }
 }
 
-/// The G-buffer's color targets.
-const TARGETS: [(&str, wgpu::TextureFormat); 4] = [
-    ("albedo_metallic", ALBEDO_FORMAT),
-    ("normal_roughness", NORMAL_FORMAT),
-    ("composite", COMPOSITE_FORMAT),
-    ("world_position", WORLD_POSITION_FORMAT),
+/// The G-buffer's color targets, and what each holds: `None` for data, taken
+/// as what its format holds (`encoding_of_format`).
+const TARGETS: [(&str, wgpu::TextureFormat, Option<Encoding>); 4] = [
+    ("albedo_metallic", ALBEDO_FORMAT, None),
+    ("normal_roughness", NORMAL_FORMAT, None),
+    ("composite", COMPOSITE_FORMAT, Some(COMPOSITE_ENCODING)),
+    ("world_position", WORLD_POSITION_FORMAT, None),
 ];
 
 /// The WGSL for one uniform-backed light per active light, and the calls

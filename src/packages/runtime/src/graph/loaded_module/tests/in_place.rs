@@ -336,7 +336,6 @@ fn uninitialized_image(size: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
         label: None,
         encoding: Encoding::SRGB_U8_STRAIGHT,
-            format: wgpu::TextureFormat::Rgba8Unorm,
         extra_usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(size),
     })

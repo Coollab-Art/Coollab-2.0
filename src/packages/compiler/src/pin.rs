@@ -253,7 +253,10 @@ pub struct InputPin<K: PinKind> {
     /// parameter of that role (`DataGraph::add_node`).
     pub role: Option<Role>,
     /// The encodings it accepts, best first: the compiler converts what
-    /// arrives in another. `None` for a kind with a single encoding.
+    /// arrives in another. `None`: whatever arrives, no conversion inserted.
+    // TODO(Slots) every image input declares it, a pass's sampled textures
+    // included (reflected, or given to the pass composite), so no shader
+    // decodes what it samples itself (the text and G-buffer passes do).
     pub accepts: Option<Accepts>,
     stored: K::Stored,
 }
@@ -600,7 +603,7 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
-    /// The encoding it produces. `None` for a kind with a single encoding.
+    /// The encoding it produces. `None`: known only from the data.
     pub produces: Option<Produces>,
 }
 

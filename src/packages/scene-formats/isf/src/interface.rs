@@ -143,7 +143,7 @@ fn input_slot(
     id: SlotId,
     role: Option<Role>,
 ) -> Result<Option<InputSlot>> {
-    let (slot_type, encoding, editing_spec) = match &input.input_type {
+    let (slot_type, accepts, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
         isf::InputType::Image {} => (SlotType::IMAGE, image_accepts(), None),
         input_type => {
@@ -156,7 +156,7 @@ fn input_slot(
             )
         }
     };
-    let mut contract = InputSlotContract::new(id, slot_type, encoding);
+    let mut contract = InputSlotContract::new(id, slot_type, accepts);
     contract.role = role;
     if let Some(ValueMetadata::Enum(metadata)) = &editing_spec {
         contract.options = OptionId::normalized_distinct(
@@ -176,8 +176,9 @@ fn input_slot(
 }
 
 /// The encoding an ISF value input's slot accepts, which says its kind: the
-/// 32-bit value its shader reads, which its uniform field holds - an enum
-/// as an `int`, a bool as a `uint` (`glsl_utils::logical_override`).
+/// 32-bit value its shader reads, which its uniform field holds - a bool as a
+/// `uint` (`glsl_utils::logical_override`), an enum as an `int`
+/// (`add_value_input`).
 pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
     Ok(match input_type {
         isf::InputType::Float { .. } => Encoding::Number(FloatWidth::F32),

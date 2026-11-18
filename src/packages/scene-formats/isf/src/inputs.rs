@@ -318,7 +318,7 @@ fn add_value_input(
     };
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    uniform_block.add_field(graph, encoding, &ubo_field_name, producer)
+    uniform_block.add_field(graph, encoding, &ubo_field_name, producer, None)
 }
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).

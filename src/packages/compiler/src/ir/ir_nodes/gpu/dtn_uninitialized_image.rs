@@ -2,7 +2,6 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::Encoding;
 use utils::Result;
@@ -14,26 +13,19 @@ use utils::Result;
 #[data_node(no_default)]
 pub struct DtnUninitializedImage {
     pub label: Option<String>,
+    /// Its texture's format follows it (`texture_format_of`).
     pub encoding: Encoding,
-    /// How its pixels are stored: `texture_format_of(encoding)`, or its
-    /// `*Srgb` view for a pass the hardware encodes into.
-    pub format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
 }
 
 impl DtnUninitializedImage {
-    /// An image of `encoding`, stored in its format.
+    /// Errs for an encoding no texture stores.
     pub fn new(encoding: Encoding) -> Result<Self> {
-        Ok(Self::stored_as(encoding, texture_format_of(&encoding)?))
-    }
-
-    /// An image of `encoding`, stored as `format`.
-    pub fn stored_as(encoding: Encoding, format: wgpu::TextureFormat) -> Self {
-        dtn_uninitialized_image_with_pins!({
+        texture_format_of(&encoding)?;
+        Ok(dtn_uninitialized_image_with_pins!({
             label: None,
             encoding,
-            format,
-        })
+        }))
     }
 }
 

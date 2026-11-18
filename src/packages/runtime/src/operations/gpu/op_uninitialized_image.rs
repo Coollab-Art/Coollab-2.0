@@ -4,11 +4,9 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
     pub label: Option<String>,
-    /// What its pixels hold.
+    /// What its pixels hold; its texture's format follows it
+    /// (`texture_format_of`).
     pub encoding: Encoding,
-    /// How they are stored: `texture_format_of(encoding)`, or its `*Srgb`
-    /// view, for a pass the hardware encodes into.
-    pub format: wgpu::TextureFormat,
     /// What it is written through beyond what every image allows (sampling,
     /// copies, rendering): `STORAGE_BINDING` for a compute pass's target.
     pub extra_usage: wgpu::TextureUsages,
@@ -20,7 +18,7 @@ impl Execute for OpUninitializedImage {
         let size = ctx.resolve(&self.size)?.0;
         let texture = ctx.acquire_texture(&uninitialized_image_spec(
             size,
-            self.format,
+            texture_format_of(&self.encoding)?,
             self.extra_usage,
             ctx.shared.gpu.device.features(),
         ))?;

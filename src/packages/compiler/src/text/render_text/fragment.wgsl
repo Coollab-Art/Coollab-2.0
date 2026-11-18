@@ -7,8 +7,8 @@ fn main(@location(0) uv: vec2f, @location(1) color: vec4f) -> @location(0) vec4f
     // premultiplied, and the vertex its colour, sRGB with straight alpha: the
     // colour tints and fades the glyph, in linear light, written premultiplied.
     let glyph = textureSample(t_atlas, s_atlas, uv);
-    let glyph_rgb = glyph.rgb / max(glyph.a, 1e-6);
-    let linear = srgb_to_linear(glyph_rgb) * srgb_to_linear(color.rgb);
+    let glyph_straight_rgb = glyph.rgb / max(glyph.a, 1e-6);
+    let linear = srgb_to_linear(glyph_straight_rgb) * srgb_to_linear(color.rgb);
     let alpha = glyph.a * color.a;
     return vec4f(linear * alpha, alpha);
 }

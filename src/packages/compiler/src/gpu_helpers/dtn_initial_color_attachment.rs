@@ -2,8 +2,6 @@ use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyColor, DtyColorAttachment, DtyImageSize};
-use runtime::operations::wgpu;
-use runtime::texture_format_of;
 use slots::Encoding;
 use utils::Result;
 
@@ -16,8 +14,6 @@ use utils::Result;
 pub struct DtnInitialColorAttachment {
     pub label: Option<String>,
     encoding: Encoding,
-    /// `None` stores it in its encoding's format (`texture_format_of`).
-    format: Option<wgpu::TextureFormat>,
     pub size: InputPin<DtyImageSize>,
     pub clear_color: InputPin<DtyColor>,
 }
@@ -27,17 +23,7 @@ impl DtnInitialColorAttachment {
         dtn_initial_color_attachment_with_pins!({
             label: None,
             encoding,
-            format: None,
         })
-    }
-
-    /// Stored as `format`: an `*Srgb` view of its encoding's, for a pass the
-    /// hardware encodes into.
-    pub fn stored_as(self, format: wgpu::TextureFormat) -> Self {
-        Self {
-            format: Some(format),
-            ..self
-        }
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -53,11 +39,7 @@ impl TypedDataNode for DtnInitialColorAttachment {
         let clear_color = self.clear_color.require_producer()?;
 
         let image = {
-            let format = match self.format {
-                Some(format) => format,
-                None => texture_format_of(&self.encoding)?,
-            };
-            let mut image = DtnUninitializedImage::stored_as(self.encoding, format);
+            let mut image = DtnUninitializedImage::new(self.encoding)?;
             image.size.connect(size);
             graph.add_node(image)
         };

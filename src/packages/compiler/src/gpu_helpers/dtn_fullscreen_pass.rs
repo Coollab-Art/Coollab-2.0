@@ -120,7 +120,7 @@ impl DtnFullscreenPass {
     /// `float` holding a time in seconds.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
         for field in block.fields {
-            self.interface.declare_ubo_field_encoding(
+            self.interface.declare_ubo_field(
                 &mut self.inputs,
                 &field.name,
                 field.encoding,

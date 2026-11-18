@@ -11,6 +11,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
+use runtime::texture_format_of;
 use utils::Result;
 use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
 
@@ -20,7 +21,6 @@ const COLOR_ENCODING: Encoding = Encoding::SdrColor {
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Premultiplied,
 };
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
 /// quad per glyph, alpha-blended, with each glyph's translation, scale and
@@ -85,7 +85,7 @@ impl TypedDataNode for DtnRenderText {
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {
-                    format: COLOR_FORMAT,
+                    format: texture_format_of(&COLOR_ENCODING)?,
                     blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 },

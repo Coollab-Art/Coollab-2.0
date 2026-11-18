@@ -202,8 +202,7 @@ impl DtnAllInOneComputePass {
                         .require_producer()?;
                     let target = {
                         // A reflected storage texture says no more than its format.
-                        let mut target =
-                            DtnUninitializedImage::stored_as(encoding_of_format(format)?, format);
+                        let mut target = DtnUninitializedImage::new(encoding_of_format(format)?)?;
                         target.size.connect(output_size);
                         graph.add_node(target)
                     };

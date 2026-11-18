@@ -156,7 +156,6 @@ impl Lower for DtnUninitializedImage {
         let operation = OpUninitializedImage {
             label: self.label.clone(),
             encoding: self.encoding,
-            format: self.format,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,

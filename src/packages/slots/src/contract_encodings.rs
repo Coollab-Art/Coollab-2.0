@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 /// accepted only where a slot lists it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Accepts {
-    /// One of these. For any kind but a colour.
+    /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
     /// A colour, part by part: every combination of the parts making a valid
     /// colour encoding (`Encoding::color`), the first space, then the first
@@ -26,7 +26,7 @@ pub struct ColorAccepts {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Part<T> {
     List(Vec<T>),
-    FromSlot(SlotId),
+    NamedBy(SlotId),
 }
 
 /// What an output produces.
@@ -37,7 +37,7 @@ pub enum Produces {
     /// inserted in front of it.
     SameAs(SlotId),
     /// What the input named holds: a whole encoding.
-    FromSlot(SlotId),
+    NamedBy(SlotId),
     /// Known only from the data, which carries it (a file loaded).
     AtRuntime,
     /// A colour, part by part.
@@ -56,7 +56,7 @@ pub struct ColorProduces {
 pub enum Produced<T> {
     Fixed(T),
     SameAs(SlotId),
-    FromSlot(SlotId),
+    NamedBy(SlotId),
     AtRuntime,
 }
 
@@ -64,16 +64,15 @@ pub enum Produced<T> {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum EncodingConversion {
     /// It is accepted as it is.
-    None,
+    Accepted,
     /// It is converted to this encoding, the best accepted.
     To(Encoding),
     /// What arrives, or what is accepted, is known only at runtime: a
     /// conversion checks it then, and passes it through on a match.
-    Checked,
+    AtRuntime,
 }
 
 impl Accepts {
-    /// `encoding` alone.
     pub fn only(encoding: Encoding) -> Self {
         Accepts::List(vec![encoding])
     }
@@ -107,15 +106,16 @@ impl Accepts {
     /// runtime - needs.
     pub fn conversion(&self, kind: &TypeKind, incoming: Option<&Encoding>) -> EncodingConversion {
         let (Some(listed), Some(incoming)) = (self.listed(kind), incoming) else {
-            return EncodingConversion::Checked;
+            return EncodingConversion::AtRuntime;
         };
-        if listed.contains(incoming) {
-            return EncodingConversion::None;
+        if listed.iter().any(|accepted| incoming.holds_as(accepted)) {
+            return EncodingConversion::Accepted;
         }
         match listed.first() {
             Some(best) => EncodingConversion::To(*best),
-            // A contract accepting nothing fails its verification.
-            None => EncodingConversion::Checked,
+            // A contract accepting nothing fails its verification, so this is
+            // never reached by a verified one.
+            None => EncodingConversion::AtRuntime,
         }
     }
 }
@@ -166,12 +166,33 @@ mod tests {
         );
         assert_eq!(
             accepts.conversion(&TypeKind::SdrColor, Some(&linear_f16)),
-            EncodingConversion::None
+            EncodingConversion::Accepted
         );
         // Linear in 8 bits is skipped: it would band.
         assert_eq!(
             accepts.conversion(&TypeKind::SdrColor, Some(&srgb_u8_straight)),
             EncodingConversion::To(linear_f16)
+        );
+    }
+
+    /// An SDR colour in a float width is a colour of any range bit for bit:
+    /// it needs no conversion where its `Color` twin is accepted.
+    #[test]
+    fn an_sdr_colour_is_accepted_as_its_color_twin() {
+        let accepts = color_accepts(
+            vec![ColorSpace::LinearSrgb],
+            vec![AlphaEncoding::Premultiplied],
+            vec![NormalizedWidth::F16],
+        );
+        let arriving = sdr(ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied, NormalizedWidth::F16);
+        assert_eq!(
+            accepts.conversion(&TypeKind::Color, Some(&arriving)),
+            EncodingConversion::Accepted
+        );
+        let unorm = sdr(ColorSpace::Srgb, AlphaEncoding::Premultiplied, NormalizedWidth::U8);
+        assert_ne!(
+            accepts.conversion(&TypeKind::Color, Some(&unorm)),
+            EncodingConversion::Accepted
         );
     }
 
@@ -181,17 +202,17 @@ mod tests {
         let accepts = Accepts::only(Encoding::Number(FloatWidth::F32));
         assert_eq!(
             accepts.conversion(&TypeKind::Number, None),
-            EncodingConversion::Checked
+            EncodingConversion::AtRuntime
         );
         let from_slot = Accepts::Color(ColorAccepts {
-            spaces: Part::FromSlot(SlotId::new("space").unwrap()),
+            spaces: Part::NamedBy(SlotId::new("space").unwrap()),
             alphas: Part::List(vec![AlphaEncoding::Straight]),
             widths: Part::List(vec![NormalizedWidth::F32]),
         });
         let incoming = sdr(ColorSpace::Srgb, AlphaEncoding::Straight, NormalizedWidth::F32);
         assert_eq!(
             from_slot.conversion(&TypeKind::SdrColor, Some(&incoming)),
-            EncodingConversion::Checked
+            EncodingConversion::AtRuntime
         );
     }
 }
