@@ -21,7 +21,9 @@ use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
 use crate::graph::keying::{KeyContext, op_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
-use crate::graph::plan::{CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
+use crate::graph::plan::{
+    CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall,
+};
 use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
@@ -42,6 +44,9 @@ use web_time::Instant;
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
+    /// What of the call it pulls: `Whole` at the entry, else what its
+    /// caller's plan asks (`CallHalf`).
+    half: CallHalf,
     /// What its parameters read: each argument's key, and its data
     /// once the call is made, or deciding reads it.
     arguments: Vec<CallArgument>,
@@ -232,10 +237,12 @@ impl<'a> CallPull<'a> {
         arguments: Vec<CallArgument>,
         memory: Arc<CallMemory>,
         store_access: StoreAccess,
+        half: CallHalf,
     ) -> Self {
         Self {
             function,
             path,
+            half,
             arguments,
             memory,
             transients: HashMap::new(),
@@ -304,7 +311,11 @@ impl<'a> CallPull<'a> {
                     .push(self.path.outermost_placed_by()),
             }
         }
-        let output = ran.and_then(|()| self.output(shared));
+        // A tick makes no output.
+        let output = ran.and_then(|()| match self.half {
+            CallHalf::Step => Ok(Pulled::Ready(None)),
+            CallHalf::Whole | CallHalf::Output => self.output(shared),
+        });
         // Kept even when the pull failed: what ran is still what the call
         // last made.
         self.put_back(state);
@@ -406,7 +417,9 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
-        if let StateAccess::Step(simulation) = &mut state {
+        if let StateAccess::Step(simulation) = &mut state
+            && self.half != CallHalf::Output
+        {
             simulation.count_step(&self.path);
         }
         self.leaf_keys = self.read_leaf_keys(state.read(), shared).ok();
@@ -414,7 +427,10 @@ impl<'a> CallPull<'a> {
             return Ok(self);
         }
         self.moved_leaves = self.find_moved_leaves();
-        let include = self.function.analysis.reachable(state.pull_kind());
+        let include = self
+            .function
+            .analysis
+            .reachable(self.half, self.pull_kind(&state));
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
             Err(error) => {
@@ -510,8 +526,9 @@ impl<'a> CallPull<'a> {
         let _scope = tracing::info_span!("run").entered();
         let function = self.function;
         let analysis = &function.analysis;
-        let pull = state.pull_kind();
-        let wanted = |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, pull);
+        let (half, pull) = (self.half, self.pull_kind(&state));
+        let wanted =
+            |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, half, pull);
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
@@ -540,6 +557,15 @@ impl<'a> CallPull<'a> {
             .counters()
             .add(Counter::CacheHits, cache_hits as u64);
         result
+    }
+
+    /// What the pull does: its state's, but a fixed-rate call's output half,
+    /// pulled in a step, renders - its ticks stepped it.
+    fn pull_kind(&self, state: &StateAccess<'_>) -> PullKind {
+        match self.half {
+            CallHalf::Output => PullKind::Render,
+            CallHalf::Whole | CallHalf::Step => state.pull_kind(),
+        }
     }
 
     /// Runs `op` as its status says, and drops what only it read.

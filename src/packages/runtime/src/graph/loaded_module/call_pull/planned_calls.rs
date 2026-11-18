@@ -23,6 +23,13 @@ pub(crate) struct DecidedCall<'a> {
     state: CallState<'a>,
 }
 
+/// A planned call, its pins resolved, which the pull decides.
+struct CallToDecide {
+    callee: usize,
+    arguments: Vec<Argument>,
+    half: CallHalf,
+}
+
 /// An argument of a decided call: a planned one, its pin resolved.
 #[derive(Debug, Clone)]
 enum Argument {
@@ -199,22 +206,32 @@ impl<'a> CallPull<'a> {
             return Ok((status, None));
         }
         let (plan, warnings) = {
+            let pull = self.pull_kind(&state);
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
                 state: state.reborrow(),
                 function: &self.function.function,
                 path: &self.path,
                 op,
+                pull,
+                mode: shared.jobs.mode,
                 warnings: Vec::new(),
             };
             let plan = operation.plan(&mut ctx);
             (plan, ctx.warnings)
         };
-        let CallPlan { choice, planned } = match plan {
+        let CallPlan {
+            choice,
+            planned,
+            ticks,
+        } = match plan {
             Ok(plan) => plan,
             Err(error) => return Ok((OpStatus::Failed(error), None)),
         };
         self.ops[op.0].plan_warnings = warnings;
+        if let Err(error) = self.run_ticks(module, op, ticks, state.reborrow(), shared) {
+            return Ok((OpStatus::Failed(error), None));
+        }
         let (calls, output) = match planned {
             Planned::Outputs(outputs) => {
                 let key = planned_key(op, &self.key_context(state.read(), shared), choice, &[])?;
@@ -253,19 +270,9 @@ impl<'a> CallPull<'a> {
         let mut pending = false;
         let mut failed = None;
         for call in calls {
-            let call = self
-                .with_pins_resolved(op, call)
-                .and_then(|(callee, arguments)| {
-                    self.decide_call(
-                        module,
-                        op,
-                        callee,
-                        arguments,
-                        &mut decided,
-                        state.reborrow(),
-                        shared,
-                    )
-                });
+            let call = self.with_pins_resolved(op, call).and_then(|call| {
+                self.decide_call(module, op, call, &mut decided, state.reborrow(), shared)
+            });
             match call {
                 Ok(call) => {
                     match call.output_key(shared) {
@@ -293,9 +300,10 @@ impl<'a> CallPull<'a> {
         Ok(output_keys)
     }
 
-    /// `call`'s callee index and its arguments, each pin it passes resolved to what
-    /// feeds it (`Planner::argument_pins`).
-    fn with_pins_resolved(&self, op: OpIndex, call: PlannedCall) -> Result<(usize, Vec<Argument>)> {
+    /// `call`, each pin it passes resolved to what feeds it
+    /// (`Planner::argument_pins`); a `Whole` call in an output half pulls
+    /// its callee's output half too.
+    fn with_pins_resolved(&self, op: OpIndex, call: PlannedCall) -> Result<CallToDecide> {
         let argument_pins = &self.function.analysis.argument_pins[op.0];
         let arguments = call
             .arguments
@@ -312,22 +320,24 @@ impl<'a> CallPull<'a> {
                 })
             })
             .collect::<Result<_>>()?;
-        Ok((call.callee, arguments))
+        Ok(CallToDecide {
+            callee: call.callee,
+            arguments,
+            half: match (call.half, self.half) {
+                (CallHalf::Whole, CallHalf::Output) => CallHalf::Output,
+                (half, _) => half,
+            },
+        })
     }
 
-    /// Decides the call to `callee` with `arguments`, which `op` plans after
-    /// the `earlier` ones: a pull of its callee, keyed by its arguments'
-    /// keys, given the data of those its callee reads while deciding.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the call, the calls before it, and the pull's handles"
-    )]
+    /// Decides `call`, which `op` plans after the `earlier` ones: a pull of
+    /// its callee, keyed by its arguments' keys, given the data of those its
+    /// callee reads while deciding.
     fn decide_call(
         &mut self,
         module: &'a LoadedModule,
         op: OpIndex,
-        callee: usize,
-        arguments: Vec<Argument>,
+        call: CallToDecide,
         earlier: &mut [DecidedCall<'a>],
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
@@ -336,6 +346,11 @@ impl<'a> CallPull<'a> {
             arguments,
             state: CallState::Made(None),
         };
+        let CallToDecide {
+            callee,
+            arguments,
+            half,
+        } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
         let callee = module.function(function_id)?;
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
@@ -355,12 +370,83 @@ impl<'a> CallPull<'a> {
             return Ok(pending(arguments));
         };
         let memory = state.call_memory(&path, callee);
-        let pull = CallPull::new(callee, path, keyed, memory, self.store_access)
+        let pull = CallPull::new(callee, path, keyed, memory, self.store_access, half)
             .decided(module, state, shared)?;
         Ok(DecidedCall {
             arguments,
             state: CallState::Decided(Box::new(pull)),
         })
+    }
+
+    /// Runs `ticks`, the steps of its callee `op` makes before its calls are
+    /// decided, one after the other: each decided as a pull of its own, then
+    /// run at once, so the next one reads the state it wrote.
+    // TODO(Runtime) a tick pending is not run again when its step is
+    // finished (`Await`): its sinks skipped, it writes no state.
+    fn run_ticks(
+        &mut self,
+        module: &'a LoadedModule,
+        op: OpIndex,
+        ticks: Vec<PlannedCall>,
+        mut state: StateAccess<'_>,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        if ticks.is_empty() {
+            return Ok(());
+        }
+        let producers = self.function.analysis.argument_pins[op.0]
+            .iter()
+            .filter_map(Operand::op);
+        self.materialize(module, producers, state.reborrow(), shared)?;
+        for tick in ticks {
+            let outer = state.changeable()?.begin_tick();
+            let ran = self.run_tick(module, op, tick, state.reborrow(), shared);
+            state.changeable()?.end_tick(outer);
+            ran?;
+        }
+        Ok(())
+    }
+
+    fn run_tick(
+        &mut self,
+        module: &'a LoadedModule,
+        op: OpIndex,
+        tick: PlannedCall,
+        mut state: StateAccess<'_>,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<()> {
+        let call = self.with_pins_resolved(op, tick)?;
+        let decided = self.decide_call(module, op, call, &mut [], state.reborrow(), shared)?;
+        // An argument pending: nothing to step with.
+        let CallState::Decided(mut pull) = decided.state else {
+            return Ok(());
+        };
+        let data = {
+            let inputs = self.inputs(shared);
+            decided
+                .arguments
+                .iter()
+                .map(|argument| match argument {
+                    Argument::Pin(from) => inputs.resolve_data(*from),
+                    Argument::Data(data) => Ok(data.data.clone()),
+                    Argument::OutputOf(_) => {
+                        Err(internal_error!("a tick reads the output of another call"))
+                    }
+                })
+                .collect::<Result<Vec<_>>>()
+        };
+        let data = match data {
+            Ok(data) => data,
+            Err(error) => {
+                pull.put_back(state);
+                return Err(error);
+            }
+        };
+        for (argument, data) in pull.arguments.iter_mut().zip(data) {
+            argument.data = Some(data);
+        }
+        pull.run_and_put_back(module, state, shared)?;
+        Ok(())
     }
 
     /// The keys of a call's `arguments`, `None` when one is an `earlier`
@@ -483,7 +569,7 @@ impl<'a> CallPull<'a> {
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> bool {
-        let steps = self.store_access != StoreAccess::Render;
+        let steps = self.store_access != StoreAccess::Render && self.half != CallHalf::Output;
         let analysis = &self.function.analysis;
         (0..self.ops.len()).any(|index| {
             let sink_to_run = steps

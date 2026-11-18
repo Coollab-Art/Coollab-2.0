@@ -11,6 +11,7 @@ graph_tests!(
         test_cpu_image,
         test_gpu_image,
     },
+    fixed_rate_call,
     flat_color_image,
     load_image {
         test_load_file,

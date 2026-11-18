@@ -1,7 +1,7 @@
 use super::loaded_function::LoadedFunction;
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState};
+use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::any::Any;
 use std::collections::HashSet;
@@ -180,6 +180,12 @@ pub(crate) struct SimulationState {
     /// step does not pull - a scene the switcher hides - does not step, and
     /// finds its past as it left it.
     pub(super) call_steps: HashMap<CallPath, CallSteps>,
+    /// The step a call pulled now steps in: the simulation's, or a tick of a
+    /// fixed-rate call within it. A call counts one step per generation
+    /// (`count_step`).
+    pub(super) step_generation: u64,
+    /// The last generation begun: each one is new.
+    pub(super) last_generation: u64,
     /// What each call keeps between pulls, of the calls the last step
     /// pulled: what a step no longer pulls - a scene not shown, a state's
     /// initial once written - holds no GPU memory past the next step.
@@ -188,6 +194,9 @@ pub(crate) struct SimulationState {
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
+    /// When each fixed-rate call ticks next, under its call path and
+    /// position (`FixedRate`).
+    pub tick_schedules: HashMap<(CallPath, OpIndex), TickSchedule>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
     pub op_memory: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
@@ -210,9 +219,12 @@ impl SimulationState {
         Self {
             step_count: 0,
             call_steps: HashMap::new(),
+            step_generation: 0,
+            last_generation: 0,
             calls: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
+            tick_schedules: HashMap::new(),
             op_memory: Mutex::default(),
             working_set: Mutex::default(),
             jobs: Mutex::default(),
@@ -247,18 +259,36 @@ impl SimulationState {
                 || (!reused.is_empty() && path.callers().any(|caller| reused.contains(caller)))
         });
         self.step_count += 1;
+        self.step_generation = self.begin_generation();
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
     }
 
-    /// Counts a step of the call at `path`, once per step of the simulation:
-    /// a step finishing one that was pending is the same step.
+    /// Counts a step of the call at `path`, once per generation: a step
+    /// finishing one that was pending is the same step.
     pub(super) fn count_step(&mut self, path: &CallPath) {
         let steps = self.call_steps.entry(path.clone()).or_default();
-        if steps.counted_in_step != Some(self.step_count) {
+        if steps.counted_in != Some(self.step_generation) {
             steps.count += 1;
-            steps.counted_in_step = Some(self.step_count);
+            steps.counted_in = Some(self.step_generation);
         }
+    }
+
+    /// Begins a tick of a fixed-rate call, in which what it pulls steps
+    /// again: the generation to end it with (`end_tick`).
+    pub(super) fn begin_tick(&mut self) -> u64 {
+        let tick = self.begin_generation();
+        std::mem::replace(&mut self.step_generation, tick)
+    }
+
+    /// Ends a tick, back in the generation `begin_tick` gave.
+    pub(super) fn end_tick(&mut self, outer: u64) {
+        self.step_generation = outer;
+    }
+
+    fn begin_generation(&mut self) -> u64 {
+        self.last_generation += 1;
+        self.last_generation
     }
 
     /// How many steps the call at `path` ran, the current one included.
@@ -325,8 +355,9 @@ pub enum PullKind {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CallSteps {
     pub count: u64,
-    /// The simulation's step that counted the last one.
-    pub counted_in_step: Option<u64>,
+    /// The generation that counted the last one
+    /// (`SimulationState::step_generation`).
+    pub counted_in: Option<u64>,
 }
 
 /// The simulation's state as a pull reaches it: a step changes it, a render

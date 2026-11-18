@@ -5,7 +5,8 @@
 
 use crate::graph::PullKind;
 use crate::graph::loaded_module::StateAccess;
-use crate::operations::SwitcherState;
+use crate::jobs::ModeKind;
+use crate::operations::{SwitcherState, TickSchedule};
 use crate::prelude::*;
 
 /// How an op kind plans the calls it makes.
@@ -27,6 +28,9 @@ pub(crate) struct Planner<Op> {
     /// Its plan reads the simulation's state: the entry a state read
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
+    /// Its plan changes the simulation's state in a step (a switcher's
+    /// selection): it is of its function's step half.
+    pub changes_state: fn(&Op) -> bool,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
 }
 
@@ -39,6 +43,10 @@ pub(crate) struct CallPlan {
     /// selectors wrapping to one scene key one switcher.
     pub choice: Key,
     pub planned: Planned,
+    /// The steps of its callee to run before its calls are decided, one after
+    /// the other, each a pull of the callee's step half made as it is
+    /// decided: a call stepping its callee at a fixed rate.
+    pub ticks: Vec<PlannedCall>,
 }
 
 #[derive(Debug)]
@@ -60,6 +68,7 @@ impl CallPlan {
         Self {
             choice,
             planned: Planned::Calls { calls, output },
+            ticks: Vec::new(),
         }
     }
 
@@ -67,6 +76,7 @@ impl CallPlan {
         Self {
             choice,
             planned: Planned::Outputs(outputs),
+            ticks: Vec::new(),
         }
     }
 }
@@ -77,6 +87,34 @@ impl CallPlan {
 pub(crate) struct PlannedCall {
     pub callee: usize,
     pub arguments: Vec<PlannedArgument>,
+    pub half: CallHalf,
+}
+
+impl PlannedCall {
+    /// A call pulled whole, as its caller is.
+    pub(crate) fn whole(callee: usize, arguments: Vec<PlannedArgument>) -> Self {
+        Self {
+            callee,
+            arguments,
+            half: CallHalf::Whole,
+        }
+    }
+}
+
+/// What of its callee a call pulls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallHalf {
+    /// All of it - in a step its sinks and its output, its state stepped
+    /// once - but its output half alone in an output half, which steps
+    /// nothing. A tick pulls a call whole: what it steps, its state, and
+    /// what it outputs, which the tick may read.
+    Whole,
+    /// Its step half alone (`FunctionAnalysis::step_half`): one tick of a
+    /// call stepping its callee at a fixed rate.
+    Step,
+    /// Its output alone, its state not stepped: a fixed-rate call's output,
+    /// its ticks run.
+    Output,
 }
 
 /// An argument a planned call is made with.
@@ -102,6 +140,10 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) function: &'a Function,
     pub(crate) path: &'a CallPath,
     pub(crate) op: OpIndex,
+    /// What the pull does: a fixed-rate call's output half, pulled in a step,
+    /// renders (`CallHalf::Output`).
+    pub(crate) pull: PullKind,
+    pub(crate) mode: ModeKind,
     /// What degrades the op's outputs, found while planning.
     pub(crate) warnings: Vec<Error>,
 }
@@ -125,7 +167,13 @@ impl PlanContext<'_> {
     }
 
     pub(crate) fn pull_kind(&self) -> PullKind {
-        self.state.pull_kind()
+        self.pull
+    }
+
+    /// Whether the pull waits for every job (`Await`), or shows what stands
+    /// in for one (`Live`).
+    pub(crate) fn mode(&self) -> ModeKind {
+        self.mode
     }
 
     /// How many steps the call the op runs in ran, this one included.
@@ -155,5 +203,22 @@ impl PlanContext<'_> {
     pub(crate) fn change_switcher_state(&mut self) -> Result<&mut SwitcherState> {
         let key = (self.path.clone(), self.op);
         Ok(self.state.changeable()?.switchers.entry(key).or_default())
+    }
+
+    /// When the fixed-rate call ticks next, `None` before its first step.
+    pub(crate) fn tick_schedule(&self) -> Option<TickSchedule> {
+        self.state
+            .read()
+            .tick_schedules
+            .get(&(self.path.clone(), self.op))
+            .copied()
+    }
+
+    /// Sets when the fixed-rate call ticks next: a step's work, an error in a
+    /// render.
+    pub(crate) fn set_tick_schedule(&mut self, schedule: TickSchedule) -> Result<()> {
+        let key = (self.path.clone(), self.op);
+        self.state.changeable()?.tick_schedules.insert(key, schedule);
+        Ok(())
     }
 }

@@ -108,6 +108,7 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
                     from: Operand::Parameter(0),
                 }],
                 placed_by: None,
+                fixed_rate: None,
             }),
             Operation::ImageSize(OpImageSize {
                 label: None,

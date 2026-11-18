@@ -5,6 +5,8 @@ use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
+use runtime::operations::{FixedRate, UpdateRate};
+use slots::InheritedRole;
 use runtime::operations::wgpu;
 
 impl Lower for DtnRenderPass {
@@ -321,11 +323,48 @@ impl Lower for DtnCall {
                 "the node {node:?} placed two calls in one function: their states would be one"
             ));
         }
+        let fixed_rate = match self.update_rate() {
+            UpdateRate::EveryFrame => None,
+            UpdateRate::Fixed {
+                period,
+                max_ticks_per_frame,
+            } => {
+                let (current_time, time_jump) = self
+                    .rate_clock()
+                    .internal_context("a call at a fixed rate has no clock pins")?;
+                let roles = || {
+                    self.arguments()
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, pin)| match &pin.role {
+                            Some(Role::Inherited(role)) => Some((index, role)),
+                            Some(_) | None => None,
+                        })
+                };
+                Some(FixedRate {
+                    period,
+                    max_ticks_per_frame,
+                    current_time: codegen.lower_pin(current_time)?,
+                    time_jump: codegen.lower_pin(time_jump)?,
+                    clock_parameters: roles()
+                        .filter_map(|(index, role)| match role {
+                            InheritedRole::Clock(role) => Some((index, *role)),
+                            _ => None,
+                        })
+                        .collect(),
+                    tick_progress_parameters: roles()
+                        .filter(|(_, role)| **role == InheritedRole::TickProgress)
+                        .map(|(index, _)| index)
+                        .collect(),
+                })
+            }
+        };
         let operation = OpCall {
             label: Some(self.label.clone()),
             function: codegen.builder.link(&compiled.module),
             arguments,
             placed_by: self.placed_by,
+            fixed_rate,
         };
         Ok(codegen.add_operation(Operation::Call(operation)))
     }

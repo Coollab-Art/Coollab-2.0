@@ -62,6 +62,7 @@ impl OpStateRead {
             Key::of(&(miss, steps_ago)),
             vec![PlannedCall {
                 callee: Self::INITIAL_CALLEE,
+                half: CallHalf::Whole,
                 arguments: Vec::new(),
             }],
             Some(0),
@@ -94,6 +95,7 @@ impl OpTraits for OpStateRead {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
+            changes_state: |_| false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

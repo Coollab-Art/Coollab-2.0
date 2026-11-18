@@ -15,5 +15,7 @@ pub use key::*;
 pub(crate) use keying::{ExternalLeaf, KeyKind};
 pub use loaded_module::*;
 pub use pin_resolver::*;
-pub(crate) use plan::{CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall, Planner};
+pub(crate) use plan::{
+    CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall, Planner,
+};
 pub use state_store::*;

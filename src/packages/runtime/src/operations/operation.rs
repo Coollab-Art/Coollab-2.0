@@ -247,6 +247,14 @@ impl Operation {
         for_each_operation!(self, op => matches!(op.traits().keying, Keying::Plan(_)))
     }
 
+    /// See `Planner::changes_state`: never for an op making no call.
+    pub(crate) fn changes_state(&self) -> bool {
+        for_each_operation!(self, op => match op.traits().keying {
+            Keying::Plan(planner) => (planner.changes_state)(op),
+            Keying::Kind(_) => false,
+        })
+    }
+
     /// How its key is made, for an op making no call; `None` for one making
     /// calls, keyed by its plan.
     pub(crate) fn key_kind(&self) -> Option<KeyKind> {
@@ -288,14 +296,20 @@ impl Operation {
             Keying::Plan(planner) => (planner.argument_pins)(op),
             Keying::Kind(_) => return Vec::new(),
         });
-        self.inputs()
-            .into_iter()
-            .filter(|from| !argument_pins.contains(from))
-            .collect()
+        // Each argument pin taken out once: a plan input fed what an argument
+        // is stays one (a fixed-rate call's current time).
+        let mut inputs = self.inputs();
+        for pin in argument_pins {
+            if let Some(index) = inputs.iter().position(|from| *from == pin) {
+                inputs.remove(index);
+            }
+        }
+        inputs
     }
 
-    /// The calls it makes this pull (`Planner::plan`), each passed the role
-    /// pins it forwards to that body after what the plan gives.
+    /// The calls it makes this pull (`Planner::plan`), each - its ticks too -
+    /// passed the role pins it forwards to that body after what the plan
+    /// gives.
     pub(crate) fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         for_each_operation!(self, op => match op.traits().keying {
             Keying::Plan(planner) => {
@@ -307,7 +321,7 @@ impl Operation {
                     let callees = (planner.callees)(op, ctx.function)?;
                     // After the planner's own, as `argument_pins` lists them.
                     let planner_pin_count = (planner.argument_pins)(op).len();
-                    for call in calls {
+                    for call in calls.iter_mut().chain(&mut plan.ticks) {
                         let body = callees.body_of(call.callee);
                         call.arguments
                             .extend(roles.arguments_of(body, planner_pin_count)?);

@@ -45,7 +45,7 @@ impl OpMatchOption {
         };
         Ok(CallPlan::calls(
             Key::of(&callee),
-            vec![PlannedCall { callee, arguments }],
+            vec![PlannedCall::whole(callee, arguments)],
             Some(0),
         ))
     }
@@ -71,6 +71,7 @@ impl OpTraits for OpMatchOption {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: false,
+            changes_state: |_| false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

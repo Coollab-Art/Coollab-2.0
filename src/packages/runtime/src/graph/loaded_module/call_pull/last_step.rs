@@ -7,6 +7,7 @@
 )]
 
 use super::{CallPull, StoreAccess};
+use crate::graph::plan::CallHalf;
 use crate::counters::Counter;
 use crate::graph::loaded_module::state::{CallPath, PullKind, SimulationState};
 use crate::prelude::*;
@@ -49,6 +50,11 @@ impl CallPull<'_> {
             StoreAccess::Render => PullKind::Render,
             StoreAccess::WarmUp => return false,
         };
+        // TODO(Runtime) a half settles nothing, so a fixed-rate call's callee
+        // is decided every pull: settle it per half if it ever costs.
+        if self.half != CallHalf::Whole {
+            return false;
+        }
         if !self.memory.settled
             || self.leaf_keys.is_none()
             || self.leaf_keys != self.memory.leaf_keys
@@ -62,7 +68,7 @@ impl CallPull<'_> {
                 .roots
                 .iter()
                 .copied()
-                .filter(move |&root| function.is_wanted_root(root, pull))
+                .filter(move |&root| function.is_wanted_root(root, CallHalf::Whole, pull))
         };
         if wanted().any(|root| self.memory.root_outputs[root.0].is_none()) {
             return false;
@@ -125,7 +131,7 @@ impl CallPull<'_> {
     /// and whether it settled, `calls` - the paths of the calls it decided
     /// and did not make, put back first - with it.
     pub(super) fn record_step(&mut self, state: &SimulationState, calls: &[CallPath]) {
-        if self.store_access != StoreAccess::Step || self.reused {
+        if self.store_access != StoreAccess::Step || self.reused || self.half != CallHalf::Whole {
             return;
         }
         let settled = !self.settles_nothing

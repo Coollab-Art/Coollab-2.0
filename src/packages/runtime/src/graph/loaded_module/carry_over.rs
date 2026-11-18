@@ -3,7 +3,7 @@
 
 use super::state::{CallLink, CallPath, CallSite, SimulationState};
 use crate::graph::StateStore;
-use crate::operations::{FunctionId, Module};
+use crate::operations::{FunctionId, Module, OpCall};
 use crate::prelude::*;
 use std::mem::discriminant;
 use utils::ignore_poison;
@@ -50,6 +50,19 @@ impl SimulationState {
             Ok((previous_declaration.data_type == declaration.data_type)
                 .then_some(declaration.history_depth))
         })?;
+        // A fixed-rate call's schedule, where a fixed-rate call still is.
+        for ((path, op), schedule) in previous.tick_schedules {
+            let Some(resolved) = resolver.resolve(&path)? else {
+                continue;
+            };
+            if let Some(Operation::Call(OpCall {
+                fixed_rate: Some(_),
+                ..
+            })) = module.function(resolved.current)?.operations.get(op.0)
+            {
+                self.tick_schedules.insert((path, op), schedule);
+            }
+        }
         // A switcher's selection, where a switcher still is.
         for ((path, op), switcher) in previous.switchers {
             let Some(resolved) = resolver.resolve(&path)? else {
@@ -66,6 +79,8 @@ impl SimulationState {
         // are left behind.
         ignore_poison(self.jobs.get_mut()).extend(ignore_poison(previous.jobs.into_inner()));
         self.step_count = previous.step_count;
+        self.step_generation = previous.step_generation;
+        self.last_generation = previous.last_generation;
         Ok(())
     }
 }

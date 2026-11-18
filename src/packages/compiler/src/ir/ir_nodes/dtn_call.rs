@@ -1,10 +1,10 @@
 use crate::Callee;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::AuthoredId;
-use runtime::operations::prelude::DataType;
-use slots::{InputSlot, Interface};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use runtime::operations::prelude::{DataType, DtyEvent, DtyTimePoint};
+use runtime::operations::{AuthoredId, UpdateRate};
+use slots::{ClockRole, InheritedRole, InputSlot, Interface, Role};
 use utils::{Result, internal_error};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
@@ -24,6 +24,12 @@ pub struct DtnCall {
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     output: OutputPinSpec,
+    update_rate: UpdateRate,
+    /// At a fixed rate, the caller's clock its ticks are scheduled on.
+    #[data_node(no_setter)]
+    rate_current_time: Option<InputPin<DtyTimePoint>>,
+    #[data_node(no_setter)]
+    rate_time_jump: Option<InputPin<DtyEvent>>,
 }
 
 impl DtnCall {
@@ -46,7 +52,33 @@ impl DtnCall {
                 output.contract.id.as_str(),
                 DataType::Slot(output.contract.slot_type.clone()),
             ),
+            update_rate: UpdateRate::EveryFrame,
+            rate_current_time: None,
+            rate_time_jump: None,
         })
+    }
+
+    /// Steps its callee at `rate`; at a fixed one, on the clock its pins of
+    /// that role give, which the graph it is added to forwards.
+    pub fn set_update_rate(&mut self, rate: UpdateRate) {
+        self.update_rate = rate;
+        (self.rate_current_time, self.rate_time_jump) = match rate {
+            UpdateRate::EveryFrame => (None, None),
+            UpdateRate::Fixed { .. } => (
+                clock_pin("rate_current_time", ClockRole::CurrentTime),
+                clock_pin("rate_time_jump", ClockRole::TimeJump),
+            ),
+        };
+    }
+
+    pub fn update_rate(&self) -> UpdateRate {
+        self.update_rate
+    }
+
+    /// At a fixed rate, the clock its ticks are scheduled on: its current
+    /// time and its jump.
+    pub(crate) fn rate_clock(&self) -> Option<(&InputPin<DtyTimePoint>, &InputPin<DtyEvent>)> {
+        self.rate_current_time.as_ref().zip(self.rate_time_jump.as_ref())
     }
 
     pub fn callee(&self) -> &Callee {
@@ -80,6 +112,10 @@ impl IntoIrNode for DtnCall {
     fn into_node(self) -> IrNode {
         IrNode::Call(Box::new(self))
     }
+}
+
+fn clock_pin<T: StaticPinKind>(name: &str, role: ClockRole) -> Option<InputPin<T>> {
+    Some(InputPin::new(name).with_role(Role::Inherited(InheritedRole::Clock(role))))
 }
 
 fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {

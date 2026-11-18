@@ -217,6 +217,7 @@ impl OpSwitcher {
         // forwards are appended to every call by `Operation::plan`.
         let scene = |index: usize| PlannedCall {
             callee: index,
+            half: CallHalf::Whole,
             arguments: Vec::new(),
         };
         let mut calls = vec![scene(shown.incoming)];
@@ -229,6 +230,7 @@ impl OpSwitcher {
             output = calls.len();
             calls.push(PlannedCall {
                 callee: self.transition_callee(),
+                half: CallHalf::Whole,
                 // (from: the outgoing scene, to: the incoming one, progress).
                 arguments: vec![
                     PlannedArgument::OutputOf(1),
@@ -287,6 +289,7 @@ impl OpTraits for OpSwitcher {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
+            changes_state: |_| true,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

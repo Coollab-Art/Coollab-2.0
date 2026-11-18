@@ -194,11 +194,7 @@ impl TestInputs {
                 .context("the scene reads the render size, but it outputs a value, so it has none")
                 .fix("output an image, or read no render size"),
             InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
-            // TODO(Time) a call stepped at a fixed rate gives it, from the
-            // ticks it runs.
-            InheritedRole::TickProgress => {
-                Err(utils::unsupported_error!("the tests give no {role} yet"))
-            }
+            InheritedRole::TickProgress => Ok(Value::Normalized(Clock::TICK_PROGRESS)),
         }
     }
 }

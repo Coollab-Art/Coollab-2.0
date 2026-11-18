@@ -31,7 +31,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, ImageSize, Result, internal_error, unsupported_error, user_error};
+use utils::{Error, ImageSize, Result, internal_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
@@ -661,8 +661,6 @@ pub(crate) fn role_values(
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
-        // TODO(Time) a call stepped at a fixed rate gives it, from the ticks
-        // it runs.
-        InheritedRole::TickProgress => Err(unsupported_error!("the editor gives no {role} yet")),
+        InheritedRole::TickProgress => Ok(Value::Normalized(Clock::TICK_PROGRESS)),
     }
 }

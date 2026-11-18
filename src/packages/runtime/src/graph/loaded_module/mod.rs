@@ -12,6 +12,7 @@ pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::RoleProvider;
 use crate::graph::pin_resolver::CallArgument;
+use crate::graph::plan::CallHalf;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
@@ -154,6 +155,7 @@ impl LoadedModule {
                         Vec::new(),
                         Arc::new(function.fresh_memory()),
                         StoreAccess::WarmUp,
+                        CallHalf::Whole,
                     )
                     .warm_up(self, makes_calls, state, &mut shared)?;
                     std::mem::take(ignore_poison(state.executed.get_mut()))
@@ -256,7 +258,14 @@ impl LoadedModule {
             PullKind::Step => StoreAccess::Step,
             PullKind::Render => StoreAccess::Render,
         };
-        CallPull::new(function, path, arguments, memory, store_access)
+        CallPull::new(
+            function,
+            path,
+            arguments,
+            memory,
+            store_access,
+            CallHalf::Whole,
+        )
             .decided(self, state.reborrow(), shared)?
             .run_and_put_back(self, state, shared)
     }

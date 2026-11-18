@@ -20,6 +20,7 @@ use variables::prelude::*;
 
 mod carry_over;
 mod compute;
+mod fixed_rate;
 mod in_place;
 mod jobs;
 mod last_step;
@@ -175,6 +176,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
                 function: scene,
                 arguments,
                 placed_by: None,
+                fixed_rate: None,
             })],
             parameters: BTreeMap::from([(0, render_size_parameter())]),
             output: Some(FunctionOutput::untyped(output_of(0))),
@@ -903,6 +905,7 @@ fn call(function: FunctionId, argument: Operand) -> Operation {
         function,
         arguments: vec![UntypedInputPin { from: argument }],
         placed_by: None,
+        fixed_rate: None,
     })
 }
 
@@ -1400,6 +1403,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                 .map(|from| UntypedInputPin { from })
                 .collect(),
             placed_by: None,
+            fixed_rate: None,
         })
     };
     let entry = Function {
