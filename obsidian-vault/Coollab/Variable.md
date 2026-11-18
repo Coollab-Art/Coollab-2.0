@@ -37,34 +37,22 @@
 
 - [ ] The Mouse Position should just be a normal variable, set by the Runtime (with respect to which [[Render Output]] ??? maybe you configure it in the node ? Or it automatically switches from Preview to Output window when we create an output window ? What about when we have several output windows ?).
 
-- [ ] Core variables (Time, Date, etc) should be created when creating a Project, and the ISFs we compile will only be a part of the project, that add some variables, they should not add the global variable.
-
 ## Followups from [53-Variable System Refactor](../../post-mortems/53-Variable%20System%20Refactor.md)
 
-- Date variable should be a proper type too.
 - Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names.
 - Handle duplicate variable IDs properly (silently rename with unique suffix).
-- Clear variables when switching shader? (currently system vars are preserved, ISF vars are re-registered).
-- Long-term: Time/Date auto-update could move out of the Runtime into the app layer, or into a "VariableManager" that wraps the Blackboard and handles auto-updates + MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Today the Runtime takes `&mut dyn VariableStore` because it updates Time, Date, and Event each frame - but ideally that'd be `&dyn VariableStore` (read-only). Scripting graphs do need write access though, so the trait stays as the right boundary.
-
-## Followups from [65-Time and FrameIndex Variable Types](../../post-mortems/65-Time%20and%20FrameIndex%20Variable%20Types.md)
-
-- `VariableField::Date(DateField::Year)` etc. for extracting date components.
-- TimestepMode UI widget to switch between Realtime and Fixed in the blackboard panel.
+- Clear variables when switching shader?
+- Long-term: a "VariableManager" that wraps the Blackboard and handles MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Time and Date no longer go through variables (role parameters, `250-Clock Roles.md`), yet `Runtime::step` still takes `&mut dyn VariableStore` - ideally `&dyn VariableStore` (read-only). Scripting graphs do need write access though, so the trait stays as the right boundary.
 
 - [ ] When compiling for standalone exe we can choose to hardcode some variables in the shader code and remove them from the runtime. And the other ones will be left available to be modified by OSC at runtime. Also we should choose if (the Runtime)/(the system next to it) can receive Midi, OSC, etc. There is no need to open a OSC port in projects that don't use it.
   
 - [ ] Also we need the Event variable type (cf ISF spec) to represent the press of a MIDI button for one frame (both Up and Down events, each true for one frame, and also a Pressed boolean true for the whole duration of the press)
   
-- [ ] Maybe we don't need internal_variables at all => delta_time is now part of the Time variable, and frame_index could be a new variable type ? But maybe not a good idea, i don't know
-	 - BUT the whole point of internal_variables is that the user can't modify them via osc. For delta time it makes sense, for frameindex maybe we allow them to modify it? It can't hurt
-
 - `macro_rules! for_each_variable_variant!` for the 11-variant × 5-conversion mapping table in `variables/src/variable.rs`. Worth doing once a new variant is added, so the cost of adding one becomes visible. Must preserve the "explicit-variant in `match`" property (one macro arm per variant, no `_`). NB: an earlier attempt to combine `hash_data` and `write_var_data_ubo_bytes` through a shared byte-chunk visitor leaked the GPU UBO representation (`Bool`/`Event` as `u32`, `Time` as `f32` seconds) into the cache hash key - reverted. Lesson: a macro that emits each variant's mapping independently is fine, but a runtime helper that "produces bytes for both hashing and UBO upload" conflates two concerns that shouldn't share encoding.
 
 ## Followups from [83-Node Parameters as Variables](../../post-mortems/83-Node%20Parameters%20as%20Variables.md)
 
 - The "type as metadata" idea (line above: a Float whose type is Slider/Angle/Hue) was tried for file paths - a `String` with `kind: FreeText | FilePath` - and abandoned: a path has behavior (canonicalize + memoize) a bare string can't justify, so `Path` became its own `Variable` variant with canonicalization memoized on a `PathData` newtype. So `String` stays plain free-text. The general type-as-metadata question (Float -> Slider/Angle/Hue) is still open and unconfirmed - paths just turned out to want a real type, not a tag.
-- `Date` should probably stop being a `Variable`: it's derived from the wall clock, not user-set state, so it has the same smell as render size (an ambient input, not persistent blackboard state). `global_time_speed` *is* a genuine Variable and stays. Fixing Date touches ISF `DATE`, `system_variables`, and the test's Date-locking.
 - Render size is deliberately NOT a Variable - it's a per-`render()`-call ambient parameter, kept out of the [[Blackboard]] (which is for persistent global state). In the [[IrGraph and OpList]] it becomes a producer-node/pin, not a variable.
 - "Every parameter controllable by a Variable" is the north star; the generic mechanism (pins plugged into any node) lives in [[IrGraph and OpList]]. `Source<T> = Constant | Variable` is the shipped down-payment.
 - The `for_each_variable_variant!` macro (above) is now overdue: `String` and `Path` were both added this session by hand-editing every match arm. The cost of adding a variant is now very visible.
@@ -76,7 +64,6 @@
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
 - ISF value inputs are pins of the scene's signature, on the `DtnCall` placing it; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the entry `Function` (see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an arguments parameter on `Runtime::step`/`render`, which pull the entry function with none today (`LoadedModule::step_entry`).
-- The frontend still registers `Time` / `FrameIndex` variables (the runtime mutates them per frame, and pause/speed is genuine user control); the date became a role parameter the driver gives (`249-Role Parameters.md`). Should time also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])? Planned: the Clock (step 4 of the slots plan).
 - Variable ID collision: see [[Node Identity]].
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
@@ -84,7 +71,6 @@
 - A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Switcher]] scene, [[Feedback]] fallback, PerChannel body) declares variables like any other, and `variables_per_subgraph` is gone - each scene's variables are on its own `Function`.
 - Consequence worth knowing: a variable is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnVariable` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
-- Still open, and now the *only* motivation left for it: should `Time` / `FrameIndex` become caller-fed ports rather than frontend-declared variables, so a [[Switcher]] can drive each scene's clock? The bookkeeping half of the argument died with `variables_per_subgraph`; what remains is genuine per-scene clock control. Agreed to be the proper end state, deliberately deferred - it needs an arguments channel through `Runtime::step`/`render` and a rework of every ISF/Shadertoy time source. See the pin-semantics note in [[Roadmap Dev]].
 
 ## Followups from [162-Value Widths and Shader Types](../../post-mortems/162-Value%20Widths%20and%20Shader%20Types.md)
 
@@ -99,13 +85,11 @@
 
 ## Followups from [177-Command and Edit](../../post-mortems/177-Command%20and%20Edit.md)
 
-- **The switcher's time reset is one frame late**, and cannot be fixed without touching how variables work. `GpuContext.variables` is `&dyn VariableStore`; `on_before_frame(&mut dyn VariableStore)` is the only place an operation may mutate a variable, and it runs before any operation executes - so it cannot see a pin-driven value. `OpSwitcher` therefore resolves its `active_scene` pin during `execute` and performs the reset on the *next* frame's `on_before_frame`, showing the incoming scene for one frame at the outgoing scene's time. See [180-Switcher Selector and Transitions](../../post-mortems/180-Switcher%20Selector%20and%20Transitions.md). The two real fixes both belong here: let an operation mutate variables during `execute`, or stop expressing a scene's clock as a blackboard variable it reaches over and resets.
-
 - **Authored vs performed values**, raised while designing [[Perform Mode]] as a Play mode. Edits made from the editor UI are authored: persisted, undoable, autosaved. Changes from [[MIDI]], OSC, the timeline or a script are performed: runtime state, never persisted, never in the history. Useful outside Play too: a MIDI fader moved while patching shouldn't dirty the document, add undo entries and trigger an autosave every few seconds.
 	- The widget shows both: the live value, with a marker for the authored one. Prior art: Ableton's "automation overridden" plus "Back to Arrangement".
 	- Answers which world the [[Blackboard]] belongs to: it holds the live values and is a [[Runtime]] concept; the document holds the authored initial values. Starting Play copies authored into live, Stop drops the live copy.
 	- Doesn't need two UI technologies (a web-tech editor was considered and set aside): the split is in the data model, and the same Variable widgets edit both.
 - Build the performed-values layer above the Blackboard, with [[Perform Mode]] and [[MIDI]] (`210-Authored and Live Values.md`); and move the Blackboard projection from every frame to the document's change events once it has them.
 
-- An ISF's `TIME` and `FRAMEINDEX` are declared by its own function, scoped by its file name, so every placement of one ISF reads one Time variable, and two versions of one library scene in a project declare the same id in two functions: `Module::all_variables` keeps the first (`TODO(Variables)`, `224-Scenes as Called Functions.md`). Only the unwired pins' variables are scoped per node.
+- Two functions declaring one variable id are taken to declare one variable: `Module::all_variables` keeps the first (`TODO(Variables)`, [[Node Identity]]).
 - A render takes its variables from its caller, who must pass the ones the last step ran with (`Runtime::render`; the editor's export reads the lane's blackboard for that). To decide in this redesign: whether the `Simulation` keeps the variables its last step ran with and a render takes none, so that it reproduces its step by construction (`223-Step and Render.md`).

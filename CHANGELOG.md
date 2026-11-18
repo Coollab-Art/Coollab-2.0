@@ -20,7 +20,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Scenes and transitions**: switch between several setups, with a crossfade between them.
 - **Your own images and shaders**: drop images and ISF shaders on the canvas; they are copied into the project, which keeps working wherever you take it.
 - **Work on a project together**: put the project folder in a shared Google Drive, Dropbox or OneDrive folder, and everyone's changes show in the others' Coollab within a minute.
-- **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze - and feedback trails keep running through your edits.
+- **Fluid editing**: undo and redo your edits, find any action in the command palette, use keyboard shortcuts, and keep working while Coollab recompiles your graph in the background - the interface doesn't freeze - and animations and feedback trails keep running through your edits.
 - **Shortcuts and gestures** (Ctrl is Cmd on macOS):
   - **Keyboard**: `A` add a node at the mouse, `Ctrl+Z` undo, `Ctrl+Y` or `Ctrl+Shift+Z` redo, `Ctrl+Shift+P` command palette, `Ctrl+E` export an image, `Delete`/`Backspace` delete the selection, `Ctrl+C` / `Ctrl+X` / `Ctrl+V` copy, cut and paste it (even into another project), `Ctrl+D` duplicate it, arrow keys nudge the selected nodes.
   - **Navigate**: drag with the middle or right button to pan, the wheel (or `Ctrl` + wheel, or a pinch) to zoom around the mouse, `Shift` + wheel and `Alt` + wheel to pan sideways and up and down; dragging anything to the edge of the canvas scrolls it.
@@ -117,3 +117,5 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 When your project is too heavy for your computer and the preview stays slow, a quiet message names the nodes that cost the most, and one click shows on every node what it costs the frame - the "Performance" toggle above the graph
 - 🤏 When Coollab's interface freezes for a moment, it says so and offers to send us what it was doing, so we can fix it
 - ✨ "Record a performance report", in the Help menu: reproduce what is slow, and send us what Coollab measured with a bug report
+- 🐛 Editing a graph no longer sends its animated effects back to their start while their feedback trails go on: time keeps running through your edits
+- 🐛 An effect declaring a variable named like a builtin (`TIME`, `DATE`), or naming one only in a comment, no longer gets that builtin fed for nothing

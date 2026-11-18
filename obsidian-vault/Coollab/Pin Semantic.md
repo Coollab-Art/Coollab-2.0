@@ -2,14 +2,14 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What exists instead today
 
-- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`); time and the frame index still travel as variables until the Clock.
+- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`), and so are the time, the frame delta, the frame index, the frame rate and the time jump, answered by the driver's clock (`250-Clock Roles.md`). Every container forwards the roles its bodies read.
 
 ## What waits for it
 
 - Its taxonomy: the semantic set, how it meets data types, the editor auto-wiring and validating by it; ambient (auto-filled) pins against role pins, and whether semantics live on the `DataGraph` only or the `IrGraph` too ([[Editor]]).
 - A scene's interface - computed, never stored - and scene kinds beyond graphs: layers, timelines, switcher cards that are graph scenes ([[Scene]], `211-Scenes and Library Copies.md`).
 - The [[Image Switcher (Launchpad Node)]] back in the editor and the library (`224-Scenes as Called Functions.md`): its selection and its per-scene clocks become arguments of its calls, which removes the state it keeps of its own (`HACK(Switcher)`, `222-Flat Module.md`). Its "+" menu ([[Editor]]), whether `DtnSwitcher` splits into a data-level node and an atomic ([[Compiler]]), and the scene calls it puts in gated bodies (`231-Callees Compiled by the Compiler.md`) come with it. It is the first node needing structural state authored, which should not become a second `AuthoredNode` variant ([[Node Identity]]).
-- Time, FrameIndex and the other roles as arguments of the calls they reach ([[Variable]] redesign, done together): whether a render takes the variables its step ran with, or none (`223-Step and Render.md`, [[Runtime]]); variables carried over a recompile, so an animated shader does not jump back at each keystroke ([[Live Coding]], `229-State Across Recompiles.md`); Date, [[Frame Index]] and [[Render Size]] as source nodes, or not nodes at all ([[Editor]]).
+- Whether a render takes the variables its step ran with, or none (`223-Step and Render.md`, [[Runtime]]); Date, [[Frame Index]] and [[Render Size]] as source nodes, or not nodes at all ([[Editor]]).
 - What a `Source` is, and the key system finished without special cases: a state read as a `State` source, audio as a `Stepped` one, the switcher's state gone ([[Runtime]]).
 - A per-scene update rate: fixed-timestep simulation, several updates per render ([[Fluid Simulation]], [[Runtime]]).
 

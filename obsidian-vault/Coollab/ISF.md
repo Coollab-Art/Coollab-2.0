@@ -1,8 +1,4 @@
 
-- [ ] If an ISF uses the TIME constant, instead generate a Time input? And map it to global time by default? [[Auto-map Time variables to Global Time❔]]
-- [ ] Only add Time dependency if the ISF actually uses TIME
-- [ ] If they depend on FRAMINDEX then rerender every frame (when time is not paused)
-
 - [ ] Here are a bunch of simple test ISF files that demonstrate ISF's basic features (these are test filters, and we don't expect them to have significant creative use): [ISF Test/Tutorial filters](https://vidvox.net/rays_oddsnends/ISF%20tests+tutorials.zip)
 - [ ] [ISF Files repository](https://github.com/vidvox/ISF-FILES) contains over two hundred different ISF files, including many standard generators, filters and transitions.
 - [ ] Add ourselves to: For a listing of software and frameworks that support the ISF specification visit the [integrations](https://isf.video/integrations/) page on the ISF website.

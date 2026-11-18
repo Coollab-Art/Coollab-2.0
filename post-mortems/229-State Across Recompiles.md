@@ -22,6 +22,6 @@ Every graph edit that recompiled built a new `Simulation` whose state started em
 
 **Opening another project drops the preview**, so its simulation never hands its state to another project's.
 
-**Variables are not carried over** - the user's call when planning, left to the variables redesign done with PinSemantic: Time and FrameIndex restart on every recompile, while the states and the step count go on.
+**Variables are not carried over** - the user's call when planning, left to the variables redesign done with PinSemantic: ~~Time and FrameIndex restart on every recompile, while the states and the step count go on.~~ time is no variable since `250-Clock Roles.md`: its clock is the driver's, which a recompile keeps.
 
 Gaps: an image state keeps its size and its texture format across a recompile, since `DataType::Image` carries no format - the closure `carry_over.rs` passes to `StateStore::carried_over` is where a check goes once the declaration has one. The variable ids of unwired pins stay scoped by the instance label.

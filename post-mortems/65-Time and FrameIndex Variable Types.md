@@ -2,6 +2,8 @@
 
 *2026 April 8*
 
+*Superseded by [250-Clock Roles.md](250-Clock%20Roles.md) - describes the old Time and FrameIndex variables.*
+
 ## Problem
 
 Time was a global `Variable::Float` at `/Exposed/time` with a separate `Variable::Bool` at `/Exposed/time_is_paused`. FrameIndex was an `InternalVariable`. This had several issues:
