@@ -2,11 +2,26 @@ use crate::data_graph::*;
 use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyImageSize};
+use slots::Role;
+use utils::Result;
 
 /// A render size of height x height
-#[derive(Debug, Clone, Default, DataNode)]
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnSquareRenderSize {
     pub label: Option<String>,
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl Default for DtnSquareRenderSize {
+    fn default() -> Self {
+        Self {
+            label: None,
+            render_size: InputPin::new("render_size").with_role(Role::RenderSize {
+                for_outputs: Vec::new(),
+            }),
+        }
+    }
 }
 
 impl DtnSquareRenderSize {
@@ -21,9 +36,9 @@ impl DtnSquareRenderSize {
 }
 
 impl TypedDataNode for DtnSquareRenderSize {
-    type Outputs = OutputPin<DtyImageSize>;
+    type Outputs = Result<OutputPin<DtyImageSize>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = self.render_size.require_producer()?;
         let height = {
             let mut height = DtnSplitImageSize::new();
             height.size.connect(render_size);
@@ -36,6 +51,6 @@ impl TypedDataNode for DtnSquareRenderSize {
         );
         size.width.connect(height);
         size.height.connect(height);
-        graph.add_node(size)
+        Ok(graph.add_node(size))
     }
 }

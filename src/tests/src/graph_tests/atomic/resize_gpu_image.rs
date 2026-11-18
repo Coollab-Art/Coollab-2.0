@@ -8,8 +8,8 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
-use utils::ImageSize;
 use slots::prelude::*;
+use utils::ImageSize;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -40,7 +40,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         resize
             .filter
             .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
-        resize.target_size.connect(graph.add_node(DtnRenderSize));
+        resize.target_size.connect(graph.render_size());
         graph.add_node(resize)
     };
 

@@ -122,8 +122,11 @@ fn add_node(
             ))?;
     }
 
+    // The roles it reads, `add_node` forwards to the graph's caller: the
+    // driver, at the root.
     plug_unwired_image_inputs_with(graph, &mut node, |graph, _| {
-        flat_color_image(graph, ColorValue::BLACK)
+        let size = graph.render_size();
+        flat_color_image(graph, size, ColorValue::BLACK)
     })?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
     // `DtnCall` has exactly one output, so it is this node's producer.

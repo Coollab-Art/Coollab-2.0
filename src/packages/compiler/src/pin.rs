@@ -20,6 +20,7 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
+use slots::Role;
 use slots::prelude::ValueMetadata;
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
@@ -248,6 +249,9 @@ pub struct InputPin<K: PinKind> {
     pub label: Option<String>,
     pub description: Option<String>,
     pub metadata: Option<ValueMetadata>,
+    /// What part it plays: left unplugged, its graph forwards it to its own
+    /// parameter of that role (`DataGraph::add_node`).
+    pub role: Option<Role>,
     stored: K::Stored,
 }
 
@@ -283,6 +287,11 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
+    pub fn with_role(mut self, role: Role) -> Self {
+        self.role = Some(role);
+        self
+    }
+
     /// The same pin with its data type a value, every other field kept.
     pub fn erase(self) -> InputPin<TypedAtConstruction> {
         InputPin {
@@ -292,6 +301,7 @@ impl<K: PinKind> InputPin<K> {
             label: self.label,
             description: self.description,
             metadata: self.metadata,
+            role: self.role,
         }
     }
 }
@@ -308,6 +318,7 @@ impl<K: StaticPinKind> InputPin<K> {
             label: None,
             description: None,
             metadata: K::default_metadata(&()),
+            role: None,
             stored: (),
         }
     }
@@ -352,6 +363,7 @@ impl InputPin<TypedAtConstruction> {
             label: None,
             description: None,
             metadata: data_type.default_metadata(),
+            role: None,
             stored: data_type,
         }
     }
@@ -398,6 +410,7 @@ pub trait InputPinView {
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
+    fn role(&self) -> Option<&Role>;
     fn from(&self) -> Option<OutputPinAddress>;
     /// The object-safe connect primitive: a type-erased pin can only be checked
     /// at connect time. It takes the already-erased producer because object-safe
@@ -432,6 +445,9 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     }
     fn metadata(&self) -> Option<&ValueMetadata> {
         self.metadata.as_ref()
+    }
+    fn role(&self) -> Option<&Role> {
+        self.role.as_ref()
     }
     fn from(&self) -> Option<OutputPinAddress> {
         self.from

@@ -51,7 +51,7 @@ fn indexed_quad(indices: IndexData) -> Result<Box<dyn ErasedDataNode>> {
         0.6, 0.6, // top right
     ];
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);

@@ -17,6 +17,9 @@ pub struct OpSwitcher {
     /// `None` cuts.
     #[input_pins]
     pub transition: Option<Transition>,
+    /// Its scenes', then its transition's.
+    #[input_pins]
+    pub roles: ForwardedRoles,
 }
 
 /// A crossfade and what it takes to time one. They travel together because
@@ -228,7 +231,7 @@ impl OpSwitcher {
         // Scenes are generators (no parent inputs).
         let scene = |index: usize| PlannedCall {
             callee: index,
-            arguments: Vec::new(),
+            arguments: self.roles.arguments_of(index).collect(),
         };
         let mut calls = vec![scene(shown.incoming)];
         // What it shows: the scene selected, or the transition, which reads
@@ -241,11 +244,14 @@ impl OpSwitcher {
             calls.push(PlannedCall {
                 callee: self.transition_callee(),
                 // (from: the outgoing scene, to: the incoming one, progress).
-                arguments: vec![
+                arguments: [
                     PlannedArgument::OutputOf(1),
                     PlannedArgument::OutputOf(0),
                     PlannedArgument::Data(Self::progress_argument(progress)),
-                ],
+                ]
+                .into_iter()
+                .chain(self.roles.arguments_of(self.transition_callee()))
+                .collect(),
             });
         }
         // The progress keys the transition's output.
@@ -295,7 +301,7 @@ impl OpTraits for OpSwitcher {
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
-            argument_pins: |_| Vec::new(),
+            argument_pins: |op| op.roles.argument_pins(),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),
@@ -325,6 +331,7 @@ mod tests {
                 time: pin(),
                 duration: pin(),
             }),
+            roles: ForwardedRoles::default(),
         }
     }
 

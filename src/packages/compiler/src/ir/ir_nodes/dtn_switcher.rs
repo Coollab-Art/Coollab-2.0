@@ -1,11 +1,14 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::Callee;
+use crate::callee::{ForwardsRoles, role_input, role_inputs_of};
 use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
-use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize, IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec};
+use crate::ir::{DtnConstant, DtnFlatColorImage, IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
+use slots::Role;
 use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
+use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
 /// self-contained generator node); only the active one runs - except during a
@@ -33,6 +36,9 @@ pub struct DtnSwitcher {
     /// its own (`add_scene`).
     scenes: Vec<Callee>,
     transition: Option<Callee>,
+    /// The render size its fallback fills when it has no scene, then the
+    /// other roles its scenes and transition read: it forwards them.
+    role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl Default for DtnSwitcher {
@@ -45,8 +51,15 @@ impl Default for DtnSwitcher {
             transition_duration: None,
             scenes: vec![],
             transition: None,
+            role_inputs: render_size_input().into_iter().collect(),
         }
     }
+}
+
+fn render_size_input() -> Option<InputPin<TypedAtConstruction>> {
+    role_input(&Role::RenderSize {
+        for_outputs: Vec::new(),
+    })
 }
 
 impl DtnSwitcher {
@@ -62,7 +75,25 @@ impl DtnSwitcher {
             scene,
             Vec::new(),
             vec![DataType::IMAGE],
+            ForwardsRoles::Yes,
         ));
+        self.update_role_inputs();
+    }
+
+    /// Its pins of the roles it forwards: the render size, then its
+    /// callees'.
+    pub(crate) fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
+        &self.role_inputs
+    }
+
+    fn update_role_inputs(&mut self) {
+        let mut inputs: Vec<_> = render_size_input().into_iter().collect();
+        for input in role_inputs_of(self.callees()) {
+            if !inputs.iter().any(|known| known.role == input.role) {
+                inputs.push(input);
+            }
+        }
+        self.role_inputs = inputs;
     }
 
     pub fn scenes(&self) -> &[Callee] {
@@ -105,8 +136,10 @@ impl DtnSwitcher {
                 transition,
                 vec![DataType::IMAGE, DataType::IMAGE, DataType::NUMBER],
                 vec![DataType::IMAGE],
+                ForwardsRoles::Yes,
             )
         });
+        self.update_role_inputs();
     }
 
     /// The crossfade and the two pins that exist only alongside it. `None` for
@@ -129,20 +162,27 @@ impl IntoIrNode for DtnSwitcher {
 }
 
 impl TypedDataNode for DtnSwitcher {
-    type Outputs = OutputPin<DtyImage>;
+    type Outputs = Result<OutputPin<DtyImage>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         if !self.scenes.is_empty() {
-            return graph.add_atomic(self);
+            return Ok(graph.add_atomic(self));
         }
         // Nothing to switch between, yet the consumer is owed an image: a
         // transparent one of the render size.
+        let render_size = self
+            .role_inputs
+            .iter()
+            .find(|input| matches!(input.role, Some(Role::RenderSize { .. })))
+            .internal_context("a switcher has a render size pin")?
+            .require_producer()?
+            .try_typed::<DtyImageSize>()?;
         let mut transparent = DtnFlatColorImage::new();
         transparent.label = self.label;
         transparent
             .color
             .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
-        transparent.size.connect(graph.add_node(DtnRenderSize));
-        graph.add_node(transparent)
+        transparent.size.connect(render_size);
+        Ok(graph.add_node(transparent))
     }
 }
 
@@ -156,7 +196,6 @@ impl DtnSwitcher {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::DtnRenderSize;
 
     fn pin_names(switcher: &DtnSwitcher) -> Vec<&str> {
         switcher.input_pins().iter().map(|pin| pin.name()).collect()
@@ -170,24 +209,25 @@ mod tests {
         let mut switcher = DtnSwitcher::new();
         assert_eq!(
             pin_names(&switcher),
-            ["active_scene", "reset_time_on_scene_change"]
+            ["active_scene", "reset_time_on_scene_change", "render_size"]
         );
 
-        switcher.set_transition(Some(Box::new(DtnRenderSize)));
+        switcher.set_transition(Some(Box::new(crate::data_graph::DataGraph::new())));
         assert_eq!(
             pin_names(&switcher),
             [
                 "active_scene",
                 "reset_time_on_scene_change",
                 "time",
-                "transition_duration"
+                "transition_duration",
+                "render_size"
             ]
         );
 
         switcher.set_transition(None);
         assert_eq!(
             pin_names(&switcher),
-            ["active_scene", "reset_time_on_scene_change"]
+            ["active_scene", "reset_time_on_scene_change", "render_size"]
         );
         assert!(switcher.transition().is_none());
     }

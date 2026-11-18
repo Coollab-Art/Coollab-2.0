@@ -22,6 +22,8 @@ use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
 use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
+use slots::Role;
+use slots::prelude::{ImageSizeValue, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,7 +31,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, Result, internal_error, user_error};
+use utils::{Error, ImageSize, Result, internal_error, unsupported_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
@@ -389,14 +391,10 @@ impl EditorState {
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
-        let stepped = runtime.step::<Live>(
-            simulation,
-            blackboard,
-            Some(render_size),
-            Some(&mut *profiler),
-        );
+        let roles = role_values(render_size);
+        let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped.and_then(|_| {
-            runtime.render::<Live>(simulation, blackboard, render_size, Some(profiler))
+            runtime.render::<Live>(simulation, blackboard, &roles, render_size, Some(profiler))
         });
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.
@@ -607,5 +605,32 @@ impl CompileKey {
         .filter_map(|(changed, what)| changed.then_some(what))
         .collect();
         changes.join(", ")
+    }
+}
+
+/// What the editor gives a scene for each role it reads: the size it is
+/// shown or exported at, and the wall clock's date (`248-Scenes Declare
+/// Slots.md`).
+pub(crate) fn role_values(render_size: ImageSize) -> impl Fn(&Role) -> Result<Value> {
+    move |role| match role {
+        Role::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
+        Role::CurrentDate => Ok(Value::Date(runtime::wall_clock_date())),
+        // TODO(Time) the root clock gives these.
+        Role::CurrentTime
+        | Role::FrameDelta
+        | Role::FrameIndex
+        | Role::FrameRate
+        | Role::TimeJump
+        | Role::TickProgress => Err(unsupported_error!("the editor gives no {role:?} yet")),
+        Role::Seed
+        | Role::Mask
+        | Role::Intensity
+        | Role::RequestExit
+        | Role::Finished
+        | Role::SurfaceNormal
+        | Role::MotionVectors
+        | Role::Archetype(_) => Err(internal_error!(
+            "a scene's caller passes its {role:?}, never the driver"
+        )),
     }
 }

@@ -20,7 +20,8 @@ pub struct DtnShapeText {
     /// has no visible effect).
     pub max_width: InputPin<DtyNumber>,
     pub max_width_unit: InputPin<DtyFontUnit>,
-    /// What the `Vh` units are relative to. Feed it `DtnRenderSize`.
+    /// What the `Vh` units are relative to: feed it the render size
+    /// (`DataGraph::render_size`).
     pub render_size: InputPin<DtyImageSize>,
 }
 

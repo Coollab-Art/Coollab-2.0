@@ -23,7 +23,7 @@ pub enum VariableOrigin {
     /// `Ambient` origin pay for it too.
     Declared(Box<NamedVariable>),
     /// Reads a variable the app already provides - the system variables
-    /// (`/Exposed/date`, `/Exposed/frame_index`, ...), which nothing in a graph
+    /// (`/Exposed/frame_index`, `/Exposed/global_time_speed`), which nothing in a graph
     /// declares.
     Ambient,
 }

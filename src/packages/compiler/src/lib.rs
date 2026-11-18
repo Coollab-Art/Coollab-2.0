@@ -75,8 +75,8 @@ pub mod renderer_3d;
 pub mod shader_interface;
 pub mod text;
 
-pub use callee::{Callee, CompileFuture, Compiled};
+pub use callee::{Callee, CompileFuture, Compiled, role_input};
 pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
-pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock};
+pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock, reads_builtin};
 pub use plug_inputs::*;

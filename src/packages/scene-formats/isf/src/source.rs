@@ -2,7 +2,7 @@
 //! an import hold, how it is read beside its file, and how it compiles to a
 //! module of its own (`208-Project Assets.md`).
 
-use crate::compile::add_isf_nodes;
+use crate::compile::{IsfParameters, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::ir::{DtnParameterDyn, IrGraph, codegen};
@@ -10,11 +10,11 @@ use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{Interface, Role};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
 /// An ISF's code - its fragment shader, and the vertex shader found beside
 /// it - and the images it IMPORTS, by the `PATH` it writes, each located as
@@ -135,7 +135,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        Ok((interface_of(&isf)?.0, isf.warnings))
+        Ok((interface_of(&isf, self.vertex.as_deref())?.0, isf.warnings))
     }
 
     /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
@@ -144,23 +144,35 @@ impl SceneFormat for IsfSource<FileOnDisk> {
     /// parallel, each on a slice of `task`.
     async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
-        let (interface, isf_names) = interface_of(&isf)?;
+        let (interface, isf_names) = interface_of(&isf, self.vertex.as_deref())?;
         let mut graph = IrGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
-        // its `i`th argument; the shader reads it by its ISF name.
-        let input_producers: HashMap<_, _> = interface
-            .inputs
-            .iter()
-            .zip(isf_names)
-            .enumerate()
-            .map(|(index, (slot, isf_name))| {
-                let data_type = DataType::Slot(slot.contract.slot_type.clone());
-                (
-                    isf_name,
-                    graph.add_node(DtnParameterDyn::new(index, data_type)),
-                )
-            })
-            .collect();
+        // its `i`th argument; the shader reads it by its ISF name, the passes
+        // and the builtins a role's by its role.
+        let mut input_producers = HashMap::new();
+        let mut render_size = None;
+        let mut current_date = None;
+        for (index, (slot, isf_name)) in interface.inputs.iter().zip(isf_names).enumerate() {
+            let data_type = DataType::Slot(slot.contract.slot_type.clone());
+            let mut parameter = DtnParameterDyn::new(index, data_type);
+            parameter.role = slot.contract.role.clone();
+            let producer = graph.add_node(parameter);
+            match (isf_name, &slot.contract.role) {
+                (Some(isf_name), _) => {
+                    input_producers.insert(isf_name, producer);
+                }
+                (None, Some(Role::RenderSize { .. })) => render_size = Some(producer.try_typed()?),
+                (None, Some(Role::CurrentDate)) => current_date = Some(producer),
+                (None, role) => {
+                    return Err(internal_error!("an ISF scene takes no {role:?}"));
+                }
+            }
+        }
+        let parameters = IsfParameters {
+            inputs: input_producers,
+            render_size: render_size.internal_context("an ISF scene takes the render size")?,
+            current_date,
+        };
         let (image, mut warnings) = add_isf_nodes(
             task,
             &mut graph,
@@ -168,7 +180,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
             self.vertex.as_deref(),
             &self.files,
             id_scope,
-            &input_producers,
+            &parameters,
         )
         .await?;
         graph.set_output(image);

@@ -1,5 +1,6 @@
 use super::loaded_function::FunctionAnalysis;
 use super::*;
+use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
@@ -9,6 +10,7 @@ use crate::operations::{
 use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
+use slots::Role;
 use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -43,6 +45,45 @@ fn shader_module_function(code: &str) -> Function {
     }
 }
 
+/// The parameter a function reads the render size through.
+fn render_size_parameter() -> Parameter {
+    Parameter {
+        data_type: DataType::IMAGE_SIZE,
+        role: Some(Role::RenderSize {
+            for_outputs: Vec::new(),
+        }),
+    }
+}
+
+/// What a driver rendering at `size` gives: the render size, and no other
+/// role.
+fn roles_at(size: ImageSize) -> impl Fn(&Role) -> Result<Value> {
+    move |role: &Role| match role {
+        Role::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
+        role => Err(utils::internal_error!("no {role:?}")),
+    }
+}
+
+/// A container's `render_size` pin, forwarded to the role parameter of
+/// each of its first `callees` callees.
+fn forwarding_render_size(render_size: Operand, callees: usize) -> ForwardedRoles {
+    ForwardedRoles {
+        inputs: vec![UntypedInputPin { from: render_size }],
+        per_callee: vec![vec![0]; callees],
+    }
+}
+
+/// The arguments of a pull of a function called with `arguments`.
+fn call_arguments(arguments: &[KeyedData]) -> Vec<CallArgument> {
+    arguments
+        .iter()
+        .map(|argument| CallArgument {
+            key: argument.key,
+            data: Some(argument.data.clone()),
+        })
+        .collect()
+}
+
 /// A module of `entry` alone.
 fn module_of(entry: Function) -> Arc<Module> {
     Arc::new(ModuleBuilder::new().finish(entry).unwrap())
@@ -57,7 +98,8 @@ fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
 }
 
 /// Declares on `function` the state `id` of images, 1 step deep, whose
-/// initial, `color` at the render size, is added to `functions`.
+/// initial, `color` at the render size, is added to `functions`: a read of
+/// it forwards the render size (`forwarding_render_size`).
 fn declare_image_state(
     functions: &mut ModuleBuilder,
     function: &mut Function,
@@ -79,10 +121,10 @@ fn color_at_render_size(color: Value) -> Function {
     let mut pool = Pool::default();
     let color = constant(&mut pool, color);
     Function {
-        operations: vec![flat_color(color, Operand::RenderSize)],
+        operations: vec![flat_color(color, Operand::Parameter(0))],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -119,16 +161,25 @@ fn a_constant_shader_module_is_warmed_at_load() {
 #[test]
 fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
     let runtime = Runtime::new_headless().unwrap();
+    // The entry passes `scene` its render size when `scene` reads it.
     let warmed_calling = |scene: Function| {
+        let arguments = scene
+            .parameters
+            .keys()
+            .map(|_| UntypedInputPin {
+                from: Operand::Parameter(0),
+            })
+            .collect();
         let mut functions = ModuleBuilder::new();
         let scene = functions.add(scene).unwrap();
         let entry = Function {
             operations: vec![Operation::Call(OpCall {
                 label: None,
                 function: scene,
-                arguments: Vec::new(),
+                arguments,
                 placed_by: None,
             })],
+            parameters: BTreeMap::from([(0, render_size_parameter())]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         };
@@ -289,7 +340,7 @@ fn load_image(
                 label: None,
                 data: InputPin::new(Operand::Parameter(0)),
             })],
-            parameters: BTreeMap::from([(0, DataType::BYTES)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
@@ -347,7 +398,7 @@ fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Bla
             simulation,
             blackboard,
             Duration::from_millis(16),
-            Some(size()),
+            &roles_at(size()),
             None,
         )
         .unwrap()
@@ -367,7 +418,7 @@ fn profiled_step<'a>(
             simulation,
             blackboard,
             Duration::from_millis(16),
-            Some(size()),
+            &roles_at(size()),
             Some(profiler),
         )
         .unwrap()
@@ -384,7 +435,13 @@ fn render_at(
     render_size: ImageSize,
 ) -> ImageData {
     runtime
-        .render::<Await>(simulation, blackboard, render_size, None)
+        .render::<Await>(
+            simulation,
+            blackboard,
+            &roles_at(render_size),
+            render_size,
+            None,
+        )
         .unwrap()
         .into_done()
         .unwrap()
@@ -610,6 +667,7 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
             reset_time_on_scene_change: InputPin::new(reset),
             scenes: vec![scene, scene],
             transition: None,
+            roles: ForwardedRoles::default(),
         })],
         constants: pool.constants,
         variables_read: pool.variables_read,
@@ -729,6 +787,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
             reset_time_on_scene_change: InputPin::new(reset),
             scenes: scenes_ids,
             transition: None,
+            roles: ForwardedRoles::default(),
         })],
         constants: pool.constants,
         variables_read: pool.variables_read,
@@ -855,7 +914,7 @@ fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> FunctionId {
     functions
         .add(Function {
             operations,
-            parameters: BTreeMap::from([(0, DataType::PATH)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::PATH))]),
             output: Some(FunctionOutput::untyped(output)),
             ..Function::default()
         })
@@ -1007,7 +1066,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         .add(Function {
             operations: vec![],
             constants: vec![],
-            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
             variables_read: vec![VariableId("gain".to_owned())],
             output: Some(FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))),
             variables: vec![],
@@ -1021,7 +1080,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             body,
         })],
         constants: vec![],
-        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
         variables_read: vec![],
         output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
@@ -1058,7 +1117,6 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             variables: blackboard,
-            render_size: None,
             frame: &mut frame,
             store: &store,
             audio_capture: None,
@@ -1068,7 +1126,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         };
         let output = output_of_pull(loaded.pull(
             StateAccess::Step(&mut state),
-            std::slice::from_ref(&audio),
+            call_arguments(std::slice::from_ref(&audio)),
             &mut shared,
         ));
         let Data::MultiChannelBuffer(channels) = output.data.data else {
@@ -1098,7 +1156,7 @@ fn a_call_with_another_argument_recomputes() {
             audio: InputPin::new(Operand::Parameter(0)),
         })],
         constants: vec![],
-        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
         variables_read: vec![],
         output: Some(FunctionOutput::untyped(output_of(0))),
         variables: vec![],
@@ -1115,7 +1173,6 @@ fn a_call_with_another_argument_recomputes() {
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
         variables: &no_variables,
-        render_size: None,
         frame: &mut frame,
         store: &store,
         audio_capture: None,
@@ -1129,7 +1186,11 @@ fn a_call_with_another_argument_recomputes() {
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();
-        output_of_pull(module.pull(StateAccess::Step(state), &[argument], &mut shared))
+        output_of_pull(module.pull(
+            StateAccess::Step(state),
+            call_arguments(&[argument]),
+            &mut shared,
+        ))
     };
     call(argument(vec![0.5; 8], 1), &mut state);
     assert_eq!(state.executed_ops(), [OpIndex(0)]);
@@ -1152,7 +1213,7 @@ fn render_size_feedback() -> Arc<Module> {
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let mut entry = Function {
         operations: vec![
-            flat_color(color, Operand::RenderSize),
+            flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
                 label: None,
                 id: StateId(3),
@@ -1162,11 +1223,12 @@ fn render_size_feedback() -> Arc<Module> {
                 label: None,
                 id: StateId(3),
                 steps_ago: InputPin::new(steps_ago),
+                roles: forwarding_render_size(Operand::Parameter(0), 1),
             }),
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(2))),
         variables: vec![],
         states: BTreeMap::new(),
@@ -1257,7 +1319,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
     let mut operations = Vec::new();
     if let Some(written) = written {
         let color = constant(&mut pool, written);
-        operations.push(flat_color(color, Operand::RenderSize));
+        operations.push(flat_color(color, Operand::Parameter(0)));
         operations.push(Operation::StateWrite(OpStateWrite {
             label: None,
             id: STATE,
@@ -1268,13 +1330,14 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         label: None,
         id: STATE,
         steps_ago: InputPin::new(steps_ago),
+        roles: forwarding_render_size(Operand::Parameter(0), 1),
     }));
     let mut entry = Function {
         output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         ..Function::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, initial);
@@ -1341,7 +1404,10 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         .add(Function {
             operations: vec![],
             constants: vec![],
-            parameters: BTreeMap::from([(0, DataType::IMAGE), (1, DataType::IMAGE)]),
+            parameters: BTreeMap::from([
+                (0, Parameter::new(DataType::IMAGE)),
+                (1, Parameter::new(DataType::IMAGE)),
+            ]),
             variables_read: vec![],
             output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             variables: vec![],
@@ -1464,7 +1530,6 @@ fn pull_entry(function: Function) -> PulledOutput {
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
         variables: &no_variables,
-        render_size: None,
         frame: &mut frame,
         store: &store,
         audio_capture: None,
@@ -1473,7 +1538,24 @@ fn pull_entry(function: Function) -> PulledOutput {
         op_samples: None,
     };
     state.begin_step();
-    output_of_pull(module.pull(StateAccess::Step(&mut state), &[], &mut shared))
+    output_of_pull(module.pull(StateAccess::Step(&mut state), Vec::new(), &mut shared))
+}
+
+/// An entry reading the render size steps only when its driver gives one.
+#[test]
+fn a_step_whose_driver_gives_no_render_size_errors() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(color_at_render_size(red())))
+        .unwrap();
+    let stepped = runtime.step_by::<Await>(
+        &mut simulation,
+        &mut system_blackboard(),
+        Duration::from_millis(16),
+        &|role: &Role| Err(utils::internal_error!("no {role:?}")),
+        None,
+    );
+    assert!(stepped.is_err());
 }
 
 /// The loss stays until a recovery succeeds: a pull after it renders again,
@@ -1492,7 +1574,7 @@ fn a_lost_device_is_recovered_by_the_next_pull() {
         &mut simulation,
         &mut blackboard,
         Duration::from_millis(16),
-        Some(size()),
+        &roles_at(size()),
         None,
     );
     assert!(lost.unwrap_err().find::<crate::DeviceLost>().is_some());

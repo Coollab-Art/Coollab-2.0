@@ -1,10 +1,12 @@
+use crate::callee::role_input;
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
-use crate::ir::{DtnParameter, IrGraph};
+use crate::ir::{DtnParameter, DtnParameterDyn, IrGraph};
 use crate::pin::{
     InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     StaticPinKind, TypedAtConstruction,
 };
-use runtime::operations::prelude::WithDataType;
+use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
+use slots::Role;
 use utils::OptionExt;
 use utils::Result;
 
@@ -28,6 +30,9 @@ pub struct DataGraph {
     // owns the names and metadata), and a `plug_inputs.rs` test extends this
     // directly to build metadata-carrying pins. Needs a method that covers that first.
     pub parameters: Vec<InputPin<TypedAtConstruction>>,
+    /// Which of `nodes` read which parameter: a graph nested in another reads
+    /// what its parent plugged into the parameter instead.
+    parameter_reads: Vec<(NodeIndex, usize)>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
     outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
@@ -56,11 +61,16 @@ impl DataGraph {
     /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.
     /// A composite's handle is unwrapped: its expansion hasn't run yet, so there
     /// is nothing to `?` on until `expand_into`.
-    pub fn add_node<N>(&mut self, node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
+    ///
+    /// Its pins playing an inherited role, left unplugged, are forwarded: the
+    /// graph's caller fills them (`Self::role_parameter`). Plug one before
+    /// adding the node to override it.
+    pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedDataNode + Clone + 'static,
         N::Outputs: ErasedOutputs + AddressedOutputs<N>,
     {
+        self.forward_roles(&mut node);
         let index = NodeIndex(self.nodes.len());
         let outputs = N::Outputs::at_address(index, &node);
         self.nodes.push(Box::new(node));
@@ -72,7 +82,8 @@ impl DataGraph {
     /// runtime-typed producer set, since there is no `Outputs` type to rebuild:
     /// the node's own `output_pin_specs()` is what says how many there are and
     /// of what.
-    pub fn add_erased_node(&mut self, node: Box<dyn ErasedDataNode>) -> OutputPins {
+    pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedDataNode>) -> OutputPins {
+        self.forward_roles(node.as_mut());
         let index = NodeIndex(self.nodes.len());
         let outputs = OutputPins::of_node(index, &node);
         self.nodes.push(node);
@@ -89,6 +100,8 @@ impl DataGraph {
         let index = self.parameters.len();
         self.parameters
             .push(InputPin::new_typed(name, T::data_type()));
+        self.parameter_reads
+            .push((NodeIndex(self.nodes.len()), index));
         self.add_node(DtnParameter::<T>::new(index))
     }
 
@@ -105,6 +118,67 @@ impl DataGraph {
         graph
     }
 
+    /// The producer of the graph's parameter playing `role`, declared at the
+    /// next index the first time: what its caller passes for it, or for the
+    /// entry function, the driver (`248-Scenes Declare Slots.md`). Errors for
+    /// a local role, which no caller passes on its own.
+    pub fn role_parameter(&mut self, role: Role) -> Result<OutputPin<TypedAtConstruction>> {
+        let input = role_input(&role).with_internal_context(|| {
+            format!("the {role:?} role is a node's own, which no caller passes")
+        })?;
+        Ok(self.parameter_playing(input))
+    }
+
+    /// The graph's render size: `role_parameter` of a role that is always
+    /// inherited.
+    pub fn render_size(&mut self) -> OutputPin<DtyImageSize> {
+        let input =
+            InputPin::new_typed("render_size", DataType::IMAGE_SIZE).with_role(Role::RenderSize {
+                for_outputs: Vec::new(),
+            });
+        OutputPin::new(self.parameter_playing(input).address)
+    }
+
+    /// The producer of the graph's parameter playing `input`'s role, `input`
+    /// declared the first time.
+    fn parameter_playing(
+        &mut self,
+        input: InputPin<TypedAtConstruction>,
+    ) -> OutputPin<TypedAtConstruction> {
+        let index = match self
+            .parameters
+            .iter()
+            .position(|parameter| parameter.role == input.role)
+        {
+            Some(index) => index,
+            None => {
+                self.parameters.push(input.clone());
+                self.parameters.len() - 1
+            }
+        };
+        let mut parameter = DtnParameterDyn::new(index, input.data_type());
+        parameter.role = input.role;
+        self.parameter_reads
+            .push((NodeIndex(self.nodes.len()), index));
+        self.add_node(parameter)
+    }
+
+    /// Connects each of `node`'s unplugged pins playing an inherited role to
+    /// the graph's parameter of that role, declared if need be. A pin whose
+    /// type is not its role's stays unplugged, which codegen reports.
+    fn forward_roles(&mut self, node: &mut dyn DataNode) {
+        for pin in node.input_pins_mut() {
+            if pin.from().is_some() {
+                continue;
+            }
+            if let Some(input) = pin.role().and_then(role_input) {
+                let producer = self.parameter_playing(input);
+                // A mismatch leaves it unplugged, which codegen reports.
+                let _ = pin.connect(producer);
+            }
+        }
+    }
+
     /// Set the single (primary) output, named `"output"`.
     pub fn set_output(&mut self, output: impl IntoOutputPin) {
         self.outputs.clear();
@@ -118,13 +192,25 @@ impl DataGraph {
     /// Expand every child into `graph`, in order, rewriting each child's input
     /// pins from this graph's address space to the target's real producers
     /// first - so a child is expanded already wired. Children push straight into
-    /// the target, so there is no index-offset splice step.
+    /// the target, so there is no index-offset splice step. A child reading a
+    /// parameter its parent plugged reads what the parent plugged: only the
+    /// unit's own graph keeps its parameters.
     fn expand_children(
         nodes: Vec<Box<dyn ErasedDataNode>>,
+        parameters: &[InputPin<TypedAtConstruction>],
+        parameter_reads: &[(NodeIndex, usize)],
         graph: &mut IrGraph,
     ) -> Result<Vec<OutputPins>> {
         let mut expanded: Vec<OutputPins> = Vec::with_capacity(nodes.len());
         for (index, mut node) in nodes.into_iter().enumerate() {
+            let plugged = parameter_reads
+                .iter()
+                .find(|(node, _)| node.0 == index)
+                .and_then(|&(_, parameter)| parameters.get(parameter)?.producer());
+            if let Some(producer) = plugged {
+                expanded.push(OutputPins::new(vec![("output".to_owned(), producer)]));
+                continue;
+            }
             for pin in node.input_pins_mut() {
                 let Some(from) = pin.from() else { continue };
                 let producer = translate(
@@ -183,8 +269,14 @@ impl DataGraph {
 impl TypedDataNode for DataGraph {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let Self { nodes, outputs, .. } = self;
-        let expanded = Self::expand_children(nodes, graph)?;
+        let Self {
+            nodes,
+            outputs,
+            parameters,
+            parameter_reads,
+            ..
+        } = self;
+        let expanded = Self::expand_children(nodes, &parameters, &parameter_reads, graph)?;
         Self::resolve_outputs(outputs, &expanded)
     }
 }
@@ -192,7 +284,7 @@ impl TypedDataNode for DataGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnFlatColorImage, DtnRenderSize};
+    use crate::ir::{DtnConstant, DtnFlatColorImage};
     use crate::test_utils::codegen_blocking;
     use slots::prelude::ColorValue;
 
@@ -202,7 +294,7 @@ mod tests {
     fn expands_its_children_into_the_target_graph() {
         let mut data_graph = DataGraph::new();
         let color = data_graph.add_node(DtnConstant::new(ColorValue::new(1., 0., 1., 1.)));
-        let size = data_graph.add_node(DtnRenderSize);
+        let size = data_graph.render_size();
         let flat_color = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color.color.connect(color);
@@ -228,7 +320,7 @@ mod tests {
     #[test]
     fn a_nested_data_graph_is_flattened() {
         let mut inner = DataGraph::new();
-        let size = inner.add_node(DtnRenderSize);
+        let size = inner.render_size();
         inner.set_output(size);
 
         let mut outer = DataGraph::new();
@@ -248,7 +340,11 @@ mod tests {
         let mut graph = IrGraph::new();
         let outputs = graph.add_node(outer).unwrap();
         graph.set_output(outputs.output_pin().unwrap());
-        assert_eq!(graph.nodes.len(), 3, "no nesting survives expansion");
+        assert_eq!(
+            graph.nodes.len(),
+            3,
+            "no nesting survives expansion, and the inner graph reads the outer one's render size"
+        );
         assert!(codegen_blocking(&graph).is_ok());
     }
 

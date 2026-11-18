@@ -180,7 +180,7 @@ mod tests {
                 audio: InputPin::new(Operand::Parameter(0)),
                 body: callee,
             })],
-            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
             ..Function::default()
         }
     }
@@ -211,7 +211,7 @@ mod tests {
             })
             .unwrap();
         let entry = Function {
-            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
             variables: vec![time("Time")],
             ..Function::default()
         };
@@ -247,9 +247,13 @@ mod tests {
             operations: vec![Operation::FlatColorImage(OpFlatColorImage {
                 label: None,
                 color: InputPin::new(Operand::Parameter(color)),
-                size: InputPin::new(Operand::RenderSize),
+                size: InputPin::new(Operand::Parameter(2)),
             })],
-            parameters: BTreeMap::from([(0, DataType::COLOR), (1, DataType::COLOR)]),
+            parameters: BTreeMap::from([
+                (0, Parameter::new(DataType::COLOR)),
+                (1, Parameter::new(DataType::COLOR)),
+                (2, Parameter::new(DataType::IMAGE_SIZE)),
+            ]),
             output: Some(FunctionOutput::untyped(Operand::Op {
                 op: OpIndex(0),
                 output: 0,

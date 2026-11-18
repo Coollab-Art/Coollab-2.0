@@ -10,6 +10,7 @@ pub use state::CallPath;
 pub use state::PullKind;
 pub(crate) use state::{SimulationState, StateAccess};
 
+use crate::RoleValues;
 use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
@@ -132,7 +133,6 @@ impl LoadedModule {
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             variables: &no_variables,
-            render_size: None,
             frame: &mut frame,
             store: runtime.store(),
             audio_capture: None,
@@ -177,9 +177,11 @@ impl LoadedModule {
     pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
+        roles: RoleValues<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        self.pull(StateAccess::Step(state), &[], shared)
+        let arguments = self.entry_arguments(roles)?;
+        self.pull(StateAccess::Step(state), arguments, shared)
     }
 
     /// One render of the entry function: reads the simulation's state,
@@ -188,18 +190,58 @@ impl LoadedModule {
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
+        roles: RoleValues<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
-        self.pull(StateAccess::Render(state), &[], shared)
+        let arguments = self.entry_arguments(roles)?;
+        self.pull(StateAccess::Render(state), arguments, shared)
     }
 
-    /// One pull of the entry function, called with `arguments` (only a
-    /// test's entry takes any): decides every op it may run, the calls they
-    /// plan included, then runs those whose output is not at hand.
+    /// The entry function's arguments: for each parameter it reads, what
+    /// `roles` gives for the parameter's role, keyed by its value. A
+    /// parameter with no role is one no driver can give.
+    fn entry_arguments(&self, roles: RoleValues<'_>) -> Result<Vec<CallArgument>> {
+        let function = &self.function(self.module.entry())?.function;
+        let count = function
+            .parameters
+            .keys()
+            .next_back()
+            .map_or(0, |last| last + 1);
+        (0..count)
+            .map(|index| {
+                let Some(parameter) = function.parameters.get(&index) else {
+                    // Read by nothing: no key or data is ever asked of it.
+                    return Ok(CallArgument {
+                        key: Key::of(&("an unread parameter", index)),
+                        data: None,
+                    });
+                };
+                let role = parameter.role.as_ref().with_internal_context(|| {
+                    format!("the entry function's parameter {index} plays no role, so no driver can give it")
+                })?;
+                let value = roles(role).with_context(|| format!("giving the {role:?}"))?;
+                let given = DataType::of_value(&value);
+                if !given.plugs_into(&parameter.data_type) {
+                    return Err(internal_error!(
+                        "the {role:?} given is a {given}, but the entry function reads a {}",
+                        parameter.data_type
+                    ));
+                }
+                Ok(CallArgument {
+                    key: Key::of(&value),
+                    data: Some(Data::Value(value)),
+                })
+            })
+            .collect()
+    }
+
+    /// One pull of the entry function, called with `arguments`: decides
+    /// every op it may run, the calls they plan included, then runs those
+    /// whose output is not at hand.
     pub(crate) fn pull(
         &self,
         mut state: StateAccess<'_>,
-        arguments: &[KeyedData],
+        arguments: Vec<CallArgument>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let function = self.function(self.module.entry())?;
@@ -209,13 +251,6 @@ impl LoadedModule {
             PullKind::Step => StoreAccess::Step,
             PullKind::Render => StoreAccess::Render,
         };
-        let arguments = arguments
-            .iter()
-            .map(|argument| CallArgument {
-                key: argument.key,
-                data: Some(argument.data.clone()),
-            })
-            .collect();
         CallPull::new(function, path, arguments, memory, store_access)
             .decided(self, state.reborrow(), shared)?
             .run_and_put_back(self, state, shared)

@@ -263,7 +263,7 @@ fn chain_sources() -> (Pool, ChainPins) {
     let bottom_left = vertices(0, 3);
     let top_right = vertices(1, 4);
     let pins = ChainPins {
-        render_size: Operand::RenderSize,
+        render_size: Operand::Parameter(0),
         red,
         bottom_left,
         top_right,
@@ -276,7 +276,7 @@ fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Func
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(output_op))),
         variables: vec![],
         states: BTreeMap::new(),

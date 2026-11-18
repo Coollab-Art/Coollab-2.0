@@ -959,7 +959,6 @@ impl<'a> CallPull<'a> {
             variables_read: &self.function.function.variables_read,
             arguments: &self.arguments,
             variables: shared.variables,
-            render_size: shared.render_size,
         }
     }
 
@@ -1009,13 +1008,12 @@ impl<'a> CallPull<'a> {
                     warnings: outputs.warnings.clone(),
                 }))
             }
-            Operand::Constant(_)
-            | Operand::Parameter(_)
-            | Operand::Variable(_)
-            | Operand::RenderSize => Pulled::Ready(Some(PulledOutput {
-                data: self.inputs(shared).resolve_keyed(output)?,
-                warnings: Vec::new(),
-            })),
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
+                Pulled::Ready(Some(PulledOutput {
+                    data: self.inputs(shared).resolve_keyed(output)?,
+                    warnings: Vec::new(),
+                }))
+            }
         })
     }
 }
@@ -1102,7 +1100,7 @@ pub(super) fn warmable_ops(
             && operation.inputs().iter().all(|from| match from {
                 Operand::Op { op, .. } => warmable[op.0],
                 Operand::Constant(_) => true,
-                Operand::Parameter(_) | Operand::Variable(_) | Operand::RenderSize => false,
+                Operand::Parameter(_) | Operand::Variable(_) => false,
             });
     }
     warmable

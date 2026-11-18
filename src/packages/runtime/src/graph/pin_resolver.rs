@@ -1,6 +1,6 @@
 use crate::graph::loaded_module::OpDecision;
 use crate::prelude::*;
-use slots::prelude::{ImageSizeValue, Value, hash_value};
+use slots::prelude::{Value, hash_value};
 use variables::prelude::{NamedVariable, VariableId, VariableStore};
 
 /// What an operation reads while it executes: the outputs of the ops before
@@ -23,8 +23,6 @@ pub struct PinResolver<'a> {
     pub(crate) arguments: &'a [CallArgument],
     /// What an `Operand::Variable` reads this pull.
     pub(crate) variables: &'a dyn VariableStore,
-    /// What an `Operand::RenderSize` reads this pull.
-    pub(crate) render_size: Option<ImageSize>,
 }
 
 /// One argument of a call: its key, and its data once something needs it -
@@ -103,7 +101,6 @@ impl<'a> PinResolver<'a> {
                 .copied()
                 .with_internal_context(|| format!("constant {index:?} out of range")),
             Operand::Variable(index) => variable_key(self.variables, self.variable_read(index)?),
-            Operand::RenderSize => render_size_key(self.render_size),
             Operand::Parameter(parameter) => self.argument_key(parameter),
         }
     }
@@ -117,7 +114,7 @@ impl<'a> PinResolver<'a> {
     }
 
     /// Resolve a pin to its current `Data`: a producing op's output, a
-    /// constant, a variable's current value, the render size, or a value this
+    /// constant, a variable's current value, or a value this
     /// unit was called with. Needs no GPU state. Prefer `resolve`, or
     /// `GpuContext::resolve` in an op, which also check the pin's type.
     pub fn resolve_data(&self, from: Operand) -> Result<Data> {
@@ -133,9 +130,6 @@ impl<'a> PinResolver<'a> {
                     .value
                     .to_value(),
             )),
-            Operand::RenderSize => Ok(Data::Value(Value::ImageSize(ImageSizeValue(
-                render_size_of_image_graph(self.render_size)?,
-            )))),
             // A value this unit was called with - a transition's progress,
             // say. The caller supplies it per invocation.
             Operand::Parameter(parameter) => Ok(self.argument(parameter)?.clone()),
@@ -174,26 +168,10 @@ pub(crate) fn variable_key(variables: &dyn VariableStore, id: &VariableId) -> Re
     Ok(hasher.finish_key())
 }
 
-/// The key of the render size, as an `Operand::RenderSize` reads it.
-pub(crate) fn render_size_key(render_size: Option<ImageSize>) -> Result<Key> {
-    Ok(Key::of(&Value::ImageSize(ImageSizeValue(
-        render_size_of_image_graph(render_size)?,
-    ))))
-}
-
 fn variable<'a>(variables: &'a dyn VariableStore, id: &VariableId) -> Result<&'a NamedVariable> {
     variables
         .get(id)
         .with_internal_context(|| format!("value pin's variable '{id}' not found"))
-}
-
-/// A graph producing a value rather than an image has no render size, so
-/// reading one is an error rather than a made-up default. See
-/// `97-ImageSize Value and Conversions.md` and `159-Text Snapshot Tests.md`.
-fn render_size_of_image_graph(render_size: Option<ImageSize>) -> Result<ImageSize> {
-    render_size
-        .context("this graph reads the render size, but it produces a value rather than an image, so it has no render size")
-        .fix("output an image, or drop the render-size node")
 }
 
 /// `data`, resolved for `pin`, as the pin type's payload. The one place a pin

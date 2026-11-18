@@ -60,7 +60,7 @@ fn draw(
     graph: &mut DataGraph,
     positions: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
     let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);

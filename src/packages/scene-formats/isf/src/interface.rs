@@ -6,6 +6,7 @@ use super::compile::{determine_passes, pass_output_format};
 use super::inputs::value_metadata_of_input_type;
 use super::parse as isf;
 use compiler::image::rendered_image_slot;
+use compiler::reads_builtin;
 use slots::prelude::ValueMetadata;
 use slots::{
     Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InputSlot,
@@ -19,17 +20,31 @@ const COLOR_ENCODING: Encoding = Encoding::Color {
     space: ColorSpace::LinearSrgb,
 };
 
-/// One slot per ISF input but the audio ones, in INPUTS order, then the image
-/// it outputs - and the ISF name of each input slot, which its shader reads
-/// it by. A slot's id is its ISF name normalized.
-pub(crate) fn interface_of(isf: &isf::ParsedIsf) -> Result<(Interface, Vec<String>)> {
+/// One slot per ISF input but the audio ones, in INPUTS order, then one per
+/// role its code reads (the render size always, the date when it reads
+/// `DATE`), then the image it outputs - and the ISF name of each input slot
+/// its shader reads it by, `None` for a role's. A slot's id is its ISF name
+/// normalized.
+pub(crate) fn interface_of(
+    isf: &isf::ParsedIsf,
+    vertex: Option<&str>,
+) -> Result<(Interface, Vec<Option<String>>)> {
     let inputs = &isf.header.INPUTS;
     let archetype = archetype_of(inputs);
     let output_id = SlotId::new("image")?;
-    let ids = SlotId::normalized_distinct(
-        inputs.iter().map(|input| input.NAME.as_str()),
-        std::slice::from_ref(&output_id),
-    );
+    let role_inputs = roles_read(isf, vertex)
+        .into_iter()
+        .map(|role| {
+            InputSlot::of_inherited_role(role.clone())
+                .with_internal_context(|| format!("the {role:?} role is no scene's input"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let taken: Vec<SlotId> = role_inputs
+        .iter()
+        .map(|slot| slot.contract.id.clone())
+        .chain([output_id.clone()])
+        .collect();
+    let ids = SlotId::normalized_distinct(inputs.iter().map(|input| input.NAME.as_str()), &taken);
     let mut input_slots = Vec::new();
     let mut isf_names = Vec::new();
     for (input, id) in inputs.iter().zip(ids) {
@@ -38,8 +53,12 @@ pub(crate) fn interface_of(isf: &isf::ParsedIsf) -> Result<(Interface, Vec<Strin
             input_slot(input, id, role).with_context(|| format!("input '{}'", input.NAME))?;
         if let Some(slot) = slot {
             input_slots.push(slot);
-            isf_names.push(input.NAME.clone());
+            isf_names.push(Some(input.NAME.clone()));
         }
+    }
+    for slot in role_inputs {
+        input_slots.push(slot);
+        isf_names.push(None);
     }
     let output = {
         let last_pass = determine_passes(isf)
@@ -57,6 +76,22 @@ pub(crate) fn interface_of(isf: &isf::ParsedIsf) -> Result<(Interface, Vec<Strin
     };
     interface.signature().verify()?;
     Ok((interface, isf_names))
+}
+
+/// The inherited roles the code reads: its passes always render at the
+/// render size, and it reads the date through `DATE`, in either stage.
+fn roles_read(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Vec<Role> {
+    let reads_date = [Some(isf.code), vertex]
+        .into_iter()
+        .flatten()
+        .any(|code| reads_builtin(code, "DATE"));
+    let mut roles = vec![Role::RenderSize {
+        for_outputs: Vec::new(),
+    }];
+    if reads_date {
+        roles.push(Role::CurrentDate);
+    }
+    roles
 }
 
 /// The kind of shader the ISF spec infers from the names of its inputs: a
@@ -163,11 +198,13 @@ mod tests {
     use crate::parse_isf;
     use slots::Archetype;
 
-    fn interface(inputs: &str) -> (Interface, Vec<String>) {
-        let source = format!(
-            r#"/*{{ "INPUTS": [{inputs}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
-        );
-        interface_of(&parse_isf(&source).unwrap()).unwrap()
+    fn interface(inputs: &str) -> (Interface, Vec<Option<String>>) {
+        interface_with_code(inputs, "gl_FragColor = vec4(0.0);")
+    }
+
+    fn interface_with_code(inputs: &str, main: &str) -> (Interface, Vec<Option<String>>) {
+        let source = format!(r#"/*{{ "INPUTS": [{inputs}] }}*/ void main() {{ {main} }}"#);
+        interface_of(&parse_isf(&source).unwrap(), None).unwrap()
     }
 
     #[test]
@@ -209,8 +246,37 @@ mod tests {
             .iter()
             .map(|input| input.contract.id.as_str())
             .collect();
-        assert_eq!(ids, ["my_input", "my_input_2", "image_2"]);
-        assert_eq!(names, ["myInput", "my_input", "image"]);
+        assert_eq!(ids, ["my_input", "my_input_2", "image_2", "render_size"]);
+        assert_eq!(
+            names,
+            [Some("myInput"), Some("my_input"), Some("image"), None]
+                .map(|name| name.map(str::to_owned))
+        );
+    }
+
+    /// Its passes render at the render size, so it always takes one; the date
+    /// only when its code reads `DATE`.
+    #[test]
+    fn a_scene_takes_the_roles_its_code_reads() {
+        let roles = |main: &str| -> Vec<Role> {
+            interface_with_code("", main)
+                .0
+                .inputs
+                .iter()
+                .filter_map(|input| input.contract.role.clone())
+                .collect()
+        };
+        let render_size = Role::RenderSize {
+            for_outputs: Vec::new(),
+        };
+        assert_eq!(
+            roles("gl_FragColor = vec4(0.0);"),
+            std::slice::from_ref(&render_size)
+        );
+        assert_eq!(
+            roles("gl_FragColor = vec4(DATE.x);"),
+            [render_size, Role::CurrentDate]
+        );
     }
 
     /// The output is what the last pass renders into: 8-bit unless it asks
@@ -221,7 +287,7 @@ mod tests {
             let source = format!(
                 r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
             );
-            let (interface, _) = interface_of(&parse_isf(&source).unwrap()).unwrap();
+            let (interface, _) = interface_of(&parse_isf(&source).unwrap(), None).unwrap();
             interface.outputs[0].contract.slot_type.clone()
         };
         assert_eq!(output_type("{}").single_kind(), None);

@@ -17,6 +17,7 @@ mod tests;
 use super::*;
 use crate::Callee;
 use runtime::operations::AuthoredId;
+use slots::Role;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
@@ -144,15 +145,24 @@ impl Codegen<'_> {
     }
 
     /// The function's parameter `index`, which the caller passes as a
-    /// `data_type`. Errors when two nodes read it as two types.
-    fn parameter(&mut self, index: usize, data_type: &DataType) -> Result<GeneratedNode> {
+    /// `data_type`, playing `role`. Errors when two nodes read it as two.
+    fn parameter(
+        &mut self,
+        index: usize,
+        data_type: &DataType,
+        role: Option<&Role>,
+    ) -> Result<GeneratedNode> {
+        let read = Parameter {
+            data_type: data_type.clone(),
+            role: role.cloned(),
+        };
         match self.out.parameters.get(&index) {
-            Some(declared) if declared != data_type => Err(internal_error!(
-                "the parameter {index} is read as {declared:?} and as {data_type:?}"
+            Some(declared) if *declared != read => Err(internal_error!(
+                "the parameter {index} is read as {declared:?} and as {read:?}"
             )),
             Some(_) => Ok(GeneratedNode::Operand(Operand::Parameter(index))),
             None => {
-                self.out.parameters.insert(index, data_type.clone());
+                self.out.parameters.insert(index, read);
                 Ok(GeneratedNode::Operand(Operand::Parameter(index)))
             }
         }
@@ -289,6 +299,39 @@ impl Codegen<'_> {
 
     /// Links the gated body `callee`, compiled already, and keeps its
     /// warnings: the id of the function the container calls.
+    /// A container's `role_inputs`, lowered, and for each of `callees`
+    /// (in the container's callee order) which of them fill its role
+    /// parameters. A role a callee reads that the container has no pin of is
+    /// our bug: the container builds its pins from its callees'.
+    fn forwarded_roles(
+        &mut self,
+        role_inputs: &[crate::pin::InputPin<crate::pin::TypedAtConstruction>],
+        callees: &[&Callee],
+    ) -> Result<ForwardedRoles> {
+        let per_callee = callees
+            .iter()
+            .map(|callee| {
+                callee
+                    .role_parameters()
+                    .iter()
+                    .map(|role| {
+                        role_inputs
+                            .iter()
+                            .position(|input| input.role.as_ref() == Some(role))
+                            .with_internal_context(|| {
+                                format!("a container has no pin of the {role:?} its body reads")
+                            })
+                    })
+                    .collect::<Result<Vec<_>>>()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let inputs = role_inputs
+            .iter()
+            .map(|input| self.lower_untyped_pin(input))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(ForwardedRoles { inputs, per_callee })
+    }
+
     fn link_body(&mut self, callee: &Callee) -> Result<FunctionId> {
         let compiled = callee.compiled()?;
         self.warnings.extend(compiled.warnings.iter().cloned());

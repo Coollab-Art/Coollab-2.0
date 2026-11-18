@@ -2,6 +2,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
+use slots::Role;
 use utils::OptionExt;
 use utils::Result;
 
@@ -20,6 +21,8 @@ pub struct DtnIsfRenderSizeExpression {
     /// One pin per `$name` the expressions reference, `$WIDTH`/`$HEIGHT` aside,
     /// derived from those expressions in `new` and named after the `$name`.
     named_inputs: Vec<InputPin<DtyNumber>>,
+    /// What `$WIDTH`/`$HEIGHT` and a dimension with no expression read.
+    pub render_size: InputPin<DtyImageSize>,
 }
 
 /// One dimension's expression, translated out of the ISF spelling once at
@@ -61,7 +64,15 @@ impl DtnIsfRenderSizeExpression {
             width,
             height,
             named_inputs: names.into_iter().map(InputPin::new).collect(),
+            render_size: InputPin::new("render_size").with_role(Role::RenderSize {
+                for_outputs: Vec::new(),
+            }),
         }
+    }
+
+    /// The pins named after a `$name` the expressions reference.
+    pub fn named_inputs(&self) -> impl Iterator<Item = &str> {
+        self.named_inputs.iter().map(|pin| pin.name.as_str())
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -74,7 +85,7 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
     type Outputs = Result<OutputPin<DtyImageSize>>;
 
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
-        let mut render_size = RenderSizeComponents::new();
+        let mut render_size = RenderSizeComponents::new(self.render_size.require_producer()?);
         let mut dimension = |graph: &mut IrGraph,
                              expression: &Option<DimensionExpression>,
                              dimension: Dimension|
@@ -123,11 +134,11 @@ enum Dimension {
     Height,
 }
 
-/// The ambient render size split into numbers, each node added on first use so a
+/// The render size split into numbers, each node added on first use so a
 /// pass that reads neither dimension doesn't carry them, and a dimension used by
 /// both a `$WIDTH` and the composer doesn't get two converts.
-#[derive(Default)]
 struct RenderSizeComponents {
+    render_size: OutputPin<DtyImageSize>,
     width: ComponentNodes,
     height: ComponentNodes,
 }
@@ -139,8 +150,12 @@ struct ComponentNodes {
 }
 
 impl RenderSizeComponents {
-    fn new() -> Self {
-        Self::default()
+    fn new(render_size: OutputPin<DtyImageSize>) -> Self {
+        Self {
+            render_size,
+            width: ComponentNodes::default(),
+            height: ComponentNodes::default(),
+        }
     }
 
     /// The dimension as a pixel count, which is what an `ImageSize` is made of.
@@ -150,7 +165,7 @@ impl RenderSizeComponents {
         }
         let split = {
             let mut split = DtnSplitImageSize::new();
-            split.size.connect(graph.add_node(DtnRenderSize));
+            split.size.connect(self.render_size);
             graph.add_node(split)
         };
         self.width.pixels = Some(split.width);
@@ -239,11 +254,17 @@ fn isf_expression_as_template(expression: &str) -> String {
 mod tests {
     use super::*;
 
-    fn pin_names(node: &DtnIsfRenderSizeExpression) -> Vec<String> {
-        node.input_pins()
-            .iter()
-            .map(|pin| pin.name().to_owned())
-            .collect()
+    fn pin_names(node: &DtnIsfRenderSizeExpression) -> Vec<&str> {
+        node.named_inputs().collect()
+    }
+
+    /// The node, its render size wired, in a graph of its own.
+    fn expand(mut node: DtnIsfRenderSizeExpression) -> Result<OutputPin<DtyImageSize>> {
+        let mut graph = IrGraph::new();
+        let render_size = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE_SIZE));
+        node.render_size
+            .connect(render_size.try_typed::<DtyImageSize>()?);
+        graph.add_node(node)
     }
 
     /// The pins exist before anything is wired, which is what lets the editor
@@ -263,7 +284,7 @@ mod tests {
     fn an_input_named_width_does_not_shadow_the_render_size() {
         let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH/2"), None);
         assert!(pin_names(&node).is_empty());
-        assert!(IrGraph::new().add_node(node).is_ok());
+        assert!(expand(node).is_ok());
     }
 
     #[test]
@@ -282,6 +303,6 @@ mod tests {
     fn an_unwired_named_input_is_an_error() {
         let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH * $scale"), None);
         assert_eq!(pin_names(&node), vec!["scale"]);
-        assert!(IrGraph::new().add_node(node).is_err());
+        assert!(expand(node).is_err());
     }
 }

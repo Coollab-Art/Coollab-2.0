@@ -93,7 +93,7 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
     flat_color
         .color
         .connect(scene.add_node(DtnConstant::new(color)));
-    flat_color.size.connect(scene.add_node(DtnRenderSize));
+    flat_color.size.connect(scene.render_size());
     let image = scene.add_node(flat_color);
     scene.set_output(image);
     scene
@@ -107,7 +107,7 @@ fn crossfade() -> Result<DataGraph> {
     let from = transition.add_parameter::<DtyImage>("from");
     let to = transition.add_parameter::<DtyImage>("to");
     let progress = transition.add_parameter::<DtyNumber>("progress");
-    let render_size = transition.add_node(DtnRenderSize);
+    let render_size = transition.render_size();
 
     let sampler = transition.add_node(DtnConstantSampler::new(
         SamplerFilter::Linear,

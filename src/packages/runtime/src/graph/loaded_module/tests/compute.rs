@@ -45,7 +45,7 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
 /// into the red of pixel (N, 0) (10).
 fn accumulating_module() -> Arc<Module> {
     let mut pool = Pool::default();
-    let render_size = Operand::RenderSize;
+    let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
     let size_in_bytes = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT * 4)));
     let count = variable(&mut pool, "count");
@@ -65,7 +65,7 @@ fn accumulating_module() -> Arc<Module> {
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::new(),
@@ -234,7 +234,7 @@ fn buffer_state_module() -> Arc<Module> {
             .unwrap()
     };
     let mut pool = Pool::default();
-    let render_size = Operand::RenderSize;
+    let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let mut operations = vec![
@@ -245,6 +245,7 @@ fn buffer_state_module() -> Arc<Module> {
             label: None,
             id: STATE,
             steps_ago: InputPin::new(steps_ago),
+            roles: ForwardedRoles::default(),
         }), // 3
         add_one(output_of(3), value_count),  // 4
         Operation::StateWrite(OpStateWrite {
@@ -258,7 +259,7 @@ fn buffer_state_module() -> Arc<Module> {
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(10))),
         variables: vec![],
         states: BTreeMap::from([(
@@ -402,7 +403,7 @@ fn a_shared_target_overwritten_is_never_copied() {
 /// `mode` while a state holds the target too.
 fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut pool = Pool::default();
-    let render_size = Operand::RenderSize;
+    let render_size = Operand::Parameter(0);
     let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let operations = vec![
         compute_shader(FIRST_PIXEL_WGSL), // 0
@@ -446,7 +447,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
                 operations,
                 constants: pool.constants,
                 variables_read: pool.variables_read,
-                parameters: BTreeMap::new(),
+                parameters: BTreeMap::from([(0, render_size_parameter())]),
                 output: Some(FunctionOutput::untyped(output_of(5))),
                 variables: vec![],
                 states: BTreeMap::new(),

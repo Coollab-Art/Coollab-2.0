@@ -50,7 +50,7 @@ fn add_render_pass(
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
     let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    uninit.size.connect(graph.add_node(DtnRenderSize));
+    uninit.size.connect(graph.render_size());
     graph.add_node(uninit).into_output_pin()
 }
 
@@ -292,7 +292,7 @@ fn a_dyn_constant_matches_its_typed_form() {
 fn scene_declaring(variable: &str) -> DataGraph {
     let mut scene = DataGraph::new();
     let mut flat_color = DtnFlatColorImage::new();
-    flat_color.size.connect(scene.add_node(DtnRenderSize));
+    flat_color.size.connect(scene.render_size());
     flat_color.color.connect(
         scene
             .add_node(test_variable(variable, DataType::COLOR))
@@ -339,6 +339,7 @@ fn with_transition(
 
 /// An empty switcher's transparent image is keyed by the render size, as
 /// every op reading it: read ambiently, a resize kept serving the old size.
+/// It reads it through its pin, which its graph forwards to its caller.
 #[test]
 fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let mut graph = DataGraph::new();
@@ -355,7 +356,13 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     let reads_render_size = function.operations[op.0]
         .inputs()
         .iter()
-        .any(|input| matches!(input, Operand::RenderSize));
+        .any(|input| match input {
+            Operand::Parameter(index) => matches!(
+                function.parameters[index].role,
+                Some(Role::RenderSize { .. })
+            ),
+            _ => false,
+        });
     assert!(reads_render_size);
 }
 
@@ -490,7 +497,7 @@ fn declaring_one_variable_twice_in_a_unit_errors() {
 /// (so codegen always visits it) that reads exactly one variable.
 fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
     let color = graph.add_node(test_variable(id, DataType::COLOR));
-    let size = graph.add_node(DtnRenderSize);
+    let size = graph.render_size();
     let mut flat = DtnFlatColorImage::new();
     flat.color.connect(color).unwrap();
     flat.size.connect(size);
@@ -520,10 +527,11 @@ fn codegens_a_state_read_and_write() {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(read)
+        graph.add_forwarding(read)
     };
 
-    let produced = flat_color_image(&mut graph, ColorValue::new(1., 0., 0., 1.));
+    let size = graph.render_size();
+    let produced = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
 
     let mut write = DtnStateWrite::new(&state);
     write.next.connect(produced);
@@ -591,7 +599,7 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
         parent_read
             .steps_ago
             .connect(parent.add_node(DtnConstant::new(IntegerValue(1))));
-        parent.add_node(parent_read)
+        parent.add_forwarding(parent_read)
     };
     let mut parent_write = DtnStateWrite::new(&parent_state);
     parent_write.next.connect(parent_read);
@@ -640,7 +648,7 @@ fn two_nodes_declaring_one_state_differently_are_refused() {
         ));
         read.steps_ago
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(read)
+        graph.add_forwarding(read)
     };
     let mut write = DtnStateWrite::new(&image_state(StateId(0)));
     write.next.connect(read);
@@ -658,7 +666,7 @@ fn a_state_written_twice_is_refused() {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(read)
+        graph.add_forwarding(read)
     };
     for _ in 0..2 {
         let mut write = DtnStateWrite::new(&state);
@@ -682,7 +690,7 @@ fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
         ));
         read.steps_ago
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(read)
+        graph.add_forwarding(read)
     };
     let mut write = DtnStateWrite::new(&image_state(StateId(0)));
     write.next.connect(read);
@@ -702,7 +710,7 @@ fn a_state_read_but_not_written_in_its_graph_is_refused() {
         let mut read = DtnStateRead::new(&state);
         read.steps_ago
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-        graph.add_node(read)
+        graph.add_forwarding(read)
     };
     graph.set_output(read);
     assert!(codegen_blocking(&graph).is_err());
@@ -897,7 +905,8 @@ fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
 
 /// A `FlatColorImage` producer to bind at a texture binding.
 fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
-    flat_color_image(graph, ColorValue::new(1., 0., 0., 1.))
+    let size = graph.render_size();
+    flat_color_image(graph, size, ColorValue::new(1., 0., 0., 1.))
 }
 
 /// A render pass whose pipeline links one layout per `(group, entries)`
@@ -1053,7 +1062,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
     };
     let image = {
         let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-        image.size.connect(graph.add_node(DtnRenderSize));
+        image.size.connect(graph.render_size());
         graph.add_node(image)
     };
     let compute_pass = {
@@ -1190,7 +1199,7 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
                 }
                 Producer::Depth => {
                     let mut depth = DtnUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
-                    depth.size.connect(graph.add_node(DtnRenderSize));
+                    depth.size.connect(graph.render_size());
                     let depth = graph.add_node(depth);
                     render_pass.add_read_binding("tex", location(0, 0), depth);
                 }
@@ -1284,7 +1293,7 @@ fn codegens_math_expression_to_source_fed_pins() {
 
     let width = {
         let mut size = DtnSplitImageSize::new();
-        size.size.connect(graph.add_node(DtnRenderSize));
+        size.size.connect(graph.render_size());
         let pixels = graph.add_node(size).width;
         let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         as_float.input.connect(pixels).unwrap();
@@ -1354,7 +1363,7 @@ fn a_malformed_template_fails_codegen() {
 fn codegens_an_image_size_split_and_rebuilt() {
     let mut graph = IrGraph::new();
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
     let split = {
         let mut split = DtnSplitImageSize::new();
         split.size.connect(render_size);
@@ -1424,10 +1433,18 @@ fn codegens_float_to_uint_with_its_rounding() {
 fn red_scene() -> (Callee, Interface) {
     let scene = callee_compiling(flat_color_initial(ColorValue::new(1., 0., 0., 1.)));
     let interface = Interface {
-        inputs: vec![],
+        inputs: vec![render_size_slot()],
         outputs: vec![output_slot("image", DataType::IMAGE)],
     };
     (scene, interface)
+}
+
+/// The input a scene filling the render size takes it through.
+fn render_size_slot() -> InputSlot {
+    InputSlot::of_inherited_role(Role::RenderSize {
+        for_outputs: Vec::new(),
+    })
+    .unwrap()
 }
 
 fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
@@ -1453,13 +1470,13 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let (scene, interface) = red_scene();
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
-        let call = graph.add_node(DtnCall::new("red", interface, scene.clone()).unwrap());
+        let call = graph.add_forwarding(DtnCall::new("red", interface, scene.clone()).unwrap());
         graph.set_output(call);
         codegen_blocking(&graph)
     };
     assert!(codegen_call(&interface).is_ok());
     let wrong_output = Interface {
-        inputs: vec![],
+        inputs: vec![render_size_slot()],
         outputs: vec![output_slot("image", DataType::NUMBER)],
     };
     assert!(codegen_call(&wrong_output).is_err());
@@ -1563,7 +1580,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     let mut call = DtnCall::new("degraded", &interface, degraded).unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = IrGraph::new();
-    let call = graph.add_node(call);
+    let call = graph.add_forwarding(call);
     graph.set_output(call);
     let warnings = codegen_with_warnings(&graph).unwrap();
     let [warning] = warnings.as_slice() else {

@@ -85,11 +85,6 @@ impl FrameContext<'_> {
 pub struct SharedContext<'a> {
     pub gpu: &'a GpuDevice,
     pub variables: &'a dyn VariableStore,
-    /// `None` for a graph whose output is a CPU value: there is no image
-    /// being produced, so there is no size for `Operand::RenderSize` to mean,
-    /// and asking for one is an error rather than a made-up default. See
-    /// `159-Text Snapshot Tests.md`.
-    pub render_size: Option<ImageSize>,
     /// Where every GPU command of the pull is recorded: an op never creates
     /// an encoder or calls `queue.write_*` itself.
     pub frame: &'a mut FrameEncoder,
@@ -112,7 +107,6 @@ impl SharedContext<'_> {
         SharedContext {
             gpu: self.gpu,
             variables: self.variables,
-            render_size: self.render_size,
             frame: self.frame,
             store: self.store,
             audio_capture: self.audio_capture,

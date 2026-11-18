@@ -7256,6 +7256,7 @@ dependencies = [
  "colored",
  "compiler",
  "dhat",
+ "glam",
  "glsl-utils",
  "image",
  "image-compare",

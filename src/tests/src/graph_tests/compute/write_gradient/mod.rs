@@ -9,11 +9,10 @@ use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
-use compiler::ir::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let compute_pass = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;

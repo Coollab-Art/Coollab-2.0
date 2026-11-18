@@ -31,7 +31,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(rich_text)
     };
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let layout = {
         let mut shape = DtnShapeText::new();

@@ -481,7 +481,6 @@ mod tests {
     use super::*;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
-    use crate::ir::DtnRenderSize;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
@@ -897,7 +896,7 @@ fn main() -> GBuffer {
     #[test]
     fn a_fully_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = graph.render_size();
 
         let image = {
             let mut load = DtnLoadImage::new();
@@ -1026,7 +1025,7 @@ fn main() -> GBuffer {
         .unwrap();
         let attachment = {
             let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-            attachment.size.connect(graph.add_node(DtnRenderSize));
+            attachment.size.connect(graph.render_size());
             attachment
                 .clear_color
                 .connect(graph.add_node(DtnConstant::new(ColorValue::BLACK)));

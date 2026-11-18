@@ -41,6 +41,7 @@ variables = {path = "../packages/variables"}
 # External
 clap = {workspace = true, features = ["derive"]}
 colored = {workspace = true}
+glam = {workspace = true}
 image = {workspace = true}
 image-compare = {workspace = true}
 indicatif = {workspace = true}

@@ -113,7 +113,6 @@ pub enum IrNode {
     // See `139-Dynamically-Typed Source Nodes.md`.
     Constant(DtnConstantDyn),
     Variable(DtnVariableDyn),
-    RenderSize(DtnRenderSize),
     Parameter(DtnParameterDyn),
 }
 
@@ -176,7 +175,6 @@ macro_rules! with_node {
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,
-            IrNode::RenderSize($node) => $body,
             IrNode::Parameter($node) => $body,
         }
     };
@@ -250,7 +248,6 @@ impl IrNode {
             | IrNode::VideoPlayer(_)
             | IrNode::Constant(_)
             | IrNode::Variable(_)
-            | IrNode::RenderSize(_)
             | IrNode::Parameter(_) => Vec::new(),
         }
     }

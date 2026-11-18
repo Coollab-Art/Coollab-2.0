@@ -17,7 +17,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     let first_of_all = functions
         .add(Function {
             parameters: (0..placed_by.len())
-                .map(|index| (index, DataType::IMAGE))
+                .map(|index| (index, Parameter::new(DataType::IMAGE)))
                 .collect(),
             output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             ..Function::default()
@@ -150,7 +150,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     let mut pool = Pool::default();
     let caller = match through_a_switcher {
         false => call(scene, vec![], None),
-        true => switcher(&mut pool, vec![scene]),
+        true => switcher(&mut pool, vec![scene], ForwardedRoles::default()),
     };
     Arc::new(
         functions
@@ -167,7 +167,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
 }
 
 /// Shows scene 0 of `scenes`, then whatever the `active` variable selects.
-fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>) -> Operation {
+fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> Operation {
     let active = variable(pool, "active");
     let reset = constant(pool, Value::Bool(BoolValue(false)));
     Operation::Switcher(OpSwitcher {
@@ -176,6 +176,7 @@ fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>) -> Operation {
         reset_time_on_scene_change: InputPin::new(reset),
         scenes,
         transition: None,
+        roles,
     })
 }
 
@@ -198,7 +199,8 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
         .map(|color| functions.add(color_at_render_size(color)).unwrap())
         .to_vec();
     let mut pool = Pool::default();
-    let mut operations = vec![switcher(&mut pool, scenes)];
+    let roles = forwarding_render_size(Operand::Parameter(0), scenes.len());
+    let mut operations = vec![switcher(&mut pool, scenes, roles)];
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     operations.extend((0..unrelated_ops_after).map(|_| flat_color(color, size)));
@@ -208,7 +210,7 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
                 operations,
                 constants: pool.constants,
                 variables_read: pool.variables_read,
-                parameters: BTreeMap::new(),
+                parameters: BTreeMap::from([(0, render_size_parameter())]),
                 output: Some(FunctionOutput::untyped(output_of(0))),
                 ..Function::default()
             })

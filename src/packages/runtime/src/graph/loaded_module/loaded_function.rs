@@ -543,7 +543,6 @@ fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
             .variables_read
             .get(index.0)
             .map(|id| Leaf::External(ExternalLeaf::Variable(id.clone()))),
-        Operand::RenderSize => Some(Leaf::External(ExternalLeaf::RenderSize)),
         Operand::Parameter(parameter) => Some(Leaf::Parameter(parameter)),
     }
 }
@@ -575,8 +574,7 @@ fn verify_operand_order(function: &Function) -> Result<()> {
         Operand::Op { .. }
         | Operand::Constant(_)
         | Operand::Variable(_)
-        | Operand::Parameter(_)
-        | Operand::RenderSize => Ok(()),
+        | Operand::Parameter(_) => Ok(()),
     };
     for (consumer, operation) in function.operations.iter().enumerate() {
         for from in operation.inputs() {

@@ -12,7 +12,8 @@ pub struct DtnTextMesher {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
-    /// The canvas to center the text in. Feed it `DtnRenderSize`.
+    /// The canvas to center the text in: feed it the render size
+    /// (`DataGraph::render_size`).
     pub render_size: InputPin<DtyImageSize>,
 }
 

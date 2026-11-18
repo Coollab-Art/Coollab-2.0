@@ -99,6 +99,53 @@ impl Role {
         }
     }
 
+    /// What a slot added to play an inherited role is called: `None` for a
+    /// local role, which a slot plays among others.
+    pub fn inherited_slot_id(&self) -> Option<&'static str> {
+        match self {
+            Role::CurrentTime => Some("current_time"),
+            Role::FrameDelta => Some("frame_delta"),
+            Role::FrameIndex => Some("frame_index"),
+            Role::FrameRate => Some("frame_rate"),
+            Role::TimeJump => Some("time_jump"),
+            Role::CurrentDate => Some("current_date"),
+            Role::RenderSize { .. } => Some("render_size"),
+            Role::TickProgress => Some("tick_progress"),
+            Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit
+            | Role::Finished
+            | Role::SurfaceNormal
+            | Role::MotionVectors
+            | Role::Archetype(_) => None,
+        }
+    }
+
+    /// What an inherited role's value is, which its caller passes; `None`
+    /// for a local role, whose type varies per slot.
+    pub fn inherited_type(&self) -> Option<SlotType> {
+        let single = |kind| Some(SlotType::single(kind));
+        match self {
+            Role::CurrentTime => single(TypeKind::TimePoint),
+            Role::FrameDelta => single(TypeKind::Duration),
+            Role::FrameIndex => single(TypeKind::Integer),
+            Role::FrameRate => single(TypeKind::Frequency),
+            Role::TimeJump => single(TypeKind::Event),
+            Role::CurrentDate => single(TypeKind::Date),
+            Role::RenderSize { .. } => single(TypeKind::ImageSize),
+            Role::TickProgress => single(TypeKind::Normalized),
+            Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit
+            | Role::Finished
+            | Role::SurfaceNormal
+            | Role::MotionVectors
+            | Role::Archetype(_) => None,
+        }
+    }
+
     /// The side a slot of this role must be on; `None` when either fits.
     pub fn side(&self) -> Option<Side> {
         match self {

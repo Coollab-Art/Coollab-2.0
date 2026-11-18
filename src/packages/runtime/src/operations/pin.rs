@@ -26,13 +26,12 @@ pub enum Operand {
     },
     /// A value baked into the function.
     Constant(ConstantIndex),
-    /// What the caller passes at this position (`Function::parameters`).
+    /// What the caller passes at this position (`Function::parameters`):
+    /// for the entry function, what the driver gives for the parameter's
+    /// role, the render size among them.
     Parameter(usize),
     /// The current value of a blackboard variable.
     Variable(VariableIndex),
-    // TODO(PinSemantic) a `render_size` role parameter, forwarded to the caller, once forwarding exists.
-    /// The size the frame renders at, which a step or a render is given.
-    RenderSize,
 }
 
 impl Operand {
@@ -40,10 +39,7 @@ impl Operand {
     pub fn op(&self) -> Option<OpIndex> {
         match self {
             Operand::Op { op, .. } => Some(*op),
-            Operand::Constant(_)
-            | Operand::Parameter(_)
-            | Operand::Variable(_)
-            | Operand::RenderSize => None,
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => None,
         }
     }
 }

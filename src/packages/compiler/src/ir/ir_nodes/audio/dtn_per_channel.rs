@@ -1,4 +1,5 @@
 use crate::Callee;
+use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
@@ -26,6 +27,7 @@ impl DtnPerChannel {
                 Box::new(body),
                 vec![DataType::BUFFER],
                 vec![DataType::BUFFER],
+                ForwardsRoles::No,
             ),
         })
     }

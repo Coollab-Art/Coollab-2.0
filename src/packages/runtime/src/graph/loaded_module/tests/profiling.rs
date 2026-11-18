@@ -223,7 +223,9 @@ fn a_reused_call_is_named_by_the_profile() {
             Operation::Call(OpCall {
                 label: None,
                 function: scene,
-                arguments: Vec::new(),
+                arguments: vec![UntypedInputPin {
+                    from: Operand::Parameter(0),
+                }],
                 placed_by: Some(AuthoredId(7)),
             }),
             Operation::ImageSize(OpImageSize {
@@ -234,7 +236,7 @@ fn a_reused_call_is_named_by_the_profile() {
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };

@@ -31,6 +31,7 @@ mod shared_files;
 mod test_access;
 mod ui_automation;
 
+pub(crate) use graph::role_values;
 pub use painting::PaintTarget;
 
 use std::collections::{BTreeMap, BTreeSet};

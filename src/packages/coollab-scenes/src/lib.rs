@@ -494,7 +494,7 @@ void main() { gl_FragColor = vec4(0.0); }
             .iter()
             .map(|input| input.contract.id.as_str())
             .collect();
-        assert_eq!(ids, vec!["input_image"]);
+        assert_eq!(ids, vec!["input_image", "render_size"]);
         assert_eq!(
             Some(&inputs[0].contract.slot_type),
             DataType::IMAGE.as_slot()
@@ -515,11 +515,12 @@ void main() { gl_FragColor = vec4(0.0); }
         let mut lib = library();
         let id = entry_id("2D", "Test", "node");
         lib.add_or_replace_isf(&id, GENERATOR_ISF.into()).unwrap();
-        assert!(lib.find(&id).unwrap().interface().inputs.is_empty());
+        // Its render size alone.
+        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 1);
 
         lib.add_or_replace_isf(&id, POST_PROCESS_ISF.into())
             .unwrap();
-        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 1);
+        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 2);
         assert_eq!(
             lib.entries().filter(|entry| entry.id == id).count(),
             1,
@@ -564,7 +565,7 @@ void main() { gl_FragColor = vec4(0.0); }
         .unwrap();
         lib.add_or_replace_entry(changed);
         assert_ne!(lib.revision(), revision);
-        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 1);
+        assert_eq!(lib.find(&id).unwrap().interface().inputs.len(), 2);
     }
 
     #[test]

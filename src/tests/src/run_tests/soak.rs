@@ -6,9 +6,9 @@
 use super::advance;
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
-use crate::test_definition::Soak;
+use crate::test_definition::{Soak, TestInputs};
 use runtime::{HeldResources, Runtime, Simulation};
-use utils::{ImageSize, ResultExt, user_error};
+use utils::{ResultExt, user_error};
 use variables::prelude::Blackboard;
 
 /// What the cache store may hold during a soak. It keeps what it can until
@@ -25,7 +25,7 @@ pub(super) fn run_soak(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
-    render_size: Option<ImageSize>,
+    inputs: &TestInputs,
     soak: &Soak,
     current_frame: &mut u32,
     target_frame: u32,
@@ -35,7 +35,7 @@ pub(super) fn run_soak(
         runtime,
         simulation,
         blackboard,
-        render_size,
+        inputs,
         soak,
         current_frame,
         target_frame,
@@ -49,12 +49,12 @@ fn soak_frames(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
-    render_size: Option<ImageSize>,
+    inputs: &TestInputs,
     soak: &Soak,
     current_frame: &mut u32,
     target_frame: u32,
 ) -> Result<Vec<HeldResources>> {
-    let mut cycled_size = render_size;
+    let mut cycled_inputs = inputs.clone();
     // At the end of each cycle, when it has made all it makes.
     let mut samples = Vec::new();
     while *current_frame < target_frame {
@@ -66,14 +66,14 @@ fn soak_frames(
                 apply_variable_overrides(blackboard, variables)
                     .with_context(|| format!("applying the soak's variables on frame {frame}"))?;
             }
-            if let (Some(_), Some(size)) = (render_size, cycled(&soak.sizes, cycle)) {
-                cycled_size = Some(*size);
+            if let (Some(_), Some(size)) = (inputs.render_size, cycled(&soak.sizes, cycle)) {
+                cycled_inputs.render_size = Some(*size);
             }
             if soak.restart {
                 simulation.restart();
             }
         }
-        advance(runtime, simulation, blackboard, cycled_size, None)
+        advance(runtime, simulation, blackboard, &cycled_inputs, None)
             .with_context(|| format!("Failed on soak frame {frame}"))?;
         *current_frame += 1;
     }

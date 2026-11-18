@@ -21,6 +21,7 @@
 
 mod audio;
 mod file;
+mod forwarded_roles;
 mod function;
 mod gpu;
 mod image;
@@ -41,6 +42,7 @@ mod value;
 
 pub use audio::*;
 pub use file::*;
+
 pub use gpu::*;
 pub use image::*;
 pub use interpolation_filter::*;

@@ -7,7 +7,7 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
-use slots::{ArchetypePart, InputSlot, Interface, OutputSlot};
+use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, RoleScope};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -173,11 +173,20 @@ impl GraphNode {
             .find(|pin| input_id(pin.contract.id.as_str()) == input)
     }
 
-    /// The pins to draw and wire, in declaration order.
+    /// The pins to draw and wire, in declaration order. Not the ones playing
+    /// an inherited role, which the compiled graph forwards to its caller.
+    // TODO(Slots) draw them dimmed, filled from the level above until the user
+    // overrides one (the plan's editor step).
     pub fn input_pins(&self) -> impl Iterator<Item = &InputSlot> {
         self.interface
             .iter()
             .flat_map(|interface| interface.inputs.iter())
+            .filter(|pin| {
+                !pin.contract
+                    .role
+                    .as_ref()
+                    .is_some_and(|role| role.scope() == RoleScope::Inherited)
+            })
     }
 
     /// The pins it outputs; none while its interface is unknown.

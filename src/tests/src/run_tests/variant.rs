@@ -23,7 +23,6 @@ use strum::IntoEnumIterator;
 use utils::ImageSize;
 use utils::ResultExt;
 use utils::user_error;
-use slots::prelude::*;
 use variables::prelude::*;
 
 /// Renders every frame of the variant, and returns their results.
@@ -149,12 +148,19 @@ pub(super) fn run_single_variant(
             TestOutput::Text => None,
         };
 
+        let inputs = match variant.test_inputs(render_size) {
+            Ok(inputs) => inputs,
+            Err(message) => {
+                results.push(failed(Some(target_frame), describe(&message)));
+                continue;
+            }
+        };
         if let Some(soak) = &variant.soak
             && let Err(message) = run_soak(
                 runtime,
                 &mut simulation,
                 &mut blackboard,
-                render_size,
+                &inputs,
                 soak,
                 &mut current_frame,
                 target_frame,
@@ -167,7 +173,7 @@ pub(super) fn run_single_variant(
             runtime,
             &mut simulation,
             &mut blackboard,
-            render_size,
+            &inputs,
             &mut current_frame,
             target_frame,
             config.capture,
@@ -318,18 +324,9 @@ fn render_size(
     })
 }
 
-/// Locks Date/Time to fixed values so renders are deterministic, then applies
-/// the variant's variable overrides.
+/// The module's variables, then the variant's overrides of them.
 pub(crate) fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
     let mut blackboard = seeded_blackboard(module)?;
-    blackboard.for_each_mut(&mut |_, named_variable| {
-        if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value {
-            *value = DateValue(glam::DVec4::new(
-                2026.0, 1.0, 15.0, 43200.0, /* noon (12 * 3600) */
-            ));
-            metadata.auto_update = false;
-        }
-    });
 
     if !variant.variables.is_empty() {
         apply_variable_overrides(&mut blackboard, &variant.variables)

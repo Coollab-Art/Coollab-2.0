@@ -36,7 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(sampler)
     };
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);

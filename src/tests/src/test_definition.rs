@@ -5,6 +5,7 @@ use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
 use runtime::Counter;
 use serde::Deserialize;
+use slots::prelude::DateValue;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use utils::{ImageSize, number_of_digits};
@@ -125,6 +126,11 @@ pub struct Variant {
     pub frames: Vec<u32>,
     #[serde(default)]
     pub variables: HashMap<VariableId, serde_json::Value>,
+    /// What the test driver gives the scene for the roles it reads, by the
+    /// role's slot id: `current_date: [year, month, day, seconds since
+    /// midnight]`. The render size is `width` and `height`.
+    #[serde(default)]
+    pub inputs: HashMap<String, serde_json::Value>,
     /// Minimum SSIM this variant must reach to pass. `None` falls back to
     /// `DEFAULT_SSIM`. Loosen it for a variant whose render legitimately drifts
     /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
@@ -161,7 +167,42 @@ fn default_frames() -> Vec<u32> {
     vec![0]
 }
 
+/// What the test driver gives the scene for the roles it reads.
+#[derive(Debug, Clone)]
+pub struct TestInputs {
+    /// `None` for a test outputting a value, which has none.
+    pub render_size: Option<ImageSize>,
+    pub current_date: DateValue,
+}
+
 impl Variant {
+    /// Its `inputs`, at `render_size`, each defaulting to a fixed value, so
+    /// a render never depends on the machine's clock: the date is 2026-01-15
+    /// at noon.
+    pub fn test_inputs(&self, render_size: Option<ImageSize>) -> utils::Result<TestInputs> {
+        let mut inputs = TestInputs {
+            render_size,
+            current_date: DateValue(glam::DVec4::new(2026.0, 1.0, 15.0, 12.0 * 3600.0)),
+        };
+        for (id, value) in &self.inputs {
+            match id.as_str() {
+                "current_date" => {
+                    let [year, month, day, seconds]: [f64; 4] =
+                        serde_json::from_value(value.clone()).map_err(|error| {
+                            utils::user_error!("the input current_date is not a date: {error}")
+                                .fix("give [year, month, day, seconds since midnight]")
+                        })?;
+                    inputs.current_date = DateValue(glam::DVec4::new(year, month, day, seconds));
+                }
+                other => {
+                    return Err(utils::user_error!("no role input is called '{other}'")
+                        .fix("use current_date; the render size is width and height"));
+                }
+            }
+        }
+        Ok(inputs)
+    }
+
     /// The size an image test renders this variant at. 128x96 is right for almost
     /// every test, so declaring one is the exception - see `guidelines/testing.md`.
     pub fn render_size(&self) -> ImageSize {
@@ -195,6 +236,7 @@ impl Default for Variant {
             height: None,
             frames: default_frames(),
             variables: HashMap::new(),
+            inputs: HashMap::new(),
             ssim: None,
             counters: BTreeMap::new(),
             soak: None,

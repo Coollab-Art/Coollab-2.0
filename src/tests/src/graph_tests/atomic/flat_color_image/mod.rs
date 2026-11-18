@@ -24,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();
         flat_color.color.connect(color);
-        flat_color.size.connect(graph.add_node(DtnRenderSize));
+        flat_color.size.connect(graph.render_size());
         graph.add_node(flat_color)
     };
     graph.set_output(flat_color);

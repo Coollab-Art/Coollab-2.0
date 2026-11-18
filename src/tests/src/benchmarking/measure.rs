@@ -6,7 +6,7 @@ use crate::Result;
 use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
 use crate::run_tests::{advance, build_test_blackboard, compile_source};
-use crate::test_definition::{TestDef, TestOutput, Variant};
+use crate::test_definition::{TestDef, TestInputs, TestOutput, Variant};
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
 };
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use utils::in_mebibytes;
-use utils::{ImageSize, internal_error};
+use utils::internal_error;
 use variables::prelude::Blackboard;
 
 /// What one pass over the tests measured.
@@ -71,7 +71,7 @@ impl TestIdentity {
 /// What one variant's frames read and write, the same for every frame.
 struct VariantFrames {
     blackboard: Blackboard,
-    render_size: Option<ImageSize>,
+    inputs: TestInputs,
     profiler: Option<OpProfiler>,
 }
 
@@ -165,7 +165,8 @@ impl Bench {
     ) -> Result<TestMeasurements> {
         let mut frames = VariantFrames {
             blackboard: build_test_blackboard(module, variant)?,
-            render_size: (output == TestOutput::Image).then(|| variant.render_size()),
+            inputs: variant
+                .test_inputs((output == TestOutput::Image).then(|| variant.render_size()))?,
             profiler: self.is_profiled.then(OpProfiler::new),
         };
         if !self.driver_warmed_up {
@@ -254,7 +255,7 @@ impl Bench {
             runtime,
             simulation,
             &mut frames.blackboard,
-            frames.render_size,
+            &frames.inputs,
             frames.profiler.as_mut(),
         )?;
         let cpu = started.elapsed();

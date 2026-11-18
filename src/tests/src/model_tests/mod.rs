@@ -26,7 +26,6 @@ use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::ir::DtnRenderSize;
 use compiler::plug_unwired_value_inputs_with_variables;
 use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
@@ -58,7 +57,7 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// `config.json5` frames the model by overriding `orbit` / `target`.
 fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
-    let render_size = parent.add_node(DtnRenderSize);
+    let render_size = parent.render_size();
 
     let mut scene = DtnScene::new(path);
     let config_path = path.with_file_name("config.json5");

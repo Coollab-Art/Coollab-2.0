@@ -14,7 +14,7 @@ fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mu
             simulation,
             blackboard,
             Duration::from_millis(16),
-            Some(size()),
+            &roles_at(size()),
             None,
         )
         .unwrap();
@@ -29,7 +29,7 @@ fn ignoring_its_argument() -> Function {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::from([(0, DataType::INTEGER)]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -87,11 +87,12 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
                 reset_time_on_scene_change: InputPin::new(reset),
                 scenes: vec![red_scene, green_scene],
                 transition: None,
+                roles: forwarding_render_size(Operand::Parameter(0), 2),
             }),
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(1))),
         ..Function::default()
     };
@@ -151,7 +152,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
                 label: None,
                 audio: InputPin::new(Operand::Parameter(0)),
             })],
-            parameters: BTreeMap::from([(0, DataType::BUFFER)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
             output: Some(FunctionOutput::untyped(output_of(0))),
             ..Function::default()
         })
@@ -162,7 +163,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
             audio: InputPin::new(Operand::Parameter(0)),
             body,
         })],
-        parameters: BTreeMap::from([(0, DataType::MULTI_CHANNEL_BUFFER)]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     }
@@ -201,7 +202,6 @@ fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
             variables: &no_variables,
-            render_size: None,
             frame: &mut frame,
             store: &store,
             audio_capture: None,
@@ -212,7 +212,7 @@ fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
         state.begin_step();
         output_of_pull(module.pull(
             StateAccess::Step(state),
-            std::slice::from_ref(&audio),
+            call_arguments(std::slice::from_ref(&audio)),
             &mut shared,
         ));
         lock(&state.executed).len()
@@ -231,7 +231,7 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
     let steps = int_from_an_op(&mut pool, "steps");
     let mut entry = Function {
         operations: vec![
-            flat_color(color, Operand::RenderSize),
+            flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
                 label: None,
                 id: STATE,
@@ -242,11 +242,12 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
                 label: None,
                 id: STATE,
                 steps_ago: InputPin::new(output_of(2)),
+                roles: forwarding_render_size(Operand::Parameter(0), 1),
             }),
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(3))),
         ..Function::default()
     };
@@ -293,11 +294,12 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
                 label: None,
                 id: STATE,
                 steps_ago: InputPin::new(one_step),
+                roles: forwarding_render_size(Operand::Parameter(0), 1),
             }),
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };
@@ -307,9 +309,12 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
         operations: vec![Operation::Call(OpCall {
             label: None,
             function: scene,
-            arguments: vec![],
+            arguments: vec![UntypedInputPin {
+                from: Operand::Parameter(0),
+            }],
             placed_by: None,
         })],
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(0))),
         ..Function::default()
     };

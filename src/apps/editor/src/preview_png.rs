@@ -5,7 +5,7 @@
 //! (`192-Task System.md`).
 
 use crate::command::CommandOutput;
-use crate::editor_state::GpuLane;
+use crate::editor_state::{GpuLane, role_values};
 use crate::files;
 use crate::preview::encode_png;
 use runtime::{Await, AwaitedEvaluation, PendingReadback};
@@ -44,7 +44,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             .fix("wait for the preview to compile")
                     })?;
                     runtime
-                        .render::<Await>(simulation, blackboard, size, None)?
+                        .render::<Await>(simulation, blackboard, &role_values(size), size, None)?
                         .try_map(|image| {
                             let image = image.ok_or_else(|| {
                                 user_error!(

@@ -14,7 +14,7 @@ use runtime::operations::wgpu;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let depth_stencil_attachment = {
         let mut attachment = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);

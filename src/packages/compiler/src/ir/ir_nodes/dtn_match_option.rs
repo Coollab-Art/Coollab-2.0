@@ -1,4 +1,5 @@
 use crate::Callee;
+use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
@@ -29,12 +30,14 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> DtnMatchOption<I
                 some,
                 vec![Inner::data_type()],
                 vec![Output::data_type()],
+                ForwardsRoles::No,
             ),
             none: Callee::body(
                 "the branch run without a value",
                 none,
                 Vec::new(),
                 vec![Output::data_type()],
+                ForwardsRoles::No,
             ),
             output: PhantomData,
         })

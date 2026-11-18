@@ -122,12 +122,12 @@ fn live_frame(
             simulation,
             blackboard,
             Duration::from_millis(16),
-            Some(size()),
+            &roles_at(size()),
             None,
         )
         .unwrap();
     let rendered = runtime
-        .render::<Live>(simulation, blackboard, size(), None)
+        .render::<Live>(simulation, blackboard, &roles_at(size()), size(), None)
         .unwrap();
     let loading = matches!(rendered, LiveEvaluation::Loading(_));
     assert_eq!(loading, matches!(stepped, LiveEvaluation::Loading(_)));
@@ -155,7 +155,7 @@ fn a_profiled_live_frame_of_a_loading_image_says_it_is_pending() {
             &mut simulation,
             &mut blackboard,
             Duration::from_millis(16),
-            Some(size()),
+            &roles_at(size()),
             Some(&mut profiler),
         )
         .unwrap();
@@ -295,7 +295,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let as_they_are = functions
         .add(Function {
-            parameters: BTreeMap::from([(0, DataType::BYTES)]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
             output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
             ..Function::default()
         })
@@ -395,6 +395,7 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
                 reset_time_on_scene_change: InputPin::new(reset),
                 scenes: vec![scene],
                 transition: None,
+                roles: ForwardedRoles::default(),
             }),
         ],
         constants: pool.constants,
@@ -473,7 +474,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
                 simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
-                Some(size()),
+                &roles_at(size()),
                 None,
             )
             .unwrap()
@@ -494,7 +495,7 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     // The step pending twice was finished twice: one step.
     assert_eq!(simulation.state.step_count, 1);
     let image = runtime
-        .render::<Await>(&simulation, &blackboard, size(), None)
+        .render::<Await>(&simulation, &blackboard, &roles_at(size()), size(), None)
         .unwrap()
         .into_done()
         .unwrap()
@@ -617,7 +618,7 @@ fn a_failed_job_is_retried_on_the_next_pull() {
         &mut simulation,
         &mut blackboard,
         Duration::from_millis(16),
-        Some(size()),
+        &roles_at(size()),
         None,
     );
     assert!(failed.is_err());
@@ -715,7 +716,7 @@ fn await_with_a_pending_callee_runs_nothing_that_reads_the_call() {
                 simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
-                Some(size()),
+                &roles_at(size()),
                 None,
             )
             .unwrap()
@@ -790,13 +791,13 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
                 &mut simulation,
                 &mut blackboard,
                 Duration::from_millis(16),
-                Some(size()),
+                &roles_at(size()),
                 None,
             )
             .unwrap();
         assert!(matches!(stepped, LiveEvaluation::Loading(())));
         runtime
-            .render::<Live>(&simulation, &blackboard, size(), None)
+            .render::<Live>(&simulation, &blackboard, &roles_at(size()), size(), None)
             .unwrap();
     }
     // The size, asked for in the two frames before, was published by the

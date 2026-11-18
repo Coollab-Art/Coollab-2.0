@@ -112,6 +112,7 @@ impl Lower for DtnStateReadDyn {
             label: None,
             id: self.state.id,
             steps_ago: codegen.lower_pin(&self.steps_ago)?,
+            roles: codegen.forwarded_roles(&self.roles, &[&self.state.initial])?,
         };
         Ok(codegen.add_operation(Operation::StateRead(operation)))
     }
@@ -262,6 +263,7 @@ impl Lower for DtnSwitcher {
             reset_time_on_scene_change: codegen.lower_pin(&self.reset_time_on_scene_change)?,
             scenes,
             transition,
+            roles: codegen.forwarded_roles(self.role_inputs(), &self.callees())?,
         };
         Ok(codegen.add_operation(Operation::Switcher(operation)))
     }
@@ -345,7 +347,8 @@ impl DtnCall {
     /// module its callee compiled to agree.
     fn verify_module_matches(&self, module: &Module) -> Result<()> {
         let entry = module.entry_function();
-        for (index, data_type) in &entry.parameters {
+        for (index, parameter) in &entry.parameters {
+            let data_type = &parameter.data_type;
             let argument = self.arguments().get(*index).map(|pin| pin.data_type());
             if argument.as_ref() != Some(data_type) {
                 return Err(internal_error!(
@@ -424,15 +427,6 @@ impl Lower for DtnVariableDyn {
     }
 }
 
-impl Lower for DtnRenderSize {
-    fn lowers_to(&self) -> LowersTo {
-        LowersTo::Operand
-    }
-    fn lower(&self, _: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        Ok(GeneratedNode::Operand(Operand::RenderSize))
-    }
-}
-
 /// This unit's parameter, which the container supplies per call
 /// (`Operand::Parameter`). See `85-IrGraph and OpList.md`.
 impl Lower for DtnParameterDyn {
@@ -440,7 +434,7 @@ impl Lower for DtnParameterDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.parameter(self.index, &self.data_type)
+        codegen.parameter(self.index, &self.data_type, self.role.as_ref())
     }
 }
 

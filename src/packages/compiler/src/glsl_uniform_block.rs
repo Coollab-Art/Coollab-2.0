@@ -5,13 +5,12 @@
 
 use crate::convert_to_if_needed;
 use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
-use crate::pin::{IntoOutputPin, OutputPin};
+use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
-use runtime::DATE_ID;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth, IntWidth};
-use utils::{Result, contains_keyword};
+use utils::{OptionExt, Result, contains_keyword};
 use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.
@@ -56,7 +55,10 @@ impl GlslUniformBlock {
 
     /// A field for each of `builtins`, named as the format names it, that
     /// `code` reads: only those, since a field fed by the time re-renders
-    /// the shader every frame. `id_scope` scopes the variables they read.
+    /// the shader every frame. `id_scope` scopes the variables they read;
+    /// `current_date` is the unit's parameter of that role, which a code
+    /// reading the date needs (`reads_builtin` tells its caller to declare
+    /// it).
     ///
     /// A builtin is found by its name, so `code` comes with its comments
     /// stripped.
@@ -66,6 +68,7 @@ impl GlslUniformBlock {
         code: &str,
         builtins: &[(BuiltinUniform, &str)],
         id_scope: &str,
+        current_date: Option<OutputPin<TypedAtConstruction>>,
     ) -> Result<()> {
         // Made on first need, and shared by every field derived from it.
         let mut time: Option<OutputPin<DtyTime>> = None;
@@ -100,17 +103,21 @@ impl GlslUniformBlock {
                 ),
                 BuiltinUniform::Date => (
                     Encoding::Vector4(FloatWidth::F32),
-                    graph
-                        .add_node(DtnVariable::<DtyDate>::new_ambient(VariableId(
-                            DATE_ID.to_owned(),
-                        )))
-                        .into_output_pin(),
+                    current_date.clone().with_internal_context(|| {
+                        format!("the code reads {name}, but its unit declares no current date")
+                    })?,
                 ),
             };
             self.add_field(graph, encoding, name, producer)?;
         }
         Ok(())
     }
+}
+
+/// Whether `code` reads `name`, a builtin `add_builtins` would add a field
+/// for: what tells a format which role parameters its unit declares.
+pub fn reads_builtin(code: &str, name: &str) -> bool {
+    contains_keyword(code, name)
 }
 
 fn time_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyTime> {
@@ -149,7 +156,7 @@ mod tests {
     fn fields_read_by(code: &str) -> Vec<String> {
         let mut block = GlslUniformBlock::new();
         block
-            .add_builtins(&mut IrGraph::new(), code, ISF_NAMES, "scope")
+            .add_builtins(&mut IrGraph::new(), code, ISF_NAMES, "scope", None)
             .unwrap();
         block.producers.into_iter().map(|(name, _)| name).collect()
     }

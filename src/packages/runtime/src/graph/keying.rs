@@ -6,7 +6,7 @@
 use crate::audio::AudioCapture;
 use crate::files::Files;
 use crate::graph::loaded_module::SimulationState;
-use crate::graph::pin_resolver::{render_size_key, variable_key};
+use crate::graph::pin_resolver::variable_key;
 use crate::prelude::*;
 use std::hash::Hash;
 use variables::prelude::VariableId;
@@ -66,7 +66,6 @@ pub(crate) enum Leaf {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ExternalLeaf {
     Variable(VariableId),
-    RenderSize,
     /// The simulation's state, which a step moves.
     State,
     AudioCapture,
@@ -78,13 +77,10 @@ pub(crate) enum ExternalLeaf {
 
 impl ExternalLeaf {
     /// Whether only a frame provides it: a module's warm-up, which has no
-    /// variables, render size, state or audio, cannot.
+    /// variables, state or audio, cannot.
     pub(crate) fn is_provided_by_a_frame(&self) -> bool {
         match self {
-            ExternalLeaf::Variable(_)
-            | ExternalLeaf::RenderSize
-            | ExternalLeaf::State
-            | ExternalLeaf::AudioCapture => true,
+            ExternalLeaf::Variable(_) | ExternalLeaf::State | ExternalLeaf::AudioCapture => true,
             ExternalLeaf::FileVersions => false,
         }
     }
@@ -97,7 +93,6 @@ impl KeyContext<'_> {
     pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
         match leaf {
             ExternalLeaf::Variable(id) => variable_key(self.inputs.variables, id),
-            ExternalLeaf::RenderSize => render_size_key(self.inputs.render_size),
             ExternalLeaf::State => Ok(Key::of(&self.state.step_count)),
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))

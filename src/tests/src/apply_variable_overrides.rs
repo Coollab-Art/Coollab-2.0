@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use utils::{OptionExt, ResultExt, user_error};
 use variables::prelude::*;
 
-/// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/date`) or the
+/// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/global_time_speed`) or the
 /// display name (i.e. the LABEL, or the NAME if there is no LABEL). An unmatched
 /// key is a hard error (a typo'd override key would otherwise silently do
 /// nothing): the message lists the registered variables to guide the author.

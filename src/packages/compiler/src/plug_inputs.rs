@@ -17,6 +17,7 @@ use crate::data_graph::{DataGraph, DataNode};
 use crate::ir::DtnVariableDyn;
 use crate::pin::OutputPin;
 use runtime::operations::prelude::DtyImage;
+use slots::RoleScope;
 use utils::Result;
 use variables::prelude::*;
 
@@ -51,7 +52,11 @@ pub fn plug_unwired_value_inputs_with_variables(
 ) -> Result<()> {
     let scope = node.label().unwrap_or(UNNAMED_SCOPE).to_owned();
     for pin in node.input_pins_mut() {
-        if pin.from().is_some() {
+        // An inherited role's pin is its caller's to fill (`DataGraph::add_node`).
+        let is_inherited = pin
+            .role()
+            .is_some_and(|role| role.scope() == RoleScope::Inherited);
+        if pin.from().is_some() || is_inherited {
             continue;
         }
         let Some(metadata) = pin.metadata() else {

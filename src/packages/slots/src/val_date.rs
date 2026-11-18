@@ -12,21 +12,11 @@ impl DateValue {
     pub const ZERO: Self = Self(glam::DVec4::ZERO);
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct DateMetadata {
-    /// When true, the Runtime overwrites this variable each frame with the real wall clock.
-    /// Set to false to use a fixed value (e.g. in tests).
-    pub auto_update: bool,
-}
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct DateMetadata {}
 
 impl DateMetadata {
     pub fn default_value(&self) -> DateValue {
         DateValue::ZERO
-    }
-}
-
-impl Default for DateMetadata {
-    fn default() -> Self {
-        Self { auto_update: true }
     }
 }

@@ -3,17 +3,33 @@ use compiler::Callee;
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
-use runtime::operations::prelude::{DataType, DtyImage};
+use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
+use slots::Role;
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
 /// A debug/test helper that puts images side-by-side in the given order (left
 /// to right), one equal-width strip each.
-#[derive(Debug, Clone, Default, DataNode)]
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnSideBySide {
     pub label: Option<String>,
     images: Vec<InputPin<DtyImage>>,
+    /// What its compositing pass renders at.
+    pub render_size: InputPin<DtyImageSize>,
+}
+
+impl Default for DtnSideBySide {
+    fn default() -> Self {
+        Self {
+            label: None,
+            images: Vec::new(),
+            render_size: InputPin::new("render_size").with_role(Role::RenderSize {
+                for_outputs: Vec::new(),
+            }),
+        }
+    }
 }
 
 impl DtnSideBySide {
@@ -106,6 +122,8 @@ void main() {{
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;
         }
+        call.input_pin("render_size")?
+            .connect(self.render_size.require_producer()?)?;
         graph.add_node(call).try_typed()
     }
 }

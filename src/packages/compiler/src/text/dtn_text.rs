@@ -148,7 +148,7 @@ impl TypedDataNode for DtnText {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnConstant, DtnRenderSize};
+    use crate::ir::DtnConstant;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::TextAlign;
     use slots::prelude::{FontUnit, NumberValue, PathValue, TextValue};
@@ -173,7 +173,7 @@ mod tests {
             .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         text.unit
             .connect(graph.add_node(DtnConstant::new(FontUnit::Vh)));
-        text.render_size.connect(graph.add_node(DtnRenderSize));
+        text.render_size.connect(graph.render_size());
         text
     }
 

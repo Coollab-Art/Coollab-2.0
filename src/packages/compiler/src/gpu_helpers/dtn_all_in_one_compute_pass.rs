@@ -436,9 +436,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let written_access = |wire_target: bool| {
             let mut graph = IrGraph::new();
             let mut pass = DtnAllInOneComputePass::new(FILL).unwrap();
-            pass.output_size()
-                .unwrap()
-                .connect(graph.add_node(DtnRenderSize));
+            pass.output_size().unwrap().connect(graph.render_size());
             pass.invocation_count_x
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
             if wire_target {
@@ -488,7 +486,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 
     fn rgba8_image(graph: &mut IrGraph) -> OutputPin<DtyImage> {
         let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-        image.size.connect(graph.add_node(DtnRenderSize));
+        image.size.connect(graph.render_size());
         graph.add_node(image)
     }
 
@@ -522,7 +520,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     #[test]
     fn a_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = graph.render_size();
 
         let image = {
             let mut load = DtnLoadImage::new();
@@ -570,9 +568,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             let mut graph = IrGraph::new();
             let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
             if connect_size {
-                pass.output_size()
-                    .unwrap()
-                    .connect(graph.add_node(DtnRenderSize));
+                pass.output_size().unwrap().connect(graph.render_size());
             } else {
                 pass.invocation_count_x
                     .connect(graph.add_node(DtnConstant::new(IntegerValue(64))));

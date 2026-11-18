@@ -7,6 +7,7 @@
 //! `222-Flat Module.md`.
 
 use crate::operations::prelude::*;
+use slots::Role;
 use slots::prelude::Value;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error};
@@ -19,10 +20,9 @@ pub struct Function {
     pub operations: Vec<Operation>,
     /// The values baked into it, read through `Operand::Constant`.
     pub constants: Vec<Value>,
-    /// The parameters it reads, by position, through `Operand::Parameter`:
-    /// the type each argument must have. A parameter nothing reads has no
-    /// entry.
-    pub parameters: BTreeMap<usize, DataType>,
+    /// The parameters it reads, by position, through `Operand::Parameter`.
+    /// A parameter nothing reads has no entry.
+    pub parameters: BTreeMap<usize, Parameter>,
     /// The blackboard variables it reads, through `Operand::Variable`.
     pub variables_read: Vec<VariableId>,
     /// The pin whose value is this function's result.
@@ -32,6 +32,24 @@ pub struct Function {
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
     /// once (`227-State Node.md`).
     pub states: BTreeMap<StateId, StateDeclaration>,
+}
+
+/// What an argument must be: its type, and the part it plays, which the
+/// driver fills a role parameter of the entry function by
+/// (`248-Scenes Declare Slots.md`).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Parameter {
+    pub data_type: DataType,
+    pub role: Option<Role>,
+}
+
+impl Parameter {
+    pub fn new(data_type: DataType) -> Self {
+        Self {
+            data_type,
+            role: None,
+        }
+    }
 }
 
 /// What a function returns: the pin holding it, and its data type, which a
@@ -120,10 +138,7 @@ impl Function {
     pub fn output_label(&self) -> Option<&str> {
         match self.output_pin()? {
             Operand::Op { op, .. } => self.operations.get(op.0)?.user_label(),
-            Operand::Constant(_)
-            | Operand::Parameter(_)
-            | Operand::Variable(_)
-            | Operand::RenderSize => None,
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => None,
         }
     }
 

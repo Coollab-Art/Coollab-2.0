@@ -316,7 +316,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             graph.add_node(sampler)
         };
 
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = graph.render_size();
         let pass = {
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
@@ -357,7 +357,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
                 .connect(graph.add_node(DtnConstant::new(PathValue::new("dummy.png"))));
             graph.add_node(load)
         };
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = graph.render_size();
         let mut previous = None;
         for (sample, mode) in passes {
             let fragment = format!(
@@ -435,7 +435,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrGraph::new();
-        let render_size = graph.add_node(DtnRenderSize);
+        let render_size = graph.render_size();
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);

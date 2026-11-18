@@ -49,7 +49,7 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
     flat_color
         .color
         .connect(scene.add_node(DtnConstant::new(color)));
-    flat_color.size.connect(scene.add_node(DtnRenderSize));
+    flat_color.size.connect(scene.render_size());
     let image = scene.add_node(flat_color);
     scene.set_output(image);
     scene

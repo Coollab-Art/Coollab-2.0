@@ -42,7 +42,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         resize.image.connect(load_image);
         resize.placement.connect(placement);
         resize.filter.connect(filter);
-        resize.target_size.connect(graph.add_node(DtnRenderSize));
+        resize.target_size.connect(graph.render_size());
         graph.add_node(resize)
     };
 

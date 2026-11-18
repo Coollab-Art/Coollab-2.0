@@ -1,7 +1,8 @@
 use crate::prelude::*;
 
 /// Outputs the value the state `id` had `steps_ago` steps back, or on a miss
-/// its initial value (the `initial` function, called with no argument).
+/// its initial value (the `initial` function, called with the roles it
+/// reads).
 ///
 /// The state lives in the simulation, under the call the op runs in, reached
 /// through the context; the function declares it (`Function::states`).
@@ -10,6 +11,9 @@ pub struct OpStateRead {
     pub label: Option<String>,
     pub id: StateId,
     pub steps_ago: InputPin<DtyInteger>,
+    /// The initial value's.
+    #[input_pins]
+    pub roles: ForwardedRoles,
 }
 
 impl OpStateRead {
@@ -58,7 +62,7 @@ impl OpStateRead {
             Key::of(&(miss, steps_ago)),
             vec![PlannedCall {
                 callee: Self::INITIAL_CALLEE,
-                arguments: Vec::new(),
+                arguments: self.roles.arguments_of(Self::INITIAL_CALLEE).collect(),
             }],
             Some(0),
         ))
@@ -87,7 +91,7 @@ impl OpTraits for OpStateRead {
             // The state's initial is declared by the function holding the read
             // (`229-State Across Recompiles.md`).
             callees: |op, function| Ok(Callees::Fixed(vec![function.state(op.id)?.initial])),
-            argument_pins: |_| Vec::new(),
+            argument_pins: |op| op.roles.argument_pins(),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),

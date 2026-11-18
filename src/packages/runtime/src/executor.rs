@@ -16,11 +16,12 @@ use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+use slots::Role;
+use slots::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::SystemTime;
 use utils::ImageSize;
-use slots::prelude::*;
 use variables::prelude::*;
 use wgpu::util::StagingBelt;
 
@@ -51,6 +52,12 @@ pub struct Runtime {
     /// The jobs under way, shared by every simulation.
     jobs: JobTable,
 }
+
+/// What the driver gives for each role the entry function reads: asked
+/// once per role parameter, so a scene reading no render size is never given
+/// one. Each driver answers every inherited role, giving an error for one it
+/// has no value of (`248-Scenes Declare Slots.md`).
+pub type RoleValues<'a> = &'a dyn Fn(&Role) -> Result<Value>;
 
 impl Runtime {
     pub fn new<W>(window: W, window_size: ImageSize) -> Result<Self>
@@ -371,19 +378,18 @@ impl Runtime {
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
-        render_size: Option<ImageSize>,
+        roles: RoleValues<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let real_delta = simulation.take_real_delta();
-        self.step_by::<M>(simulation, variables, real_delta, render_size, profiler)
+        self.step_by::<M>(simulation, variables, real_delta, roles, profiler)
     }
 
     /// Advances the clocks (`Simulation::advance_clocks`), then runs what
     /// moves the simulation - its sinks, a switcher's selection - and its
-    /// output at `render_size`, which a render at that size then finds done.
-    /// The one call that changes a simulation: once per frame, before
-    /// rendering it. `render_size` is `None` for a graph whose output is a
-    /// value. Under [`Await`], a step after one that was pending finishes it
+    /// output, given what `roles` gives, which a render given the same then
+    /// finds done. The one call that changes a simulation: once per frame,
+    /// before rendering it. Under [`Await`], a step after one that was pending finishes it
     /// instead: it advances no clock, and `real_delta` is ignored. With a
     /// `profiler`, what became of each op is measured into it. See
     /// `223-Step and Render.md`.
@@ -393,7 +399,7 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         real_delta: Duration,
-        render_size: Option<ImageSize>,
+        roles: RoleValues<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
@@ -414,7 +420,6 @@ impl Runtime {
             self.checked_pull::<M, ()>(
                 generation,
                 &*variables,
-                render_size,
                 PullProfiling {
                     kind: PullKind::Step,
                     profiler,
@@ -423,7 +428,7 @@ impl Runtime {
                     if begins {
                         state.begin_step();
                     }
-                    loaded.step_entry(state, shared)
+                    loaded.step_entry(state, roles, shared)
                 },
                 |output, _| {
                     *warnings = output.map(|output| output.warnings).unwrap_or_default();
@@ -438,8 +443,9 @@ impl Runtime {
         evaluation
     }
 
-    /// Renders `simulation` as its last step left it, fitted to
-    /// `render_size`; `None` for a graph with no output node, which has no
+    /// Renders `simulation` as its last step left it, given what `roles`
+    /// gives (an export answers the render size with its own), fitted to
+    /// `fit_to`; `None` for a graph with no output node, which has no
     /// image to show - or, [`LiveEvaluation::Loading`], none to show yet.
     /// What degrades the render is dropped: the warnings shown are the
     /// step's (`Simulation::warnings`). Publishes no op output, and what it
@@ -453,11 +459,14 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        render_size: ImageSize,
+        roles: RoleValues<'_>,
+        fit_to: ImageSize,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
+        // TODO(Slots) the sinks fit what reaches them, each with its own
+        // policy, once size promises exist (step 5 of the slots plan).
         // Enforce the invariant that the graph always outputs an image at the
-        // requested render_size. Data-source nodes (LoadImage, VideoPlayer) and ISF
+        // requested size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
         // them into render_size here, in one place, instead of injecting a resize node
         // into the graph, kept like an op's output so a still graph resizes it once.
@@ -469,11 +478,11 @@ impl Runtime {
         self.render_entry::<M, _>(
             simulation,
             variables,
-            Some(render_size),
+            roles,
             profiler,
             |output, ctx| match output.map(|output| output.data.data) {
                 Some(Data::Image(image_data)) => Ok(Some(image_data.fitted_to_render_size(
-                    render_size,
+                    fit_to,
                     fit_to_render_size,
                     ctx,
                 )?)),
@@ -483,20 +492,20 @@ impl Runtime {
         )
     }
 
-    /// Runs a graph whose output is a CPU value rather than an image, and so has
-    /// no render size at all - a graph that asks for one is an error, not a graph
-    /// handed a made-up size. `None` when the graph has no output node.
+    /// Runs a graph whose output is a CPU value rather than an image. `None`
+    /// when the graph has no output node.
     #[instrument(skip_all)]
     pub fn execute_value<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
+        roles: RoleValues<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<Value>>> {
         self.render_entry::<M, _>(
             simulation,
             variables,
-            None,
+            roles,
             profiler,
             |output, _| match output.map(|output| output.data.data) {
                 Some(Data::Value(value)) => Ok(Some(value)),
@@ -513,19 +522,22 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
+        roles: RoleValues<'_>,
         profiler: Option<&mut OpProfiler>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> Result<M::Outcome<T>> {
         let (evaluation, held) = self.checked_pull::<M, T>(
             simulation.generation,
             variables,
-            render_size,
             PullProfiling {
                 kind: PullKind::Render,
                 profiler,
             },
-            |shared| simulation.loaded.render_entry(&simulation.state, shared),
+            |shared| {
+                simulation
+                    .loaded
+                    .render_entry(&simulation.state, roles, shared)
+            },
             finish_output,
         );
         if let Some(held) = held {
@@ -552,7 +564,6 @@ impl Runtime {
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
@@ -578,8 +589,7 @@ impl Runtime {
             return (Err(error), None);
         }
 
-        let (result, held) =
-            self.pull_in_frame::<M, T>(variables, render_size, profiling, pull, finish_output);
+        let (result, held) = self.pull_in_frame::<M, T>(variables, profiling, pull, finish_output);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -592,7 +602,6 @@ impl Runtime {
     fn pull_in_frame<M: EvaluationMode, T>(
         &mut self,
         variables: &dyn VariableStore,
-        render_size: Option<ImageSize>,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
@@ -616,7 +625,6 @@ impl Runtime {
             let pulled = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
                 variables,
-                render_size,
                 frame,
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),

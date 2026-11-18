@@ -2,11 +2,12 @@ use super::outcome::TestOutcome;
 use super::outcome::describe;
 use crate::compare_images::compare_images;
 use crate::reference_files::remove_reference_of_other_kind;
-use crate::test_definition::TestOutput;
+use crate::test_definition::{TestInputs, TestOutput};
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
 use runtime::{Await, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
+use slots::Role;
 use slots::prelude::*;
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -34,19 +35,20 @@ const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame, with what the runtime
 /// counted making it - its readback left out, as from a graphics debugger's
-/// capture of it when `capture`. `render_size` is `Some` exactly when the
-/// test outputs an image; `None` runs the graph for its value instead.
+/// capture of it when `capture`. `inputs`' render size is `Some` exactly
+/// when the test outputs an image; `None` runs the graph for its value
+/// instead.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
-    render_size: Option<ImageSize>,
+    inputs: &TestInputs,
     current_frame: &mut u32,
     target_frame: u32,
     capture: bool,
 ) -> Result<(Produced, CounterSnapshot)> {
     while *current_frame < target_frame {
-        advance(runtime, simulation, blackboard, render_size, None)
+        advance(runtime, simulation, blackboard, inputs, None)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
@@ -56,7 +58,7 @@ pub(super) fn produce_up_to_target_frame(
         .transpose()
         .context("capturing the frame")?;
     let before = runtime.counter_snapshot();
-    let frame = advance(runtime, simulation, blackboard, render_size, None)?;
+    let frame = advance(runtime, simulation, blackboard, inputs, None)?;
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
     if let Some(frame_capture) = frame_capture {
@@ -101,23 +103,52 @@ pub(crate) enum Frame {
     Value(Option<Value>),
 }
 
-/// Steps the simulation by one frame, then renders it at `render_size`, or
-/// runs it for its value without one. A test shows only what is current, so
+/// Steps the simulation by one frame, then renders it at `inputs`' render
+/// size, or runs it for its value without one. A test shows only what is current, so
 /// it evaluates in `Await`; its runtime keeps the inline spawner, which runs
 /// a job at once: nothing is ever left pending (`into_done`).
 pub(crate) fn advance(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
-    render_size: Option<ImageSize>,
+    inputs: &TestInputs,
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
+    let render_size = inputs.render_size;
+    let roles = |role: &Role| -> utils::Result<Value> {
+        match role {
+            Role::RenderSize { .. } => render_size
+                .map(|size| Value::ImageSize(ImageSizeValue(size)))
+                .context("the scene reads the render size, but it outputs a value, so it has none")
+                .map_err(|error| error.fix("output an image, or read no render size")),
+            Role::CurrentDate => Ok(Value::Date(inputs.current_date.clone())),
+            // TODO(Time) the test clock gives these.
+            Role::CurrentTime
+            | Role::FrameDelta
+            | Role::FrameIndex
+            | Role::FrameRate
+            | Role::TimeJump
+            | Role::TickProgress => {
+                Err(utils::unsupported_error!("the tests give no {role:?} yet"))
+            }
+            Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit
+            | Role::Finished
+            | Role::SurfaceNormal
+            | Role::MotionVectors
+            | Role::Archetype(_) => Err(utils::internal_error!(
+                "a scene's caller passes its {role:?}, never the driver"
+            )),
+        }
+    };
     runtime
         .step_by::<Await>(
             simulation,
             blackboard,
             FRAME_DELTA,
-            render_size,
+            &roles,
             profiler.as_deref_mut(),
         )
         .and_then(|step| step.into_done())
@@ -125,14 +156,14 @@ pub(crate) fn advance(
     Ok(match render_size {
         Some(render_size) => Frame::Image {
             image: runtime
-                .render::<Await>(simulation, blackboard, render_size, profiler)
+                .render::<Await>(simulation, blackboard, &roles, render_size, profiler)
                 .and_then(|render| render.into_done())
                 .context("Failed to render")?,
             rendered_size: render_size,
         },
         None => Frame::Value(
             runtime
-                .execute_value::<Await>(simulation, blackboard, profiler)
+                .execute_value::<Await>(simulation, blackboard, &roles, profiler)
                 .and_then(|value| value.into_done())
                 .context("Failed to execute")?,
         ),

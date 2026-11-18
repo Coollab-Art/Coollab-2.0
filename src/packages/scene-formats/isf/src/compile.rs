@@ -56,6 +56,15 @@ pub(super) fn pixel_function_name(image: &str) -> String {
     format!("_coollab_img_pixel_{image}")
 }
 
+/// The producers of the scene's parameters: what its caller passes.
+pub(crate) struct IsfParameters {
+    /// Each ISF input's, by its ISF name.
+    pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
+    pub render_size: OutputPin<DtyImageSize>,
+    /// Declared only when the code reads `DATE`.
+    pub current_date: Option<OutputPin<TypedAtConstruction>>,
+}
+
 /// Applies only the fixes that don't need the image names. The image-call expansion
 /// and sampler aliasing run later, in `ShaderCodeBuilder::build`, once the image names
 /// are known.
@@ -206,15 +215,22 @@ fn build_shader_code(
     combined_code: &str,
     files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
-    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+    parameters: &IsfParameters,
     graph: &mut IrGraph,
     id_scope: &str,
 ) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
+    let input_producers = &parameters.inputs;
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    add_builtin_isf_uniforms(combined_code, id_scope, &mut uniform_block, graph)?;
+    add_builtin_isf_uniforms(
+        combined_code,
+        id_scope,
+        parameters.current_date.clone(),
+        &mut uniform_block,
+        graph,
+    )?;
     add_isf_variable_inputs(
         isf,
         input_producers,
@@ -249,9 +265,9 @@ fn build_shader_code(
 /// `files` its IMPORTED images name, into `graph` (UBOs, pipelines, one render
 /// pass per PASS), returning the final pass's image, and what compiled
 /// degraded (a pass reading a buffer no pass wrote yet this frame). `id_scope`
-/// scopes the variable ids it declares. `input_producers` feeds each ISF
-/// input, by name: every input of its `interface_of` needs one. Its passes'
-/// shaders compile in parallel, each on a slice of `task`.
+/// scopes the variable ids it declares. `parameters` feed each ISF input, by
+/// name (every input of its `interface_of` needs one), and the roles it
+/// reads. Its passes' shaders compile in parallel, each on a slice of `task`.
 #[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
@@ -260,7 +276,7 @@ pub(crate) async fn add_isf_nodes(
     vertex: Option<&str>,
     files: &BTreeMap<String, FileOnDisk>,
     id_scope: &str,
-    input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+    parameters: &IsfParameters,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
     // Parse each stage once and apply the foreign-GLSL fixes + ISF v1->v2 aliases. The
     // image-dependent passes (image-call expansion, sampler aliasing) run later in
@@ -305,7 +321,7 @@ pub(crate) async fn add_isf_nodes(
         &combined_code,
         files,
         &named_buffers,
-        input_producers,
+        parameters,
         graph,
         id_scope,
     )?;
@@ -329,7 +345,8 @@ pub(crate) async fn add_isf_nodes(
         id_scope,
         &passes,
         &shared_image_entries,
-        input_producers,
+        &parameters.inputs,
+        parameters.render_size,
         graph,
     )?;
 

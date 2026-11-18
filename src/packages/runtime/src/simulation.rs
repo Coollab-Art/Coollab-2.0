@@ -80,8 +80,8 @@ impl Simulation {
         real_delta
     }
 
-    /// Advances Time by `real_delta`, FrameIndex by one, and Date to the
-    /// wall clock: the start of a step.
+    /// Advances Time by `real_delta` and FrameIndex by one: the start of a
+    /// step.
     pub(crate) fn advance_clocks(
         &mut self,
         variables: &mut dyn VariableStore,
@@ -90,7 +90,6 @@ impl Simulation {
         // See `65-Time and FrameIndex Variable Types.md`.
         update_time(variables, real_delta.as_nanos() as i64)?;
         update_frame_index(variables);
-        update_date(variables);
         // HACK(Switcher) A scene entered with a reset gets its Time and
         // FrameIndex back to zero, a step late (`OpSwitcher`).
         for switcher in self.state.switchers.values_mut() {
@@ -221,24 +220,16 @@ fn update_frame_index(variables: &mut dyn VariableStore) {
     });
 }
 
-/// Only Date variables with `auto_update` enabled, from the real wall clock -
-/// so shaders see the current date even when simulation time is paused.
-fn update_date(variables: &mut dyn VariableStore) {
+/// The wall clock's local date, as a driver gives the current date to a
+/// scene reading it: unaffected by time's speed and pause.
+pub fn wall_clock_date() -> DateValue {
     let now = chrono::Local::now();
     let seconds_in_day =
         now.num_seconds_from_midnight() as f64 + now.nanosecond() as f64 / 1_000_000_000.0;
-    let year = now.year() as f64;
-    let month = now.month() as f64;
-    let day = now.day() as f64;
-
-    variables.for_each_mut(&mut |_, named_variable| {
-        if let ValueWithMetadata::Date(value, metadata) = &mut named_variable.value
-            && metadata.auto_update
-        {
-            value.0.x = year;
-            value.0.y = month;
-            value.0.z = day;
-            value.0.w = seconds_in_day;
-        }
-    });
+    DateValue(glam::DVec4::new(
+        now.year() as f64,
+        now.month() as f64,
+        now.day() as f64,
+        seconds_in_day,
+    ))
 }

@@ -19,7 +19,7 @@ use slots::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
     let near_triangle_pass = near_yellow_triangle(&mut graph, render_size)?;
     let far_quad_pass = far_blue_quad(&mut graph, &near_triangle_pass)?;
 

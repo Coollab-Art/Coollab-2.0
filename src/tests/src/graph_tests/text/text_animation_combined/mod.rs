@@ -78,7 +78,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(animate)
     };
 
-    let render_size = graph.add_node(DtnRenderSize);
+    let render_size = graph.render_size();
 
     let layout = {
         let mut shape = DtnShapeText::new();

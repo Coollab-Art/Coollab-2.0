@@ -3,20 +3,20 @@
 
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::image::rendered_image_slot;
-use compiler::ir::{DtnCall, DtnConstant, DtnRenderSize, IrGraph, codegen};
-use compiler::pin::{OutputPin, OutputPinSpec};
-use compiler::{BuiltinUniform, Callee, GlslUniformBlock};
+use compiler::ir::{DtnCall, DtnConstant, DtnParameterDyn, IrGraph, codegen};
+use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use compiler::{BuiltinUniform, Callee, GlslUniformBlock, reads_builtin, role_input};
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyImage},
+    prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{ColorSpace, Interface};
+use slots::{ColorSpace, InputSlot, Interface, Role};
 use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, Result, contains_keyword};
+use utils::{Error, OptionExt, Result, contains_keyword};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{
@@ -32,19 +32,27 @@ const BIND_GROUP_INDEX: u32 = 0;
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
-/// a node. No declared inputs today (the builtin `iTime`/`iFrame`/...
-/// uniforms become blackboard variables); one image output.
+/// a node: its pins are the roles it reads (the render size, the date for
+/// `iDate`), which its graph forwards (the builtin `iTime`/`iFrame`/...
+/// uniforms are still blackboard variables); one image output.
 #[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
 pub struct DtnShadertoy {
     label: String,
     shader_code: String,
+    roles: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnShadertoy {
     pub fn new(shader_code: impl Into<String>) -> Self {
+        let shader_code = shader_code.into();
         Self {
             label: "Shadertoy".to_owned(),
-            shader_code: shader_code.into(),
+            roles: roles_read(&shader_code)
+                .iter()
+                .filter_map(role_input)
+                .collect(),
+            shader_code,
         }
     }
 
@@ -74,9 +82,24 @@ fn parse_and_adapt_shadertoy_glsl(
     Ok(translation_unit)
 }
 
+/// The inherited roles the shader reads: it always renders at the render
+/// size, and reads the date through `iDate`. Its compile declares one
+/// parameter per role, in this order.
+fn roles_read(shader_code: &str) -> Vec<Role> {
+    let mut roles = vec![Role::RenderSize {
+        for_outputs: Vec::new(),
+    }];
+    if reads_builtin(shader_code, "iDate") {
+        roles.push(Role::CurrentDate);
+    }
+    roles
+}
+
 fn add_builtin_shadertoy_uniforms(
     shader_code: &str,
     id_scope: &str,
+    render_size: OutputPin<DtyImageSize>,
+    current_date: Option<OutputPin<TypedAtConstruction>>,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
@@ -104,6 +127,7 @@ fn add_builtin_shadertoy_uniforms(
             (BuiltinUniform::Date, "iDate"),
         ],
         id_scope,
+        current_date,
     )?;
 
     if contains_keyword(shader_code, "iMouse") {
@@ -120,7 +144,6 @@ fn add_builtin_shadertoy_uniforms(
     {
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
         // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
-        let render_size = graph.add_node(DtnRenderSize);
         uniform_block.add_field(
             graph,
             Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
@@ -174,10 +197,23 @@ impl TypedDataNode for DtnShadertoy {
         // Shadertoy shaders output display colours, which an 8-bit target
         // stores as they come.
         let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
-        let interface = Interface::image_generator(image_type, Some(encoding))?;
-        graph
-            .add_node(DtnCall::new(self.label, &interface, callee)?)
-            .try_typed()
+        let mut interface = Interface::image_generator(image_type, Some(encoding))?;
+        for pin in &self.roles {
+            let role = pin
+                .role
+                .clone()
+                .internal_context("a Shadertoy's pin plays a role")?;
+            interface.inputs.push(
+                InputSlot::of_inherited_role(role)
+                    .internal_context("a Shadertoy reads inherited roles")?,
+            );
+        }
+        let mut call = DtnCall::new(self.label, &interface, callee)?;
+        for pin in &self.roles {
+            call.input_pin(&pin.name)?
+                .connect(pin.require_producer()?)?;
+        }
+        graph.add_node(call).try_typed()
     }
 }
 
@@ -186,6 +222,22 @@ impl TypedDataNode for DtnShadertoy {
 async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
     let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
     let mut graph = IrGraph::new();
+    // Its parameters, one per role it reads, in `roles_read`'s order.
+    let mut render_size = None;
+    let mut current_date = None;
+    for (index, role) in roles_read(shader_code).into_iter().enumerate() {
+        let data_type = DataType::Slot(
+            role.inherited_type()
+                .internal_context("a Shadertoy reads inherited roles")?,
+        );
+        let producer =
+            graph.add_node(DtnParameterDyn::new(index, data_type).with_role(role.clone()));
+        match role {
+            Role::RenderSize { .. } => render_size = Some(producer.try_typed()?),
+            _ => current_date = Some(producer),
+        }
+    }
+    let render_size = render_size.internal_context("a Shadertoy reads the render size")?;
     let (fragment_shader, uniform_block) = {
         // Parse once and apply the foreign-GLSL fixes.
         let fragment_unit =
@@ -195,6 +247,8 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         add_builtin_shadertoy_uniforms(
             &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
             id_scope,
+            render_size,
+            current_date,
             &mut uniform_block,
             &mut graph,
         )?;
@@ -223,7 +277,6 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     // builds it, so each `uniform_block` producer connects to its field by name.
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
     pass.label = Some(format!("'{id_scope}'"));
-    let render_size = graph.add_node(DtnRenderSize);
     let color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
         attachment.size.connect(render_size);

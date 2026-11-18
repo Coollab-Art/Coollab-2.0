@@ -5,7 +5,8 @@ pub use crate::operations::audio::{
     OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage, OpPerChannel,
 };
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
-pub use crate::operations::function::{Function, FunctionOutput};
+pub use crate::operations::forwarded_roles::ForwardedRoles;
+pub use crate::operations::function::{Function, FunctionOutput, Parameter};
 pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,

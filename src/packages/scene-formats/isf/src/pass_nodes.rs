@@ -84,6 +84,8 @@ pub(super) struct IsfExpansion<'a> {
     passes: &'a [isf::Pass],
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
+    /// The scene's render size, its caller's.
+    render_size: OutputPin<DtyImageSize>,
     graph: &'a mut IrGraph,
 }
 
@@ -93,15 +95,17 @@ impl<'a> IsfExpansion<'a> {
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+        render_size: OutputPin<DtyImageSize>,
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
         let render_size_expressions =
-            create_render_size_expressions(id_scope, passes, input_producers, graph)?;
+            create_render_size_expressions(id_scope, passes, input_producers, render_size, graph)?;
         Ok(Self {
             id_scope,
             passes,
             shared_image_entries,
             render_size_expressions,
+            render_size,
             graph,
         })
     }
@@ -117,6 +121,7 @@ fn create_render_size_expressions(
     id_scope: &str,
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
+    scene_render_size: OutputPin<DtyImageSize>,
     graph: &mut IrGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
@@ -133,13 +138,10 @@ fn create_render_size_expressions(
             let mut render_size =
                 DtnIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
             render_size.label = Some(label);
+            render_size.render_size.connect(scene_render_size);
             // The node declared one pin per `$name`; feed each from the INPUT of
             // that name, converting to the float the expression does maths on.
-            let names: Vec<String> = render_size
-                .input_pins()
-                .iter()
-                .map(|pin| pin.name().to_owned())
-                .collect();
+            let names: Vec<String> = render_size.named_inputs().map(str::to_owned).collect();
             for name in names {
                 let producer = input_producers
                     .get(&name)
@@ -234,6 +236,7 @@ impl IsfExpansion<'_> {
             passes,
             shared_image_entries,
             render_size_expressions,
+            render_size,
             graph,
         } = self;
 
@@ -251,7 +254,7 @@ impl IsfExpansion<'_> {
             BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{id_scope}'"));
         let shared_bindings =
             add_shared_bindings(graph, &layouts, shared_image_entries, shared_ubo)?;
-        let mut buffers = NamedBufferReads::new(graph, named_buffers);
+        let mut buffers = NamedBufferReads::new(graph, named_buffers, render_size)?;
         let mut warnings = Vec::new();
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
@@ -371,10 +374,15 @@ struct NamedBufferReads<'b> {
     /// What a transient buffer no pass wrote yet this frame reads as, made on
     /// first need.
     unwritten: Option<OutputPin<DtyImage>>,
+    render_size: OutputPin<DtyImageSize>,
 }
 
 impl<'b> NamedBufferReads<'b> {
-    fn new(graph: &mut IrGraph, buffers: &'b [NamedBuffer]) -> Self {
+    fn new(
+        graph: &mut IrGraph,
+        buffers: &'b [NamedBuffer],
+        render_size: OutputPin<DtyImageSize>,
+    ) -> Result<Self> {
         let samplers = buffers
             .iter()
             .map(|buffer| {
@@ -395,18 +403,24 @@ impl<'b> NamedBufferReads<'b> {
             .iter()
             .filter_map(|buffer| {
                 let state = buffer.persistent_state.as_ref()?;
-                let mut read = DtnStateRead::new(state);
-                read.steps_ago
-                    .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-                Some((buffer.name.clone(), graph.add_node(read)))
+                let read = (|| -> Result<_> {
+                    let mut read = DtnStateRead::new(state);
+                    read.steps_ago
+                        .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+                    // Its initial value fills the render size.
+                    read.input_pin("render_size")?.connect(render_size)?;
+                    Ok(graph.add_node(read))
+                })();
+                Some(read.map(|read| (buffer.name.clone(), read)))
             })
-            .collect();
-        Self {
+            .collect::<Result<_>>()?;
+        Ok(Self {
             buffers,
             samplers,
             sources,
             unwritten: None,
-        }
+            render_size,
+        })
     }
 
     fn named(&self, name: &str) -> Result<&'b NamedBuffer> {
@@ -436,9 +450,9 @@ impl<'b> NamedBufferReads<'b> {
                     if reads.contains(&texture_name) {
                         warnings.push(read_before_written(passes, pass_index, &buffer.name));
                     }
-                    *self
-                        .unwritten
-                        .get_or_insert_with(|| flat_color_image(graph, ColorValue::TRANSPARENT))
+                    *self.unwritten.get_or_insert_with(|| {
+                        flat_color_image(graph, self.render_size, ColorValue::TRANSPARENT)
+                    })
                 }
             };
             entries.push((texture_name, producer.into_output_pin()));
@@ -602,8 +616,17 @@ mod tests {
             DESCRIPTION: None,
         };
         let mut graph = IrGraph::new();
+        let render_size = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE_SIZE));
+        let render_size = render_size.try_typed().unwrap();
         assert!(
-            create_render_size_expressions("test", &[pass], &HashMap::new(), &mut graph).is_err()
+            create_render_size_expressions(
+                "test",
+                &[pass],
+                &HashMap::new(),
+                render_size,
+                &mut graph
+            )
+            .is_err()
         );
     }
 }

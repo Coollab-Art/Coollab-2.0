@@ -104,7 +104,9 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
             Operation::Call(OpCall {
                 label: None,
                 function: scene,
-                arguments: Vec::new(),
+                arguments: vec![UntypedInputPin {
+                    from: Operand::Parameter(0),
+                }],
                 placed_by: None,
             }),
             Operation::ImageSize(OpImageSize {
@@ -115,7 +117,7 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
         ],
         constants: pool.constants,
         variables_read: pool.variables_read,
-        parameters: BTreeMap::new(),
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
         output: Some(FunctionOutput::untyped(output_of(2))),
         ..Function::default()
     };
