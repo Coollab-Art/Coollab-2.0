@@ -194,7 +194,7 @@ fn the_last_reader_that_runs_writes_in_place() {
             STATE,
         ))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     step(&mut runtime, &mut simulation, &mut blackboard);
     // At another size than the step's: the render runs its passes again.
     let (counted, _) = counted(&mut runtime, |runtime| {
@@ -459,7 +459,7 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         pooled.iter().map(|pooled| (**pooled).clone()).collect()
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     let (counted, output) = counted(&mut runtime, |runtime| {
         step_and_render(runtime, &mut simulation, &mut blackboard)
     });

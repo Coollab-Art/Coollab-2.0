@@ -250,9 +250,9 @@ impl Lower for DtnSwitcher {
         // is, so unlike a scene it is a *parameterized* unit. Its clock and
         // duration pins exist only alongside it.
         let transition = match self.transition() {
-            Some((body, time, duration)) => Some(Transition {
+            Some((body, current_time, duration)) => Some(Transition {
                 function: codegen.link_body(body)?,
-                time: codegen.lower_pin(time)?,
+                current_time: InputPin::new(codegen.lower_untyped_pin(current_time)?.from),
                 duration: codegen.lower_pin(duration)?,
             }),
             None => None,
@@ -260,7 +260,6 @@ impl Lower for DtnSwitcher {
         let operation = OpSwitcher {
             label: self.label.clone(),
             active_scene: codegen.lower_pin(&self.active_scene)?,
-            reset_time_on_scene_change: codegen.lower_pin(&self.reset_time_on_scene_change)?,
             scenes,
             transition,
             roles: codegen.forwarded_roles(self.role_inputs(), &self.callees())?,
@@ -407,22 +406,20 @@ impl Lower for DtnVariableDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        if let VariableOrigin::Declared(variable) = &self.origin {
-            // Two nodes declaring one variable is a compiler bug: a producer
-            // fans out to many consumers, so a second read node is never
-            // needed. (Across units it is legitimate - each has its own
-            // function - so this only checks within one.)
-            if codegen.out.variables.iter().any(|(id, _)| *id == self.id) {
-                return Err(internal_error!(
-                    "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
-                    self.id
-                ));
-            }
-            codegen
-                .out
-                .variables
-                .push((self.id.clone(), (**variable).clone()));
+        // Two nodes declaring one variable is a compiler bug: a producer
+        // fans out to many consumers, so a second read node is never needed.
+        // (Across units it is legitimate - each has its own function - so this
+        // only checks within one.)
+        if codegen.out.variables.iter().any(|(id, _)| *id == self.id) {
+            return Err(internal_error!(
+                "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
+                self.id
+            ));
         }
+        codegen
+            .out
+            .variables
+            .push((self.id.clone(), (*self.variable).clone()));
         Ok(GeneratedNode::Operand(
             codegen.out.add_variable_read(self.id.clone()),
         ))

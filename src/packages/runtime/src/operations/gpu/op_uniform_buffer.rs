@@ -1,7 +1,7 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth};
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, TimeEncoding};
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
@@ -89,6 +89,15 @@ fn write_ubo_bytes(value: ValueRef, encoding: &Encoding, buffer: &mut Vec<u8>) -
     };
     match (encoding, value) {
         (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
+        (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),
+        (
+            Encoding::TimePoint(TimeEncoding::Seconds(F32)),
+            ValueRef::TimePoint(TimePointValue(nanoseconds)),
+        )
+        | (
+            Encoding::Duration(TimeEncoding::Seconds(F32)),
+            ValueRef::Duration(DurationValue(nanoseconds)),
+        ) => write_floats(buffer, [*nanoseconds as f64 / 1e9]),
         (Encoding::Integer(I32), ValueRef::Integer(value)) => {
             write_ints(buffer, [value.0], as_shader_int)?;
         }

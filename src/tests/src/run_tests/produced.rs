@@ -6,7 +6,7 @@ use crate::test_definition::{TestInputs, TestOutput};
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{Await, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
+use runtime::{Await, Clock, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
 use slots::InheritedRole;
 use slots::prelude::*;
 use std::collections::HashSet;
@@ -27,10 +27,24 @@ pub(super) enum Produced {
     Text(String),
 }
 
-/// The real time a test's frame stands for: a test steps its simulation by a
-/// fixed delta, the same on every machine, which its real-time Time variables
-/// advance by. 1/60 s, rounded to the nearest nanosecond.
+/// The time a test's frame stands for: a test steps its simulation by a fixed
+/// delta, the same on every machine. 1/60 s, rounded to the nearest
+/// nanosecond.
 const FRAME_DELTA: Duration = Duration::from_nanos(16_666_667);
+const FRAME_RATE_IN_HERTZ: f64 = 60.0;
+
+/// The clock a test runs its `frame`th frame on: frame 0 at time 0, then
+/// `FRAME_DELTA` per frame (`next_test_clock`).
+pub(crate) fn test_clock(frame: u32) -> Clock {
+    (0..frame).fold(Clock::starting_at(0, FRAME_RATE_IN_HERTZ), |clock, _| {
+        next_test_clock(&clock)
+    })
+}
+
+/// The frame of a test after `clock`'s.
+pub(crate) fn next_test_clock(clock: &Clock) -> Clock {
+    clock.next(FRAME_DELTA, FRAME_RATE_IN_HERTZ)
+}
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame, with what the runtime
@@ -48,7 +62,7 @@ pub(super) fn produce_up_to_target_frame(
     capture: bool,
 ) -> Result<(Produced, CounterSnapshot)> {
     while *current_frame < target_frame {
-        advance(runtime, simulation, blackboard, inputs, None)
+        advance(runtime, simulation, blackboard, inputs, &test_clock(*current_frame), None)
             .with_context(|| format!("Failed on intermediate frame {current_frame}"))?;
         *current_frame += 1;
     }
@@ -58,7 +72,8 @@ pub(super) fn produce_up_to_target_frame(
         .transpose()
         .context("capturing the frame")?;
     let before = runtime.counter_snapshot();
-    let frame = advance(runtime, simulation, blackboard, inputs, None)?;
+    let clock = test_clock(target_frame);
+    let frame = advance(runtime, simulation, blackboard, inputs, &clock, None)?;
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
     if let Some(frame_capture) = frame_capture {
@@ -103,8 +118,8 @@ pub(crate) enum Frame {
     Value(Option<Value>),
 }
 
-/// Steps the simulation by one frame, then renders it at `inputs`' render
-/// size, or runs it for its value without one. A test shows only what is current, so
+/// Steps the simulation on `clock`'s frame (`test_clock`), then renders it
+/// at `inputs`' render size, or runs it for its value without one. A test shows only what is current, so
 /// it evaluates in `Await`; its runtime keeps the inline spawner, which runs
 /// a job at once: nothing is ever left pending (`into_done`).
 pub(crate) fn advance(
@@ -112,18 +127,12 @@ pub(crate) fn advance(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
     inputs: &TestInputs,
+    clock: &Clock,
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
     let render_size = inputs.render_size;
-    let roles = |role: &InheritedRole| inputs.role_value(role);
-    runtime
-        .step_by::<Await>(
-            simulation,
-            blackboard,
-            FRAME_DELTA,
-            &roles,
-            profiler.as_deref_mut(),
-        )
+    let roles = |role: &InheritedRole| inputs.role_value(role, clock);
+    runtime.step::<Await>(simulation, blackboard, &roles, profiler.as_deref_mut())
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     Ok(match render_size {

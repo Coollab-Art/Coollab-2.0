@@ -7,7 +7,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
 use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
-use slots::InheritedRole;
+use slots::{ClockRole, InheritedRole};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -23,12 +23,6 @@ pub struct DtnSwitcher {
     /// time); left unwired, the frontend plugs the blackboard variable that a
     /// scene card, the inspector or OSC writes.
     pub active_scene: InputPin<DtyInteger>,
-    /// Whether the incoming scene's Time and FrameIndex restart on a switch.
-    pub reset_time_on_scene_change: InputPin<DtyBool>,
-    /// The clock a transition's progress is measured against. Exists only
-    /// while a transition does - see `set_transition`.
-    #[data_node(no_setter)]
-    time: Option<InputPin<DtyTime>>,
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[data_node(no_setter)]
     transition_duration: Option<InputPin<DtyNumber>>,
@@ -37,8 +31,9 @@ pub struct DtnSwitcher {
     scenes: Vec<Callee>,
     transition: Option<Callee>,
     /// Its pins of the roles it reads: the render size its fallback fills
-    /// while it has no scene, then the roles its scenes and transition read,
-    /// which it forwards.
+    /// while it has no scene, the current time a transition's progress is
+    /// measured against while it has one, then the roles its scenes and
+    /// transition read, which it forwards.
     role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
@@ -47,8 +42,6 @@ impl Default for DtnSwitcher {
         Self {
             label: None,
             active_scene: InputPin::new("active_scene"),
-            reset_time_on_scene_change: InputPin::new("reset_time_on_scene_change"),
-            time: None,
             transition_duration: None,
             scenes: vec![],
             transition: None,
@@ -75,7 +68,8 @@ impl DtnSwitcher {
     }
 
     /// Its pins of the roles it reads: the render size while it has no
-    /// scene, then its callees'.
+    /// scene, the current time while it has a transition, then its
+    /// callees'.
     pub(crate) fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
         &self.role_inputs
     }
@@ -86,6 +80,9 @@ impl DtnSwitcher {
         let mut wanted = Vec::new();
         if self.scenes.is_empty() {
             wanted.push(role_input(&InheritedRole::render_size()));
+        }
+        if self.transition.is_some() {
+            wanted.push(role_input(&InheritedRole::Clock(ClockRole::CurrentTime)));
         }
         for input in forwarded_role_inputs(self.callees()) {
             if !wanted.iter().any(|known| known.role == input.role) {
@@ -117,13 +114,13 @@ impl DtnSwitcher {
     /// image, the incoming image and a 0..1 progress in, one Image out. `None`
     /// cuts.
     ///
-    /// The two pins it needs - a clock to measure progress against, and how
-    /// long a switch takes - come and go with it, because they mean nothing
-    /// without one and a pin that must be fed and then ignored is a pin the
-    /// caller wires for nothing. Wire them by name (`input_pin("time")`), as
-    /// with any pin a node builds rather than declares.
+    /// The two pins it needs - the current time to measure progress against,
+    /// and how long a switch takes - come and go with it, because they mean
+    /// nothing without one and a pin that must be fed and then ignored is a
+    /// pin the caller wires for nothing. The time is a role pin, which its
+    /// graph forwards; wire the duration by name (`input_pin("transition_duration")`),
+    /// as with any pin a node builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedDataNode>>) {
-        self.time = transition.is_some().then(|| InputPin::new("time"));
         self.transition_duration = transition.is_some().then(|| {
             // Its own metadata rather than `NumberMetadata::default()`, whose
             // zero would make every switch an instant cut and the transition
@@ -149,12 +146,18 @@ impl DtnSwitcher {
         self.update_role_inputs();
     }
 
-    /// The crossfade and the two pins that exist only alongside it. `None` for
-    /// a cut - and then neither pin is in the node's pin surface either.
-    pub fn transition(&self) -> Option<(&Callee, &InputPin<DtyTime>, &InputPin<DtyNumber>)> {
+    /// The crossfade, its current time pin and its duration pin, which exist
+    /// only alongside it. `None` for a cut - and then neither pin is in the
+    /// node's pin surface either.
+    pub fn transition(
+        &self,
+    ) -> Option<(&Callee, &InputPin<TypedAtConstruction>, &InputPin<DtyNumber>)> {
+        let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
         Some((
             self.transition.as_ref()?,
-            self.time.as_ref()?,
+            self.role_inputs
+                .iter()
+                .find(|input| input.plays(&current_time))?,
             self.transition_duration.as_ref()?,
         ))
     }
@@ -217,28 +220,21 @@ mod tests {
     #[test]
     fn the_transition_pins_exist_exactly_while_a_transition_does() {
         let mut switcher = DtnSwitcher::new();
-        assert_eq!(
-            pin_names(&switcher),
-            ["active_scene", "reset_time_on_scene_change", "render_size"]
-        );
+        assert_eq!(pin_names(&switcher), ["active_scene", "render_size"]);
 
         switcher.set_transition(Some(Box::new(DataGraph::new())));
         assert_eq!(
             pin_names(&switcher),
             [
                 "active_scene",
-                "reset_time_on_scene_change",
-                "time",
                 "transition_duration",
-                "render_size"
+                "render_size",
+                "current_time"
             ]
         );
 
         switcher.set_transition(None);
-        assert_eq!(
-            pin_names(&switcher),
-            ["active_scene", "reset_time_on_scene_change", "render_size"]
-        );
+        assert_eq!(pin_names(&switcher), ["active_scene", "render_size"]);
         assert!(switcher.transition().is_none());
     }
 

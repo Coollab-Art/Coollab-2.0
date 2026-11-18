@@ -3,12 +3,7 @@ use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::jobs::HeldJobs;
 use crate::prelude::*;
-use crate::system_variables::GLOBAL_TIME_SPEED_ID;
-use slots::prelude::*;
-use std::time::Duration;
 use utils::{ignore_poison, lock};
-use variables::prelude::*;
-use web_time::Instant;
 
 /// The GPU device a simulation was built for was lost since: the module
 /// has to be instantiated again, against the recreated device.
@@ -17,10 +12,11 @@ pub struct DeviceLost;
 
 /// A module the `Runtime` runs, with everything that is its own and not the
 /// runtime's: the module loaded, its state (its states' past values, each call's
-/// last outputs), its clock, the audio it leases, and which GPU device it was
-/// built for. Owned by whoever renders it - the preview, an export, a test -
-/// which steps it and renders it through the `Runtime`: a step moves it, a
-/// render only reads it (`216-Shared Runtime and Simulation.md`,
+/// last outputs), the audio it leases, and which GPU device it was built
+/// for. Owned by whoever renders it - the preview, an export, a test -
+/// which steps it and renders it through the `Runtime`, on a clock of its
+/// own (`Clock`), which a recompile keeps: a step moves it, a render only
+/// reads it (`216-Shared Runtime and Simulation.md`,
 /// `222-Flat Module.md`, `223-Step and Render.md`).
 #[derive(Debug)]
 pub struct Simulation {
@@ -31,11 +27,8 @@ pub struct Simulation {
     pub(crate) generation: DeviceGeneration,
     /// Held for as long as the module reads audio.
     _audio: Option<AudioLease>,
-    /// When the clock was last stepped: what the next step's real delta is
-    /// measured from.
-    last_step: Option<Instant>,
-    /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with the
-    /// clocks where they are and the simulation's step not begun again.
+    /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
+    /// the simulation's step not begun again.
     pub(crate) unfinished_step: bool,
 }
 
@@ -53,7 +46,6 @@ impl Simulation {
             warnings: Vec::new(),
             generation,
             _audio: audio,
-            last_step: None,
             unfinished_step: false,
         }
     }
@@ -69,44 +61,12 @@ impl Simulation {
         lock(&self.state.jobs).extend(held);
     }
 
-    /// The real time elapsed since the last call, none on the first, and
-    /// the measurement restarted: what `Runtime::step` advances the clocks
-    /// by.
-    pub(crate) fn take_real_delta(&mut self) -> Duration {
-        let now = Instant::now();
-        let real_delta = self.last_step.map_or(Duration::ZERO, |last| now - last);
-        self.last_step = Some(now);
-        real_delta
-    }
-
-    /// Advances Time by `real_delta` and FrameIndex by one: the start of a
-    /// step.
-    pub(crate) fn advance_clocks(
-        &mut self,
-        variables: &mut dyn VariableStore,
-        real_delta: Duration,
-    ) -> Result<()> {
-        // See `65-Time and FrameIndex Variable Types.md`.
-        update_time(variables, real_delta.as_nanos() as i64)?;
-        update_frame_index(variables);
-        // HACK(Switcher) A scene entered with a reset gets its Time and
-        // FrameIndex back to zero, a step late (`OpSwitcher`).
-        for switcher in self.state.switchers.values_mut() {
-            if let Some(scene) = switcher.reset_pending.take() {
-                reset_clocks(variables, &self.loaded.module().variables_of(scene)?);
-            }
-        }
-        // TODO(Runtime) Event
-        Ok(())
-    }
-
     /// Takes nothing from a simulation of another device, whose allocations
     /// are gone. Otherwise takes what of `previous` - the simulation this
     /// one replaces, its graph edited and compiled again - still has a place
     /// in this one, not stepped yet: the states of the calls it still makes,
-    /// its jobs in flight, and its step count, which keeps counting while
-    /// FrameIndex restarts with the variables, which are the caller's
-    /// (`229-State Across Recompiles.md`).
+    /// its jobs in flight, and its step count. Its clock is its driver's, which
+    /// a recompile does not touch (`229-State Across Recompiles.md`).
     pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
         let Simulation {
             loaded,
@@ -121,15 +81,14 @@ impl Simulation {
             .carry_over(state, loaded.module(), self.loaded.module())
     }
 
-    /// Starts over on the same module: its states, its step count and its
-    /// clock as at instantiation. The jobs it holds go on, for a step still
-    /// wanting them. Its variables are the caller's to restart.
+    /// Starts over on the same module: its states and its step count as at
+    /// instantiation. The jobs it holds go on, for a step still wanting them.
+    /// Its clock and its variables are the caller's to restart.
     pub fn restart(&mut self) {
         let jobs = std::mem::take(&mut self.state.jobs);
         self.state = SimulationState::new();
         self.state.jobs = jobs;
         self.warnings.clear();
-        self.last_step = None;
         self.unfinished_step = false;
     }
 
@@ -144,77 +103,4 @@ impl Simulation {
     pub fn warnings(&self) -> Vec<Error> {
         self.warnings.clone()
     }
-}
-
-fn reset_clocks(variables: &mut dyn VariableStore, ids: &[VariableId]) {
-    for id in ids {
-        let Some(named_variable) = variables.get_mut(id) else {
-            continue;
-        };
-        match &mut named_variable.value {
-            ValueWithMetadata::Time(value, _) => value.reset(),
-            ValueWithMetadata::FrameIndex(value, _) => value.reset(),
-            _ => {}
-        }
-    }
-}
-
-fn update_time(
-    variables: &mut dyn VariableStore,
-    real_delta_time_in_nanoseconds: i64,
-) -> Result<()> {
-    let global_time_speed = match variables.get(VariableIdRef::new(GLOBAL_TIME_SPEED_ID)) {
-        Some(NamedVariable {
-            value: ValueWithMetadata::Number(value, _),
-            ..
-        }) => value.0,
-        // The app that owns the blackboard must seed it before driving
-        // time, so a missing one is that app's bug, not the user's.
-        _ => {
-            return Err(internal_error!(
-                "the global_time_speed system variable is missing or not a Float - seed the blackboard with `system_blackboard` or `seeded_blackboard`"
-            ));
-        }
-    };
-
-    variables.for_each_mut(&mut |_, named_variable| {
-        if let ValueWithMetadata::Time(value, metadata) = &mut named_variable.value {
-            // Skip the first increment so the first frame sees time=0 (ISF spec).
-            // Also reset by `reset_clocks`.
-            if !value.has_been_updated {
-                value.has_been_updated = true;
-                return;
-            }
-            if metadata.is_paused {
-                // set_time with same value produces delta_time=0
-                let time_in_nanoseconds = value.time_in_nanoseconds_i64();
-                value.set_time_in_nanoseconds_i64(time_in_nanoseconds);
-                return;
-            }
-            let speed = metadata.speed * global_time_speed;
-            let delta_nanos = match metadata.timestep {
-                TimestepMode::Realtime => real_delta_time_in_nanoseconds,
-                TimestepMode::Fixed {
-                    nanoseconds_per_step,
-                } => nanoseconds_per_step,
-            };
-            let scaled_delta_nanos = (delta_nanos as f64 * speed) as i64;
-            value.set_time_in_nanoseconds_i64(value.time_in_nanoseconds_i64() + scaled_delta_nanos);
-        }
-    });
-    Ok(())
-}
-
-fn update_frame_index(variables: &mut dyn VariableStore) {
-    variables.for_each_mut(&mut |_, named_variable| {
-        if let ValueWithMetadata::FrameIndex(value, metadata) = &mut named_variable.value {
-            if !value.has_been_updated {
-                value.has_been_updated = true;
-                return;
-            }
-            if !metadata.is_paused {
-                value.increment();
-            }
-        }
-    });
 }

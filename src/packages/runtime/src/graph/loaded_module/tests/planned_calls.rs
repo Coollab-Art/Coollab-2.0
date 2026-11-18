@@ -9,14 +9,7 @@ use crate::operations::OpPerChannel;
 
 /// Steps one `Live` frame at `size()`.
 fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
-    runtime
-        .step_by::<Live>(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            &roles_at(size()),
-            None,
-        )
+    runtime.step::<Live>(simulation, blackboard, &roles_at(size()), None)
         .unwrap();
 }
 
@@ -60,7 +53,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set_int(&mut blackboard, "x", 1);
     let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
     set_int(&mut blackboard, "x", 2);
@@ -77,14 +70,12 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
     let mut pool = Pool::default();
     let selector = int_from_an_op(&mut pool, "scene");
-    let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let entry = Function {
         operations: vec![
             selector,
             Operation::Switcher(OpSwitcher {
                 label: None,
                 active_scene: InputPin::new(output_of(0)),
-                reset_time_on_scene_change: InputPin::new(reset),
                 scenes: vec![red_scene, green_scene],
                 transition: None,
                 roles: forwarding_render_size(Operand::Parameter(0), 2),
@@ -100,7 +91,7 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
     let simulation = runtime
         .instantiate(Arc::new(scenes.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set_float(&mut blackboard, "scene", 1.0);
     (runtime, simulation, blackboard)
 }
@@ -263,7 +254,7 @@ fn a_state_read_whose_steps_come_from_an_op_is_found_while_its_entry_holds() {
     let mut simulation = runtime
         .instantiate(reading_a_state_steps_from_an_op())
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set_float(&mut blackboard, "steps", 1.0);
     let initial = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(first_pixel(&mut runtime, &initial), [0, 255, 0, 255]);
@@ -330,7 +321,7 @@ fn a_step_writes_a_called_scenes_state_while_the_call_is_found() {
     let mut simulation = runtime
         .instantiate(calling_a_scene_delaying_a_variable())
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(
         &mut blackboard,
         "color",

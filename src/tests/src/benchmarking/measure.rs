@@ -5,7 +5,8 @@ use super::Bench;
 use crate::Result;
 use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
-use crate::run_tests::{advance, build_test_blackboard, compile_source};
+use crate::run_tests::{advance, build_test_blackboard, compile_source, next_test_clock, test_clock};
+use runtime::Clock;
 use crate::test_definition::{TestDef, TestInputs, TestOutput, Variant};
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
@@ -73,6 +74,8 @@ struct VariantFrames {
     blackboard: Blackboard,
     inputs: TestInputs,
     profiler: Option<OpProfiler>,
+    /// The clock of the next frame to run.
+    clock: Clock,
 }
 
 /// One timed frame.
@@ -168,6 +171,7 @@ impl Bench {
             inputs: variant
                 .test_inputs((output == TestOutput::Image).then(|| variant.render_size())),
             profiler: self.is_profiled.then(OpProfiler::new),
+            clock: test_clock(0),
         };
         if !self.driver_warmed_up {
             self.machine.runtime.clear_caches();
@@ -256,8 +260,10 @@ impl Bench {
             simulation,
             &mut frames.blackboard,
             &frames.inputs,
+            &frames.clock,
             frames.profiler.as_mut(),
         )?;
+        frames.clock = next_test_clock(&frames.clock);
         let cpu = started.elapsed();
         runtime.wait_until_idle()?;
         let allocations = self.allocator.counts().allocations - allocations_before;

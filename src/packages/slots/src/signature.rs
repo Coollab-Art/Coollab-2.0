@@ -372,7 +372,7 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BoolWidth, ColorSpace, FloatWidth, IntWidth, NormalizedWidth};
+    use crate::{BoolWidth, ClockRole, ColorSpace, FloatWidth, IntWidth, NormalizedWidth};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn a_role_must_accept_its_slots_type_and_side() {
-        let time = number("time").with_role(Role::Inherited(InheritedRole::CurrentTime));
+        let time = number("time").with_role(Role::Inherited(InheritedRole::Clock(ClockRole::CurrentTime)));
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
         let finished =

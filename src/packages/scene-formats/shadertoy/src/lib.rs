@@ -126,7 +126,6 @@ fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interf
 
 fn add_builtin_shadertoy_uniforms(
     variables_read: &HashSet<String>,
-    id_scope: &str,
     roles: &RoleProducers,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
@@ -138,7 +137,7 @@ fn add_builtin_shadertoy_uniforms(
     // uniform samplerXX iChannel0..3;          // input channel. XX = 2D/Cube
     // uniform float     iSampleRate;           // sound sample rate (i.e., 44100)
 
-    uniform_block.add_builtins(graph, variables_read, SHADERTOY_BUILTINS, id_scope, roles)?;
+    uniform_block.add_builtins(graph, variables_read, SHADERTOY_BUILTINS, roles)?;
 
     if variables_read.contains("iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
@@ -224,7 +223,7 @@ impl TypedDataNode for DtnShadertoy {
 /// `shader_code` compiled to a module of its own: the fullscreen pass
 /// rendering it, its GLSL compiled on a slice of `task`.
 async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
-    let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
+    let scene_name = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy's pass is labelled alike; give DtnShadertoy a name
     let mut graph = IrGraph::new();
     // Parse once and apply the foreign-GLSL fixes.
     let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
@@ -237,7 +236,6 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         let mut uniform_block = GlslUniformBlock::new();
         add_builtin_shadertoy_uniforms(
             &variables_read,
-            id_scope,
             &roles,
             &mut uniform_block,
             &mut graph,
@@ -266,7 +264,7 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
-    pass.label = Some(format!("'{id_scope}'"));
+    pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(COLOR_FORMAT);
         attachment.size.connect(render_size);
@@ -276,8 +274,9 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         graph.add_node(attachment)?
     };
     pass.color_attachment.connect(color_attachment);
-    for (field, producer) in uniform_block.producers {
-        pass.input_pin(&field)?.connect(producer)?;
+    for field in uniform_block.fields {
+        pass.declare_uniform(&field.name, field.encoding)?;
+        pass.input_pin(&field.name)?.connect(field.producer)?;
     }
     let image = graph.add_node(pass)?;
     graph.set_output(image);

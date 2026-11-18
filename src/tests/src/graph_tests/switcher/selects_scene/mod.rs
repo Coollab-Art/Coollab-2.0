@@ -26,9 +26,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 value: ValueWithMetadata::Integer(IntegerValue(0), IntegerMetadata::default()),
             },
         )));
-    switcher
-        .reset_time_on_scene_change
-        .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
     for color in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),
         ColorValue::new(0.1, 0.9, 0.1, 1.0),

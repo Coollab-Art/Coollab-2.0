@@ -1,4 +1,6 @@
+use crate::uniform_field::glsl_type_of;
 use slots::Encoding;
+use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
 /// shader's block declaration at graph-build time. Consumed at codegen (each
@@ -18,6 +20,29 @@ pub struct UboField {
     pub name: String,
     /// Byte offset inside the buffer.
     pub offset: u32,
-    /// The type the shader declared this field as (reflected from it).
+    /// What the field holds, as reflected from the shader's type (a `float`
+    /// is a `Number`), unless the code declaring it says more
+    /// (`UboLayout::declare_field`).
     pub encoding: Encoding,
+}
+
+impl UboLayout {
+    /// Declares that the field `name` holds `encoding`, which reflection
+    /// cannot tell: a `float` holding a time in seconds. Errs when the shader
+    /// stores the field as another GLSL type.
+    pub fn declare_field(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        let field = self
+            .fields
+            .iter_mut()
+            .find(|field| field.name == name)
+            .with_internal_context(|| format!("the uniform block has no field '{name}'"))?;
+        let (declared, stored) = (glsl_type_of(encoding)?, glsl_type_of(field.encoding)?);
+        if declared != stored {
+            return Err(internal_error!(
+                "the field '{name}' is declared a {declared}, but the shader stores a {stored}"
+            ));
+        }
+        field.encoding = encoding;
+        Ok(())
+    }
 }

@@ -88,16 +88,8 @@ macro_rules! value_kind_default_metadata {
     };
 }
 
-/// The `DataType` of one value kind: a slot of that kind, or for `Time` and
-/// `FrameIndex`, the variable clocks no slot kind fits, a legacy plumbing kind
-/// the Clock replaces (`TODO(PinSemantic)`).
+/// The `DataType` of one value kind: a slot of that kind.
 macro_rules! value_kind_data_type {
-    (Time) => {
-        DataType::plumbing(Plumbing::LegacyTime)
-    };
-    (FrameIndex) => {
-        DataType::plumbing(Plumbing::LegacyFrameIndex)
-    };
     ($variant:ident) => {
         DataType::Slot(SlotType::single(TypeKind::$variant))
     };
@@ -180,9 +172,6 @@ macro_rules! define_pin_data_types {
             FontSystem,
             TextLayout,
             GlyphInfoMap,
-            // TODO(PinSemantic) the variable clocks, which the Clock replaces.
-            LegacyTime,
-            LegacyFrameIndex,
         }
 
         impl DataType {

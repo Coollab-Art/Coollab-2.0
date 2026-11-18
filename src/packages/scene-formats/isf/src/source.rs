@@ -139,11 +139,10 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         Ok((interface_of(&isf, &stages.variables_read)?.0, isf.warnings))
     }
 
-    /// `id_scope` scopes its builtins' variables (`TIME`, `FRAMEINDEX`):
-    /// scenes compiled with one share them. Its `PERSISTENT` buffers' states
-    /// are named after their TARGET alone. Its passes' shaders compile in
+    /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are
+    /// named after their TARGET alone. Its passes' shaders compile in
     /// parallel, each on a slice of `task`.
-    async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
         let (interface, isf_names) = interface_of(&isf, &stages.variables_read)?;
@@ -162,7 +161,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
             &isf,
             stages,
             &self.files,
-            id_scope,
+            scene_name,
             &parameters,
         )
         .await?;

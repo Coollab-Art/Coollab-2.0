@@ -184,7 +184,7 @@ mod tests {
     use super::*;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
-    use slots::Archetype;
+    use slots::{Archetype, ClockRole};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
         interface_with_code(inputs, "gl_FragColor = vec4(0.0);")
@@ -267,7 +267,18 @@ mod tests {
         );
         assert_eq!(
             roles("gl_FragColor = vec4(DATE.x);"),
-            [render_size, Role::Inherited(InheritedRole::CurrentDate)]
+            [
+                render_size.clone(),
+                Role::Inherited(InheritedRole::CurrentDate)
+            ]
+        );
+        // Reading the time alone, it is not keyed by the frame index.
+        assert_eq!(
+            roles("gl_FragColor = vec4(TIME);"),
+            [
+                render_size,
+                Role::Inherited(InheritedRole::Clock(ClockRole::CurrentTime))
+            ]
         );
     }
 

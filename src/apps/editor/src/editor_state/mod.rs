@@ -42,7 +42,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
-use runtime::{Runtime, Simulation, system_blackboard};
+use runtime::{Clock, Runtime, Simulation};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 use web_time::Instant;
@@ -454,8 +454,9 @@ impl EditorState {
             gpu_lane: GpuLane {
                 runtime,
                 simulation: None,
-                blackboard: system_blackboard(),
+                blackboard: Blackboard::default(),
                 authored_values_of: None,
+                clock: None,
             },
             preview_texture: None,
             preview_loading_since: None,
@@ -576,6 +577,9 @@ pub struct GpuLane {
     /// The document revision whose values the blackboard holds: `None`
     /// until they are projected onto it, after it is seeded afresh.
     pub authored_values_of: Option<u64>,
+    /// The clock of the preview's last frame, and when it was stepped: `None`
+    /// until its first frame, and after a restart. A recompile keeps it.
+    pub clock: Option<(Clock, Instant)>,
 }
 
 impl GpuLane {

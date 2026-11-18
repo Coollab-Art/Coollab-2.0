@@ -5,7 +5,7 @@ use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::wgpu;
-use slots::prelude::{BoolValue, ColorValue, IntegerValue, NumberValue, PathValue, TimeValue};
+use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue};
 use slots::{
     Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
     OutputSlot, OutputSlotContract, SlotId,
@@ -181,33 +181,6 @@ fn convert_node_codegens_with_its_target_type() {
     assert_eq!(convert.to, DataType::VECTOR2);
 }
 
-/// The dedicated Time -> Float node carries its component/unit config into
-/// its generated op.
-#[test]
-fn convert_time_to_float_codegens_with_its_config() {
-    let mut graph = IrGraph::new();
-    let time = graph.add_node(test_variable("t", DataType::TIME));
-    let time_to_float = {
-        let mut time_to_float =
-            DtnConvertTimeToFloat::new(TimeComponent::DeltaTime, TimeUnit::Milliseconds);
-        time_to_float.time.connect(time).unwrap();
-        graph.add_node(time_to_float)
-    };
-    graph.set_output(time_to_float);
-    let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
-    let convert = function
-        .operations
-        .iter()
-        .find_map(|op| match op {
-            Operation::ConvertTimeToFloat(convert_time_to_float) => Some(convert_time_to_float),
-            _ => None,
-        })
-        .expect("expected a ConvertTimeToFloat operation");
-    assert!(matches!(convert.component, TimeComponent::DeltaTime));
-    assert!(matches!(convert.unit, TimeUnit::Milliseconds));
-}
-
 /// An unsupported `from -> to` pair is rejected at codegen time.
 #[test]
 fn unsupported_conversion_fails_to_codegen() {
@@ -314,9 +287,6 @@ fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
         .active_scene
         .connect(graph.add_node(DtnConstant::new(IntegerValue(0))));
     switcher
-        .reset_time_on_scene_change
-        .connect(graph.add_node(DtnConstant::new(BoolValue(false))));
-    switcher
 }
 
 /// A switcher with a transition, and the two pins that came with it wired.
@@ -328,9 +298,9 @@ fn with_transition(
     transition: Box<dyn ErasedDataNode>,
 ) -> Result<()> {
     switcher.set_transition(Some(transition));
-    let time = graph.add_node(DtnConstant::new(TimeValue::ZERO));
+    let time = graph.add_node(DtnConstant::new(TimePointValue(0)));
     let duration = graph.add_node(DtnConstant::new(NumberValue(1.0)));
-    switcher.input_pin("time")?.connect(time)?;
+    switcher.input_pin("current_time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
         .connect(duration)?;

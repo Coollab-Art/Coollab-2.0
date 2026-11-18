@@ -9,13 +9,12 @@ use crate::operations::{
 };
 use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
-use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
+use crate::{OpProfiler, OpSample, Runtime, Simulation};
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use utils::lock;
 use variables::prelude::*;
 
@@ -392,14 +391,7 @@ fn frame(
 /// Steps one 16 ms frame at `size()`, awaiting what it needs: the inline
 /// spawner leaves nothing pending.
 fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
-    runtime
-        .step_by::<Await>(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            &roles_at(size()),
-            None,
-        )
+    runtime.step::<Await>(simulation, blackboard, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap();
@@ -412,14 +404,7 @@ fn profiled_step<'a>(
     blackboard: &mut Blackboard,
     profiler: &'a mut OpProfiler,
 ) -> &'a [OpSample] {
-    runtime
-        .step_by::<Await>(
-            simulation,
-            blackboard,
-            Duration::from_millis(16),
-            &roles_at(size()),
-            Some(profiler),
-        )
+    runtime.step::<Await>(simulation, blackboard, &roles_at(size()), Some(profiler))
         .unwrap()
         .into_done()
         .unwrap();
@@ -491,7 +476,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
     assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
 }
@@ -577,7 +562,7 @@ fn a_second_simulation_of_a_module_warms_nothing() {
 #[test]
 fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -613,7 +598,7 @@ fn a_variable_change_reruns_only_its_consumers() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -657,12 +642,10 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
     assert_eq!(scenes.add(again).unwrap(), scene);
     let mut pool = Pool::default();
     let selected = variable(&mut pool, "scene");
-    let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
             active_scene: InputPin::new(selected),
-            reset_time_on_scene_change: InputPin::new(reset),
             scenes: vec![scene, scene],
             transition: None,
             roles: ForwardedRoles::default(),
@@ -678,7 +661,7 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
     let simulation = runtime
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set_int(&mut blackboard, "scene", 0);
     (runtime, simulation, blackboard)
 }
@@ -777,12 +760,10 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
     let hidden = scenes_ids[1];
     let mut pool = Pool::default();
     let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
-    let reset = constant(&mut pool, Value::Bool(BoolValue(false)));
     let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
             active_scene: InputPin::new(active),
-            reset_time_on_scene_change: InputPin::new(reset),
             scenes: scenes_ids,
             transition: None,
             roles: ForwardedRoles::default(),
@@ -803,7 +784,7 @@ fn an_unselected_switcher_scene_never_executes() {
     let mut simulation = runtime
         .instantiate(switcher_hiding_a_missing_file().0)
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     frame(&mut runtime, &mut simulation, &mut blackboard);
     frame(&mut runtime, &mut simulation, &mut blackboard);
 }
@@ -857,7 +838,7 @@ fn an_unhashed_file_is_read_once_for_every_instance_and_again_once_it_changed() 
 fn a_running_simulation_reads_a_changed_file_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     step(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(simulation.state.executed_ops(), []);
     simulation.restart();
@@ -956,7 +937,7 @@ fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
     runtime.set_spawner(spawner.clone());
     runtime.set_files_root(roots[0].path());
     let mut simulation = runtime.instantiate(module).unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(
         &mut blackboard,
         "path",
@@ -1026,7 +1007,7 @@ fn a_file_with_no_content_hash_warmed_at_instantiation_is_not_read_again_by_the_
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    step(&mut runtime, &mut simulation, &mut system_blackboard());
+    step(&mut runtime, &mut simulation, &mut Blackboard::default());
     assert_eq!(simulation.state.executed_ops(), []);
 }
 
@@ -1240,7 +1221,7 @@ fn render_size_feedback() -> Arc<Module> {
 /// frames, with an export at `export_size` rendered after each step.
 fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key> {
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     (0..3)
         .map(|_| {
             step(runtime, &mut simulation, &mut blackboard);
@@ -1264,7 +1245,7 @@ fn an_export_between_two_frames_leaves_the_next_one_as_it_would_have_been() {
 fn a_render_at_the_size_of_the_step_runs_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     step(&mut runtime, &mut simulation, &mut blackboard);
     let stepped = simulation.state.executed_ops();
     render_at(&mut runtime, &simulation, &blackboard, size());
@@ -1282,7 +1263,7 @@ fn two_functions_reading_one_state_with_two_initials_show_two_values() {
     let mut green = runtime
         .instantiate(reading_a_state(green(), None, 1))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     // Twice: a key asked for in a second step is published.
     pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
     let red_shown = pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
@@ -1299,7 +1280,7 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
     let mut simulation = runtime
         .instantiate(reading_a_state(red(), Some(green()), 2))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     for _ in 0..3 {
         let shown = pixel_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
         assert_eq!(shown, [255, 0, 0, 255]);
@@ -1361,7 +1342,7 @@ fn an_animated_output_leaves_nothing_in_the_store() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     blackboard.register(
         VariableId("tint".to_owned()),
         NamedVariable {
@@ -1444,7 +1425,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
 fn two_calls_of_one_function_keep_two_states() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
-    frame(&mut runtime, &mut simulation, &mut system_blackboard());
+    frame(&mut runtime, &mut simulation, &mut Blackboard::default());
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 
@@ -1547,13 +1528,7 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let stepped = runtime.step_by::<Await>(
-        &mut simulation,
-        &mut system_blackboard(),
-        Duration::from_millis(16),
-        &|role: &InheritedRole| Err(utils::internal_error!("no {role}")),
-        None,
-    );
+    let stepped = runtime.step::<Await>(&mut simulation, &mut Blackboard::default(), &|role: &InheritedRole| Err(utils::internal_error!("no {role}")), None);
     assert!(stepped.is_err());
 }
 
@@ -1565,17 +1540,11 @@ fn a_lost_device_is_recovered_by_the_next_pull() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     runtime.gpu().device.destroy();
     // The loss is told on the device's next poll.
     let _ = runtime.poll_device();
-    let lost = runtime.step_by::<Await>(
-        &mut simulation,
-        &mut blackboard,
-        Duration::from_millis(16),
-        &roles_at(size()),
-        None,
-    );
+    let lost = runtime.step::<Await>(&mut simulation, &mut blackboard, &roles_at(size()), None);
     assert!(lost.unwrap_err().find::<crate::DeviceLost>().is_some());
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))

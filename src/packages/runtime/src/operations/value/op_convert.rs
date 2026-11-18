@@ -98,10 +98,6 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
             Value::Enum(value) => Some(Value::Number(NumberValue(enum_as_int(value) as f64))),
             _ => None,
         },
-        (&DataType::FRAME_INDEX, &DataType::INTEGER) => |value| match value {
-            Value::FrameIndex(value) => Some(Value::Integer(IntegerValue(value.frame_index()))),
-            _ => None,
-        },
         (&DataType::INT_VECTOR2, &DataType::VECTOR2) => |value| match value {
             Value::IntVector2(value) => Some(Value::Vector2(Vector2Value(value.0.as_dvec2()))),
             _ => None,

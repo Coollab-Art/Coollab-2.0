@@ -4,6 +4,7 @@ use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
+use slots::Encoding;
 use slots::prelude::IntegerValue;
 use std::sync::LazyLock;
 use utils::{Error, Result};
@@ -112,6 +113,14 @@ impl DtnFullscreenPass {
             fragment_wgsl: fragment_wgsl.to_owned(),
             interface,
         }))
+    }
+
+    /// Declares that the uniform field `name` holds `encoding`, which its
+    /// pin then takes: a `float` holding a time in seconds
+    /// (`UboLayout::declare_field`).
+    pub fn declare_uniform(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        self.interface
+            .declare_ubo_field(&mut self.inputs, name, encoding)
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

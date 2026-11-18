@@ -16,8 +16,7 @@ impl Document {
     /// A hash rather than a revision counter because it must cover *less* than
     /// every node edit: what was authored, not the pin values, which are
     /// blackboard variables the runtime reads - changing one must not
-    /// recompile, which would compile for nothing, and restart the
-    /// variables: Time and FrameIndex back to 0.
+    /// recompile, which would compile for nothing.
     pub fn compilation_payload_key(&self) -> u64 {
         // A within-session comparison, never stored, so a hasher that is not
         // stable across Rust versions is fine here - unlike `VariableId`'s.

@@ -11,7 +11,7 @@ mod source;
 mod variant;
 
 pub use outcome::TestsSummary;
-pub(crate) use produced::advance;
+pub(crate) use produced::{advance, next_test_clock, test_clock};
 pub(crate) use source::compile_source;
 pub(crate) use variant::build_test_blackboard;
 

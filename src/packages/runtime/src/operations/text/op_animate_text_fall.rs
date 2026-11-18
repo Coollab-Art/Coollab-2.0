@@ -5,8 +5,7 @@ use crate::prelude::*;
 pub struct OpAnimateTextFall {
     pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
-    /// Time in seconds.
-    pub time: InputPin<DtyNumber>,
+    pub current_time: InputPin<DtyTimePoint>,
     /// How long each character's fall lasts, in seconds.
     pub duration: InputPin<DtyNumber>,
     pub delay_per_char: InputPin<DtyNumber>,
@@ -20,7 +19,7 @@ impl Execute for OpAnimateTextFall {
         animate_staggered(
             ctx,
             &self.text,
-            &self.time,
+            &self.current_time,
             &self.duration,
             &self.delay_per_char,
             |rich_char, ease| {

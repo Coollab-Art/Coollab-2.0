@@ -21,7 +21,7 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(
         &mut blackboard,
         "tint",
@@ -76,7 +76,7 @@ fn a_scene_the_switcher_does_not_show_has_no_sample() {
     let samples = profiled_step(
         &mut runtime,
         &mut simulation,
-        &mut system_blackboard(),
+        &mut Blackboard::default(),
         &mut profiler,
     );
     assert!(
@@ -95,7 +95,7 @@ fn two_calls_of_one_function_give_two_samples() {
     let samples = profiled_step(
         &mut runtime,
         &mut simulation,
-        &mut system_blackboard(),
+        &mut Blackboard::default(),
         &mut profiler,
     );
     let state_writes: Vec<&OpSample> = samples
@@ -114,7 +114,7 @@ fn the_resource_report_counts_what_a_frame_holds() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let image = step_and_render(&mut runtime, &mut simulation, &mut system_blackboard());
+    let image = step_and_render(&mut runtime, &mut simulation, &mut Blackboard::default());
     runtime.to_gpu_texture(&image).unwrap();
     let report = runtime.gpu_resource_report();
     // Not `textures`: some backends leave that count at zero.
@@ -130,7 +130,7 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
     ));
     let image = module_of(constant_size_variable_color());
     let _caches_the_shader = runtime.instantiate(shader.clone()).unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(
         &mut blackboard,
         "tint",
@@ -170,7 +170,7 @@ fn each_placed_scene_costs_its_node() {
     let samples = profiled_step(
         &mut runtime,
         &mut simulation,
-        &mut system_blackboard(),
+        &mut Blackboard::default(),
         &mut profiler,
     )
     .to_vec();
@@ -244,7 +244,7 @@ fn a_reused_call_is_named_by_the_profile() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     let mut profiler = OpProfiler::new();
     let mut step_with_tint = |blue: f64| {
         set(

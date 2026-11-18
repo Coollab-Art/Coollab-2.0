@@ -15,7 +15,6 @@ use crate::val_displacement2d::*;
 use crate::val_duration::*;
 use crate::val_enum::*;
 use crate::val_event::*;
-use crate::val_frame_index::*;
 use crate::val_frequency::*;
 use crate::val_image_size::*;
 use crate::val_int_vector2::*;
@@ -38,7 +37,6 @@ use crate::val_sdr_color::*;
 use crate::val_signed_normalized::*;
 use crate::val_size2d::*;
 use crate::val_text::*;
-use crate::val_time::*;
 use crate::val_time_point::*;
 use crate::val_vector2::*;
 use crate::val_vector3::*;
@@ -70,8 +68,6 @@ macro_rules! for_each_value_variant {
             Matrix4 => Matrix4Value, Matrix4Metadata;
             Color => ColorValue, ColorMetadata;
             Date => DateValue, DateMetadata;
-            Time => TimeValue, TimeMetadata;
-            FrameIndex => FrameIndexValue, FrameIndexMetadata;
             Text => TextValue, TextMetadata;
             RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
@@ -124,7 +120,7 @@ macro_rules! define_value_types {
         }
 
         impl ValueRef<'_> {
-            /// The variant's name (`"Vector2"`, `"Time"`, ...), for error messages.
+            /// The variant's name (`"Vector2"`, `"TimePoint"`, ...), for error messages.
             pub fn variant_name(&self) -> &'static str {
                 match self {
                     $(ValueRef::$variant(..) => stringify!($variant),)*
@@ -194,7 +190,7 @@ macro_rules! define_value_types {
         }
 
         impl ValueMetadata {
-            /// The variant's name (`"Vector2"`, `"Time"`, ...), for error messages.
+            /// The variant's name (`"Vector2"`, `"TimePoint"`, ...), for error messages.
             pub fn variant_name(&self) -> &'static str {
                 match self {
                     $(ValueMetadata::$variant(..) => stringify!($variant),)*
@@ -253,8 +249,6 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         ValueRef::Matrix4(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Color(value) => hasher.write(bytemuck::bytes_of(value)),
         ValueRef::Date(value) => hasher.write(bytemuck::bytes_of(&value.0)),
-        ValueRef::Time(value) => hasher.write(bytemuck::bytes_of(&value.time_in_nanoseconds_i64())),
-        ValueRef::FrameIndex(value) => hasher.write(bytemuck::bytes_of(&value.frame_index())),
         ValueRef::Text(value) => hash_text(&value.0, hasher),
         ValueRef::RichText(value) => {
             hasher.write_usize(value.0.len());
@@ -326,14 +320,13 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::RelativeDepth(RelativeDepthValue(scalar)) => Ok(*scalar),
         ValueRef::Bool(value) => Ok(if value.0 { 1.0 } else { 0.0 }),
         ValueRef::Event(value) => Ok(if value.triggered() { 1.0 } else { 0.0 }),
-        ValueRef::FrameIndex(value) => Ok(value.frame_index() as f64),
         ValueRef::Enum(value) => value.as_int().map(|as_int| as_int as f64).ok_or_else(|| {
             not_a_number("is not one of its listed options, so it has no underlying number")
         }),
         // Not "can't be a number" but "must not be one implicitly": the unit is
-        // the caller's to choose, via the dedicated time-to-float conversion.
-        ValueRef::Time(_) | ValueRef::TimePoint(_) | ValueRef::Duration(_) => Err(not_a_number(
-            "carries a unit - convert it with a time-to-float node first, to choose the component and the unit",
+        // the caller's to choose.
+        ValueRef::TimePoint(_) | ValueRef::Duration(_) => Err(not_a_number(
+            "carries a unit - convert it to a number first, choosing the unit",
         )),
         ValueRef::Vector2(_)
         | ValueRef::Vector3(_)
@@ -396,19 +389,17 @@ mod tests {
         }
     }
 
-    /// `Time` carries a unit, so it must never coerce implicitly - callers have
-    /// to pick a component and unit via the time-to-float conversion. It is a
-    /// deliberate exclusion, not a missing arm, hence the contrast with `Float`.
+    /// A time carries a unit, so it must never coerce implicitly - callers
+    /// have to pick the unit. It is a deliberate exclusion, not a missing arm,
+    /// hence the contrast with `Number`.
     #[test]
     fn time_does_not_coerce_to_scalar() {
-        let mut time = TimeValue::ZERO;
-        time.set_time_in_nanoseconds_i64(5_000_000_000);
-        let error = value_as_f64(&Value::Time(time))
-            .expect_err("Time must not coerce - the unit is the caller's to choose")
+        let error = value_as_f64(&Value::TimePoint(TimePointValue(5_000_000_000)))
+            .expect_err("a time must not coerce - the unit is the caller's to choose")
             .to_string();
         // The message is a clause a caller prefixes with its own context, so it
         // has to lead with the type name and stay grammatical after a colon.
-        assert!(error.starts_with("Time "), "{error}");
+        assert!(error.starts_with("TimePoint "), "{error}");
         assert_eq!(
             value_as_f64(&Value::Number(NumberValue(5.0))).ok(),
             Some(5.0)

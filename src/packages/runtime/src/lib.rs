@@ -37,10 +37,11 @@ mod prelude;
 mod runtime_handle;
 mod simulation;
 mod storage_buffer_data;
-mod system_variables;
+mod blackboard;
 mod text_data;
 mod vertex_buffer_data;
 mod wall_clock;
+mod clock;
 
 pub use audio::AudioDeviceInfo;
 pub use counters::{Counter, CounterSnapshot};
@@ -66,7 +67,8 @@ pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};
-pub use system_variables::{seeded_blackboard, system_blackboard};
+pub use blackboard::seeded_blackboard;
+pub use clock::Clock;
 pub use wall_clock::wall_clock_date;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio

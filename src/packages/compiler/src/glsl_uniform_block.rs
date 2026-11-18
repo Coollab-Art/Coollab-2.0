@@ -1,19 +1,16 @@
 //! What a GLSL importer (ISF, Shadertoy) declares in the uniform block it
 //! emits, and the builtins they share: each names them its own way (`TIME`,
-//! `iTime`), but declares them here, so the scenes sharing an id scope share
-//! their variables whichever format they are.
+//! `iTime`), but declares them here, each read from the role parameter of
+//! its unit playing its role.
 
-use crate::convert_to_if_needed;
-use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
 use crate::RoleProducers;
-use crate::pin::{IntoOutputPin, OutputPin};
+use crate::convert_to_if_needed;
+use crate::ir::{IrGraph, UboLayout, UniformProducers};
+use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
-use runtime::operations::prelude::*;
-use slots::prelude::*;
-use slots::{Encoding, FloatWidth, InheritedRole, IntWidth};
+use slots::{ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, TimeEncoding};
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
-use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,14 +25,26 @@ pub enum BuiltinUniform {
 impl BuiltinUniform {
     /// The inherited role its value plays, which the unit reading it declares
     /// a parameter of.
-    // TODO(Time) the time builtins become roles too (step 4 of the slots plan).
-    pub fn role(self) -> Option<InheritedRole> {
+    pub fn role(self) -> InheritedRole {
         match self {
-            BuiltinUniform::Date => Some(InheritedRole::CurrentDate),
-            BuiltinUniform::Time
-            | BuiltinUniform::TimeDelta
-            | BuiltinUniform::FrameRate
-            | BuiltinUniform::FrameIndex => None,
+            BuiltinUniform::Time => InheritedRole::Clock(ClockRole::CurrentTime),
+            BuiltinUniform::TimeDelta => InheritedRole::Clock(ClockRole::FrameDelta),
+            BuiltinUniform::FrameRate => InheritedRole::Clock(ClockRole::FrameRate),
+            BuiltinUniform::FrameIndex => InheritedRole::Clock(ClockRole::FrameIndex),
+            BuiltinUniform::Date => InheritedRole::CurrentDate,
+        }
+    }
+
+    /// What the GLSL formats declare it as: times in seconds.
+    fn encoding(self) -> Encoding {
+        match self {
+            BuiltinUniform::Time => Encoding::TimePoint(TimeEncoding::Seconds(FloatWidth::F32)),
+            BuiltinUniform::TimeDelta => Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)),
+            BuiltinUniform::FrameRate => Encoding::Frequency(FloatWidth::F32),
+            // TODO(Time) wrap a frame index past an `i32` rather than refuse
+            // it (`Narrowing::for_role`), after about a year at 60 fps.
+            BuiltinUniform::FrameIndex => Encoding::Integer(IntWidth::I32),
+            BuiltinUniform::Date => Encoding::Vector4(FloatWidth::F32),
         }
     }
 }
@@ -49,23 +58,28 @@ pub fn builtin_roles_read(
 ) -> Vec<InheritedRole> {
     let mut roles = Vec::new();
     for &(builtin, name) in builtins {
-        if let Some(role) = builtin.role()
-            && variables_read.contains(name)
-            && !roles.contains(&role)
-        {
+        let role = builtin.role();
+        if variables_read.contains(name) && !roles.contains(&role) {
             roles.push(role);
         }
     }
     roles
 }
 
-/// The fields of a uniform block, as GLSL declarations, and the producer
-/// feeding each.
+/// The fields of a uniform block, as GLSL declarations, and what each holds.
 #[derive(Default)]
 pub struct GlslUniformBlock {
     /// One `{type} {name};` line per field.
     pub declarations: String,
-    pub producers: UniformProducers,
+    pub fields: Vec<UniformField>,
+}
+
+/// A field of a uniform block: what it holds, as the code declaring it
+/// encodes it, and the producer feeding it.
+pub struct UniformField {
+    pub name: String,
+    pub encoding: Encoding,
+    pub producer: OutputPin<TypedAtConstruction>,
 }
 
 impl GlslUniformBlock {
@@ -75,7 +89,7 @@ impl GlslUniformBlock {
 
     /// Declares the field `name` and records `producer` feeding it, through an
     /// explicit `DtnConvertTo` when its type is not the authoring type
-    /// `encoding` is fed by (a `FrameIndex` feeding an `int`).
+    /// `encoding` is fed by (a date feeding a `vec4`).
     pub fn add_field(
         &mut self,
         graph: &mut IrGraph,
@@ -85,96 +99,58 @@ impl GlslUniformBlock {
     ) -> Result<()> {
         self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
         let producer = convert_to_if_needed(graph, producer, authoring_data_type_of(encoding))?;
-        self.producers.push((name.to_owned(), producer));
+        self.fields.push(UniformField {
+            name: name.to_owned(),
+            encoding,
+            producer,
+        });
         Ok(())
+    }
+
+    /// Declares in `layout`, the block as reflected from the shader, what
+    /// each field holds (`UboLayout::declare_field`), and gives the producer
+    /// of each.
+    pub fn declare_in(self, layout: &mut UboLayout) -> Result<UniformProducers> {
+        self.fields
+            .into_iter()
+            .map(|field| {
+                layout.declare_field(&field.name, field.encoding)?;
+                Ok((field.name, field.producer))
+            })
+            .collect()
     }
 
     /// A field for each of `builtins`, named as the format names it, that
     /// is among the `variables_read` by the shader
     /// (`glsl_utils::unshadowed_variables_read`): only those, since a field
-    /// fed by the time re-renders the shader every frame. `id_scope` scopes
-    /// the variables they read; `roles` plays the roles they read
-    /// (`builtin_roles_read`).
+    /// fed by the time re-renders the shader every frame. `roles` plays the
+    /// roles they read (`builtin_roles_read`).
     pub fn add_builtins(
         &mut self,
         graph: &mut IrGraph,
         variables_read: &HashSet<String>,
         builtins: &[(BuiltinUniform, &str)],
-        id_scope: &str,
         roles: &RoleProducers,
     ) -> Result<()> {
-        // Made on first need, and shared by every field derived from it.
-        let mut time: Option<OutputPin<DtyTime>> = None;
         for &(builtin, name) in builtins {
             if !variables_read.contains(name) {
                 continue;
             }
-            let mut time_component = |graph: &mut IrGraph, component: TimeComponent| {
-                let time = *time.get_or_insert_with(|| time_variable(graph, id_scope));
-                let mut convert = DtnConvertTimeToFloat::new(component, TimeUnit::Seconds);
-                convert.time.connect(time);
-                graph.add_node(convert).into_output_pin()
-            };
-            let (encoding, producer) = match builtin {
-                BuiltinUniform::Time => (
-                    Encoding::Number(FloatWidth::F32),
-                    time_component(graph, TimeComponent::Time),
-                ),
-                BuiltinUniform::TimeDelta => (
-                    Encoding::Number(FloatWidth::F32),
-                    time_component(graph, TimeComponent::DeltaTime),
-                ),
-                // TODO(Time) FrameRate is parked as a stopgap TimeComponent; a
-                // focused Time pass should give it its own derived-value node.
-                BuiltinUniform::FrameRate => (
-                    Encoding::Number(FloatWidth::F32),
-                    time_component(graph, TimeComponent::FrameRate),
-                ),
-                BuiltinUniform::FrameIndex => (
-                    Encoding::Integer(IntWidth::I32),
-                    frame_index_variable(graph, id_scope).into_output_pin(),
-                ),
-                BuiltinUniform::Date => (
-                    Encoding::Vector4(FloatWidth::F32),
-                    roles
-                        .producer_of(&InheritedRole::CurrentDate)
-                        .with_internal_context(|| {
-                            format!("the code reads {name}, but its unit declares no current date")
-                        })?,
-                ),
-            };
-            self.add_field(graph, encoding, name, producer)?;
+            let role = builtin.role();
+            let producer = roles.producer_of(&role).with_internal_context(|| {
+                format!("the code reads {name}, but its unit declares no {role} parameter")
+            })?;
+            self.add_field(graph, builtin.encoding(), name, producer)?;
         }
         Ok(())
     }
 }
 
-fn time_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyTime> {
-    graph.add_node(DtnVariable::<DtyTime>::new(
-        VariableId::stable("Time", id_scope, "TIME"),
-        NamedVariable {
-            name: "Time".to_owned(),
-            value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-        },
-    ))
-}
-
-fn frame_index_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyFrameIndex> {
-    graph.add_node(DtnVariable::<DtyFrameIndex>::new(
-        VariableId::stable("FrameIndex", id_scope, "FRAMEINDEX"),
-        NamedVariable {
-            name: "Frame Index".to_owned(),
-            value: ValueWithMetadata::FrameIndex(
-                FrameIndexValue::ZERO,
-                FrameIndexMetadata::default(),
-            ),
-        },
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::DtnParameterDyn;
+    use runtime::operations::prelude::DataType;
 
     const ISF_NAMES: &[(BuiltinUniform, &str)] = &[
         (BuiltinUniform::Time, "TIME"),
@@ -184,17 +160,20 @@ mod tests {
 
     fn fields_read_by(variables_read: &[&str]) -> Vec<String> {
         let variables_read = variables_read.iter().map(|&name| name.to_owned()).collect();
+        let mut graph = IrGraph::new();
+        let roles = builtin_roles_read(&variables_read, ISF_NAMES)
+            .into_iter()
+            .enumerate()
+            .fold(RoleProducers::new(), |roles, (index, role)| {
+                let parameter = DtnParameterDyn::new(index, DataType::Slot(role.slot_type()));
+                let producer = graph.add_node(parameter);
+                roles.with(role, producer)
+            });
         let mut block = GlslUniformBlock::new();
         block
-            .add_builtins(
-                &mut IrGraph::new(),
-                &variables_read,
-                ISF_NAMES,
-                "scope",
-                &RoleProducers::new(),
-            )
+            .add_builtins(&mut graph, &variables_read, ISF_NAMES, &roles)
             .unwrap();
-        block.producers.into_iter().map(|(name, _)| name).collect()
+        block.fields.into_iter().map(|field| field.name).collect()
     }
 
     /// A field fed by the time re-renders the shader every frame.

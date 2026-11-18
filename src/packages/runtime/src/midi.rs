@@ -370,8 +370,6 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::TimePoint(_, _)
         | ValueWithMetadata::Duration(_, _)
         | ValueWithMetadata::Date(_, _)
-        | ValueWithMetadata::Time(_, _)
-        | ValueWithMetadata::FrameIndex(_, _)
         | ValueWithMetadata::Text(_, _)
         | ValueWithMetadata::Path(_, _)
         | ValueWithMetadata::ImageSize(_, _)

@@ -16,7 +16,8 @@ use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
 use std::collections::HashSet;
-use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
+use slots::Encoding;
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
@@ -167,6 +168,28 @@ impl ShaderInterface {
             },
             inputs,
         ))
+    }
+
+    /// Declares what the uniform field `name` holds (`UboLayout::declare_field`),
+    /// and gives its pin of `inputs` that type.
+    pub(crate) fn declare_ubo_field(
+        &mut self,
+        inputs: &mut [InputPin<TypedAtConstruction>],
+        name: &str,
+        encoding: Encoding,
+    ) -> Result<()> {
+        let ubo = self
+            .ubos
+            .iter_mut()
+            .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
+            .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
+        ubo.layout.declare_field(name, encoding)?;
+        let pin = inputs
+            .iter_mut()
+            .find(|pin| pin.name == name)
+            .with_internal_context(|| format!("no pin of the field '{name}'"))?;
+        *pin = InputPin::new_typed(name, authoring_data_type_of(encoding));
+        Ok(())
     }
 
     /// The bindings the shader writes, in group/binding order.

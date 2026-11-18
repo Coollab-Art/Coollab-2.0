@@ -6,7 +6,7 @@
 
 use crate::graph::Key;
 use crate::operations::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use utils::{OptionExt, Result, internal_error};
 use variables::prelude::{NamedVariable, VariableId};
@@ -90,22 +90,6 @@ impl Module {
         }
         Ok(variables)
     }
-
-    /// The variables `id` and every function it calls, transitively, declare.
-    pub fn variables_of(&self, id: FunctionId) -> Result<Vec<VariableId>> {
-        let mut variables = Vec::new();
-        let mut to_visit = vec![id];
-        let mut visited = HashSet::new();
-        while let Some(id) = to_visit.pop() {
-            if !visited.insert(id) {
-                continue;
-            }
-            let function = self.function(id)?;
-            variables.extend(function.variables.iter().map(|(id, _)| id.clone()));
-            to_visit.extend(function.callees()?);
-        }
-        Ok(variables)
-    }
 }
 
 /// The functions of a module being built: a function is added only once
@@ -170,7 +154,7 @@ impl ModuleBuilder {
 mod tests {
     use super::*;
     use crate::operations::input_pin::InputPin;
-    use slots::prelude::{TimeMetadata, TimeValue, ValueWithMetadata};
+    use slots::prelude::{NumberMetadata, NumberValue, ValueWithMetadata};
     use std::collections::BTreeMap;
 
     fn calling(callee: FunctionId) -> Function {
@@ -193,27 +177,27 @@ mod tests {
     }
 
     /// A module whose entry and one other function each declare the variable
-    /// `TIME` of `trail.fs`, the other's named `other_name`.
-    fn declaring_time_twice(other_name: &str) -> Module {
-        let time = |name: &str| {
+    /// `speed` of `trail.fs`, the other's named `other_name`.
+    fn declaring_speed_twice(other_name: &str) -> Module {
+        let speed = |name: &str| {
             (
-                VariableId::stable("Time", "trail.fs", "TIME"),
+                VariableId::stable("Speed", "trail.fs", "speed"),
                 NamedVariable {
                     name: name.to_owned(),
-                    value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
+                    value: ValueWithMetadata::Number(NumberValue(1.0), NumberMetadata::default()),
                 },
             )
         };
         let mut module = ModuleBuilder::new();
         module
             .add(Function {
-                variables: vec![time(other_name)],
+                variables: vec![speed(other_name)],
                 ..Function::default()
             })
             .unwrap();
         let entry = Function {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
-            variables: vec![time("Time")],
+            variables: vec![speed("Speed")],
             ..Function::default()
         };
         module.finish(entry).unwrap()
@@ -223,13 +207,13 @@ mod tests {
     /// blackboard requires.
     #[test]
     fn a_variable_two_functions_declare_is_one_variable() {
-        let module = declaring_time_twice("Time");
+        let module = declaring_speed_twice("Speed");
         assert_eq!(module.all_variables().unwrap().len(), 1);
     }
 
     #[test]
     fn two_differing_declarations_of_one_variable_are_refused() {
-        assert!(declaring_time_twice("Other").all_variables().is_err());
+        assert!(declaring_speed_twice("Other").all_variables().is_err());
     }
 
     #[test]

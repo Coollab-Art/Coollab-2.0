@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use utils::{OptionExt, ResultExt, user_error};
 use variables::prelude::*;
 
-/// Keys in `overrides` can be exact variable IDs (e.g. `/Exposed/global_time_speed`) or the
+/// Keys in `overrides` can be exact variable IDs or the
 /// display name (i.e. the LABEL, or the NAME if there is no LABEL). An unmatched
 /// key is a hard error (a typo'd override key would otherwise silently do
 /// nothing): the message lists the registered variables to guide the author.
@@ -141,7 +141,8 @@ fn apply_json_to_value(
         }
         ValueWithMetadata::TimePoint(TimePointValue(nanoseconds), _)
         | ValueWithMetadata::Duration(DurationValue(nanoseconds), _) => {
-            *nanoseconds = seconds_to_nanoseconds(number(json_value, "time")?);
+            // A time is written in seconds.
+            *nanoseconds = (number(json_value, "time")? * 1e9).round() as i64;
         }
         ValueWithMetadata::SdrColor(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "SdrColor")?;
@@ -195,18 +196,6 @@ fn apply_json_to_value(
         ValueWithMetadata::Date(value, _meta) => {
             // [year, month, day, seconds].
             value.0 = glam::DVec4::from_array(floats(json_value, "Date")?);
-        }
-        ValueWithMetadata::Time(value, _meta) => {
-            let seconds = json_value.as_f64().with_context(|| {
-                format!("Expected a number for Time variable, got {json_value}")
-            })?;
-            value.set_time_in_nanoseconds_i64(seconds_to_nanoseconds(seconds));
-        }
-        ValueWithMetadata::FrameIndex(value, _meta) => {
-            let frame_index = json_value.as_i64().with_context(|| {
-                format!("Expected an integer for FrameIndex variable, got {json_value}")
-            })?;
-            value.set_frame_index(frame_index);
         }
         ValueWithMetadata::Text(value, _meta) => {
             value.0 = json_value

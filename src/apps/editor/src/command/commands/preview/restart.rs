@@ -7,8 +7,8 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Start the preview over, as it was compiled: its feedback trails and its
-/// other states emptied, its Time and FrameIndex back to 0. Unlike a
-/// recompile, which keeps the states and only resets Time and FrameIndex.
+/// other states emptied, its clock back to frame 0. Unlike a recompile, which
+/// keeps both.
 #[derive(Deserialize, JsonSchema)]
 pub struct Restart;
 

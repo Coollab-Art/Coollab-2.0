@@ -6,7 +6,7 @@
 //! `248-Scenes Declare Slots.md`.
 
 use runtime::operations::prelude::DataType;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, SlotType};
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, SlotType, TimeEncoding};
 use utils::{Result, unsupported_error};
 
 /// Errors for an encoding no uniform holds (a 64-bit width, a text).
@@ -14,7 +14,10 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
     use FloatWidth::F32;
     use IntWidth::{I32, U32};
     Ok(match encoding {
-        Encoding::Number(F32) => "float",
+        Encoding::Number(F32)
+        | Encoding::Frequency(F32)
+        | Encoding::TimePoint(TimeEncoding::Seconds(F32))
+        | Encoding::Duration(TimeEncoding::Seconds(F32)) => "float",
         Encoding::Integer(I32) => "int",
         // TODO(PinSemantic) `Bool` and `Event` reach a field only once
         // reflection can declare one: it sees a `uint`, an `Integer`.

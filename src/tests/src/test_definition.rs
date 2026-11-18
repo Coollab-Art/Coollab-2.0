@@ -3,7 +3,7 @@
 use crate::Result;
 use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
-use runtime::Counter;
+use runtime::{Clock, Counter};
 use serde::Deserialize;
 use slots::InheritedRole;
 use slots::prelude::{DateValue, ImageSizeValue, Value};
@@ -184,22 +184,19 @@ pub struct TestInputs {
 }
 
 impl TestInputs {
-    /// What the driver gives for `role`.
-    pub fn role_value(&self, role: &InheritedRole) -> utils::Result<Value> {
+    /// What the driver gives for `role`, on the frame of `clock`.
+    pub fn role_value(&self, role: &InheritedRole, clock: &Clock) -> utils::Result<Value> {
         match role {
+            InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
             InheritedRole::RenderSize { .. } => self
                 .render_size
                 .map(|size| Value::ImageSize(ImageSizeValue(size)))
                 .context("the scene reads the render size, but it outputs a value, so it has none")
                 .fix("output an image, or read no render size"),
             InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
-            // TODO(Time) the test clock gives these.
-            InheritedRole::CurrentTime
-            | InheritedRole::FrameDelta
-            | InheritedRole::FrameIndex
-            | InheritedRole::FrameRate
-            | InheritedRole::TimeJump
-            | InheritedRole::TickProgress => {
+            // TODO(Time) a call stepped at a fixed rate gives it, from the
+            // ticks it runs (step 4b of the slots plan).
+            InheritedRole::TickProgress => {
                 Err(utils::unsupported_error!("the tests give no {role} yet"))
             }
         }

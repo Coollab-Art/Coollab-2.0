@@ -372,8 +372,15 @@ impl Runtime {
         Ok(())
     }
 
-    /// Steps `simulation` by the real time elapsed since its last step: see
-    /// [`Self::step_by`].
+    /// Runs what moves the simulation - its sinks, a switcher's selection -
+    /// and its output, given what `roles` gives (the frame of the clock its
+    /// driver runs it on, `Clock`), which a render given the same then finds
+    /// done. The one call that changes a simulation: once per frame, before
+    /// rendering it. Under [`Await`], a step after one that was pending
+    /// finishes it instead, so its driver gives the same frame again
+    /// (`M::is_pending`). With a `profiler`, what became of each op is
+    /// measured into it. See `223-Step and Render.md`.
+    #[instrument(skip_all)]
     pub fn step<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
@@ -381,32 +388,10 @@ impl Runtime {
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
-        let real_delta = simulation.take_real_delta();
-        self.step_by::<M>(simulation, variables, real_delta, roles, profiler)
-    }
-
-    /// Advances the clocks (`Simulation::advance_clocks`), then runs what
-    /// moves the simulation - its sinks, a switcher's selection - and its
-    /// output, given what `roles` gives, which a render given the same then
-    /// finds done. The one call that changes a simulation: once per frame,
-    /// before rendering it. Under [`Await`], a step after one that was pending finishes it
-    /// instead: it advances no clock, and `real_delta` is ignored. With a
-    /// `profiler`, what became of each op is measured into it. See
-    /// `223-Step and Render.md`.
-    #[instrument(skip_all)]
-    pub fn step_by<M: EvaluationMode>(
-        &mut self,
-        simulation: &mut Simulation,
-        variables: &mut dyn VariableStore,
-        real_delta: Duration,
-        roles: RoleProvider<'_>,
-        profiler: Option<&mut OpProfiler>,
-    ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
         if begins {
             // A failed step leaves no warning of the last one standing.
             simulation.warnings.clear();
-            simulation.advance_clocks(variables, real_delta)?;
             self.store.begin_step();
         }
         let generation = simulation.generation;

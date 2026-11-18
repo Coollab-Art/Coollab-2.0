@@ -179,8 +179,7 @@ fn restarting_before_anything_compiled_is_unavailable() {
 /// How far the trail got: the red of its buffer, which rises by about 4
 /// each step it kept. A pixel, against `guidelines/editor.md`'s "assert
 /// logical facts", on purpose: the state kept or emptied lives in a GPU
-/// buffer, only observable in what it renders, and Time and FrameIndex
-/// restart either way. The tests compare it with itself, so a restyle of the
+/// buffer, only observable in what it renders. The tests compare it with itself, so a restyle of the
 /// trail keeps them meaningful.
 fn trail_red(editor: &mut TestEditor, trail: NodeId) -> u8 {
     render(editor, trail).get_pixel(0, 0).0[0]

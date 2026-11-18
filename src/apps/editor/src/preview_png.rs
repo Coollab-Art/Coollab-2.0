@@ -36,6 +36,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
         let rendered = task
             .gpu(
                 move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingReadback>> {
+                    let clock = lane.last_clock();
                     let GpuLane {
                         runtime,
                         simulation,
@@ -50,7 +51,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                         .render::<Await>(
                             simulation,
                             blackboard,
-                            &role_values(size, date),
+                            &role_values(size, date, clock),
                             None,
                         )?
                         .try_map(|image| {
@@ -210,8 +211,8 @@ impl Task for ExportPng {
 
 /// The previewed node's output as a PNG: the last frame, whose readback was
 /// submitted when `preview.screenshot` ran, or one `render.image` renders at
-/// a size. Time is not stepped: a rendered frame shows the instant the
-/// preview shows.
+/// a size. Time is not stepped: a rendered frame shows the frame of the
+/// preview's clock it shows.
 pub enum GraphPng {
     LastFrame(PendingReadback),
     Render { size: ImageSize },

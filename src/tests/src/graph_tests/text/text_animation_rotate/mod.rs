@@ -8,9 +8,8 @@ use crate::graph_tests::text::default_font;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::DtnRenderText;
-use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
+use runtime::operations::prelude::TextAlign;
 use slots::prelude::*;
-use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -35,23 +34,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(rich_text)
     };
 
-    let time = {
-        let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            VariableId("time".to_owned()),
-            NamedVariable {
-                name: "time".to_owned(),
-                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-            },
-        ));
-        let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-        convert.time.connect(time);
-        graph.add_node(convert)
-    };
-
     let animated_text = {
         let mut animate = DtnAnimateTextRotate::new();
         animate.text.connect(rich_text);
-        animate.time.connect(time);
         animate
             .duration
             .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))));

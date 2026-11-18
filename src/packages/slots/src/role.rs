@@ -28,12 +28,8 @@ pub enum Role {
 /// after it and has its type.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InheritedRole {
-    CurrentTime,
-    FrameDelta,
-    FrameIndex,
-    FrameRate,
-    /// Fires on the frame after a seek or a loop.
-    TimeJump,
+    /// A part of the clock its caller runs it on.
+    Clock(ClockRole),
     CurrentDate,
     /// The size its caller asks `for_outputs` to render at. An empty
     /// `for_outputs` means the scene's only image output.
@@ -43,6 +39,22 @@ pub enum InheritedRole {
     /// How far between two ticks the frame falls, for a scene stepped at a
     /// fixed rate to interpolate.
     TickProgress,
+}
+
+/// The parts of a clock, which every driver answers alike from the clock it
+/// holds.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum ClockRole {
+    CurrentTime,
+    /// How far time moved since the last frame: 0 on the first, while
+    /// paused, and on a jump.
+    FrameDelta,
+    FrameIndex,
+    /// The frames per second its driver runs at, not one over the delta: it
+    /// stays while paused.
+    FrameRate,
+    /// Fires on the frame after a seek or a loop.
+    TimeJump,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -152,11 +164,7 @@ impl InheritedRole {
     /// What a slot added to play this role is called.
     pub fn slot_id(&self) -> &'static str {
         match self {
-            InheritedRole::CurrentTime => "current_time",
-            InheritedRole::FrameDelta => "frame_delta",
-            InheritedRole::FrameIndex => "frame_index",
-            InheritedRole::FrameRate => "frame_rate",
-            InheritedRole::TimeJump => "time_jump",
+            InheritedRole::Clock(role) => role.slot_id(),
             InheritedRole::CurrentDate => "current_date",
             InheritedRole::RenderSize { .. } => "render_size",
             InheritedRole::TickProgress => "tick_progress",
@@ -166,11 +174,7 @@ impl InheritedRole {
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
         SlotType::single(match self {
-            InheritedRole::CurrentTime => TypeKind::TimePoint,
-            InheritedRole::FrameDelta => TypeKind::Duration,
-            InheritedRole::FrameIndex => TypeKind::Integer,
-            InheritedRole::FrameRate => TypeKind::Frequency,
-            InheritedRole::TimeJump => TypeKind::Event,
+            InheritedRole::Clock(role) => role.kind(),
             InheritedRole::CurrentDate => TypeKind::Date,
             InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
             InheritedRole::TickProgress => TypeKind::Normalized,
@@ -180,14 +184,42 @@ impl InheritedRole {
     /// The 64-bit form a driver gives its value in.
     pub fn driver_encoding(&self) -> Encoding {
         match self {
-            InheritedRole::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            InheritedRole::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            InheritedRole::FrameIndex => Encoding::Integer(IntWidth::I64),
-            InheritedRole::FrameRate => Encoding::Frequency(FloatWidth::F64),
-            InheritedRole::TimeJump => Encoding::Event(BoolWidth::Native),
+            InheritedRole::Clock(role) => role.driver_encoding(),
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
             InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
+        }
+    }
+}
+
+impl ClockRole {
+    pub fn slot_id(self) -> &'static str {
+        match self {
+            ClockRole::CurrentTime => "current_time",
+            ClockRole::FrameDelta => "frame_delta",
+            ClockRole::FrameIndex => "frame_index",
+            ClockRole::FrameRate => "frame_rate",
+            ClockRole::TimeJump => "time_jump",
+        }
+    }
+
+    pub fn kind(self) -> TypeKind {
+        match self {
+            ClockRole::CurrentTime => TypeKind::TimePoint,
+            ClockRole::FrameDelta => TypeKind::Duration,
+            ClockRole::FrameIndex => TypeKind::Integer,
+            ClockRole::FrameRate => TypeKind::Frequency,
+            ClockRole::TimeJump => TypeKind::Event,
+        }
+    }
+
+    pub fn driver_encoding(self) -> Encoding {
+        match self {
+            ClockRole::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
+            ClockRole::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            ClockRole::FrameIndex => Encoding::Integer(IntWidth::I64),
+            ClockRole::FrameRate => Encoding::Frequency(FloatWidth::F64),
+            ClockRole::TimeJump => Encoding::Event(BoolWidth::Native),
         }
     }
 }
@@ -325,8 +357,8 @@ mod tests {
     #[test]
     fn a_role_constrains_its_type_but_an_archetype_part_does_not() {
         let time = SlotType::single(TypeKind::TimePoint);
-        assert!(Role::Inherited(InheritedRole::CurrentTime).accepts(&time));
-        assert!(!Role::Inherited(InheritedRole::FrameDelta).accepts(&time));
+        assert!(Role::Inherited(InheritedRole::Clock(ClockRole::CurrentTime)).accepts(&time));
+        assert!(!Role::Inherited(InheritedRole::Clock(ClockRole::FrameDelta)).accepts(&time));
         let text = SlotType::single(TypeKind::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
         let mask = SlotType::image(TypeKind::Normalized);

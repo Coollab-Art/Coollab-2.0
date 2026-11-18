@@ -62,13 +62,13 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         ))
     }
 
-    /// `id_scope` labels the load: an image declares no ids. Quick: the
+    /// `scene_name` labels the load: an image declares no ids. Quick: the
     /// image is read when the module runs.
-    async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         let mut graph = DataGraph::new();
         let path = graph.add_node(DtnConstant::new(PathValue::new(self.image.path.clone())));
         let mut load = DtnLoadImage::new();
-        load.label = Some(id_scope.to_owned());
+        load.label = Some(scene_name.to_owned());
         load.content_hash = self.image.content_hash;
         load.path.connect(path);
         let image = graph.add_node(load);

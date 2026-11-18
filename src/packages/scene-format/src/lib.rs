@@ -52,14 +52,12 @@ pub trait SceneFormat:
     /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
     /// for the app to show.
     ///
-    /// `id_scope` scopes the ids of the variables the scene's function
-    /// declares (an ISF's `TIME`): two scenes compiled with the same one
-    /// share them. The ids of its states (a `PERSISTENT` buffer) are not
-    /// scoped: each only has to be unique within the function, each call
-    /// keeping its own.
+    /// `scene_name` labels what it compiles to (its passes, its loads). The
+    /// ids of its states (a `PERSISTENT` buffer) need no scope: each only has
+    /// to be unique within the function, each call keeping its own.
     fn compile(
         &self,
-        id_scope: &str,
+        scene_name: &str,
         task: &TaskContext,
     ) -> impl Future<Output = Result<(Module, Vec<Error>)>> + Send;
 }

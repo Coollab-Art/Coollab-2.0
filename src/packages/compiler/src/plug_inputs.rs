@@ -94,7 +94,7 @@ pub fn plug_unwired_image_inputs_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{IrGraph, IrNode, VariableOrigin};
+    use crate::ir::{IrGraph, IrNode};
     use crate::pin::{InputPin, TypedAtConstruction};
     use runtime::operations::prelude::DataType;
     use slots::prelude::*;
@@ -116,12 +116,7 @@ mod tests {
             .nodes
             .iter()
             .filter_map(|node| match node {
-                IrNode::Variable(source) => match &source.origin {
-                    VariableOrigin::Declared(variable) => {
-                        Some((source.id.clone(), (**variable).clone()))
-                    }
-                    VariableOrigin::Ambient => None,
-                },
+                IrNode::Variable(source) => Some((source.id.clone(), (*source.variable).clone())),
                 _ => None,
             })
             .collect()

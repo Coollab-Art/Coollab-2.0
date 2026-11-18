@@ -15,11 +15,11 @@ use compiler::ir::*;
 use compiler::pin::*;
 use compiler::shader_interface::BindGroupLayouts;
 use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
-use compiler::{RoleProducers, connect_role_inputs, convert_to_if_needed};
+use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_to_if_needed};
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::InheritedRole;
+use slots::{Encoding, FloatWidth, InheritedRole};
 use slots::prelude::*;
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
@@ -81,7 +81,7 @@ pub(super) fn compute_render_size_fields(passes: &[isf::Pass]) -> RenderSizeFiel
 /// The state of one ISF's expansion in flight, which its graph-building steps
 /// share. Deliberately not `Dtn*` nodes - see `157-Shared Compiler Helpers.md`.
 pub(super) struct IsfExpansion<'a> {
-    id_scope: &'a str,
+    scene_name: &'a str,
     passes: &'a [isf::Pass],
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
@@ -92,7 +92,7 @@ pub(super) struct IsfExpansion<'a> {
 
 impl<'a> IsfExpansion<'a> {
     pub(super) fn new(
-        id_scope: &'a str,
+        scene_name: &'a str,
         passes: &'a [isf::Pass],
         shared_image_entries: &'a [SharedImageEntry],
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
@@ -100,9 +100,9 @@ impl<'a> IsfExpansion<'a> {
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
         let render_size_expressions =
-            create_render_size_expressions(id_scope, passes, input_producers, render_size, graph)?;
+            create_render_size_expressions(scene_name, passes, input_producers, render_size, graph)?;
         Ok(Self {
-            id_scope,
+            scene_name,
             passes,
             shared_image_entries,
             render_size_expressions,
@@ -119,7 +119,7 @@ impl<'a> IsfExpansion<'a> {
 /// `input_producers` feeds each ISF input, by name.
 /// See `100-Render Pass Output Size Pin.md`.
 fn create_render_size_expressions(
-    id_scope: &str,
+    scene_name: &str,
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     render_size: OutputPin<DtyImageSize>,
@@ -132,8 +132,8 @@ fn create_render_size_expressions(
             continue;
         }
         let label = match (&pass.WIDTH, &pass.HEIGHT) {
-            (Some(width), Some(height)) => format!("RENDERSIZE ({width}, {height}) ({id_scope})"),
-            _ => format!("RENDERSIZE ({id_scope})"),
+            (Some(width), Some(height)) => format!("RENDERSIZE ({width}, {height}) ({scene_name})"),
+            _ => format!("RENDERSIZE ({scene_name})"),
         };
         let size_expression = {
             let mut expression =
@@ -167,21 +167,23 @@ fn create_render_size_expressions(
 impl IsfExpansion<'_> {
     pub(super) fn add_shared_ubo(
         &mut self,
-        mut uniforms: UniformProducers,
+        mut uniforms: GlslUniformBlock,
         output_render_size_fields: &[(String, RenderSizeKey)],
         fragment_module: &naga::Module,
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
         // Size fields are declared `vec2` but produced as `ImageSize`; the explicit
         // `ImageSize -> Vec2` convert is inserted here (`convert_to_if_needed`).
-        let id_scope = self.id_scope;
+        let scene_name = self.scene_name;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
-            image_size.label = Some(format!("Size of '{}' ({id_scope})", entry.name));
+            image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
-            uniforms.push((
-                size_field_name(&entry.name),
-                convert_to_if_needed(self.graph, producer, DataType::VECTOR2)?,
-            ));
+            uniforms.add_field(
+                self.graph,
+                Encoding::Vector2(FloatWidth::F32),
+                &size_field_name(&entry.name),
+                producer,
+            )?;
         }
         // A TARGET several passes render into gets one field, sized as the last
         // of them renders it: what its persistent state keeps.
@@ -191,34 +193,31 @@ impl IsfExpansion<'_> {
             if !sized_targets.insert(target) {
                 continue;
             }
-            uniforms.push((
-                size_field_name(target),
-                convert_to_if_needed(
-                    self.graph,
-                    self.render_size_expressions[&render_size_key(pass)],
-                    DataType::VECTOR2,
-                )?,
-            ));
+            uniforms.add_field(
+                self.graph,
+                Encoding::Vector2(FloatWidth::F32),
+                &size_field_name(target),
+                self.render_size_expressions[&render_size_key(pass)],
+            )?;
         }
         // Output (no-TARGET) passes render to the graph output at their own render
         // size; each distinct one contributes a RENDERSIZE field fed by that size.
         for (field, key) in output_render_size_fields {
-            uniforms.push((
-                field.clone(),
-                convert_to_if_needed(
-                    self.graph,
-                    self.render_size_expressions[key],
-                    DataType::VECTOR2,
-                )?,
-            ));
+            uniforms.add_field(
+                self.graph,
+                Encoding::Vector2(FloatWidth::F32),
+                field,
+                self.render_size_expressions[key],
+            )?;
         }
 
-        if uniforms.is_empty() {
+        if uniforms.fields.is_empty() {
             return Ok(None);
         }
-        let layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
+        let mut layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
+        let uniforms = uniforms.declare_in(&mut layout)?;
         let mut ubo = DtnUniformBuffer::new(layout);
-        ubo.label = Some(format!("Shared UBO ({id_scope})"));
+        ubo.label = Some(format!("Shared UBO ({scene_name})"));
         ubo.connect_uniforms(uniforms)?;
         Ok(Some(self.graph.add_node(ubo)))
     }
@@ -233,7 +232,7 @@ impl IsfExpansion<'_> {
         shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
     ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
         let Self {
-            id_scope,
+            scene_name,
             passes,
             shared_image_entries,
             render_size_expressions,
@@ -252,7 +251,7 @@ impl IsfExpansion<'_> {
             (&compiled_passes.fragment[0], wgpu::ShaderStages::FRAGMENT),
         ])?;
         let layouts =
-            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{id_scope}'"));
+            BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{scene_name}'"));
         let shared_bindings =
             add_shared_bindings(graph, &layouts, shared_image_entries, shared_ubo)?;
         let mut buffers = NamedBufferReads::new(graph, named_buffers, render_size)?;
@@ -273,7 +272,7 @@ impl IsfExpansion<'_> {
                 Some(target) => buffers.named(target)?.format,
                 None => pass_output_format(pass),
             };
-            let label = pass_label(id_scope, passes, pass_index);
+            let label = pass_label(scene_name, passes, pass_index);
 
             // Group 0 is shared; group 1 (named-buffer textures) is per-pass,
             // because a buffer's producer depends on which passes ran before
@@ -319,16 +318,16 @@ impl IsfExpansion<'_> {
     }
 }
 
-fn pass_label(id_scope: &str, passes: &[isf::Pass], pass_index: usize) -> String {
+fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> String {
     if passes.len() == 1 {
-        return format!("'{id_scope}'");
+        return format!("'{scene_name}'");
     }
     let target_suffix = passes
         .get(pass_index)
         .and_then(|pass| pass.TARGET.as_ref())
         .map(|target| format!(" ({target})"))
         .unwrap_or_default();
-    format!("'{id_scope}' Pass {pass_index}{target_suffix}")
+    format!("'{scene_name}' Pass {pass_index}{target_suffix}")
 }
 
 /// Group 0's bindings: its producers are all shared nodes (the single UBO +

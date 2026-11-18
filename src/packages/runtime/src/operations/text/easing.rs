@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::prelude::{RichChar, RichTextValue, Value};
+use slots::prelude::{RichChar, RichTextValue, TimePointValue, Value};
 
 /// The output of a text animation op: `text` with `animate` called on each
 /// of its characters with its eased progress (`staggered_ease_out_cubic`),
@@ -8,13 +8,14 @@ use slots::prelude::{RichChar, RichTextValue, Value};
 pub fn animate_staggered(
     ctx: &GpuContext,
     text: &InputPin<DtyRichText>,
-    time: &InputPin<DtyNumber>,
+    current_time: &InputPin<DtyTimePoint>,
     duration: &InputPin<DtyNumber>,
     delay_per_char: &InputPin<DtyNumber>,
     mut animate: impl FnMut(&mut RichChar, f32),
 ) -> Result<ExecuteOutcome> {
     let RichTextValue(mut text) = ctx.resolve(text)?;
-    let time = ctx.resolve(time)?.0 as f32;
+    let TimePointValue(nanoseconds) = ctx.resolve(current_time)?;
+    let time = (nanoseconds as f64 / 1e9) as f32;
     let duration = ctx.resolve(duration)?.0 as f32;
     let delay_per_char = ctx.resolve(delay_per_char)?.0 as f32;
     let visible = text

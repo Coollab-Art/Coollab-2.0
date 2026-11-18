@@ -8,9 +8,8 @@ use crate::graph_tests::text::default_font;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::text::DtnRenderText;
-use runtime::operations::prelude::{DtyTime, TextAlign, TimeComponent, TimeUnit};
+use runtime::operations::prelude::TextAlign;
 use slots::prelude::*;
-use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -37,19 +36,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(rich_text)
     };
 
-    let time = {
-        let time = graph.add_node(DtnVariable::<DtyTime>::new(
-            VariableId("time".to_owned()),
-            NamedVariable {
-                name: "time".to_owned(),
-                value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-            },
-        ));
-        let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-        convert.time.connect(time);
-        graph.add_node(convert)
-    };
-
     // Shared by both animate nodes.
     let duration = graph.add_node(DtnConstant::new(NumberValue(1.0)));
     let delay_per_char = graph.add_node(DtnConstant::new(NumberValue(0.1)));
@@ -57,7 +43,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let falling_text = {
         let mut animate = DtnAnimateTextFall::new();
         animate.text.connect(rich_text);
-        animate.time.connect(time);
         animate.duration.connect(duration);
         animate.delay_per_char.connect(delay_per_char);
         animate
@@ -69,7 +54,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let animated_text = {
         let mut animate = DtnAnimateTextRotate::new();
         animate.text.connect(falling_text);
-        animate.time.connect(time);
         animate.duration.connect(duration);
         animate.delay_per_char.connect(delay_per_char);
         animate

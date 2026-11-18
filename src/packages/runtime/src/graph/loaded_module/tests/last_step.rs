@@ -20,7 +20,7 @@ fn settled_tinted() -> (Runtime, Simulation, Blackboard) {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(&mut blackboard, "tint", tint(0.0));
     for _ in 0..2 {
         step_and_render(&mut runtime, &mut simulation, &mut blackboard);
@@ -75,7 +75,7 @@ fn a_render_at_another_size_than_its_step_decides() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     for _ in 0..3 {
         step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     }
@@ -125,7 +125,7 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set(&mut blackboard, "tint", tint(0.0));
     for _ in 0..3 {
         step(&mut runtime, &mut simulation, &mut blackboard);

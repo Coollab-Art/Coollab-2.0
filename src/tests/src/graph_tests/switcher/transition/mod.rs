@@ -20,42 +20,31 @@ use compiler::gpu_helpers::{
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
-    DtyImage, DtyInteger, DtyNumber, DtyTime, MipmapMode, RoundingMode, SamplerAddressModes,
-    SamplerFilter, TimeComponent, TimeUnit,
+    DataType, DtyImage, DtyInteger, DtyNumber, MipmapMode, RoundingMode, SamplerAddressModes,
+    SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use variables::prelude::{NamedVariable, VariableId};
+use slots::{ClockRole, InheritedRole};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let time = graph.add_node(DtnVariable::<DtyTime>::new(
-        VariableId("time".to_owned()),
-        NamedVariable {
-            name: "time".to_owned(),
-            value: ValueWithMetadata::Time(TimeValue::ZERO, TimeMetadata::default()),
-        },
-    ));
-
     let mut switcher = DtnSwitcher::new();
-    let scene_index = scene_index_over_time(&mut graph, time)?;
+    let scene_index = scene_index_over_time(&mut graph)?;
     switcher.active_scene.connect(scene_index);
-    switcher
-        .reset_time_on_scene_change
-        .connect(graph.add_node(DtnConstant::new(BoolValue(true))));
     for color in [
         ColorValue::new(1.0, 0.0, 0.0, 1.0),
         ColorValue::new(0.0, 0.0, 1.0, 1.0),
     ] {
         switcher.add_scene(Box::new(flat_color_scene(color)));
     }
-    // The clock and the duration exist only once there is a transition, and are
-    // reached by name like any pin a node builds rather than declares.
+    // The duration exists only once there is a transition, and is reached by
+    // name like any pin a node builds rather than declares; the current time
+    // its progress is measured against is the graph's own, forwarded.
     switcher.set_transition(Some(Box::new(crossfade()?)));
-    switcher.input_pin("time")?.connect(time)?;
     switcher
         .input_pin("transition_duration")?
         .connect(graph.add_node(DtnConstant::new(NumberValue(0.25))))?;
@@ -65,20 +54,19 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// `floor(time * 2)`, as an Int - the scene changes every half second, which
-/// puts a switch inside a short test run.
-fn scene_index_over_time(
-    graph: &mut DataGraph,
-    time: OutputPin<DtyTime>,
-) -> Result<OutputPin<DtyInteger>> {
-    let seconds = {
-        let mut convert = DtnConvertTimeToFloat::new(TimeComponent::Time, TimeUnit::Seconds);
-        convert.time.connect(time);
+/// `floor(frame_index / 30)`, as an Int - the scene changes every half
+/// second at the tests' 60 frames per second, which puts a switch inside a
+/// short test run.
+fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>> {
+    let frame_index = {
+        let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
+        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
+        convert.input.connect(frame_index)?;
         graph.add_node(convert)
     };
     let index = {
-        let mut expression = DtnMathExpression::new("{seconds} * 2");
-        expression.input_pin("seconds")?.connect(seconds)?;
+        let mut expression = DtnMathExpression::new("{frame_index} / 30");
+        expression.input_pin("frame_index")?.connect(frame_index)?;
         graph.add_node(expression)
     };
     let mut to_int = DtnConvertFloatToInt::new(RoundingMode::Floor);

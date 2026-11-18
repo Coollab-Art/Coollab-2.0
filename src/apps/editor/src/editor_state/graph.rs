@@ -20,7 +20,9 @@ use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
-use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
+use runtime::{
+    Clock, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard,
+};
 use scene_format::CallableScenes;
 use slots::InheritedRole;
 use slots::prelude::{DateValue, ImageSizeValue, Value};
@@ -376,6 +378,11 @@ impl EditorState {
         self.gpu_lane
             .runtime
             .set_memory_budget_override(CACHE_TINY_BUDGET.is_on().then_some(TINY_BUDGET_IN_BYTES));
+        if self.gpu_lane.simulation.is_none() {
+            self.preview_captures.no_frame();
+            return Ok(()); // Nothing compiled yet.
+        }
+        let clock = self.gpu_lane.next_clock();
         let GpuLane {
             runtime,
             simulation,
@@ -383,8 +390,7 @@ impl EditorState {
             ..
         } = &mut self.gpu_lane;
         let Some(simulation) = simulation else {
-            self.preview_captures.no_frame();
-            return Ok(()); // Nothing compiled yet.
+            return Ok(());
         };
         // A frame every frame: what is loading shows what stands in for it.
         // TODO(Profiling) Capture the next export too, a Gpu-lane task of its own (`236-GPU Captures.md`).
@@ -392,7 +398,7 @@ impl EditorState {
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
         // Once per frame: the render must find what the step made.
-        let roles = role_values(render_size, runtime::wall_clock_date());
+        let roles = role_values(render_size, runtime::wall_clock_date(), clock);
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped.and_then(|_| {
             runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler))
@@ -534,9 +540,46 @@ impl GpuLane {
         self.blackboard = seeded_blackboard(simulation.module())?;
         self.authored_values_of = None;
         simulation.restart();
+        self.clock = None;
         Ok(())
     }
+
+    /// The clock of the preview's next frame: its last frame's, moved by
+    /// the real time elapsed since, at the rate that gives - frame 0 the first
+    /// time. Its speed and pause wait for the root clock's settings
+    /// (`TODO(Time)`).
+    fn next_clock(&mut self) -> Clock {
+        let now = Instant::now();
+        let clock = match self.clock {
+            Some((clock, stepped_at)) => {
+                let frame_delta = now - stepped_at;
+                let seconds = frame_delta.as_secs_f64();
+                let frame_rate_in_hertz = if seconds > 0.0 {
+                    1.0 / seconds
+                } else {
+                    clock.frame_rate_in_hertz
+                };
+                clock.next(frame_delta, frame_rate_in_hertz)
+            }
+            None => Clock::starting_at(0, ASSUMED_FRAME_RATE_IN_HERTZ),
+        };
+        self.clock = Some((clock, now));
+        clock
+    }
+
+    /// The clock of the preview's last frame, which an export renders at:
+    /// frame 0 before the first.
+    pub fn last_clock(&self) -> Clock {
+        self.clock.map_or(
+            Clock::starting_at(0, ASSUMED_FRAME_RATE_IN_HERTZ),
+            |(clock, _)| clock,
+        )
+    }
 }
+
+/// The frame rate of a preview's first frame, which has no previous one to
+/// measure it from.
+const ASSUMED_FRAME_RATE_IN_HERTZ: f64 = 60.0;
 
 /// The preview as `preview.screenshot` reads it: frames read back from
 /// the GPU and PNG-encoded by a task.
@@ -610,21 +653,19 @@ impl CompileKey {
 }
 
 /// What the editor gives a scene for each role it reads: the size it is
-/// shown or exported at, and `date`, taken from the wall clock once per frame
-/// (`249-Role Parameters.md`).
+/// shown or exported at, `date`, taken from the wall clock once per frame,
+/// and the frame of the preview's `clock` (`249-Role Parameters.md`).
 pub(crate) fn role_values(
     render_size: ImageSize,
     date: DateValue,
+    clock: Clock,
 ) -> impl Fn(&InheritedRole) -> Result<Value> {
     move |role| match role {
+        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
-        // TODO(Time) the root clock gives these.
-        InheritedRole::CurrentTime
-        | InheritedRole::FrameDelta
-        | InheritedRole::FrameIndex
-        | InheritedRole::FrameRate
-        | InheritedRole::TimeJump
-        | InheritedRole::TickProgress => Err(unsupported_error!("the editor gives no {role} yet")),
+        // TODO(Time) a call stepped at a fixed rate gives it, from the ticks
+        // it runs (step 4b of the slots plan).
+        InheritedRole::TickProgress => Err(unsupported_error!("the editor gives no {role} yet")),
     }
 }

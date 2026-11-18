@@ -1,4 +1,4 @@
-use crate::{InheritedRole, Role, TypeKind};
+use crate::{ClockRole, InheritedRole, Role, TypeKind};
 use serde::{Deserialize, Serialize};
 
 /// How a value of one kind is stored: its width and that kind's own
@@ -275,7 +275,7 @@ impl Narrowing {
     /// decided by the role its slot plays.
     pub fn for_role(role: Option<&Role>) -> Narrowing {
         match role {
-            Some(Role::Inherited(InheritedRole::FrameIndex)) => Narrowing::Wrap,
+            Some(Role::Inherited(InheritedRole::Clock(ClockRole::FrameIndex))) => Narrowing::Wrap,
             Some(Role::Seed) => Narrowing::Fold,
             _ => Narrowing::Clamp,
         }
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn narrowing_depends_on_the_role() {
         assert_eq!(
-            Narrowing::for_role(Some(&Role::Inherited(InheritedRole::FrameIndex))),
+            Narrowing::for_role(Some(&Role::Inherited(InheritedRole::Clock(ClockRole::FrameIndex)))),
             Narrowing::Wrap
         );
         assert_eq!(Narrowing::for_role(Some(&Role::Seed)), Narrowing::Fold);

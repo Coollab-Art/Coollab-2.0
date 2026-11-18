@@ -10,8 +10,6 @@ use slots::prelude::*;
 pub struct OpSwitcher {
     pub label: Option<String>,
     pub active_scene: InputPin<DtyInteger>,
-    /// Whether Time/FrameIndex reset on scene change.
-    pub reset_time_on_scene_change: InputPin<DtyBool>,
     /// Never empty: a switcher with no scene expands to a flat color.
     pub scenes: Vec<FunctionId>,
     /// `None` cuts.
@@ -29,8 +27,8 @@ pub struct OpSwitcher {
 pub struct Transition {
     /// `(outgoing image, incoming image, progress) -> image`.
     pub function: FunctionId,
-    /// The clock progress is measured against.
-    pub time: InputPin<DtyTime>,
+    /// The time progress is measured against: the switcher's current time.
+    pub current_time: InputPin<DtyTimePoint>,
     /// In seconds.
     pub duration: InputPin<DtyNumber>,
 }
@@ -46,7 +44,7 @@ struct TransitionTiming {
 impl Transition {
     fn timing(&self, ctx: &PlanContext<'_>) -> Result<TransitionTiming> {
         Ok(TransitionTiming {
-            now_in_seconds: ctx.resolve(&self.time)?.time_in_seconds_f64(),
+            now_in_seconds: ctx.resolve(&self.current_time)?.0 as f64 / 1e9,
             duration_in_seconds: ctx.resolve(&self.duration)?.0,
         })
     }
@@ -66,28 +64,20 @@ pub(crate) struct Crossfade {
 pub(crate) struct SwitcherState {
     /// The scene the last step's plan selected.
     active_index: Option<usize>,
-    /// The scene whose Time/FrameIndex the next step resets: set by a step's
-    /// plan when it sees a new scene and the reset is asked for, hence the
-    /// one-frame lag.
-    pub(crate) reset_pending: Option<FunctionId>,
     crossfade: Option<Crossfade>,
 }
 
 impl SwitcherState {
     /// What a recompiled module's switcher at the same place keeps: the
-    /// selection and the crossfade, not the reset asked for - the variables
-    /// restart on a recompile, so it already happened, and the scene it
-    /// names may be gone. Destructured, so a new field says whether it is
-    /// carried over.
+    /// selection and the crossfade. Destructured, so a new field says whether
+    /// it is carried over.
     pub(crate) fn carried_over(self) -> Self {
         let Self {
             active_index,
-            reset_pending: _,
             crossfade,
         } = self;
         Self {
             active_index,
-            reset_pending: None,
             crossfade,
         }
     }
@@ -173,25 +163,20 @@ impl OpSwitcher {
     }
 
     /// What a step keeps of `shown` for the next run: the scene it selected,
-    /// the crossfade under way, the reset it asks for.
+    /// the crossfade under way.
     fn remember_shown(&self, shown: ScenesShown, ctx: &mut PlanContext<'_>) -> Result<()> {
         let state = ctx.switcher_state();
         let switches = state.and_then(|state| state.active_index) != Some(shown.incoming);
         let crossfade_ended =
             shown.crossfade.is_none() && state.is_some_and(|state| state.crossfade.is_some());
         if switches {
-            // Read here rather than where a step advances the clocks, before its
-            // pull, which cannot see a pin - and needn't, since the reset it
-            // performs is already a frame behind.
-            // TODO(Switcher) one frame late: the incoming scene shows one frame at
-            // the outgoing scene's time. The real fix is the variables rework -
-            // see `Variable.md` and `Graph Warm-Up.md`.
-            let BoolValue(reset_time) = ctx.resolve(&self.reset_time_on_scene_change)?;
-            let scene = self.scenes.get(shown.incoming).copied();
+            // TODO(Switcher) what a scene's clock does while hidden - resume,
+            // restart, carry on - comes with its own clock per scene (step 6
+            // of the slots plan): until then every scene runs on the
+            // switcher's.
             let state = ctx.change_switcher_state()?;
             state.active_index = Some(shown.incoming);
             state.crossfade = shown.crossfade.map(|(crossfade, _)| crossfade);
-            state.reset_pending = if reset_time { scene } else { None };
         } else if crossfade_ended {
             ctx.change_switcher_state()?.crossfade = None;
         }
@@ -323,11 +308,10 @@ mod tests {
         OpSwitcher {
             label: None,
             active_scene: pin(),
-            reset_time_on_scene_change: pin(),
             scenes: vec![function, function],
             transition: Some(Transition {
                 function,
-                time: pin(),
+                current_time: pin(),
                 duration: pin(),
             }),
             roles: ForwardedRoles::default(),
@@ -387,8 +371,8 @@ mod tests {
     #[test]
     fn a_transitions_pins_are_inputs_while_there_is_one() {
         let mut switcher = switcher();
-        assert_eq!(switcher.inputs().len(), 4);
+        assert_eq!(switcher.inputs().len(), 3);
         switcher.transition = None;
-        assert_eq!(switcher.inputs().len(), 2);
+        assert_eq!(switcher.inputs().len(), 1);
     }
 }

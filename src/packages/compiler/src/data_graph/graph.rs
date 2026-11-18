@@ -141,7 +141,7 @@ impl DataGraph {
     /// The producer of the graph's parameter playing `role`, declared the
     /// first time: what its caller passes for it, or for the entry function,
     /// the driver (`249-Role Parameters.md`).
-    fn role_parameter(&mut self, role: &InheritedRole) -> OutputPin<TypedAtConstruction> {
+    pub fn role_parameter(&mut self, role: &InheritedRole) -> OutputPin<TypedAtConstruction> {
         let input = role_input(role);
         let position = match self
             .role_parameters

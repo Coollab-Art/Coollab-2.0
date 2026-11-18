@@ -31,8 +31,8 @@ pub struct CallableScene {
 }
 
 impl CallableScene {
-    /// The scene `id` of `source`, named `name`, which also scopes the
-    /// variable ids it declares: its interface read now (a GLSL scene's
+    /// The scene `id` of `source`, named `name`, which also labels what it
+    /// compiles to: its interface read now (a GLSL scene's
     /// parses its code, to find the builtins it reads), its compile left for
     /// the first compile of a graph placing it.
     pub fn from_source<S: SceneFormat + Send + Sync + 'static>(
@@ -46,16 +46,16 @@ impl CallableScene {
             Ok((interface, warnings)) => (Ok(Arc::new(interface)), warnings),
             Err(error) => (Err(error), Vec::new()),
         };
-        let id_scope: Arc<str> = name.as_str().into();
+        let scene_name: Arc<str> = name.as_str().into();
         let source = Arc::new(source);
         let headline = format!("the scene '{name}' does not compile");
         let callee = Callee::new(
             format!("the scene '{name}'"),
             Some(compile_key(id, source_hash)),
             move |task| {
-                let (source, id_scope, headline) =
-                    (source.clone(), id_scope.clone(), headline.clone());
-                Box::pin(async move { source.compile(&id_scope, task).await.context(headline) })
+                let (source, scene_name, headline) =
+                    (source.clone(), scene_name.clone(), headline.clone());
+                Box::pin(async move { source.compile(&scene_name, task).await.context(headline) })
             },
         );
         Self {

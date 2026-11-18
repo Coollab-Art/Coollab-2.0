@@ -24,7 +24,6 @@ pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
     };
     Ok(match value_type {
         ValueMetadata::Number(_)
-        | ValueMetadata::Time(_)
         | ValueMetadata::Normalized(_)
         | ValueMetadata::SignedNormalized(_)
         | ValueMetadata::Angle(_)
@@ -36,7 +35,7 @@ pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
         | ValueMetadata::RelativeDepth(_)
         | ValueMetadata::TimePoint(_)
         | ValueMetadata::Duration(_) => stored(Encoding::Number(FloatWidth::F32)),
-        ValueMetadata::Integer(_) | ValueMetadata::Enum(_) | ValueMetadata::FrameIndex(_) => {
+        ValueMetadata::Integer(_) | ValueMetadata::Enum(_) => {
             stored(Encoding::Integer(IntWidth::I32))
         }
         ValueMetadata::Vector2(_)

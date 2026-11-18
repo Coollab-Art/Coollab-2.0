@@ -248,7 +248,6 @@ fn build_shader_code(
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
     graph: &mut IrGraph,
-    id_scope: &str,
 ) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
@@ -258,7 +257,6 @@ fn build_shader_code(
         graph,
         variables_read,
         ISF_BUILTINS,
-        id_scope,
         &parameters.roles,
     )?;
     add_isf_variable_inputs(
@@ -294,8 +292,8 @@ fn build_shader_code(
 /// Appends the whole compiled ISF `isf`, with its `stages` and the `files`
 /// its IMPORTED images name, into `graph` (UBOs, pipelines, one render pass
 /// per PASS), returning the final pass's image, and what compiled degraded (a
-/// pass reading a buffer no pass wrote yet this frame). `id_scope` scopes the
-/// variable ids it declares. `parameters` feed each ISF input, by name (every
+/// pass reading a buffer no pass wrote yet this frame). `scene_name` labels
+/// its passes. `parameters` feed each ISF input, by name (every
 /// input of its `interface_of` needs one), and the roles it reads. Its
 /// passes' shaders compile in parallel, each on a slice of `task`.
 #[instrument(skip_all)]
@@ -305,7 +303,7 @@ pub(crate) async fn add_isf_nodes(
     isf: &isf::ParsedIsf<'_>,
     stages: ParsedStages,
     files: &BTreeMap<String, FileOnDisk>,
-    id_scope: &str,
+    scene_name: &str,
     parameters: &IsfParameters,
 ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
     // The image-dependent passes (image-call expansion, sampler aliasing) run
@@ -343,7 +341,6 @@ pub(crate) async fn add_isf_nodes(
         &named_buffers,
         parameters,
         graph,
-        id_scope,
     )?;
 
     let shader_code = code_builder.build(
@@ -362,7 +359,7 @@ pub(crate) async fn add_isf_nodes(
     .await?;
 
     let mut expansion = IsfExpansion::new(
-        id_scope,
+        scene_name,
         &passes,
         &shared_image_entries,
         &parameters.inputs,
@@ -374,7 +371,7 @@ pub(crate) async fn add_isf_nodes(
 
     // Built after the render-size expressions: the shared UBO's size fields reuse them.
     let shared_ubo = expansion.add_shared_ubo(
-        uniform_block.producers,
+        uniform_block,
         &render_size_fields.output_fields,
         // All passes compile from the same fragment source (only the PASSINDEX and
         // RENDERSIZE defines vary, and neither can alter declarations), so pass 0's

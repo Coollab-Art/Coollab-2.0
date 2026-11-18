@@ -125,10 +125,10 @@ impl SceneFormat for FileSource<FileOnDisk> {
         }
     }
 
-    async fn compile(&self, id_scope: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.compile(id_scope, task).await,
-            FileSource::Image(image) => image.compile(id_scope, task).await,
+            FileSource::Isf(isf) => isf.compile(scene_name, task).await,
+            FileSource::Image(image) => image.compile(scene_name, task).await,
         }
     }
 }

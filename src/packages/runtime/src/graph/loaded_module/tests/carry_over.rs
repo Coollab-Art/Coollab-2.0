@@ -76,7 +76,7 @@ fn path_placed_by(module: &Module, node: u64) -> CallPath {
 /// taking its state.
 fn recompiled(before: Arc<Module>, steps: usize, after: Arc<Module>) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     let mut previous = runtime.instantiate(before).unwrap();
     for _ in 0..steps {
         step(&mut runtime, &mut previous, &mut blackboard);
@@ -96,7 +96,7 @@ fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
     let (mut runtime, mut simulation) = recompiled(placing(&[1], 0), 3, after.clone());
     assert!(has_state(&simulation, &path_placed_by(&after, 1)));
     assert_eq!(simulation.state.step_count, 3);
-    step(&mut runtime, &mut simulation, &mut system_blackboard());
+    step(&mut runtime, &mut simulation, &mut Blackboard::default());
     assert_eq!(simulation.state.step_count, 4);
 }
 
@@ -169,11 +169,9 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
 /// Shows scene 0 of `scenes`, then whatever the `active` variable selects.
 fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> Operation {
     let active = variable(pool, "active");
-    let reset = constant(pool, Value::Bool(BoolValue(false)));
     Operation::Switcher(OpSwitcher {
         label: None,
         active_scene: InputPin::new(active),
-        reset_time_on_scene_change: InputPin::new(reset),
         scenes,
         transition: None,
         roles,
@@ -220,7 +218,7 @@ fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
 
 /// A blackboard whose `active` variable selects scene 1.
 fn selecting_scene_1() -> Blackboard {
-    let mut blackboard = system_blackboard();
+    let mut blackboard = Blackboard::default();
     set_int(&mut blackboard, "active", 1);
     blackboard
 }
@@ -244,28 +242,4 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
     simulation.take_state_from(previous).unwrap();
     assert_eq!(selected(&simulation), before);
-}
-
-/// A recompile landing between a switch asking for a reset and the step
-/// performing it: the scene the reset names is no longer in the module.
-#[test]
-fn a_pending_reset_of_a_scene_whose_code_changed_does_not_fail_the_next_step() {
-    let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = selecting_scene_1();
-    let before = switching([red(), green()], 0);
-    let mut previous = runtime.instantiate(before.clone()).unwrap();
-    step(&mut runtime, &mut previous, &mut blackboard);
-    let Operation::Switcher(switcher) = &before.entry_function().operations[0] else {
-        panic!("the entry's op 0 is a switcher");
-    };
-    previous
-        .state
-        .switchers
-        .get_mut(&(CallPath::entry(), OpIndex(0)))
-        .unwrap()
-        .reset_pending = Some(switcher.scenes[1]);
-
-    let mut simulation = runtime.instantiate(switching([red(), red()], 0)).unwrap();
-    simulation.take_state_from(previous).unwrap();
-    step(&mut runtime, &mut simulation, &mut blackboard);
 }
