@@ -3,7 +3,7 @@
 //! type differs from the stored one.
 
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, IntWidth};
+use slots::{Encoding, FloatWidth, IntWidth, TimeEncoding};
 use utils::Result;
 use utils::internal_error;
 
@@ -30,11 +30,16 @@ pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
         | ValueMetadata::Phase(_)
         | ValueMetadata::Length(_)
         | ValueMetadata::Rotation2D(_)
-        | ValueMetadata::Frequency(_)
         | ValueMetadata::Depth(_)
-        | ValueMetadata::RelativeDepth(_)
-        | ValueMetadata::TimePoint(_)
-        | ValueMetadata::Duration(_) => stored(Encoding::Number(FloatWidth::F32)),
+        | ValueMetadata::RelativeDepth(_) => stored(Encoding::Number(FloatWidth::F32)),
+        ValueMetadata::Frequency(_) => stored(Encoding::Frequency(FloatWidth::F32)),
+        // In seconds, as GLSL formats read a time.
+        ValueMetadata::TimePoint(_) => {
+            stored(Encoding::TimePoint(TimeEncoding::Seconds(FloatWidth::F32)))
+        }
+        ValueMetadata::Duration(_) => {
+            stored(Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)))
+        }
         ValueMetadata::Integer(_) | ValueMetadata::Enum(_) => {
             stored(Encoding::Integer(IntWidth::I32))
         }

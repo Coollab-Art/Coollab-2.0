@@ -1,4 +1,3 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY,
@@ -10,6 +9,7 @@ use runtime::operations::prelude::{
     SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
+use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::Result;
 

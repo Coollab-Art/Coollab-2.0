@@ -20,8 +20,8 @@ impl Default for EventValue {
 }
 
 impl EventValue {
-    /// Fired for the frame it is given to, or not.
-    pub fn new(triggered: bool) -> Self {
+    /// An event that fired this frame when `triggered`.
+    pub fn triggered_if(triggered: bool) -> Self {
         Self {
             triggered,
             pending: false,

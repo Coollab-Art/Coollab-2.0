@@ -391,7 +391,8 @@ fn frame(
 /// Steps one 16 ms frame at `size()`, awaiting what it needs: the inline
 /// spawner leaves nothing pending.
 fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
-    runtime.step::<Await>(simulation, blackboard, &roles_at(size()), None)
+    runtime
+        .step::<Await>(simulation, blackboard, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap();
@@ -404,7 +405,8 @@ fn profiled_step<'a>(
     blackboard: &mut Blackboard,
     profiler: &'a mut OpProfiler,
 ) -> &'a [OpSample] {
-    runtime.step::<Await>(simulation, blackboard, &roles_at(size()), Some(profiler))
+    runtime
+        .step::<Await>(simulation, blackboard, &roles_at(size()), Some(profiler))
         .unwrap()
         .into_done()
         .unwrap();
@@ -419,12 +421,7 @@ fn render_at(
     render_size: ImageSize,
 ) -> ImageData {
     runtime
-        .render::<Await>(
-            simulation,
-            blackboard,
-            &roles_at(render_size),
-            None,
-        )
+        .render::<Await>(simulation, blackboard, &roles_at(render_size), None)
         .unwrap()
         .into_done()
         .unwrap()
@@ -1528,7 +1525,12 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let stepped = runtime.step::<Await>(&mut simulation, &mut Blackboard::default(), &|role: &InheritedRole| Err(utils::internal_error!("no {role}")), None);
+    let stepped = runtime.step::<Await>(
+        &mut simulation,
+        &mut Blackboard::default(),
+        &|role: &InheritedRole| Err(utils::internal_error!("no {role}")),
+        None,
+    );
     assert!(stepped.is_err());
 }
 

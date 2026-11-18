@@ -52,9 +52,7 @@ pub trait SceneFormat:
     /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
     /// for the app to show.
     ///
-    /// `scene_name` labels what it compiles to (its passes, its loads). The
-    /// ids of its states (a `PERSISTENT` buffer) need no scope: each only has
-    /// to be unique within the function, each call keeping its own.
+    /// `scene_name` labels what it compiles to (its passes, its loads).
     fn compile(
         &self,
         scene_name: &str,

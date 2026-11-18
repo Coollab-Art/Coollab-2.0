@@ -11,6 +11,7 @@ runtime = {path = "../runtime"}
 tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 slots = {path = "../slots"}
+glsl-utils = {path = "../glsl-utils"}
 variables = {path = "../variables"}
 # External
 derivative = {workspace = true}
@@ -33,7 +34,6 @@ asset-importer-sys = {workspace = true}
 ignored = ["asset-importer-sys"]
 
 [dev-dependencies]
-glsl-utils = {path = "../glsl-utils"}
 tempfile = {workspace = true}
 
 [lints]

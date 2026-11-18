@@ -139,10 +139,12 @@ fn apply_json_to_value(
         ValueWithMetadata::Direction3D(value, _meta) => {
             value.0 = glam::DVec3::from_array(floats(json_value, "Direction3D")?);
         }
-        ValueWithMetadata::TimePoint(TimePointValue(nanoseconds), _)
-        | ValueWithMetadata::Duration(DurationValue(nanoseconds), _) => {
-            // A time is written in seconds.
-            *nanoseconds = (number(json_value, "time")? * 1e9).round() as i64;
+        // A time is written in seconds.
+        ValueWithMetadata::TimePoint(value, _) => {
+            *value = TimePointValue::from_seconds_f64(number(json_value, "time")?);
+        }
+        ValueWithMetadata::Duration(value, _) => {
+            *value = DurationValue::from_seconds_f64(number(json_value, "duration")?);
         }
         ValueWithMetadata::SdrColor(value, _meta) => {
             let [r, g, b, a] = floats(json_value, "SdrColor")?;

@@ -1,4 +1,3 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{DtnOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
@@ -7,6 +6,7 @@ use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
+use slots::InheritedRole;
 use slots::prelude::{BoolMetadata, NumberMetadata, PathMetadata, ValueMetadata, Vector3Metadata};
 use std::path::PathBuf;
 use utils::Result;

@@ -12,10 +12,10 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, compute_render_size_fields};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
-use compiler::{GlslUniformBlock, RoleProducers};
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
+use compiler::{GlslUniformBlock, RoleProducers};
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
     unshadowed_variables_read,
@@ -253,12 +253,7 @@ fn build_shader_code(
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    uniform_block.add_builtins(
-        graph,
-        variables_read,
-        ISF_BUILTINS,
-        &parameters.roles,
-    )?;
+    uniform_block.add_builtins(graph, variables_read, ISF_BUILTINS, &parameters.roles)?;
     add_isf_variable_inputs(
         isf,
         &parameters.inputs,
@@ -322,7 +317,6 @@ pub(crate) async fn add_isf_nodes(
         .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
-
     let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes);
     // Which shared-UBO field each pass's RENDERSIZE reads (a compile-time fact),
@@ -363,9 +357,7 @@ pub(crate) async fn add_isf_nodes(
         &passes,
         &shared_image_entries,
         &parameters.inputs,
-        parameters
-            .roles
-            .required(&InheritedRole::render_size())?,
+        parameters.roles.required(&InheritedRole::render_size())?,
         graph,
     )?;
 

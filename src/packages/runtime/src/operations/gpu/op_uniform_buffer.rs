@@ -90,14 +90,12 @@ fn write_ubo_bytes(value: ValueRef, encoding: &Encoding, buffer: &mut Vec<u8>) -
     match (encoding, value) {
         (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
         (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),
-        (
-            Encoding::TimePoint(TimeEncoding::Seconds(F32)),
-            ValueRef::TimePoint(TimePointValue(nanoseconds)),
-        )
-        | (
-            Encoding::Duration(TimeEncoding::Seconds(F32)),
-            ValueRef::Duration(DurationValue(nanoseconds)),
-        ) => write_floats(buffer, [*nanoseconds as f64 / 1e9]),
+        (Encoding::TimePoint(TimeEncoding::Seconds(F32)), ValueRef::TimePoint(time)) => {
+            write_floats(buffer, [time.in_seconds_f64()]);
+        }
+        (Encoding::Duration(TimeEncoding::Seconds(F32)), ValueRef::Duration(duration)) => {
+            write_floats(buffer, [duration.in_seconds_f64()]);
+        }
         (Encoding::Integer(I32), ValueRef::Integer(value)) => {
             write_ints(buffer, [value.0], as_shader_int)?;
         }

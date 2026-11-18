@@ -19,8 +19,8 @@ use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_to_
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
-use slots::{Encoding, FloatWidth, InheritedRole};
 use slots::prelude::*;
+use slots::{Encoding, FloatWidth, InheritedRole};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -99,8 +99,13 @@ impl<'a> IsfExpansion<'a> {
         render_size: OutputPin<DtyImageSize>,
         graph: &'a mut IrGraph,
     ) -> Result<Self> {
-        let render_size_expressions =
-            create_render_size_expressions(scene_name, passes, input_producers, render_size, graph)?;
+        let render_size_expressions = create_render_size_expressions(
+            scene_name,
+            passes,
+            input_producers,
+            render_size,
+            graph,
+        )?;
         Ok(Self {
             scene_name,
             passes,
@@ -171,8 +176,8 @@ impl IsfExpansion<'_> {
         output_render_size_fields: &[(String, RenderSizeKey)],
         fragment_module: &naga::Module,
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
-        // Size fields are declared `vec2` but produced as `ImageSize`; the explicit
-        // `ImageSize -> Vec2` convert is inserted here (`convert_to_if_needed`).
+        // Size fields are declared `vec2` but produced as `ImageSize`: `add_field`
+        // inserts the explicit `ImageSize -> Vec2` convert.
         let scene_name = self.scene_name;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
@@ -215,7 +220,7 @@ impl IsfExpansion<'_> {
             return Ok(None);
         }
         let mut layout = reflect_ubo_layout(fragment_module, SHARED_UBO_NAME)?;
-        let uniforms = uniforms.declare_in(&mut layout)?;
+        let uniforms = uniforms.into_producers_declared_in(&mut layout)?;
         let mut ubo = DtnUniformBuffer::new(layout);
         ubo.label = Some(format!("Shared UBO ({scene_name})"));
         ubo.connect_uniforms(uniforms)?;

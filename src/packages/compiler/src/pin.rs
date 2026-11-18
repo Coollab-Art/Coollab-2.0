@@ -20,8 +20,8 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use slots::{InheritedRole, Role};
 use slots::prelude::ValueMetadata;
+use slots::{InheritedRole, Role};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources

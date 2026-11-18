@@ -28,6 +28,8 @@ mod jobs;
 pub mod midi;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
+mod blackboard;
+mod clock;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ndi;
 pub mod operations;
@@ -37,13 +39,13 @@ mod prelude;
 mod runtime_handle;
 mod simulation;
 mod storage_buffer_data;
-mod blackboard;
 mod text_data;
 mod vertex_buffer_data;
 mod wall_clock;
-mod clock;
 
 pub use audio::AudioDeviceInfo;
+pub use blackboard::seeded_blackboard;
+pub use clock::Clock;
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::{RoleProvider, Runtime};
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
@@ -67,8 +69,6 @@ pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};
-pub use blackboard::seeded_blackboard;
-pub use clock::Clock;
 pub use wall_clock::wall_clock_date;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio

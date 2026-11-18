@@ -146,21 +146,37 @@ impl DtnSwitcher {
         self.update_role_inputs();
     }
 
-    /// The crossfade, its current time pin and its duration pin, which exist
-    /// only alongside it. `None` for a cut - and then neither pin is in the
-    /// node's pin surface either.
-    pub fn transition(
-        &self,
-    ) -> Option<(&Callee, &InputPin<TypedAtConstruction>, &InputPin<DtyNumber>)> {
+    /// The crossfade and the pins that exist only alongside it. `None` for a
+    /// cut - and then neither pin is in the node's pin surface either.
+    pub fn transition(&self) -> Result<Option<SwitcherTransition<'_>>> {
+        let Some(transition) = &self.transition else {
+            return Ok(None);
+        };
         let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
-        Some((
-            self.transition.as_ref()?,
-            self.role_inputs
-                .iter()
-                .find(|input| input.plays(&current_time))?,
-            self.transition_duration.as_ref()?,
-        ))
+        let current_time = self
+            .role_inputs
+            .iter()
+            .find(|input| input.plays(&current_time))
+            .internal_context("a switcher with a transition has a current time pin")?;
+        let duration = self
+            .transition_duration
+            .as_ref()
+            .internal_context("a switcher with a transition has a duration pin")?;
+        Ok(Some(SwitcherTransition {
+            body: transition,
+            current_time,
+            duration,
+        }))
     }
+}
+
+/// A switcher's crossfade: what it runs, the current time its progress is
+/// measured against (typed after its role, `role_input`), and how long it
+/// lasts.
+pub struct SwitcherTransition<'a> {
+    pub body: &'a Callee,
+    pub current_time: &'a InputPin<TypedAtConstruction>,
+    pub duration: &'a InputPin<DtyNumber>,
 }
 
 // Boxed: the pins plus the held scenes and transition make it the largest
@@ -235,7 +251,7 @@ mod tests {
 
         switcher.set_transition(None);
         assert_eq!(pin_names(&switcher), ["active_scene", "render_size"]);
-        assert!(switcher.transition().is_none());
+        assert!(switcher.transition().unwrap().is_none());
     }
 
     /// Adding a callee keeps the pin of a role it already read, and what is

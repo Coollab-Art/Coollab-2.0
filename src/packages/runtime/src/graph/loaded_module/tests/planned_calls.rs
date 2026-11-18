@@ -9,7 +9,8 @@ use crate::operations::OpPerChannel;
 
 /// Steps one `Live` frame at `size()`.
 fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
-    runtime.step::<Live>(simulation, blackboard, &roles_at(size()), None)
+    runtime
+        .step::<Live>(simulation, blackboard, &roles_at(size()), None)
         .unwrap();
 }
 

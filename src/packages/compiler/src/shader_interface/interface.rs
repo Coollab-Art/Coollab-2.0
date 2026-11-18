@@ -15,8 +15,8 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use std::collections::HashSet;
 use slots::Encoding;
+use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// The part of a reflected interface a pass node keeps as config: which groups
@@ -170,9 +170,10 @@ impl ShaderInterface {
         ))
     }
 
-    /// Declares what the uniform field `name` holds (`UboLayout::declare_field`),
-    /// and gives its pin of `inputs` that type.
-    pub(crate) fn declare_ubo_field(
+    /// Declares what the uniform field `name` holds
+    /// (`UboLayout::declare_field_encoding`), and gives its pin of `inputs`,
+    /// not plugged yet, that type.
+    pub(crate) fn declare_ubo_field_encoding(
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
         name: &str,
@@ -183,11 +184,16 @@ impl ShaderInterface {
             .iter_mut()
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
             .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
-        ubo.layout.declare_field(name, encoding)?;
+        ubo.layout.declare_field_encoding(name, encoding)?;
         let pin = inputs
             .iter_mut()
             .find(|pin| pin.name == name)
             .with_internal_context(|| format!("no pin of the field '{name}'"))?;
+        if pin.from.is_some() {
+            return Err(internal_error!(
+                "the field '{name}' is declared after its pin was plugged"
+            ));
+        }
         *pin = InputPin::new_typed(name, authoring_data_type_of(encoding));
         Ok(())
     }

@@ -247,13 +247,13 @@ impl Lower for DtnSwitcher {
             .map(|scene| codegen.link_body(scene))
             .collect::<Result<Vec<_>>>()?;
         // The transition takes the two images it blends and how far along it
-        // is, so unlike a scene it is a *parameterized* unit. Its clock and
-        // duration pins exist only alongside it.
-        let transition = match self.transition() {
-            Some((body, current_time, duration)) => Some(Transition {
-                function: codegen.link_body(body)?,
-                current_time: InputPin::new(codegen.lower_untyped_pin(current_time)?.from),
-                duration: codegen.lower_pin(duration)?,
+        // is, so unlike a scene it is a *parameterized* unit. Its current time
+        // and duration pins exist only alongside it.
+        let transition = match self.transition()? {
+            Some(transition) => Some(Transition {
+                function: codegen.link_body(transition.body)?,
+                current_time: InputPin::new(codegen.resolve_pin(transition.current_time)?),
+                duration: codegen.lower_pin(transition.duration)?,
             }),
             None => None,
         };

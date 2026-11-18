@@ -1,11 +1,13 @@
 use slots::ClockRole;
-use slots::prelude::{DurationValue, EventValue, FrequencyValue, IntegerValue, TimePointValue, Value};
+use slots::prelude::{
+    DurationValue, EventValue, FrequencyValue, IntegerValue, TimePointValue, Value,
+};
 use std::time::Duration;
 
 /// What a driver runs a simulation on, and answers the clock roles from
 /// (`ClockRole`): its own, outside the simulation, so a recompile keeps it.
-/// Frame 0 shows time 0 by what a clock is: [`Self::starting_at`] is frame 0,
-/// [`Self::next`] the frame after.
+/// [`Self::starting_at`] is frame 0, with no delta; [`Self::next`] the frame
+/// after. See `250-Clock Roles.md`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Clock {
     pub current_time_in_nanoseconds: i64,
@@ -13,6 +15,7 @@ pub struct Clock {
     pub frame_index: i64,
     pub frame_rate_in_hertz: f64,
     /// The frame comes after a seek or a loop.
+    // TODO(Time) no driver seeks or loops yet, so nothing sets it.
     pub time_jump: bool,
 }
 
@@ -28,16 +31,37 @@ impl Clock {
         }
     }
 
-    /// The frame after this one, `frame_delta` later.
-    pub fn next(&self, frame_delta: Duration, frame_rate_in_hertz: f64) -> Self {
-        let delta_in_nanoseconds = i64::try_from(frame_delta.as_nanos()).unwrap_or(i64::MAX);
+    /// Frame `frame_index` of a clock moving by `frame_delta` each frame from
+    /// time 0: what `next` from `starting_at(0, ..)` reaches, without
+    /// stepping there.
+    pub fn of_fixed_step(
+        frame_index: u64,
+        frame_delta: Duration,
+        frame_rate_in_hertz: f64,
+    ) -> Self {
+        let start = Self::starting_at(0, frame_rate_in_hertz);
+        let Some(previous) = frame_index.checked_sub(1) else {
+            return start;
+        };
+        let previous = Self {
+            current_time_in_nanoseconds: frame_delta
+                .checked_mul(u32::try_from(previous).unwrap_or(u32::MAX))
+                .map_or(i64::MAX, |elapsed| DurationValue::from_duration(elapsed).0),
+            frame_index: i64::try_from(previous).unwrap_or(i64::MAX),
+            ..start
+        };
+        previous.next(frame_delta)
+    }
+
+    /// The frame after this one, `frame_delta` later, at the same rate.
+    pub fn next(&self, frame_delta: Duration) -> Self {
         Self {
             current_time_in_nanoseconds: self
                 .current_time_in_nanoseconds
-                .saturating_add(delta_in_nanoseconds),
+                .saturating_add(DurationValue::from_duration(frame_delta).0),
             frame_delta,
             frame_index: self.frame_index + 1,
-            frame_rate_in_hertz,
+            frame_rate_in_hertz: self.frame_rate_in_hertz,
             time_jump: false,
         }
     }
@@ -48,12 +72,12 @@ impl Clock {
             ClockRole::CurrentTime => {
                 Value::TimePoint(TimePointValue(self.current_time_in_nanoseconds))
             }
-            ClockRole::FrameDelta => Value::Duration(DurationValue(
-                i64::try_from(self.frame_delta.as_nanos()).unwrap_or(i64::MAX),
-            )),
+            ClockRole::FrameDelta => {
+                Value::Duration(DurationValue::from_duration(self.frame_delta))
+            }
             ClockRole::FrameIndex => Value::Integer(IntegerValue(self.frame_index)),
             ClockRole::FrameRate => Value::Frequency(FrequencyValue(self.frame_rate_in_hertz)),
-            ClockRole::TimeJump => Value::Event(EventValue::new(self.time_jump)),
+            ClockRole::TimeJump => Value::Event(EventValue::triggered_if(self.time_jump)),
         }
     }
 }
@@ -61,6 +85,23 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::prelude::DataType;
+    use slots::SlotType;
+    use strum::IntoEnumIterator;
+
+    /// A role parameter is checked against its role's type when asked.
+    #[test]
+    fn every_clock_role_is_given_a_value_of_its_type() {
+        let clock = Clock::starting_at(0, 60.0);
+        for role in ClockRole::iter() {
+            let expected = DataType::Slot(SlotType::single(role.type_kind()));
+            assert_eq!(
+                DataType::of_value(&clock.value_of(role)),
+                expected,
+                "{role:?}"
+            );
+        }
+    }
 
     const FRAME: Duration = Duration::from_nanos(16_666_667);
 
@@ -84,17 +125,27 @@ mod tests {
 
     #[test]
     fn the_next_frame_moves_by_its_delta() {
-        let clock = Clock::starting_at(1_000, 60.0).next(FRAME, 60.0).next(FRAME, 60.0);
+        let clock = Clock::starting_at(1_000, 60.0).next(FRAME).next(FRAME);
         assert_eq!(clock.current_time_in_nanoseconds, 1_000 + 2 * 16_666_667);
         assert_eq!(clock.frame_delta, FRAME);
         assert_eq!(clock.frame_index, 2);
+    }
+
+    #[test]
+    fn a_fixed_step_frame_is_where_stepping_reaches() {
+        let stepped = (0..3).fold(Clock::starting_at(0, 60.0), |clock, _| clock.next(FRAME));
+        assert_eq!(Clock::of_fixed_step(3, FRAME, 60.0), stepped);
+        assert_eq!(
+            Clock::of_fixed_step(0, FRAME, 60.0),
+            Clock::starting_at(0, 60.0)
+        );
     }
 
     /// A paused clock still runs at its rate: the rate is not one over the
     /// delta.
     #[test]
     fn a_frame_of_no_delta_keeps_its_rate() {
-        let clock = Clock::starting_at(0, 60.0).next(Duration::ZERO, 60.0);
+        let clock = Clock::starting_at(0, 60.0).next(Duration::ZERO);
         assert_eq!(
             clock.value_of(ClockRole::FrameRate),
             Value::Frequency(FrequencyValue(60.0))

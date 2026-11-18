@@ -31,7 +31,7 @@ mod shared_files;
 mod test_access;
 mod ui_automation;
 
-pub(crate) use graph::role_values;
+pub(crate) use graph::{PreviewClock, role_values};
 pub use painting::PaintTarget;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,7 +42,7 @@ use winit::window::Window;
 use coollab_scenes::SceneLibrary;
 use frame::FrameBudget;
 use profiler::ScopeRecorder;
-use runtime::{Clock, Runtime, Simulation};
+use runtime::{Runtime, Simulation};
 use utils::{ImageSize, Result, foldwatch};
 use variables::prelude::Blackboard;
 use web_time::Instant;
@@ -456,7 +456,7 @@ impl EditorState {
                 simulation: None,
                 blackboard: Blackboard::default(),
                 authored_values_of: None,
-                clock: None,
+                clock: PreviewClock::default(),
             },
             preview_texture: None,
             preview_loading_since: None,
@@ -577,9 +577,8 @@ pub struct GpuLane {
     /// The document revision whose values the blackboard holds: `None`
     /// until they are projected onto it, after it is seeded afresh.
     pub authored_values_of: Option<u64>,
-    /// The clock of the preview's last frame, and when it was stepped: `None`
-    /// until its first frame, and after a restart. A recompile keeps it.
-    pub clock: Option<(Clock, Instant)>,
+    /// A recompile keeps it; a restart starts it over.
+    pub clock: PreviewClock,
 }
 
 impl GpuLane {

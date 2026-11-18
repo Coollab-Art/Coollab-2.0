@@ -195,7 +195,7 @@ impl TestInputs {
                 .fix("output an image, or read no render size"),
             InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
             // TODO(Time) a call stepped at a fixed rate gives it, from the
-            // ticks it runs (step 4b of the slots plan).
+            // ticks it runs.
             InheritedRole::TickProgress => {
                 Err(utils::unsupported_error!("the tests give no {role} yet"))
             }

@@ -1,8 +1,8 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
+use slots::InheritedRole;
 
 /// Turns a shaped text and its atlas placement into drawable geometry: one quad
 /// per glyph, centered in `render_size`, with each glyph's translation, scale and

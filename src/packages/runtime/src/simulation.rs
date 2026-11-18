@@ -14,8 +14,8 @@ pub struct DeviceLost;
 /// runtime's: the module loaded, its state (its states' past values, each call's
 /// last outputs), the audio it leases, and which GPU device it was built
 /// for. Owned by whoever renders it - the preview, an export, a test -
-/// which steps it and renders it through the `Runtime`, on a clock of its
-/// own (`Clock`), which a recompile keeps: a step moves it, a render only
+/// which steps it and renders it through the `Runtime`, on its driver's
+/// clock (`Clock`), which a recompile keeps: a step moves it, a render only
 /// reads it (`216-Shared Runtime and Simulation.md`,
 /// `222-Flat Module.md`, `223-Step and Render.md`).
 #[derive(Debug)]

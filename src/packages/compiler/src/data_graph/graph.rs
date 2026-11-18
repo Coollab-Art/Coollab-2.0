@@ -168,7 +168,8 @@ impl DataGraph {
         let mut node = DtnParameterDyn::new(position, input.data_type());
         node.role = input.role;
         let producer = self.add_node(node);
-        self.parameter_nodes.insert(producer.address.node, parameter);
+        self.parameter_nodes
+            .insert(producer.address.node, parameter);
         producer
     }
 

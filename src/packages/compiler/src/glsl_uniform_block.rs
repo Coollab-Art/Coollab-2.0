@@ -8,7 +8,9 @@ use crate::convert_to_if_needed;
 use crate::ir::{IrGraph, UboLayout, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
-use slots::{ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, TimeEncoding};
+use glsl_utils::ubo_encoding;
+use runtime::operations::prelude::DataType;
+use slots::{ClockRole, Encoding, InheritedRole};
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
 
@@ -35,17 +37,16 @@ impl BuiltinUniform {
         }
     }
 
-    /// What the GLSL formats declare it as: times in seconds.
-    fn encoding(self) -> Encoding {
-        match self {
-            BuiltinUniform::Time => Encoding::TimePoint(TimeEncoding::Seconds(FloatWidth::F32)),
-            BuiltinUniform::TimeDelta => Encoding::Duration(TimeEncoding::Seconds(FloatWidth::F32)),
-            BuiltinUniform::FrameRate => Encoding::Frequency(FloatWidth::F32),
-            // TODO(Time) wrap a frame index past an `i32` rather than refuse
-            // it (`Narrowing::for_role`), after about a year at 60 fps.
-            BuiltinUniform::FrameIndex => Encoding::Integer(IntWidth::I32),
-            BuiltinUniform::Date => Encoding::Vector4(FloatWidth::F32),
-        }
+    /// The field it is declared as: its role's kind as any uniform field of
+    /// that kind holds it (`ubo_encoding`), times in seconds.
+    // TODO(Time) wrap a frame index past an `i32` rather than refuse it
+    // (`Narrowing::for_role`), after about a year at 60 fps.
+    fn encoding(self) -> Result<Encoding> {
+        let role = self.role();
+        let metadata = DataType::Slot(role.slot_type())
+            .default_metadata()
+            .with_internal_context(|| format!("the {role} role has no editing metadata"))?;
+        Ok(ubo_encoding(&metadata)?.stored_as)
     }
 }
 
@@ -71,12 +72,12 @@ pub fn builtin_roles_read(
 pub struct GlslUniformBlock {
     /// One `{type} {name};` line per field.
     pub declarations: String,
-    pub fields: Vec<UniformField>,
+    pub fields: Vec<GlslUniformField>,
 }
 
 /// A field of a uniform block: what it holds, as the code declaring it
 /// encodes it, and the producer feeding it.
-pub struct UniformField {
+pub struct GlslUniformField {
     pub name: String,
     pub encoding: Encoding,
     pub producer: OutputPin<TypedAtConstruction>,
@@ -99,7 +100,7 @@ impl GlslUniformBlock {
     ) -> Result<()> {
         self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
         let producer = convert_to_if_needed(graph, producer, authoring_data_type_of(encoding))?;
-        self.fields.push(UniformField {
+        self.fields.push(GlslUniformField {
             name: name.to_owned(),
             encoding,
             producer,
@@ -107,14 +108,13 @@ impl GlslUniformBlock {
         Ok(())
     }
 
-    /// Declares in `layout`, the block as reflected from the shader, what
-    /// each field holds (`UboLayout::declare_field`), and gives the producer
-    /// of each.
-    pub fn declare_in(self, layout: &mut UboLayout) -> Result<UniformProducers> {
+    /// The producer of each field, its encoding declared in `layout`, the
+    /// block as reflected from the shader (`UboLayout::declare_field_encoding`).
+    pub fn into_producers_declared_in(self, layout: &mut UboLayout) -> Result<UniformProducers> {
         self.fields
             .into_iter()
             .map(|field| {
-                layout.declare_field(&field.name, field.encoding)?;
+                layout.declare_field_encoding(&field.name, field.encoding)?;
                 Ok((field.name, field.producer))
             })
             .collect()
@@ -140,7 +140,7 @@ impl GlslUniformBlock {
             let producer = roles.producer_of(&role).with_internal_context(|| {
                 format!("the code reads {name}, but its unit declares no {role} parameter")
             })?;
-            self.add_field(graph, builtin.encoding(), name, producer)?;
+            self.add_field(graph, builtin.encoding()?, name, producer)?;
         }
         Ok(())
     }
@@ -150,7 +150,6 @@ impl GlslUniformBlock {
 mod tests {
     use super::*;
     use crate::ir::DtnParameterDyn;
-    use runtime::operations::prelude::DataType;
 
     const ISF_NAMES: &[(BuiltinUniform, &str)] = &[
         (BuiltinUniform::Time, "TIME"),

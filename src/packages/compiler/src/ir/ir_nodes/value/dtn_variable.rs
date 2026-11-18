@@ -13,13 +13,9 @@ use variables::prelude::{NamedVariable, VariableId};
 pub struct DtnVariableDyn {
     pub id: VariableId,
     pub data_type: DataType,
-    /// The variable it reads, which it declares: the declaration rides on the
-    /// node reading it, so `codegen` emits both the `Operand::Variable` and the
-    /// declaration into the same `Function` - which is what lets a *gated*
-    /// compilation unit declare variables at all. A source materializes on
-    /// reference, so a node nobody reads declares nothing. Boxed: a
-    /// `ValueWithMetadata`'s largest variant is two `DMat4`s. See
-    /// `138-Variable Declarations on Nodes.md`.
+    /// The variable it reads, which its unit's function declares, unless
+    /// nothing reads the node. Boxed, so the `IrNode` holding it stays small.
+    /// See `138-Variable Declarations on Nodes.md`.
     pub variable: Box<NamedVariable>,
 }
 
@@ -72,8 +68,7 @@ pub struct DtnVariable<T: WithDataType> {
 }
 
 impl<T: WithDataType> DtnVariable<T> {
-    /// Read a variable this node also introduces: a value handed to the
-    /// user.
+    /// A read of `variable`, a value handed to the user.
     pub fn new(id: VariableId, variable: NamedVariable) -> Self {
         Self {
             id,

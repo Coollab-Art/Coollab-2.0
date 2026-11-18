@@ -7,13 +7,13 @@ use super::inputs::{ISF_BUILTINS, value_metadata_of_input_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
-use std::collections::HashSet;
 use slots::prelude::ValueMetadata;
 use slots::{
     Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
     InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
     SlotId, SlotType,
 };
+use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How an image input is sampled, and how a colour uniform holds a colour.

@@ -552,7 +552,9 @@ mod tests {
 
     #[test]
     fn a_role_must_accept_its_slots_type_and_side() {
-        let time = number("time").with_role(Role::Inherited(InheritedRole::Clock(ClockRole::CurrentTime)));
+        let time = number("time").with_role(Role::Inherited(InheritedRole::Clock(
+            ClockRole::CurrentTime,
+        )));
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
         let finished =

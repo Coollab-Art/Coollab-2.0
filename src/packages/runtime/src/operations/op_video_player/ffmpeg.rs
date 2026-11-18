@@ -4,7 +4,7 @@ use crate::prelude::*;
 use std::path::Path;
 use std::sync::Mutex;
 
-/// Decodes the video at `path` and outputs the frame at `time_in_seconds`.
+/// Decodes the video at `path` and outputs the frame at `current_time`.
 /// The decoder and its cursor are the simulation's (`Playback`), kept per
 /// call: the op itself is plain data.
 impl Execute for OpVideoPlayer {
@@ -32,7 +32,7 @@ impl OpVideoPlayer {
     // the video stream's own thread (`guidelines/tasks.md`), when the decoder
     // gets its dedicated pass.
     fn frame_at_time(&self, playback: &mut Playback, ctx: &mut GpuContext) -> Result<Vec<Data>> {
-        let time_in_seconds = ctx.resolve(&self.time_in_seconds)?.0;
+        let time_in_seconds = ctx.resolve(&self.current_time)?.in_seconds_f64();
 
         if playback.decoder.is_none() {
             tracing::debug!("Video player: opening '{}'", self.path.display());

@@ -44,7 +44,7 @@ struct TransitionTiming {
 impl Transition {
     fn timing(&self, ctx: &PlanContext<'_>) -> Result<TransitionTiming> {
         Ok(TransitionTiming {
-            now_in_seconds: ctx.resolve(&self.current_time)?.0 as f64 / 1e9,
+            now_in_seconds: ctx.resolve(&self.current_time)?.in_seconds_f64(),
             duration_in_seconds: ctx.resolve(&self.duration)?.0,
         })
     }
@@ -171,9 +171,8 @@ impl OpSwitcher {
             shown.crossfade.is_none() && state.is_some_and(|state| state.crossfade.is_some());
         if switches {
             // TODO(Switcher) what a scene's clock does while hidden - resume,
-            // restart, carry on - comes with its own clock per scene (step 6
-            // of the slots plan): until then every scene runs on the
-            // switcher's.
+            // restart, carry on - comes with a clock per scene: until then
+            // every scene runs on the switcher's.
             let state = ctx.change_switcher_state()?;
             state.active_index = Some(shown.incoming);
             state.crossfade = shown.crossfade.map(|(crossfade, _)| crossfade);
@@ -214,7 +213,8 @@ impl OpSwitcher {
         if ctx.pull_kind() == PullKind::Step {
             self.remember_shown(shown, ctx)?;
         }
-        // Scenes are generators (no parent inputs).
+        // Scenes are generators (no parent inputs); the role pins it
+        // forwards are appended to every call by `Operation::plan`.
         let scene = |index: usize| PlannedCall {
             callee: index,
             arguments: Vec::new(),

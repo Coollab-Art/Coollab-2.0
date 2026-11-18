@@ -57,8 +57,10 @@ impl IrGraph {
     /// `node`, its render-size pins plugged into the unit's render size
     /// first, as a `DataGraph` forwards them.
     pub(crate) fn add_forwarding<N: TypedDataNode>(&mut self, mut node: N) -> N::Outputs {
-        let producers =
-            RoleProducers::new().with(InheritedRole::render_size(), self.test_render_size_parameter());
+        let producers = RoleProducers::new().with(
+            InheritedRole::render_size(),
+            self.test_render_size_parameter(),
+        );
         connect_role_inputs(&mut node, |role| producers.producer_of(role)).unwrap();
         self.add_node(node)
     }

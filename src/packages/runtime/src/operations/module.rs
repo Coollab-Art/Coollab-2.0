@@ -59,9 +59,9 @@ impl Module {
 
     /// Every variable the module's functions declare, each id once, in an
     /// order that does not change between runs: two functions may declare the
-    /// same one - two scenes compiled on their own from files of the same
-    /// name, each reading the ISF builtin `TIME`. An internal error when two
-    /// declarations of one id differ.
+    /// same one - two units compiled on their own, each with an unwired pin
+    /// of one node label. An internal error when two declarations of one id
+    /// differ.
     // TODO(Variables) two declarations of one id are taken to be one
     // variable: a real per-scene identity would make them distinct.
     pub fn all_variables(&self) -> Result<Vec<&(VariableId, NamedVariable)>> {

@@ -43,7 +43,7 @@ pub enum InheritedRole {
 
 /// The parts of a clock, which every driver answers alike from the clock it
 /// holds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum ClockRole {
     CurrentTime,
     /// How far time moved since the last frame: 0 on the first, while
@@ -174,7 +174,7 @@ impl InheritedRole {
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
         SlotType::single(match self {
-            InheritedRole::Clock(role) => role.kind(),
+            InheritedRole::Clock(role) => role.type_kind(),
             InheritedRole::CurrentDate => TypeKind::Date,
             InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
             InheritedRole::TickProgress => TypeKind::Normalized,
@@ -203,7 +203,7 @@ impl ClockRole {
         }
     }
 
-    pub fn kind(self) -> TypeKind {
+    pub fn type_kind(self) -> TypeKind {
         match self {
             ClockRole::CurrentTime => TypeKind::TimePoint,
             ClockRole::FrameDelta => TypeKind::Duration,

@@ -15,9 +15,10 @@ pub(crate) struct Planner<Op> {
     pub callees: fn(&Op, &Function) -> Result<Callees>,
     /// The pins it passes to the calls it makes (`PlannedArgument::Pin`): a
     /// call's arguments. Its other pins are its plan inputs, whose data its
-    /// plan reads (a switcher's selector and clock, a match's option): the
-    /// pull computes them before planning, and keys the op by what the plan
-    /// chose of them instead.
+    /// plan reads (a switcher's selector, a match's option): the pull
+    /// computes them before planning, and keys the op by what the plan chose
+    /// of them instead. A role pin it forwards can be a plan input too (the
+    /// switcher's current time, which its transition is timed by).
     pub argument_pins: fn(&Op) -> Vec<Operand>,
     /// The role pins it forwards to its bodies, which every call it plans
     /// gets after the arguments its plan gives: `None` for an op whose

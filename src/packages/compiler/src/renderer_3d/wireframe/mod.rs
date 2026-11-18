@@ -1,4 +1,3 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
@@ -8,6 +7,7 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMatrix4, DtyVector3,
 };
 use runtime::operations::wgpu;
+use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;

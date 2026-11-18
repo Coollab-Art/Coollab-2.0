@@ -229,17 +229,15 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
     let variables_read = unshadowed_variables_read(&fragment_unit);
     // Its parameters, one per role it reads.
-    let (_, roles) = declare_parameters(&mut graph, &interface_of(roles_read(&variables_read))?.inputs);
+    let (_, roles) = declare_parameters(
+        &mut graph,
+        &interface_of(roles_read(&variables_read))?.inputs,
+    );
     let render_size = roles.required::<DtyImageSize>(&InheritedRole::render_size())?;
     let (fragment_shader, uniform_block) = {
         let fragment_code = ast::emit(&fragment_unit);
         let mut uniform_block = GlslUniformBlock::new();
-        add_builtin_shadertoy_uniforms(
-            &variables_read,
-            &roles,
-            &mut uniform_block,
-            &mut graph,
-        )?;
+        add_builtin_shadertoy_uniforms(&variables_read, &roles, &mut uniform_block, &mut graph)?;
         (
             shadertoy_fragment(&uniform_block.declarations, &fragment_code),
             uniform_block,
@@ -274,10 +272,7 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         graph.add_node(attachment)?
     };
     pass.color_attachment.connect(color_attachment);
-    for field in uniform_block.fields {
-        pass.declare_uniform(&field.name, field.encoding)?;
-        pass.input_pin(&field.name)?.connect(field.producer)?;
-    }
+    pass.connect_uniform_block(uniform_block)?;
     let image = graph.add_node(pass)?;
     graph.set_output(image);
     codegen(graph, task).await

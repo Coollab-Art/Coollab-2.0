@@ -36,7 +36,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
         let rendered = task
             .gpu(
                 move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingReadback>> {
-                    let clock = lane.last_clock();
+                    let clock = lane.clock.last;
                     let GpuLane {
                         runtime,
                         simulation,

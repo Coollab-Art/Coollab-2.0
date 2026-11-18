@@ -280,13 +280,14 @@ impl Operation {
         })
     }
 
-    /// The input pins whose data its plan reads: all but its argument pins.
-    /// None for an op making no call.
+    /// The input pins whose data its plan reads: all but the argument pins
+    /// its planner passes - a role pin it forwards may be read by its plan
+    /// too (the switcher's current time). None for an op making no call.
     pub(crate) fn plan_inputs(&self) -> Vec<Operand> {
-        if !self.makes_calls() {
-            return Vec::new();
-        }
-        let argument_pins = self.argument_pins();
+        let argument_pins = for_each_operation!(self, op => match op.traits().keying {
+            Keying::Plan(planner) => (planner.argument_pins)(op),
+            Keying::Kind(_) => return Vec::new(),
+        });
         self.inputs()
             .into_iter()
             .filter(|from| !argument_pins.contains(from))
@@ -300,13 +301,16 @@ impl Operation {
             Keying::Plan(planner) => {
                 let mut plan = (planner.plan)(op, ctx)?;
                 if let Some(roles) = (planner.forwarded_roles)(op)
+                    && !roles.inputs.is_empty()
                     && let Planned::Calls { calls, .. } = &mut plan.planned
                 {
                     let callees = (planner.callees)(op, ctx.function)?;
-                    let first_pin = (planner.argument_pins)(op).len();
+                    // After the planner's own, as `argument_pins` lists them.
+                    let planner_pin_count = (planner.argument_pins)(op).len();
                     for call in calls {
+                        let body = callees.body_of(call.callee);
                         call.arguments
-                            .extend(roles.arguments_of(callees.body_of(call.callee), first_pin));
+                            .extend(roles.arguments_of(body, planner_pin_count)?);
                     }
                 }
                 Ok(plan)

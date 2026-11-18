@@ -1,8 +1,8 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, StaticOutputs};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
+use slots::InheritedRole;
 
 /// A view-projection matrix and world-space eye position, from spherical orbit
 /// parameters (distance, azimuth, elevation) around a look-at target.

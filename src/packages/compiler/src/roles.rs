@@ -1,13 +1,11 @@
 //! The pins and parameters playing an inherited role, through which the
-//! render size and the date reach what reads them. See
-//! `249-Role Parameters.md`.
+//! render size, the date and the clock's parts reach what reads them. See
+//! `249-Role Parameters.md` and `250-Clock Roles.md`.
 
 use crate::Callee;
 use crate::data_graph::DataNode;
 use crate::ir::{DtnParameterDyn, IrGraph};
-use crate::pin::{
-    InputPin, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction,
-};
+use crate::pin::{InputPin, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, WithDataType};
 use slots::{InheritedRole, InputSlot, Role};
 use utils::{OptionExt, Result};

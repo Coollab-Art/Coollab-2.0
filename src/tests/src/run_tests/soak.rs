@@ -3,7 +3,7 @@
 //! store's entries and bytes - no bigger in its second half than in its
 //! first. What an hour-long show would reveal, in seconds.
 
-use super::{advance, test_clock};
+use super::{advance, clock_of_test_frame};
 use crate::Result;
 use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::test_definition::{Soak, TestInputs};
@@ -69,12 +69,20 @@ fn soak_frames(
             if let (Some(_), Some(size)) = (inputs.render_size, cycled(&soak.sizes, cycle)) {
                 cycled_inputs.render_size = Some(*size);
             }
+            // Its time goes on: what a restart empties is its states.
             if soak.restart {
                 simulation.restart();
             }
         }
-        advance(runtime, simulation, blackboard, &cycled_inputs, &test_clock(frame), None)
-            .with_context(|| format!("Failed on soak frame {frame}"))?;
+        advance(
+            runtime,
+            simulation,
+            blackboard,
+            &cycled_inputs,
+            &clock_of_test_frame(frame),
+            None,
+        )
+        .with_context(|| format!("Failed on soak frame {frame}"))?;
         *current_frame += 1;
     }
     Ok(samples)

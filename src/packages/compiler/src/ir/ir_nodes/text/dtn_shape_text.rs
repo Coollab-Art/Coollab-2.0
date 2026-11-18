@@ -1,8 +1,8 @@
-use slots::InheritedRole;
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
+use slots::InheritedRole;
 
 /// Shapes a `RichText` into positioned glyphs (via cosmic-text), one span per
 /// `RichChar`. The per-character `translation`/`scale`/`rotation` are ignored

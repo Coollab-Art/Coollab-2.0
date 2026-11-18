@@ -6,7 +6,7 @@ use crate::prelude::*;
 /// render size), and, per body, which of them fill its role parameters, in
 /// order. Every container's planned calls get them the same way
 /// (`Operation::plan`), after what its own plan passes
-/// (`249-Role Parameters.md`).
+/// (`249-Role Parameters.md`, `250-Clock Roles.md`).
 #[derive(Debug, Clone, Default, Hash, InputPins)]
 pub struct ForwardedRoles {
     pub inputs: Vec<UntypedInputPin>,
@@ -17,22 +17,56 @@ pub struct ForwardedRoles {
 
 impl ForwardedRoles {
     /// The arguments `body`'s role parameters get, after its positional
-    /// ones: each a pin of the container's, listed after the `first_pin`
-    /// argument pins its own planner lists.
+    /// ones: each a pin of the container's, listed after the
+    /// `planner_pin_count` argument pins its own planner lists.
     pub(crate) fn arguments_of(
         &self,
         body: usize,
-        first_pin: usize,
-    ) -> impl Iterator<Item = PlannedArgument> + '_ {
-        self.per_body
-            .get(body)
-            .into_iter()
-            .flatten()
-            .map(move |&input| PlannedArgument::Pin(first_pin + input))
+        planner_pin_count: usize,
+    ) -> Result<impl Iterator<Item = PlannedArgument> + '_> {
+        let inputs = self.per_body.get(body).with_internal_context(|| {
+            format!(
+                "a container forwards the roles of {} bodies, not of its body {body}",
+                self.per_body.len()
+            )
+        })?;
+        Ok(inputs
+            .iter()
+            .map(move |&input| PlannedArgument::Pin(planner_pin_count + input)))
     }
 
     /// What its pins read, for its container's planner.
     pub(crate) fn argument_pins(&self) -> Vec<Operand> {
         self.inputs.iter().map(|input| input.from).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A body called once per channel is one body: every call gets its role
+    /// pins, listed after the ones the container's planner passes.
+    #[test]
+    fn every_call_of_a_repeated_body_gets_its_roles_after_the_planner_pins() {
+        let roles = ForwardedRoles {
+            inputs: vec![UntypedInputPin {
+                from: Operand::Parameter(0),
+            }],
+            per_body: vec![vec![0]],
+        };
+        let body = ModuleBuilder::new().add(Function::default()).unwrap();
+        let callees = Callees::Repeated(body);
+        for channel in 0..3 {
+            let arguments: Vec<_> = roles
+                .arguments_of(callees.body_of(channel), 2)
+                .unwrap()
+                .collect();
+            assert!(
+                matches!(arguments[..], [PlannedArgument::Pin(2)]),
+                "{arguments:?}"
+            );
+        }
+        assert!(roles.arguments_of(1, 0).is_err());
     }
 }

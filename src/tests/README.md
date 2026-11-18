@@ -265,7 +265,7 @@ All fields are optional:
   build function reads them at build time (see *Parametrizing* above). A key
   matching no variable is a hard error, and it has to match in *every* source
   (see *Sources*).
-- `inputs`: what the test driver gives the scene for the roles it reads, by the role's slot id. Today `current_date: [year, month, day, seconds since midnight]` (default: 2026-01-15 at noon, so no render depends on the machine's clock); the render size is `width`/`height`.
+- `inputs`: what the test driver gives the scene for the roles it reads, by the role's slot id. Today `current_date: [year, month, day, seconds since midnight]` (default: 2026-01-15 at noon, so no render depends on the machine's clock); the render size is `width`/`height`. The clock is not an input: frame `n` runs at `n / 60` s, frame 0 at 0 (`test_clock`).
 - `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).

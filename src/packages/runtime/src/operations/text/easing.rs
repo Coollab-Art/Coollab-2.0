@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::prelude::{RichChar, RichTextValue, TimePointValue, Value};
+use slots::prelude::{RichChar, RichTextValue, Value};
 
 /// The output of a text animation op: `text` with `animate` called on each
 /// of its characters with its eased progress (`staggered_ease_out_cubic`),
@@ -14,15 +14,14 @@ pub fn animate_staggered(
     mut animate: impl FnMut(&mut RichChar, f32),
 ) -> Result<ExecuteOutcome> {
     let RichTextValue(mut text) = ctx.resolve(text)?;
-    let TimePointValue(nanoseconds) = ctx.resolve(current_time)?;
-    let time = (nanoseconds as f64 / 1e9) as f32;
+    let time_in_seconds = ctx.resolve(current_time)?.in_seconds_f64() as f32;
     let duration = ctx.resolve(duration)?.0 as f32;
     let delay_per_char = ctx.resolve(delay_per_char)?.0 as f32;
     let visible = text
         .iter_mut()
         .filter(|rich_char| !rich_char.character.is_whitespace());
     for (char_index, rich_char) in visible.enumerate() {
-        let ease = staggered_ease_out_cubic(time, duration, delay_per_char, char_index);
+        let ease = staggered_ease_out_cubic(time_in_seconds, duration, delay_per_char, char_index);
         animate(rich_char, ease);
     }
     Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::RichText(

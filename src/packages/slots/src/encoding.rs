@@ -302,7 +302,9 @@ mod tests {
     #[test]
     fn narrowing_depends_on_the_role() {
         assert_eq!(
-            Narrowing::for_role(Some(&Role::Inherited(InheritedRole::Clock(ClockRole::FrameIndex)))),
+            Narrowing::for_role(Some(&Role::Inherited(InheritedRole::Clock(
+                ClockRole::FrameIndex
+            )))),
             Narrowing::Wrap
         );
         assert_eq!(Narrowing::for_role(Some(&Role::Seed)), Narrowing::Fold);

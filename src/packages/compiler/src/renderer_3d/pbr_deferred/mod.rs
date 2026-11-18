@@ -1,4 +1,3 @@
-use slots::InheritedRole;
 use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
@@ -21,6 +20,7 @@ use runtime::operations::prelude::{
     MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
+use slots::InheritedRole;
 use slots::prelude::{
     ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
 };

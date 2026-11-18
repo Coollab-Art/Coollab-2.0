@@ -62,7 +62,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(animate)
     };
 
-
     let layout = {
         let mut shape = DtnShapeText::new();
         shape.font_system.connect(font_system);

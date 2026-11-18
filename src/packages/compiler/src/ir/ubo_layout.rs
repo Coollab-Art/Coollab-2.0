@@ -22,15 +22,15 @@ pub struct UboField {
     pub offset: u32,
     /// What the field holds, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more
-    /// (`UboLayout::declare_field`).
+    /// (`UboLayout::declare_field_encoding`).
     pub encoding: Encoding,
 }
 
 impl UboLayout {
     /// Declares that the field `name` holds `encoding`, which reflection
     /// cannot tell: a `float` holding a time in seconds. Errs when the shader
-    /// stores the field as another GLSL type.
-    pub fn declare_field(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+    /// stores the field as another GLSL type. See `250-Clock Roles.md`.
+    pub fn declare_field_encoding(&mut self, name: &str, encoding: Encoding) -> Result<()> {
         let field = self
             .fields
             .iter_mut()

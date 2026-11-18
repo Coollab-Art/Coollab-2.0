@@ -79,6 +79,8 @@ pub mod text;
 pub use callee::{Callee, CompileFuture, Compiled};
 pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
-pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock, UniformField, builtin_roles_read};
+pub use glsl_uniform_block::{
+    BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
+};
 pub use plug_inputs::*;
 pub use roles::{RoleProducers, connect_role_inputs, declare_parameters, role_input};

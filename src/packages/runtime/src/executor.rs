@@ -448,7 +448,7 @@ impl Runtime {
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
         // TODO(Slots) the sinks fit what reaches them, each with its own
-        // policy, once size promises exist (step 5 of the slots plan).
+        // policy, once outputs promise their sizes.
         // Enforce the invariant that the graph always outputs an image at the
         // requested size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit

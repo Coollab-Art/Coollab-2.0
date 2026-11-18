@@ -1,4 +1,3 @@
-use slots::InheritedRole;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{
     DtnGenerateGlyphAtlas, DtnMarkdownToRichText, DtnPlainTextToRichText, DtnShapeText, IrGraph,
@@ -9,6 +8,7 @@ use runtime::operations::prelude::{
     DataType, DtyColor, DtyFontUnit, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyText,
     DtyTextAlign,
 };
+use slots::InheritedRole;
 use slots::prelude::{ColorMetadata, ColorValue, NumberMetadata, ValueMetadata};
 use utils::Result;
 

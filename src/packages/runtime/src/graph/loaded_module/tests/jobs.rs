@@ -117,7 +117,8 @@ fn live_frame(
     simulation: &mut Simulation,
     blackboard: &mut Blackboard,
 ) -> (Key, [u8; 4], bool) {
-    let stepped = runtime.step::<Live>(simulation, blackboard, &roles_at(size()), None)
+    let stepped = runtime
+        .step::<Live>(simulation, blackboard, &roles_at(size()), None)
         .unwrap();
     let rendered = runtime
         .render::<Live>(simulation, blackboard, &roles_at(size()), None)
@@ -143,7 +144,13 @@ fn a_profiled_live_frame_of_a_loading_image_says_it_is_pending() {
     let mut blackboard = Blackboard::default();
     set_path(&mut blackboard, &red);
     let mut profiler = OpProfiler::new();
-    runtime.step::<Live>(&mut simulation, &mut blackboard, &roles_at(size()), Some(&mut profiler))
+    runtime
+        .step::<Live>(
+            &mut simulation,
+            &mut blackboard,
+            &roles_at(size()),
+            Some(&mut profiler),
+        )
         .unwrap();
     let profile = profiler.latest(PullKind::Step).unwrap();
     assert!(
@@ -454,7 +461,8 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     let mut blackboard = Blackboard::default();
     set_path(&mut blackboard, &red);
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
-        runtime.step::<Await>(simulation, &mut blackboard, &roles_at(size()), None)
+        runtime
+            .step::<Await>(simulation, &mut blackboard, &roles_at(size()), None)
             .unwrap()
     };
 
@@ -683,7 +691,8 @@ fn await_with_a_pending_callee_runs_nothing_that_reads_the_call() {
     let mut blackboard = Blackboard::default();
     set_path(&mut blackboard, &red);
     let mut step = |runtime: &mut Runtime, simulation: &mut Simulation| {
-        runtime.step::<Await>(simulation, &mut blackboard, &roles_at(size()), None)
+        runtime
+            .step::<Await>(simulation, &mut blackboard, &roles_at(size()), None)
             .unwrap()
     };
 
@@ -751,7 +760,8 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
         set_tint(&mut blackboard, tint);
         set_path(&mut blackboard, file);
         // The file feeds a sink, which only the step pulls.
-        let stepped = runtime.step::<Live>(&mut simulation, &mut blackboard, &roles_at(size()), None)
+        let stepped = runtime
+            .step::<Live>(&mut simulation, &mut blackboard, &roles_at(size()), None)
             .unwrap();
         assert!(matches!(stepped, LiveEvaluation::Loading(())));
         runtime

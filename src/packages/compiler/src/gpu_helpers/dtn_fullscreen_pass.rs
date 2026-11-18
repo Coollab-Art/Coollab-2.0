@@ -1,10 +1,10 @@
+use crate::GlslUniformBlock;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
-use slots::Encoding;
 use slots::prelude::IntegerValue;
 use std::sync::LazyLock;
 use utils::{Error, Result};
@@ -115,12 +115,19 @@ impl DtnFullscreenPass {
         }))
     }
 
-    /// Declares that the uniform field `name` holds `encoding`, which its
-    /// pin then takes: a `float` holding a time in seconds
-    /// (`UboLayout::declare_field`).
-    pub fn declare_uniform(&mut self, name: &str, encoding: Encoding) -> Result<()> {
-        self.interface
-            .declare_ubo_field(&mut self.inputs, name, encoding)
+    /// Plugs each field of `block` into its uniform pin, the field's
+    /// encoding declared first (`UboLayout::declare_field_encoding`): a
+    /// `float` holding a time in seconds.
+    pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
+        for field in block.fields {
+            self.interface.declare_ubo_field_encoding(
+                &mut self.inputs,
+                &field.name,
+                field.encoding,
+            )?;
+            self.input_pin(&field.name)?.connect(field.producer)?;
+        }
+        Ok(())
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
