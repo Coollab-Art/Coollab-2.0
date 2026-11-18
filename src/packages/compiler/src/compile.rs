@@ -3,18 +3,19 @@
 
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::insert_conversions;
-use crate::ir::{DtnConstant, DtnResizeImage, IrGraph, codegen};
+use crate::ir::{DtnConstant, DtnConvertImageEncoding, DtnResizeImage, IrGraph, codegen};
 use runtime::operations::prelude::{
-    DataType, DtyImage, InterpolationFilter, Module, ResizePlacement,
+    DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizePlacement,
 };
-use slots::Role;
+use slots::{InheritedRole, Role};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], its image
 /// output - if it has one - first fitted, letterboxed, to the render size the
-/// driver gives. Only the root is sized: a scene placed in it keeps its own
-/// size (`253-Root Fitted to the Render Size.md`).
+/// driver gives, then converted to the encoding it asks
+/// (`InheritedRole::OutputEncoding`). Only the root is sized: a scene placed
+/// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
 pub async fn compile_root(
     root: Box<dyn ErasedDataNode>,
     task: &TaskContext,
@@ -52,6 +53,9 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
         .add_erased_node(root)
         .output_pin()?
         .try_typed::<DtyImage>()?;
+    let output_encoding = graph
+        .role_parameter(&InheritedRole::OutputEncoding)
+        .try_typed::<DtyImageEncoding>()?;
     let fitted = {
         let mut fitted = DtnResizeImage::new();
         fitted.label = Some("Fit to the render size".into());
@@ -65,7 +69,13 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
             .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
         graph.add_node(fitted)
     };
-    graph.set_output(fitted);
+    let encoded = {
+        let mut encoded = DtnConvertImageEncoding::new();
+        encoded.image.connect(fitted);
+        encoded.target.connect(output_encoding);
+        graph.add_node(encoded)
+    };
+    graph.set_output(encoded);
     Ok(Box::new(graph))
 }
 

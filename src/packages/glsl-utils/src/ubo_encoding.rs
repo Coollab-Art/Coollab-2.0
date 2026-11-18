@@ -70,7 +70,10 @@ pub fn ubo_encoding(value_type: &ValueMetadata) -> Result<UboEncoding> {
             stored_as: Encoding::Integer(IntWidth::U32),
             logical_override: Some(("bool", "({name} != 0u)")),
         },
-        ValueMetadata::Text(_) | ValueMetadata::RichText(_) | ValueMetadata::Path(_) => {
+        ValueMetadata::Text(_)
+        | ValueMetadata::RichText(_)
+        | ValueMetadata::Path(_)
+        | ValueMetadata::ImageEncoding(_) => {
             return Err(internal_error!(
                 "a {} value is CPU-only and cannot be a uniform buffer field",
                 value_type.variant_name()

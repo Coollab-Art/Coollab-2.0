@@ -227,6 +227,11 @@ fn apply_json_to_value(
                 "RichText variables cannot be overridden via JSON"
             ));
         }
+        ValueWithMetadata::ImageEncoding(_, _) => {
+            return Err(user_error!(
+                "image encoding variables cannot be overridden via JSON"
+            ));
+        }
     }
 
     Ok(())

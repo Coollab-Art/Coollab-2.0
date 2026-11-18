@@ -56,18 +56,18 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
 
 /// What a texture of `format` holds when its maker declares no more: a
 /// storage texture reflected from a shader, a GBuffer target. A colour is
-/// taken as sRGB in 8 bits, linear in a float.
+/// taken as the display values a shader writes, sRGB with straight alpha.
 pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
     use wgpu::TextureFormat;
-    let linear = |width| Encoding::Color {
+    let srgb = |width| Encoding::Color {
         width,
-        space: ColorSpace::LinearSrgb,
+        space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };
     Ok(match format {
         TextureFormat::Rgba8Unorm => Encoding::SRGB_U8_STRAIGHT,
-        TextureFormat::Rgba16Float => linear(FloatWidth::F16),
-        TextureFormat::Rgba32Float => linear(FloatWidth::F32),
+        TextureFormat::Rgba16Float => srgb(FloatWidth::F16),
+        TextureFormat::Rgba32Float => srgb(FloatWidth::F32),
         TextureFormat::R8Unorm => Encoding::Normalized(NormalizedWidth::U8),
         TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
         format => {

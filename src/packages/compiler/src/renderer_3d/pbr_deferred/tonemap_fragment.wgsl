@@ -21,8 +21,8 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     // Tone mapping (ACES)
     let mapped_color = aces_film(sample.rgb);
     
-    // Gamma correction
-    let final_color = pow(mapped_color, vec3<f32>(1.0 / 2.2));
+    // It stays linear: the root converts it to the encoding its caller asks.
+    let final_color = mapped_color;
     
     return vec4<f32>(final_color, sample.a);
 }

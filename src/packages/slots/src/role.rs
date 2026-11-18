@@ -39,6 +39,9 @@ pub enum InheritedRole {
     /// How far between two ticks the frame falls, for a scene stepped at a
     /// fixed rate to interpolate.
     TickProgress,
+    /// How its caller asks its image output to be encoded, at each render:
+    /// the preview, an 8-bit PNG and an HDR export each ask their own.
+    OutputEncoding,
 }
 
 /// The parts of a clock, which every driver answers alike from the clock it
@@ -168,6 +171,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => "current_date",
             InheritedRole::RenderSize { .. } => "render_size",
             InheritedRole::TickProgress => "tick_progress",
+            InheritedRole::OutputEncoding => "output_encoding",
         }
     }
 
@@ -178,6 +182,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => TypeKind::Date,
             InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
             InheritedRole::TickProgress => TypeKind::Normalized,
+            InheritedRole::OutputEncoding => TypeKind::ImageEncoding,
         })
     }
 
@@ -188,6 +193,7 @@ impl InheritedRole {
             InheritedRole::CurrentDate => Encoding::Date,
             InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
             InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
+            InheritedRole::OutputEncoding => Encoding::ImageEncoding,
         }
     }
 }

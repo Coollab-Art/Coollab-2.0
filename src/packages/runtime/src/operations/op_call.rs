@@ -203,7 +203,12 @@ impl OpCall {
             match parameter.role.as_ref().and_then(Role::inherited) {
                 Some(InheritedRole::Clock(role)) => clock_parameters.push((index, *role)),
                 Some(InheritedRole::TickProgress) => tick_progress_parameters.push(index),
-                Some(InheritedRole::CurrentDate | InheritedRole::RenderSize { .. }) | None => {}
+                Some(
+                    InheritedRole::CurrentDate
+                    | InheritedRole::RenderSize { .. }
+                    | InheritedRole::OutputEncoding,
+                )
+                | None => {}
             }
         }
         let TimePointValue(now_in_nanoseconds) = ctx.resolve(&fixed_rate.current_time)?;

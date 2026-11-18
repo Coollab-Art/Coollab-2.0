@@ -70,6 +70,8 @@ pub enum TypeKind {
     Size2D,
     /// An extent in whole texels, >= 1 on each axis.
     ImageSize,
+    /// How an image is encoded (`Encoding`), as a value.
+    ImageEncoding,
     TimePoint,
     Duration,
     Date,
@@ -412,6 +414,7 @@ fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
         | TypeKind::Date
         | TypeKind::Depth
         | TypeKind::RelativeDepth
+        | TypeKind::ImageEncoding
         | TypeKind::Vector2
         | TypeKind::Vector3
         | TypeKind::Vector4

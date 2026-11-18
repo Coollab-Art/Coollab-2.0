@@ -27,6 +27,7 @@ use crate::val_matrix4::*;
 use crate::val_normalized::*;
 use crate::val_number::*;
 use crate::val_path::*;
+use crate::val_image_encoding::*;
 use crate::val_phase::*;
 use crate::val_position2d::*;
 use crate::val_position3d::*;
@@ -72,6 +73,7 @@ macro_rules! for_each_value_variant {
             RichText => RichTextValue, RichTextMetadata;
             Path => PathValue, PathMetadata;
             ImageSize => ImageSizeValue, ImageSizeMetadata;
+            ImageEncoding => ImageEncodingValue, ImageEncodingMetadata;
             Angle => AngleValue, AngleMetadata;
             Depth => DepthValue, DepthMetadata;
             Direction2D => Direction2DValue, Direction2DMetadata;
@@ -265,6 +267,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
             }
         }
         ValueRef::Path(value) => hash_text(&value.raw().to_string_lossy(), hasher),
+        ValueRef::ImageEncoding(value) => hash_text(&format!("{:?}", value.0), hasher),
         ValueRef::ImageSize(value) => hasher.write(bytemuck::bytes_of(&value.0)),
         ValueRef::Normalized(NormalizedValue(scalar))
         | ValueRef::SignedNormalized(SignedNormalizedValue(scalar))
@@ -347,7 +350,11 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::ImageSize(_) => Err(not_a_number(
             "holds several numbers - pick a single component out of it first",
         )),
-        ValueRef::Date(_) | ValueRef::Text(_) | ValueRef::RichText(_) | ValueRef::Path(_) => {
+        ValueRef::Date(_)
+        | ValueRef::Text(_)
+        | ValueRef::RichText(_)
+        | ValueRef::Path(_)
+        | ValueRef::ImageEncoding(_) => {
             Err(not_a_number("is not a number"))
         }
     }

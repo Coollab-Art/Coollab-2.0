@@ -372,6 +372,7 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::Date(_, _)
         | ValueWithMetadata::Text(_, _)
         | ValueWithMetadata::Path(_, _)
+        | ValueWithMetadata::ImageEncoding(_, _)
         | ValueWithMetadata::ImageSize(_, _)
         | ValueWithMetadata::RichText(_, _) => {
             return Err(user_error!(

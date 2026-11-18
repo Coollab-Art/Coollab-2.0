@@ -22,8 +22,8 @@ use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
 use runtime::{Clock, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
-use slots::InheritedRole;
-use slots::prelude::{DateValue, ImageSizeValue, Value};
+use slots::{AlphaEncoding, ColorSpace, Encoding, InheritedRole, NormalizedWidth};
+use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -394,7 +394,13 @@ impl EditorState {
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
         // Once per frame: the render must find what the step made.
-        let roles = role_values(render_size, runtime::wall_clock_date(), clock);
+        // What egui blends: premultiplied sRGB.
+        let preview_encoding = Encoding::SdrColor {
+            width: NormalizedWidth::U8,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        let roles = role_values(render_size, preview_encoding, runtime::wall_clock_date(), clock);
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped
             .and_then(|_| runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler)));
@@ -635,14 +641,17 @@ impl CompileKey {
 }
 
 /// What the editor gives a scene for each role it reads: the size it is
-/// shown or exported at, `date`, taken from the wall clock once per frame,
-/// and the frame of the preview's `clock` (`249-Role Parameters.md`).
+/// shown or exported at and the encoding it shows or saves it in, `date`,
+/// taken from the wall clock once per frame, and the frame of the preview's
+/// `clock` (`249-Role Parameters.md`).
 pub(crate) fn role_values(
     render_size: ImageSize,
+    output_encoding: Encoding,
     date: DateValue,
     clock: Clock,
 ) -> impl Fn(&InheritedRole) -> Result<Value> {
     move |role| match role {
+        InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding))),
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),

@@ -4,7 +4,8 @@
 //! unit, after expansion and before codegen.
 
 use crate::data_graph::DataNode;
-use crate::ir::{DtnConvertImageEncoding, IrGraph, IrNode};
+use crate::ir::{DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode};
+use slots::prelude::ImageEncodingValue;
 use crate::pin::{IntoOutputPin, NodeIndex, OutputPinAddress};
 use slots::{Encoding, EncodingConversion, Produces, Shape, TypeKind};
 use utils::{OptionExt, Result, unsupported_error};
@@ -65,8 +66,10 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
             }
         }
         for (pin_index, from, target) in rewires {
-            let mut conversion = DtnConvertImageEncoding::new(target);
+            let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(target)));
+            let mut conversion = DtnConvertImageEncoding::new();
             conversion.image.from = Some(from);
+            conversion.target.connect(target);
             let converted = graph.add_atomic(conversion);
             let node = graph
                 .nodes
@@ -93,7 +96,6 @@ fn produced_encoding(graph: &IrGraph, from: OutputPinAddress) -> Result<Option<E
     Ok(match node {
         IrNode::UninitializedImage(image) => Some(image.encoding),
         IrNode::FlatColorImage(_) => Some(Encoding::SRGB_U8_STRAIGHT),
-        IrNode::ConvertImageEncoding(conversion) => Some(conversion.target),
         IrNode::Call(_) => {
             let spec = node
                 .output_pin_specs()

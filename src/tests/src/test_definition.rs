@@ -5,8 +5,8 @@ use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
 use runtime::{Clock, Counter};
 use serde::Deserialize;
-use slots::InheritedRole;
-use slots::prelude::{DateValue, ImageSizeValue, Value};
+use slots::{Encoding, InheritedRole};
+use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use utils::{ImageSize, OptionExt, ResultExt, number_of_digits};
@@ -197,6 +197,10 @@ impl TestInputs {
             InheritedRole::TickProgress => {
                 Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
             }
+            // What a reference PNG holds.
+            InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
+                Encoding::SRGB_U8_STRAIGHT,
+            ))),
         }
     }
 }

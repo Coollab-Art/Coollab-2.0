@@ -9,6 +9,7 @@ use crate::editor_state::{GpuLane, role_values};
 use crate::files;
 use crate::preview::encode_png;
 use runtime::{Await, AwaitedEvaluation, PendingReadback};
+use slots::Encoding;
 use std::path::PathBuf;
 use std::time::Duration;
 use tasks::{
@@ -51,7 +52,8 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                         .render::<Await>(
                             simulation,
                             blackboard,
-                            &role_values(size, date, clock),
+                            // What a PNG holds.
+                            &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, clock),
                             None,
                         )?
                         .try_map(|image| {

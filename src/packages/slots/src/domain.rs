@@ -90,6 +90,7 @@ impl Domain {
             | TypeKind::Text
             | TypeKind::RichText
             | TypeKind::Path
+            | TypeKind::ImageEncoding
             | TypeKind::Enum
             | TypeKind::Event
             | TypeKind::SdrColor

@@ -68,6 +68,7 @@ pub enum Encoding {
     Date,
     Depth(DepthWidth),
     RelativeDepth(FloatWidth),
+    ImageEncoding,
     Vector2(FloatWidth),
     Vector3(FloatWidth),
     Vector4(FloatWidth),
@@ -285,6 +286,7 @@ impl Encoding {
             | Encoding::Date
             | Encoding::Depth(_)
             | Encoding::RelativeDepth(_)
+            | Encoding::ImageEncoding
             | Encoding::Vector2(_)
             | Encoding::Vector3(_)
             | Encoding::Vector4(_)
@@ -330,6 +332,7 @@ impl Encoding {
             Encoding::Date => TypeKind::Date,
             Encoding::Depth(_) => TypeKind::Depth,
             Encoding::RelativeDepth(_) => TypeKind::RelativeDepth,
+            Encoding::ImageEncoding => TypeKind::ImageEncoding,
             Encoding::Vector2(_) => TypeKind::Vector2,
             Encoding::Vector3(_) => TypeKind::Vector3,
             Encoding::Vector4(_) => TypeKind::Vector4,
