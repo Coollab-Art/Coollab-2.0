@@ -12,7 +12,7 @@ Two-pronged approach:
 
 1. **Prefer a non-sRGB surface format** - `prefer_non_srgb_surface_format()` picks the first non-sRGB format from the adapter's supported list. When the surface is non-sRGB (e.g. `Bgra8Unorm`), sRGB values pass through unchanged with zero overhead.
 
-2. **Fallback sRGB->linear conversion in the blit shader** - `TextureBlitter` stores an optional second pipeline using the `fs_main_srgb_to_linear` entry point, created only when the destination format is sRGB. The caller passes `src_is_srgb: bool` at `blit()` time to select the correct pipeline. The sRGB->linear conversion in the shader cancels out the hardware's linear->sRGB encoding, preserving the original values.
+2. **Fallback sRGB->linear conversion in the blit shader** - ~~`TextureBlitter` stores an optional second pipeline using the `fs_main_srgb_to_linear` entry point, created only when the destination format is sRGB. The caller passes `src_is_srgb: bool` at `blit()` time to select the correct pipeline.~~ The blit's one fragment shader applies the `ColorConversion` its uniform says, which decodes sRGB before an `*Srgb` destination since `254-Encodings as Contracts.md`. The sRGB->linear conversion in the shader cancels out the hardware's linear->sRGB encoding, preserving the original values.
 
 ## Alternatives considered
 
@@ -30,7 +30,7 @@ Would avoid the bind group, but requires `Features::IMMEDIATES` which isn't enab
 
 ### Full color space infrastructure (ColorSpace on descriptors, ImageData tracking)
 
-Would add `output_color_space` to `RtnRenderPassDesc`, move `ColorSpace` to `runtime_desc`, and have the blit shader auto-detect based on `ImageData::color_space()`. Deferred because the current codebase is ISF-only and all ISF shaders output sRGB - no need for per-node tracking yet.
+Would add `output_color_space` to `RtnRenderPassDesc`, move `ColorSpace` to `runtime_desc`, and have the blit shader auto-detect based on `ImageData::color_space()`. Deferred because the current codebase is ISF-only and all ISF shaders output sRGB - no need for per-node tracking yet. Built since: every image carries its `Encoding`, and the compiler converts between them (`254-Encodings as Contracts.md`).
 
 ## Design details
 

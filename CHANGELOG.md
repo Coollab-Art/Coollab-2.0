@@ -119,3 +119,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ "Record a performance report", in the Help menu: reproduce what is slow, and send us what Coollab measured with a bug report
 - 🐛 Editing a graph no longer sends its animated effects back to their start while their feedback trails go on: time keeps running through your edits
 - 🐛 An effect declaring a variable named like a builtin (`TIME`, `DATE`), or naming one only in a comment, no longer gets that builtin fed for nothing
+- 🐛 HDR images no longer show too dark
+- 🤏 16-bit images keep their precision instead of being cut to 8 bits
+- 🐛 Text edges are no longer darker than the text, and a coloured text shows its colour instead of a lighter one
+- 🤏 Shrinking an image averages its light, so fine details and edges keep their brightness instead of darkening
+- 🐛 An unlit material of a 3D model shows its colour instead of a washed-out one

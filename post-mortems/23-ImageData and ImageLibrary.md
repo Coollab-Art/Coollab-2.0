@@ -33,7 +33,7 @@ Previously `ImageLibrary` stored `CpuImage` and callers converted to GPU indepen
 
 The generic `ImageData` previously always assumed sRGB. But render passes output linear, and future Python scripts might output linear too.
 
-Added `ColorSpace` (Srgb/LinearRgb) to `ImageData`, passed to constructors. Each color space maps to a default texture format: Srgb -> `Rgba8UnormSrgb`, LinearRgb -> `Rgba8Unorm`.
+~~Added `ColorSpace` (Srgb/LinearRgb) to `ImageData`, passed to constructors. Each color space maps to a default texture format: Srgb -> `Rgba8UnormSrgb`, LinearRgb -> `Rgba8Unorm`.~~ Superseded by `254-Encodings as Contracts.md`: an `ImageData` carries a slot `Encoding` (space, alpha, width), and its texture format follows it (`texture_format_of`, an 8-bit sRGB image stored raw in `Rgba8Unorm`).
 
 **Alternatives not chosen:**
 - Inspecting image ICC profiles (too complex, `image` crate doesn't support it)

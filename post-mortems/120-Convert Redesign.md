@@ -26,7 +26,7 @@ A naming question ("what does `PinKind<Stored = ()>` mean on `IrnConvert`?") unr
 
 **Keeping conversion in the UBO's `connect_field`.** It was convenient (one call did lookup + check + convert + connect) but made the UBO node aware of logical types and of the convert-node mechanism - a sink node mutating the graph around itself. Splitting it also dissolved the bespoke API: `input_pin` + `PinConnector::data_type` are generic node facilities, and the UBO now has *no* wiring API of its own.
 
-**Implicit coercions (auto-insert on `connect` type mismatch).** Deliberately ruled out, permanently: in a node-based tool the graph must show exactly what happens; a silently-inserted conversion cuts against that. This is why "same value re-encoded vs. semantic reinterpretation" (the `Bool -> Uint` unease) carries no mechanical weight here - it only matters in systems that coerce implicitly.
+**Implicit coercions (auto-insert on `connect` type mismatch).** (An encoding is no type: the compiler inserts an explicit image conversion where an encoding is not accepted, `254-Encodings as Contracts.md`.) Deliberately ruled out, permanently: in a node-based tool the graph must show exactly what happens; a silently-inserted conversion cuts against that. This is why "same value re-encoded vs. semantic reinterpretation" (the `Bool -> Uint` unease) carries no mechanical weight here - it only matters in systems that coerce implicitly.
 
 ## Deferred
 
