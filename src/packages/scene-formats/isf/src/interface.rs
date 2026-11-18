@@ -2,11 +2,12 @@
 //! and an effect's inputs become archetype roles here, so nothing downstream
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
-use super::compile::{determine_passes, pass_output_format};
+use super::compile::{
+    determine_passes, parse_and_adapt_isf_glsl, pass_output_format, variables_read,
+};
 use super::inputs::value_metadata_of_input_type;
 use super::parse as isf;
 use compiler::image::rendered_image_slot;
-use compiler::reads_builtin;
 use slots::prelude::ValueMetadata;
 use slots::{
     Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
@@ -33,7 +34,7 @@ pub(crate) fn interface_of(
     let inputs = &isf.header.INPUTS;
     let archetype = archetype_of(inputs);
     let output_id = SlotId::new("image")?;
-    let role_inputs = roles_read(isf, vertex)
+    let role_inputs = roles_read(isf, vertex)?
         .into_iter()
         .map(InputSlot::of_inherited_role)
         .collect::<Result<Vec<_>>>()?;
@@ -77,17 +78,21 @@ pub(crate) fn interface_of(
 }
 
 /// The inherited roles the code reads: its passes always render at the
-/// render size, and it reads the date through `DATE`, in either stage.
-pub(crate) fn roles_read(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Vec<InheritedRole> {
-    let reads_date = [Some(isf.code), vertex]
-        .into_iter()
-        .flatten()
-        .any(|code| reads_builtin(code, "DATE"));
+/// render size, and it reads the date through `DATE`, in either stage, as
+/// its compile finds it.
+pub(crate) fn roles_read(
+    isf: &isf::ParsedIsf,
+    vertex: Option<&str>,
+) -> Result<Vec<InheritedRole>> {
+    let fragment = parse_and_adapt_isf_glsl(isf.code, naga::ShaderStage::Fragment)?;
+    let vertex = vertex
+        .map(|code| parse_and_adapt_isf_glsl(code, naga::ShaderStage::Vertex))
+        .transpose()?;
     let mut roles = vec![InheritedRole::render_size()];
-    if reads_date {
+    if variables_read(&fragment, vertex.as_ref()).contains("DATE") {
         roles.push(InheritedRole::CurrentDate);
     }
-    roles
+    Ok(roles)
 }
 
 /// The kind of shader the ISF spec infers from the names of its inputs: a
@@ -268,7 +273,7 @@ mod tests {
             std::slice::from_ref(&render_size)
         );
         assert_eq!(
-            roles("gl_FragColor = vec4(0.0); // not DATE"),
+            roles("gl_FragColor = vec4(0.0); /* not DATE */"),
             std::slice::from_ref(&render_size)
         );
         assert_eq!(

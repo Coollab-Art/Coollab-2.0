@@ -13,27 +13,22 @@ use glsl_utils::ubo_encoding;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// TIMEDELTA, DATE, FRAMEINDEX and IMG_SIZE were introduced in the ISF v2 spec, but the official
 /// implementation (VVISFKit) defines them for v1 too - so we do the same. See `20-ISF Versions.md`.
 pub(super) fn add_builtin_isf_uniforms(
-    combined_code: &str,
+    variables_read: &HashSet<String>,
     id_scope: &str,
     current_date: Option<OutputPin<DtyDate>>,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
-    // TODO(ISF) by-name match, not scope-aware: a user variable named TIME/FRAMEINDEX/DATE
-    // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
-    // AST identifier scan has the same false positive); doesn't occur in real ISF shaders.
-    // See `79-GLSL AST.md`.
     uniform_block.add_builtins(
         graph,
-        combined_code,
+        variables_read,
         &[
             (BuiltinUniform::Time, "TIME"),
             (BuiltinUniform::TimeDelta, "TIMEDELTA"),

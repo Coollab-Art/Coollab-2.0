@@ -12,7 +12,7 @@ use std::collections::HashSet;
 pub fn rewrite_unshadowed_variables(
     translation_unit: &mut ast::TranslationUnit,
     initializer_scope: InitializerScope,
-    rewrite: impl Fn(&str) -> Option<glsl_ast::Expr>,
+    rewrite: impl FnMut(&str) -> Option<glsl_ast::Expr>,
 ) {
     ScopedRewrite {
         frames: Vec::new(),
@@ -20,6 +20,22 @@ pub fn rewrite_unshadowed_variables(
         rewrite,
     }
     .walk_translation_unit(translation_unit);
+}
+
+/// The names of the variables `translation_unit` reads that no declaration in scope owns: the
+/// ones its host has to provide (a builtin uniform like `TIME`), as GLSL scoping resolves them.
+pub fn unshadowed_variables_read(translation_unit: &ast::TranslationUnit) -> HashSet<String> {
+    let mut read = HashSet::new();
+    // The walk is the rewrite's, which needs the tree mutable: it walks a copy, rewriting nothing.
+    rewrite_unshadowed_variables(
+        &mut translation_unit.clone(),
+        InitializerScope::IncludesDeclaredNames,
+        |name| {
+            read.insert(name.to_owned());
+            None
+        },
+    );
+    read
 }
 
 /// Whether a declaration's own names are in scope inside its initializer. The two only differ for
@@ -30,9 +46,8 @@ pub enum InitializerScope {
     /// applied, so it cannot refer to the variable being declared.
     ExcludesDeclaredNames,
     /// Strict GLSL, where a declared name is visible in its own initializer, so that `img` is
-    /// treated as shadowed.
-    // No production caller yet - the ISF pass wants the other one. Kept so the choice is named at
-    // every call site instead of being an undocumented default, and exercised by a unit test.
+    /// treated as shadowed. What `unshadowed_variables_read` wants: the names the shader itself
+    /// resolves to its host's.
     IncludesDeclaredNames,
 }
 
@@ -47,7 +62,7 @@ struct ScopedRewrite<F> {
     rewrite: F,
 }
 
-impl<F: Fn(&str) -> Option<glsl_ast::Expr>> ScopedRewrite<F> {
+impl<F: FnMut(&str) -> Option<glsl_ast::Expr>> ScopedRewrite<F> {
     fn walk_translation_unit(&mut self, translation_unit: &mut ast::TranslationUnit) {
         self.frames.push(HashSet::new()); // globals
         for external_declaration in &mut translation_unit.0 {
@@ -212,7 +227,7 @@ impl<F: Fn(&str) -> Option<glsl_ast::Expr>> ScopedRewrite<F> {
         }
     }
 
-    fn replacement(&self, name: &str) -> Option<glsl_ast::Expr> {
+    fn replacement(&mut self, name: &str) -> Option<glsl_ast::Expr> {
         if self.frames.iter().any(|frame| frame.contains(name)) {
             return None;
         }
@@ -220,11 +235,11 @@ impl<F: Fn(&str) -> Option<glsl_ast::Expr>> ScopedRewrite<F> {
     }
 
     /// Sound for any subtree that holds no statements, since only a statement can declare a name.
-    fn rewrite_in<T: ast::HostMut>(&self, node: &mut T) {
+    fn rewrite_in<T: ast::HostMut>(&mut self, node: &mut T) {
         struct RewriteVariables<'a, F> {
-            scopes: &'a ScopedRewrite<F>,
+            scopes: &'a mut ScopedRewrite<F>,
         }
-        impl<F: Fn(&str) -> Option<glsl_ast::Expr>> VisitorMut for RewriteVariables<'_, F> {
+        impl<F: FnMut(&str) -> Option<glsl_ast::Expr>> VisitorMut for RewriteVariables<'_, F> {
             fn visit_expr(&mut self, expr: &mut glsl_ast::Expr) -> Visit {
                 // Resolved before the rewrite, so the immutable borrow of `expr` ends first.
                 let replacement = match &expr.content {
@@ -395,6 +410,18 @@ mod tests {
         );
         assert!(result.contains("img.x"), "{result}");
         assert!(!result.contains("HIT"), "{result}");
+    }
+
+    /// A builtin the shader reads is one its host must provide, unless the shader declares that
+    /// name itself; comments are no reads.
+    #[test]
+    fn the_variables_read_are_the_unshadowed_ones() {
+        let code = r"float local() { float TIME = 1.; return TIME; }
+          void main() { float x = TIMEDELTA + DATE.x; } // FRAMEINDEX";
+        let read = unshadowed_variables_read(&ast::parse(code).unwrap());
+        assert!(read.contains("TIMEDELTA") && read.contains("DATE"), "{read:?}");
+        assert!(!read.contains("TIME") && !read.contains("FRAMEINDEX"), "{read:?}");
+        assert!(!read.contains("x"), "a swizzle is no variable: {read:?}");
     }
 
     #[test]

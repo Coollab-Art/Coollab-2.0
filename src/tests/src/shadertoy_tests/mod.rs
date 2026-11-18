@@ -36,7 +36,7 @@ fn build_shadertoy_node(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let shader_code = std::fs::read_to_string(path).context("Failed to read Shadertoy file")?;
 
     let mut graph = DataGraph::new();
-    let image = graph.add_node(DtnShadertoy::new(shader_code));
+    let image = graph.add_node(DtnShadertoy::new(shader_code)?);
     graph.set_output(image);
     Ok(Box::new(graph))
 }

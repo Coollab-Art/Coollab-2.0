@@ -10,7 +10,8 @@ use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth, IntWidth};
-use utils::{OptionExt, Result, blank_comments, contains_keyword};
+use std::collections::HashSet;
+use utils::{OptionExt, Result};
 use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.
@@ -54,14 +55,15 @@ impl GlslUniformBlock {
     }
 
     /// A field for each of `builtins`, named as the format names it, that
-    /// `code` reads (`reads_builtin`): only those, since a field fed by the
-    /// time re-renders the shader every frame. `id_scope` scopes the
-    /// variables they read. `current_date` must be `Some` when `code` reads
-    /// a date builtin.
+    /// is among the `variables_read` by the shader
+    /// (`glsl_utils::unshadowed_variables_read`): only those, since a field
+    /// fed by the time re-renders the shader every frame. `id_scope` scopes
+    /// the variables they read. `current_date` must be `Some` when the shader
+    /// reads a date builtin.
     pub fn add_builtins(
         &mut self,
         graph: &mut IrGraph,
-        code: &str,
+        variables_read: &HashSet<String>,
         builtins: &[(BuiltinUniform, &str)],
         id_scope: &str,
         current_date: Option<OutputPin<DtyDate>>,
@@ -69,7 +71,7 @@ impl GlslUniformBlock {
         // Made on first need, and shared by every field derived from it.
         let mut time: Option<OutputPin<DtyTime>> = None;
         for &(builtin, name) in builtins {
-            if !reads_builtin(code, name) {
+            if !variables_read.contains(name) {
                 continue;
             }
             let mut time_component = |graph: &mut IrGraph, component: TimeComponent| {
@@ -112,12 +114,6 @@ impl GlslUniformBlock {
     }
 }
 
-/// Whether `code` reads the builtin `name`, comments aside, as
-/// `add_builtins` detects it.
-pub fn reads_builtin(code: &str, name: &str) -> bool {
-    contains_keyword(&blank_comments(code), name)
-}
-
 fn time_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyTime> {
     graph.add_node(DtnVariable::<DtyTime>::new(
         VariableId::stable("Time", id_scope, "TIME"),
@@ -151,33 +147,23 @@ mod tests {
         (BuiltinUniform::FrameIndex, "FRAMEINDEX"),
     ];
 
-    fn fields_read_by(code: &str) -> Vec<String> {
+    fn fields_read_by(variables_read: &[&str]) -> Vec<String> {
+        let variables_read = variables_read.iter().map(|&name| name.to_owned()).collect();
         let mut block = GlslUniformBlock::new();
         block
-            .add_builtins(&mut IrGraph::new(), code, ISF_NAMES, "scope", None)
+            .add_builtins(&mut IrGraph::new(), &variables_read, ISF_NAMES, "scope", None)
             .unwrap();
         block.producers.into_iter().map(|(name, _)| name).collect()
     }
 
-    /// A builtin whose name contains another's declares only itself: a
-    /// field fed by the time re-renders the shader every frame.
+    /// A field fed by the time re-renders the shader every frame.
     #[test]
-    fn only_the_builtins_the_code_reads_get_a_field() {
-        assert_eq!(fields_read_by("float x = TIMEDELTA;"), ["TIMEDELTA"]);
+    fn only_the_builtins_the_shader_reads_get_a_field() {
+        assert_eq!(fields_read_by(&["TIMEDELTA", "uv"]), ["TIMEDELTA"]);
         assert_eq!(
-            fields_read_by("float x = TIME + TIMEDELTA;"),
+            fields_read_by(&["TIME", "TIMEDELTA"]),
             ["TIME", "TIMEDELTA"]
         );
-        assert!(fields_read_by("void main() {}").is_empty());
-    }
-
-    /// A builtin named only in a comment is not read: the interface scan
-    /// declaring a role must agree with the block reading it.
-    #[test]
-    fn a_builtin_named_in_a_comment_is_not_read() {
-        assert!(fields_read_by("// TIME").is_empty());
-        assert!(fields_read_by("/* TIME */ void main() {}").is_empty());
-        assert!(!reads_builtin("float x; // DATE", "DATE"));
-        assert!(reads_builtin("vec4 d = DATE; // now", "DATE"));
+        assert!(fields_read_by(&[]).is_empty());
     }
 }

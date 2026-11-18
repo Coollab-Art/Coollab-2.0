@@ -21,7 +21,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     // Each frame is a distinct colour (red channel steps with iFrame).
     let image = graph.add_node(DtnShadertoy::new(
         "void mainImage(out vec4 color, in vec2 coord) {color = vec4(float(iFrame) * 0.05, 0.3, 0.6, 1.0);}",
-    ));
+    )?);
 
     // Every produced frame, STEPS_AGO deep: exactly the lookback we read.
     // Magenta until written that far back.

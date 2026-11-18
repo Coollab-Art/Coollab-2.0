@@ -18,12 +18,13 @@ use compiler::ir::*;
 use compiler::pin::*;
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, has_varying_declarations,
+    unshadowed_variables_read,
 };
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
 use slots::prelude::ColorValue;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
 use tracing::instrument;
@@ -68,7 +69,7 @@ pub(crate) struct IsfParameters {
 /// Applies only the fixes that don't need the image names. The image-call expansion
 /// and sampler aliasing run later, in `ShaderCodeBuilder::build`, once the image names
 /// are known.
-fn parse_and_adapt_isf_glsl(
+pub(super) fn parse_and_adapt_isf_glsl(
     raw_code: &str,
     stage: naga::ShaderStage,
 ) -> Result<ast::TranslationUnit> {
@@ -97,6 +98,19 @@ fn parse_and_adapt_isf_glsl(
     // them, but naga doesn't know about that history. See `20-ISF Versions.md`.
     isf_v1_to_v2(&mut translation_unit);
     Ok(translation_unit)
+}
+
+/// The variables its stages read that no declaration of theirs owns: the
+/// builtins (`TIME`, `DATE`...) its host provides.
+pub(super) fn variables_read(
+    fragment: &ast::TranslationUnit,
+    vertex: Option<&ast::TranslationUnit>,
+) -> HashSet<String> {
+    [Some(fragment), vertex]
+        .into_iter()
+        .flatten()
+        .flat_map(unshadowed_variables_read)
+        .collect()
 }
 
 /// We preprocess once with `PASSINDEX` undefined, so a directive branching on it would
@@ -212,7 +226,7 @@ fn collect_named_buffers(passes: &[isf::Pass]) -> Vec<NamedBuffer> {
 /// shared group.
 fn build_shader_code(
     isf: &isf::ParsedIsf,
-    combined_code: &str,
+    variables_read: &HashSet<String>,
     files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
@@ -224,7 +238,7 @@ fn build_shader_code(
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
     add_builtin_isf_uniforms(
-        combined_code,
+        variables_read,
         id_scope,
         parameters.current_date,
         &mut uniform_block,
@@ -293,16 +307,7 @@ pub(crate) async fn add_isf_nodes(
         .fix("add a vertex shader named after the .fs file, with the .vs extension, beside it, then update the scene"));
     }
 
-    // Preprocessed, comment-free source used only for keyword detection (TIME,
-    // FRAMEINDEX, ...); the actual transforms run on the ASTs above.
-    let combined_code = {
-        let mut code = ast::emit(&fragment_unit);
-        if let Some(vertex_unit) = &custom_vertex_unit {
-            code.push('\n');
-            code.push_str(&ast::emit(vertex_unit));
-        }
-        code
-    };
+    let variables_read = variables_read(&fragment_unit, custom_vertex_unit.as_ref());
 
     let passes = determine_passes(isf);
     let named_buffers = collect_named_buffers(&passes);
@@ -317,7 +322,7 @@ pub(crate) async fn add_isf_nodes(
 
     let (code_builder, uniform_block, shared_image_entries) = build_shader_code(
         isf,
-        &combined_code,
+        &variables_read,
         files,
         &named_buffers,
         parameters,

@@ -30,7 +30,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     float dist = distance(uv, vec2(center_x, 0.5));
     color = vec4(vec3(step(dist, 0.15)), 1.0);
     }",
-    ));
+    )?);
 
     // Each frame; we only ever read 1 step ago. Transparent before anything
     // was written (frame 0).

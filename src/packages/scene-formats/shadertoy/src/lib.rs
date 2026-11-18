@@ -7,7 +7,7 @@ use compiler::ir::{DtnCall, DtnConstant, IrGraph, codegen};
 use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{
     BuiltinUniform, Callee, GlslUniformBlock, connect_role_inputs, declare_role_parameters,
-    reads_builtin, role_input,
+    role_input,
 };
 use runtime::operations::{
     Module,
@@ -17,14 +17,15 @@ use runtime::operations::{
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{ColorSpace, InheritedRole, InputSlot, Interface, Role};
 use slots::{Encoding, FloatWidth};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, contains_keyword};
+use utils::{Error, OptionExt, Result};
 
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
-    naga_module_to_wgsl,
+    naga_module_to_wgsl, unshadowed_variables_read,
 };
 
 /// The uniform block the Shadertoy codegen declares. Emitted into the GLSL, then
@@ -47,13 +48,18 @@ pub struct DtnShadertoy {
 }
 
 impl DtnShadertoy {
-    pub fn new(shader_code: impl Into<String>) -> Self {
+    /// Errors when `shader_code` does not parse: its pins depend on what it
+    /// reads.
+    pub fn new(shader_code: impl Into<String>) -> Result<Self> {
         let shader_code = shader_code.into();
-        Self {
+        Ok(Self {
             label: "Shadertoy".to_owned(),
-            role_inputs: roles_read(&shader_code).iter().map(role_input).collect(),
+            role_inputs: roles_read(&variables_read(&shader_code)?)
+                .iter()
+                .map(role_input)
+                .collect(),
             shader_code,
-        }
+        })
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -82,31 +88,32 @@ fn parse_and_adapt_shadertoy_glsl(
     Ok(translation_unit)
 }
 
+/// The variables the shader reads that it does not declare: the builtins
+/// (`iTime`, `iDate`...) its host provides.
+fn variables_read(shader_code: &str) -> Result<HashSet<String>> {
+    let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
+    Ok(unshadowed_variables_read(&fragment_unit))
+}
+
 /// The inherited roles the shader reads: it always renders at the render
 /// size, and reads the date through `iDate`. Its compile declares one
 /// parameter per role, in this order.
-fn roles_read(shader_code: &str) -> Vec<InheritedRole> {
+fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
     let mut roles = vec![InheritedRole::render_size()];
-    if reads_builtin(shader_code, "iDate") {
+    if variables_read.contains("iDate") {
         roles.push(InheritedRole::CurrentDate);
     }
     roles
 }
 
 fn add_builtin_shadertoy_uniforms(
-    shader_code: &str,
+    variables_read: &HashSet<String>,
     id_scope: &str,
     render_size: OutputPin<DtyImageSize>,
     current_date: Option<OutputPin<DtyDate>>,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    // Comments have already been stripped, so any keyword we see is genuinely used by the shader.
-    // TODO(Shadertoy) by-name match, not scope-aware: a user variable named iTime/iFrame/iDate
-    // would spuriously emit the builtin uniform. Fixing needs AST scope analysis (a naive
-    // AST identifier scan has the same false positive); doesn't occur in real Shadertoy shaders.
-    // See `79-GLSL AST.md`.
-
     // TODO(Shadertoy) support all these inputs:
     // uniform float     iChannelTime[4];       // channel playback time (in seconds)
     // uniform vec3      iChannelResolution[4]; // channel resolution (in pixels)
@@ -116,7 +123,7 @@ fn add_builtin_shadertoy_uniforms(
 
     uniform_block.add_builtins(
         graph,
-        shader_code,
+        variables_read,
         &[
             (BuiltinUniform::Time, "iTime"),
             (BuiltinUniform::TimeDelta, "iTimeDelta"),
@@ -128,7 +135,7 @@ fn add_builtin_shadertoy_uniforms(
         current_date,
     )?;
 
-    if contains_keyword(shader_code, "iMouse") {
+    if variables_read.contains("iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
         uniform_block.add_field(
             graph,
@@ -187,7 +194,7 @@ impl TypedDataNode for DtnShadertoy {
     /// Appends a call of the shader, compiled with the graph: its GLSL
     /// compiles on a slice of the task compiling it, not here.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
-        let roles = roles_read(&self.shader_code);
+        let roles = roles_read(&variables_read(&self.shader_code)?);
         let shader_code: Arc<str> = self.shader_code.into();
         let callee = Callee::new("the Shadertoy shader", None, move |task| {
             let shader_code = shader_code.clone();
@@ -217,19 +224,19 @@ impl TypedDataNode for DtnShadertoy {
 async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
     let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
     let mut graph = IrGraph::new();
+    // Parse once and apply the foreign-GLSL fixes.
+    let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
+    let variables_read = unshadowed_variables_read(&fragment_unit);
     // Its parameters, one per role it reads, in `roles_read`'s order.
-    let roles = declare_role_parameters(&mut graph, &roles_read(shader_code), 0)?;
+    let roles = declare_role_parameters(&mut graph, &roles_read(&variables_read), 0)?;
     let render_size = roles
         .render_size
         .internal_context("a Shadertoy reads the render size")?;
     let (fragment_shader, uniform_block) = {
-        // Parse once and apply the foreign-GLSL fixes.
-        let fragment_unit =
-            parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
         let fragment_code = ast::emit(&fragment_unit);
         let mut uniform_block = GlslUniformBlock::new();
         add_builtin_shadertoy_uniforms(
-            &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
+            &variables_read,
             id_scope,
             render_size,
             roles.current_date,
