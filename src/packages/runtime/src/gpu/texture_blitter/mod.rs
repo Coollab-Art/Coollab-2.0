@@ -3,7 +3,8 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use utils::{ImageSize, Rect};
+use slots::{AlphaEncoding, ColorSpace, Encoding};
+use utils::{ImageSize, Rect, Result, internal_error};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState, ColorWrites,
@@ -24,10 +25,52 @@ pub struct BlitSettings {
     pub load: LoadOp<wgpu::Color>,
     /// How to interpolate between source texels.
     pub filter: FilterMode,
-    /// When the source holds sRGB values *and* the destination format is sRGB,
-    /// converts to linear first so the hardware's linear->sRGB encoding cancels out
-    /// and the original values survive. See `59-Surface Color Space Handling.md`.
-    pub source_is_srgb: bool,
+    /// What each texel's colour goes through once sampled.
+    pub conversion: ColorConversion,
+}
+
+/// What a blit does to a colour once sampled, in this order: unpremultiply,
+/// decode sRGB to linear, encode linear to sRGB, premultiply. A destination
+/// of an `*Srgb` format encodes in hardware after it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ColorConversion {
+    pub unpremultiply: bool,
+    pub decode_srgb: bool,
+    pub encode_srgb: bool,
+    pub premultiply: bool,
+}
+
+impl ColorConversion {
+    /// From a colour encoded as `from` to one encoded as `to`: their spaces
+    /// and alphas, their widths left to the formats. Errs for what is not a
+    /// colour.
+    pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
+        let parts = |encoding: &Encoding| match encoding {
+            Encoding::SdrColor { space, alpha, .. } | Encoding::Color { space, alpha, .. } => {
+                Ok((*space, *alpha))
+            }
+            encoding => Err(internal_error!("{encoding:?} is no colour to convert")),
+        };
+        let ((from_space, from_alpha), (to_space, to_alpha)) = (parts(from)?, parts(to)?);
+        let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;
+        let space_changes = from_space != to_space;
+        let alpha_changes = from_alpha != to_alpha;
+        // Premultiplied colours are multiplied in their own space: one
+        // changing space is unpremultiplied first, and premultiplied after.
+        Ok(Self {
+            unpremultiply: premultiplied(from_alpha) && (alpha_changes || space_changes),
+            decode_srgb: space_changes && from_space == ColorSpace::Srgb,
+            encode_srgb: space_changes && to_space == ColorSpace::Srgb,
+            premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
+        })
+    }
+
+    fn flags(self) -> u32 {
+        u32::from(self.unpremultiply)
+            | u32::from(self.decode_srgb) << 1
+            | u32::from(self.encode_srgb) << 2
+            | u32::from(self.premultiply) << 3
+    }
 }
 
 impl BlitSettings {
@@ -38,7 +81,7 @@ impl BlitSettings {
             destination_rect: Rect::from_size(size),
             load: LoadOp::Load,
             filter: FilterMode::Nearest,
-            source_is_srgb: false,
+            conversion: ColorConversion::default(),
         }
     }
 
@@ -52,7 +95,8 @@ impl BlitSettings {
                 FilterMode::Nearest => 0,
                 FilterMode::Linear => 1,
             },
-            _padding: [0; 3],
+            conversion: self.conversion.flags(),
+            _padding: [0; 2],
         };
         bytemuck::cast(params)
     }
@@ -65,7 +109,8 @@ impl BlitSettings {
 pub(crate) struct BlitParams {
     rect: [f32; 4],
     filter_mode: u32,
-    _padding: [u32; 3],
+    conversion: u32,
+    _padding: [u32; 2],
 }
 
 /// Texture Blitting (Copying) Utility
@@ -77,10 +122,6 @@ pub(crate) struct BlitParams {
 #[derive(Debug)]
 pub struct TextureBlitter {
     pipeline: RenderPipeline,
-    /// Present only when the destination format is sRGB. Applies sRGB->linear conversion
-    /// so the hardware's automatic linear->sRGB encoding preserves the original sRGB values.
-    /// See `59-Surface Color Space Handling.md`.
-    srgb_to_linear_pipeline: Option<RenderPipeline>,
     bind_group_layout: BindGroupLayout,
 }
 
@@ -160,18 +201,8 @@ impl TextureBlitter {
             })
         };
 
-        let pipeline = make_pipeline("fs_main");
-        // Only create the sRGB->linear pipeline when the destination format is sRGB,
-        // since it's the only case where the conversion is needed.
-        let srgb_to_linear_pipeline = if format.is_srgb() {
-            Some(make_pipeline("fs_main_srgb_to_linear"))
-        } else {
-            None
-        };
-
         TextureBlitter {
-            pipeline,
-            srgb_to_linear_pipeline,
+            pipeline: make_pipeline("fs_main"),
             bind_group_layout,
         }
     }
@@ -195,14 +226,13 @@ impl TextureBlitter {
     }
 
     /// Records into `pass`, begun on [`Self::color_attachment`], the copy of
-    /// `source` - of any format - as `settings` say; `params` is a `UNIFORM`
-    /// buffer holding their [`BlitSettings::uniform_bytes`].
+    /// `source` - of any format - as the settings `params` holds say: a
+    /// `UNIFORM` buffer of their [`BlitSettings::uniform_bytes`].
     pub fn blit(
         &self,
         device: &Device,
         pass: &mut wgpu::RenderPass<'_>,
         source: &TextureView,
-        settings: &BlitSettings,
         params: &Buffer,
     ) {
         let bind_group = device.create_bind_group(&BindGroupDescriptor {
@@ -219,15 +249,7 @@ impl TextureBlitter {
                 },
             ],
         });
-        let pipeline = if settings.source_is_srgb {
-            // Falls back to the normal pipeline if destination is not sRGB (no conversion needed)
-            self.srgb_to_linear_pipeline
-                .as_ref()
-                .unwrap_or(&self.pipeline)
-        } else {
-            &self.pipeline
-        };
-        pass.set_pipeline(pipeline);
+        pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);
     }

@@ -64,7 +64,7 @@ impl FrameContext<'_> {
             ))],
             None,
         );
-        blitter.blit(&self.gpu.device, &mut pass, source, &settings, &params);
+        blitter.blit(&self.gpu.device, &mut pass, source, &params);
         Ok(())
     }
 

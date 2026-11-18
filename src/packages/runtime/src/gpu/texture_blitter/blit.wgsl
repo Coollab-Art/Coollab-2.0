@@ -11,7 +11,14 @@ struct BlitParams {
     rect: vec4<f32>,
     // 0 = nearest, 1 = linear.
     filter_mode: u32,
+    // `ColorConversion`'s flags, applied in this order.
+    conversion: u32,
 }
+
+const UNPREMULTIPLY: u32 = 1u;
+const DECODE_SRGB: u32 = 2u;
+const ENCODE_SRGB: u32 = 4u;
+const PREMULTIPLY: u32 = 8u;
 
 @group(0) @binding(0)
 var source_texture: texture_2d<f32>;
@@ -80,13 +87,25 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    return blit_color(position.xy);
+    var color = blit_color(position.xy);
+    if ((params.conversion & UNPREMULTIPLY) != 0u) {
+        color = vec4<f32>(select(color.rgb / color.a, vec3<f32>(0.0), color.a == 0.0), color.a);
+    }
+    if ((params.conversion & DECODE_SRGB) != 0u) {
+        color = vec4<f32>(srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a);
+    }
+    if ((params.conversion & ENCODE_SRGB) != 0u) {
+        color = vec4<f32>(linear_to_srgb(color.r), linear_to_srgb(color.g), linear_to_srgb(color.b), color.a);
+    }
+    if ((params.conversion & PREMULTIPLY) != 0u) {
+        color = vec4<f32>(color.rgb * color.a, color.a);
+    }
+    return color;
 }
 
-// sRGB->linear conversion for when source data is sRGB but the destination
-// surface uses an sRGB format (which applies hardware linear->sRGB encoding).
-// Converting to linear first lets the hardware encoding cancel out, preserving
-// the original sRGB values. See `61-Surface Color Space Handling.md`.
+// A destination of an sRGB format encodes in hardware: decoding first lets the
+// encoding cancel out, keeping sRGB values as they are. See
+// `59-Surface Color Space Handling.md`.
 fn srgb_to_linear(c: f32) -> f32 {
     if (c <= 0.04045) {
         return c / 12.92;
@@ -94,13 +113,9 @@ fn srgb_to_linear(c: f32) -> f32 {
     return pow((c + 0.055) / 1.055, 2.4);
 }
 
-@fragment
-fn fs_main_srgb_to_linear(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    let color = blit_color(position.xy);
-    return vec4<f32>(
-        srgb_to_linear(color.r),
-        srgb_to_linear(color.g),
-        srgb_to_linear(color.b),
-        color.a,
-    );
+fn linear_to_srgb(c: f32) -> f32 {
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
 }

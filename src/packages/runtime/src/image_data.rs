@@ -242,7 +242,7 @@ impl ImageData {
                 destination_rect,
                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 filter: settings.filter.to_wgpu(),
-                source_is_srgb: false,
+                conversion: ColorConversion::default(),
             },
         )?;
         let key = Key::of(&(self.key, target_size, settings));
@@ -354,6 +354,39 @@ impl ImageData {
         };
         ctx.generate_mipmaps(&destination)?;
         Ok(ImageData::from_gpu(key, destination, self.encoding))
+    }
+
+    /// The image in `target`'s encoding, under `key`: itself when its own
+    /// already is, otherwise copied into a texture of that encoding,
+    /// converted on the way.
+    pub fn converted_to(
+        &self,
+        target: &Encoding,
+        key: Key,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<ImageData> {
+        if &self.encoding == target {
+            return Ok(self.clone());
+        }
+        let conversion = ColorConversion::between(&self.encoding, target)?;
+        let source = self.to_gpu_texture(ctx)?;
+        let destination = ctx.acquire_texture(&TextureSpec {
+            size: source.spec().size,
+            format: texture_format_of(target)?,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            mip_level_count: 1,
+        })?;
+        ctx.blit(
+            source.base_level_view(),
+            &destination,
+            BlitSettings {
+                conversion,
+                ..BlitSettings::exact_copy(source.spec().size)
+            },
+        )?;
+        Ok(ImageData::from_gpu(key, destination, *target))
     }
 
     /// The format of its texture: its own, or the one its pixels are
@@ -1102,6 +1135,32 @@ mod tests {
             assert_ne!(*written.to_gpu_texture(ctx).unwrap(), *upload);
         });
         assert_eq!(store.bytes_in_use().vram, 2 * texture_bytes(&spec));
+    }
+
+    /// An image already in the encoding asked for is itself; another is
+    /// converted, here premultiplied: half-transparent red keeps half its red.
+    #[test]
+    fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let premultiplied = Encoding::SdrColor {
+            width: NormalizedWidth::U8,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        in_frame(&runtime, &store, 1, |ctx| {
+            let image =
+                ImageData::flat_color(Key::of(&1u8), 1., 0., 0., 0.5, ImageSize::new(4, 4).unwrap());
+            let same = image
+                .converted_to(&Encoding::SRGB_U8_STRAIGHT, Key::of(&2u8), ctx)
+                .unwrap();
+            assert_eq!(same.key(), image.key());
+            let converted = image.converted_to(&premultiplied, Key::of(&3u8), ctx).unwrap();
+            assert_eq!(converted.encoding(), &premultiplied);
+            let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
+            assert_eq!(alpha, 127);
+            assert!(red.abs_diff(alpha) <= 1);
+        });
     }
 
     /// Mipmapping gives the same pixels with the whole chain below them, and

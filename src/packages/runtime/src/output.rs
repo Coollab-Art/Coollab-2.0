@@ -48,6 +48,9 @@ pub struct WindowOutput {
     /// The blit's parameters, rewritten each frame: presenting runs outside
     /// any pull, with no frame or store to upload them through.
     blit_params: wgpu::Buffer,
+    /// The surface encodes in hardware: the preview's sRGB values are decoded
+    /// first, so they come out as they are.
+    surface_is_srgb: bool,
 }
 
 impl WindowOutput {
@@ -82,6 +85,7 @@ impl WindowOutput {
                     })
                 },
             )?,
+            surface_is_srgb: swapchain_format.is_srgb(),
         })
     }
 }
@@ -121,7 +125,10 @@ impl Output for WindowOutput {
             // Keeps the UI drawn around the preview.
             load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
-            source_is_srgb: true,
+            conversion: ColorConversion {
+                decode_srgb: self.surface_is_srgb,
+                ..ColorConversion::default()
+            },
         };
         ctx.gpu
             .queue
@@ -157,7 +164,6 @@ impl Output for WindowOutput {
                 &ctx.gpu.device,
                 &mut pass,
                 &output_texture_view,
-                &settings,
                 &self.blit_params,
             );
         }
