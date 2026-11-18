@@ -171,7 +171,7 @@ impl ShaderInterface {
     }
 
     /// Declares what the uniform field `name` holds
-    /// (`UboLayout::declare_field_encoding`), and gives its pin of `inputs`,
+    /// (`UboLayout::declare_field`), and gives its pin of `inputs`,
     /// not plugged yet, that type.
     pub(crate) fn declare_ubo_field_encoding(
         &mut self,
@@ -184,7 +184,7 @@ impl ShaderInterface {
             .iter_mut()
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
             .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
-        ubo.layout.declare_field_encoding(name, encoding)?;
+        ubo.layout.declare_field(name, encoding, None)?;
         let pin = inputs
             .iter_mut()
             .find(|pin| pin.name == name)

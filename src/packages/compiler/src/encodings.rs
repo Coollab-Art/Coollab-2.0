@@ -7,6 +7,7 @@ use crate::data_graph::DataNode;
 use crate::ir::{DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode};
 use slots::prelude::ImageEncodingValue;
 use crate::pin::{IntoOutputPin, NodeIndex, OutputPinAddress};
+use slots::prelude::ColorValue;
 use slots::{Encoding, EncodingConversion, Produces, Shape, TypeKind};
 use utils::{OptionExt, Result, unsupported_error};
 
@@ -36,7 +37,11 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
                 if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
                     continue;
                 }
-                let incoming = produced_encoding(graph, from)?;
+                let incoming = if simple.shape() == Shape::Image {
+                    produced_encoding(graph, from)?
+                } else {
+                    Some(ColorValue::ENCODING)
+                };
                 let target = match accepts.conversion(kind, incoming.as_ref()) {
                     EncodingConversion::None => continue,
                     EncodingConversion::To(target) => target,
@@ -50,11 +55,6 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
                     },
                 };
                 if simple.shape() != Shape::Image {
-                    // A value carries no encoding at runtime: one known only
-                    // then was converted by whoever passed it.
-                    if incoming.is_none() {
-                        continue;
-                    }
                     if same_colour(incoming.as_ref(), &target) {
                         continue;
                     }

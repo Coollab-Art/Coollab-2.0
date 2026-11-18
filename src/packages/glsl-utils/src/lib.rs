@@ -13,12 +13,12 @@ mod ast_helpers;
 mod foreign_glsl_fixes;
 mod scoped_rewrite;
 mod to_naga;
-mod ubo_encoding;
+mod logical_override;
 
 pub use ast_helpers::*;
 pub use foreign_glsl_fixes::*;
 pub use scoped_rewrite::*;
 pub use to_naga::*;
-pub use ubo_encoding::*;
+pub use logical_override::*;
 
 pub const GLSL_VERSION: u16 = 450;

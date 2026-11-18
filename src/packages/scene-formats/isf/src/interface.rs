@@ -7,7 +7,7 @@ use super::inputs::{ISF_BUILTINS, value_metadata_of_input_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
-use slots::prelude::ValueMetadata;
+use slots::prelude::{ColorValue, ValueMetadata};
 use slots::{
     Accepts, AlphaEncoding, Archetype, ColorAccepts, NormalizedWidth, Part, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
     InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
@@ -18,11 +18,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// How a colour uniform holds a colour: the display values a host's picker
 /// gives, as VVISF-GL passes them, sRGB with straight alpha.
-const COLOR_ENCODING: Encoding = Encoding::Color {
-    width: FloatWidth::F32,
-    space: ColorSpace::Srgb,
-    alpha: AlphaEncoding::Straight,
-};
+const COLOR_ENCODING: Encoding = ColorValue::ENCODING;
 
 /// What an image input accepts: what a shader reads raw from its texture, as
 /// VVISF-GL uploads it, sRGB with straight alpha, at any width.
@@ -180,11 +176,9 @@ fn input_slot(
 }
 
 /// The encoding an ISF value input's slot accepts, which says its kind: the
-/// 32-bit value its shader reads. Not the uniform field that holds it, which
-/// `glsl_utils::ubo_encoding` declares in GLSL's own types (a colour as a
-/// `vec4`, an enum as an `int`, a bool as a `uint`, since GLSL forbids `bool`
-/// in a uniform block).
-fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
+/// 32-bit value its shader reads, which its uniform field holds - an enum
+/// as an `int`, a bool as a `uint` (`glsl_utils::logical_override`).
+pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
     Ok(match input_type {
         isf::InputType::Float { .. } => Encoding::Number(FloatWidth::F32),
         isf::InputType::Bool { .. } => Encoding::Bool(BoolWidth::U32),

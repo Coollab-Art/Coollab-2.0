@@ -6,7 +6,7 @@
 //! `248-Scenes Declare Slots.md`.
 
 use runtime::operations::prelude::DataType;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, SlotType, TimeEncoding};
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, SlotType, TimeEncoding};
 use utils::{Result, unsupported_error};
 
 /// Errors for an encoding no uniform holds (a 64-bit width, a text).
@@ -19,14 +19,17 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
         | Encoding::TimePoint(TimeEncoding::Seconds(F32))
         | Encoding::Duration(TimeEncoding::Seconds(F32)) => "float",
         Encoding::Integer(I32) => "int",
-        // TODO(PinSemantic) `Bool` and `Event` reach a field only once
-        // reflection can declare one: it sees a `uint`, an `Integer`.
         Encoding::Integer(U32)
         | Encoding::Bool(BoolWidth::U32)
         | Encoding::Event(BoolWidth::U32) => "uint",
         Encoding::Vector2(F32) => "vec2",
         Encoding::Vector3(F32) => "vec3",
-        Encoding::Vector4(F32) => "vec4",
+        Encoding::Vector4(F32)
+        | Encoding::Color { width: F32, .. }
+        | Encoding::SdrColor {
+            width: NormalizedWidth::F32,
+            ..
+        } => "vec4",
         Encoding::IntVector2(I32) => "ivec2",
         Encoding::IntVector3(I32) => "ivec3",
         Encoding::IntVector4(I32) => "ivec4",

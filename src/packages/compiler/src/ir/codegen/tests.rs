@@ -1277,11 +1277,13 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
                 name: "a".to_owned(),
                 offset: 0,
                 encoding: Encoding::Number(FloatWidth::F32),
+                role: None,
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
                 encoding: Encoding::Vector4(FloatWidth::F32),
+                role: None,
             },
         ],
     };

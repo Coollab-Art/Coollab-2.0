@@ -1,5 +1,5 @@
 use crate::uniform_field::glsl_type_of;
-use slots::Encoding;
+use slots::{Encoding, Role};
 use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
@@ -24,13 +24,17 @@ pub struct UboField {
     /// is a `Number`), unless the code declaring it says more
     /// (`UboLayout::declare_field_encoding`).
     pub encoding: Encoding,
+    /// The role its value plays, which decides how an integer narrows into
+    /// it (`Narrowing::for_role`).
+    pub role: Option<Role>,
 }
 
 impl UboLayout {
     /// Declares that the field `name` holds `encoding`, which reflection
-    /// cannot tell: a `float` holding a time in seconds. Errs when the shader
-    /// stores the field as another GLSL type. See `250-Clock Roles.md`.
-    pub fn declare_field_encoding(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+    /// cannot tell (a `float` holding a time in seconds), playing `role`.
+    /// Errs when the shader stores the field as another GLSL type. See
+    /// `250-Clock Roles.md`.
+    pub fn declare_field(&mut self, name: &str, encoding: Encoding, role: Option<Role>) -> Result<()> {
         let field = self
             .fields
             .iter_mut()
@@ -43,6 +47,7 @@ impl UboLayout {
             ));
         }
         field.encoding = encoding;
+        field.role = role;
         Ok(())
     }
 }

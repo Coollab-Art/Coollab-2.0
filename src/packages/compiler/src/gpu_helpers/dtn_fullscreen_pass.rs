@@ -116,7 +116,7 @@ impl DtnFullscreenPass {
     }
 
     /// Plugs each field of `block` into its uniform pin, the field's
-    /// encoding declared first (`UboLayout::declare_field_encoding`): a
+    /// encoding declared first (`UboLayout::declare_field`): a
     /// `float` holding a time in seconds.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
         for field in block.fields {

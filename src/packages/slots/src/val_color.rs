@@ -1,6 +1,7 @@
+use crate::{AlphaEncoding, ColorSpace, Encoding, FloatWidth};
 use serde::{Deserialize, Serialize};
 
-/// sRGB Straight Alpha
+/// A colour as a picker shows it, in `ColorValue::ENCODING`.
 #[derive(
     Serialize,
     Deserialize,
@@ -23,6 +24,13 @@ pub struct ColorValue {
 impl ColorValue {
     pub const TRANSPARENT: Self = Self::new(0., 0., 0., 0.);
     pub const BLACK: Self = Self::new(0., 0., 0., 1.);
+    /// How every colour value holds its colour: there is no conversion of a
+    /// value yet, so this is the one a slot reading a colour value accepts.
+    pub const ENCODING: Encoding = Encoding::Color {
+        width: FloatWidth::F32,
+        space: ColorSpace::Srgb,
+        alpha: AlphaEncoding::Straight,
+    };
 
     pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }

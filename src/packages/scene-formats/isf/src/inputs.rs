@@ -2,6 +2,7 @@
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
+use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
 use compiler::data_graph::*;
@@ -9,10 +10,11 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
 use compiler::{BuiltinUniform, GlslUniformBlock};
-use glsl_utils::ubo_encoding;
+use glsl_utils::logical_override;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
+use slots::{Encoding, IntWidth};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -284,10 +286,9 @@ where
     graph.add_node(per_channel)
 }
 
-/// Declares the shader-side UBO field for one non-image ISF input and records
-/// the producer feeding it, bridged through an explicit `DtnConvertTo` to the
-/// authoring type its uniform encoding is fed by (e.g. Bool -> Integer, Color ->
-/// Vector4).
+/// Declares the shader-side UBO field for one non-image ISF input, holding what
+/// its slot accepts, and records the producer feeding it, an enum through an
+/// explicit `DtnConvertTo` to the `int` that holds it.
 /// See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
@@ -296,12 +297,14 @@ fn add_value_input(
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
-    let metadata = value_metadata_of_input_type(&input.input_type)
-        .with_context(|| format!("input '{}'", input.NAME))?;
-
+    let encoding = match value_encoding(&input.input_type)
+        .with_context(|| format!("input '{}'", input.NAME))?
+    {
+        Encoding::Enum => Encoding::Integer(IntWidth::I32),
+        encoding => encoding,
+    };
     // See `40-Bool Input Global Variable.md`
-    let encoding = ubo_encoding(&metadata).with_context(|| format!("input '{}'", input.NAME))?;
-    let ubo_field_name = match encoding.logical_override {
+    let ubo_field_name = match logical_override(&encoding) {
         Some((logical_glsl_type, conversion_code)) => {
             let prefixed = format!("_coollab_ubo_{}", input.NAME);
             let converted = conversion_code.replace("{name}", &prefixed);
@@ -315,7 +318,7 @@ fn add_value_input(
     };
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    uniform_block.add_field(graph, encoding.stored_as, &ubo_field_name, producer)
+    uniform_block.add_field(graph, encoding, &ubo_field_name, producer)
 }
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).

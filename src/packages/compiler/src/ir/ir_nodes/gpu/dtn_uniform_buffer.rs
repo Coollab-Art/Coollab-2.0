@@ -81,6 +81,7 @@ mod tests {
                     name: name.to_owned(),
                     offset: 0,
                     encoding,
+                    role: None,
                 })
                 .collect(),
         }

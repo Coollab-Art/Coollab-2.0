@@ -351,6 +351,7 @@ fn ubo_layout_from_struct(
         .iter()
         .map(|member| {
             Ok(UboField {
+                role: None,
                 name: member
                     .name
                     .clone()
