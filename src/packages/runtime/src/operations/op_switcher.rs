@@ -128,12 +128,13 @@ impl OpSwitcher {
     /// control (a MIDI pad, an OSC message), and a button with nothing mapped
     /// to it must not black the output out. See `54-Switcher Node.md`.
     fn wrap(&self, index: i64) -> usize {
-        index.rem_euclid(self.scenes.len().max(1) as i64) as usize
+        // `plan` refuses a switcher with no scene before anything wraps.
+        index.rem_euclid(self.scenes.len() as i64) as usize
     }
 
     /// The scenes a run of the switcher shows, from `state` and the
-    /// selector's value: what its plan calls. Only a step starts a
-    /// crossfade: a render between two steps shows the one the step left.
+    /// selector's value: what its plan calls. A render reads the selector as
+    /// it is, but only a step starts a crossfade.
     fn scenes_shown(
         &self,
         state: Option<&SwitcherState>,

@@ -55,10 +55,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// `floor(frame_index / 30)`, as an Int - the scene changes every half
-/// second at the tests' 60 frames per second, which puts a switch inside a
-/// short test run.
+/// `floor(time * 2)`, as an Int - the scene changes every half second,
+/// which puts a switch inside a short test run.
 fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>> {
+    // TODO(Switcher) read `current_time` once a time can feed a math
+    // expression (a `TimePoint` to `Number` wire policy): `frame_index / 30`
+    // is the same at the tests' 60 frames per second.
     let frame_index = {
         let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
         let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);

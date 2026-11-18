@@ -40,6 +40,5 @@ What is still open in the runtime: each item says what it waits for. The redesig
 
 ## GPU data
 
-- `ColorSpace` says how the values are encoded for a CPU image, but is only a passive label on a GPU image, and `OpUninitializedImage`/`OpUninitializedDepth` label `LinearRgb` whatever their format (an `Srgb` image is stored raw in `Rgba8Unorm` by design, `default_texture_format`). The glyph atlas is 8-bit coverage labelled `LinearRgb` and uploaded as `Rgba32Float`, four times its memory. What should a GPU image's color space mean (`226-Compute Pins and Pass-Built Bind Groups.md`)?
 - An `OpStateWrite`'s `next` is an untyped pin at run time: its type matches the state's declaration only because `DtnStateWrite<T>`'s generic did in the compiler (`227-State Node.md`). It becomes real with the Player's serialized module, validated at load.
 - An op whose output is its callee's (`OpCall`, `OpMatchOption`: `Traits::callee_output`) is never published, so when it feeds what the pull reads while deciding - a plan input, a path keying a file's version - it runs again every pull just to decide, cheaply since its callee's output is found (`a_file_whose_path_an_op_computes_follows_its_version`). Publish its output too when it is read while deciding, or let deciding read it from its callee's memory?

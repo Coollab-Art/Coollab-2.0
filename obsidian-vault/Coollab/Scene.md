@@ -51,7 +51,6 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 ## Followups from [54-Switcher Node](../../post-mortems/54-Switcher%20Node.md)
 
 - Variable namespacing across scenes: today scenes share a `/Exposed/speed` variable in the Blackboard, which is intentional. If we ever want per-scene namespacing (e.g. `scenes/<scene_name>/my_var`), we'll need a prefixing scheme.
-- Switcher caching: `OpSwitcher::version()` returns `AlwaysChanges`, so the active subgraph re-renders every frame. Tracking version changes across subgraph boundaries (e.g. forwarding the active subgraph's hash up) would unlock skipping when nothing changed - currently avoided for complexity.
 
 ## From [211-Scenes and Library Copies](../../post-mortems/211-Scenes%20and%20Library%20Copies.md)
 

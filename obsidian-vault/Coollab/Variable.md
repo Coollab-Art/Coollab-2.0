@@ -68,7 +68,7 @@
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
 
-- A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Switcher]] scene, [[Feedback]] fallback, PerChannel body) declares variables like any other, and `variables_per_subgraph` is gone - each scene's variables are on its own `Function`.
+- A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, PerChannel body) declares variables like any other, and `variables_per_subgraph` is gone - each scene's variables are on its own `Function`.
 - Consequence worth knowing: a variable is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnVariable` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
 

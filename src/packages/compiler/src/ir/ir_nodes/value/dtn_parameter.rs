@@ -61,8 +61,8 @@ impl DynOutputNode for DtnParameterDyn {
     }
 }
 
-/// Supplied by the enclosing context (a Switcher scene / PerChannel loop). The
-/// data type `T` is what the parent wires at this index.
+/// Supplied by the enclosing context (a transition its Switcher calls, a
+/// PerChannel body). The data type `T` is what the parent wires at this index.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
 pub struct DtnParameter<T: WithDataType> {
