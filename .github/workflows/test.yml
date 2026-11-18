@@ -1,19 +1,13 @@
 name: Tests
 
-# Design rationale (schedule, lavapipe, skip-if-quiet, submodule handling, lint gating):
+# Design rationale (when it runs, lavapipe, submodule handling, lint gating):
 # see post-mortems/77-CI Tests and Release Builds.md, and 201-Cross-Platform Release Builds.md
 # for the 3-OS matrix.
 #
-# A schedule always runs on the default branch, so the weekly run only ever
-# tests `main`. To test another branch, dispatch this workflow on it manually.
+# Dispatched by hand at the end of each plan, and called by a release. Local
+# runs only cover the few tests a change has a reason to move.
 
 on:
-  schedule:
-    # Sunday 02:00 UTC = 03:00 Paris in winter (CET), 04:00 in summer (CEST).
-    # GitHub Actions cron is UTC-only, so DST shifts the local time by 1h twice a year.
-    # Weekly is a safety net for what local runs skip; a release tag runs the suite too
-    # (`workflow_call` from release-build.yml).
-    - cron: '0 2 * * 0'
   workflow_dispatch:
     inputs:
       only_os:
@@ -22,7 +16,7 @@ on:
         options: [all, ubuntu-22.04, windows-latest, macos-latest]
         default: all
       skip_extras:
-        description: Skip the slow `_extras*` snapshot groups (~150 heavy 3D models, most of the 30+ minutes Windows and Linux spend rendering on the CPU). The weekly run always includes them, and a run like this doesn't count as green for a release.
+        description: Skip the slow `_extras*` snapshot groups (~150 heavy 3D models, most of the 30+ minutes Windows and Linux spend rendering on the CPU). A run like this doesn't count as green for a release.
         type: boolean
         default: false
   # `release-build.yml` calls this when the commit it releases has no green run yet.
@@ -32,36 +26,11 @@ permissions:
   contents: read
 
 jobs:
-  # Only commits to src/ or src-external/ can change test output. On scheduled
-  # runs, skip if nothing relevant changed in the last 7 days (matching the
-  # weekly cron). Manual and release-triggered runs always proceed.
-  # Its own job, so a quiet week shows up as *skipped* jobs rather than as
-  # a green run that tested nothing - `release-build.yml` relies on telling them apart.
-  skip_check:
-    runs-on: ubuntu-latest
-    outputs:
-      skip: ${{ steps.check.outputs.skip }}
-    steps:
-      - uses: actions/checkout@v7
-        if: github.event_name == 'schedule'
-        with:
-          submodules: false
-          fetch-depth: 50  # enough history for the 7-day check below
-      - id: check
-        if: github.event_name == 'schedule'
-        run: |
-          if [ -z "$(git log --since='7 days ago' --oneline -- src/ src-external/)" ]; then
-            echo "No code changes in src/ or src-external/ in the last 7 days. Skipping."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          fi
-
   # Clippy, the unit tests and the snapshot suite, on every OS: platform-gated
   # code only compiles where its platform is, and rendering is what differs.
   tests:
     # The suffix is what tells `release-build.yml`'s gate that this run skipped the extras.
     name: tests (${{ matrix.os }})${{ inputs.skip_extras && ' - no extras' || '' }}
-    needs: skip_check
-    if: needs.skip_check.outputs.skip != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +61,7 @@ jobs:
       # multiple CI runs on its edge cases (stale keys, postinst scripts
       # silently skipped on restore breaking libblas3's update-alternatives
       # symlink). Plain apt installs in ~30s; reliability over speed for a
-      # weekly job.
+      # job run once per plan.
       - name: Install system libraries (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -155,8 +124,7 @@ jobs:
   # Linux test leg: its FFmpeg (4.4) is too old for the `video` clippy step's
   # bindings, which need 5.1+.
   checks:
-    needs: skip_check
-    if: needs.skip_check.outputs.skip != 'true' && (inputs.only_os == '' || inputs.only_os == 'all')
+    if: inputs.only_os == '' || inputs.only_os == 'all'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: 0

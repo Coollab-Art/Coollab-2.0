@@ -2,7 +2,7 @@
 
 *2026 May 25*
 
-Shipped two GitHub Actions workflows: [.github/workflows/test.yml](../.github/workflows/test.yml) (weekly Sunday cron + manual, ~~Linux only~~ Linux, Windows and macOS since `201-Cross-Platform Release Builds.md`, runs clippy + tests + snapshot suite ~~against lavapipe~~) and [.github/workflows/release-build.yml](../.github/workflows/release-build.yml) (manual-only, 4-OS native matrix). The decisions below all sit downstream of GitHub Actions pricing for private repos.
+Shipped two GitHub Actions workflows: [.github/workflows/test.yml](../.github/workflows/test.yml) (~~weekly Sunday cron + manual~~ manual, once per plan, since `252-Test Runs.md`, ~~Linux only~~ Linux, Windows and macOS since `201-Cross-Platform Release Builds.md`, runs clippy + tests + snapshot suite ~~against lavapipe~~) and [.github/workflows/release-build.yml](../.github/workflows/release-build.yml) (manual-only, 4-OS native matrix). The decisions below all sit downstream of GitHub Actions pricing for private repos.
 
 ## Pricing context
 
@@ -19,9 +19,11 @@ Manual lets us pay only when we actually mean to release.
 
 ## Test workflow: weekly, not nightly
 
-Chose Sunday 02:00 UTC weekly (≈03:00 Paris in winter, 04:00 in summer - GitHub Actions cron is UTC-only with no DST awareness). Started as nightly, downgraded because [AGENTS.md](../AGENTS.md) and [.claude/commands/end-session-recap.md](../.claude/commands/end-session-recap.md) now require running the suite at the end of each meaningful session. CI is the safety net, not the primary gate. Weekly catches what slipped through session-end checks at a fraction of the quota.
+~~Chose Sunday 02:00 UTC weekly (≈03:00 Paris in winter, 04:00 in summer - GitHub Actions cron is UTC-only with no DST awareness). Started as nightly, downgraded because [AGENTS.md](../AGENTS.md) and [.claude/commands/end-session-recap.md](../.claude/commands/end-session-recap.md) now require running the suite at the end of each meaningful session. CI is the safety net, not the primary gate. Weekly catches what slipped through session-end checks at a fraction of the quota.~~
 
-The skip-if-quiet check (window matched to the schedule, 7 days) cuts further on weeks with no `src/` or `src-external/` activity.
+~~The skip-if-quiet check (window matched to the schedule, 7 days) cuts further on weeks with no `src/` or `src-external/` activity.~~
+
+No schedule any more: CI runs once per plan, dispatched at its last recap, and for a release; local runs cover only the tests a change can move (`252-Test Runs.md`).
 
 ## Snapshot tests in CI: lavapipe with ~~tolerance fallback~~ override references
 

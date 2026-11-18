@@ -8,7 +8,7 @@ The question was whether Coollab runs on Windows, Linux and macOS out of the box
 
 ## Alternatives considered
 
-**Weekly 3-OS runs, vs. per-push runs.** Per-push on all three OSes is the best coverage, but the repo is private, and macOS minutes count 10x (Windows 2x) against the Actions quota. The user chose to keep the weekly cron and manual dispatch, now as a matrix. A cheaper middle ground was also rejected: a Linux-only job on every push, next to the weekly matrix. Per-push CI comes back once the repo is public and minutes are free.
+**Weekly 3-OS runs, vs. per-push runs.** Per-push on all three OSes is the best coverage, but the repo is private, and macOS minutes count 10x (Windows 2x) against the Actions quota. ~~The user chose to keep the weekly cron and manual dispatch, now as a matrix.~~ Manual dispatch only, once per plan (`252-Test Runs.md`). A cheaper middle ground was also rejected: a Linux-only job on every push, next to the weekly matrix. Per-push CI comes back once the repo is public and minutes are free.
 
 **Snapshots on all three OSes, vs. build + unit tests only on Windows and macOS.** Building only proves the code compiles. The snapshot suite is the only proof that Coollab renders the same everywhere: lavapipe on Linux, WARP (the DX12 software adapter) on Windows, the runner's Metal device on macOS, the same setups wgpu's own CI uses. The accepted risk: some references may need a per-backend tolerance, triaged with the user rather than refreshed.
 
