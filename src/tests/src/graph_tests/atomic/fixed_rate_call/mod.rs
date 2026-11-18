@@ -14,7 +14,7 @@ use runtime::operations::{TickRate, UpdateRate};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
-    ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, SlotId,
+    ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, Produces, SlotId,
 };
 use std::num::NonZeroUsize;
 
@@ -41,7 +41,7 @@ fn interface() -> Result<Interface> {
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image")?,
             slots::SlotType::IMAGE,
-            None,
+            Produces::AtRuntime,
         ))],
     })
 }

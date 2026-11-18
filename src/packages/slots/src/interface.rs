@@ -1,7 +1,7 @@
 use crate::prelude::ValueMetadata;
 use crate::{
-    ArchetypePart, Encoding, InheritedRole, InputSlotContract, OutputSlotContract, Role, Signature,
-    SlotId, SlotType,
+    Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Role, Signature,
+    Produces, SlotId, SlotType,
 };
 use utils::{Result, ResultExt};
 
@@ -52,7 +52,7 @@ impl InputSlot {
     pub fn of_inherited_role(role: InheritedRole) -> Result<Self> {
         let id = SlotId::new(role.slot_id())
             .internal_context("an inherited role's slot id is not a valid slot id")?;
-        let contract = InputSlotContract::new(id, role.slot_type(), vec![role.driver_encoding()]);
+        let contract = InputSlotContract::new(id, role.slot_type(), Accepts::only(role.driver_encoding()));
         Ok(Self::new(contract.with_role(Role::Inherited(role))))
     }
 }
@@ -73,9 +73,8 @@ impl OutputSlot {
 }
 
 impl Interface {
-    /// No input, an image of `image_type` out: produced in `produces`, or in
-    /// an encoding known only once it is made.
-    pub fn image_generator(image_type: SlotType, produces: Option<Encoding>) -> Result<Self> {
+    /// No input, an image of `image_type` out, produced as `produces` says.
+    pub fn image_generator(image_type: SlotType, produces: Produces) -> Result<Self> {
         let output = OutputSlotContract::new(SlotId::new("image")?, image_type, produces)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {

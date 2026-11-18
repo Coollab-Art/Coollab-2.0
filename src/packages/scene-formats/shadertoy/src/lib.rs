@@ -16,7 +16,7 @@ use runtime::operations::{
 };
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{ColorSpace, InheritedRole, InputSlot, Interface, Role};
-use slots::{Encoding, FloatWidth};
+use slots::{Encoding, FloatWidth, Produces};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -117,7 +117,7 @@ fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interf
     // Shadertoy shaders output display colours, which an 8-bit target
     // stores as they come.
     let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
-    let mut interface = Interface::image_generator(image_type, Some(encoding))?;
+    let mut interface = Interface::image_generator(image_type, Produces::Fixed(encoding))?;
     for role in roles {
         interface.inputs.push(InputSlot::of_inherited_role(role)?);
     }

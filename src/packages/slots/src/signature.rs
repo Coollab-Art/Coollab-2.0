@@ -1,6 +1,7 @@
 use crate::{
-    Archetype, ArchetypePart, Domain, Encoding, InheritedRole, OptionId, Role, Shape, Side, SlotId,
-    SlotType, TypeKind,
+    Accepts, AlphaEncoding, Archetype, ArchetypePart, ColorProduces, Domain, Encoding,
+    InheritedRole, OptionId, Part, Produced, Produces, Role, Shape, Side, SlotId, SlotType,
+    TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -13,8 +14,12 @@ use utils::{Result, ResultExt, first_duplicate, user_error};
 pub struct InputSlotContract {
     pub id: SlotId,
     pub slot_type: SlotType,
-    /// Best first. A Bundle accepts none of its own: its members do.
-    pub accepts: Vec<Encoding>,
+    /// Best first. A Bundle accepts none of its own - an empty list - its
+    /// members do.
+    pub accepts: Accepts,
+    /// The input whose encoding this one shares: the compiler converts both
+    /// to one, the earliest in their lists.
+    pub same_encoding_as: Option<SlotId>,
     pub role: Option<Role>,
     /// Values outside it are never received.
     pub domain: Option<Domain>,
@@ -33,10 +38,10 @@ pub struct InputSlotContract {
 pub struct OutputSlotContract {
     pub id: SlotId,
     pub slot_type: SlotType,
-    /// `None` when known only from the data (`LoadImage` of a file of unknown
-    /// colour space): the data carries it, and a conversion reads it at
-    /// runtime. A Bundle produces none of its own.
-    pub produces: Option<Encoding>,
+    /// `AtRuntime` when known only from the data (`LoadImage` of a file of
+    /// unknown colour space): the data carries it, and a conversion reads it
+    /// at runtime. A Bundle produces none of its own: `AtRuntime`.
+    pub produces: Produces,
     pub role: Option<Role>,
     /// Values outside it are never produced.
     pub domain: Option<Domain>,
@@ -67,11 +72,12 @@ pub struct Signature {
 impl InputSlotContract {
     /// An input accepting `accepts`, best first, with no role, domain or
     /// condition.
-    pub fn new(id: SlotId, slot_type: SlotType, accepts: Vec<Encoding>) -> Self {
+    pub fn new(id: SlotId, slot_type: SlotType, accepts: Accepts) -> Self {
         Self {
             id,
             slot_type,
             accepts,
+            same_encoding_as: None,
             role: None,
             domain: None,
             options: Vec::new(),
@@ -89,8 +95,7 @@ impl InputSlotContract {
 }
 
 impl OutputSlotContract {
-    /// An output producing `produces`, or one decided only at runtime.
-    pub fn new(id: SlotId, slot_type: SlotType, produces: Option<Encoding>) -> Self {
+    pub fn new(id: SlotId, slot_type: SlotType, produces: Produces) -> Self {
         Self {
             id,
             slot_type,
@@ -175,8 +180,7 @@ impl Signature {
     }
 
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
-        verify_encodings(&input.slot_type, &input.accepts, Side::Input)?;
-        verify_unsigned(&input.accepts, input.domain.as_ref())?;
+        self.verify_accepts(input)?;
         verify_domain(&input.slot_type, input.domain.as_ref())?;
         verify_options(&input.slot_type, &input.options)?;
         if let Some(role) = &input.role {
@@ -189,14 +193,115 @@ impl Signature {
     }
 
     fn verify_output(&self, output: &OutputSlotContract) -> Result<()> {
-        verify_encodings(&output.slot_type, output.produces.as_slice(), Side::Output)?;
-        verify_unsigned(output.produces.as_slice(), output.domain.as_ref())?;
+        self.verify_produces(output)?;
         verify_domain(&output.slot_type, output.domain.as_ref())?;
         verify_options(&output.slot_type, &output.options)?;
         if let Some(role) = &output.role {
             self.verify_role(&output.slot_type, role, Side::Output)?;
         }
         Ok(())
+    }
+
+    /// What `input` accepts holds its kind, accepts something, reads only
+    /// inputs that exist, and premultiplies only a type with alpha.
+    fn verify_accepts(&self, input: &InputSlotContract) -> Result<()> {
+        if let Some(shared) = &input.same_encoding_as {
+            match self.input(shared) {
+                Some(other) if other.slot_type.single_kind() == input.slot_type.single_kind() => {}
+                Some(_) => {
+                    return Err(user_error!(
+                        "it shares its encoding with `{shared}`, of another kind"
+                    ));
+                }
+                None => {
+                    return Err(user_error!(
+                        "it shares its encoding with `{shared}`, which is not an input"
+                    ));
+                }
+            }
+        }
+        let Some(simple) = input.slot_type.as_simple() else {
+            return match &input.accepts {
+                Accepts::List(list) if list.is_empty() => Ok(()),
+                Accepts::List(_) | Accepts::Color(_) => {
+                    Err(user_error!("a Bundle declares no encoding: its members do"))
+                }
+            };
+        };
+        let kind = simple.kind();
+        let colors = match &input.accepts {
+            Accepts::List(list) => {
+                verify_encodings(kind, list)?;
+                verify_unsigned(list, input.domain.as_ref())?;
+                return verify_alpha(&input.slot_type, list.iter().filter_map(Encoding::alpha));
+            }
+            Accepts::Color(colors) => colors,
+        };
+        if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
+            return Err(user_error!("a {kind:?} accepts no colour parts"));
+        }
+        for slot in [
+            part_slot(&colors.spaces),
+            part_slot(&colors.alphas),
+            part_slot(&colors.widths),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if self.input(slot).is_none() {
+                return Err(user_error!("it reads its encoding from `{slot}`, which is not an input"));
+            }
+        }
+        if let Part::List(alphas) = &colors.alphas {
+            verify_alpha(&input.slot_type, alphas.iter().copied())?;
+        }
+        match input.accepts.listed(kind) {
+            Some(listed) if listed.is_empty() => Err(user_error!(
+                "none of the colour encodings it lists can hold a {kind:?}"
+            )
+            .fix("list a float width, or sRGB in 8 bits")),
+            Some(_) | None => Ok(()),
+        }
+    }
+
+    /// What `output` produces holds its kind, reads only inputs that exist,
+    /// and premultiplies only a type with alpha.
+    fn verify_produces(&self, output: &OutputSlotContract) -> Result<()> {
+        let Some(simple) = output.slot_type.as_simple() else {
+            return match &output.produces {
+                Produces::AtRuntime => Ok(()),
+                _ => Err(user_error!("a Bundle declares no encoding: its members do")),
+            };
+        };
+        let kind = simple.kind();
+        let slots: Vec<&SlotId> = match &output.produces {
+            Produces::Fixed(encoding) => {
+                verify_encodings(kind, std::slice::from_ref(encoding))?;
+                verify_unsigned(std::slice::from_ref(encoding), output.domain.as_ref())?;
+                verify_alpha(&output.slot_type, encoding.alpha())?;
+                Vec::new()
+            }
+            Produces::SameAs(slot) | Produces::FromSlot(slot) => vec![slot],
+            Produces::AtRuntime => Vec::new(),
+            Produces::Color(ColorProduces { space, alpha, width }) => {
+                if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
+                    return Err(user_error!("a {kind:?} produces no colour parts"));
+                }
+                if let Produced::Fixed(alpha) = alpha {
+                    verify_alpha(&output.slot_type, Some(*alpha))?;
+                }
+                [produced_slot(space), produced_slot(alpha), produced_slot(width)]
+                    .into_iter()
+                    .flatten()
+                    .collect()
+            }
+        };
+        match slots.into_iter().find(|slot| self.input(slot).is_none()) {
+            Some(slot) => Err(user_error!(
+                "it produces the encoding of `{slot}`, which is not an input"
+            )),
+            None => Ok(()),
+        }
     }
 
     fn verify_role(&self, slot_type: &SlotType, role: &Role, side: Side) -> Result<()> {
@@ -301,22 +406,44 @@ impl Signature {
     }
 }
 
-fn verify_encodings(slot_type: &SlotType, declared: &[Encoding], side: Side) -> Result<()> {
-    let Some(simple) = slot_type.as_simple() else {
-        if declared.is_empty() {
-            return Ok(());
-        }
-        return Err(user_error!("a Bundle declares no encoding: its members do"));
-    };
-    if side == Side::Input && declared.is_empty() {
-        return Err(
-            user_error!("an input accepts no encoding").fix("list the encodings it accepts")
-        );
+fn verify_encodings(kind: &TypeKind, declared: &[Encoding]) -> Result<()> {
+    if declared.is_empty() {
+        return Err(user_error!("it lists no encoding").fix("list the encodings it accepts"));
     }
-    let kind = simple.kind();
     match declared.iter().find(|encoding| !encoding.stores(kind)) {
         Some(foreign) => Err(user_error!("{foreign:?} does not store a {kind:?}")),
         None => Ok(()),
+    }
+}
+
+/// A premultiplied alpha needs an alpha to multiply by.
+fn verify_alpha(
+    slot_type: &SlotType,
+    alphas: impl IntoIterator<Item = AlphaEncoding>,
+) -> Result<()> {
+    let has_alpha = slot_type
+        .as_simple()
+        .is_some_and(|simple| simple.wrappers().with_alpha);
+    let premultiplies = alphas
+        .into_iter()
+        .any(|alpha| alpha == AlphaEncoding::Premultiplied);
+    if premultiplies && !has_alpha {
+        return Err(user_error!("a colour without alpha is never premultiplied"));
+    }
+    Ok(())
+}
+
+fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
+    match part {
+        Part::FromSlot(slot) => Some(slot),
+        Part::List(_) => None,
+    }
+}
+
+fn produced_slot<T>(produced: &Produced<T>) -> Option<&SlotId> {
+    match produced {
+        Produced::SameAs(slot) | Produced::FromSlot(slot) => Some(slot),
+        Produced::Fixed(_) | Produced::AtRuntime => None,
     }
 }
 
@@ -382,7 +509,7 @@ mod tests {
         InputSlotContract::new(
             id(name),
             SlotType::single(TypeKind::Number),
-            vec![Encoding::Number(FloatWidth::F32)],
+            Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
         )
     }
 
@@ -390,7 +517,7 @@ mod tests {
         InputSlotContract::new(
             id(name),
             SlotType::single(TypeKind::Bool),
-            vec![Encoding::Bool(BoolWidth::Native)],
+            Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]),
         )
     }
 
@@ -405,11 +532,12 @@ mod tests {
         let encoding = Encoding::SdrColor {
             width: NormalizedWidth::U8,
             space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
         };
         OutputSlotContract::new(
             id(name),
             SlotType::image(TypeKind::SdrColor),
-            Some(encoding),
+            Produces::Fixed(encoding),
         )
     }
 
@@ -439,7 +567,7 @@ mod tests {
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
         let wrong = InputSlotContract {
-            accepts: vec![Encoding::Bool(BoolWidth::Native)],
+            accepts: Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]),
             ..number("radius")
         };
         assert!(signature(vec![wrong]).verify().is_err());
@@ -448,10 +576,32 @@ mod tests {
     #[test]
     fn an_input_accepts_at_least_one_encoding() {
         let wrong = InputSlotContract {
-            accepts: vec![],
+            accepts: Accepts::List(vec![]),
             ..number("radius")
         };
         assert!(signature(vec![wrong]).verify().is_err());
+    }
+
+    /// A colour without alpha has nothing to premultiply by.
+    #[test]
+    fn a_colour_without_alpha_is_never_premultiplied() {
+        let premultiplied = |slot_type: SlotType| {
+            InputSlotContract::new(
+                id("tint"),
+                slot_type,
+                Accepts::only(Encoding::SdrColor {
+                    width: NormalizedWidth::U8,
+                    space: ColorSpace::Srgb,
+                    alpha: AlphaEncoding::Premultiplied,
+                }),
+            )
+        };
+        let opaque = premultiplied(SlotType::single(TypeKind::SdrColor));
+        assert!(signature(vec![opaque]).verify().is_err());
+        let with_alpha = premultiplied(SlotType::Simple(
+            crate::SimpleType::single(TypeKind::SdrColor).with_alpha(),
+        ));
+        assert!(signature(vec![with_alpha]).verify().is_ok());
     }
 
     #[test]
@@ -484,7 +634,7 @@ mod tests {
         let mode_type = SlotType::single(TypeKind::Enum);
         let mode = InputSlotContract {
             options: vec![fast()],
-            ..InputSlotContract::new(id("mode"), mode_type, vec![Encoding::Enum])
+            ..InputSlotContract::new(id("mode"), mode_type, Accepts::List(vec![Encoding::Enum]))
         };
         let on = |options: Vec<OptionId>| InputSlotContract {
             used_when: Some(Condition::IsOneOf {
@@ -515,7 +665,7 @@ mod tests {
             ..InputSlotContract::new(
                 id("mode"),
                 SlotType::single(TypeKind::Enum),
-                vec![Encoding::Enum],
+                Accepts::List(vec![Encoding::Enum]),
             )
         };
         assert!(signature(vec![mode(vec![fast()])]).verify().is_ok());
@@ -540,7 +690,7 @@ mod tests {
             ..InputSlotContract::new(
                 id("count"),
                 SlotType::single(TypeKind::Integer),
-                vec![Encoding::Integer(IntWidth::U32)],
+                Accepts::List(vec![Encoding::Integer(IntWidth::U32)]),
             )
         };
         let natural = Domain::NON_NEGATIVE;
@@ -558,7 +708,7 @@ mod tests {
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
         let finished =
-            InputSlotContract::new(id("done"), event, vec![Encoding::Event(BoolWidth::Native)]);
+            InputSlotContract::new(id("done"), event, Accepts::List(vec![Encoding::Event(BoolWidth::Native)]));
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
                 .verify()
@@ -577,7 +727,7 @@ mod tests {
         let normalized = InputSlotContract::new(
             id("amount"),
             SlotType::single(TypeKind::Normalized),
-            vec![Encoding::Normalized(NormalizedWidth::F32)],
+            Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
         );
         let too_wide = InputSlotContract {
             domain: Some(Domain::inclusive(0.0, 2.0).unwrap()),
@@ -609,7 +759,7 @@ mod tests {
             InputSlotContract::new(
                 id("size"),
                 SlotType::single(TypeKind::ImageSize),
-                vec![Encoding::ImageSize(IntWidth::I32)],
+                Accepts::List(vec![Encoding::ImageSize(IntWidth::I32)]),
             )
             .with_role(Role::Inherited(InheritedRole::RenderSize {
                 for_outputs: outputs,

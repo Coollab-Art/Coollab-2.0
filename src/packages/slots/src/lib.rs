@@ -8,6 +8,7 @@
 // this crate too, not only in the crates that depend on it.
 extern crate self as slots;
 
+mod contract_encodings;
 mod domain;
 mod encoding;
 mod interface;
@@ -57,6 +58,7 @@ mod val_vector3;
 mod val_vector4;
 mod value;
 
+pub use contract_encodings::*;
 pub use domain::*;
 pub use encoding::*;
 pub use interface::*;

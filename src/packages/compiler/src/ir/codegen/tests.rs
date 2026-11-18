@@ -8,8 +8,8 @@ use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue};
 use slots::{
-    Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    OutputSlot, OutputSlotContract, SlotId,
+    Accepts, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
+    OutputSlot, OutputSlotContract, Produces, SlotId,
 };
 use std::num::NonZeroUsize;
 use variables::prelude::VariableId;
@@ -1492,7 +1492,7 @@ fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
     OutputSlot::new(OutputSlotContract::new(
         SlotId::new(id).unwrap(),
         data_type.as_slot().unwrap().clone(),
-        None,
+        Produces::AtRuntime,
     ))
 }
 
@@ -1500,7 +1500,7 @@ fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
     InputSlot::new(InputSlotContract::new(
         SlotId::new(id).unwrap(),
         data_type.as_slot().unwrap().clone(),
-        vec![accepts],
+        Accepts::List(vec![accepts]),
     ))
 }
 

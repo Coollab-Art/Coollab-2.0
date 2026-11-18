@@ -9,9 +9,9 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::ValueMetadata;
 use slots::{
-    Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
+    Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
     InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
-    SlotId, SlotType,
+    Produces, SlotId, SlotType,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -20,6 +20,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 const COLOR_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F32,
     space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
 };
 
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
@@ -62,7 +63,7 @@ pub(crate) fn interface_of(
         // ISF shaders output display colours, stored as they come.
         let (image_type, encoding) =
             rendered_image_slot(pass_output_format(&last_pass), ColorSpace::Srgb)?;
-        OutputSlotContract::new(output_id, image_type, Some(encoding))
+        OutputSlotContract::new(output_id, image_type, Produces::Fixed(encoding))
             .with_role(Role::Archetype(output_part(archetype)))
     };
     let interface = Interface {
@@ -139,7 +140,7 @@ fn input_slot(
             (SlotType::single(encoding.kind()), encoding, Some(metadata))
         }
     };
-    let mut contract = InputSlotContract::new(id, slot_type, vec![encoding]);
+    let mut contract = InputSlotContract::new(id, slot_type, Accepts::List(vec![encoding]));
     contract.role = role;
     if let Some(ValueMetadata::Enum(metadata)) = &editing_spec {
         contract.options = OptionId::normalized_distinct(

@@ -1,4 +1,5 @@
 use crate::{ClockRole, InheritedRole, Role, TypeKind};
+use utils::{Result, user_error};
 use serde::{Deserialize, Serialize};
 
 /// How a value of one kind is stored: its width and that kind's own
@@ -21,10 +22,12 @@ pub enum Encoding {
     SdrColor {
         width: NormalizedWidth,
         space: ColorSpace,
+        alpha: AlphaEncoding,
     },
     Color {
         width: FloatWidth,
         space: ColorSpace,
+        alpha: AlphaEncoding,
     },
     Angle {
         width: FloatWidth,
@@ -150,6 +153,18 @@ pub enum ColorSpace {
     LinearSrgb,
 }
 
+/// How a colour's alpha relates to its other channels. Premultiplied only
+/// for a type with alpha (`Signature::verify`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum AlphaEncoding {
+    /// The colour as it is, its alpha beside it: what a picker shows, and a
+    /// PNG stores.
+    Straight,
+    /// The colour multiplied by its alpha: what blending and filtering read
+    /// right. Loses the colour where alpha is 0.
+    Premultiplied,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AngleUnit {
     Radians,
@@ -177,6 +192,55 @@ pub enum Narrowing {
 }
 
 impl Encoding {
+    /// A colour of `kind` - an `SdrColor` or a `Color` - stored as given.
+    /// Refuses what cannot hold it faithfully: a linear colour in 8 bits
+    /// bands its dark tones, and a colour of any range fits no unorm width.
+    pub fn color(
+        kind: &TypeKind,
+        space: ColorSpace,
+        alpha: AlphaEncoding,
+        width: NormalizedWidth,
+    ) -> Result<Encoding> {
+        if space == ColorSpace::LinearSrgb && width == NormalizedWidth::U8 {
+            return Err(user_error!("a linear colour in 8 bits bands its dark tones")
+                .fix("store it in 16 bits, or as sRGB"));
+        }
+        match kind {
+            TypeKind::SdrColor => Ok(Encoding::SdrColor {
+                width,
+                space,
+                alpha,
+            }),
+            TypeKind::Color => {
+                let width = match width {
+                    NormalizedWidth::F16 => FloatWidth::F16,
+                    NormalizedWidth::F32 => FloatWidth::F32,
+                    NormalizedWidth::F64 => FloatWidth::F64,
+                    NormalizedWidth::U8 | NormalizedWidth::U16 => {
+                        return Err(user_error!(
+                            "a colour of any range fits no unorm width ({width:?})"
+                        )
+                        .fix("store it as a float"));
+                    }
+                };
+                Ok(Encoding::Color {
+                    width,
+                    space,
+                    alpha,
+                })
+            }
+            kind => Err(user_error!("a {kind:?} is no colour")),
+        }
+    }
+
+    /// How its alpha is stored, for a colour.
+    pub fn alpha(&self) -> Option<AlphaEncoding> {
+        match self {
+            Encoding::SdrColor { alpha, .. } | Encoding::Color { alpha, .. } => Some(*alpha),
+            _ => None,
+        }
+    }
+
     /// Whether it stores integers without a sign, which only a slot whose
     /// domain is at or above 0 may declare.
     pub fn is_unsigned(&self) -> bool {
@@ -294,8 +358,20 @@ mod tests {
         let color = Encoding::Color {
             width: FloatWidth::F16,
             space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
         };
         assert!(!color.stores(&TypeKind::SdrColor));
+    }
+
+    /// What would band, or clip, is refused.
+    #[test]
+    fn a_colour_encoding_refuses_what_cannot_hold_it() {
+        let straight = AlphaEncoding::Straight;
+        assert!(Encoding::color(&TypeKind::SdrColor, ColorSpace::LinearSrgb, straight, NormalizedWidth::U8).is_err());
+        assert!(Encoding::color(&TypeKind::SdrColor, ColorSpace::LinearSrgb, straight, NormalizedWidth::U16).is_ok());
+        assert!(Encoding::color(&TypeKind::Color, ColorSpace::Srgb, straight, NormalizedWidth::U8).is_err());
+        assert!(Encoding::color(&TypeKind::Color, ColorSpace::LinearSrgb, straight, NormalizedWidth::F16).is_ok());
+        assert!(Encoding::color(&TypeKind::Number, ColorSpace::Srgb, straight, NormalizedWidth::F32).is_err());
     }
 
     /// A counter wraps, a seed folds, the rest clamps.
