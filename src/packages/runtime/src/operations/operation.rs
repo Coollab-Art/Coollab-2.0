@@ -7,6 +7,7 @@
 
 use crate::graph::{
     CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
+    Planned,
 };
 use crate::jobs::Placeholder;
 use crate::operations::prelude::*;
@@ -267,10 +268,17 @@ impl Operation {
         })
     }
 
-    /// See `Planner::argument_pins`; none for an op making no call.
+    /// See `Planner::argument_pins`, then the role pins it forwards; none
+    /// for an op making no call.
     pub(crate) fn argument_pins(&self) -> Vec<Operand> {
         for_each_operation!(self, op => match op.traits().keying {
-            Keying::Plan(planner) => (planner.argument_pins)(op),
+            Keying::Plan(planner) => {
+                let mut pins = (planner.argument_pins)(op);
+                if let Some(roles) = (planner.forwarded_roles)(op) {
+                    pins.extend(roles.argument_pins());
+                }
+                pins
+            }
             Keying::Kind(_) => Vec::new(),
         })
     }
@@ -288,10 +296,24 @@ impl Operation {
             .collect()
     }
 
-    /// The calls it makes this pull (`Planner::plan`).
+    /// The calls it makes this pull (`Planner::plan`), each passed the role
+    /// pins it forwards to that body after what the plan gives.
     pub(crate) fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         for_each_operation!(self, op => match op.traits().keying {
-            Keying::Plan(planner) => (planner.plan)(op, ctx),
+            Keying::Plan(planner) => {
+                let mut plan = (planner.plan)(op, ctx)?;
+                if let Some(roles) = (planner.forwarded_roles)(op)
+                    && let Planned::Calls { calls, .. } = &mut plan.planned
+                {
+                    let callees = (planner.callees)(op, ctx.function)?;
+                    let first_pin = (planner.argument_pins)(op).len();
+                    for call in calls {
+                        call.arguments
+                            .extend(roles.arguments_of(callees.body_of(call.callee), first_pin));
+                    }
+                }
+                Ok(plan)
+            }
             Keying::Kind(_) => Err(internal_error!("an op making no call was planned")),
         })
     }
@@ -389,6 +411,15 @@ impl Callees {
             Callees::None => None,
             Callees::Fixed(functions) => functions.get(callee).copied(),
             Callees::Repeated(function) => Some(*function),
+        }
+    }
+
+    /// Which of its bodies `callee` runs: every callee its own, but the
+    /// repeated one, which is a single body.
+    pub fn body_of(&self, callee: usize) -> usize {
+        match self {
+            Callees::None | Callees::Fixed(_) => callee,
+            Callees::Repeated(_) => 0,
         }
     }
 

@@ -322,6 +322,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
                 content_hash: None,
             }),
             Operation::MatchOption(OpMatchOption {
+                roles: ForwardedRoles::default(),
                 label: None,
                 option: UntypedInputPin { from: output_of(0) },
                 some: as_they_are,

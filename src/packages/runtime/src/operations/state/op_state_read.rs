@@ -62,7 +62,7 @@ impl OpStateRead {
             Key::of(&(miss, steps_ago)),
             vec![PlannedCall {
                 callee: Self::INITIAL_CALLEE,
-                arguments: self.roles.arguments_of(Self::INITIAL_CALLEE).collect(),
+                arguments: Vec::new(),
             }],
             Some(0),
         ))
@@ -91,7 +91,8 @@ impl OpTraits for OpStateRead {
             // The state's initial is declared by the function holding the read
             // (`229-State Across Recompiles.md`).
             callees: |op, function| Ok(Callees::Fixed(vec![function.state(op.id)?.initial])),
-            argument_pins: |op| op.roles.argument_pins(),
+            argument_pins: |_| Vec::new(),
+            forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),

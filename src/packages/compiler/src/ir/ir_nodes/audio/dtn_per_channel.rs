@@ -1,8 +1,8 @@
 use crate::Callee;
-use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::pin::{InputPin, TypedAtConstruction};
+use crate::roles::forwarded_role_inputs;
 use runtime::operations::prelude::*;
 
 /// Runs `body` (an `Fft`/`AudioVolume`) once per channel of the buffer feeding
@@ -16,19 +16,22 @@ pub struct DtnPerChannel {
     /// Buffer out.
     pub body: Callee,
     pub audio: InputPin<DtyMultiChannelBuffer>,
+    /// The roles its body reads, which it forwards.
+    pub(crate) role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnPerChannel {
     pub fn new(body: impl ErasedDataNode + 'static) -> Self {
+        let body = Callee::body(
+            "a per-channel body",
+            Box::new(body),
+            vec![DataType::BUFFER],
+            vec![DataType::BUFFER],
+        );
         dtn_per_channel_with_pins!({
             label: None,
-            body: Callee::body(
-                "a per-channel body",
-                Box::new(body),
-                vec![DataType::BUFFER],
-                vec![DataType::BUFFER],
-                ForwardsRoles::No,
-            ),
+            role_inputs: forwarded_role_inputs([&body]),
+            body,
         })
     }
 }

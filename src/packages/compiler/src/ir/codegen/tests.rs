@@ -833,6 +833,37 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
+/// Every container forwards the roles its bodies read: a case of a match
+/// rendering at the render size gets the match's own.
+#[test]
+fn a_match_case_reading_the_render_size_gets_the_match_s() {
+    let mut graph = IrGraph::new();
+    let file = {
+        let mut file = DtnLoadFile::new();
+        file.path
+            .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+        graph.add_node(file)
+    };
+    let decoded = DataGraph::of_one_parameter::<DtyBytes, _>("bytes", |graph, bytes| {
+        let mut decode = DtnDecodeImage::new();
+        decode.data.connect(bytes);
+        graph.add_node(decode)
+    });
+    let missing = {
+        let mut missing = DataGraph::new();
+        let size = missing.render_size();
+        let image = flat_color_image(&mut missing, size, ColorValue::TRANSPARENT);
+        missing.set_output(image);
+        missing
+    };
+    let mut match_option =
+        DtnMatchOption::<DtyBytes, DtyImage>::new(Box::new(decoded), Box::new(missing));
+    match_option.option.connect(file);
+    let image = graph.add_forwarding(match_option);
+    graph.set_output(image);
+    codegen_blocking(&graph).unwrap();
+}
+
 #[test]
 fn unplugged_pin_is_an_error() {
     let mut graph = IrGraph::new();

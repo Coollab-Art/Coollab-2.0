@@ -1,8 +1,8 @@
 use crate::Callee;
-use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use std::marker::PhantomData;
@@ -18,27 +18,30 @@ pub struct DtnMatchOption<Inner: WithDataType, Output: WithDataType + StaticPinK
     pub option: InputPin<DtyOption<Inner>>,
     some: Callee,
     none: Callee,
+    /// The roles its cases read, which it forwards.
+    role_inputs: Vec<InputPin<TypedAtConstruction>>,
     output: PhantomData<Output>,
 }
 
 impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> DtnMatchOption<Inner, Output> {
     pub fn new(some: Box<dyn ErasedDataNode>, none: Box<dyn ErasedDataNode>) -> Self {
+        let some = Callee::body(
+            "the branch run with a value",
+            some,
+            vec![Inner::data_type()],
+            vec![Output::data_type()],
+        );
+        let none = Callee::body(
+            "the branch run without a value",
+            none,
+            Vec::new(),
+            vec![Output::data_type()],
+        );
         dtn_match_option_with_pins!({
             label: None,
-            some: Callee::body(
-                "the branch run with a value",
-                some,
-                vec![Inner::data_type()],
-                vec![Output::data_type()],
-                ForwardsRoles::No,
-            ),
-            none: Callee::body(
-                "the branch run without a value",
-                none,
-                Vec::new(),
-                vec![Output::data_type()],
-                ForwardsRoles::No,
-            ),
+            role_inputs: forwarded_role_inputs([&some, &none]),
+            some,
+            none,
             output: PhantomData,
         })
     }
@@ -58,6 +61,7 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> IntoIrNode
             option: self.option.erase(),
             some: self.some,
             none: self.none,
+            role_inputs: self.role_inputs,
             output: Output::data_type(),
         }))
     }
@@ -83,6 +87,7 @@ pub struct DtnMatchOptionDyn {
     /// Takes the value `option` holds.
     some: Callee,
     none: Callee,
+    pub(crate) role_inputs: Vec<InputPin<TypedAtConstruction>>,
     output: DataType,
 }
 

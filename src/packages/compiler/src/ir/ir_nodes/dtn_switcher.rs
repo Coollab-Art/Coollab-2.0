@@ -1,7 +1,6 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::Callee;
-use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
@@ -71,7 +70,6 @@ impl DtnSwitcher {
             scene,
             Vec::new(),
             vec![DataType::IMAGE],
-            ForwardsRoles::Yes,
         ));
         self.update_role_inputs();
     }
@@ -146,7 +144,6 @@ impl DtnSwitcher {
                 transition,
                 vec![DataType::IMAGE, DataType::IMAGE, DataType::NUMBER],
                 vec![DataType::IMAGE],
-                ForwardsRoles::Yes,
             )
         });
         self.update_role_inputs();

@@ -1,7 +1,6 @@
 //! The compiler's entry point, and the signature check a gated container's
 //! body goes through.
 
-use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::{IrGraph, codegen};
 use runtime::operations::prelude::{DataType, Module};
@@ -34,14 +33,13 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// Verify a gated container's body against the signature the container needs:
 /// its declared input pins are the unit's *parameters* (the container feeds one
 /// per call, so they are legitimately unconnected - anything else unconnected is
-/// a codegen error): `parameters`, then, when the container `forwards_roles`,
-/// ones playing an inherited role. Its outputs are what the container reads
+/// a codegen error): `parameters`, then ones playing an inherited role,
+/// which the container forwards. Its outputs are what the container reads
 /// back.
 pub(crate) fn verify_signature(
     node: &dyn DataNode,
     parameters: &[DataType],
     outputs: &[DataType],
-    forwards_roles: ForwardsRoles,
 ) -> Result<()> {
     let pins = node.input_pins();
     let actual_parameters: Vec<DataType> = pins
@@ -55,7 +53,7 @@ pub(crate) fn verify_signature(
         ));
     }
     for pin in pins.iter().skip(parameters.len()) {
-        if forwards_roles == ForwardsRoles::No || !pin.role().is_some_and(Role::is_inherited) {
+        if !pin.role().is_some_and(Role::is_inherited) {
             return Err(internal_error!(
                 "this container needs a body taking {parameters:?}, but the node it holds also takes '{}'",
                 pin.name()
@@ -103,21 +101,12 @@ mod tests {
         };
         generator.set_output(flat_color);
 
-        assert!(verify_signature(&generator, &[], &[DataType::IMAGE], ForwardsRoles::Yes).is_ok());
-        // Its render size is a parameter only a container forwarding roles fills.
-        assert!(verify_signature(&generator, &[], &[DataType::IMAGE], ForwardsRoles::No).is_err());
+        // Its render size is a role parameter, which its container forwards.
+        assert!(verify_signature(&generator, &[], &[DataType::IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
-        assert!(
-            verify_signature(
-                &generator,
-                &[DataType::BUFFER],
-                &[DataType::IMAGE],
-                ForwardsRoles::No
-            )
-            .is_err()
-        );
+        assert!(verify_signature(&generator, &[DataType::BUFFER], &[DataType::IMAGE]).is_err());
         // Right parameters, wrong output type.
-        assert!(verify_signature(&generator, &[], &[DataType::BUFFER], ForwardsRoles::No).is_err());
+        assert!(verify_signature(&generator, &[], &[DataType::BUFFER]).is_err());
     }
 
     /// A `DataGraph` child may only read a child added before it - a forward

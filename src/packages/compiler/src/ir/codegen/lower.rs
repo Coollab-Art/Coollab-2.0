@@ -288,6 +288,7 @@ impl Lower for DtnPerChannel {
             label: Some(label),
             audio: codegen.lower_pin(&self.audio)?,
             body,
+            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.body])?,
         };
         Ok(codegen.add_operation(Operation::PerChannel(operation)))
     }
@@ -384,6 +385,7 @@ impl Lower for DtnMatchOptionDyn {
             some,
             none,
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
+            roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
         Ok(codegen.add_operation(Operation::MatchOption(operation)))
     }

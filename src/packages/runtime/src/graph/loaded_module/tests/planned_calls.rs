@@ -159,6 +159,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
         .unwrap();
     Function {
         operations: vec![Operation::PerChannel(OpPerChannel {
+            roles: ForwardedRoles::default(),
             label: None,
             audio: InputPin::new(Operand::Parameter(0)),
             body,

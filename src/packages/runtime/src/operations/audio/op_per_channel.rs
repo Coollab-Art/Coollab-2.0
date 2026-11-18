@@ -10,6 +10,7 @@ pub struct OpPerChannel {
     pub label: Option<String>,
     pub audio: InputPin<DtyMultiChannelBuffer>,
     pub body: FunctionId,
+    pub roles: ForwardedRoles,
 }
 
 impl OpPerChannel {
@@ -74,6 +75,7 @@ impl OpTraits for OpPerChannel {
             // Called once per channel, the callee index being the channel's.
             callees: |op, _| Ok(Callees::Repeated(op.body)),
             argument_pins: |_| Vec::new(),
+            forwarded_roles: |op| Some(&op.roles),
             reads_state: false,
             plan: |op, ctx| op.plan(ctx),
         }),

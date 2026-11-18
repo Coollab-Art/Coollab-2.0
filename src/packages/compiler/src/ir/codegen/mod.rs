@@ -298,16 +298,17 @@ impl Codegen<'_> {
         Ok(())
     }
 
-    /// A container's `role_inputs`, lowered, and for each of `callees`
-    /// (in the container's callee order) which of them fill its role
-    /// parameters. A role a callee reads that the container has no pin of is
-    /// our bug: the container builds its pins from its callees'.
+    /// A container's `role_inputs`, lowered, and for each of its `bodies`
+    /// (in the order of its op's bodies, `Callees::body_of`) which of them
+    /// fill its role parameters. A role a body reads that the container has
+    /// no pin of is our bug: the container builds its pins from its bodies'
+    /// (`forwarded_role_inputs`).
     fn forwarded_roles(
         &mut self,
         role_inputs: &[pin::InputPin<TypedAtConstruction>],
-        callees: &[&Callee],
+        bodies: &[&Callee],
     ) -> Result<ForwardedRoles> {
-        let per_callee = callees
+        let per_body = bodies
             .iter()
             .map(|callee| {
                 callee
@@ -328,7 +329,7 @@ impl Codegen<'_> {
             .iter()
             .map(|input| self.lower_untyped_pin(input))
             .collect::<Result<Vec<_>>>()?;
-        Ok(ForwardedRoles { inputs, per_callee })
+        Ok(ForwardedRoles { inputs, per_body })
     }
 
     /// Links the gated body `callee`, compiled already, and keeps its

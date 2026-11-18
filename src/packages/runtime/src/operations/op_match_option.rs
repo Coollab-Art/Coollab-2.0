@@ -16,6 +16,7 @@ pub struct OpMatchOption {
     /// What a `Live` pull shows while the option is pending, before either
     /// case runs: the one of its output's type (`Placeholder::of_data_type`).
     pub placeholder_while_pending: Option<Placeholder>,
+    pub roles: ForwardedRoles,
 }
 
 impl OpMatchOption {
@@ -68,6 +69,7 @@ impl OpTraits for OpMatchOption {
             // `SOME_CALLEE` then `NONE_CALLEE`.
             callees: |op, _| Ok(Callees::Fixed(vec![op.some, op.none])),
             argument_pins: |_| Vec::new(),
+            forwarded_roles: |op| Some(&op.roles),
             reads_state: false,
             plan: |op, ctx| op.plan(ctx),
         }),

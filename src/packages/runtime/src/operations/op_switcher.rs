@@ -232,7 +232,7 @@ impl OpSwitcher {
         // Scenes are generators (no parent inputs).
         let scene = |index: usize| PlannedCall {
             callee: index,
-            arguments: self.roles.arguments_of(index).collect(),
+            arguments: Vec::new(),
         };
         let mut calls = vec![scene(shown.incoming)];
         // What it shows: the scene selected, or the transition, which reads
@@ -245,14 +245,11 @@ impl OpSwitcher {
             calls.push(PlannedCall {
                 callee: self.transition_callee(),
                 // (from: the outgoing scene, to: the incoming one, progress).
-                arguments: [
+                arguments: vec![
                     PlannedArgument::OutputOf(1),
                     PlannedArgument::OutputOf(0),
                     PlannedArgument::Data(Self::progress_argument(progress)),
-                ]
-                .into_iter()
-                .chain(self.roles.arguments_of(self.transition_callee()))
-                .collect(),
+                ],
             });
         }
         // The progress keys the transition's output.
@@ -302,7 +299,8 @@ impl OpTraits for OpSwitcher {
         config_key: |op, _| Ok(Key::of(op)),
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(op.callee_functions())),
-            argument_pins: |op| op.roles.argument_pins(),
+            argument_pins: |_| Vec::new(),
+            forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
             plan: |op, ctx| op.plan(ctx),
         }),

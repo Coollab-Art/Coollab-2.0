@@ -74,6 +74,7 @@ impl OpTraits for OpCall {
         keying: Keying::Plan(Planner {
             callees: |op, _| Ok(Callees::Fixed(vec![op.function])),
             argument_pins: |op| op.arguments.iter().map(|argument| argument.from).collect(),
+            forwarded_roles: |_| None,
             reads_state: false,
             plan: |op, _| Ok(op.plan()),
         }),

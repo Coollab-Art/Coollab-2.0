@@ -176,6 +176,7 @@ mod tests {
     fn calling(callee: FunctionId) -> Function {
         Function {
             operations: vec![Operation::PerChannel(OpPerChannel {
+                roles: ForwardedRoles::default(),
                 label: None,
                 audio: InputPin::new(Operand::Parameter(0)),
                 body: callee,

@@ -19,6 +19,10 @@ pub(crate) struct Planner<Op> {
     /// pull computes them before planning, and keys the op by what the plan
     /// chose of them instead.
     pub argument_pins: fn(&Op) -> Vec<Operand>,
+    /// The role pins it forwards to its bodies, which every call it plans
+    /// gets after the arguments its plan gives: `None` for an op whose
+    /// callee's roles are ordinary arguments (a scene's call).
+    pub forwarded_roles: fn(&Op) -> Option<&ForwardedRoles>,
     /// Its plan reads the simulation's state: the entry a state read
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,

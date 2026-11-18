@@ -67,7 +67,7 @@ fn roles_at(size: ImageSize) -> impl Fn(&InheritedRole) -> Result<Value> {
 fn forwarding_render_size(render_size: Operand, callees: usize) -> ForwardedRoles {
     ForwardedRoles {
         inputs: vec![UntypedInputPin { from: render_size }],
-        per_callee: vec![vec![0]; callees],
+        per_body: vec![vec![0]; callees],
     }
 }
 
@@ -369,6 +369,7 @@ fn load_image(
             content_hash,
         }),
         Operation::MatchOption(OpMatchOption {
+            roles: ForwardedRoles::default(),
             label: None,
             option: UntypedInputPin { from: output_of(0) },
             some: decode,
@@ -1072,6 +1073,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         .unwrap();
     let entry = Function {
         operations: vec![Operation::PerChannel(OpPerChannel {
+            roles: ForwardedRoles::default(),
             label: None,
             audio: InputPin::new(Operand::Parameter(0)),
             body,

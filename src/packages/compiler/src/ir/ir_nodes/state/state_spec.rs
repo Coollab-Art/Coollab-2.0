@@ -1,5 +1,4 @@
 use crate::Callee;
-use crate::callee::ForwardsRoles;
 use crate::data_graph::ErasedDataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
@@ -39,7 +38,6 @@ impl<T: WithDataType> StateSpec<T> {
                 Box::new(initial),
                 Vec::new(),
                 vec![T::data_type()],
-                ForwardsRoles::Yes,
             ),
             data_type: PhantomData,
         }

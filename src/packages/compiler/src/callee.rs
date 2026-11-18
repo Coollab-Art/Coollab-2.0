@@ -44,14 +44,6 @@ pub struct Callee {
     body_roles: Vec<InheritedRole>,
 }
 
-/// Whether a container forwards its bodies' role parameters, from its own
-/// pins of those roles.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum ForwardsRoles {
-    Yes,
-    No,
-}
-
 /// What a callee compiled to.
 #[derive(Debug, Clone)]
 pub struct Compiled {
@@ -85,15 +77,14 @@ impl Callee {
     }
 
     /// A gated container's body, `node`, held unexpanded: verified to take
-    /// `parameters` (then, when its container `forwards_roles`, parameters
-    /// playing inherited roles) and return `outputs`, then expanded and
-    /// compiled as a unit of its own.
+    /// `parameters` (then parameters playing inherited roles, which its
+    /// container forwards) and return `outputs`, then expanded and compiled
+    /// as a unit of its own.
     pub(crate) fn body(
         name: impl Into<String>,
         node: Box<dyn ErasedDataNode>,
         parameters: Vec<DataType>,
         outputs: Vec<DataType>,
-        forwards_roles: ForwardsRoles,
     ) -> Self {
         let body_roles = node
             .input_pins()
@@ -106,7 +97,7 @@ impl Callee {
             let node = node.clone();
             let (parameters, outputs) = (parameters.clone(), outputs.clone());
             Box::pin(async move {
-                verify_signature(node.as_ref(), &parameters, &outputs, forwards_roles)?;
+                verify_signature(node.as_ref(), &parameters, &outputs)?;
                 codegen(expand(node.clone_box())?, task).await
             })
         });
