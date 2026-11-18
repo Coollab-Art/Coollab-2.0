@@ -171,10 +171,15 @@ impl CallSite {
 /// frames (a video decoder's cursor), what it read, what ran.
 #[derive(Debug)]
 pub(crate) struct SimulationState {
-    /// How many steps ran: what an op reading state keys itself on, so a
-    /// render between two steps finds the step's outputs, and what a state's
-    /// past is counted in.
+    /// How many steps ran: what dates the calls' memories and the store's
+    /// asks. A call's state counts its own steps (`call_steps`).
     pub step_count: u64,
+    /// How many steps each call ran, the current one included: what its
+    /// states' pasts are counted in and what an op reading them keys itself
+    /// on, so a render between two steps finds the step's outputs. A call a
+    /// step does not pull - a scene the switcher hides - does not step, and
+    /// finds its past as it left it.
+    pub(super) call_steps: HashMap<CallPath, CallSteps>,
     /// What each call keeps between pulls, of the calls the last step
     /// pulled: what a step no longer pulls - a scene not shown, a state's
     /// initial once written - holds no GPU memory past the next step.
@@ -204,6 +209,7 @@ impl SimulationState {
     pub fn new() -> Self {
         Self {
             step_count: 0,
+            call_steps: HashMap::new(),
             calls: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
@@ -243,6 +249,21 @@ impl SimulationState {
         self.step_count += 1;
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
+    }
+
+    /// Counts a step of the call at `path`, once per step of the simulation:
+    /// a step finishing one that was pending is the same step.
+    pub(super) fn count_step(&mut self, path: &CallPath) {
+        let steps = self.call_steps.entry(path.clone()).or_default();
+        if steps.counted_in_step != Some(self.step_count) {
+            steps.count += 1;
+            steps.counted_in_step = Some(self.step_count);
+        }
+    }
+
+    /// How many steps the call at `path` ran, the current one included.
+    pub(crate) fn steps_of(&self, path: &CallPath) -> u64 {
+        self.call_steps.get(path).map_or(0, |steps| steps.count)
     }
 
     fn keep_in_working_set(&self, entry: Arc<KeyedOutputs>) {
@@ -298,6 +319,14 @@ impl SimulationState {
 pub enum PullKind {
     Step,
     Render,
+}
+
+/// The steps one call ran (`SimulationState::call_steps`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct CallSteps {
+    pub count: u64,
+    /// The simulation's step that counted the last one.
+    pub counted_in_step: Option<u64>,
 }
 
 /// The simulation's state as a pull reaches it: a step changes it, a render

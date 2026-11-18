@@ -28,7 +28,7 @@ impl OpStateRead {
         let depth = ctx.state_declaration(self.id)?.history_depth;
         let miss = match sample_state(
             ctx.state_history(self.id),
-            ctx.step_count(),
+            ctx.call_steps(),
             steps_ago,
             depth,
         ) {

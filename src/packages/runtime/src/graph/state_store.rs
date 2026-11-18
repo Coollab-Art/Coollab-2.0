@@ -124,15 +124,17 @@ impl StateStore {
     }
 
     /// The histories of `previous` that `new_depth` gives a depth, each
-    /// trimmed to it as seen from step `step`; the others dropped.
+    /// trimmed to it as seen from its call's last step (`steps_of`); the
+    /// others dropped.
     pub(crate) fn carried_over(
         previous: StateStore,
-        step: u64,
+        steps_of: impl Fn(&CallPath) -> u64,
         mut new_depth: impl FnMut(&CallPath, StateId) -> Result<Option<NonZeroUsize>>,
     ) -> Result<StateStore> {
         let mut carried = StateStore::default();
         for (path, histories) in previous.histories {
             let mut kept = HashMap::new();
+            let step = steps_of(&path);
             for (id, mut history) in histories {
                 let Some(history_depth) = new_depth(&path, id)? else {
                     continue;
@@ -252,7 +254,7 @@ mod tests {
             store.write(&CallPath::entry(), dropped, depth(4), step, dummy_value());
         }
         let store =
-            StateStore::carried_over(store, 5, |_, id| Ok((id == kept).then_some(depth(1))))
+            StateStore::carried_over(store, |_| 5, |_, id| Ok((id == kept).then_some(depth(1))))
                 .unwrap();
         assert!(store.history(&CallPath::entry(), dropped).is_none());
         let history = store.history(&CallPath::entry(), kept).unwrap();

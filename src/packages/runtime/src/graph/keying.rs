@@ -5,7 +5,6 @@
 
 use crate::audio::AudioCapture;
 use crate::files::Files;
-use crate::graph::loaded_module::SimulationState;
 use crate::graph::pin_resolver::variable_key;
 use crate::prelude::*;
 use std::hash::Hash;
@@ -18,7 +17,8 @@ pub(crate) struct KeyContext<'a> {
     pub config_keys: &'a [Key],
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub input_pins: &'a [Vec<Operand>],
-    pub state: &'a SimulationState,
+    /// How many steps the call ran (`SimulationState::steps_of`).
+    pub call_steps: u64,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
 }
@@ -66,7 +66,7 @@ pub(crate) enum Leaf {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ExternalLeaf {
     Variable(VariableId),
-    /// The simulation's state, which a step moves.
+    /// The call's state, which each of its steps moves.
     State,
     AudioCapture,
     /// The files read with no content hash, which the app says changed: a
@@ -93,7 +93,7 @@ impl KeyContext<'_> {
     pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
         match leaf {
             ExternalLeaf::Variable(id) => variable_key(self.inputs.variables, id),
-            ExternalLeaf::State => Ok(Key::of(&self.state.step_count)),
+            ExternalLeaf::State => Ok(Key::of(&self.call_steps)),
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
             }

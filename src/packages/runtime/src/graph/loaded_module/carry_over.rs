@@ -26,22 +26,30 @@ impl SimulationState {
             ));
         }
         let mut resolver = CallPathResolver::new(previous_module, module);
+        // A call's steps, where the call still is: its states' pasts are
+        // counted in them.
+        for (path, steps) in &previous.call_steps {
+            if resolver.resolve(path)?.is_some() {
+                self.call_steps.insert(path.clone(), *steps);
+            }
+        }
         // A state is kept where its call still is and still declares it of
         // the same data type, trimmed to its new depth.
-        self.states =
-            StateStore::carried_over(previous.states, previous.step_count, |path, id| {
-                let Some(resolved) = resolver.resolve(path)? else {
-                    return Ok(None);
-                };
-                let (Some(previous_declaration), Some(declaration)) = (
-                    previous_module.function(resolved.previous)?.states.get(&id),
-                    module.function(resolved.current)?.states.get(&id),
-                ) else {
-                    return Ok(None);
-                };
-                Ok((previous_declaration.data_type == declaration.data_type)
-                    .then_some(declaration.history_depth))
-            })?;
+        let previous_steps = &previous.call_steps;
+        let steps_of = |path: &CallPath| previous_steps.get(path).map_or(0, |steps| steps.count);
+        self.states = StateStore::carried_over(previous.states, steps_of, |path, id| {
+            let Some(resolved) = resolver.resolve(path)? else {
+                return Ok(None);
+            };
+            let (Some(previous_declaration), Some(declaration)) = (
+                previous_module.function(resolved.previous)?.states.get(&id),
+                module.function(resolved.current)?.states.get(&id),
+            ) else {
+                return Ok(None);
+            };
+            Ok((previous_declaration.data_type == declaration.data_type)
+                .then_some(declaration.history_depth))
+        })?;
         // A switcher's selection, where a switcher still is.
         for ((path, op), switcher) in previous.switchers {
             let Some(resolved) = resolver.resolve(&path)? else {

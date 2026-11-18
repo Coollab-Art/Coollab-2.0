@@ -64,8 +64,9 @@ impl Simulation {
     /// Takes nothing from a simulation of another device, whose allocations
     /// are gone. Otherwise takes what of `previous` - the simulation this
     /// one replaces, its graph edited and compiled again - still has a place
-    /// in this one, not stepped yet: the states of the calls it still makes,
-    /// its jobs in flight, and its step count. Its clock is its driver's, which
+    /// in this one, not stepped yet: the states of the calls it still makes
+    /// and the steps those calls ran, its jobs in flight, and its step count.
+    /// Its clock is its driver's, which
     /// a recompile does not touch (`229-State Across Recompiles.md`).
     pub fn take_state_from(&mut self, previous: Simulation) -> Result<()> {
         let Simulation {

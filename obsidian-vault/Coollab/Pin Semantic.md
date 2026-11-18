@@ -15,7 +15,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What the runtime guarantees it (`243-Planned Calls.md`)
 
-- A call's state survives frames nothing pulls it: nothing prunes the states, the op memory or the switchers' states; only the memory of a call no step pulled goes, a cache. Histories are indexed by the simulation's step count, so a hidden scene's past still ages: a depth-2 read on its return sees `[last, last]`. Left to this redesign.
+- A call's state survives frames nothing pulls it: nothing prunes the states, the op memory or the switchers' states; only the memory of a call no step pulled goes, a cache. Histories are indexed by each call's own steps, so a hidden scene's past waits for it: a depth-2 read on its return sees `[last, previous]`.
 - A role parameter is keyed by its resolved value, and a callee that does not read an argument does not move its caller: a still image stays cached while time runs.
 - Stepping a call without pulling its output fits the planned calls (a planned call saying what is asked of it, a reachability from the sinks alone), not built. A call stepped N times a frame is one child pull per tick, decided as it is made, its caller keyed by its tick index; histories then count the call's own ticks, carried over with them.
 - A query is an ordinary call feeding a plan input, computed before what depends on it, cached by what it reads, and published.

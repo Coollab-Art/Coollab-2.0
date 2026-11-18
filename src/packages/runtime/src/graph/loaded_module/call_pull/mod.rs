@@ -406,6 +406,9 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
+        if let StateAccess::Step(simulation) = &mut state {
+            simulation.count_step(&self.path);
+        }
         self.leaf_keys = self.read_leaf_keys(state.read(), shared).ok();
         if self.reuse_if_settled(state.read(), shared) {
             return Ok(self);
@@ -971,7 +974,7 @@ impl<'a> CallPull<'a> {
             inputs: self.inputs(shared),
             config_keys: &self.function.config_keys,
             input_pins: &self.function.analysis.input_pins,
-            state,
+            call_steps: state.steps_of(&self.path),
             audio_capture: shared.audio_capture,
             files: shared.files,
         }

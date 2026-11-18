@@ -128,9 +128,9 @@ impl PlanContext<'_> {
         self.state.pull_kind()
     }
 
-    /// How many steps the simulation ran, this one included.
-    pub(crate) fn step_count(&self) -> u64 {
-        self.state.read().step_count
+    /// How many steps the call the op runs in ran, this one included.
+    pub(crate) fn call_steps(&self) -> u64 {
+        self.state.read().steps_of(self.path)
     }
 
     pub(crate) fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {

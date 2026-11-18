@@ -235,7 +235,7 @@ impl<'a> GpuContext<'a> {
     pub fn write_state(&mut self, id: StateId, value: KeyedData) -> Result<()> {
         let history_depth = self.scope.function.state(id)?.history_depth;
         let state = self.scope.state.changeable()?;
-        let step = state.step_count;
+        let step = state.steps_of(&self.scope.path);
         state
             .states
             .write(&self.scope.path, id, history_depth, step, value);
