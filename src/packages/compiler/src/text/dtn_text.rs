@@ -173,7 +173,7 @@ mod tests {
             .connect(graph.add_node(DtnConstant::new(NumberValue(0.0))));
         text.unit
             .connect(graph.add_node(DtnConstant::new(FontUnit::Vh)));
-        text.render_size.connect(graph.render_size());
+        text.render_size.connect(graph.test_render_size_parameter());
         text
     }
 

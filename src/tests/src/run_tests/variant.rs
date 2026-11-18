@@ -148,13 +148,7 @@ pub(super) fn run_single_variant(
             TestOutput::Text => None,
         };
 
-        let inputs = match variant.test_inputs(render_size) {
-            Ok(inputs) => inputs,
-            Err(message) => {
-                results.push(failed(Some(target_frame), describe(&message)));
-                continue;
-            }
-        };
+        let inputs = variant.test_inputs(render_size);
         if let Some(soak) = &variant.soak
             && let Err(message) = run_soak(
                 runtime,

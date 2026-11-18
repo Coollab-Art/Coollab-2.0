@@ -16,6 +16,7 @@ mod tests;
 
 use super::*;
 use crate::Callee;
+use crate::pin::{self, TypedAtConstruction};
 use runtime::operations::AuthoredId;
 use slots::Role;
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
@@ -297,29 +298,29 @@ impl Codegen<'_> {
         Ok(())
     }
 
-    /// Links the gated body `callee`, compiled already, and keeps its
-    /// warnings: the id of the function the container calls.
     /// A container's `role_inputs`, lowered, and for each of `callees`
     /// (in the container's callee order) which of them fill its role
     /// parameters. A role a callee reads that the container has no pin of is
     /// our bug: the container builds its pins from its callees'.
     fn forwarded_roles(
         &mut self,
-        role_inputs: &[crate::pin::InputPin<crate::pin::TypedAtConstruction>],
+        role_inputs: &[pin::InputPin<TypedAtConstruction>],
         callees: &[&Callee],
     ) -> Result<ForwardedRoles> {
         let per_callee = callees
             .iter()
             .map(|callee| {
                 callee
-                    .role_parameters()
+                    .body_roles()
                     .iter()
                     .map(|role| {
                         role_inputs
                             .iter()
-                            .position(|input| input.role.as_ref() == Some(role))
+                            .position(|input| {
+                                input.role.as_ref().and_then(Role::inherited) == Some(role)
+                            })
                             .with_internal_context(|| {
-                                format!("a container has no pin of the {role:?} its body reads")
+                                format!("a container has no pin of the {role} role its body reads")
                             })
                     })
                     .collect::<Result<Vec<_>>>()
@@ -332,6 +333,8 @@ impl Codegen<'_> {
         Ok(ForwardedRoles { inputs, per_callee })
     }
 
+    /// Links the gated body `callee`, compiled already, and keeps its
+    /// warnings: the id of the function the container calls.
     fn link_body(&mut self, callee: &Callee) -> Result<FunctionId> {
         let compiled = callee.compiled()?;
         self.warnings.extend(compiled.warnings.iter().cloned());

@@ -8,7 +8,6 @@ use super::compile::{
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
-use compiler::convert_to_if_needed;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY};
 use compiler::image::flat_color_image;
@@ -16,6 +15,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use compiler::shader_interface::BindGroupLayouts;
 use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
+use compiler::{RoleProducers, connect_role_inputs, convert_to_if_needed};
 use glsl_utils::naga_module_to_wgsl;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
@@ -121,7 +121,7 @@ fn create_render_size_expressions(
     id_scope: &str,
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
-    scene_render_size: OutputPin<DtyImageSize>,
+    render_size: OutputPin<DtyImageSize>,
     graph: &mut IrGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
@@ -134,14 +134,14 @@ fn create_render_size_expressions(
             (Some(width), Some(height)) => format!("RENDERSIZE ({width}, {height}) ({id_scope})"),
             _ => format!("RENDERSIZE ({id_scope})"),
         };
-        let render_size = {
-            let mut render_size =
+        let size_expression = {
+            let mut expression =
                 DtnIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
-            render_size.label = Some(label);
-            render_size.render_size.connect(scene_render_size);
+            expression.label = Some(label);
+            expression.render_size.connect(render_size);
             // The node declared one pin per `$name`; feed each from the INPUT of
             // that name, converting to the float the expression does maths on.
-            let names: Vec<String> = render_size.named_inputs().map(str::to_owned).collect();
+            let names: Vec<String> = expression.named_inputs().map(str::to_owned).collect();
             for name in names {
                 let producer = input_producers
                     .get(&name)
@@ -154,11 +154,11 @@ fn create_render_size_expressions(
                     .with_context(|| {
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which is not a number")
                     })?;
-                render_size.input_pin(&name)?.connect(producer)?;
+                expression.input_pin(&name)?.connect(producer)?;
             }
-            graph.add_node(render_size)?
+            graph.add_node(expression)?
         };
-        expressions.insert(key, render_size);
+        expressions.insert(key, size_expression);
     }
     Ok(expressions)
 }
@@ -399,21 +399,22 @@ impl<'b> NamedBufferReads<'b> {
             .collect();
         // A persistent buffer reads last frame from its state, transparent on
         // the first frame - the expected ISF cleared-buffer start.
-        let sources = buffers
-            .iter()
-            .filter_map(|buffer| {
-                let state = buffer.persistent_state.as_ref()?;
-                let read = (|| -> Result<_> {
-                    let mut read = DtnStateRead::new(state);
-                    read.steps_ago
-                        .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-                    // Its initial value fills the render size.
-                    read.input_pin("render_size")?.connect(render_size)?;
-                    Ok(graph.add_node(read))
-                })();
-                Some(read.map(|read| (buffer.name.clone(), read)))
-            })
-            .collect::<Result<_>>()?;
+        let roles = RoleProducers {
+            render_size: Some(render_size),
+            current_date: None,
+        };
+        let mut sources = HashMap::new();
+        for buffer in buffers {
+            let Some(state) = &buffer.persistent_state else {
+                continue;
+            };
+            let mut read = DtnStateRead::new(state);
+            read.steps_ago
+                .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
+            // Its initial value fills the render size.
+            connect_role_inputs(&mut read, |role| roles.producer_of(role))?;
+            sources.insert(buffer.name.clone(), graph.add_node(read));
+        }
         Ok(Self {
             buffers,
             samplers,

@@ -316,7 +316,7 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
             graph.add_node(sampler)
         };
 
-        let render_size = graph.render_size();
+        let render_size = graph.test_render_size_parameter();
         let pass = {
             let mut pass =
                 DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
@@ -435,7 +435,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrGraph::new();
-        let render_size = graph.render_size();
+        let render_size = graph.test_render_size_parameter();
         let mut pass =
             DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
         let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);

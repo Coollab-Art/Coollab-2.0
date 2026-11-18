@@ -3,16 +3,19 @@
 
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::image::rendered_image_slot;
-use compiler::ir::{DtnCall, DtnConstant, DtnParameterDyn, IrGraph, codegen};
+use compiler::ir::{DtnCall, DtnConstant, IrGraph, codegen};
 use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use compiler::{BuiltinUniform, Callee, GlslUniformBlock, reads_builtin, role_input};
+use compiler::{
+    BuiltinUniform, Callee, GlslUniformBlock, connect_role_inputs, declare_role_parameters,
+    reads_builtin, role_input,
+};
 use runtime::operations::{
     Module,
-    prelude::{DataType, DtyImage, DtyImageSize},
+    prelude::{DataType, DtyDate, DtyImage, DtyImageSize},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{ColorSpace, InputSlot, Interface, Role};
+use slots::{ColorSpace, InheritedRole, InputSlot, Interface, Role};
 use slots::{Encoding, FloatWidth};
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -40,7 +43,7 @@ const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 pub struct DtnShadertoy {
     label: String,
     shader_code: String,
-    roles: Vec<InputPin<TypedAtConstruction>>,
+    role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnShadertoy {
@@ -48,10 +51,7 @@ impl DtnShadertoy {
         let shader_code = shader_code.into();
         Self {
             label: "Shadertoy".to_owned(),
-            roles: roles_read(&shader_code)
-                .iter()
-                .filter_map(role_input)
-                .collect(),
+            role_inputs: roles_read(&shader_code).iter().map(role_input).collect(),
             shader_code,
         }
     }
@@ -85,12 +85,10 @@ fn parse_and_adapt_shadertoy_glsl(
 /// The inherited roles the shader reads: it always renders at the render
 /// size, and reads the date through `iDate`. Its compile declares one
 /// parameter per role, in this order.
-fn roles_read(shader_code: &str) -> Vec<Role> {
-    let mut roles = vec![Role::RenderSize {
-        for_outputs: Vec::new(),
-    }];
+fn roles_read(shader_code: &str) -> Vec<InheritedRole> {
+    let mut roles = vec![InheritedRole::render_size()];
     if reads_builtin(shader_code, "iDate") {
-        roles.push(Role::CurrentDate);
+        roles.push(InheritedRole::CurrentDate);
     }
     roles
 }
@@ -99,7 +97,7 @@ fn add_builtin_shadertoy_uniforms(
     shader_code: &str,
     id_scope: &str,
     render_size: OutputPin<DtyImageSize>,
-    current_date: Option<OutputPin<TypedAtConstruction>>,
+    current_date: Option<OutputPin<DtyDate>>,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {
@@ -189,6 +187,7 @@ impl TypedDataNode for DtnShadertoy {
     /// Appends a call of the shader, compiled with the graph: its GLSL
     /// compiles on a slice of the task compiling it, not here.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+        let roles = roles_read(&self.shader_code);
         let shader_code: Arc<str> = self.shader_code.into();
         let callee = Callee::new("the Shadertoy shader", None, move |task| {
             let shader_code = shader_code.clone();
@@ -198,21 +197,17 @@ impl TypedDataNode for DtnShadertoy {
         // stores as they come.
         let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
         let mut interface = Interface::image_generator(image_type, Some(encoding))?;
-        for pin in &self.roles {
-            let role = pin
-                .role
-                .clone()
-                .internal_context("a Shadertoy's pin plays a role")?;
-            interface.inputs.push(
-                InputSlot::of_inherited_role(role)
-                    .internal_context("a Shadertoy reads inherited roles")?,
-            );
+        for role in roles {
+            interface.inputs.push(InputSlot::of_inherited_role(role)?);
         }
         let mut call = DtnCall::new(self.label, &interface, callee)?;
-        for pin in &self.roles {
-            call.input_pin(&pin.name)?
-                .connect(pin.require_producer()?)?;
-        }
+        // Its own role pins, passed on to the call's.
+        connect_role_inputs(&mut call, |role| {
+            self.role_inputs
+                .iter()
+                .find(|input| input.role.as_ref().and_then(Role::inherited) == Some(role))?
+                .producer()
+        })?;
         graph.add_node(call).try_typed()
     }
 }
@@ -223,21 +218,10 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     let id_scope = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy shares this scope, so their iTime/iFrame variables collide; give DtnShadertoy a real one
     let mut graph = IrGraph::new();
     // Its parameters, one per role it reads, in `roles_read`'s order.
-    let mut render_size = None;
-    let mut current_date = None;
-    for (index, role) in roles_read(shader_code).into_iter().enumerate() {
-        let data_type = DataType::Slot(
-            role.inherited_type()
-                .internal_context("a Shadertoy reads inherited roles")?,
-        );
-        let producer =
-            graph.add_node(DtnParameterDyn::new(index, data_type).with_role(role.clone()));
-        match role {
-            Role::RenderSize { .. } => render_size = Some(producer.try_typed()?),
-            _ => current_date = Some(producer),
-        }
-    }
-    let render_size = render_size.internal_context("a Shadertoy reads the render size")?;
+    let roles = declare_role_parameters(&mut graph, &roles_read(shader_code), 0)?;
+    let render_size = roles
+        .render_size
+        .internal_context("a Shadertoy reads the render size")?;
     let (fragment_shader, uniform_block) = {
         // Parse once and apply the foreign-GLSL fixes.
         let fragment_unit =
@@ -248,7 +232,7 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
             &fragment_code, // TODO(Shadertoy) can receive the ast, don't re-convert to glsl code
             id_scope,
             render_size,
-            current_date,
+            roles.current_date,
             &mut uniform_block,
             &mut graph,
         )?;

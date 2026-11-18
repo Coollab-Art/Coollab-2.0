@@ -34,9 +34,9 @@ pub struct Function {
     pub states: BTreeMap<StateId, StateDeclaration>,
 }
 
-/// What an argument must be: its type, and the part it plays, which the
-/// driver fills a role parameter of the entry function by
-/// (`248-Scenes Declare Slots.md`).
+/// Its type, and the role it plays, if any: the driver gives each of the
+/// entry function's parameters its value by its role
+/// (`249-Role Parameters.md`).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Parameter {
     pub data_type: DataType,

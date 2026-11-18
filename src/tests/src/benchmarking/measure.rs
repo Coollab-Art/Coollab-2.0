@@ -166,7 +166,7 @@ impl Bench {
         let mut frames = VariantFrames {
             blackboard: build_test_blackboard(module, variant)?,
             inputs: variant
-                .test_inputs((output == TestOutput::Image).then(|| variant.render_size()))?,
+                .test_inputs((output == TestOutput::Image).then(|| variant.render_size())),
             profiler: self.is_profiled.then(OpProfiler::new),
         };
         if !self.driver_warmed_up {

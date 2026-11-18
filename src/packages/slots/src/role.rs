@@ -1,11 +1,33 @@
-use crate::{Shape, SlotId, SlotType, TypeKind};
+use crate::{
+    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SlotId, SlotType,
+    TimeEncoding, TypeKind,
+};
 use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// What part a slot plays: it decides who fills it and which archetype its
 /// scene has. A type never implies a role: a deadline and the current time
 /// are both a `TimePoint`.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Role {
+    Inherited(InheritedRole),
+    Seed,
+    /// Where the effect applies; absent means everywhere.
+    Mask,
+    /// How much the node applies its own effect: 0 gives back its input.
+    Intensity,
+    RequestExit,
+    Finished,
+    SurfaceNormal,
+    MotionVectors,
+    Archetype(ArchetypePart),
+}
+
+/// A role every slot of which, left unplugged in a subtree, gets the same
+/// value, filled from the level above. A slot added to play it is named
+/// after it and has its type.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum InheritedRole {
     CurrentTime,
     FrameDelta,
     FrameIndex,
@@ -21,16 +43,6 @@ pub enum Role {
     /// How far between two ticks the frame falls, for a scene stepped at a
     /// fixed rate to interpolate.
     TickProgress,
-    Seed,
-    /// Where the effect applies; absent means everywhere.
-    Mask,
-    /// How much the node applies its own effect: 0 gives back its input.
-    Intensity,
-    RequestExit,
-    Finished,
-    SurfaceNormal,
-    MotionVectors,
-    Archetype(ArchetypePart),
 }
 
 /// Whether every slot of a role in a subtree, left unplugged, gets the same
@@ -79,62 +91,20 @@ pub enum Side {
 
 impl Role {
     pub fn scope(&self) -> RoleScope {
-        match self {
-            Role::CurrentTime
-            | Role::FrameDelta
-            | Role::FrameIndex
-            | Role::FrameRate
-            | Role::TimeJump
-            | Role::CurrentDate
-            | Role::RenderSize { .. }
-            | Role::TickProgress => RoleScope::Inherited,
-            Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit
-            | Role::Finished
-            | Role::SurfaceNormal
-            | Role::MotionVectors
-            | Role::Archetype(_) => RoleScope::Local,
+        if self.is_inherited() {
+            RoleScope::Inherited
+        } else {
+            RoleScope::Local
         }
     }
 
-    /// What a slot added to play an inherited role is called: `None` for a
-    /// local role, which a slot plays among others.
-    pub fn inherited_slot_id(&self) -> Option<&'static str> {
-        match self {
-            Role::CurrentTime => Some("current_time"),
-            Role::FrameDelta => Some("frame_delta"),
-            Role::FrameIndex => Some("frame_index"),
-            Role::FrameRate => Some("frame_rate"),
-            Role::TimeJump => Some("time_jump"),
-            Role::CurrentDate => Some("current_date"),
-            Role::RenderSize { .. } => Some("render_size"),
-            Role::TickProgress => Some("tick_progress"),
-            Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit
-            | Role::Finished
-            | Role::SurfaceNormal
-            | Role::MotionVectors
-            | Role::Archetype(_) => None,
-        }
+    pub fn is_inherited(&self) -> bool {
+        self.inherited().is_some()
     }
 
-    /// What an inherited role's value is, which its caller passes; `None`
-    /// for a local role, whose type varies per slot.
-    pub fn inherited_type(&self) -> Option<SlotType> {
-        let single = |kind| Some(SlotType::single(kind));
+    pub fn inherited(&self) -> Option<&InheritedRole> {
         match self {
-            Role::CurrentTime => single(TypeKind::TimePoint),
-            Role::FrameDelta => single(TypeKind::Duration),
-            Role::FrameIndex => single(TypeKind::Integer),
-            Role::FrameRate => single(TypeKind::Frequency),
-            Role::TimeJump => single(TypeKind::Event),
-            Role::CurrentDate => single(TypeKind::Date),
-            Role::RenderSize { .. } => single(TypeKind::ImageSize),
-            Role::TickProgress => single(TypeKind::Normalized),
+            Role::Inherited(role) => Some(role),
             Role::Seed
             | Role::Mask
             | Role::Intensity
@@ -149,18 +119,9 @@ impl Role {
     /// The side a slot of this role must be on; `None` when either fits.
     pub fn side(&self) -> Option<Side> {
         match self {
-            Role::CurrentTime
-            | Role::FrameDelta
-            | Role::FrameIndex
-            | Role::FrameRate
-            | Role::TimeJump
-            | Role::CurrentDate
-            | Role::RenderSize { .. }
-            | Role::TickProgress
-            | Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit => Some(Side::Input),
+            Role::Inherited(_) | Role::Seed | Role::Mask | Role::Intensity | Role::RequestExit => {
+                Some(Side::Input)
+            }
             Role::Finished => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors => None,
             Role::Archetype(part) => Some(part.side()),
@@ -178,14 +139,13 @@ impl Role {
         };
         let single = |kind: TypeKind| simple.shape() == Shape::Single && *simple.kind() == kind;
         match self {
-            Role::CurrentTime => single(TypeKind::TimePoint),
-            Role::FrameDelta => single(TypeKind::Duration),
-            Role::FrameIndex | Role::Seed => single(TypeKind::Integer),
-            Role::FrameRate => single(TypeKind::Frequency),
-            Role::TimeJump | Role::RequestExit | Role::Finished => single(TypeKind::Event),
-            Role::CurrentDate => single(TypeKind::Date),
-            Role::RenderSize { .. } => single(TypeKind::ImageSize),
-            Role::TickProgress | Role::Intensity => single(TypeKind::Normalized),
+            Role::Inherited(role) => role
+                .slot_type()
+                .as_simple()
+                .is_some_and(|expected| single(*expected.kind())),
+            Role::Seed => single(TypeKind::Integer),
+            Role::RequestExit | Role::Finished => single(TypeKind::Event),
+            Role::Intensity => single(TypeKind::Normalized),
             Role::Mask => {
                 simple.shape() == Shape::Image
                     && *simple.kind() == TypeKind::Normalized
@@ -195,6 +155,98 @@ impl Role {
             Role::MotionVectors => *simple.kind() == TypeKind::Displacement2D,
             Role::Archetype(_) => true,
         }
+    }
+}
+
+impl InheritedRole {
+    /// The render size of a scene's only image output.
+    pub fn render_size() -> Self {
+        InheritedRole::RenderSize {
+            for_outputs: Vec::new(),
+        }
+    }
+
+    /// What a slot added to play this role is called.
+    pub fn slot_id(&self) -> &'static str {
+        match self {
+            InheritedRole::CurrentTime => "current_time",
+            InheritedRole::FrameDelta => "frame_delta",
+            InheritedRole::FrameIndex => "frame_index",
+            InheritedRole::FrameRate => "frame_rate",
+            InheritedRole::TimeJump => "time_jump",
+            InheritedRole::CurrentDate => "current_date",
+            InheritedRole::RenderSize { .. } => "render_size",
+            InheritedRole::TickProgress => "tick_progress",
+        }
+    }
+
+    /// The type of the value its caller passes.
+    pub fn slot_type(&self) -> SlotType {
+        SlotType::single(match self {
+            InheritedRole::CurrentTime => TypeKind::TimePoint,
+            InheritedRole::FrameDelta => TypeKind::Duration,
+            InheritedRole::FrameIndex => TypeKind::Integer,
+            InheritedRole::FrameRate => TypeKind::Frequency,
+            InheritedRole::TimeJump => TypeKind::Event,
+            InheritedRole::CurrentDate => TypeKind::Date,
+            InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
+            InheritedRole::TickProgress => TypeKind::Normalized,
+        })
+    }
+
+    /// The 64-bit form a driver gives its value in.
+    pub fn driver_encoding(&self) -> Encoding {
+        match self {
+            InheritedRole::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
+            InheritedRole::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            InheritedRole::FrameIndex => Encoding::Integer(IntWidth::I64),
+            InheritedRole::FrameRate => Encoding::Frequency(FloatWidth::F64),
+            InheritedRole::TimeJump => Encoding::Event(BoolWidth::Native),
+            InheritedRole::CurrentDate => Encoding::Date,
+            InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
+            InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
+        }
+    }
+}
+
+impl fmt::Display for InheritedRole {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.slot_id())
+    }
+}
+
+impl fmt::Display for Role {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Role::Inherited(role) => role.fmt(formatter),
+            Role::Seed => formatter.write_str("seed"),
+            Role::Mask => formatter.write_str("mask"),
+            Role::Intensity => formatter.write_str("intensity"),
+            Role::RequestExit => formatter.write_str("request_exit"),
+            Role::Finished => formatter.write_str("finished"),
+            Role::SurfaceNormal => formatter.write_str("surface_normal"),
+            Role::MotionVectors => formatter.write_str("motion_vectors"),
+            Role::Archetype(part) => part.fmt(formatter),
+        }
+    }
+}
+
+impl fmt::Display for ArchetypePart {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            ArchetypePart::GeneratorOutput => "generator.output",
+            ArchetypePart::ModifierInput => "modifier.input",
+            ArchetypePart::ModifierOutput => "modifier.output",
+            ArchetypePart::AnalyzerInput => "analyzer.input",
+            ArchetypePart::SinkInput => "sink.input",
+            ArchetypePart::TransitionFrom => "transition.from",
+            ArchetypePart::TransitionTo => "transition.to",
+            ArchetypePart::TransitionProgress => "transition.progress",
+            ArchetypePart::TransitionOutput => "transition.output",
+            ArchetypePart::BlendOver => "blend.over",
+            ArchetypePart::BlendUnder => "blend.under",
+            ArchetypePart::BlendOutput => "blend.output",
+        })
     }
 }
 
@@ -290,8 +342,8 @@ mod tests {
     #[test]
     fn a_role_constrains_its_type_but_an_archetype_part_does_not() {
         let time = SlotType::single(TypeKind::TimePoint);
-        assert!(Role::CurrentTime.accepts(&time));
-        assert!(!Role::FrameDelta.accepts(&time));
+        assert!(Role::Inherited(InheritedRole::CurrentTime).accepts(&time));
+        assert!(!Role::Inherited(InheritedRole::FrameDelta).accepts(&time));
         let text = SlotType::single(TypeKind::Text);
         assert!(Role::Archetype(ArchetypePart::TransitionFrom).accepts(&text));
         let mask = SlotType::image(TypeKind::Normalized);

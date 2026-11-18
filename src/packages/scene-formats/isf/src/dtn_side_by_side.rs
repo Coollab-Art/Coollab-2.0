@@ -1,11 +1,11 @@
 use crate::IsfSource;
-use compiler::Callee;
 use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
+use compiler::{Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
-use slots::Role;
+use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
@@ -22,13 +22,12 @@ pub struct DtnSideBySide {
 
 impl Default for DtnSideBySide {
     fn default() -> Self {
-        Self {
+        let mut node = dtn_side_by_side_with_pins!({
             label: None,
             images: Vec::new(),
-            render_size: InputPin::new("render_size").with_role(Role::RenderSize {
-                for_outputs: Vec::new(),
-            }),
-        }
+        });
+        node.render_size.role = Some(Role::Inherited(InheritedRole::render_size()));
+        node
     }
 }
 
@@ -122,8 +121,11 @@ void main() {{
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;
         }
-        call.input_pin("render_size")?
-            .connect(self.render_size.require_producer()?)?;
+        let roles = RoleProducers {
+            render_size: Some(self.render_size.require_producer()?),
+            current_date: None,
+        };
+        connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
         graph.add_node(call).try_typed()
     }
 }

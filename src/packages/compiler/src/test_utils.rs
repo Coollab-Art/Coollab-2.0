@@ -1,12 +1,13 @@
 //! The compiler run as the app runs it - in a task, its callees in tasks of
 //! their own - for a test, which runs outside any.
 
-use crate::data_graph::ErasedDataNode;
+use crate::data_graph::{ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::OutputPin;
+use crate::{RoleProducers, connect_role_inputs};
 use runtime::operations::Module;
 use runtime::operations::prelude::{DataType, DtyImageSize};
-use slots::Role;
+use slots::{InheritedRole, Role};
 use std::sync::LazyLock;
 use tasks::{Config, Tasks};
 use utils::{Error, Result};
@@ -47,28 +48,20 @@ pub(crate) fn compile_blocking(node: Box<dyn ErasedDataNode>) -> Result<Module> 
 impl IrGraph {
     /// The unit's render size, as its parameter 0: for a test graph with no
     /// other parameter.
-    pub(crate) fn render_size(&mut self) -> OutputPin<DtyImageSize> {
-        let role = Role::RenderSize {
-            for_outputs: Vec::new(),
-        };
+    pub(crate) fn test_render_size_parameter(&mut self) -> OutputPin<DtyImageSize> {
+        let role = Role::Inherited(InheritedRole::render_size());
         let parameter = DtnParameterDyn::new(0, DataType::IMAGE_SIZE).with_role(role);
         OutputPin::new(self.add_node(parameter).address)
     }
-}
 
-impl IrGraph {
     /// `node`, its render-size pins plugged into the unit's render size
     /// first, as a `DataGraph` forwards them.
-    pub(crate) fn add_forwarding<N: crate::data_graph::TypedDataNode>(
-        &mut self,
-        mut node: N,
-    ) -> N::Outputs {
-        let render_size = self.render_size();
-        for pin in crate::data_graph::DataNode::input_pins_mut(&mut node) {
-            if pin.from().is_none() && matches!(pin.role(), Some(Role::RenderSize { .. })) {
-                pin.connect(render_size).unwrap();
-            }
-        }
+    pub(crate) fn add_forwarding<N: TypedDataNode>(&mut self, mut node: N) -> N::Outputs {
+        let producers = RoleProducers {
+            render_size: Some(self.test_render_size_parameter()),
+            current_date: None,
+        };
+        connect_role_inputs(&mut node, |role| producers.producer_of(role)).unwrap();
         self.add_node(node)
     }
 }

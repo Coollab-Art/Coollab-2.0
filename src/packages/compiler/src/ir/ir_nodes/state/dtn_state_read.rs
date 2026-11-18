@@ -1,8 +1,8 @@
 use super::{StateSpec, StateSpecDyn};
-use crate::callee::role_inputs_of;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerMetadata, ValueMetadata};
@@ -17,14 +17,14 @@ pub struct DtnStateRead<T: WithDataType> {
     pub state: StateSpec<T>,
     pub steps_ago: InputPin<DtyInteger>,
     /// The roles its state's initial value reads, which it forwards.
-    roles: Vec<InputPin<TypedAtConstruction>>,
+    role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl<T: WithDataType> DtnStateRead<T> {
     pub fn new(state: &StateSpec<T>) -> Self {
         let mut node = dtn_state_read_with_pins!({
             state: state.clone(),
-            roles: role_inputs_of([&state.initial]),
+            role_inputs: forwarded_role_inputs([&state.initial]),
         });
         // 0 would be the value this step writes, which is not there yet, and
         // past the depth nothing is kept. The runtime still guards both - a
@@ -52,7 +52,7 @@ impl<T: WithDataType + StaticPinKind> IntoIrNode for DtnStateRead<T> {
         IrNode::StateRead(DtnStateReadDyn {
             state: self.state.erase(),
             steps_ago: self.steps_ago,
-            roles: self.roles,
+            role_inputs: self.role_inputs,
         })
     }
 }
@@ -71,7 +71,7 @@ impl<T: WithDataType + StaticPinKind> TypedDataNode for DtnStateRead<T> {
 pub struct DtnStateReadDyn {
     pub state: StateSpecDyn,
     pub steps_ago: InputPin<DtyInteger>,
-    pub roles: Vec<InputPin<TypedAtConstruction>>,
+    pub role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnStateReadDyn {

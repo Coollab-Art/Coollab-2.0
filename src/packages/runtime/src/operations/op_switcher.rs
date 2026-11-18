@@ -17,7 +17,8 @@ pub struct OpSwitcher {
     /// `None` cuts.
     #[input_pins]
     pub transition: Option<Transition>,
-    /// Its scenes', then its transition's.
+    /// Its role pins, and which of them each callee reads, its callees
+    /// indexed as `scenes` then the transition.
     #[input_pins]
     pub roles: ForwardedRoles,
 }

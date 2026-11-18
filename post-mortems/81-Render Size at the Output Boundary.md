@@ -20,7 +20,7 @@ Why the boundary beats the old node:
 - One place defines the rule; it holds for *every* graph regardless of how it was built.
 - It's a plain GPU blit at the boundary, avoiding the mid-graph encoder flush the old node forced (it was `NodeKind::Cpu`).
 
-Known tradeoff: the boundary resize is not node-cached, so a graph whose output size differs from render_size does one extra GPU blit per frame even when nothing changed (negligible - the surface blit already runs every frame). Caching idea and the "downscale video earlier" idea are parked in the Obsidian vault, not here.
+~~Known tradeoff: the boundary resize is not node-cached, so a graph whose output size differs from render_size does one extra GPU blit per frame even when nothing changed (negligible - the surface blit already runs every frame).~~ The fitted image is now kept in the store under its source's key and the size (`ImageData::fitted_to_render_size`), so a still graph fits it once. Caching idea and the "downscale video earlier" idea are parked in the Obsidian vault, not here.
 
 ## Decision: one placement implementation
 

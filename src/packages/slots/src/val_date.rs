@@ -12,6 +12,7 @@ impl DateValue {
     pub const ZERO: Self = Self(glam::DVec4::ZERO);
 }
 
+// No field left; kept so `ValueMetadata` has a variant for every value.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct DateMetadata {}
 

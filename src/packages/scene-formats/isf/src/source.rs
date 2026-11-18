@@ -5,6 +5,7 @@
 use crate::compile::{IsfParameters, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
+use compiler::declare_role_parameters;
 use compiler::ir::{DtnParameterDyn, IrGraph, codegen};
 use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
@@ -14,7 +15,7 @@ use slots::{Interface, Role};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// An ISF's code - its fragment shader, and the vertex shader found beside
 /// it - and the images it IMPORTS, by the `PATH` it writes, each located as
@@ -148,30 +149,37 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         let mut graph = IrGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads it by its ISF name, the passes
-        // and the builtins a role's by its role.
+        // and the builtins a role's by its role. Its roles come last.
         let mut input_producers = HashMap::new();
-        let mut render_size = None;
-        let mut current_date = None;
+        let mut roles = Vec::new();
         for (index, (slot, isf_name)) in interface.inputs.iter().zip(isf_names).enumerate() {
-            let data_type = DataType::Slot(slot.contract.slot_type.clone());
-            let mut parameter = DtnParameterDyn::new(index, data_type);
-            parameter.role = slot.contract.role.clone();
-            let producer = graph.add_node(parameter);
-            match (isf_name, &slot.contract.role) {
-                (Some(isf_name), _) => {
-                    input_producers.insert(isf_name, producer);
+            match isf_name {
+                Some(isf_name) => {
+                    let data_type = DataType::Slot(slot.contract.slot_type.clone());
+                    let mut parameter = DtnParameterDyn::new(index, data_type);
+                    parameter.role = slot.contract.role.clone();
+                    input_producers.insert(isf_name, graph.add_node(parameter));
                 }
-                (None, Some(Role::RenderSize { .. })) => render_size = Some(producer.try_typed()?),
-                (None, Some(Role::CurrentDate)) => current_date = Some(producer),
-                (None, role) => {
-                    return Err(internal_error!("an ISF scene takes no {role:?}"));
-                }
+                None => roles.push(
+                    slot.contract
+                        .role
+                        .as_ref()
+                        .and_then(Role::inherited)
+                        .cloned()
+                        .internal_context(
+                            "an ISF input with no ISF name plays an inherited role",
+                        )?,
+                ),
             }
         }
+        let first_role_index = interface.inputs.len() - roles.len();
+        let role_producers = declare_role_parameters(&mut graph, &roles, first_role_index)?;
         let parameters = IsfParameters {
             inputs: input_producers,
-            render_size: render_size.internal_context("an ISF scene takes the render size")?,
-            current_date,
+            render_size: role_producers
+                .render_size
+                .internal_context("an ISF scene takes the render size")?,
+            current_date: role_producers.current_date,
         };
         let (image, mut warnings) = add_isf_nodes(
             task,

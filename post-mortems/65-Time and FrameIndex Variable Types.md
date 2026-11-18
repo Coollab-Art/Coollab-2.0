@@ -63,4 +63,4 @@ Both `TimeData` and `FrameIndexData` have `has_been_updated: bool`. On the first
 
 ### Test determinism
 
-Tests override all Time variables to use `TimestepMode::Fixed` at 1/60s. Date variables use a fixed date with `auto_update = false`. This ensures deterministic output across runs.
+Tests override all Time variables to use `TimestepMode::Fixed` at 1/60s. ~~Date variables use a fixed date with `auto_update = false`.~~ The date is a role parameter the tests driver gives, fixed (`249-Role Parameters.md`). This ensures deterministic output across runs.

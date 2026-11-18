@@ -896,7 +896,7 @@ fn main() -> GBuffer {
     #[test]
     fn a_fully_wired_pass_builds_a_graph_that_codegens() {
         let mut graph = IrGraph::new();
-        let render_size = graph.render_size();
+        let render_size = graph.test_render_size_parameter();
 
         let image = {
             let mut load = DtnLoadImage::new();
@@ -1025,7 +1025,7 @@ fn main() -> GBuffer {
         .unwrap();
         let attachment = {
             let mut attachment = DtnInitialColorAttachment::new(wgpu::TextureFormat::Rgba8Unorm);
-            attachment.size.connect(graph.render_size());
+            attachment.size.connect(graph.test_render_size_parameter());
             attachment
                 .clear_color
                 .connect(graph.add_node(DtnConstant::new(ColorValue::BLACK)));

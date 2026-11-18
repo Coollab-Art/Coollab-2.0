@@ -42,7 +42,7 @@ mod value;
 
 pub use audio::*;
 pub use file::*;
-
+pub use forwarded_roles::*;
 pub use gpu::*;
 pub use image::*;
 pub use interpolation_filter::*;

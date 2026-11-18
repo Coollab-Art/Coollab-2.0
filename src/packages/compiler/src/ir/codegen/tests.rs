@@ -7,8 +7,8 @@ use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blockin
 use runtime::operations::wgpu;
 use slots::prelude::{BoolValue, ColorValue, IntegerValue, NumberValue, PathValue, TimeValue};
 use slots::{
-    Encoding, FloatWidth, InputSlot, InputSlotContract, IntWidth, Interface, OutputSlot,
-    OutputSlotContract, SlotId,
+    Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
+    OutputSlot, OutputSlotContract, SlotId,
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
@@ -50,7 +50,7 @@ fn add_render_pass(
 
 fn add_uninitialized_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
     let mut uninit = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-    uninit.size.connect(graph.render_size());
+    uninit.size.connect(graph.test_render_size_parameter());
     graph.add_node(uninit).into_output_pin()
 }
 
@@ -337,6 +337,46 @@ fn with_transition(
     Ok(())
 }
 
+/// A switcher whose scene reads the render size has a pin of it, which its
+/// graph forwards to the root's parameter: the switcher passes it on.
+#[test]
+fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.add_scene(Box::new(scene_declaring("first")));
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let entry = module.entry_function();
+    let render_size = entry
+        .parameters
+        .iter()
+        .find(|(_, parameter)| {
+            matches!(
+                parameter.role,
+                Some(Role::Inherited(InheritedRole::RenderSize { .. }))
+            )
+        })
+        .map(|(index, _)| *index)
+        .expect("the root takes the render size its scene reads");
+    let Some(Operation::Switcher(switcher)) = entry
+        .operations
+        .iter()
+        .find(|operation| matches!(operation, Operation::Switcher(_)))
+    else {
+        panic!("the switcher is an operation of the root");
+    };
+    assert!(
+        switcher
+            .roles
+            .inputs
+            .iter()
+            .any(|input| input.from == Operand::Parameter(render_size)),
+        "the switcher passes its scene the root's render size"
+    );
+}
+
 /// An empty switcher's transparent image is keyed by the render size, as
 /// every op reading it: read ambiently, a resize kept serving the old size.
 /// It reads it through its pin, which its graph forwards to its caller.
@@ -359,7 +399,7 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
         .any(|input| match input {
             Operand::Parameter(index) => matches!(
                 function.parameters[index].role,
-                Some(Role::RenderSize { .. })
+                Some(Role::Inherited(InheritedRole::RenderSize { .. }))
             ),
             _ => false,
         });
@@ -497,7 +537,7 @@ fn declaring_one_variable_twice_in_a_unit_errors() {
 /// (so codegen always visits it) that reads exactly one variable.
 fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
     let color = graph.add_node(test_variable(id, DataType::COLOR));
-    let size = graph.render_size();
+    let size = graph.test_render_size_parameter();
     let mut flat = DtnFlatColorImage::new();
     flat.color.connect(color).unwrap();
     flat.size.connect(size);
@@ -530,7 +570,7 @@ fn codegens_a_state_read_and_write() {
         graph.add_forwarding(read)
     };
 
-    let size = graph.render_size();
+    let size = graph.test_render_size_parameter();
     let produced = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
 
     let mut write = DtnStateWrite::new(&state);
@@ -905,7 +945,7 @@ fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
 
 /// A `FlatColorImage` producer to bind at a texture binding.
 fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
-    let size = graph.render_size();
+    let size = graph.test_render_size_parameter();
     flat_color_image(graph, size, ColorValue::new(1., 0., 0., 1.))
 }
 
@@ -1062,7 +1102,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
     };
     let image = {
         let mut image = DtnUninitializedImage::new(wgpu::TextureFormat::Rgba8Unorm);
-        image.size.connect(graph.render_size());
+        image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)
     };
     let compute_pass = {
@@ -1199,7 +1239,7 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
                 }
                 Producer::Depth => {
                     let mut depth = DtnUninitializedDepth::new(wgpu::TextureFormat::Depth32Float);
-                    depth.size.connect(graph.render_size());
+                    depth.size.connect(graph.test_render_size_parameter());
                     let depth = graph.add_node(depth);
                     render_pass.add_read_binding("tex", location(0, 0), depth);
                 }
@@ -1293,7 +1333,7 @@ fn codegens_math_expression_to_source_fed_pins() {
 
     let width = {
         let mut size = DtnSplitImageSize::new();
-        size.size.connect(graph.render_size());
+        size.size.connect(graph.test_render_size_parameter());
         let pixels = graph.add_node(size).width;
         let mut as_float = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
         as_float.input.connect(pixels).unwrap();
@@ -1363,7 +1403,7 @@ fn a_malformed_template_fails_codegen() {
 fn codegens_an_image_size_split_and_rebuilt() {
     let mut graph = IrGraph::new();
 
-    let render_size = graph.render_size();
+    let render_size = graph.test_render_size_parameter();
     let split = {
         let mut split = DtnSplitImageSize::new();
         split.size.connect(render_size);
@@ -1441,10 +1481,7 @@ fn red_scene() -> (Callee, Interface) {
 
 /// The input a scene filling the render size takes it through.
 fn render_size_slot() -> InputSlot {
-    InputSlot::of_inherited_role(Role::RenderSize {
-        for_outputs: Vec::new(),
-    })
-    .unwrap()
+    InputSlot::of_inherited_role(InheritedRole::render_size()).unwrap()
 }
 
 fn output_slot(id: &str, data_type: DataType) -> OutputSlot {

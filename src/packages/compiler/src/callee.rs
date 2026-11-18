@@ -6,11 +6,10 @@
 use crate::compile::{expand, verify_signature};
 use crate::data_graph::ErasedDataNode;
 use crate::ir::codegen;
-use crate::pin::{InputPin, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
-use slots::Role;
+use slots::{InheritedRole, Role};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -38,11 +37,11 @@ pub struct Callee {
     compile: Arc<CompileFn>,
     #[derivative(Debug(format_with = "debug_whether_compiled"))]
     compiled: Arc<OnceLock<Result<Compiled>>>,
-    /// A body's parameters playing an inherited role, after the positional
-    /// ones its container passes: the container forwards them from its own
-    /// pins of those roles. Empty for any other callee, whose roles are pins
-    /// of the node calling it.
-    role_parameters: Vec<Role>,
+    /// The roles of a body's parameters after the positional ones its
+    /// container passes: the container forwards them from its own pins of
+    /// those roles. Empty for any other callee, whose roles are pins of the
+    /// node calling it.
+    body_roles: Vec<InheritedRole>,
 }
 
 /// Whether a container forwards its bodies' role parameters, from its own
@@ -81,7 +80,7 @@ impl Callee {
             key,
             compile: Arc::new(compile),
             compiled: Arc::new(OnceLock::new()),
-            role_parameters: Vec::new(),
+            body_roles: Vec::new(),
         }
     }
 
@@ -96,11 +95,11 @@ impl Callee {
         outputs: Vec<DataType>,
         forwards_roles: ForwardsRoles,
     ) -> Self {
-        let role_parameters = node
+        let body_roles = node
             .input_pins()
             .iter()
             .skip(parameters.len())
-            .filter_map(|pin| pin.role().cloned())
+            .filter_map(|pin| pin.role().and_then(Role::inherited).cloned())
             .collect();
         let node: Arc<dyn ErasedDataNode> = node.into();
         let callee = Self::new(name, None, move |task| {
@@ -112,14 +111,14 @@ impl Callee {
             })
         });
         Self {
-            role_parameters,
+            body_roles,
             ..callee
         }
     }
 
     /// The roles of a body's parameters after its positional ones, in order.
-    pub fn role_parameters(&self) -> &[Role] {
-        &self.role_parameters
+    pub fn body_roles(&self) -> &[InheritedRole] {
+        &self.body_roles
     }
 
     /// Starts compiling it, as a child of `task`, unless it already is: the
@@ -250,25 +249,4 @@ impl Task for CompileCallee {
         };
         Ok(self.callee.compiled.get_or_init(|| compiled).clone())
     }
-}
-
-/// One pin per inherited role `callees`' bodies read, playing it: a
-/// container's own pins, which its graph forwards (`DataGraph::add_node`).
-pub(crate) fn role_inputs_of<'a>(
-    callees: impl IntoIterator<Item = &'a Callee>,
-) -> Vec<InputPin<TypedAtConstruction>> {
-    let mut roles: Vec<&Role> = Vec::new();
-    for role in callees.into_iter().flat_map(Callee::role_parameters) {
-        if !roles.contains(&role) {
-            roles.push(role);
-        }
-    }
-    roles.into_iter().filter_map(role_input).collect()
-}
-
-/// A pin playing the inherited `role`, named and typed after it; `None` for
-/// a local role, which a body never forwards (`verify_signature`).
-pub fn role_input(role: &Role) -> Option<InputPin<TypedAtConstruction>> {
-    let data_type = DataType::Slot(role.inherited_type()?);
-    Some(InputPin::new_typed(role.inherited_slot_id()?, data_type).with_role(role.clone()))
 }

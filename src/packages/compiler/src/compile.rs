@@ -5,7 +5,7 @@ use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode};
 use crate::ir::{IrGraph, codegen};
 use runtime::operations::prelude::{DataType, Module};
-use slots::RoleScope;
+use slots::Role;
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
 
@@ -55,10 +55,7 @@ pub(crate) fn verify_signature(
         ));
     }
     for pin in pins.iter().skip(parameters.len()) {
-        let is_inherited = pin
-            .role()
-            .is_some_and(|role| role.scope() == RoleScope::Inherited);
-        if forwards_roles == ForwardsRoles::No || !is_inherited {
+        if forwards_roles == ForwardsRoles::No || !pin.role().is_some_and(Role::is_inherited) {
             return Err(internal_error!(
                 "this container needs a body taking {parameters:?}, but the node it holds also takes '{}'",
                 pin.name()

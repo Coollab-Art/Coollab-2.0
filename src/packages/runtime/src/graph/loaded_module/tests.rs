@@ -10,8 +10,8 @@ use crate::operations::{
 use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::{OpProfiler, OpSample, Runtime, Simulation, system_blackboard};
-use slots::Role;
 use slots::prelude::*;
+use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -49,18 +49,16 @@ fn shader_module_function(code: &str) -> Function {
 fn render_size_parameter() -> Parameter {
     Parameter {
         data_type: DataType::IMAGE_SIZE,
-        role: Some(Role::RenderSize {
-            for_outputs: Vec::new(),
-        }),
+        role: Some(Role::Inherited(InheritedRole::render_size())),
     }
 }
 
 /// What a driver rendering at `size` gives: the render size, and no other
 /// role.
-fn roles_at(size: ImageSize) -> impl Fn(&Role) -> Result<Value> {
-    move |role: &Role| match role {
-        Role::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
-        role => Err(utils::internal_error!("no {role:?}")),
+fn roles_at(size: ImageSize) -> impl Fn(&InheritedRole) -> Result<Value> {
+    move |role: &InheritedRole| match role {
+        InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
+        role => Err(utils::internal_error!("no {role}")),
     }
 }
 
@@ -1552,7 +1550,7 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
         &mut simulation,
         &mut system_blackboard(),
         Duration::from_millis(16),
-        &|role: &Role| Err(utils::internal_error!("no {role:?}")),
+        &|role: &InheritedRole| Err(utils::internal_error!("no {role}")),
         None,
     );
     assert!(stepped.is_err());

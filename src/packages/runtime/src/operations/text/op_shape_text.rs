@@ -41,7 +41,7 @@ pub struct OpShapeText {
     /// has no visible effect).
     pub max_width: InputPin<DtyNumber>,
     pub max_width_unit: InputPin<DtyFontUnit>,
-    /// What the `Vh` units are relative to. Fed by `DtnRenderSize` (an op never
+    /// What the `Vh` units are relative to. Fed by the render size parameter (an op never
     /// reads the render size ambiently).
     pub render_size: InputPin<DtyImageSize>,
 }

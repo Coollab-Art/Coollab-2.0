@@ -112,7 +112,7 @@ impl Lower for DtnStateReadDyn {
             label: None,
             id: self.state.id,
             steps_ago: codegen.lower_pin(&self.steps_ago)?,
-            roles: codegen.forwarded_roles(&self.roles, &[&self.state.initial])?,
+            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.initial])?,
         };
         Ok(codegen.add_operation(Operation::StateRead(operation)))
     }

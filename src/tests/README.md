@@ -60,7 +60,7 @@ cargo bench -p tests --profile dev -- --memory-only --group atomic
 # IR and boxes the IrNodes by the composite they came from; the optional depth
 # limits how deep those boxes nest (no value = unlimited). --graph-ignore drops
 # entries by `IrNode` variant name or by composite name, and defaults to
-# "Constant, Variable, RenderSize, OrbitCamera" - pass it empty to keep them.
+# "Constant, Variable, Parameter, OrbitCamera" - pass it empty to keep them.
 cargo run -p tests -- --test box_textured --graph
 cargo run -p tests -- --test box_textured --graph 2 --graph-ignore Constant
 ```
@@ -296,7 +296,7 @@ decides everything downstream. The runner reads it off the root node's output pi
 | Output | Reference | Compared | Render size |
 |---|---|---|---|
 | `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
-| `String` | `.txt` | exact equality | none - a `RenderSize` node is an error |
+| `String` | `.txt` | exact equality | none - reading the render size is an error |
 
 A string test is how a node that draws nothing gets covered. Its graph formats
 its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and

@@ -11,7 +11,7 @@ pub struct OpStateRead {
     pub label: Option<String>,
     pub id: StateId,
     pub steps_ago: InputPin<DtyInteger>,
-    /// The initial value's.
+    /// The role pins the initial value reads, which it passes on.
     #[input_pins]
     pub roles: ForwardedRoles,
 }

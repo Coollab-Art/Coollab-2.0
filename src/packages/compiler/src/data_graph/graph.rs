@@ -1,12 +1,12 @@
-use crate::callee::role_input;
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
 use crate::ir::{DtnParameter, DtnParameterDyn, IrGraph};
 use crate::pin::{
     InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     StaticPinKind, TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
-use slots::Role;
+use crate::roles::{connect_role_inputs, role_input};
+use runtime::operations::prelude::{DtyImageSize, WithDataType};
+use slots::InheritedRole;
 use utils::OptionExt;
 use utils::Result;
 
@@ -30,13 +30,24 @@ pub struct DataGraph {
     // owns the names and metadata), and a `plug_inputs.rs` test extends this
     // directly to build metadata-carrying pins. Needs a method that covers that first.
     pub parameters: Vec<InputPin<TypedAtConstruction>>,
+    /// Its parameters playing an inherited role, one per role, declared on
+    /// first use: they follow the positional ones, whatever order the two
+    /// were declared in.
+    role_parameters: Vec<InputPin<TypedAtConstruction>>,
     /// Which of `nodes` read which parameter: a graph nested in another reads
     /// what its parent plugged into the parameter instead.
-    parameter_reads: Vec<(NodeIndex, usize)>,
+    parameter_nodes: Vec<(NodeIndex, ParameterRef)>,
     /// Named outputs, each reading one child's output (in this graph's own
     /// address space).
     outputs: Vec<(String, OutputPin<TypedAtConstruction>)>,
     pub label: Option<String>,
+}
+
+/// A parameter of a `DataGraph`, by its position among its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ParameterRef {
+    Positional(usize),
+    Role(usize),
 }
 
 impl DataGraph {
@@ -63,8 +74,8 @@ impl DataGraph {
     /// is nothing to `?` on until `expand_into`.
     ///
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
-    /// graph's caller fills them (`Self::role_parameter`). Plug one before
-    /// adding the node to override it.
+    /// graph's caller fills them. Plug one before adding the node to override
+    /// it.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
         N: TypedDataNode + Clone + 'static,
@@ -100,9 +111,10 @@ impl DataGraph {
         let index = self.parameters.len();
         self.parameters
             .push(InputPin::new_typed(name, T::data_type()));
-        self.parameter_reads
-            .push((NodeIndex(self.nodes.len()), index));
-        self.add_node(DtnParameter::<T>::new(index))
+        let producer = self.add_node(DtnParameter::<T>::new(index));
+        self.parameter_nodes
+            .push((producer.address.node, ParameterRef::Positional(index)));
+        producer
     }
 
     /// A body of one input named `name`, whose output is what `body` makes
@@ -118,65 +130,49 @@ impl DataGraph {
         graph
     }
 
-    /// The producer of the graph's parameter playing `role`, declared at the
-    /// next index the first time: what its caller passes for it, or for the
-    /// entry function, the driver (`248-Scenes Declare Slots.md`). Errors for
-    /// a local role, which no caller passes on its own.
-    pub fn role_parameter(&mut self, role: Role) -> Result<OutputPin<TypedAtConstruction>> {
-        let input = role_input(&role).with_internal_context(|| {
-            format!("the {role:?} role is a node's own, which no caller passes")
-        })?;
-        Ok(self.parameter_playing(input))
-    }
-
-    /// The graph's render size: `role_parameter` of a role that is always
-    /// inherited.
+    /// The graph's render size, the parameter of that role.
     pub fn render_size(&mut self) -> OutputPin<DtyImageSize> {
-        let input =
-            InputPin::new_typed("render_size", DataType::IMAGE_SIZE).with_role(Role::RenderSize {
-                for_outputs: Vec::new(),
-            });
-        OutputPin::new(self.parameter_playing(input).address)
+        OutputPin::new(self.role_parameter(&InheritedRole::render_size()).address)
     }
 
-    /// The producer of the graph's parameter playing `input`'s role, `input`
-    /// declared the first time.
-    fn parameter_playing(
-        &mut self,
-        input: InputPin<TypedAtConstruction>,
-    ) -> OutputPin<TypedAtConstruction> {
-        let index = match self
-            .parameters
+    /// The producer of the graph's parameter playing `role`, declared the
+    /// first time: what its caller passes for it, or for the entry function,
+    /// the driver (`249-Role Parameters.md`).
+    fn role_parameter(&mut self, role: &InheritedRole) -> OutputPin<TypedAtConstruction> {
+        let input = role_input(role);
+        let position = match self
+            .role_parameters
             .iter()
             .position(|parameter| parameter.role == input.role)
         {
-            Some(index) => index,
+            Some(position) => position,
             None => {
-                self.parameters.push(input.clone());
-                self.parameters.len() - 1
+                self.role_parameters.push(input.clone());
+                self.role_parameters.len() - 1
             }
         };
-        let mut parameter = DtnParameterDyn::new(index, input.data_type());
+        // A placeholder: its index is known once every positional parameter
+        // is, at expansion (`expand_children`).
+        let mut parameter = DtnParameterDyn::new(position, input.data_type());
         parameter.role = input.role;
-        self.parameter_reads
-            .push((NodeIndex(self.nodes.len()), index));
-        self.add_node(parameter)
+        let producer = self.add_node(parameter);
+        self.parameter_nodes
+            .push((producer.address.node, ParameterRef::Role(position)));
+        producer
     }
 
     /// Connects each of `node`'s unplugged pins playing an inherited role to
     /// the graph's parameter of that role, declared if need be. A pin whose
     /// type is not its role's stays unplugged, which codegen reports.
     fn forward_roles(&mut self, node: &mut dyn DataNode) {
-        for pin in node.input_pins_mut() {
-            if pin.from().is_some() {
-                continue;
-            }
-            if let Some(input) = pin.role().and_then(role_input) {
-                let producer = self.parameter_playing(input);
-                // A mismatch leaves it unplugged, which codegen reports.
-                let _ = pin.connect(producer);
-            }
-        }
+        // TODO(Slots) a callee's `for_outputs` names its own outputs, so a
+        // render size for some of them should not be the parent's: the parent
+        // should declare its own render size, for the outputs it plugs them
+        // into.
+        let forwarded = connect_role_inputs(node, |role| Some(self.role_parameter(role)));
+        // Only a pin of the role's type is given its parameter, which then
+        // plugs into it.
+        debug_assert!(forwarded.is_ok(), "{forwarded:?}");
     }
 
     /// Set the single (primary) output, named `"output"`.
@@ -194,22 +190,42 @@ impl DataGraph {
     /// first - so a child is expanded already wired. Children push straight into
     /// the target, so there is no index-offset splice step. A child reading a
     /// parameter its parent plugged reads what the parent plugged: only the
-    /// unit's own graph keeps its parameters.
+    /// unit's own graph keeps its parameters, its role parameters after its
+    /// positional ones.
     fn expand_children(
         nodes: Vec<Box<dyn ErasedDataNode>>,
         parameters: &[InputPin<TypedAtConstruction>],
-        parameter_reads: &[(NodeIndex, usize)],
+        role_parameters: &[InputPin<TypedAtConstruction>],
+        parameter_nodes: &[(NodeIndex, ParameterRef)],
         graph: &mut IrGraph,
     ) -> Result<Vec<OutputPins>> {
         let mut expanded: Vec<OutputPins> = Vec::with_capacity(nodes.len());
         for (index, mut node) in nodes.into_iter().enumerate() {
-            let plugged = parameter_reads
+            let parameter = parameter_nodes
                 .iter()
                 .find(|(node, _)| node.0 == index)
-                .and_then(|&(_, parameter)| parameters.get(parameter)?.producer());
-            if let Some(producer) = plugged {
-                expanded.push(OutputPins::new(vec![("output".to_owned(), producer)]));
-                continue;
+                .map(|&(_, parameter)| parameter);
+            if let Some(parameter) = parameter {
+                let pin = match parameter {
+                    ParameterRef::Positional(position) => parameters.get(position),
+                    ParameterRef::Role(position) => role_parameters.get(position),
+                }
+                .with_internal_context(|| {
+                    format!("node {index} reads the graph's {parameter:?}, which it has not")
+                })?;
+                if let Some(producer) = pin.producer() {
+                    expanded.push(OutputPins::new(vec![("output".to_owned(), producer)]));
+                    continue;
+                }
+                // TODO(Compiler) a nested graph's unplugged positional
+                // parameter still reads the unit's parameter of that index,
+                // the same value only by coincidence: it should be an error.
+                if let ParameterRef::Role(position) = parameter {
+                    let mut parameter =
+                        DtnParameterDyn::new(parameters.len() + position, pin.data_type());
+                    parameter.role = pin.role.clone();
+                    node = Box::new(parameter);
+                }
             }
             for pin in node.input_pins_mut() {
                 let Some(from) = pin.from() else { continue };
@@ -273,10 +289,17 @@ impl TypedDataNode for DataGraph {
             nodes,
             outputs,
             parameters,
-            parameter_reads,
+            role_parameters,
+            parameter_nodes,
             ..
         } = self;
-        let expanded = Self::expand_children(nodes, &parameters, &parameter_reads, graph)?;
+        let expanded = Self::expand_children(
+            nodes,
+            &parameters,
+            &role_parameters,
+            &parameter_nodes,
+            graph,
+        )?;
         Self::resolve_outputs(outputs, &expanded)
     }
 }
@@ -284,8 +307,11 @@ impl TypedDataNode for DataGraph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::image::flat_color_image;
     use crate::ir::{DtnConstant, DtnFlatColorImage};
-    use crate::test_utils::codegen_blocking;
+    use crate::test_utils::{codegen_blocking, compile_blocking};
+    use runtime::operations::prelude::DtyNumber;
+    use slots::Role;
     use slots::prelude::ColorValue;
 
     /// Two children wired to each other flatten into one `IrGraph`, and the
@@ -313,6 +339,28 @@ mod tests {
             "the children land in the target graph"
         );
         assert!(codegen_blocking(&graph).is_ok());
+    }
+
+    /// A role parameter follows the positional ones even when declared
+    /// first: a container passes its positional arguments at the front.
+    #[test]
+    fn a_role_parameter_follows_the_positional_ones_whatever_the_order() {
+        let mut graph = DataGraph::new();
+        let size = graph.render_size();
+        let _ = graph.add_parameter::<DtyNumber>("amount");
+        let image = flat_color_image(&mut graph, size, ColorValue::TRANSPARENT);
+        graph.set_output(image);
+        let names: Vec<&str> = graph.input_pins().iter().map(|pin| pin.name()).collect();
+        assert_eq!(names, ["amount", "render_size"]);
+
+        let module = compile_blocking(Box::new(graph)).unwrap();
+        let read = module
+            .entry_function()
+            .parameters
+            .iter()
+            .find(|(_, parameter)| parameter.role.as_ref().is_some_and(Role::is_inherited))
+            .map(|(index, _)| *index);
+        assert_eq!(read, Some(1));
     }
 
     /// A nested `DataGraph` is flattened too - nesting is not a compilation

@@ -21,7 +21,7 @@ pub struct OpTextMesher {
     pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
-    /// The canvas the text is centered in. Fed by `DtnRenderSize` - an op never
+    /// The canvas the text is centered in. Fed by the render size parameter - an op never
     /// reads the render size ambiently.
     pub render_size: InputPin<DtyImageSize>,
 }

@@ -40,10 +40,11 @@ mod storage_buffer_data;
 mod system_variables;
 mod text_data;
 mod vertex_buffer_data;
+mod wall_clock;
 
 pub use audio::AudioDeviceInfo;
 pub use counters::{Counter, CounterSnapshot};
-pub use executor::{RoleValues, Runtime};
+pub use executor::{RoleProvider, Runtime};
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
 pub use gpu::capture::{GpuCapture, GraphicsDebugger, graphics_debugger, verify_graphics_debugger};
 pub use gpu::resource_report::{GpuAllocatorTotals, GpuResourceReport, HeldResources};
@@ -64,9 +65,9 @@ pub use op_profiler::{
 pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
-pub use simulation::wall_clock_date;
 pub use simulation::{DeviceLost, Simulation};
 pub use system_variables::{seeded_blackboard, system_blackboard};
+pub use wall_clock::wall_clock_date;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio
 /// callback allocates nothing.

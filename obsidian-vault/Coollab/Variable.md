@@ -76,7 +76,7 @@
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
 - ISF value inputs are pins of the scene's signature, on the `DtnCall` placing it; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the entry `Function` (see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an arguments parameter on `Runtime::step`/`render`, which pull the entry function with none today (`LoadedModule::step_entry`).
-- The frontend still registers `Time` / `FrameIndex` / `/Exposed/date` variables (the runtime mutates them per frame, and pause/speed is genuine user control). Should these also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])?
+- The frontend still registers `Time` / `FrameIndex` variables (the runtime mutates them per frame, and pause/speed is genuine user control); the date became a role parameter the driver gives (`249-Role Parameters.md`). Should time also become input pins fed by the caller, so a Switcher can drive each scene's time (see the pin-semantics note in [[Roadmap Dev]])? Planned: the Clock (step 4 of the slots plan).
 - Variable ID collision: see [[Node Identity]].
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)

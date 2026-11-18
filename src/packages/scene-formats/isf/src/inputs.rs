@@ -22,7 +22,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 pub(super) fn add_builtin_isf_uniforms(
     combined_code: &str,
     id_scope: &str,
-    current_date: Option<OutputPin<TypedAtConstruction>>,
+    current_date: Option<OutputPin<DtyDate>>,
     uniform_block: &mut GlslUniformBlock,
     graph: &mut IrGraph,
 ) -> Result<()> {

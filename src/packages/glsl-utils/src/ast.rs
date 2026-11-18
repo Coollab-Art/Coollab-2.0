@@ -2,7 +2,7 @@
 //! preprocessor (`glsl-lang-pp`) *before* parsing, so `parse` returns a fully-resolved
 //! AST: `#ifdef`/`#define`/comments gone, macros expanded. See `79-GLSL AST.md`.
 
-use utils::{Error, Result};
+use utils::{Error, Result, blank_comments};
 
 pub use glsl_lang::ast;
 pub use glsl_lang::ast::TranslationUnit;
@@ -61,55 +61,17 @@ fn verify_ascii_outside_comments(code: &str) -> Result<()> {
 
 /// First non-ASCII char outside `//` and `/* */` comments, with its 1-based (line, column).
 fn first_non_ascii_outside_comments(code: &str) -> Option<(char, usize, usize)> {
-    enum State {
-        Code,
-        LineComment,
-        BlockComment,
-    }
-
-    fn advance(character: char, line: &mut usize, column: &mut usize) {
-        if character == '\n' {
-            *line += 1;
-            *column = 1;
-        } else {
-            *column += 1;
-        }
-    }
-
-    let mut state = State::Code;
     let mut line = 1;
     let mut column = 1;
-    let mut chars = code.chars().peekable();
-    while let Some(character) = chars.next() {
-        // (line, column) currently points at `character`; capture before advancing.
-        let position = (character, line, column);
-        advance(character, &mut line, &mut column);
-        match state {
-            // The guards' `next_if_eq` consume the second marker char (`/`, `*`) so it isn't re-examined - e.g. the
-            // `*` of `/*` must not later be mistaken for the `*` of a closing `*/`.
-            State::Code => match character {
-                '/' if chars.next_if_eq(&'/').is_some() => {
-                    advance('/', &mut line, &mut column);
-                    state = State::LineComment;
-                }
-                '/' if chars.next_if_eq(&'*').is_some() => {
-                    advance('*', &mut line, &mut column);
-                    state = State::BlockComment;
-                }
-                _ if !character.is_ascii() => return Some(position),
-                _ => {}
-            },
-            State::LineComment => {
-                if character == '\n' {
-                    state = State::Code;
-                }
-            }
-            State::BlockComment => {
-                if character == '*' && chars.next_if_eq(&'/').is_some() {
-                    advance('/', &mut line, &mut column);
-                    state = State::Code;
-                }
-            }
+    for character in blank_comments(code).chars() {
+        if !character.is_ascii() {
+            return Some((character, line, column));
+        }
+        if character == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
         }
     }
     None

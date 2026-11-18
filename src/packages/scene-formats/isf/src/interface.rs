@@ -9,8 +9,9 @@ use compiler::image::rendered_image_slot;
 use compiler::reads_builtin;
 use slots::prelude::ValueMetadata;
 use slots::{
-    Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InputSlot,
-    InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role, SlotId, SlotType,
+    Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
+    InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
+    SlotId, SlotType,
 };
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -34,10 +35,7 @@ pub(crate) fn interface_of(
     let output_id = SlotId::new("image")?;
     let role_inputs = roles_read(isf, vertex)
         .into_iter()
-        .map(|role| {
-            InputSlot::of_inherited_role(role.clone())
-                .with_internal_context(|| format!("the {role:?} role is no scene's input"))
-        })
+        .map(InputSlot::of_inherited_role)
         .collect::<Result<Vec<_>>>()?;
     let taken: Vec<SlotId> = role_inputs
         .iter()
@@ -80,16 +78,14 @@ pub(crate) fn interface_of(
 
 /// The inherited roles the code reads: its passes always render at the
 /// render size, and it reads the date through `DATE`, in either stage.
-fn roles_read(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Vec<Role> {
+pub(crate) fn roles_read(isf: &isf::ParsedIsf, vertex: Option<&str>) -> Vec<InheritedRole> {
     let reads_date = [Some(isf.code), vertex]
         .into_iter()
         .flatten()
         .any(|code| reads_builtin(code, "DATE"));
-    let mut roles = vec![Role::RenderSize {
-        for_outputs: Vec::new(),
-    }];
+    let mut roles = vec![InheritedRole::render_size()];
     if reads_date {
-        roles.push(Role::CurrentDate);
+        roles.push(InheritedRole::CurrentDate);
     }
     roles
 }
@@ -266,16 +262,18 @@ mod tests {
                 .filter_map(|input| input.contract.role.clone())
                 .collect()
         };
-        let render_size = Role::RenderSize {
-            for_outputs: Vec::new(),
-        };
+        let render_size = Role::Inherited(InheritedRole::render_size());
         assert_eq!(
             roles("gl_FragColor = vec4(0.0);"),
             std::slice::from_ref(&render_size)
         );
         assert_eq!(
+            roles("gl_FragColor = vec4(0.0); // not DATE"),
+            std::slice::from_ref(&render_size)
+        );
+        assert_eq!(
             roles("gl_FragColor = vec4(DATE.x);"),
-            [render_size, Role::CurrentDate]
+            [render_size, Role::Inherited(InheritedRole::CurrentDate)]
         );
     }
 

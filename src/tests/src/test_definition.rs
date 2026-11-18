@@ -5,10 +5,11 @@ use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
 use runtime::Counter;
 use serde::Deserialize;
-use slots::prelude::DateValue;
+use slots::InheritedRole;
+use slots::prelude::{DateValue, ImageSizeValue, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use utils::{ImageSize, number_of_digits};
+use utils::{ImageSize, OptionExt, number_of_digits};
 use variables::prelude::VariableId;
 
 /// What a test's graph produces, and so what its reference file is. Not declared
@@ -127,10 +128,9 @@ pub struct Variant {
     #[serde(default)]
     pub variables: HashMap<VariableId, serde_json::Value>,
     /// What the test driver gives the scene for the roles it reads, by the
-    /// role's slot id: `current_date: [year, month, day, seconds since
-    /// midnight]`. The render size is `width` and `height`.
+    /// role's slot id. The render size is `width` and `height`.
     #[serde(default)]
-    pub inputs: HashMap<String, serde_json::Value>,
+    pub inputs: RoleInputs,
     /// Minimum SSIM this variant must reach to pass. `None` falls back to
     /// `DEFAULT_SSIM`. Loosen it for a variant whose render legitimately drifts
     /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
@@ -167,6 +167,14 @@ fn default_frames() -> Vec<u32> {
     vec![0]
 }
 
+/// The role values a variant gives instead of the fixed ones.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct RoleInputs {
+    /// `[year, month, day, seconds since midnight]`.
+    pub current_date: Option<[f64; 4]>,
+}
+
 /// What the test driver gives the scene for the roles it reads.
 #[derive(Debug, Clone)]
 pub struct TestInputs {
@@ -175,32 +183,42 @@ pub struct TestInputs {
     pub current_date: DateValue,
 }
 
+impl TestInputs {
+    /// What the driver gives for `role`.
+    pub fn role_value(&self, role: &InheritedRole) -> utils::Result<Value> {
+        match role {
+            InheritedRole::RenderSize { .. } => self
+                .render_size
+                .map(|size| Value::ImageSize(ImageSizeValue(size)))
+                .context("the scene reads the render size, but it outputs a value, so it has none")
+                .map_err(|error| error.fix("output an image, or read no render size")),
+            InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
+            // TODO(Time) the test clock gives these.
+            InheritedRole::CurrentTime
+            | InheritedRole::FrameDelta
+            | InheritedRole::FrameIndex
+            | InheritedRole::FrameRate
+            | InheritedRole::TimeJump
+            | InheritedRole::TickProgress => {
+                Err(utils::unsupported_error!("the tests give no {role} yet"))
+            }
+        }
+    }
+}
+
 impl Variant {
     /// Its `inputs`, at `render_size`, each defaulting to a fixed value, so
     /// a render never depends on the machine's clock: the date is 2026-01-15
     /// at noon.
-    pub fn test_inputs(&self, render_size: Option<ImageSize>) -> utils::Result<TestInputs> {
-        let mut inputs = TestInputs {
+    pub fn test_inputs(&self, render_size: Option<ImageSize>) -> TestInputs {
+        let [year, month, day, seconds] =
+            self.inputs
+                .current_date
+                .unwrap_or([2026.0, 1.0, 15.0, 12.0 * 3600.0]);
+        TestInputs {
             render_size,
-            current_date: DateValue(glam::DVec4::new(2026.0, 1.0, 15.0, 12.0 * 3600.0)),
-        };
-        for (id, value) in &self.inputs {
-            match id.as_str() {
-                "current_date" => {
-                    let [year, month, day, seconds]: [f64; 4] =
-                        serde_json::from_value(value.clone()).map_err(|error| {
-                            utils::user_error!("the input current_date is not a date: {error}")
-                                .fix("give [year, month, day, seconds since midnight]")
-                        })?;
-                    inputs.current_date = DateValue(glam::DVec4::new(year, month, day, seconds));
-                }
-                other => {
-                    return Err(utils::user_error!("no role input is called '{other}'")
-                        .fix("use current_date; the render size is width and height"));
-                }
-            }
+            current_date: DateValue(glam::DVec4::new(year, month, day, seconds)),
         }
-        Ok(inputs)
     }
 
     /// The size an image test renders this variant at. 128x96 is right for almost
@@ -236,7 +254,7 @@ impl Default for Variant {
             height: None,
             frames: default_frames(),
             variables: HashMap::new(),
-            inputs: HashMap::new(),
+            inputs: RoleInputs::default(),
             ssim: None,
             counters: BTreeMap::new(),
             soak: None,

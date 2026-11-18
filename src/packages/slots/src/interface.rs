@@ -1,9 +1,9 @@
 use crate::prelude::ValueMetadata;
 use crate::{
-    ArchetypePart, BoolWidth, Encoding, FloatWidth, InputSlotContract, IntWidth, NormalizedWidth,
-    OutputSlotContract, Role, Signature, SlotId, SlotType, TimeEncoding,
+    ArchetypePart, Encoding, InheritedRole, InputSlotContract, OutputSlotContract, Role, Signature,
+    SlotId, SlotType,
 };
-use utils::Result;
+use utils::{Result, ResultExt};
 
 /// An input as its author declares it: what binds the compiled code, and
 /// what only the UI reads.
@@ -48,29 +48,12 @@ impl InputSlot {
     }
 
     /// A scene's input of the inherited `role`, named after it, accepting
-    /// the 64-bit form a driver gives. `None` for a local role.
-    pub fn of_inherited_role(role: Role) -> Option<Self> {
-        let encoding = match role {
-            Role::CurrentTime => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
-            Role::FrameDelta => Encoding::Duration(TimeEncoding::NanosecondsI64),
-            Role::FrameIndex => Encoding::Integer(IntWidth::I64),
-            Role::FrameRate => Encoding::Frequency(FloatWidth::F64),
-            Role::TimeJump => Encoding::Event(BoolWidth::Native),
-            Role::CurrentDate => Encoding::Date,
-            Role::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
-            Role::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
-            Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit
-            | Role::Finished
-            | Role::SurfaceNormal
-            | Role::MotionVectors
-            | Role::Archetype(_) => return None,
-        };
-        let id = SlotId::new(role.inherited_slot_id()?).ok()?;
-        let contract = InputSlotContract::new(id, role.inherited_type()?, vec![encoding]);
-        Some(Self::new(contract.with_role(role)))
+    /// the 64-bit form a driver gives.
+    pub fn of_inherited_role(role: InheritedRole) -> Result<Self> {
+        let id = SlotId::new(role.slot_id())
+            .internal_context("an inherited role's slot id is not a valid slot id")?;
+        let contract = InputSlotContract::new(id, role.slot_type(), vec![role.driver_encoding()]);
+        Ok(Self::new(contract.with_role(Role::Inherited(role))))
     }
 }
 

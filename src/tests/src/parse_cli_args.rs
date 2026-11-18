@@ -33,7 +33,7 @@ struct Cli {
     graph: Option<usize>,
 
     /// Ignore nodes by name when dumping the graph
-    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, Variable, RenderSize, OrbitCamera", value_delimiter = ',', num_args = 0..)]
+    #[arg(long, value_name = "IGNORE_LIST", default_value = "Constant, Variable, Parameter, OrbitCamera", value_delimiter = ',', num_args = 0..)]
     graph_ignore: Vec<String>,
 
     /// Overwrite all reference images with current output

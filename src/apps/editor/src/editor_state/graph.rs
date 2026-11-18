@@ -22,8 +22,8 @@ use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
 use runtime::{Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
-use slots::Role;
-use slots::prelude::{ImageSizeValue, Value};
+use slots::InheritedRole;
+use slots::prelude::{DateValue, ImageSizeValue, Value};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -391,7 +391,8 @@ impl EditorState {
         let frame_capture = self.preview_captures.before_frame(runtime);
         // TODO(Profiling) Off in Perform mode, once it exists: nothing may hitch there.
         let profiler = self.preview_profile.profiler_mut();
-        let roles = role_values(render_size);
+        // Once per frame: the render must find what the step made.
+        let roles = role_values(render_size, runtime::wall_clock_date());
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped.and_then(|_| {
             runtime.render::<Live>(simulation, blackboard, &roles, render_size, Some(profiler))
@@ -609,28 +610,21 @@ impl CompileKey {
 }
 
 /// What the editor gives a scene for each role it reads: the size it is
-/// shown or exported at, and the wall clock's date (`248-Scenes Declare
-/// Slots.md`).
-pub(crate) fn role_values(render_size: ImageSize) -> impl Fn(&Role) -> Result<Value> {
+/// shown or exported at, and `date`, taken from the wall clock once per frame
+/// (`249-Role Parameters.md`).
+pub(crate) fn role_values(
+    render_size: ImageSize,
+    date: DateValue,
+) -> impl Fn(&InheritedRole) -> Result<Value> {
     move |role| match role {
-        Role::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
-        Role::CurrentDate => Ok(Value::Date(runtime::wall_clock_date())),
+        InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
+        InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         // TODO(Time) the root clock gives these.
-        Role::CurrentTime
-        | Role::FrameDelta
-        | Role::FrameIndex
-        | Role::FrameRate
-        | Role::TimeJump
-        | Role::TickProgress => Err(unsupported_error!("the editor gives no {role:?} yet")),
-        Role::Seed
-        | Role::Mask
-        | Role::Intensity
-        | Role::RequestExit
-        | Role::Finished
-        | Role::SurfaceNormal
-        | Role::MotionVectors
-        | Role::Archetype(_) => Err(internal_error!(
-            "a scene's caller passes its {role:?}, never the driver"
-        )),
+        InheritedRole::CurrentTime
+        | InheritedRole::FrameDelta
+        | InheritedRole::FrameIndex
+        | InheritedRole::FrameRate
+        | InheritedRole::TimeJump
+        | InheritedRole::TickProgress => Err(unsupported_error!("the editor gives no {role} yet")),
     }
 }

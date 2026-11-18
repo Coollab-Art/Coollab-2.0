@@ -1,13 +1,14 @@
 // See `54-Switcher Node.md` and `180-Switcher Selector and Transitions.md`
 
 use crate::Callee;
-use crate::callee::{ForwardsRoles, role_input, role_inputs_of};
+use crate::callee::ForwardsRoles;
 use crate::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnConstant, DtnFlatColorImage, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
-use slots::Role;
 use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
+use slots::{InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
@@ -36,8 +37,9 @@ pub struct DtnSwitcher {
     /// its own (`add_scene`).
     scenes: Vec<Callee>,
     transition: Option<Callee>,
-    /// The render size its fallback fills when it has no scene, then the
-    /// other roles its scenes and transition read: it forwards them.
+    /// Its pins of the roles it reads: the render size its fallback fills
+    /// while it has no scene, then the roles its scenes and transition read,
+    /// which it forwards.
     role_inputs: Vec<InputPin<TypedAtConstruction>>,
 }
 
@@ -51,15 +53,9 @@ impl Default for DtnSwitcher {
             transition_duration: None,
             scenes: vec![],
             transition: None,
-            role_inputs: render_size_input().into_iter().collect(),
+            role_inputs: vec![role_input(&InheritedRole::render_size())],
         }
     }
-}
-
-fn render_size_input() -> Option<InputPin<TypedAtConstruction>> {
-    role_input(&Role::RenderSize {
-        for_outputs: Vec::new(),
-    })
 }
 
 impl DtnSwitcher {
@@ -80,20 +76,34 @@ impl DtnSwitcher {
         self.update_role_inputs();
     }
 
-    /// Its pins of the roles it forwards: the render size, then its
-    /// callees'.
+    /// Its pins of the roles it reads: the render size while it has no
+    /// scene, then its callees'.
     pub(crate) fn role_inputs(&self) -> &[InputPin<TypedAtConstruction>] {
         &self.role_inputs
     }
 
+    /// Rebuilds its role pins from its callees, keeping the pin of a role it
+    /// already had, and what is plugged into it.
     fn update_role_inputs(&mut self) {
-        let mut inputs: Vec<_> = render_size_input().into_iter().collect();
-        for input in role_inputs_of(self.callees()) {
-            if !inputs.iter().any(|known| known.role == input.role) {
-                inputs.push(input);
+        let mut wanted = Vec::new();
+        if self.scenes.is_empty() {
+            wanted.push(role_input(&InheritedRole::render_size()));
+        }
+        for input in forwarded_role_inputs(self.callees()) {
+            if !wanted.iter().any(|known| known.role == input.role) {
+                wanted.push(input);
             }
         }
-        self.role_inputs = inputs;
+        let mut previous = std::mem::take(&mut self.role_inputs);
+        self.role_inputs = wanted
+            .into_iter()
+            .map(
+                |input| match previous.iter().position(|known| known.role == input.role) {
+                    Some(position) => previous.swap_remove(position),
+                    None => input,
+                },
+            )
+            .collect();
     }
 
     pub fn scenes(&self) -> &[Callee] {
@@ -172,7 +182,12 @@ impl TypedDataNode for DtnSwitcher {
         let render_size = self
             .role_inputs
             .iter()
-            .find(|input| matches!(input.role, Some(Role::RenderSize { .. })))
+            .find(|input| {
+                matches!(
+                    input.role,
+                    Some(Role::Inherited(InheritedRole::RenderSize { .. }))
+                )
+            })
             .internal_context("a switcher has a render size pin")?
             .require_producer()?
             .try_typed::<DtyImageSize>()?;
@@ -196,6 +211,9 @@ impl DtnSwitcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::data_graph::DataGraph;
+    use crate::image::flat_color_initial;
+    use crate::pin::{NodeIndex, OutputPinAddress};
 
     fn pin_names(switcher: &DtnSwitcher) -> Vec<&str> {
         switcher.input_pins().iter().map(|pin| pin.name()).collect()
@@ -212,7 +230,7 @@ mod tests {
             ["active_scene", "reset_time_on_scene_change", "render_size"]
         );
 
-        switcher.set_transition(Some(Box::new(crate::data_graph::DataGraph::new())));
+        switcher.set_transition(Some(Box::new(DataGraph::new())));
         assert_eq!(
             pin_names(&switcher),
             [
@@ -230,5 +248,38 @@ mod tests {
             ["active_scene", "reset_time_on_scene_change", "render_size"]
         );
         assert!(switcher.transition().is_none());
+    }
+
+    /// Adding a callee keeps the pin of a role it already read, and what is
+    /// plugged into it; the render size its fallback read goes with the
+    /// fallback when no scene reads it.
+    #[test]
+    fn a_role_pin_survives_adding_a_callee_with_its_connection() {
+        let render_size = OutputPin::<TypedAtConstruction>::new_typed(
+            OutputPinAddress::new(NodeIndex(0)),
+            DataType::IMAGE_SIZE,
+        );
+        let mut switcher = DtnSwitcher::new();
+        switcher.add_scene(Box::new(flat_color_initial(ColorValue::TRANSPARENT)));
+        switcher
+            .input_pin("render_size")
+            .unwrap()
+            .connect(render_size)
+            .unwrap();
+        switcher.add_scene(Box::new(flat_color_initial(ColorValue::TRANSPARENT)));
+        assert!(
+            switcher
+                .input_pins()
+                .iter()
+                .any(|pin| pin.name() == "render_size" && pin.from().is_some())
+        );
+
+        // Only its pins matter here, not what it outputs.
+        let mut reading_nothing = DataGraph::new();
+        let image = reading_nothing.add_node(DtnConstant::new(ColorValue::TRANSPARENT));
+        reading_nothing.set_output(image);
+        let mut switcher = DtnSwitcher::new();
+        switcher.add_scene(Box::new(reading_nothing));
+        assert!(!pin_names(&switcher).contains(&"render_size"));
     }
 }

@@ -2,7 +2,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What exists instead today
 
-- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). Graph parameters (`DtnParameter`) and compiler pins carry no role yet: that comes with forwarding.
+- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`); time and the frame index still travel as variables until the Clock.
 
 ## What waits for it
 
@@ -32,5 +32,5 @@ The slot type vocabulary is in the `slots` crate (`247-Slot Types.md`), and the 
 	- => NO, only 32 and 64-bit widths on the CPU: an exception to the rule, and a round trip through `f32` for 8-bit data.
 - Absence is `Option<Value>` (`Data::Option` at runtime); `Value::WithAlpha { value, alpha }` and `Value::Infinite` hold the other wrappers. An image or a buffer carries its exact type in a field its producer sets (a PNG decoder says `SdrColor`): a float texture can hold an SDR image, so the format can't tell.
 - `SlotType::accepts(&Value)`, through which every write into the value store goes.
-- `InputSlot` exists (a contract, a label, a description and its editing information, still a `ValueMetadata`); still to come: its `slow_to_change`, a contract on compiler pins too (with forwarding, its first reader), and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
+- `InputSlot` exists (a contract, a label, a description and its editing information, still a `ValueMetadata`); a compiler pin carries its role alone (`249-Role Parameters.md`); still to come: its `slow_to_change`, the rest of a contract on compiler pins once something reads it, and an `EditingSpec` with one variant per type (an angle's display unit, an enum's option labels, a text's multiline...), evolved from today's per-type `ValueMetadata` rather than added beside it.
 - A `Domain` is written in its slot's own type, its bounds being values of that type: an `Integer`'s are integers (inclusive only; an `f64` can't hold every `i64`), an `Angle`'s carry their unit, a `Duration`'s are durations. The same holds for the editing spec's default, soft range and step. By the type, not the encoding: an input accepts several encodings, and its domain can't depend on which arrives. Today's `f64` bounds stand in until `Value` can hold them.

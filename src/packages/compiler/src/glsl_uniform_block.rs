@@ -5,12 +5,12 @@
 
 use crate::convert_to_if_needed;
 use crate::ir::{DtnConvertTimeToFloat, DtnVariable, IrGraph, UniformProducers};
-use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::pin::{IntoOutputPin, OutputPin};
 use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth, IntWidth};
-use utils::{OptionExt, Result, contains_keyword};
+use utils::{OptionExt, Result, blank_comments, contains_keyword};
 use variables::prelude::*;
 
 /// A builtin a shader reads, whatever its format calls it.
@@ -54,26 +54,22 @@ impl GlslUniformBlock {
     }
 
     /// A field for each of `builtins`, named as the format names it, that
-    /// `code` reads: only those, since a field fed by the time re-renders
-    /// the shader every frame. `id_scope` scopes the variables they read;
-    /// `current_date` is the unit's parameter of that role, which a code
-    /// reading the date needs (`reads_builtin` tells its caller to declare
-    /// it).
-    ///
-    /// A builtin is found by its name, so `code` comes with its comments
-    /// stripped.
+    /// `code` reads (`reads_builtin`): only those, since a field fed by the
+    /// time re-renders the shader every frame. `id_scope` scopes the
+    /// variables they read. `current_date` must be `Some` when `code` reads
+    /// a date builtin.
     pub fn add_builtins(
         &mut self,
         graph: &mut IrGraph,
         code: &str,
         builtins: &[(BuiltinUniform, &str)],
         id_scope: &str,
-        current_date: Option<OutputPin<TypedAtConstruction>>,
+        current_date: Option<OutputPin<DtyDate>>,
     ) -> Result<()> {
         // Made on first need, and shared by every field derived from it.
         let mut time: Option<OutputPin<DtyTime>> = None;
         for &(builtin, name) in builtins {
-            if !contains_keyword(code, name) {
+            if !reads_builtin(code, name) {
                 continue;
             }
             let mut time_component = |graph: &mut IrGraph, component: TimeComponent| {
@@ -103,9 +99,11 @@ impl GlslUniformBlock {
                 ),
                 BuiltinUniform::Date => (
                     Encoding::Vector4(FloatWidth::F32),
-                    current_date.clone().with_internal_context(|| {
-                        format!("the code reads {name}, but its unit declares no current date")
-                    })?,
+                    current_date
+                        .with_internal_context(|| {
+                            format!("the code reads {name}, but its unit declares no current date")
+                        })?
+                        .into_output_pin(),
                 ),
             };
             self.add_field(graph, encoding, name, producer)?;
@@ -114,10 +112,10 @@ impl GlslUniformBlock {
     }
 }
 
-/// Whether `code` reads `name`, a builtin `add_builtins` would add a field
-/// for: what tells a format which role parameters its unit declares.
+/// Whether `code` reads the builtin `name`, comments aside, as
+/// `add_builtins` detects it.
 pub fn reads_builtin(code: &str, name: &str) -> bool {
-    contains_keyword(code, name)
+    contains_keyword(&blank_comments(code), name)
 }
 
 fn time_variable(graph: &mut IrGraph, id_scope: &str) -> OutputPin<DtyTime> {
@@ -171,5 +169,15 @@ mod tests {
             ["TIME", "TIMEDELTA"]
         );
         assert!(fields_read_by("void main() {}").is_empty());
+    }
+
+    /// A builtin named only in a comment is not read: the interface scan
+    /// declaring a role must agree with the block reading it.
+    #[test]
+    fn a_builtin_named_in_a_comment_is_not_read() {
+        assert!(fields_read_by("// TIME").is_empty());
+        assert!(fields_read_by("/* TIME */ void main() {}").is_empty());
+        assert!(!reads_builtin("float x; // DATE", "DATE"));
+        assert!(reads_builtin("vec4 d = DATE; // now", "DATE"));
     }
 }

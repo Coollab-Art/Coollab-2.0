@@ -2,7 +2,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
-use slots::Role;
+use slots::{InheritedRole, Role};
 use utils::OptionExt;
 use utils::Result;
 
@@ -59,15 +59,14 @@ impl DtnIsfRenderSizeExpression {
                 }
             }
         }
-        Self {
+        let mut node = dtn_isf_render_size_expression_with_pins!({
             label: None,
             width,
             height,
             named_inputs: names.into_iter().map(InputPin::new).collect(),
-            render_size: InputPin::new("render_size").with_role(Role::RenderSize {
-                for_outputs: Vec::new(),
-            }),
-        }
+        });
+        node.render_size.role = Some(Role::Inherited(InheritedRole::render_size()));
+        node
     }
 
     /// The pins named after a `$name` the expressions reference.
@@ -254,7 +253,7 @@ fn isf_expression_as_template(expression: &str) -> String {
 mod tests {
     use super::*;
 
-    fn pin_names(node: &DtnIsfRenderSizeExpression) -> Vec<&str> {
+    fn named_input_names(node: &DtnIsfRenderSizeExpression) -> Vec<&str> {
         node.named_inputs().collect()
     }
 
@@ -275,7 +274,7 @@ mod tests {
             Some("$WIDTH * $scale"),
             Some("$HEIGHT / $scale + $offset"),
         );
-        assert_eq!(pin_names(&node), vec!["scale", "offset"]);
+        assert_eq!(named_input_names(&node), vec!["scale", "offset"]);
     }
 
     /// `$WIDTH` means the render size even when an INPUT is named `WIDTH`, so it
@@ -283,7 +282,7 @@ mod tests {
     #[test]
     fn an_input_named_width_does_not_shadow_the_render_size() {
         let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH/2"), None);
-        assert!(pin_names(&node).is_empty());
+        assert!(named_input_names(&node).is_empty());
         assert!(expand(node).is_ok());
     }
 
@@ -302,7 +301,7 @@ mod tests {
     #[test]
     fn an_unwired_named_input_is_an_error() {
         let node = DtnIsfRenderSizeExpression::new(Some("$WIDTH * $scale"), None);
-        assert_eq!(pin_names(&node), vec!["scale"]);
+        assert_eq!(named_input_names(&node), vec!["scale"]);
         assert!(expand(node).is_err());
     }
 }

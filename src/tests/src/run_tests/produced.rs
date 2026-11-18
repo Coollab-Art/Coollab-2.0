@@ -7,7 +7,7 @@ use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
 use runtime::{Await, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
-use slots::Role;
+use slots::InheritedRole;
 use slots::prelude::*;
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -115,34 +115,7 @@ pub(crate) fn advance(
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
     let render_size = inputs.render_size;
-    let roles = |role: &Role| -> utils::Result<Value> {
-        match role {
-            Role::RenderSize { .. } => render_size
-                .map(|size| Value::ImageSize(ImageSizeValue(size)))
-                .context("the scene reads the render size, but it outputs a value, so it has none")
-                .map_err(|error| error.fix("output an image, or read no render size")),
-            Role::CurrentDate => Ok(Value::Date(inputs.current_date.clone())),
-            // TODO(Time) the test clock gives these.
-            Role::CurrentTime
-            | Role::FrameDelta
-            | Role::FrameIndex
-            | Role::FrameRate
-            | Role::TimeJump
-            | Role::TickProgress => {
-                Err(utils::unsupported_error!("the tests give no {role:?} yet"))
-            }
-            Role::Seed
-            | Role::Mask
-            | Role::Intensity
-            | Role::RequestExit
-            | Role::Finished
-            | Role::SurfaceNormal
-            | Role::MotionVectors
-            | Role::Archetype(_) => Err(utils::internal_error!(
-                "a scene's caller passes its {role:?}, never the driver"
-            )),
-        }
-    };
+    let roles = |role: &InheritedRole| inputs.role_value(role);
     runtime
         .step_by::<Await>(
             simulation,

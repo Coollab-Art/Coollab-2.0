@@ -10,7 +10,7 @@ use std::marker::PhantomData;
 /// `index`. `data_type` is what the parent wires (Image for a subgraph image
 /// input, Buffer for a PerChannel channel); `role`, the part it plays, by
 /// which the driver fills the entry function's. Built via the typed
-/// `DtnParameter<T>`, or `DataGraph::role_parameter`.
+/// `DtnParameter<T>`, or a `DataGraph`'s role parameters.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnParameterDyn {
     pub index: usize,

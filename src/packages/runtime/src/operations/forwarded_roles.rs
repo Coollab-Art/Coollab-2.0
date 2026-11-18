@@ -4,7 +4,7 @@ use crate::prelude::*;
 /// What a container passes the bodies it calls besides their positional
 /// arguments: its own pins of the inherited roles they read (a scene's
 /// render size), and, per callee, which of them fill its role parameters,
-/// in order (`248-Scenes Declare Slots.md`).
+/// in order (`249-Role Parameters.md`).
 #[derive(Debug, Clone, Default, Hash, InputPins)]
 pub struct ForwardedRoles {
     pub inputs: Vec<UntypedInputPin>,

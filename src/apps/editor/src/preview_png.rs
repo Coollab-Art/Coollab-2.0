@@ -27,9 +27,12 @@ use utils::{ImageSize, Result};
 /// it outside the Gpu lane, then renders again.
 async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u8>> {
     task.progress().set_status("rendering");
+    // Once: a render again after a load must find what the last one asked.
+    let date = runtime::wall_clock_date();
     // Held until the render after them, which finds their results.
     let mut held_jobs = None;
     let readback = loop {
+        let date = date.clone();
         let rendered = task
             .gpu(
                 move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingReadback>> {
@@ -44,7 +47,13 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             .fix("wait for the preview to compile")
                     })?;
                     runtime
-                        .render::<Await>(simulation, blackboard, &role_values(size), size, None)?
+                        .render::<Await>(
+                            simulation,
+                            blackboard,
+                            &role_values(size, date),
+                            size,
+                            None,
+                        )?
                         .try_map(|image| {
                             let image = image.ok_or_else(|| {
                                 user_error!(

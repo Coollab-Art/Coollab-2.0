@@ -35,6 +35,57 @@ pub fn contains_keyword(text: &str, keyword: &str) -> bool {
     false
 }
 
+/// `code` with each character of its `//` and `/* */` comments a space, its
+/// line breaks kept: every other character stays at its line and column, and
+/// no two words a comment separated are joined.
+pub fn blank_comments(code: &str) -> String {
+    enum State {
+        Code,
+        LineComment,
+        BlockComment,
+    }
+
+    let mut state = State::Code;
+    let mut blanked = String::with_capacity(code.len());
+    let mut chars = code.chars().peekable();
+    while let Some(character) = chars.next() {
+        match state {
+            // The guards' `next_if_eq` consume the second marker char (`/`, `*`) so it isn't re-examined - e.g. the
+            // `*` of `/*` must not later be mistaken for the `*` of a closing `*/`.
+            State::Code => match character {
+                '/' if chars.next_if_eq(&'/').is_some() => {
+                    blanked.push_str("  ");
+                    state = State::LineComment;
+                }
+                '/' if chars.next_if_eq(&'*').is_some() => {
+                    blanked.push_str("  ");
+                    state = State::BlockComment;
+                }
+                _ => blanked.push(character),
+            },
+            State::LineComment => {
+                if character == '\n' {
+                    blanked.push('\n');
+                    state = State::Code;
+                } else {
+                    blanked.push(' ');
+                }
+            }
+            State::BlockComment => {
+                if character == '*' && chars.next_if_eq(&'/').is_some() {
+                    blanked.push_str("  ");
+                    state = State::Code;
+                } else if character == '\n' {
+                    blanked.push('\n');
+                } else {
+                    blanked.push(' ');
+                }
+            }
+        }
+    }
+    blanked
+}
+
 fn is_word_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }

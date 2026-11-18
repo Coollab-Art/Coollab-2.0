@@ -62,6 +62,7 @@ mod glsl_uniform_block;
 mod load_file;
 mod parsing;
 mod plug_inputs;
+mod roles;
 #[cfg(test)]
 mod test_utils;
 mod uniform_field;
@@ -75,8 +76,9 @@ pub mod renderer_3d;
 pub mod shader_interface;
 pub mod text;
 
-pub use callee::{Callee, CompileFuture, Compiled, role_input};
+pub use callee::{Callee, CompileFuture, Compiled};
 pub use compile::{compile, expand};
 pub use convert::convert_to_if_needed;
 pub use glsl_uniform_block::{BuiltinUniform, GlslUniformBlock, reads_builtin};
 pub use plug_inputs::*;
+pub use roles::{RoleProducers, connect_role_inputs, declare_role_parameters, role_input};

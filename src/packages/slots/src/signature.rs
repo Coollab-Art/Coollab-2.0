@@ -1,6 +1,6 @@
 use crate::{
-    Archetype, ArchetypePart, Domain, Encoding, OptionId, Role, Shape, Side, SlotId, SlotType,
-    TypeKind,
+    Archetype, ArchetypePart, Domain, Encoding, InheritedRole, OptionId, Role, Shape, Side, SlotId,
+    SlotType, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -202,17 +202,17 @@ impl Signature {
     fn verify_role(&self, slot_type: &SlotType, role: &Role, side: Side) -> Result<()> {
         if !role.accepts(slot_type) {
             return Err(user_error!(
-                "a {slot_type:?} slot cannot play the {role:?} role"
+                "a {slot_type:?} slot cannot play the {role} role"
             ));
         }
         if let Some(expected) = role.side()
             && expected != side
         {
             return Err(user_error!(
-                "the {role:?} role is played by an {expected:?}, not an {side:?}"
+                "the {role} role is played by an {expected:?}, not an {side:?}"
             ));
         }
-        if let Role::RenderSize { for_outputs } = role {
+        if let Role::Inherited(InheritedRole::RenderSize { for_outputs }) = role {
             let image_outputs: Vec<&SlotId> = self
                 .outputs
                 .iter()
@@ -552,7 +552,7 @@ mod tests {
 
     #[test]
     fn a_role_must_accept_its_slots_type_and_side() {
-        let time = number("time").with_role(Role::CurrentTime);
+        let time = number("time").with_role(Role::Inherited(InheritedRole::CurrentTime));
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
         let finished =
@@ -609,9 +609,9 @@ mod tests {
                 SlotType::single(TypeKind::ImageSize),
                 vec![Encoding::ImageSize(IntWidth::I32)],
             )
-            .with_role(Role::RenderSize {
+            .with_role(Role::Inherited(InheritedRole::RenderSize {
                 for_outputs: outputs,
-            })
+            }))
         };
         assert!(signature(vec![size(vec![id("image")])]).verify().is_ok());
         assert!(signature(vec![size(vec![])]).verify().is_ok());

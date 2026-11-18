@@ -62,7 +62,7 @@ pub(crate) struct IsfParameters {
     pub inputs: HashMap<String, OutputPin<TypedAtConstruction>>,
     pub render_size: OutputPin<DtyImageSize>,
     /// Declared only when the code reads `DATE`.
-    pub current_date: Option<OutputPin<TypedAtConstruction>>,
+    pub current_date: Option<OutputPin<DtyDate>>,
 }
 
 /// Applies only the fixes that don't need the image names. The image-call expansion
@@ -219,7 +219,6 @@ fn build_shader_code(
     graph: &mut IrGraph,
     id_scope: &str,
 ) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
-    let input_producers = &parameters.inputs;
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
@@ -227,13 +226,13 @@ fn build_shader_code(
     add_builtin_isf_uniforms(
         combined_code,
         id_scope,
-        parameters.current_date.clone(),
+        parameters.current_date,
         &mut uniform_block,
         graph,
     )?;
     add_isf_variable_inputs(
         isf,
-        input_producers,
+        &parameters.inputs,
         &mut code_builder,
         &mut uniform_block,
         graph,
@@ -241,7 +240,7 @@ fn build_shader_code(
 
     add_isf_image_inputs(
         isf,
-        input_producers,
+        &parameters.inputs,
         &mut code_builder,
         &mut shared_image_entries,
     )?;

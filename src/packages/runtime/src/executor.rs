@@ -16,7 +16,7 @@ use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use slots::Role;
+use slots::InheritedRole;
 use slots::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -56,8 +56,8 @@ pub struct Runtime {
 /// What the driver gives for each role the entry function reads: asked
 /// once per role parameter, so a scene reading no render size is never given
 /// one. Each driver answers every inherited role, giving an error for one it
-/// has no value of (`248-Scenes Declare Slots.md`).
-pub type RoleValues<'a> = &'a dyn Fn(&Role) -> Result<Value>;
+/// has no value of (`249-Role Parameters.md`).
+pub type RoleProvider<'a> = &'a dyn Fn(&InheritedRole) -> Result<Value>;
 
 impl Runtime {
     pub fn new<W>(window: W, window_size: ImageSize) -> Result<Self>
@@ -378,7 +378,7 @@ impl Runtime {
         &mut self,
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let real_delta = simulation.take_real_delta();
@@ -399,7 +399,7 @@ impl Runtime {
         simulation: &mut Simulation,
         variables: &mut dyn VariableStore,
         real_delta: Duration,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
@@ -445,7 +445,7 @@ impl Runtime {
 
     /// Renders `simulation` as its last step left it, given what `roles`
     /// gives (an export answers the render size with its own), fitted to
-    /// `fit_to`; `None` for a graph with no output node, which has no
+    /// `fit_to`, the sink's size, usually the size `roles` gives; `None` for a graph with no output node, which has no
     /// image to show - or, [`LiveEvaluation::Loading`], none to show yet.
     /// What degrades the render is dropped: the warnings shown are the
     /// step's (`Simulation::warnings`). Publishes no op output, and what it
@@ -459,7 +459,7 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         fit_to: ImageSize,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
@@ -468,7 +468,7 @@ impl Runtime {
         // Enforce the invariant that the graph always outputs an image at the
         // requested size. Data-source nodes (LoadImage, VideoPlayer) and ISF
         // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
-        // them into render_size here, in one place, instead of injecting a resize node
+        // them into `fit_to` here, in one place, instead of injecting a resize node
         // into the graph, kept like an op's output so a still graph resizes it once.
         // See `81-Render Size at the Output Boundary.md`.
         let fit_to_render_size = ResizeBehaviour {
@@ -499,7 +499,7 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<Value>>> {
         self.render_entry::<M, _>(
@@ -522,7 +522,7 @@ impl Runtime {
         &mut self,
         simulation: &Simulation,
         variables: &dyn VariableStore,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
         finish_output: impl FnOnce(Option<PulledOutput>, &mut FrameContext<'_>) -> Result<T>,
     ) -> Result<M::Outcome<T>> {

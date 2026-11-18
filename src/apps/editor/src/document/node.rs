@@ -7,7 +7,7 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
-use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, RoleScope};
+use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, Role};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -181,12 +181,7 @@ impl GraphNode {
         self.interface
             .iter()
             .flat_map(|interface| interface.inputs.iter())
-            .filter(|pin| {
-                !pin.contract
-                    .role
-                    .as_ref()
-                    .is_some_and(|role| role.scope() == RoleScope::Inherited)
-            })
+            .filter(|pin| !pin.contract.role.as_ref().is_some_and(Role::is_inherited))
     }
 
     /// The pins it outputs; none while its interface is unknown.

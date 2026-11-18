@@ -10,7 +10,7 @@ pub use state::CallPath;
 pub use state::PullKind;
 pub(crate) use state::{SimulationState, StateAccess};
 
-use crate::RoleValues;
+use crate::RoleProvider;
 use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
@@ -18,6 +18,7 @@ use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use call_pull::{CallPull, StoreAccess};
 use loaded_function::LoadedFunction;
+use slots::Role;
 use utils::ignore_poison;
 use variables::prelude::Blackboard;
 
@@ -177,7 +178,7 @@ impl LoadedModule {
     pub(crate) fn step_entry(
         &self,
         state: &mut SimulationState,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let arguments = self.entry_arguments(roles)?;
@@ -190,7 +191,7 @@ impl LoadedModule {
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
-        roles: RoleValues<'_>,
+        roles: RoleProvider<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Pulled> {
         let arguments = self.entry_arguments(roles)?;
@@ -199,8 +200,8 @@ impl LoadedModule {
 
     /// The entry function's arguments: for each parameter it reads, what
     /// `roles` gives for the parameter's role, keyed by its value. A
-    /// parameter with no role is one no driver can give.
-    fn entry_arguments(&self, roles: RoleValues<'_>) -> Result<Vec<CallArgument>> {
+    /// parameter with no role, or a local one, is one no driver can give.
+    fn entry_arguments(&self, roles: RoleProvider<'_>) -> Result<Vec<CallArgument>> {
         let function = &self.function(self.module.entry())?.function;
         let count = function
             .parameters
@@ -216,14 +217,18 @@ impl LoadedModule {
                         data: None,
                     });
                 };
-                let role = parameter.role.as_ref().with_internal_context(|| {
-                    format!("the entry function's parameter {index} plays no role, so no driver can give it")
-                })?;
-                let value = roles(role).with_context(|| format!("giving the {role:?}"))?;
+                let role = parameter
+                    .role
+                    .as_ref()
+                    .and_then(Role::inherited)
+                    .with_internal_context(|| {
+                        format!("the entry function's parameter {index} plays no inherited role, so no driver can give it")
+                    })?;
+                let value = roles(role).with_context(|| format!("giving the {role}"))?;
                 let given = DataType::of_value(&value);
                 if !given.plugs_into(&parameter.data_type) {
                     return Err(internal_error!(
-                        "the {role:?} given is a {given}, but the entry function reads a {}",
+                        "the {role} given is a {given}, but the entry function reads a {}",
                         parameter.data_type
                     ));
                 }
