@@ -4,6 +4,7 @@
 
 use super::{Document, NodeId};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use runtime::operations::UpdateRate;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use utils::{OptionExt, Result};
@@ -72,6 +73,9 @@ impl Document {
                 instance_label: node.payload.instance_label().to_owned(),
                 authored_id: id.authored_id(),
                 scene: node.payload.scene(),
+                // TODO(Time) the node's inspector sets it, saved in the
+                // document.
+                update_rate: UpdateRate::EveryFrame,
             })
             .collect();
 

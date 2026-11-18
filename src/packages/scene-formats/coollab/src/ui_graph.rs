@@ -10,7 +10,7 @@ use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
-use runtime::operations::AuthoredId;
+use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
 use std::collections::HashMap;
@@ -32,6 +32,8 @@ pub struct UiNode {
     pub authored_id: AuthoredId,
     /// The scene it places.
     pub scene: SceneId,
+    /// How often it steps its scene.
+    pub update_rate: UpdateRate,
 }
 
 /// A wire, from a node's output to a named input pin of another.
@@ -106,6 +108,8 @@ fn add_node(
     let ui_node = node_at(ui_graph, index)?;
     let (mut node, warnings) = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
     node.placed_by = Some(ui_node.authored_id);
+    // Before it is added, which forwards the clock a fixed rate ticks on.
+    node.set_update_rate(ui_node.update_rate);
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // No node name in these errors: `build_data_graph` adds it.
@@ -295,6 +299,7 @@ void main() {
             instance_label: instance_label.into(),
             authored_id: AuthoredId(utils::stable_hash(instance_label)),
             scene,
+            update_rate: UpdateRate::EveryFrame,
         }
     }
 
