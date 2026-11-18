@@ -247,10 +247,10 @@ impl Operation {
         for_each_operation!(self, op => matches!(op.traits().keying, Keying::Plan(_)))
     }
 
-    /// See `Planner::changes_state`: never for an op making no call.
-    pub(crate) fn changes_state(&self) -> bool {
+    /// See `Planner::plan_changes_state`: never for an op making no call.
+    pub(crate) fn plan_changes_state(&self) -> bool {
         for_each_operation!(self, op => match op.traits().keying {
-            Keying::Plan(planner) => (planner.changes_state)(op),
+            Keying::Plan(planner) => (planner.plan_changes_state)(op),
             Keying::Kind(_) => false,
         })
     }
@@ -296,8 +296,8 @@ impl Operation {
             Keying::Plan(planner) => (planner.argument_pins)(op),
             Keying::Kind(_) => return Vec::new(),
         });
-        // Each argument pin taken out once: a plan input fed what an argument
-        // is stays one (a fixed-rate call's current time).
+        // One occurrence per argument pin: an operand both an argument and a
+        // plan input (a fixed-rate call's current time) stays a plan input.
         let mut inputs = self.inputs();
         for pin in argument_pins {
             if let Some(index) = inputs.iter().position(|from| *from == pin) {

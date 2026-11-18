@@ -2,8 +2,8 @@ use crate::clock::Clock;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use slots::ClockRole;
 use slots::prelude::{DurationValue, NormalizedValue, TimePointValue, Value};
+use slots::{ClockRole, InheritedRole, Role};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -34,118 +34,133 @@ pub struct OpCall {
 }
 
 /// How often a call steps its callee.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateRate {
     /// Once per step of its caller.
-    #[default]
     EveryFrame,
-    /// Once per `period` of its caller's clock (`FixedRate`).
-    Fixed {
-        period: Duration,
-        max_ticks_per_frame: Option<NonZeroU32>,
-    },
+    Fixed(TickRate),
 }
 
-impl UpdateRate {
-    /// `hertz` ticks per second, at most 4 per live frame: a guess, until
-    /// measured.
-    pub fn fixed_at(hertz: f64) -> Result<Self> {
-        let period = Duration::try_from_secs_f64(1.0 / hertz)
+/// A fixed rate a call ticks its callee at, on its caller's clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TickRate {
+    /// Between two ticks: one over the rate. Never zero.
+    period: Duration,
+    /// How many ticks a live frame runs at most, falling behind past it -
+    /// time slows - rather than taking ever longer; `None` runs every tick
+    /// due. Every tick due runs when awaited (exports, tests).
+    max_ticks_per_frame: Option<NonZeroU32>,
+}
+
+impl TickRate {
+    pub fn new(period: Duration, max_ticks_per_frame: Option<NonZeroU32>) -> Result<Self> {
+        if period.is_zero() {
+            return Err(internal_error!("a fixed rate ticks a period of zero apart"));
+        }
+        Ok(Self {
+            period,
+            max_ticks_per_frame,
+        })
+    }
+
+    /// `rate_in_hertz` ticks per second, at most 4 per live frame.
+    pub fn at(rate_in_hertz: f64) -> Result<Self> {
+        let period = Duration::try_from_secs_f64(1.0 / rate_in_hertz)
             .ok()
             .filter(|period| !period.is_zero())
-            .with_context(|| format!("an update rate of {hertz} Hz"))
+            .with_context(|| format!("an update rate of {rate_in_hertz} Hz is not supported"))
             .fix("give a rate above 0 Hz")?;
-        Ok(Self::Fixed {
-            period,
-            max_ticks_per_frame: NonZeroU32::new(4),
-        })
+        // TODO(Time) the cap is a guess: measure it.
+        Self::new(period, NonZeroU32::new(4))
+    }
+
+    pub fn period(&self) -> Duration {
+        self.period
+    }
+
+    fn period_in_nanoseconds(&self) -> i64 {
+        DurationValue::from_duration(self.period).0
+    }
+
+    /// The ticks due by `now_in_nanoseconds`, each its clock, and the
+    /// schedule after them: the first one at `now_in_nanoseconds` when there
+    /// is none yet, or after a jump. Live, past `max_ticks_per_frame`, the
+    /// ticks still due are dropped: the call falls behind.
+    fn ticks_due(
+        &self,
+        schedule: Option<TickSchedule>,
+        now_in_nanoseconds: i64,
+        jumped: bool,
+        mode: ModeKind,
+    ) -> (Vec<Clock>, TickSchedule) {
+        let max_ticks = match mode {
+            ModeKind::Live => self.max_ticks_per_frame,
+            ModeKind::Await => None,
+        };
+        let period_in_nanoseconds = self.period_in_nanoseconds();
+        let frame_rate_in_hertz = 1.0 / self.period.as_secs_f64();
+        let mut schedule = match schedule {
+            Some(schedule) if !jumped => schedule,
+            _ => TickSchedule {
+                next_tick_in_nanoseconds: now_in_nanoseconds,
+                next_frame_index: 0,
+            },
+        };
+        let mut due = Vec::new();
+        while schedule.next_tick_in_nanoseconds <= now_in_nanoseconds
+            && max_ticks.is_none_or(|max_ticks| due.len() < max_ticks.get() as usize)
+        {
+            let first = schedule.next_frame_index == 0;
+            due.push(Clock {
+                current_time_in_nanoseconds: schedule.next_tick_in_nanoseconds,
+                frame_delta: if first { Duration::ZERO } else { self.period },
+                frame_index: schedule.next_frame_index,
+                frame_rate_in_hertz,
+                time_jump: jumped && due.is_empty(),
+            });
+            schedule.next_tick_in_nanoseconds += period_in_nanoseconds;
+            schedule.next_frame_index += 1;
+        }
+        // The ticks dropped: the next one falls now, already due, and the
+        // frame shows the last one fully advanced.
+        if schedule.next_tick_in_nanoseconds <= now_in_nanoseconds {
+            schedule.next_tick_in_nanoseconds = now_in_nanoseconds;
+        }
+        (due, schedule)
+    }
+
+    /// How far between its last tick and its next one `now_in_nanoseconds`
+    /// falls, in [0, 1]: fully advanced before any tick.
+    fn tick_progress(&self, schedule: Option<TickSchedule>, now_in_nanoseconds: i64) -> f64 {
+        let Some(schedule) = schedule else {
+            return Clock::FULLY_ADVANCED_TICK_PROGRESS.0;
+        };
+        let period_in_nanoseconds = self.period_in_nanoseconds();
+        let last_tick = schedule.next_tick_in_nanoseconds - period_in_nanoseconds;
+        ((now_in_nanoseconds - last_tick) as f64 / period_in_nanoseconds as f64).clamp(0.0, 1.0)
     }
 }
 
 /// A call stepping its callee at a rate of its own: each frame, the ticks
 /// due on its caller's clock, each a step of its callee's step half on the
-/// tick's clock, then its output on the frame's (`250-Clock Roles.md`).
+/// tick's clock - given to the callee's parameters playing a part of the
+/// clock - then its output on the frame's, with its `tick_progress`
+/// (`251-Fixed-Rate Calls.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct FixedRate {
-    /// Between two ticks: one over the rate.
-    pub period: Duration,
-    /// How many ticks a live frame runs at most, falling behind past it -
-    /// time slows - rather than taking ever longer; `None` runs every tick
-    /// due. Every tick due runs when awaited (exports, tests).
-    pub max_ticks_per_frame: Option<NonZeroU32>,
+    pub rate: TickRate,
     /// The caller's clock, which the ticks are scheduled on.
     pub current_time: InputPin<DtyTimePoint>,
     pub time_jump: InputPin<DtyEvent>,
-    /// The callee's parameters playing a part of the clock, by index: its
-    /// ticks give them the tick's clock, its output the frame's (the pin's).
-    pub clock_parameters: Vec<(usize, ClockRole)>,
-    /// The callee's parameters playing `tick_progress`, which the call gives.
-    pub tick_progress_parameters: Vec<usize>,
 }
 
-/// When a fixed-rate call ticks next, kept by the simulation under the
-/// call's path and position, carried over a recompile.
+/// When a fixed-rate call ticks next, kept with its callee's steps
+/// (`CallSteps`), carried over a recompile.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TickSchedule {
     /// When the next tick falls, on the caller's clock.
     next_tick_in_nanoseconds: i64,
-    /// How many ticks ran: the next one's frame index.
-    ticks: i64,
-}
-
-impl FixedRate {
-    /// The ticks due by `now`, each its clock, and the schedule after them:
-    /// the first one at `now` when there is none yet, or after a jump. Past
-    /// `cap`, the ticks still due are dropped: the call falls behind.
-    fn ticks_due(
-        &self,
-        schedule: Option<TickSchedule>,
-        now: i64,
-        jumped: bool,
-        cap: Option<u32>,
-    ) -> (Vec<Clock>, TickSchedule) {
-        let period = DurationValue::from_duration(self.period).0.max(1);
-        let frame_rate_in_hertz = 1.0 / self.period.as_secs_f64();
-        let mut schedule = match schedule {
-            Some(schedule) if !jumped => schedule,
-            _ => TickSchedule {
-                next_tick_in_nanoseconds: now,
-                ticks: 0,
-            },
-        };
-        let mut ticks = Vec::new();
-        while schedule.next_tick_in_nanoseconds <= now
-            && cap.is_none_or(|cap| ticks.len() < cap as usize)
-        {
-            let first = schedule.ticks == 0;
-            ticks.push(Clock {
-                current_time_in_nanoseconds: schedule.next_tick_in_nanoseconds,
-                frame_delta: if first { Duration::ZERO } else { self.period },
-                frame_index: schedule.ticks,
-                frame_rate_in_hertz,
-                time_jump: jumped && ticks.is_empty(),
-            });
-            schedule.next_tick_in_nanoseconds += period;
-            schedule.ticks += 1;
-        }
-        // The ticks dropped: the next one falls now, already due, and the
-        // frame shows the last one fully advanced.
-        if schedule.next_tick_in_nanoseconds <= now {
-            schedule.next_tick_in_nanoseconds = now;
-        }
-        (ticks, schedule)
-    }
-
-    /// How far between its last tick and its next one `now` falls, in
-    /// [0, 1]: fully advanced before any tick.
-    fn tick_progress(&self, schedule: Option<TickSchedule>, now: i64) -> f64 {
-        let Some(schedule) = schedule else {
-            return Clock::TICK_PROGRESS.0;
-        };
-        let period = DurationValue::from_duration(self.period).0.max(1);
-        let last_tick = schedule.next_tick_in_nanoseconds - period;
-        ((now - last_tick) as f64 / period as f64).clamp(0.0, 1.0)
-    }
+    next_frame_index: i64,
 }
 
 impl OpCall {
@@ -173,45 +188,46 @@ impl OpCall {
         let pins: Vec<PlannedArgument> = (0..self.arguments.len())
             .map(PlannedArgument::Pin)
             .collect();
-        let Some(rate) = &self.fixed_rate else {
+        let Some(fixed_rate) = &self.fixed_rate else {
             return Ok(CallPlan::calls(
                 Key::of(&()),
                 vec![PlannedCall::whole(Self::FUNCTION_CALLEE, pins)],
                 Some(0),
             ));
         };
-        let TimePointValue(now) = ctx.resolve(&rate.current_time)?;
-        let mut schedule = ctx.tick_schedule();
-        let mut ticks = Vec::new();
-        if ctx.pull_kind() == PullKind::Step {
-            let jumped = ctx.resolve(&rate.time_jump)?.triggered();
-            let cap = match ctx.mode() {
-                ModeKind::Live => rate.max_ticks_per_frame.map(NonZeroU32::get),
-                ModeKind::Await => None,
-            };
-            let (clocks, next) = rate.ticks_due(schedule, now, jumped, cap);
-            ctx.set_tick_schedule(next)?;
-            schedule = Some(next);
-            ticks = clocks
-                .iter()
-                .map(|clock| PlannedCall {
-                    callee: Self::FUNCTION_CALLEE,
-                    arguments: with_given(&pins, rate.clock_parameters.iter().map(
-                        |&(index, role)| (index, clock.value_of(role)),
-                    )),
-                    half: CallHalf::Step,
-                })
-                .collect();
+        // The callee's parameters playing a part of the clock, and those
+        // playing `tick_progress`, by index.
+        let mut clock_parameters = Vec::new();
+        let mut tick_progress_parameters = Vec::new();
+        for (&index, parameter) in ctx.callee_parameters(Self::FUNCTION_CALLEE)? {
+            match parameter.role.as_ref().and_then(Role::inherited) {
+                Some(InheritedRole::Clock(role)) => clock_parameters.push((index, *role)),
+                Some(InheritedRole::TickProgress) => tick_progress_parameters.push(index),
+                Some(InheritedRole::CurrentDate | InheritedRole::RenderSize { .. }) | None => {}
+            }
         }
-        let progress = Value::Normalized(NormalizedValue(rate.tick_progress(schedule, now)));
+        let TimePointValue(now_in_nanoseconds) = ctx.resolve(&fixed_rate.current_time)?;
+        let (ticks, schedule) = match ctx.pull_kind() {
+            PullKind::Step => plan_ticks(
+                fixed_rate,
+                ctx,
+                &pins,
+                &clock_parameters,
+                now_in_nanoseconds,
+            )?,
+            PullKind::Render => (Vec::new(), ctx.tick_schedule()?),
+        };
+        let progress = Value::Normalized(NormalizedValue(
+            fixed_rate.rate.tick_progress(schedule, now_in_nanoseconds),
+        ));
         let output = PlannedCall {
             callee: Self::FUNCTION_CALLEE,
-            arguments: with_given(
+            arguments: with_values(
                 &pins,
-                rate.tick_progress_parameters
-                    .iter()
-                    .map(|&index| (index, progress.clone())),
-            ),
+                tick_progress_parameters
+                    .into_iter()
+                    .map(|index| (index, progress.clone())),
+            )?,
             half: CallHalf::Output,
         };
         let mut plan = CallPlan::calls(Key::of(&()), vec![output], Some(0));
@@ -220,21 +236,51 @@ impl OpCall {
     }
 }
 
-/// `pins`, but for the arguments `given` by index, each its value.
-fn with_given(
+/// In a step, the ticks due by `now_in_nanoseconds`, each a call of the
+/// callee's step half giving its `clock_parameters` the tick's clock; and the
+/// schedule after them, which it keeps.
+fn plan_ticks(
+    fixed_rate: &FixedRate,
+    ctx: &mut PlanContext<'_>,
     pins: &[PlannedArgument],
-    given: impl IntoIterator<Item = (usize, Value)>,
-) -> Vec<PlannedArgument> {
+    clock_parameters: &[(usize, ClockRole)],
+    now_in_nanoseconds: i64,
+) -> Result<(Vec<PlannedCall>, Option<TickSchedule>)> {
+    let jumped = ctx.resolve(&fixed_rate.time_jump)?.triggered();
+    let (clocks, next) =
+        fixed_rate
+            .rate
+            .ticks_due(ctx.tick_schedule()?, now_in_nanoseconds, jumped, ctx.mode());
+    ctx.set_tick_schedule(next)?;
+    let ticks = clocks
+        .iter()
+        .map(|clock| {
+            let clock_values = clock_parameters
+                .iter()
+                .map(|&(index, role)| (index, clock.value_of(role)));
+            Ok(PlannedCall {
+                callee: OpCall::FUNCTION_CALLEE,
+                arguments: with_values(pins, clock_values)?,
+                half: CallHalf::Tick,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok((ticks, Some(next)))
+}
+
+/// `pins`, but for the arguments given `values` by index.
+fn with_values(
+    pins: &[PlannedArgument],
+    values: impl IntoIterator<Item = (usize, Value)>,
+) -> Result<Vec<PlannedArgument>> {
     let mut arguments = pins.to_vec();
-    for (index, value) in given {
-        if let Some(argument) = arguments.get_mut(index) {
-            *argument = PlannedArgument::Data(KeyedData {
-                key: Key::of(&value),
-                data: Data::Value(value),
-            });
-        }
+    for (index, value) in values {
+        let argument = arguments
+            .get_mut(index)
+            .with_internal_context(|| format!("the call has no argument {index}"))?;
+        *argument = PlannedArgument::Data(KeyedData::of_value(value));
     }
-    arguments
+    Ok(arguments)
 }
 
 impl Execute for OpCall {
@@ -255,8 +301,11 @@ impl OpTraits for OpCall {
             callees: |op, _| Ok(Callees::Fixed(vec![op.function])),
             argument_pins: |op| op.arguments.iter().map(|argument| argument.from).collect(),
             forwarded_roles: |_| None,
+            // The schedule its plan reads moves only with its current time
+            // and its jump, which key it already, and reaches its output
+            // call's key through the tick progress it gives.
             reads_state: false,
-            changes_state: |op| op.fixed_rate.is_some(),
+            plan_changes_state: |op| op.fixed_rate.is_some(),
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,
@@ -302,21 +351,18 @@ mod tests {
     const PERIOD_IN_NANOSECONDS: i64 = 100_000_000;
 
     /// 10 Hz.
-    fn ten_hertz() -> FixedRate {
-        FixedRate {
-            period: Duration::from_nanos(PERIOD_IN_NANOSECONDS as u64),
-            max_ticks_per_frame: None,
-            current_time: InputPin::new(Operand::Parameter(0)),
-            time_jump: InputPin::new(Operand::Parameter(1)),
-            clock_parameters: vec![],
-            tick_progress_parameters: vec![],
-        }
+    fn ten_hertz() -> TickRate {
+        TickRate::new(
+            Duration::from_nanos(PERIOD_IN_NANOSECONDS as u64),
+            NonZeroU32::new(4),
+        )
+        .unwrap()
     }
 
-    fn schedule(next_tick_in_nanoseconds: i64, ticks: i64) -> Option<TickSchedule> {
+    fn schedule(next_tick_in_nanoseconds: i64, next_frame_index: i64) -> Option<TickSchedule> {
         Some(TickSchedule {
             next_tick_in_nanoseconds,
-            ticks,
+            next_frame_index,
         })
     }
 
@@ -330,9 +376,12 @@ mod tests {
     /// The first step ticks at once, on its frame's time: frame 0, no delta.
     #[test]
     fn the_first_tick_falls_on_the_first_step() {
-        let (ticks, next) = ten_hertz().ticks_due(None, 5, false, None);
+        let (ticks, next) = ten_hertz().ticks_due(None, 5, false, ModeKind::Await);
         assert_eq!(times(&ticks), [5]);
-        assert_eq!((ticks[0].frame_index, ticks[0].frame_delta), (0, Duration::ZERO));
+        assert_eq!(
+            (ticks[0].frame_index, ticks[0].frame_delta),
+            (0, Duration::ZERO)
+        );
         assert_eq!(next.next_tick_in_nanoseconds, 5 + PERIOD_IN_NANOSECONDS);
     }
 
@@ -341,12 +390,21 @@ mod tests {
     #[test]
     fn a_frame_runs_the_ticks_due_by_its_time() {
         let rate = ten_hertz();
-        let (ticks, _) = rate.ticks_due(schedule(100_000_000, 1), 50_000_000, false, None);
+        let (ticks, _) =
+            rate.ticks_due(schedule(100_000_000, 1), 50_000_000, false, ModeKind::Await);
         assert!(ticks.is_empty());
-        let (ticks, next) = rate.ticks_due(schedule(100_000_000, 1), 250_000_000, false, None);
+        let (ticks, next) = rate.ticks_due(
+            schedule(100_000_000, 1),
+            250_000_000,
+            false,
+            ModeKind::Await,
+        );
         assert_eq!(times(&ticks), [100_000_000, 200_000_000]);
         assert_eq!(
-            ticks.iter().map(|tick| tick.frame_index).collect::<Vec<_>>(),
+            ticks
+                .iter()
+                .map(|tick| tick.frame_index)
+                .collect::<Vec<_>>(),
             [1, 2]
         );
         assert!(ticks.iter().all(|tick| tick.frame_delta == rate.period));
@@ -359,7 +417,7 @@ mod tests {
     fn past_its_cap_a_frame_falls_behind() {
         let rate = ten_hertz();
         let now = 1_000_000_000;
-        let (ticks, next) = rate.ticks_due(schedule(100_000_000, 1), now, false, Some(4));
+        let (ticks, next) = rate.ticks_due(schedule(100_000_000, 1), now, false, ModeKind::Live);
         assert_eq!(ticks.len(), 4);
         assert_eq!(next.next_tick_in_nanoseconds, now);
         assert_eq!(rate.tick_progress(Some(next), now), 1.0);
@@ -368,7 +426,8 @@ mod tests {
     /// A jump starts the ticks again at its time, the first one telling it.
     #[test]
     fn a_jump_ticks_again_from_its_time() {
-        let (ticks, _) = ten_hertz().ticks_due(schedule(600_000_000, 6), 300_000_000, true, None);
+        let (ticks, _) =
+            ten_hertz().ticks_due(schedule(600_000_000, 6), 300_000_000, true, ModeKind::Await);
         assert_eq!(times(&ticks), [300_000_000]);
         assert!(ticks[0].time_jump);
         assert_eq!(ticks[0].frame_index, 0);
@@ -377,7 +436,10 @@ mod tests {
     #[test]
     fn the_tick_progress_is_how_far_the_frame_falls_between_two_ticks() {
         let rate = ten_hertz();
-        assert_eq!(rate.tick_progress(schedule(200_000_000, 2), 150_000_000), 0.5);
+        assert_eq!(
+            rate.tick_progress(schedule(200_000_000, 2), 150_000_000),
+            0.5
+        );
         assert_eq!(rate.tick_progress(None, 150_000_000), 1.0);
     }
 }

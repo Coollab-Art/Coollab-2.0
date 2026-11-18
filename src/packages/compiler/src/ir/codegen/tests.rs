@@ -4,6 +4,7 @@ use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
+use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue};
 use slots::{
@@ -11,7 +12,6 @@ use slots::{
     OutputSlot, OutputSlotContract, SlotId,
 };
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 use variables::prelude::VariableId;
 
 /// A minimal render pass writing into `attachment_images` (one color
@@ -1472,7 +1472,10 @@ fn codegens_float_to_uint_with_its_rounding() {
 
 /// A scene of a red image, compiled on its own, and its interface.
 fn red_scene() -> (Callee, Interface) {
-    let scene = callee_compiling(flat_color_initial(ColorValue::new(1., 0., 0., 1.)));
+    let scene = Callee::compiling(
+        "a scene",
+        flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
+    );
     let interface = Interface {
         inputs: vec![render_size_slot()],
         outputs: vec![output_slot("image", DataType::IMAGE)],
@@ -1508,7 +1511,9 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let (scene, interface) = red_scene();
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
-        let call = graph.add_forwarding(DtnCall::new("red", interface, scene.clone()).unwrap());
+        let call = graph.add_forwarding(
+            DtnCall::new("red", interface, scene.clone(), UpdateRate::EveryFrame).unwrap(),
+        );
         graph.set_output(call);
         codegen_blocking(&graph)
     };
@@ -1523,7 +1528,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
         let mut graph = DataGraph::new();
         let progress = graph.add_parameter::<DtyNumber>("progress");
         graph.set_output(progress);
-        callee_compiling(graph)
+        Callee::compiling("a scene", graph)
     };
     let mut graph = IrGraph::new();
     let mut call = DtnCall::new(
@@ -1537,6 +1542,7 @@ fn a_call_disagreeing_with_its_module_is_refused() {
             outputs: vec![output_slot("output", DataType::NUMBER)],
         },
         reads_a_float,
+        UpdateRate::EveryFrame,
     )
     .unwrap();
     call.input_pin("progress")
@@ -1554,8 +1560,10 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 fn two_calls_of_one_module_link_it_once() {
     let (scene, interface) = red_scene();
     let mut graph = DataGraph::new();
-    let first = graph.add_node(DtnCall::new("first", &interface, scene.clone()).unwrap());
-    graph.add_node(DtnCall::new("second", &interface, scene).unwrap());
+    let first = graph.add_node(
+        DtnCall::new("first", &interface, scene.clone(), UpdateRate::EveryFrame).unwrap(),
+    );
+    graph.add_node(DtnCall::new("second", &interface, scene, UpdateRate::EveryFrame).unwrap());
     graph.set_output(first);
     let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
@@ -1566,7 +1574,7 @@ fn two_calls_of_one_module_link_it_once() {
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, interface) = red_scene();
     let placed_by_one_node = |label: &str, scene: Callee| {
-        let mut call = DtnCall::new(label, &interface, scene).unwrap();
+        let mut call = DtnCall::new(label, &interface, scene, UpdateRate::EveryFrame).unwrap();
         call.placed_by = Some(AuthoredId(1));
         call
     };
@@ -1577,15 +1585,6 @@ fn two_calls_placed_by_one_node_are_refused() {
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
-/// A callee compiling `node`, unkeyed.
-fn callee_compiling(node: impl ErasedDataNode + 'static) -> Callee {
-    let node: Arc<dyn ErasedDataNode> = Arc::new(node);
-    Callee::new("a scene", None, move |task| {
-        let node = node.clone_box();
-        Box::pin(async move { crate::compile(node, task).await })
-    })
-}
-
 /// A callee's compile error is the error of the node that placed the call,
 /// which a UI points at.
 #[test]
@@ -1594,7 +1593,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
     let broken = Callee::new("a broken scene", None, |_| {
         Box::pin(async { Err(utils::user_error!("the scene is broken")) })
     });
-    let mut call = DtnCall::new("broken", &interface, broken).unwrap();
+    let mut call = DtnCall::new("broken", &interface, broken, UpdateRate::EveryFrame).unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
@@ -1615,7 +1614,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
             Ok((module, vec![utils::user_error!("it compiled degraded")]))
         })
     });
-    let mut call = DtnCall::new("degraded", &interface, degraded).unwrap();
+    let mut call = DtnCall::new("degraded", &interface, degraded, UpdateRate::EveryFrame).unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);

@@ -186,11 +186,7 @@ impl OpSwitcher {
     fn progress_argument(progress: f64) -> KeyedData {
         // The progress is keyed by its value, so the transition's ops run as
         // it moves and stop when it stops.
-        let progress = Value::Number(NumberValue(progress));
-        KeyedData {
-            key: Key::of(&progress),
-            data: Data::Value(progress),
-        }
+        KeyedData::of_value(Value::Number(NumberValue(progress)))
     }
 
     /// The scenes it shows this pull, and its transition while one runs: a
@@ -215,11 +211,7 @@ impl OpSwitcher {
         }
         // Scenes are generators (no parent inputs); the role pins it
         // forwards are appended to every call by `Operation::plan`.
-        let scene = |index: usize| PlannedCall {
-            callee: index,
-            half: CallHalf::Whole,
-            arguments: Vec::new(),
-        };
+        let scene = |index: usize| PlannedCall::whole(index, Vec::new());
         let mut calls = vec![scene(shown.incoming)];
         // What it shows: the scene selected, or the transition, which reads
         // the two scenes, while a crossfade runs.
@@ -228,16 +220,15 @@ impl OpSwitcher {
         if let (Some((outgoing, progress)), Some(_)) = (outgoing, &self.transition) {
             calls.push(scene(outgoing));
             output = calls.len();
-            calls.push(PlannedCall {
-                callee: self.transition_callee(),
-                half: CallHalf::Whole,
+            calls.push(PlannedCall::whole(
+                self.transition_callee(),
                 // (from: the outgoing scene, to: the incoming one, progress).
-                arguments: vec![
+                vec![
                     PlannedArgument::OutputOf(1),
                     PlannedArgument::OutputOf(0),
                     PlannedArgument::Data(Self::progress_argument(progress)),
                 ],
-            });
+            ));
         }
         // The progress keys the transition's output.
         let choice = Key::of(&(shown.incoming, outgoing.map(|(outgoing, _)| outgoing)));
@@ -289,7 +280,7 @@ impl OpTraits for OpSwitcher {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
-            changes_state: |_| true,
+            plan_changes_state: |_| true,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

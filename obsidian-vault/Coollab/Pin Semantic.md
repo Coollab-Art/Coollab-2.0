@@ -2,7 +2,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What exists instead today
 
-- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`), and so are the time, the frame delta, the frame index, the frame rate and the time jump, answered by the driver's clock (`250-Clock Roles.md`). Every container forwards the roles its bodies read.
+- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`), and so are the time, the frame delta, the frame index, the frame rate and the time jump, answered by the driver's clock (`250-Clock Roles.md`). Every container forwards the roles its bodies read. A call can step its callee at a fixed rate, and each call counts its own steps (`251-Fixed-Rate Calls.md`).
 
 ## What waits for it
 
@@ -11,13 +11,16 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 - The [[Image Switcher (Launchpad Node)]] back in the editor and the library (`224-Scenes as Called Functions.md`): its selection and its per-scene clocks become arguments of its calls, which removes the state it keeps of its own (`HACK(Switcher)`, `222-Flat Module.md`). Its "+" menu ([[Editor]]), whether `DtnSwitcher` splits into a data-level node and an atomic ([[Compiler]]), and the scene calls it puts in gated bodies (`231-Callees Compiled by the Compiler.md`) come with it. It is the first node needing structural state authored, which should not become a second `AuthoredNode` variant ([[Node Identity]]).
 - Whether a render takes the variables its step ran with, or none (`223-Step and Render.md`, [[Runtime]]); Date, [[Frame Index]] and [[Render Size]] as source nodes, or not nodes at all ([[Editor]]).
 - What a `Source` is, and the key system finished without special cases: a state read as a `State` source, audio as a `Stepped` one, the switcher's state gone ([[Runtime]]).
-- A per-scene update rate: fixed-timestep simulation, several updates per render ([[Fluid Simulation]], [[Runtime]]).
+- A node's update rate set in the editor: the node's inspector and a document field, which `UiNode::update_rate` waits for (`TODO(Time)` in `apps/editor/src/document/translation.rs`); a badge ("1 Hz") on a node whose scene steps slower than the preview.
+- Retime: a node turning a clock into a clock, accumulating `frame_delta x speed`.
+- Interpolation helpers: a node lerping a scene's last two states by `tick_progress`; reading the role is enough to build it by hand meanwhile.
+- The live tick cap's default (4 per frame, `UpdateRate::fixed_at`) is a guess until measured.
 
 ## What the runtime guarantees it (`243-Planned Calls.md`)
 
 - A call's state survives frames nothing pulls it: nothing prunes the states, the op memory or the switchers' states; only the memory of a call no step pulled goes, a cache. Histories are indexed by each call's own steps, so a hidden scene's past waits for it: a depth-2 read on its return sees `[last, previous]`.
 - A role parameter is keyed by its resolved value, and a callee that does not read an argument does not move its caller: a still image stays cached while time runs.
-- Stepping a call without pulling its output fits the planned calls (a planned call saying what is asked of it, a reachability from the sinks alone), not built. A call stepped N times a frame is one child pull per tick, decided as it is made, its caller keyed by its tick index; histories then count the call's own ticks, carried over with them.
+- A call stepped at a fixed rate runs its ticks while it is decided, each a pull of its callee's step half (`251-Fixed-Rate Calls.md`).
 - A query is an ordinary call feeding a plan input, computed before what depends on it, cached by what it reads, and published.
 - `Operand::Stored(key)` should be keyed by its value's hash, as a variable is today, not by a version local to one simulation's value store: the preview and an export would otherwise hold one key for two values, or lose the sharing between simulations.
 

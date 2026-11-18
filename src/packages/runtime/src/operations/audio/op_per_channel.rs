@@ -22,15 +22,16 @@ impl OpPerChannel {
         let calls = channels
             .into_iter()
             .enumerate()
-            .map(|(index, channel)| PlannedCall {
+            .map(|(index, channel)| {
                 // Called per channel, so each keeps its own state, and keyed
                 // per channel, so the body's ops run for each.
-                callee: index,
-                half: CallHalf::Whole,
-                arguments: vec![PlannedArgument::Data(KeyedData {
-                    key: Key::of(&(audio_key, index)),
-                    data: Data::Buffer(channel),
-                })],
+                PlannedCall::whole(
+                    index,
+                    vec![PlannedArgument::Data(KeyedData {
+                        key: Key::of(&(audio_key, index)),
+                        data: Data::Buffer(channel),
+                    })],
+                )
             })
             .collect();
         Ok(CallPlan::calls(Key::of(&count), calls, None))
@@ -78,7 +79,7 @@ impl OpTraits for OpPerChannel {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: false,
-            changes_state: |_| false,
+            plan_changes_state: |_| false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

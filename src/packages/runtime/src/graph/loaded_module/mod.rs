@@ -12,14 +12,14 @@ pub(crate) use state::{SimulationState, StateAccess};
 
 use crate::RoleProvider;
 use crate::graph::pin_resolver::CallArgument;
-use crate::graph::plan::CallHalf;
 use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
-use call_pull::{CallPull, StoreAccess};
+use call_pull::{CallPull, PullScope, StoreAccess};
 use loaded_function::LoadedFunction;
 use slots::Role;
+use std::collections::BTreeMap;
 use utils::ignore_poison;
 use variables::prelude::Blackboard;
 
@@ -106,6 +106,10 @@ impl LoadedModule {
             .with_internal_context(|| format!("the module has no function {id:?}"))
     }
 
+    pub(crate) fn parameters_of(&self, id: FunctionId) -> Result<&BTreeMap<usize, Parameter>> {
+        Ok(&self.function(id)?.function.parameters)
+    }
+
     /// Runs, in one frame, every function's ops of constant inputs
     /// (`is_warmable`) whose output is kept, published or a root, and not
     /// already in the store, with the operands they need, and the entry's
@@ -155,7 +159,7 @@ impl LoadedModule {
                         Vec::new(),
                         Arc::new(function.fresh_memory()),
                         StoreAccess::WarmUp,
-                        CallHalf::Whole,
+                        PullScope::Step,
                     )
                     .warm_up(self, makes_calls, state, &mut shared)?;
                     std::mem::take(ignore_poison(state.executed.get_mut()))
@@ -264,10 +268,10 @@ impl LoadedModule {
             arguments,
             memory,
             store_access,
-            CallHalf::Whole,
+            PullScope::at_entry(state.pull_kind()),
         )
-            .decided(self, state.reborrow(), shared)?
-            .run_and_put_back(self, state, shared)
+        .decided(self, state.reborrow(), shared)?
+        .run_and_put_back(self, state, shared)
     }
 }
 

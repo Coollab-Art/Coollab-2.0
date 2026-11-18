@@ -5,8 +5,7 @@ use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
-use runtime::operations::{FixedRate, UpdateRate};
-use slots::InheritedRole;
+use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
 
 impl Lower for DtnRenderPass {
@@ -323,54 +322,30 @@ impl Lower for DtnCall {
                 "the node {node:?} placed two calls in one function: their states would be one"
             ));
         }
-        let fixed_rate = match self.update_rate() {
-            UpdateRate::EveryFrame => None,
-            UpdateRate::Fixed {
-                period,
-                max_ticks_per_frame,
-            } => {
-                let (current_time, time_jump) = self
-                    .rate_clock()
-                    .internal_context("a call at a fixed rate has no clock pins")?;
-                let roles = || {
-                    self.arguments()
-                        .iter()
-                        .enumerate()
-                        .filter_map(|(index, pin)| match &pin.role {
-                            Some(Role::Inherited(role)) => Some((index, role)),
-                            Some(_) | None => None,
-                        })
-                };
-                Some(FixedRate {
-                    period,
-                    max_ticks_per_frame,
-                    current_time: codegen.lower_pin(current_time)?,
-                    time_jump: codegen.lower_pin(time_jump)?,
-                    clock_parameters: roles()
-                        .filter_map(|(index, role)| match role {
-                            InheritedRole::Clock(role) => Some((index, *role)),
-                            _ => None,
-                        })
-                        .collect(),
-                    tick_progress_parameters: roles()
-                        .filter(|(_, role)| **role == InheritedRole::TickProgress)
-                        .map(|(index, _)| index)
-                        .collect(),
-                })
-            }
-        };
         let operation = OpCall {
             label: Some(self.label.clone()),
             function: codegen.builder.link(&compiled.module),
             arguments,
             placed_by: self.placed_by,
-            fixed_rate,
+            fixed_rate: self.lower_fixed_rate(codegen)?,
         };
         Ok(codegen.add_operation(Operation::Call(operation)))
     }
 }
 
 impl DtnCall {
+    /// At a fixed rate, its rate and the clock its ticks are scheduled on.
+    fn lower_fixed_rate(&self, codegen: &mut Codegen<'_>) -> Result<Option<FixedRate>> {
+        let Some((rate, current_time, time_jump)) = self.fixed_rate() else {
+            return Ok(None);
+        };
+        Ok(Some(FixedRate {
+            rate,
+            current_time: codegen.lower_pin(current_time)?,
+            time_jump: codegen.lower_pin(time_jump)?,
+        }))
+    }
+
     /// `error`, of its callee, as the error of the node that placed the call:
     /// what a UI points at.
     fn at_node(&self, error: Error) -> Error {

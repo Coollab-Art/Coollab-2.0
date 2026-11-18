@@ -4,7 +4,7 @@
 
 *Status: implemented - step 5c of the runtime execution-model redesign. ~~State carried over a recompile, and state ids from authored node ids, are step 7.~~ State carried over a recompile landed with step 7, and a state id became its name, unique within its function, rather than an authored node's id (`229-State Across Recompiles.md`).*
 
-State was images only, through a pair of nodes linked by a hashed label: `FrameHistoryRead` (with a fallback generator) and `FrameHistoryWrite` (with the history depth), a ring of `ImageData` per call path indexed by the `FRAMEINDEX` variable (`102-Frame History Feedback.md`). ISF `PERSISTENT` buffers were built on it; a buffer state - particles - could not be expressed. Now one state of any data type is declared once per function, read and written by id, and counted in the simulation's steps.
+State was images only, through a pair of nodes linked by a hashed label: `FrameHistoryRead` (with a fallback generator) and `FrameHistoryWrite` (with the history depth), a ring of `ImageData` per call path indexed by the `FRAMEINDEX` variable (`102-Frame History Feedback.md`). ISF `PERSISTENT` buffers were built on it; a buffer state - particles - could not be expressed. Now one state of any data type is declared once per function, read and written by id, and counted in ~~the simulation's steps~~ the steps of the call it belongs to (`251-Fixed-Rate Calls.md`).
 
 ## Alternatives considered
 

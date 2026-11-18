@@ -27,7 +27,7 @@ pub(crate) struct DecidedCall<'a> {
 struct CallToDecide {
     callee: usize,
     arguments: Vec<Argument>,
-    half: CallHalf,
+    scope: PullScope,
 }
 
 /// An argument of a decided call: a planned one, its pin resolved.
@@ -129,7 +129,10 @@ pub(crate) fn make_call(
     for (argument, data) in pull.arguments.iter_mut().zip(data) {
         argument.data = Some(data);
     }
+    let is_tick = pull.scope == PullScope::Tick;
     let output = match pull.run_and_put_back(module, state, shared)? {
+        // A tick makes no output (`run_ticks`).
+        Pulled::Ready(None) if is_tick => None,
         Pulled::Ready(output) => {
             let output = output.internal_context("a called function has no output")?;
             warnings.extend(output.warnings);
@@ -206,14 +209,18 @@ impl<'a> CallPull<'a> {
             return Ok((status, None));
         }
         let (plan, warnings) = {
-            let pull = self.pull_kind(&state);
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
-                state: state.reborrow(),
+                // A fixed-rate call's output half renders: its plans change
+                // nothing.
+                state: match self.scope {
+                    PullScope::Step | PullScope::Tick => state.reborrow(),
+                    PullScope::Render => StateAccess::Render(state.read()),
+                },
                 function: &self.function.function,
                 path: &self.path,
                 op,
-                pull,
+                module,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),
             };
@@ -234,7 +241,7 @@ impl<'a> CallPull<'a> {
         }
         let (calls, output) = match planned {
             Planned::Outputs(outputs) => {
-                let key = planned_key(op, &self.key_context(state.read(), shared), choice, &[])?;
+                let key = planned_key(op, &self.key_context(shared), choice, &[])?;
                 return Ok((OpStatus::Current(key), Some(outputs)));
             }
             Planned::Calls { calls, output } => (calls, output),
@@ -245,12 +252,7 @@ impl<'a> CallPull<'a> {
             Err(status) => return Ok((status, None)),
         };
         self.ops[op.0].calls.output = output;
-        let key = planned_key(
-            op,
-            &self.key_context(state.read(), shared),
-            choice,
-            &output_keys,
-        )?;
+        let key = planned_key(op, &self.key_context(shared), choice, &output_keys)?;
         Ok((OpStatus::Current(key), None))
     }
 
@@ -270,7 +272,7 @@ impl<'a> CallPull<'a> {
         let mut pending = false;
         let mut failed = None;
         for call in calls {
-            let call = self.with_pins_resolved(op, call).and_then(|call| {
+            let call = self.to_decide(op, call).and_then(|call| {
                 self.decide_call(module, op, call, &mut decided, state.reborrow(), shared)
             });
             match call {
@@ -301,9 +303,8 @@ impl<'a> CallPull<'a> {
     }
 
     /// `call`, each pin it passes resolved to what feeds it
-    /// (`Planner::argument_pins`); a `Whole` call in an output half pulls
-    /// its callee's output half too.
-    fn with_pins_resolved(&self, op: OpIndex, call: PlannedCall) -> Result<CallToDecide> {
+    /// (`Planner::argument_pins`), in the scope this pull makes it in.
+    fn to_decide(&self, op: OpIndex, call: PlannedCall) -> Result<CallToDecide> {
         let argument_pins = &self.function.analysis.argument_pins[op.0];
         let arguments = call
             .arguments
@@ -323,10 +324,7 @@ impl<'a> CallPull<'a> {
         Ok(CallToDecide {
             callee: call.callee,
             arguments,
-            half: match (call.half, self.half) {
-                (CallHalf::Whole, CallHalf::Output) => CallHalf::Output,
-                (half, _) => half,
-            },
+            scope: self.scope.of_call(call.half),
         })
     }
 
@@ -349,7 +347,7 @@ impl<'a> CallPull<'a> {
         let CallToDecide {
             callee,
             arguments,
-            half,
+            scope,
         } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
         let callee = module.function(function_id)?;
@@ -370,7 +368,7 @@ impl<'a> CallPull<'a> {
             return Ok(pending(arguments));
         };
         let memory = state.call_memory(&path, callee);
-        let pull = CallPull::new(callee, path, keyed, memory, self.store_access, half)
+        let pull = CallPull::new(callee, path, keyed, memory, self.store_access, scope)
             .decided(module, state, shared)?;
         Ok(DecidedCall {
             arguments,
@@ -380,7 +378,8 @@ impl<'a> CallPull<'a> {
 
     /// Runs `ticks`, the steps of its callee `op` makes before its calls are
     /// decided, one after the other: each decided as a pull of its own, then
-    /// run at once, so the next one reads the state it wrote.
+    /// run at once, so the next one reads the state it wrote
+    /// (`251-Fixed-Rate Calls.md`).
     // TODO(Runtime) a tick pending is not run again when its step is
     // finished (`Await`): its sinks skipped, it writes no state.
     fn run_ticks(
@@ -394,19 +393,21 @@ impl<'a> CallPull<'a> {
         if ticks.is_empty() {
             return Ok(());
         }
+        // The ticks read their arguments' data: computed first.
         let producers = self.function.analysis.argument_pins[op.0]
             .iter()
             .filter_map(Operand::op);
         self.materialize(module, producers, state.reborrow(), shared)?;
         for tick in ticks {
-            let outer = state.changeable()?.begin_tick();
+            let outer = state.changeable()?.enter_tick();
             let ran = self.run_tick(module, op, tick, state.reborrow(), shared);
-            state.changeable()?.end_tick(outer);
+            state.changeable()?.exit_tick(outer);
             ran?;
         }
         Ok(())
     }
 
+    /// Decides `tick`, then runs it at once.
     fn run_tick(
         &mut self,
         module: &'a LoadedModule,
@@ -415,37 +416,16 @@ impl<'a> CallPull<'a> {
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let call = self.with_pins_resolved(op, tick)?;
-        let decided = self.decide_call(module, op, call, &mut [], state.reborrow(), shared)?;
-        // An argument pending: nothing to step with.
-        let CallState::Decided(mut pull) = decided.state else {
-            return Ok(());
-        };
-        let data = {
+        let call = self.to_decide(op, tick)?;
+        let mut decided =
+            [self.decide_call(module, op, call, &mut [], state.reborrow(), shared)?];
+        let made = {
             let inputs = self.inputs(shared);
-            decided
-                .arguments
-                .iter()
-                .map(|argument| match argument {
-                    Argument::Pin(from) => inputs.resolve_data(*from),
-                    Argument::Data(data) => Ok(data.data.clone()),
-                    Argument::OutputOf(_) => {
-                        Err(internal_error!("a tick reads the output of another call"))
-                    }
-                })
-                .collect::<Result<Vec<_>>>()
+            make_call(&mut decided, 0, module, state, shared, &|from| {
+                inputs.resolve_data(from)
+            })?
         };
-        let data = match data {
-            Ok(data) => data,
-            Err(error) => {
-                pull.put_back(state);
-                return Err(error);
-            }
-        };
-        for (argument, data) in pull.arguments.iter_mut().zip(data) {
-            argument.data = Some(data);
-        }
-        pull.run_and_put_back(module, state, shared)?;
+        self.ops[op.0].plan_warnings.extend(made.warnings);
         Ok(())
     }
 
@@ -569,7 +549,7 @@ impl<'a> CallPull<'a> {
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> bool {
-        let steps = self.store_access != StoreAccess::Render && self.half != CallHalf::Output;
+        let steps = self.scope != PullScope::Render;
         let analysis = &self.function.analysis;
         (0..self.ops.len()).any(|index| {
             let sink_to_run = steps

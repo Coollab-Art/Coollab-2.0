@@ -9,21 +9,23 @@ use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
-use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DtyImage, StateId};
+use runtime::operations::{TickRate, UpdateRate};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
     ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, SlotId,
 };
 use std::num::NonZeroUsize;
-use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let mut call = DtnCall::new("ticking", &interface()?, ticking_scene())?;
-    call.set_update_rate(UpdateRate::fixed_at(10.0)?);
-    let call = graph.add_node(call);
+    let call = graph.add_node(DtnCall::new(
+        "ticking",
+        &interface()?,
+        Callee::compiling("a ticking scene", scene()),
+        UpdateRate::Fixed(TickRate::at(10.0)?),
+    )?);
     graph.set_output(call);
     Ok(Box::new(graph))
 }
@@ -41,14 +43,6 @@ fn interface() -> Result<Interface> {
             slots::SlotType::IMAGE,
             None,
         ))],
-    })
-}
-
-fn ticking_scene() -> Callee {
-    let scene: Arc<dyn ErasedDataNode> = Arc::new(scene());
-    Callee::new("a ticking scene", None, move |task| {
-        let scene = scene.clone_box();
-        Box::pin(async move { compiler::compile(scene, task).await })
     })
 }
 

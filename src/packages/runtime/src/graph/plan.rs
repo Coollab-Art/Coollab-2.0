@@ -4,10 +4,11 @@
 //! chose and by its callees' outputs (`call_pull/`, `243-Planned Calls.md`).
 
 use crate::graph::PullKind;
-use crate::graph::loaded_module::StateAccess;
+use crate::graph::loaded_module::{LoadedModule, StateAccess};
 use crate::jobs::ModeKind;
-use crate::operations::{SwitcherState, TickSchedule};
+use crate::operations::{FunctionId, OpCall, SwitcherState, TickSchedule};
 use crate::prelude::*;
+use std::collections::BTreeMap;
 
 /// How an op kind plans the calls it makes.
 pub(crate) struct Planner<Op> {
@@ -29,8 +30,9 @@ pub(crate) struct Planner<Op> {
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
     /// Its plan changes the simulation's state in a step (a switcher's
-    /// selection): it is of its function's step half.
-    pub changes_state: fn(&Op) -> bool,
+    /// selection, a fixed-rate call's schedule): it is of its function's
+    /// step half, which a tick runs.
+    pub plan_changes_state: fn(&Op) -> bool,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
 }
 
@@ -104,14 +106,14 @@ impl PlannedCall {
 /// What of its callee a call pulls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallHalf {
-    /// All of it - in a step its sinks and its output, its state stepped
-    /// once - but its output half alone in an output half, which steps
-    /// nothing. A tick pulls a call whole: what it steps, its state, and
-    /// what it outputs, which the tick may read.
+    /// All of it, as its caller is pulled: in a step - or a tick - its sinks
+    /// and its output, its state stepped once; in a render, or a fixed-rate
+    /// call's output half, its output alone.
     Whole,
-    /// Its step half alone (`FunctionAnalysis::step_half`): one tick of a
-    /// call stepping its callee at a fixed rate.
-    Step,
+    /// Its step half alone (`FunctionAnalysis::reachable_in_tick`): one tick
+    /// of a call stepping its callee at a fixed rate
+    /// (`251-Fixed-Rate Calls.md`).
+    Tick,
     /// Its output alone, its state not stepped: a fixed-rate call's output,
     /// its ticks run.
     Output,
@@ -140,9 +142,8 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) function: &'a Function,
     pub(crate) path: &'a CallPath,
     pub(crate) op: OpIndex,
-    /// What the pull does: a fixed-rate call's output half, pulled in a step,
-    /// renders (`CallHalf::Output`).
-    pub(crate) pull: PullKind,
+    /// What the op's calls run.
+    pub(crate) module: &'a LoadedModule,
     pub(crate) mode: ModeKind,
     /// What degrades the op's outputs, found while planning.
     pub(crate) warnings: Vec<Error>,
@@ -166,8 +167,10 @@ impl PlanContext<'_> {
         self.warnings.push(warning);
     }
 
+    /// A fixed-rate call's output half, pulled in a step, renders
+    /// (`CallHalf::Output`).
     pub(crate) fn pull_kind(&self) -> PullKind {
-        self.pull
+        self.state.pull_kind()
     }
 
     /// Whether the pull waits for every job (`Await`), or shows what stands
@@ -177,8 +180,14 @@ impl PlanContext<'_> {
     }
 
     /// How many steps the call the op runs in ran, this one included.
-    pub(crate) fn call_steps(&self) -> u64 {
+    pub(crate) fn steps_of_call(&self) -> u64 {
         self.state.read().steps_of(self.path)
+    }
+
+    /// The parameters of the function the op's `callee` runs.
+    pub(crate) fn callee_parameters(&self, callee: usize) -> Result<&BTreeMap<usize, Parameter>> {
+        let (function, _) = self.callee_path(callee)?;
+        self.module.parameters_of(function)
     }
 
     pub(crate) fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {
@@ -205,20 +214,23 @@ impl PlanContext<'_> {
         Ok(self.state.changeable()?.switchers.entry(key).or_default())
     }
 
-    /// When the fixed-rate call ticks next, `None` before its first step.
-    pub(crate) fn tick_schedule(&self) -> Option<TickSchedule> {
-        self.state
-            .read()
-            .tick_schedules
-            .get(&(self.path.clone(), self.op))
-            .copied()
+    /// When the fixed-rate call ticks next, `None` before its first step:
+    /// kept with its callee's steps, under its callee's path, which a
+    /// recompile finds again.
+    pub(crate) fn tick_schedule(&self) -> Result<Option<TickSchedule>> {
+        let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
+        Ok(self.state.read().tick_schedule_of(&path))
     }
 
     /// Sets when the fixed-rate call ticks next: a step's work, an error in a
     /// render.
     pub(crate) fn set_tick_schedule(&mut self, schedule: TickSchedule) -> Result<()> {
-        let key = (self.path.clone(), self.op);
-        self.state.changeable()?.tick_schedules.insert(key, schedule);
+        let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
+        self.state.changeable()?.set_tick_schedule(path, schedule);
         Ok(())
+    }
+
+    fn callee_path(&self, callee: usize) -> Result<(FunctionId, CallPath)> {
+        self.path.call_at(self.function, self.op, callee)
     }
 }

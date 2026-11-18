@@ -248,6 +248,16 @@ pub struct KeyedData {
     pub data: Data,
 }
 
+impl KeyedData {
+    /// A value, keyed by itself.
+    pub fn of_value(value: Value) -> Self {
+        Self {
+            key: Key::of(&value),
+            data: Data::Value(value),
+        }
+    }
+}
+
 /// An operation's cached outputs (one `Data` per output pin, in `output_pin_specs()`
 /// order) plus the key they were produced under. All outputs of an op are
 /// produced together and cached under the one key.

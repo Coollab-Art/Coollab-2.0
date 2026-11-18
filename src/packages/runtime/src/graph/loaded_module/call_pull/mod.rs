@@ -21,9 +21,7 @@ use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::RunningOp;
 use crate::graph::keying::{KeyContext, op_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
-use crate::graph::plan::{
-    CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall,
-};
+use crate::graph::plan::{CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
 use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
@@ -44,9 +42,10 @@ use web_time::Instant;
 pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
-    /// What of the call it pulls: `Whole` at the entry, else what its
-    /// caller's plan asks (`CallHalf`).
-    half: CallHalf,
+    scope: PullScope,
+    /// How many steps the call ran, this one included, once decided: what
+    /// its state reads are keyed by (`SimulationState::steps_of`).
+    steps_of_call: u64,
     /// What its parameters read: each argument's key, and its data
     /// once the call is made, or deciding reads it.
     arguments: Vec<CallArgument>,
@@ -94,6 +93,40 @@ struct RunReaders {
     /// may then own it and write into it in place, when no earlier reader
     /// kept a reference to it (`225-Ownership and In-Place Writes.md`).
     handed_over_to: HashMap<OpIndex, Vec<(OpIndex, usize)>>,
+}
+
+/// What a pull of a call runs, and whether it steps the call's state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PullScope {
+    /// The output and the sinks, the state stepped once.
+    Step,
+    /// The step half alone (`FunctionAnalysis::reachable_in_tick`), the
+    /// state stepped once: a tick of a fixed-rate call.
+    Tick,
+    /// The output alone, the state untouched: a render, or a fixed-rate
+    /// call's output half, its ticks run.
+    Render,
+}
+
+impl PullScope {
+    /// The scope of a pull of `kind` at the entry.
+    pub(super) fn at_entry(kind: PullKind) -> Self {
+        match kind {
+            PullKind::Step => PullScope::Step,
+            PullKind::Render => PullScope::Render,
+        }
+    }
+
+    /// The scope of a call its caller, pulled in this scope, makes of `half`
+    /// of its callee: a whole call steps its callee in a tick as in a step -
+    /// its output may be read there (a state's initial value).
+    pub(super) fn of_call(self, half: CallHalf) -> Self {
+        match (half, self) {
+            (CallHalf::Tick, _) => PullScope::Tick,
+            (CallHalf::Output, _) | (CallHalf::Whole, PullScope::Render) => PullScope::Render,
+            (CallHalf::Whole, PullScope::Step | PullScope::Tick) => PullScope::Step,
+        }
+    }
 }
 
 /// How a pull asks the store, and what it publishes.
@@ -237,12 +270,13 @@ impl<'a> CallPull<'a> {
         arguments: Vec<CallArgument>,
         memory: Arc<CallMemory>,
         store_access: StoreAccess,
-        half: CallHalf,
+        scope: PullScope,
     ) -> Self {
         Self {
             function,
             path,
-            half,
+            scope,
+            steps_of_call: 0,
             arguments,
             memory,
             transients: HashMap::new(),
@@ -312,9 +346,9 @@ impl<'a> CallPull<'a> {
             }
         }
         // A tick makes no output.
-        let output = ran.and_then(|()| match self.half {
-            CallHalf::Step => Ok(Pulled::Ready(None)),
-            CallHalf::Whole | CallHalf::Output => self.output(shared),
+        let output = ran.and_then(|()| match self.scope {
+            PullScope::Tick => Ok(Pulled::Ready(None)),
+            PullScope::Step | PullScope::Render => self.output(shared),
         });
         // Kept even when the pull failed: what ran is still what the call
         // last made.
@@ -418,19 +452,17 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<Self> {
         if let StateAccess::Step(simulation) = &mut state
-            && self.half != CallHalf::Output
+            && self.scope != PullScope::Render
         {
             simulation.count_step(&self.path);
         }
-        self.leaf_keys = self.read_leaf_keys(state.read(), shared).ok();
+        self.steps_of_call = state.read().steps_of(&self.path);
+        self.leaf_keys = self.read_leaf_keys(shared).ok();
         if self.reuse_if_settled(state.read(), shared) {
             return Ok(self);
         }
         self.moved_leaves = self.find_moved_leaves();
-        let include = self
-            .function
-            .analysis
-            .reachable(self.half, self.pull_kind(&state));
+        let include = self.function.analysis.reachable(self.scope);
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
             Err(error) => {
@@ -469,7 +501,7 @@ impl<'a> CallPull<'a> {
                                 keyed = Keyed::Kept;
                                 key
                             }
-                            None => op_key(op, operation, &self.key_context(state.read(), shared))?,
+                            None => op_key(op, operation, &self.key_context(shared))?,
                         };
                         let status = match operation.runs_as() {
                             RunsAs::Job(_) => self.job_status(op, key, state.read(), shared),
@@ -526,9 +558,8 @@ impl<'a> CallPull<'a> {
         let _scope = tracing::info_span!("run").entered();
         let function = self.function;
         let analysis = &function.analysis;
-        let (half, pull) = (self.half, self.pull_kind(&state));
-        let wanted =
-            |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, half, pull);
+        let scope = self.scope;
+        let wanted = |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, scope);
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
@@ -557,15 +588,6 @@ impl<'a> CallPull<'a> {
             .counters()
             .add(Counter::CacheHits, cache_hits as u64);
         result
-    }
-
-    /// What the pull does: its state's, but a fixed-rate call's output half,
-    /// pulled in a step, renders - its ticks stepped it.
-    fn pull_kind(&self, state: &StateAccess<'_>) -> PullKind {
-        match self.half {
-            CallHalf::Output => PullKind::Render,
-            CallHalf::Whole | CallHalf::Step => state.pull_kind(),
-        }
     }
 
     /// Runs `op` as its status says, and drops what only it read.
@@ -991,16 +1013,12 @@ impl<'a> CallPull<'a> {
         }
     }
 
-    fn key_context<'b, 's: 'b>(
-        &'b self,
-        state: &'b SimulationState,
-        shared: &SharedContext<'s>,
-    ) -> KeyContext<'b> {
+    fn key_context<'b, 's: 'b>(&'b self, shared: &SharedContext<'s>) -> KeyContext<'b> {
         KeyContext {
             inputs: self.inputs(shared),
             config_keys: &self.function.config_keys,
             input_pins: &self.function.analysis.input_pins,
-            call_steps: state.steps_of(&self.path),
+            steps_of_call: self.steps_of_call,
             audio_capture: shared.audio_capture,
             files: shared.files,
         }

@@ -178,14 +178,14 @@ pub(crate) struct SimulationState {
     /// states' pasts are counted in and what an op reading them keys itself
     /// on, so a render between two steps finds the step's outputs. A call a
     /// step does not pull - a scene the switcher hides - does not step, and
-    /// finds its past as it left it.
+    /// finds its past as it left it (`251-Fixed-Rate Calls.md`).
     pub(super) call_steps: HashMap<CallPath, CallSteps>,
     /// The step a call pulled now steps in: the simulation's, or a tick of a
     /// fixed-rate call within it. A call counts one step per generation
     /// (`count_step`).
     pub(super) step_generation: u64,
-    /// The last generation begun: each one is new.
-    pub(super) last_generation: u64,
+    /// Hands each generation a fresh id.
+    pub(super) generations_begun: u64,
     /// What each call keeps between pulls, of the calls the last step
     /// pulled: what a step no longer pulls - a scene not shown, a state's
     /// initial once written - holds no GPU memory past the next step.
@@ -194,9 +194,6 @@ pub(crate) struct SimulationState {
     // HACK(Switcher) The switcher keeps a state of its own until PinSemantic
     // redesigns it (`222-Flat Module.md`).
     pub switchers: HashMap<(CallPath, OpIndex), SwitcherState>,
-    /// When each fixed-rate call ticks next, under its call path and
-    /// position (`FixedRate`).
-    pub tick_schedules: HashMap<(CallPath, OpIndex), TickSchedule>,
     /// What an op keeps between frames that is no output - a video
     /// decoder's cursor - per call and op.
     pub op_memory: Mutex<HashMap<(CallPath, OpIndex), Box<dyn Any + Send>>>,
@@ -220,11 +217,10 @@ impl SimulationState {
             step_count: 0,
             call_steps: HashMap::new(),
             step_generation: 0,
-            last_generation: 0,
+            generations_begun: 0,
             calls: HashMap::new(),
             states: StateStore::default(),
             switchers: HashMap::new(),
-            tick_schedules: HashMap::new(),
             op_memory: Mutex::default(),
             working_set: Mutex::default(),
             jobs: Mutex::default(),
@@ -274,21 +270,30 @@ impl SimulationState {
         }
     }
 
-    /// Begins a tick of a fixed-rate call, in which what it pulls steps
-    /// again: the generation to end it with (`end_tick`).
-    pub(super) fn begin_tick(&mut self) -> u64 {
+    /// Enters a tick of a fixed-rate call, in which what it pulls steps
+    /// again: the generation to exit it to (`exit_tick`).
+    pub(super) fn enter_tick(&mut self) -> u64 {
         let tick = self.begin_generation();
         std::mem::replace(&mut self.step_generation, tick)
     }
 
-    /// Ends a tick, back in the generation `begin_tick` gave.
-    pub(super) fn end_tick(&mut self, outer: u64) {
+    /// Exits a tick, back to the generation `enter_tick` gave.
+    pub(super) fn exit_tick(&mut self, outer: u64) {
         self.step_generation = outer;
     }
 
     fn begin_generation(&mut self) -> u64 {
-        self.last_generation += 1;
-        self.last_generation
+        self.generations_begun += 1;
+        self.generations_begun
+    }
+
+    /// When the call at `path`, stepped at a fixed rate, ticks next.
+    pub(crate) fn tick_schedule_of(&self, path: &CallPath) -> Option<TickSchedule> {
+        self.call_steps.get(path)?.tick_schedule
+    }
+
+    pub(crate) fn set_tick_schedule(&mut self, path: CallPath, schedule: TickSchedule) {
+        self.call_steps.entry(path).or_default().tick_schedule = Some(schedule);
     }
 
     /// How many steps the call at `path` ran, the current one included.
@@ -358,6 +363,8 @@ pub(crate) struct CallSteps {
     /// The generation that counted the last one
     /// (`SimulationState::step_generation`).
     pub counted_in: Option<u64>,
+    /// When it ticks next, stepped at a fixed rate (`FixedRate`).
+    pub tick_schedule: Option<TickSchedule>,
 }
 
 /// The simulation's state as a pull reaches it: a step changes it, a render

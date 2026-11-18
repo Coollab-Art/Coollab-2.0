@@ -76,6 +76,16 @@ impl Callee {
         }
     }
 
+    /// `node` compiled as a scene of its own, unkeyed: a graph built in code
+    /// and placed as a scene.
+    pub fn compiling(name: impl Into<String>, node: impl ErasedDataNode + 'static) -> Self {
+        let node: Arc<dyn ErasedDataNode> = Arc::new(node);
+        Self::new(name, None, move |task| {
+            let node = node.clone_box();
+            Box::pin(async move { crate::compile(node, task).await })
+        })
+    }
+
     /// A gated container's body, `node`, held unexpanded: verified to take
     /// `parameters` (then parameters playing inherited roles, which its
     /// container forwards) and return `outputs`, then expanded and compiled

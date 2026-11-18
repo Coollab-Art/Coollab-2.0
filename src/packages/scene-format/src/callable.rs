@@ -1,6 +1,7 @@
 use crate::{SceneFormat, SceneId};
 use compiler::Callee;
 use compiler::ir::DtnCall;
+use runtime::operations::UpdateRate;
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -125,8 +126,12 @@ impl CallableScene {
     /// holding the node. Also what its interface loaded differently from
     /// what its source asked for, for the app to show on the node; what it
     /// compiled degraded comes from the compile.
-    pub fn place(&self, label: impl Into<String>) -> Result<(DtnCall, Vec<Error>)> {
-        let call = DtnCall::new(label, self.interface()?, self.callee.clone())?;
+    pub fn place(
+        &self,
+        label: impl Into<String>,
+        update_rate: UpdateRate,
+    ) -> Result<(DtnCall, Vec<Error>)> {
+        let call = DtnCall::new(label, self.interface()?, self.callee.clone(), update_rate)?;
         Ok((call, self.interface_warnings.clone()))
     }
 }
@@ -267,8 +272,8 @@ mod tests {
         })
         .unwrap();
         let mut graph = DataGraph::new();
-        let first = graph.add_node(first.place("first").unwrap().0);
-        graph.add_node(second.place("second").unwrap().0);
+        let first = graph.add_node(first.place("first", UpdateRate::EveryFrame).unwrap().0);
+        graph.add_node(second.place("second", UpdateRate::EveryFrame).unwrap().0);
         graph.set_output(first);
         tasks
             .run_and_wait("build", move |task| async move {

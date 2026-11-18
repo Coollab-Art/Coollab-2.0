@@ -10,7 +10,7 @@ use compiler::{
     connect_role_inputs, declare_parameters, role_input,
 };
 use runtime::operations::{
-    Module,
+    Module, UpdateRate,
     prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };
@@ -208,7 +208,7 @@ impl TypedDataNode for DtnShadertoy {
             let shader_code = shader_code.clone();
             Box::pin(async move { compile(&shader_code, task).await })
         });
-        let mut call = DtnCall::new(self.label, &interface, callee)?;
+        let mut call = DtnCall::new(self.label, &interface, callee, UpdateRate::EveryFrame)?;
         // Its own role pins, passed on to the call's.
         connect_role_inputs(&mut call, |role| {
             self.role_inputs

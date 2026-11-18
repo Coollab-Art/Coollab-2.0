@@ -95,8 +95,11 @@ fn has_state(simulation: &Simulation, path: &CallPath) -> bool {
 fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
     let after = placing(&[1, 2], 0);
     let (mut runtime, mut simulation) = recompiled(placing(&[1], 0), 3, after.clone());
-    assert!(has_state(&simulation, &path_placed_by(&after, 1)));
+    let path = path_placed_by(&after, 1);
+    assert!(has_state(&simulation, &path));
     assert_eq!(simulation.state.step_count, 3);
+    // The call's own steps too, which its state's past is counted in.
+    assert_ne!(simulation.state.steps_of(&path), 0);
     step(&mut runtime, &mut simulation, &mut Blackboard::default());
     assert_eq!(simulation.state.step_count, 4);
 }
@@ -192,7 +195,7 @@ fn another_kind_of_op_at_the_index_of_a_call_does_not_take_its_state() {
 
 /// A switcher between two scenes of `colors`, followed by
 /// `unrelated_ops_after` flat colors.
-fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
+pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scenes = colors
         .map(|color| functions.add(color_at_render_size(color)).unwrap())
@@ -243,28 +246,4 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
     simulation.take_state_from(previous).unwrap();
     assert_eq!(selected(&simulation), before);
-}
-
-/// A call steps only when a step pulls it: a scene the switcher hides keeps
-/// its states' past in its own steps, and finds it as it left it when shown
-/// again.
-#[test]
-fn a_scene_the_switcher_hides_does_not_step() {
-    let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(switching([red(), green()], 0)).unwrap();
-    let mut blackboard = Blackboard::default();
-    for active in [0, 0, 0, 1, 1] {
-        set_int(&mut blackboard, "active", active);
-        step(&mut runtime, &mut simulation, &mut blackboard);
-    }
-    let state = &simulation.state;
-    let mut scene_steps: Vec<u64> = state
-        .call_steps
-        .keys()
-        .filter(|path| !path.is_entry())
-        .map(|path| state.steps_of(path))
-        .collect();
-    scene_steps.sort_unstable();
-    assert_eq!(scene_steps, [2, 3]);
-    assert_eq!(state.steps_of(&CallPath::entry()), 5);
 }

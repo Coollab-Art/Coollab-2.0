@@ -106,10 +106,10 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
-    let (mut node, warnings) = scenes.get(ui_node.scene)?.place(&ui_node.instance_label)?;
+    let (mut node, warnings) = scenes
+        .get(ui_node.scene)?
+        .place(&ui_node.instance_label, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
-    // Before it is added, which forwards the clock a fixed rate ticks on.
-    node.set_update_rate(ui_node.update_rate);
 
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         // No node name in these errors: `build_data_graph` adds it.

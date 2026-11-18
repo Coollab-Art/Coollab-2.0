@@ -194,7 +194,9 @@ impl TestInputs {
                 .context("the scene reads the render size, but it outputs a value, so it has none")
                 .fix("output an image, or read no render size"),
             InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
-            InheritedRole::TickProgress => Ok(Value::Normalized(Clock::TICK_PROGRESS)),
+            InheritedRole::TickProgress => {
+                Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
+            }
         }
     }
 }

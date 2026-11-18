@@ -18,7 +18,7 @@ pub(crate) struct KeyContext<'a> {
     /// What feeds each op's input pins, in order (`Operation::inputs`).
     pub input_pins: &'a [Vec<Operand>],
     /// How many steps the call ran (`SimulationState::steps_of`).
-    pub call_steps: u64,
+    pub steps_of_call: u64,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
 }
@@ -93,7 +93,7 @@ impl KeyContext<'_> {
     pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
         match leaf {
             ExternalLeaf::Variable(id) => variable_key(self.inputs.variables, id),
-            ExternalLeaf::State => Ok(Key::of(&self.call_steps)),
+            ExternalLeaf::State => Ok(Key::of(&self.steps_of_call)),
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))
             }

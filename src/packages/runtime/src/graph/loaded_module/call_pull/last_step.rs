@@ -6,8 +6,7 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
-use super::{CallPull, StoreAccess};
-use crate::graph::plan::CallHalf;
+use super::{CallPull, PullScope, StoreAccess};
 use crate::counters::Counter;
 use crate::graph::loaded_module::state::{CallPath, PullKind, SimulationState};
 use crate::prelude::*;
@@ -15,12 +14,8 @@ use crate::prelude::*;
 impl CallPull<'_> {
     /// The key each of the call's leaves has this pull: its external leaves,
     /// then the arguments it reads.
-    pub(super) fn read_leaf_keys(
-        &self,
-        state: &SimulationState,
-        shared: &SharedContext<'_>,
-    ) -> Result<Vec<Key>> {
-        let context = self.key_context(state, shared);
+    pub(super) fn read_leaf_keys(&self, shared: &SharedContext<'_>) -> Result<Vec<Key>> {
+        let context = self.key_context(shared);
         let external = self
             .function
             .leaves
@@ -51,8 +46,9 @@ impl CallPull<'_> {
             StoreAccess::WarmUp => return false,
         };
         // TODO(Runtime) a half settles nothing, so a fixed-rate call's callee
-        // is decided every pull: settle it per half if it ever costs.
-        if self.half != CallHalf::Whole {
+        // is decided - every op keyed - every pull, even when nothing moved:
+        // settle each half on its own if it ever costs.
+        if !self.is_whole() {
             return false;
         }
         if !self.memory.settled
@@ -62,13 +58,14 @@ impl CallPull<'_> {
             return false;
         }
         let function = self.function;
+        let scope = PullScope::at_entry(pull);
         let wanted = || {
             function
                 .analysis
                 .roots
                 .iter()
                 .copied()
-                .filter(move |&root| function.is_wanted_root(root, CallHalf::Whole, pull))
+                .filter(move |&root| function.is_wanted_root(root, scope))
         };
         if wanted().any(|root| self.memory.root_outputs[root.0].is_none()) {
             return false;
@@ -131,7 +128,7 @@ impl CallPull<'_> {
     /// and whether it settled, `calls` - the paths of the calls it decided
     /// and did not make, put back first - with it.
     pub(super) fn record_step(&mut self, state: &SimulationState, calls: &[CallPath]) {
-        if self.store_access != StoreAccess::Step || self.reused || self.half != CallHalf::Whole {
+        if self.store_access != StoreAccess::Step || self.reused || !self.is_whole() {
             return;
         }
         let settled = !self.settles_nothing
@@ -155,6 +152,16 @@ impl CallPull<'_> {
         for (decision, kept) in self.ops.iter().zip(&mut memory.keys_in_last_step) {
             *kept = decision.status.current_key();
         }
+    }
+
+    /// It pulls the whole call as its store access does: not one of a
+    /// fixed-rate call's halves - a tick, or its output in a step.
+    fn is_whole(&self) -> bool {
+        matches!(
+            (self.scope, self.store_access),
+            (PullScope::Step, StoreAccess::Step | StoreAccess::WarmUp)
+                | (PullScope::Render, StoreAccess::Render)
+        )
     }
 
     /// The next step under the same leaf keys would decide the same and run

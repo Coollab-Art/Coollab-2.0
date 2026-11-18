@@ -11,6 +11,7 @@ use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use isf::IsfSource;
+use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DtyImage, StateId};
 use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
@@ -78,7 +79,7 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        let (mut difference, _) = scene.place("difference")?;
+        let (mut difference, _) = scene.place("difference", UpdateRate::EveryFrame)?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference)

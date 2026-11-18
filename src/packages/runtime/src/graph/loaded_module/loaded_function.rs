@@ -4,11 +4,9 @@
     reason = "a per-op table is sized to its function's operations, and an `OpIndex` is one of them"
 )]
 
-use super::call_pull::warmable_ops;
+use super::call_pull::{PullScope, warmable_ops};
 use super::state::CallMemory;
 use crate::graph::keying::{ExternalLeaf, Leaf};
-use crate::graph::plan::CallHalf;
-use crate::graph::PullKind;
 use crate::operations::FunctionId;
 use crate::prelude::*;
 use std::collections::{BTreeSet, HashSet};
@@ -54,15 +52,15 @@ impl LoadedFunction {
         self.retentions[op.0]
     }
 
-    /// Whether a pull of `half` of the function, of `kind`, wants `root`, one
-    /// of its roots: a whole step wants them all, a tick its sinks alone, a
-    /// render the output alone.
-    pub(super) fn is_wanted_root(&self, root: OpIndex, half: CallHalf, kind: PullKind) -> bool {
+    /// Whether a pull in `scope` wants `root`, one of the function's roots: a
+    /// step wants them all, a tick its sinks alone, a render the output
+    /// alone.
+    pub(super) fn is_wanted_root(&self, root: OpIndex, scope: PullScope) -> bool {
         let is_sink = self.function.operations[root.0].is_sink();
-        match (half, kind) {
-            (CallHalf::Whole, PullKind::Step) => true,
-            (CallHalf::Step, _) => is_sink,
-            (CallHalf::Output, _) | (CallHalf::Whole, PullKind::Render) => !is_sink,
+        match scope {
+            PullScope::Step => true,
+            PullScope::Tick => is_sink,
+            PullScope::Render => !is_sink,
         }
     }
 
@@ -87,10 +85,13 @@ pub(super) enum CallsAtLoad {
 pub(super) struct FunctionAnalysis {
     /// The step half or the output half: what a whole step may run.
     pub(super) reachable_in_step: Vec<bool>,
-    /// What feeds a sink, an op whose plan changes the state (a switcher's
-    /// selection, a fixed-rate call's ticks), or a call of a function with a
-    /// step half of its own: what a tick runs (`CallHalf::Step`).
-    pub(super) step_half: Vec<bool>,
+    /// The step half: what feeds a sink, an op whose plan changes the state
+    /// (a switcher's selection, a fixed-rate call's ticks), or a call of a
+    /// function with a step half of its own - what a tick runs
+    /// (`CallHalf::Tick`, `251-Fixed-Rate Calls.md`).
+    pub(super) reachable_in_tick: Vec<bool>,
+    /// Its step half runs something: stepping it is no empty work.
+    pub(super) has_step_half: bool,
     /// The output depends on the op: what a render may run.
     pub(super) reachable_in_render: Vec<bool>,
     /// The output op, or a sink.
@@ -376,14 +377,12 @@ fn direct_leaves(
 }
 
 impl FunctionAnalysis {
-    /// What a pull of `half` of the function, of `kind`, may run.
-    pub(super) fn reachable(&self, half: CallHalf, kind: PullKind) -> &[bool] {
-        match (half, kind) {
-            (CallHalf::Whole, PullKind::Step) => &self.reachable_in_step,
-            (CallHalf::Step, _) => &self.step_half,
-            (CallHalf::Output, _) | (CallHalf::Whole, PullKind::Render) => {
-                &self.reachable_in_render
-            }
+    /// What a pull in `scope` may run.
+    pub(super) fn reachable(&self, scope: PullScope) -> &[bool] {
+        match scope {
+            PullScope::Step => &self.reachable_in_step,
+            PullScope::Tick => &self.reachable_in_tick,
+            PullScope::Render => &self.reachable_in_render,
         }
     }
 
@@ -408,15 +407,15 @@ impl FunctionAnalysis {
             .map(|index| {
                 let operation = &function.operations[index];
                 operation.is_sink()
-                    || operation.changes_state()
+                    || operation.plan_changes_state()
                     || callees[index]
                         .iter()
-                        .any(|callee| callee.analysis.step_half.contains(&true))
+                        .any(|callee| callee.analysis.has_step_half)
             })
             .collect();
-        let step_half = reachable_ops(function, &step_roots);
+        let reachable_in_tick = reachable_ops(function, &step_roots);
         let reachable_in_render = reachable_ops(function, &is_output);
-        let reachable: Vec<bool> = step_half
+        let reachable: Vec<bool> = reachable_in_tick
             .iter()
             .zip(&reachable_in_render)
             .map(|(&step, &output)| step || output)
@@ -474,7 +473,8 @@ impl FunctionAnalysis {
             reads_files: file_reading_ops(function, &operands),
             operands,
             reachable_in_step: reachable,
-            step_half,
+            has_step_half: reachable_in_tick.contains(&true),
+            reachable_in_tick,
             reachable_in_render,
             roots: (0..count)
                 .filter(|&index| is_root[index])

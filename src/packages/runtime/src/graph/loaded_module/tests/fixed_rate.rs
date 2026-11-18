@@ -3,13 +3,14 @@
 
 use super::*;
 use crate::Clock;
-use crate::operations::FixedRate;
+use crate::operations::{AuthoredId, FixedRate, TickRate};
 use slots::{ClockRole, SlotType};
 use std::time::Duration;
 
-/// A module whose entry calls `scene_with_a_state`, which writes its state
-/// each step, at 10 Hz on the entry's clock.
-fn calling_a_state_at_10_hertz() -> Arc<Module> {
+/// A module whose entry runs `unrelated_ops_before` flat colors, then calls
+/// `scene_with_a_state`, which writes its state each step, at 10 Hz on the
+/// entry's clock, placed by node 1.
+fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
@@ -17,57 +18,69 @@ fn calling_a_state_at_10_hertz() -> Arc<Module> {
         data_type: DataType::Slot(SlotType::single(role.type_kind())),
         role: Some(Role::Inherited(InheritedRole::Clock(role))),
     };
+    let mut pool = Pool::default();
     let entry = Function {
         parameters: BTreeMap::from([
             (0, clock_parameter(ClockRole::CurrentTime)),
             (1, clock_parameter(ClockRole::TimeJump)),
         ]),
-        operations: vec![Operation::Call(OpCall {
-            label: None,
-            function: scene,
-            arguments: vec![],
-            placed_by: None,
-            fixed_rate: Some(FixedRate {
-                period: Duration::from_millis(100),
-                max_ticks_per_frame: None,
-                current_time: InputPin::new(Operand::Parameter(0)),
-                time_jump: InputPin::new(Operand::Parameter(1)),
-                clock_parameters: vec![],
-                tick_progress_parameters: vec![],
-            }),
-        })],
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        operations: unrelated_flat_colors(&mut pool, unrelated_ops_before)
+            .chain([Operation::Call(OpCall {
+                label: None,
+                function: scene,
+                arguments: vec![],
+                placed_by: Some(AuthoredId(1)),
+                fixed_rate: Some(FixedRate {
+                    rate: TickRate::new(Duration::from_millis(100), None).unwrap(),
+                    current_time: InputPin::new(Operand::Parameter(0)),
+                    time_jump: InputPin::new(Operand::Parameter(1)),
+                }),
+            })])
+            .collect(),
+        output: Some(FunctionOutput::untyped(output_of(unrelated_ops_before))),
+        constants: pool.constants,
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
-/// How many steps the scene ran over `frames` frames `frame_delta` apart,
-/// each stepped then rendered.
-fn scene_steps_over(frames: u64, frame_delta: Duration) -> u64 {
-    let mut runtime = Runtime::new_headless().unwrap();
-    let mut simulation = runtime.instantiate(calling_a_state_at_10_hertz()).unwrap();
+fn unrelated_flat_colors(pool: &mut Pool, count: usize) -> impl Iterator<Item = Operation> {
+    let color = constant(pool, green());
+    let size = constant(pool, Value::ImageSize(ImageSizeValue(size())));
+    (0..count).map(move |_| flat_color(color, size))
+}
+
+/// Steps then renders frame `frame` of a clock moving `frame_delta` a
+/// frame, checking the scene's output: its state's red.
+fn step_and_render_frame(
+    runtime: &mut Runtime,
+    simulation: &mut Simulation,
+    frame: u64,
+    frame_delta: Duration,
+) {
     let mut blackboard = Blackboard::default();
-    for frame in 0..frames {
-        let clock = Clock::of_fixed_step(frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
-        let at_size = roles_at(size());
-        let roles = |role: &InheritedRole| match role {
-            InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
-            role => at_size(role),
-        };
-        runtime
-            .step::<Await>(&mut simulation, &mut blackboard, &roles, None)
-            .unwrap()
-            .into_done()
-            .unwrap();
-        let image = runtime
-            .render::<Await>(&simulation, &blackboard, &roles, None)
-            .unwrap()
-            .into_done()
-            .unwrap()
-            .unwrap();
-        assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
-    }
+    let clock = Clock::of_fixed_step(frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
+    let at_size = roles_at(size());
+    let roles = |role: &InheritedRole| match role {
+        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        role => at_size(role),
+    };
+    runtime
+        .step::<Await>(simulation, &mut blackboard, &roles, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let image = runtime
+        .render::<Await>(simulation, &blackboard, &roles, None)
+        .unwrap()
+        .into_done()
+        .unwrap()
+        .unwrap();
+    assert_eq!(first_pixel(runtime, &image), [255, 0, 0, 255]);
+}
+
+/// How many steps the scene ran.
+fn scene_steps(simulation: &Simulation) -> u64 {
     let state = &simulation.state;
     let scene = state
         .call_steps
@@ -81,6 +94,35 @@ fn scene_steps_over(frames: u64, frame_delta: Duration) -> u64 {
 /// as at 40.
 #[test]
 fn a_fixed_rate_call_ticks_as_often_whatever_the_frame_rate() {
-    assert_eq!(scene_steps_over(20, Duration::from_millis(50)), 10);
-    assert_eq!(scene_steps_over(40, Duration::from_millis(25)), 10);
+    for (frames, frame_delta) in [
+        (20, Duration::from_millis(50)),
+        (40, Duration::from_millis(25)),
+    ] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime.instantiate(calling_a_state_at_10_hertz(0)).unwrap();
+        for frame in 0..frames {
+            step_and_render_frame(&mut runtime, &mut simulation, frame, frame_delta);
+        }
+        assert_eq!(scene_steps(&simulation), 10);
+    }
+}
+
+/// An edit moving the call to another op keeps when it ticks next: it does
+/// not start ticking again from its first tick.
+#[test]
+fn a_recompile_keeps_when_a_fixed_rate_call_ticks_next() {
+    let frame_delta = Duration::from_millis(50);
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime.instantiate(calling_a_state_at_10_hertz(0)).unwrap();
+    for frame in 0..3 {
+        step_and_render_frame(&mut runtime, &mut previous, frame, frame_delta);
+    }
+    assert_eq!(scene_steps(&previous), 2);
+    let mut simulation = runtime.instantiate(calling_a_state_at_10_hertz(2)).unwrap();
+    simulation.take_state_from(previous).unwrap();
+    // At 150 ms, between two ticks.
+    step_and_render_frame(&mut runtime, &mut simulation, 3, frame_delta);
+    assert_eq!(scene_steps(&simulation), 2);
+    step_and_render_frame(&mut runtime, &mut simulation, 4, frame_delta);
+    assert_eq!(scene_steps(&simulation), 3);
 }

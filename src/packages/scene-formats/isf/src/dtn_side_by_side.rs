@@ -3,6 +3,7 @@ use compiler::data_graph::{DataNode, TypedDataNode};
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use compiler::{Callee, RoleProducers, connect_role_inputs};
+use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
 use slots::InheritedRole;
@@ -105,7 +106,7 @@ void main() {{
             Box::pin(async move { isf.compile("side_by_side", task).await })
         });
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
-        let mut call = DtnCall::new(label, &interface, callee)?;
+        let mut call = DtnCall::new(label, &interface, callee, UpdateRate::EveryFrame)?;
         for image in &self.images {
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;

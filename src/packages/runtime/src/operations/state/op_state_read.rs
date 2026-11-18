@@ -28,7 +28,7 @@ impl OpStateRead {
         let depth = ctx.state_declaration(self.id)?.history_depth;
         let miss = match sample_state(
             ctx.state_history(self.id),
-            ctx.call_steps(),
+            ctx.steps_of_call(),
             steps_ago,
             depth,
         ) {
@@ -60,11 +60,7 @@ impl OpStateRead {
         Ok(CallPlan::calls(
             // What it warns of, which the initial's output key does not say.
             Key::of(&(miss, steps_ago)),
-            vec![PlannedCall {
-                callee: Self::INITIAL_CALLEE,
-                half: CallHalf::Whole,
-                arguments: Vec::new(),
-            }],
+            vec![PlannedCall::whole(Self::INITIAL_CALLEE, Vec::new())],
             Some(0),
         ))
     }
@@ -95,7 +91,7 @@ impl OpTraits for OpStateRead {
             argument_pins: |_| Vec::new(),
             forwarded_roles: |op| Some(&op.roles),
             reads_state: true,
-            changes_state: |_| false,
+            plan_changes_state: |_| false,
             plan: |op, ctx| op.plan(ctx),
         }),
         audio_input_duration: |_| None,

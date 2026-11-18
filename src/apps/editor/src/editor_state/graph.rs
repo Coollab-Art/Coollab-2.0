@@ -661,6 +661,6 @@ pub(crate) fn role_values(
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
-        InheritedRole::TickProgress => Ok(Value::Normalized(Clock::TICK_PROGRESS)),
+        InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
     }
 }
