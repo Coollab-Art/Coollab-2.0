@@ -1653,3 +1653,14 @@ fn a_body_nested_in_a_body_compiles() {
             .any(|(id, _)| id.as_str() == "inner scene")
     );
 }
+
+/// A unit returns one output: a graph with two would silently lose one.
+#[test]
+fn a_graph_with_two_outputs_is_refused() {
+    let mut graph = DataGraph::new();
+    let one = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+    let two = graph.add_node(DtnConstant::new(NumberValue(2.0)));
+    graph.add_output("one", one);
+    graph.add_output("two", two);
+    assert!(compile_blocking(Box::new(graph)).is_err());
+}

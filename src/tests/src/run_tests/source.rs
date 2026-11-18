@@ -9,6 +9,7 @@ use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Source, TestDef, TestOutput};
 use compiler::data_graph::ErasedDataNode;
 use compiler::expand;
+use compiler::image::fitted_to_render_size;
 use compiler::ir::codegen;
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Module};
@@ -196,7 +197,7 @@ pub(crate) fn compile_source(
     let output = test_output(data_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
-        Ok(codegen(expand(data_node)?, &task).await?.0)
+        Ok(codegen(expand(fitted_to_render_size(data_node)?)?, &task).await?.0)
     })?;
     Ok((Arc::new(module), output))
 }

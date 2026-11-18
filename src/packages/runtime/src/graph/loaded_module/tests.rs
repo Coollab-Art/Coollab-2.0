@@ -1559,3 +1559,36 @@ fn a_lost_device_is_recovered_by_the_next_pull() {
     let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
 }
+
+/// A render gives the graph's output as it is, whatever render size its
+/// driver gives: fitting the root to it is the graph's work
+/// (`253-Root Fitted to the Render Size.md`). A graph reading no render size
+/// is never asked one.
+#[test]
+fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
+    let mut pool = Pool::default();
+    let color = constant(&mut pool, red());
+    let own_size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
+    let entry = Function {
+        operations: vec![flat_color(color, own_size)],
+        constants: pool.constants,
+        output: Some(FunctionOutput::untyped(output_of(0))),
+        ..Function::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
+    let mut blackboard = Blackboard::default();
+    let no_role = |role: &InheritedRole| Err(utils::internal_error!("asked for the {role}"));
+    runtime
+        .step::<Await>(&mut simulation, &mut blackboard, &no_role, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let image = runtime
+        .render::<Await>(&simulation, &blackboard, &no_role, None)
+        .unwrap()
+        .into_done()
+        .unwrap()
+        .unwrap();
+    assert_eq!(image.size().unwrap(), size());
+}

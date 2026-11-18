@@ -1,11 +1,10 @@
-// See `33-Resize Node in RuntimeGraph.md`, `81-Render Size at the Output Boundary.md`,
-// and `83-Node Parameters as Variables.md`
+// See `33-Resize Node in RuntimeGraph.md` and `83-Node Parameters as Variables.md`
 
 use crate::prelude::*;
 
-/// For deliberate, in-graph resizing to a chosen resolution. NOT how the graph
-/// output is fit to the requested render size - the runtime does that at the
-/// output boundary. See `81-Render Size at the Output Boundary.md`.
+/// Resizes an image to `target_size`: a resize in the graph, and the fit of
+/// a root's image to the render size its driver gives
+/// (`253-Root Fitted to the Render Size.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpResizeImage {
     pub label: Option<String>,
@@ -24,9 +23,16 @@ impl Execute for OpResizeImage {
         };
         let target_size = ctx.resolve(&self.target_size)?.0;
         let input_image = ctx.resolve(&self.image)?;
-
-        // TODO(GPU) benchmark to see if uploadGpu+resizeGpu+download is faster than CPU resize.
-        // Ensure GPU texture exists so resized() takes the fast GPU blit path.
+        // Already at the size: nothing to upload, the root of its size shown
+        // as it is.
+        if input_image.size()? == target_size {
+            return Ok(ExecuteOutcome::Ready(vec![Data::Image(input_image)]));
+        }
+        // On the GPU, so `resized` blits: what the preview shows stays there,
+        // and the upload is cached, so a resized panel draws once more rather
+        // than resizing the source on the CPU.
+        // TODO(GPU) an export downloads its image: a CPU image resized on the
+        // CPU might beat an upload, a blit and a download there. Benchmark it.
         input_image.to_gpu_texture(&mut ctx.frame_context())?;
 
         let resized = input_image.resized(target_size, behaviour, &mut ctx.frame_context())?;

@@ -429,15 +429,17 @@ impl Runtime {
     }
 
     /// Renders `simulation` as its last step left it, given what `roles`
-    /// gives (an export answers the render size with its own), fitted to
-    /// the render size `roles` gives; `None` for a graph with no output node, which has no
-    /// image to show - or, [`LiveEvaluation::Loading`], none to show yet.
-    /// What degrades the render is dropped: the warnings shown are the
-    /// step's (`Simulation::warnings`). Publishes no op output, and what it
-    /// changes - an upload published, an op's state behind its lock (a
-    /// video decoder's cursor), the working set, the jobs it starts - is
-    /// keyed by content: an export at another size between two frames
-    /// leaves the next frame as it would have been. Does NOT present to a window. See
+    /// gives (an export answers the render size with its own): its output as
+    /// it is, which a root graph fits to the render size itself
+    /// (`253-Root Fitted to the Render Size.md`); `None` for a graph with no
+    /// output node, which has no image to show - or,
+    /// [`LiveEvaluation::Loading`], none to show yet. What degrades the
+    /// render is dropped: the warnings shown are the step's
+    /// (`Simulation::warnings`). Publishes no op output, and what it changes
+    /// - an upload published, an op's state behind its lock (a video
+    /// decoder's cursor), the working set, the jobs it starts - is keyed by
+    /// content: an export at another size between two frames leaves the next
+    /// frame as it would have been. Does NOT present to a window. See
     /// `32-Device Loss Check in render().md` and `223-Step and Render.md`.
     #[instrument(skip_all)]
     pub fn render<M: EvaluationMode>(
@@ -447,35 +449,13 @@ impl Runtime {
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Option<ImageData>>> {
-        // TODO(Slots) the sinks fit what reaches them, each with its own
-        // policy, once outputs promise their sizes.
-        // Enforce the invariant that the graph always outputs an image at the
-        // requested size. Data-source nodes (LoadImage, VideoPlayer) and ISF
-        // passes with a custom WIDTH/HEIGHT produce images at their own size; we fit
-        // them into the render size here, in one place, instead of injecting a resize node
-        // into the graph, kept like an op's output so a still graph resizes it once.
-        // See `81-Render Size at the Output Boundary.md`.
-        let fit_to_render_size = ResizeBehaviour {
-            placement: ResizePlacement::Fit,
-            filter: InterpolationFilter::Linear,
-        };
         self.render_entry::<M, _>(
             simulation,
             variables,
             roles,
             profiler,
-            |output, ctx| match output.map(|output| output.data.data) {
-                Some(Data::Image(image_data)) => {
-                    let Value::ImageSize(render_size) = roles(&InheritedRole::render_size())?
-                    else {
-                        return Err(internal_error!("a render size is an image size"));
-                    };
-                    Ok(Some(image_data.fitted_to_render_size(
-                        render_size.0,
-                        fit_to_render_size,
-                        ctx,
-                    )?))
-                }
+            |output, _| match output.map(|output| output.data.data) {
+                Some(Data::Image(image_data)) => Ok(Some(image_data)),
                 Some(_) => Err(internal_error!("Output node should produce an Image")),
                 None => Ok(None),
             },

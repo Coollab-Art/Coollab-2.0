@@ -8,10 +8,12 @@
 
 mod dtn_load_image;
 mod dtn_square_render_size;
+mod fitted_root;
 mod flat_color;
 mod rendered_image;
 
 pub use dtn_load_image::*;
 pub use dtn_square_render_size::*;
+pub use fitted_root::*;
 pub use flat_color::*;
 pub use rendered_image::*;

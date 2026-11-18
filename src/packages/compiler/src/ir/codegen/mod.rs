@@ -59,10 +59,14 @@ fn codegen_function(
     graph: &IrGraph,
     builder: &mut ModuleBuilder,
 ) -> Result<(Function, Vec<Error>)> {
-    let output = graph
-        .outputs
-        .first()
-        .internal_context("the graph has no output")?;
+    // TODO(Slots) a scene with several outputs compiles to a function
+    // returning them all, once something places one.
+    let [output] = graph.outputs.as_slice() else {
+        return Err(internal_error!(
+            "a unit has one output, but the graph has {}",
+            graph.outputs.len()
+        ));
+    };
     let mut codegen = Codegen {
         nodes: &graph.nodes,
         generated: HashMap::new(),

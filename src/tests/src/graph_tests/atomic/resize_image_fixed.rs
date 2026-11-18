@@ -1,5 +1,5 @@
 //! `DtnResizeImage` targeting a *constant* `ImageSize` pin rather than the render
-//! size. The output boundary then upscales that small image back up, so the
+//! size. The root's fit then upscales that small image back up, so the
 //! result is visibly blocky where `resize_image` is not - which is the point:
 //! the target size is an ordinary pin, not secretly the render size.
 

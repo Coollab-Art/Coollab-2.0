@@ -259,7 +259,11 @@ impl IsfExpansion<'_> {
             BindGroupLayouts::add_to_graph(graph, reflected_layouts, &format!("'{scene_name}'"));
         let shared_bindings =
             add_shared_bindings(graph, &layouts, shared_image_entries, shared_ubo)?;
-        let mut buffers = NamedBufferReads::new(graph, named_buffers, render_size)?;
+        let buffer_sizes = named_buffers
+            .iter()
+            .map(|buffer| buffer_size(passes, &render_size_expressions, render_size, &buffer.name))
+            .collect();
+        let mut buffers = NamedBufferReads::new(graph, named_buffers, buffer_sizes)?;
         let mut warnings = Vec::new();
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
@@ -315,10 +319,8 @@ impl IsfExpansion<'_> {
 
         let output = output.internal_context("an ISF always has at least one pass")?;
 
-        // An output pass with a custom WIDTH/HEIGHT renders at its own size; the runtime
-        // fits the graph output to the requested render_size at the output boundary
-        // (see `Runtime::render` and `81-Render Size at the Output Boundary.md`), so
-        // no resize node is injected here.
+        // The output pass renders at the render size: WIDTH/HEIGHT size only
+        // a named buffer (`determine_passes`).
         Ok((output, warnings))
     }
 }
@@ -376,17 +378,18 @@ struct NamedBufferReads<'b> {
     /// does, a persistent buffer's last frame. Pointing at the pass node is
     /// also what orders the passes (`31-Persistent Buffer Multipass Ordering.md`).
     sources: HashMap<String, OutputPin<DtyImage>>,
-    /// What a transient buffer no pass wrote yet this frame reads as, made on
-    /// first need.
-    unwritten: Option<OutputPin<DtyImage>>,
-    render_size: OutputPin<DtyImageSize>,
+    /// By buffer, what a transient one no pass wrote yet this frame reads
+    /// as, made on first need.
+    unwritten: Vec<Option<OutputPin<DtyImage>>>,
+    /// By buffer, its size: its own, or the render size.
+    sizes: Vec<OutputPin<DtyImageSize>>,
 }
 
 impl<'b> NamedBufferReads<'b> {
     fn new(
         graph: &mut IrGraph,
         buffers: &'b [NamedBuffer],
-        render_size: OutputPin<DtyImageSize>,
+        sizes: Vec<OutputPin<DtyImageSize>>,
     ) -> Result<Self> {
         let samplers = buffers
             .iter()
@@ -404,16 +407,16 @@ impl<'b> NamedBufferReads<'b> {
             .collect();
         // A persistent buffer reads last frame from its state, transparent on
         // the first frame - the expected ISF cleared-buffer start.
-        let roles = RoleProducers::new().with(InheritedRole::render_size(), render_size);
         let mut sources = HashMap::new();
-        for buffer in buffers {
+        for (buffer, size) in buffers.iter().zip(&sizes) {
             let Some(state) = &buffer.persistent_state else {
                 continue;
             };
+            let roles = RoleProducers::new().with(InheritedRole::render_size(), *size);
             let mut read = DtnStateRead::new(state);
             read.steps_ago
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
-            // Its initial value fills the render size.
+            // Its initial value fills the buffer's size.
             connect_role_inputs(&mut read, |role| roles.producer_of(role))?;
             sources.insert(buffer.name.clone(), graph.add_node(read));
         }
@@ -421,8 +424,8 @@ impl<'b> NamedBufferReads<'b> {
             buffers,
             samplers,
             sources,
-            unwritten: None,
-            render_size,
+            unwritten: vec![None; buffers.len()],
+            sizes,
         })
     }
 
@@ -445,7 +448,7 @@ impl<'b> NamedBufferReads<'b> {
         warnings: &mut Vec<Error>,
     ) -> Vec<(String, OutputPin<TypedAtConstruction>)> {
         let mut entries = Vec::new();
-        for (buffer, sampler) in self.buffers.iter().zip(&self.samplers) {
+        for (index, (buffer, sampler)) in self.buffers.iter().zip(&self.samplers).enumerate() {
             let texture_name = texture_binding_name(&buffer.name);
             let producer = match self.sources.get(&buffer.name) {
                 Some(source) => *source,
@@ -453,8 +456,8 @@ impl<'b> NamedBufferReads<'b> {
                     if reads.contains(&texture_name) {
                         warnings.push(read_before_written(passes, pass_index, &buffer.name));
                     }
-                    *self.unwritten.get_or_insert_with(|| {
-                        flat_color_image(graph, self.render_size, ColorValue::TRANSPARENT)
+                    *self.unwritten[index].get_or_insert_with(|| {
+                        flat_color_image(graph, self.sizes[index], ColorValue::TRANSPARENT)
                     })
                 }
             };
@@ -496,6 +499,23 @@ impl<'b> NamedBufferReads<'b> {
         self.sources.insert(target.clone(), node);
         Ok(())
     }
+}
+
+/// The size of the named buffer `name`: what the last pass rendering into it
+/// says, as the UBO's size field reads it.
+fn buffer_size(
+    passes: &[isf::Pass],
+    render_size_expressions: &RenderSizeExpressions,
+    render_size: OutputPin<DtyImageSize>,
+    name: &str,
+) -> OutputPin<DtyImageSize> {
+    passes
+        .iter()
+        .rev()
+        .find(|pass| pass.TARGET.as_deref() == Some(name))
+        .and_then(|pass| render_size_expressions.get(&render_size_key(pass)))
+        .copied()
+        .unwrap_or(render_size)
 }
 
 /// A pass reading `buffer`, which no pass wrote yet this frame, reads it

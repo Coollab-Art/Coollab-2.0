@@ -437,37 +437,6 @@ impl ImageData {
         ))
     }
 
-    /// [`Self::resized`] for the output of a render, kept in the store like
-    /// an op's output: an image of its own size (a loaded file, an ISF with
-    /// a fixed size) is not resized again every frame of a still graph.
-    pub(crate) fn fitted_to_render_size(
-        &self,
-        render_size: ImageSize,
-        settings: ResizeBehaviour,
-        ctx: &mut FrameContext<'_>,
-    ) -> Result<ImageData> {
-        if self.size()? == render_size {
-            return Ok(self.clone());
-        }
-        let key = Key::of(&("fitted to the render size", self.key, render_size, settings));
-        if let Some(kept) = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))
-            && let Some(Data::Image(fitted)) = kept.outputs.first()
-        {
-            return Ok(fitted.clone());
-        }
-        let fitted = self.resized(render_size, settings, ctx)?;
-        let outputs = Arc::new(KeyedOutputs {
-            key,
-            outputs: vec![Data::Image(fitted.clone())],
-            warnings: Vec::new(),
-        });
-        match ctx.store.get_and_record_ask(key).1 {
-            KeyAsked::Again => ctx.frame.publish_on_submit(outputs, Retention::UntilIdle),
-            KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(outputs),
-        }
-        Ok(fitted)
-    }
-
     // TODO(Image) should also have a struct to specify the format of the texture2d we want (color space, bit depth, etc.)
     /// The image as a texture: its own, or its pixels uploaded in the color
     /// space's default format - once for every image of its key, kept in the

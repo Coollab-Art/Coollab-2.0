@@ -16,6 +16,7 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
+use compiler::image::fitted_to_render_size;
 use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
@@ -143,7 +144,8 @@ impl Task for PreviewCompile {
             build_data_graph(&self.ui_graph, &self.callable_scenes)?
         };
         task.checkpoint()?;
-        let (module, compile_warnings) = compiler::compile(Box::new(graph), &task).await?;
+        let (module, compile_warnings) =
+            compiler::compile(fitted_to_render_size(Box::new(graph))?, &task).await?;
         warnings.extend(compile_warnings);
         let module = Arc::new(module);
         task.checkpoint()?;
@@ -425,29 +427,14 @@ impl EditorState {
             }
             Err(error) => return Err(error),
         };
-        // egui samples it through every level when the panel shows it smaller
-        // than it is: the render follows the panel's size, so only while the
-        // panel is being resized, or for a scene of a fixed size.
-        let image_size = image.size()?;
-        let shown_smaller = self.preview_size.is_some_and(|panel| {
-            panel.width() < image_size.width() || panel.height() < image_size.height()
-        });
-        let key_shown = if shown_smaller {
-            image.mipmapped_key()
-        } else {
-            image.key()
-        };
         // Two images of one key hold the same pixels: the one bound already
-        // shows this frame.
-        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == key_shown) {
+        // shows this frame. The root is fitted to the panel's size, so it is
+        // shown as it is: a frame rendered before the panel was resized may
+        // alias for that frame.
+        if (self.preview_texture.as_ref()).is_some_and(|bound| bound.image.key() == image.key()) {
             return Ok(());
         }
-        let (image, texture) = if shown_smaller {
-            runtime.mipmapped(&image)?
-        } else {
-            let texture = runtime.to_gpu_texture(&image)?;
-            (image, texture)
-        };
+        let texture = runtime.to_gpu_texture(&image)?;
         let view = texture.whole_view().clone();
 
         match &mut self.preview_texture {
