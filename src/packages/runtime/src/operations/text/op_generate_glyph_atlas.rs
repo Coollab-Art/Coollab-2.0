@@ -60,17 +60,23 @@ impl Execute for OpGenerateGlyphAtlas {
                 ));
             }
             let pixels = image.data.chunks_exact(bytes_per_pixel).take(pixel_count);
+            // Premultiplied, so the filter sampling a glyph's edge mixes in the
+            // transparent padding's nothing rather than its black.
+            let premultiplied = |[red, green, blue]: [u8; 3], alpha: u8| {
+                let times_alpha = |channel: u8| ((u16::from(channel) * u16::from(alpha) + 127) / 255) as u8;
+                image::Rgba([times_alpha(red), times_alpha(green), times_alpha(blue), alpha])
+            };
             for (pixel_index, pixel) in pixels.enumerate() {
                 let color = match *pixel {
                     // RGBA.
-                    [red, green, blue, alpha] => image::Rgba([red, green, blue, alpha]),
+                    [red, green, blue, alpha] => premultiplied([red, green, blue], alpha),
                     // RGB subpixel, averaged to a single alpha.
                     [red, green, blue] => {
                         let average = ((red as u16 + green as u16 + blue as u16) / 3) as u8;
-                        image::Rgba([255, 255, 255, average])
+                        premultiplied([255; 3], average)
                     }
                     // A single alpha byte.
-                    [alpha] => image::Rgba([255, 255, 255, alpha]),
+                    [alpha] => premultiplied([255; 3], alpha),
                     _ => return Err(internal_error!("a glyph pixel of {} bytes", pixel.len())),
                 };
                 let x = (pixel_index % width as usize) as i32;
@@ -96,13 +102,17 @@ impl Execute for OpGenerateGlyphAtlas {
             );
         }
 
-        // sRGB bytes, as a colour glyph's are (a coverage mask's white and
-        // alpha read the same in any space): kept 8-bit, a quarter of what a
-        // linear image would take as `Rgba32Float`.
+        // sRGB bytes, as a colour glyph's are (a coverage mask's white reads
+        // the same in any space), premultiplied: kept 8-bit, a quarter of what
+        // a linear image would take as `Rgba32Float`.
         let atlas_image = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
-            Encoding::SRGB_U8_STRAIGHT,
+            Encoding::SdrColor {
+                width: NormalizedWidth::U8,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Premultiplied,
+            },
         );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the

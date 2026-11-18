@@ -18,7 +18,6 @@ derivative = {workspace = true}
 glam = {workspace = true}
 naga = {workspace = true, features = ["wgsl-in"]}
 pastey = {workspace = true}
-petgraph = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 serde_json = {workspace = true}
 tracing = {workspace = true}

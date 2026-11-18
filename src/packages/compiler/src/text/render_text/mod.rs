@@ -12,11 +12,15 @@ use runtime::operations::wgpu;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::Result;
-use slots::Encoding;
+use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
 
-/// sRGB, so the hardware encodes on store and decodes on sample; the glyph
-/// coverage blending in between happens in linear space.
-const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// Linear and premultiplied, so glyphs blend as light does, edges included.
+const COLOR_ENCODING: Encoding = Encoding::SdrColor {
+    width: NormalizedWidth::F16,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Premultiplied,
+};
+const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// Draws a shaped text into a transparent image of `render_size`: one atlas-sampled
 /// quad per glyph, alpha-blended, with each glyph's translation, scale and
@@ -63,10 +67,7 @@ impl TypedDataNode for DtnRenderText {
         };
 
         let color_attachment = {
-            // Stored in an `*Srgb` view: the hardware encodes what the pass
-            // blends in linear.
-            let mut attachment =
-                DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT).stored_as(COLOR_FORMAT);
+            let mut attachment = DtnInitialColorAttachment::new(COLOR_ENCODING);
             attachment.size.connect(render_size);
             // Transparent, so the text composites over whatever it is drawn onto.
             attachment
@@ -85,7 +86,7 @@ impl TypedDataNode for DtnRenderText {
                 "color",
                 wgpu::ColorTargetState {
                     format: COLOR_FORMAT,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                     write_mask: wgpu::ColorWrites::ALL,
                 },
                 color_attachment,
