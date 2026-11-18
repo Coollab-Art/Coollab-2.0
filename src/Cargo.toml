@@ -166,8 +166,11 @@ harfrust = "0.12"
 # No debug info for dependencies: we never step into them, and assimp's (built
 # from source by asset-importer-sys) pushed the editor's PDB past the Windows
 # linker's size limit (LNK1140). Our own crates keep full debug info.
+# Dependencies optimized: the text snapshot group ran in 4 s instead of 15,
+# the isf unit tests in 1.2 s instead of 2.7.
 [profile.dev.package."*"]
 debug = false
+opt-level = 2
 
 [profile.release]
 # Compile the entire crate as one unit.
