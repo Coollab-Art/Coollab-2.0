@@ -18,6 +18,7 @@ graph_tests!(
         test_embedded_file,
         test_from_variable,
     },
+    load_hdr_image,
     load_image_no_file,
     resize_gpu_image,
     resize_image,
