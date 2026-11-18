@@ -970,6 +970,15 @@ fn write_cpu_pixels(
             image::DynamicImage::ImageRgba8(rgba) => write(rgba.as_raw(), 4),
             _ => write(image.to_rgba8().as_raw(), 4),
         },
+        wgpu::TextureFormat::Rgba16Float => {
+            let halves: Vec<half::f16> = image
+                .to_rgba32f()
+                .as_raw()
+                .iter()
+                .map(|&value| half::f16::from_f32(value))
+                .collect();
+            write(bytemuck::cast_slice(&halves), 8)
+        }
         wgpu::TextureFormat::Rgba32Float => match image {
             image::DynamicImage::ImageRgba32F(rgba) => {
                 write(bytemuck::cast_slice(rgba.as_raw()), 16)
@@ -1160,6 +1169,36 @@ mod tests {
             let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
             assert_eq!(alpha, 127);
             assert!(red.abs_diff(alpha) <= 1);
+        });
+    }
+
+    /// A 16-bit image is uploaded in halves, and reads back as its values.
+    #[test]
+    fn a_16_bit_image_is_uploaded_in_halves() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let halves = Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
+        };
+        let pixels = image::ImageBuffer::from_pixel(2, 2, image::Rgba([65535u16, 32896, 0, 65535]));
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba16(pixels))),
+            halves,
+        );
+        in_frame(&runtime, &store, 1, |ctx| {
+            assert_eq!(
+                image.to_gpu_texture(ctx).unwrap().format(),
+                wgpu::TextureFormat::Rgba16Float
+            );
+            let bytes = image
+                .converted_to(&Encoding::SRGB_U8_STRAIGHT, Key::of(&2u8), ctx)
+                .unwrap()
+                .to_cpu_image_rgba8(ctx)
+                .unwrap();
+            assert_eq!(bytes.get_pixel(0, 0).0, [255, 128, 0, 255]);
         });
     }
 

@@ -17,6 +17,7 @@ cosmic-text = {workspace = true}
 cpal = {workspace = true}
 derivative = {workspace = true}
 etagere = {workspace = true}
+half = {workspace = true, features = ["bytemuck"]}
 image = {workspace = true}
 meval = {workspace = true}
 midir = {workspace = true}

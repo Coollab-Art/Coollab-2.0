@@ -89,6 +89,7 @@ ffmpeg = {package = "ffmpeg-the-third", version = "6"}
 getrandom = "0.4"
 glam = "0.34"
 glsl-lang = "0.8"
+half = "2.7"
 image = "0.25"
 image-compare = "0.5"
 indicatif = "0.18"

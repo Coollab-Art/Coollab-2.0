@@ -53,19 +53,26 @@ fn decode(bytes: &[u8], key: Key) -> Result<ImageData> {
     let image = image::load_from_memory(bytes)
         .context("Failed to decode image")
         .fix("the data may be corrupt, or in a format we do not support")?;
-    let is_hdr = matches!(
-        image,
-        image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_)
-    );
-    // TODO(Image) a 16-bit PNG is uploaded in 8 bits: keep it in 16.
-    let encoding = if is_hdr {
-        Encoding::Color {
-            width: FloatWidth::F32,
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Straight,
+    let encoding = match image {
+        // An HDR file holds linear light.
+        image::DynamicImage::ImageRgb32F(_) | image::DynamicImage::ImageRgba32F(_) => {
+            Encoding::Color {
+                width: FloatWidth::F32,
+                space: ColorSpace::LinearSrgb,
+                alpha: AlphaEncoding::Straight,
+            }
         }
-    } else {
-        Encoding::SRGB_U8_STRAIGHT
+        // TODO(Image) U16 where the device has `TEXTURE_FORMAT_16BIT_NORM`:
+        // F16 keeps 11 bits near 1, and works everywhere, the browser included.
+        image::DynamicImage::ImageLuma16(_)
+        | image::DynamicImage::ImageLumaA16(_)
+        | image::DynamicImage::ImageRgb16(_)
+        | image::DynamicImage::ImageRgba16(_) => Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Straight,
+        },
+        _ => Encoding::SRGB_U8_STRAIGHT,
     };
     Ok(ImageData::from_cpu(key, CpuImage(Arc::new(image)), encoding))
 }

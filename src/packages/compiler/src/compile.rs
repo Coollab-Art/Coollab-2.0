@@ -56,6 +56,10 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
+    // TODO(Color) the fit is a pass-through on most frames, yet its input is
+    // still converted to linear premultiplied and back to the output encoding:
+    // two passes per new frame for nothing. Skip both when the size already
+    // matches, once a profile says they matter.
     let fitted = {
         let mut fitted = DtnResizeImage::new();
         fitted.label = Some("Fit to the render size".into());
