@@ -266,7 +266,7 @@ fn find_ndi_runtime_platform() -> Option<PathBuf> {
     // Try loading by name - libloading delegates to dlopen which searches
     // LD_LIBRARY_PATH, /usr/lib, /usr/local/lib, etc.
     // We test each name to find which version is installed.
-    for name in &["libndi.so.6", "libndi.so.5", "libndi.so"] {
+    for name in ["libndi.so.6", "libndi.so.5", "libndi.so"] {
         // SAFETY: We're just probing whether the library can be loaded; we drop it immediately.
         if unsafe { libloading::Library::new(name) }.is_ok() {
             return Some(PathBuf::from(name));
