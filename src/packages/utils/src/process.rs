@@ -6,6 +6,7 @@ pub fn command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
         clippy::disallowed_methods,
         reason = "the one place a command is made, with the flag that hides its console"
     )]
+    #[cfg_attr(not(windows), expect(unused_mut, reason = "only Windows sets a flag on it"))]
     let mut command = std::process::Command::new(program);
     #[cfg(windows)]
     {
