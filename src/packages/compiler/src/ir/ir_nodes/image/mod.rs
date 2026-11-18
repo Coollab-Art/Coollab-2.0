@@ -1,9 +1,11 @@
+mod dtn_convert_image_encoding;
 mod dtn_decode_image;
 mod dtn_flat_color_image;
 mod dtn_image_size;
 mod dtn_mipmapped;
 mod dtn_resize_image;
 
+pub use dtn_convert_image_encoding::*;
 pub use dtn_decode_image::*;
 pub use dtn_flat_color_image::*;
 pub use dtn_image_size::*;

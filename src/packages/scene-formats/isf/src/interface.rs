@@ -9,19 +9,35 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::ValueMetadata;
 use slots::{
-    Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
+    Accepts, AlphaEncoding, Archetype, ColorAccepts, NormalizedWidth, Part, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
     InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
     Produces, SlotId, SlotType,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
-/// How an image input is sampled, and how a colour uniform holds a colour.
+/// How a colour uniform holds a colour: the display values a host's picker
+/// gives, as VVISF-GL passes them, sRGB with straight alpha.
 const COLOR_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F32,
-    space: ColorSpace::LinearSrgb,
+    space: ColorSpace::Srgb,
     alpha: AlphaEncoding::Straight,
 };
+
+/// What an image input accepts: what a shader reads raw from its texture, as
+/// VVISF-GL uploads it, sRGB with straight alpha, at any width.
+fn image_accepts() -> Accepts {
+    Accepts::Color(ColorAccepts {
+        spaces: Part::List(vec![ColorSpace::Srgb]),
+        alphas: Part::List(vec![AlphaEncoding::Straight]),
+        widths: Part::List(vec![
+            NormalizedWidth::U8,
+            NormalizedWidth::U16,
+            NormalizedWidth::F16,
+            NormalizedWidth::F32,
+        ]),
+    })
+}
 
 /// One slot per ISF input but the audio ones, in INPUTS order, then one per
 /// role its code reads (`roles_read`, from the `variables_read` by its
@@ -133,14 +149,18 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let (slot_type, encoding, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} => (SlotType::IMAGE, COLOR_ENCODING, None),
+        isf::InputType::Image {} => (SlotType::IMAGE, image_accepts(), None),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let metadata = value_metadata_of_input_type(input_type)?;
-            (SlotType::single(encoding.kind()), encoding, Some(metadata))
+            (
+                SlotType::single(encoding.kind()),
+                Accepts::only(encoding),
+                Some(metadata),
+            )
         }
     };
-    let mut contract = InputSlotContract::new(id, slot_type, Accepts::List(vec![encoding]));
+    let mut contract = InputSlotContract::new(id, slot_type, encoding);
     contract.role = role;
     if let Some(ValueMetadata::Enum(metadata)) = &editing_spec {
         contract.options = OptionId::normalized_distinct(

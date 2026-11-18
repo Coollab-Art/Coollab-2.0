@@ -2,6 +2,7 @@
 //! body goes through.
 
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use crate::encodings::insert_conversions;
 use crate::ir::{DtnConstant, DtnResizeImage, IrGraph, codegen};
 use runtime::operations::prelude::{
     DataType, DtyImage, InterpolationFilter, Module, ResizePlacement,
@@ -32,7 +33,9 @@ pub async fn compile_unit(
     node: Box<dyn ErasedDataNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
-    codegen(expand(node)?, task).await
+    let mut graph = expand(node)?;
+    insert_conversions(&mut graph)?;
+    codegen(graph, task).await
 }
 
 /// `root` fitted to the render size, when it outputs an image.

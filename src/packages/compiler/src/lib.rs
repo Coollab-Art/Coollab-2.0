@@ -59,6 +59,7 @@ mod color_spaces;
 mod compile;
 mod convert;
 mod convgraph;
+mod encodings;
 mod glsl_uniform_block;
 mod load_file;
 mod parsing;

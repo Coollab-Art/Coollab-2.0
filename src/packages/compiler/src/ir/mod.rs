@@ -84,6 +84,7 @@ pub enum IrNode {
     TextMesher(Box<DtnTextMesher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     ResizeImage(Box<DtnResizeImage>),
+    ConvertImageEncoding(Box<DtnConvertImageEncoding>),
     Mipmapped(Box<DtnMipmapped>),
     ImageSize(DtnImageSize),
     SplitImageSize(DtnSplitImageSize),
@@ -155,6 +156,7 @@ macro_rules! with_node {
             IrNode::GenerateGlyphAtlas($node) => $body,
             IrNode::TextMesher($node) => $body,
             IrNode::ResizeImage($node) => $body,
+            IrNode::ConvertImageEncoding($node) => $body,
             IrNode::Mipmapped($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
@@ -231,6 +233,7 @@ impl IrNode {
             | IrNode::GenerateGlyphAtlas(_)
             | IrNode::TextMesher(_)
             | IrNode::ResizeImage(_)
+            | IrNode::ConvertImageEncoding(_)
             | IrNode::Mipmapped(_)
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)
