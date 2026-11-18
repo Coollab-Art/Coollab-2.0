@@ -37,7 +37,7 @@ Then make the check only the author can: does the code do what was decided in th
 
 ## 4. Simplify
 
-Run `/simplify` and apply every finding it returns, including the ones whose fix reaches outside the diff under review (another crate, a new API, code nobody touched this session): `/simplify`'s own default of skipping those does not apply here (`guidelines/GENERAL.md`, Code Quality). Only a finding that is a design decision is raised with the user instead of made.
+Always run `/simplify`, even when the reviewers of step 2 already covered reuse and simplification: its four angles catch what they missed. Apply every finding it returns, including the ones whose fix reaches outside the diff under review (another crate, a new API, code nobody touched this session): `/simplify`'s own default of skipping those does not apply here (`guidelines/GENERAL.md`, Code Quality). Only a finding that is a design decision is raised with the user instead of made.
 
 ## 5. Final sweep
 
