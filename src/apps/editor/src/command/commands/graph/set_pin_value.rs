@@ -54,7 +54,7 @@ impl Command for SetPinValue {
             return Availability::Unavailable {
                 reason: format!(
                     "pin \"{}\" takes a {}, which only a wire can provide",
-                    self.pin, pin.contract.slot_type
+                    self.pin, pin.contract.slot_type()
                 ),
             };
         }
@@ -63,7 +63,7 @@ impl Command for SetPinValue {
                 reason: format!(
                     "pin \"{}\" takes a {}, not a {}",
                     self.pin,
-                    pin.contract.slot_type,
+                    pin.contract.slot_type(),
                     DataType::of_value(value)
                 ),
             },

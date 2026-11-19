@@ -129,7 +129,7 @@ pub enum MemberMatch<'a> {
 
 impl SlotType {
     /// What an image is: a colour with alpha.
-    pub const IMAGE: SlotType = SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
+    pub const IMAGE: SlotType = SlotType::Simple(SimpleType::IMAGE);
 
     /// One value of `kind`, with no wrapper.
     pub const fn single(kind: TypeKind) -> Self {
@@ -289,6 +289,9 @@ impl fmt::Display for SlotType {
 }
 
 impl SimpleType {
+    /// What an image is: a colour with alpha.
+    pub const IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
+
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
             return Err(user_error!("{kind:?} cannot be infinite"));
@@ -420,6 +423,15 @@ impl Bundle {
             members,
             shared_extent,
         })
+    }
+
+    /// What [`Self::new`] has already verified, as members built from slots
+    /// it verified (`BundleContract`).
+    pub(crate) fn verified(members: Vec<Member>, shared_extent: bool) -> Self {
+        Self {
+            members,
+            shared_extent,
+        }
     }
 
     pub fn members(&self) -> &[Member] {

@@ -56,11 +56,16 @@ impl DtnCall {
             placed_by: None,
             callee,
             arguments: interface.inputs.iter().map(argument_pin).collect(),
-            output: OutputPinSpec::new(
-                output.contract.id.as_str(),
-                DataType::Slot(output.contract.slot_type.clone()),
-            )
-            .with_produces(output.contract.produces.clone()),
+            output: {
+                let spec = OutputPinSpec::new(
+                    output.contract.id.as_str(),
+                    DataType::Slot(output.contract.slot_type()),
+                );
+                match output.contract.simple() {
+                    Some(simple) => spec.with_produces(simple.produces.clone()),
+                    None => spec,
+                }
+            },
             tick_rate: None,
             rate_current_time: None,
             rate_time_jump: None,
@@ -132,12 +137,12 @@ fn clock_pin<T: StaticPinKind>(name: &str, role: ClockRole) -> InputPin<T> {
 fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
     let mut pin = InputPin::new_typed(
         slot.contract.id.as_str(),
-        DataType::Slot(slot.contract.slot_type.clone()),
+        DataType::Slot(slot.contract.slot_type()),
     );
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
-    pin.accepts = Some(slot.contract.accepts.clone());
+    pin.accepts = slot.contract.simple().map(|simple| simple.accepts.clone());
     if let Some(editing) = &slot.editing_spec {
         pin.metadata = Some(editing.clone());
     }

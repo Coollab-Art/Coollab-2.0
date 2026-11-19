@@ -101,7 +101,7 @@ pub fn declare_parameters(
     let mut roles = RoleProducers::new();
     for (index, slot) in inputs.iter().enumerate() {
         let contract = &slot.contract;
-        let mut parameter = DtnParameterDyn::new(index, DataType::Slot(contract.slot_type.clone()));
+        let mut parameter = DtnParameterDyn::new(index, DataType::Slot(contract.slot_type()));
         parameter.role = contract.role.clone();
         let producer = graph.add_node(parameter);
         match contract.role.as_ref().and_then(Role::inherited) {

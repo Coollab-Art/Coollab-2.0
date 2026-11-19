@@ -140,7 +140,7 @@ impl GraphNode {
                         "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
                         pin.label(),
                         DataType::of_value(value),
-                        pin.contract.slot_type
+                        pin.contract.slot_type()
                     )
                     .fix("set the value again, or reset it to its default"),
                 ),
@@ -228,12 +228,12 @@ pub fn primary_image_input_of(interface: &Interface) -> Option<InputId> {
     interface
         .input_playing(ArchetypePart::ModifierInput)
         .or_else(|| interface.input_playing(ArchetypePart::TransitionFrom))
-        .filter(|pin| pin.contract.slot_type.is_image())
+        .filter(|pin| pin.contract.slot_type().is_image())
         .or_else(|| {
             interface
                 .inputs
                 .iter()
-                .find(|pin| pin.contract.slot_type.is_image())
+                .find(|pin| pin.contract.slot_type().is_image())
         })
         .map(|pin| input_id(pin.contract.id.as_str()))
 }
@@ -244,11 +244,11 @@ pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
     interface
         .outputs
         .iter()
-        .find(|output| output.contract.slot_type.is_image())
+        .find(|output| output.contract.slot_type().is_image())
         .map(|output| output_id(output.contract.id.as_str()))
 }
 
 /// Whether `value` is exactly of `pin`'s type: no subtype, no conversion.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
-    DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type)
+    DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type())
 }

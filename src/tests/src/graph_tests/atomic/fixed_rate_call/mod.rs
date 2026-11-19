@@ -41,7 +41,7 @@ fn interface() -> Result<Interface> {
         ],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image")?,
-            slots::SlotType::IMAGE,
+            slots::SimpleType::IMAGE,
             Produces::AtRuntime,
         ))],
     })

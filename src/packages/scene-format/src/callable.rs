@@ -204,7 +204,7 @@ mod tests {
     use runtime::operations::Module;
     use serde::{Deserialize, Serialize};
     use slots::prelude::NumberValue;
-    use slots::{OutputSlot, OutputSlotContract, Produces, SlotId, SlotType, TypeKind};
+    use slots::{OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind};
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
@@ -243,7 +243,7 @@ mod tests {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(OutputSlotContract::new(
                     SlotId::new("value").unwrap(),
-                    SlotType::single(TypeKind::Number),
+                    SimpleType::single(TypeKind::Number),
                     Produces::AtRuntime,
                 ))],
             };

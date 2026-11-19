@@ -11,7 +11,7 @@ use slots::prelude::{ColorValue, ValueMetadata};
 use slots::{
     Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorAccepts, ColorSpace,
     Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, SlotId, SlotType,
+    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -140,12 +140,12 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let (slot_type, accepts, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} => (SlotType::IMAGE, image_accepts(), None),
+        isf::InputType::Image {} => (SimpleType::IMAGE, image_accepts(), None),
         input_type => {
             let encoding = value_encoding(input_type)?;
             let metadata = value_metadata_of_input_type(input_type)?;
             (
-                SlotType::single(encoding.kind()),
+                SimpleType::single(encoding.kind()),
                 Accepts::only(encoding),
                 Some(metadata),
             )
@@ -153,8 +153,10 @@ fn input_slot(
     };
     let mut contract = InputSlotContract::new(id, slot_type, accepts);
     contract.role = role;
-    if let Some(ValueMetadata::Enum(metadata)) = &editing_spec {
-        contract.options = OptionId::normalized_distinct(
+    if let Some(ValueMetadata::Enum(metadata)) = &editing_spec
+        && let Some(simple) = contract.simple_mut()
+    {
+        simple.options = OptionId::normalized_distinct(
             metadata
                 .options
                 .iter()
@@ -194,6 +196,7 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::SlotType;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
     use slots::{Archetype, ClockRole};
@@ -303,7 +306,7 @@ mod tests {
                 r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
             );
             let (interface, _) = interface_of_source(&source);
-            interface.outputs[0].contract.slot_type.clone()
+            interface.outputs[0].contract.slot_type()
         };
         assert_eq!(output_type("{}").single_kind(), None);
         assert_ne!(output_type("{}"), SlotType::IMAGE);
@@ -320,6 +323,8 @@ mod tests {
         );
         let options: Vec<&str> = interface.inputs[0]
             .contract
+            .simple()
+            .unwrap()
             .options
             .iter()
             .map(OptionId::as_str)

@@ -1,6 +1,6 @@
 use crate::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SlotId, SlotType,
-    TimeEncoding, TypeKind,
+    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType, SlotId,
+    SlotType, TimeEncoding, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -220,7 +220,11 @@ impl InheritedRole {
 
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
-        SlotType::single(match self {
+        SlotType::Simple(self.simple_type())
+    }
+
+    pub fn simple_type(&self) -> SimpleType {
+        SimpleType::single(match self {
             InheritedRole::Clock(role) => role.type_kind(),
             InheritedRole::CurrentDate => TypeKind::Date,
             InheritedRole::RenderSize { .. } => TypeKind::ImageSize,

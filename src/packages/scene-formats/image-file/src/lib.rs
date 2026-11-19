@@ -10,7 +10,7 @@ use runtime::operations::{Module, is_image_file};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
-use slots::{Interface, Produces, SlotType};
+use slots::{Interface, Produces, SimpleType};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
@@ -57,7 +57,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         // A file's encoding is known only once it is read.
         Ok((
-            Interface::image_generator(SlotType::IMAGE, Produces::AtRuntime)?,
+            Interface::image_generator(SimpleType::IMAGE, Produces::AtRuntime)?,
             Vec::new(),
         ))
     }

@@ -1,7 +1,7 @@
 use crate::prelude::ValueMetadata;
 use crate::{
     Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Produces, Role,
-    Signature, SlotId, SlotType,
+    Signature, SimpleType, SlotId,
 };
 use utils::{Result, ResultExt};
 
@@ -53,7 +53,7 @@ impl InputSlot {
         let id = SlotId::new(role.slot_id())
             .internal_context("an inherited role's slot id is not a valid slot id")?;
         let contract =
-            InputSlotContract::new(id, role.slot_type(), Accepts::only(role.driver_encoding()));
+            InputSlotContract::new(id, role.simple_type(), Accepts::only(role.driver_encoding()));
         Ok(Self::new(contract.with_role(Role::Inherited(role))))
     }
 }
@@ -75,7 +75,7 @@ impl OutputSlot {
 
 impl Interface {
     /// No input, an image of `image_type` out, produced as `produces` says.
-    pub fn image_generator(image_type: SlotType, produces: Produces) -> Result<Self> {
+    pub fn image_generator(image_type: SimpleType, produces: Produces) -> Result<Self> {
         let output = OutputSlotContract::new(SlotId::new("image")?, image_type, produces)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
         Ok(Self {

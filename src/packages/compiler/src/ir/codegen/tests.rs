@@ -1493,7 +1493,7 @@ fn render_size_slot() -> InputSlot {
 fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
     OutputSlot::new(OutputSlotContract::new(
         SlotId::new(id).unwrap(),
-        data_type.as_slot().unwrap().clone(),
+        data_type.as_slot().unwrap().as_simple().unwrap().clone(),
         Produces::AtRuntime,
     ))
 }
@@ -1501,7 +1501,7 @@ fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
 fn input_slot(id: &str, data_type: DataType, accepts: Encoding) -> InputSlot {
     InputSlot::new(InputSlotContract::new(
         SlotId::new(id).unwrap(),
-        data_type.as_slot().unwrap().clone(),
+        data_type.as_slot().unwrap().as_simple().unwrap().clone(),
         Accepts::List(vec![accepts]),
     ))
 }

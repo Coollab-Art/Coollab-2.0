@@ -72,7 +72,7 @@ impl NodeContent for GraphContent<'_> {
             .map(|pin| InputSpec {
                 id: input_id(pin.contract.id.as_str()),
                 label: pin.label().to_owned(),
-                color: pin_color_for(&pin.contract.slot_type),
+                color: pin_color_for(&pin.contract.slot_type()),
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -83,7 +83,7 @@ impl NodeContent for GraphContent<'_> {
             .map(|output| OutputSpec {
                 id: output_id(output.contract.id.as_str()),
                 label: output.label().to_owned(),
-                color: pin_color_for(&output.contract.slot_type),
+                color: pin_color_for(&output.contract.slot_type()),
             })
             .collect()
     }
