@@ -28,6 +28,7 @@ pub mod project;
 pub mod render;
 pub mod runtime;
 pub mod scene;
+pub mod table;
 pub mod tasks;
 pub mod user_settings;
 pub mod window;
@@ -62,6 +63,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Quit),
         Box::new(project::New),
         Box::new(scene::Add),
+        Box::new(table::New::default()),
         Box::new(scene::UpdateAllFromOrigin),
         Box::new(scene::ExportDialog),
         Box::new(scene::ImportDialog),
@@ -355,6 +357,8 @@ fn add_portable_asset(
         ) => *relative = absolute.clone(),
         // Unpacked into the project already.
         (AssetFile::Stored { .. }, _, _) => asset.copy_from = None,
+        // Its bytes come with it, written into the project afterwards.
+        (AssetFile::Authored { .. }, _, _) => {}
     }
     ctx.apply(Edit::AddAsset { id, asset })?;
     Ok(id)

@@ -1943,6 +1943,7 @@ dependencies = [
  "slots",
  "strum",
  "sys-locale",
+ "table",
  "tasks",
  "tempfile",
  "tokio",

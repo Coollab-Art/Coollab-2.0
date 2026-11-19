@@ -30,7 +30,10 @@ impl Command for CleanUp {
         }
         for id in self.assets {
             if let (Some(asset), Some(folder)) = (ctx.document.asset(id), &folder)
-                && matches!(asset.file, AssetFile::Stored { .. })
+                && matches!(
+                    asset.file,
+                    AssetFile::Stored { .. } | AssetFile::Authored { .. }
+                )
             {
                 files.push(folder.join(asset.path(id)));
             }

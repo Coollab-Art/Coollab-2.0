@@ -25,6 +25,7 @@ mod runtime;
 mod scenes;
 mod settings;
 mod sync;
+mod tables;
 mod ui_costs;
 
 use crate::command::commands::graph::{AddNode, Connect};

@@ -41,6 +41,12 @@ impl EditorState {
         }
     }
 
+    /// Says the files at `paths`, relative to the project's folder, changed:
+    /// the runtime reads them again where it reads them by version.
+    pub fn runtime_files_changed(&self, paths: Vec<PathBuf>) {
+        self.gpu_lane.runtime.files_changed(paths);
+    }
+
     /// Forgets that `assets` were copied in, so the next look tries again.
     pub fn copies_failed(&mut self, assets: Vec<AssetId>) {
         for asset in assets {
@@ -218,6 +224,7 @@ impl EditorState {
                 AssetFile::Stored { .. } => {
                     file.copy_from.clone().unwrap_or_else(|| file.path(*asset))
                 }
+                AssetFile::Authored { .. } => file.path(*asset),
                 AssetFile::Linked { absolute, .. } => absolute.clone(),
             };
             let users: Vec<SceneId> = self

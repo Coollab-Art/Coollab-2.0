@@ -128,7 +128,8 @@ impl PortableNodes {
                 let asset = document.assets.get(&id)?.clone();
                 let file = match asset.file {
                     AssetFile::Stored { .. } => folder.map(|folder| folder.join(asset.path(id))),
-                    AssetFile::Linked { .. } => None,
+                    // Its bytes are in the asset.
+                    AssetFile::Linked { .. } | AssetFile::Authored { .. } => None,
                 };
                 Some((id, PortableAsset { asset, file }))
             })

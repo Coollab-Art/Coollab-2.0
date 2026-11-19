@@ -171,8 +171,8 @@ pub struct EditorState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
-    /// The revision each stored asset's file was last brought in at
-    /// (`project::files_to_copy`).
+    /// The version each stored or authored asset's file was last brought in
+    /// at (`project::files_to_copy`).
     copied_assets: BTreeMap<AssetId, u64>,
     /// The document's revision the assets to copy were last looked for at.
     copies_looked_for_at: Option<u64>,

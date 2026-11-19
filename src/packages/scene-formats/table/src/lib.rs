@@ -1,10 +1,15 @@
 //! A Table as a scene: no input, the Table as its output. Its source is the
 //! schema - the columns, each a member contract with its label - and the
-//! rows, a CSV file located as its holder locates it: a project's stored
-//! asset for a table the user authors, a linked one for a CSV they load. A
-//! change to the rows is read again by the file's version, with no
-//! recompile, when the holder locates them unhashed (`246-File Versions.md`);
-//! a change to the schema recompiles.
+//! rows, a CSV file located as its holder locates it: for a table the user
+//! edits, a file the editor writes from the rows its project holds, located
+//! with no content hash, so a change to the rows is read again by the file's
+//! version with no recompile (`246-File Versions.md`); a CSV imported as it
+//! is, hashed. A change to the schema recompiles. [`CsvCells`] is what an
+//! editor edits the rows as.
+
+mod cells;
+
+pub use cells::CsvCells;
 
 use compiler::compile_unit;
 use compiler::data_graph::DataGraph;
@@ -49,7 +54,8 @@ pub struct ColumnDeclaration {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     // TODO(Tables) its editing spec, which picks its cell widget in the table
-    // view: `ValueMetadata` is neither `Eq` nor `Hash`, which a source must be.
+    // view in place of its kind: `ValueMetadata` is neither `Eq` nor `Hash`,
+    // which a source must be.
 }
 
 impl<Location> TableSource<Location> {

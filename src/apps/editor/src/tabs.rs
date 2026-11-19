@@ -9,12 +9,14 @@ use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{Busy, PreviewTexture, show_preview};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
+use crate::table_tab::show_table_tab;
 
 pub enum Tab {
     Preview,
     NodeGraph,
     Inspector,
     Project,
+    Table,
 }
 
 pub struct TabViewerImpl<'a> {
@@ -44,6 +46,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::NodeGraph => "Nodes".into(),
             Tab::Inspector => "Inspector".into(),
             Tab::Project => "Project".into(),
+            Tab::Table => "Table".into(),
         }
     }
 
@@ -74,6 +77,12 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 ui.label("Select a node to see its properties.");
             }
             Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),
+            Tab::Table => show_table_tab(
+                ui,
+                self.document,
+                self.node_graph.preview_root(self.document),
+                self.commands,
+            ),
         }
     }
 
@@ -87,6 +96,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::NodeGraph => "node_graph",
             Tab::Inspector => "inspector",
             Tab::Project => "project",
+            Tab::Table => "table",
         })
     }
 
@@ -96,7 +106,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
 }
 
 /// Layout: the graph across most of the width, and beside it the Inspector -
-/// the Project tab behind it - over the Preview.
+/// the Project and Table tabs behind it - over the Preview.
 pub fn create_dock_state() -> egui_dock::DockState<Tab> {
     let mut dock_state = egui_dock::DockState::new(vec![Tab::NodeGraph]);
     let surface = dock_state.main_surface_mut();
@@ -104,7 +114,7 @@ pub fn create_dock_state() -> egui_dock::DockState<Tab> {
     let [_graph, right] = surface.split_right(
         egui_dock::NodeIndex::root(),
         0.65,
-        vec![Tab::Inspector, Tab::Project],
+        vec![Tab::Inspector, Tab::Project, Tab::Table],
     );
     surface.split_below(right, 0.58, vec![Tab::Preview]);
 

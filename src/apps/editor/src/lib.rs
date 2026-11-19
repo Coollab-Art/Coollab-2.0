@@ -68,6 +68,7 @@ mod scope_recordings;
 mod settings;
 mod slow_preview;
 mod sortable_table;
+mod table_tab;
 mod tabs;
 #[cfg(any(test, feature = "test-support"))]
 #[expect(

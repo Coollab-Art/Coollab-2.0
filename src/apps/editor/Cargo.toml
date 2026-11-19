@@ -42,6 +42,7 @@ coollab-scenes = {path = "../../packages/coollab-scenes"}
 glsl-utils = {path = "../../packages/glsl-utils"}
 image-file = {path = "../../packages/scene-formats/image-file"}
 isf = {path = "../../packages/scene-formats/isf"}
+table = {path = "../../packages/scene-formats/table"}
 editor-session = {path = "../../packages/editor-session"}
 persistence = {path = "../../packages/persistence"}
 runtime = {path = "../../packages/runtime"}

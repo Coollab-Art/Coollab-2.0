@@ -4,7 +4,7 @@
 //! design is still to come (`208-Project Assets.md`).
 
 use crate::command::CommandQueue;
-use crate::command::commands::{Placing, asset, project, scene};
+use crate::command::commands::{Placing, asset, project, scene, table};
 use crate::command_button::command_button;
 use crate::document::{AssetFile, Document, SceneId, SceneInProject};
 use crate::project::Origins;
@@ -25,6 +25,7 @@ pub fn show_project_tab(
             commands,
             Button::new("Import a folder..."),
         );
+        command_button::<table::New>(ui, commands, Button::new("New table"));
     });
     ui.separator();
     egui::ScrollArea::vertical()

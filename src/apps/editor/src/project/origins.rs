@@ -5,7 +5,7 @@
 //! again. Library entries are the library watcher's; these are the user's
 //! own files. See `208-Project Assets.md`.
 
-use crate::document::{AssetId, Document, NewVersion, Origin, SceneId};
+use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
 use coollab_scenes::{FileSource, SceneLibrary};
 use scene_format::SceneFormat;
@@ -195,6 +195,8 @@ struct WatchedAsset {
     path: PathBuf,
     /// Where a stored one is copied in from, which brings it back if it goes.
     copy_from: Option<PathBuf>,
+    /// Whether the document holds its bytes, which bring it back if it goes.
+    is_authored: bool,
 }
 
 /// What the files of the project in `folder` are, for a check of those of
@@ -229,6 +231,7 @@ pub fn gather(
             id: *id,
             path: folder.join(asset.path(*id)),
             copy_from: asset.copy_from.clone(),
+            is_authored: matches!(asset.file, AssetFile::Authored { .. }),
         })
         .collect();
     let followed = read
@@ -263,7 +266,8 @@ pub struct Found {
     unreadable: BTreeMap<SceneId, Option<Error>>,
     /// The assets whose file is nowhere.
     missing: BTreeSet<AssetId>,
-    /// The stored assets whose file is gone, which can be copied in again.
+    /// The stored assets whose file is gone, which can be copied in - or for
+    /// an authored one, written - again.
     lost: Vec<AssetId>,
     /// The followed files looked at, as they are now.
     followed: BTreeMap<PathBuf, LastSeen>,
@@ -339,6 +343,7 @@ fn check(check: Check) -> Found {
             continue;
         }
         match asset.copy_from {
+            _ if asset.is_authored => found.lost.push(asset.id),
             Some(copy_from) if copy_from.is_file() => found.lost.push(asset.id),
             _ => {
                 found.missing.insert(asset.id);

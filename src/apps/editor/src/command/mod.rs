@@ -27,7 +27,7 @@ pub mod server;
 pub use history::History;
 pub use palette::{Palette, PaletteRow};
 
-use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter};
+use crate::document::{Changes, Document, Edit, NodeId, NodeIdMinter, SceneId};
 use crate::errors::Errors;
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -370,6 +370,12 @@ pub enum CoalesceKey {
     PinValue {
         node: NodeId,
         pin: String,
+    },
+    /// A cell of a table's rows, its column by id.
+    TableCell {
+        scene: SceneId,
+        row: usize,
+        column: String,
     },
 }
 
