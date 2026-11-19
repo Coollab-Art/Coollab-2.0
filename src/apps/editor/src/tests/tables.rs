@@ -6,7 +6,7 @@
 use super::project::{files_under, folder};
 use super::undo;
 use crate::command::commands::{project, table};
-use crate::command::{CommandCompletion, CommandOutput};
+use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::SceneId;
 use crate::project::PlaceAt;
 use crate::test_harness::TestEditor;
@@ -145,7 +145,10 @@ fn rows_are_added_and_removed() {
     let count = authored(&editor, scene).rows.len();
 
     editor
-        .run_command(table::AddRow { scene, at: Some(0) })
+        .run_command(table::AddRow {
+            scene: Some(scene),
+            at: Some(0),
+        })
         .unwrap();
     assert_eq!(authored(&editor, scene).rows.len(), count + 1);
     assert_eq!(cell(&editor, scene, 0, "x"), "0");
@@ -173,7 +176,7 @@ fn a_column_added_changes_the_schema() {
 
     editor
         .run_command(table::AddColumn {
-            scene,
+            scene: Some(scene),
             name: "Size".to_owned(),
             kind: TypeKind::Integer,
             with_alpha: false,
@@ -215,7 +218,7 @@ fn a_name_two_columns_share_is_told_apart_when_read() {
     let scene = new_table(&mut editor);
     editor
         .run_command(table::AddColumn {
-            scene,
+            scene: Some(scene),
             name: "x".to_owned(),
             kind: TypeKind::Number,
             with_alpha: false,
@@ -249,7 +252,9 @@ fn an_imported_csv_is_made_editable() {
         CommandCompletion::Unavailable { .. }
     ));
 
-    editor.run_command(table::MakeEditable { scene }).unwrap();
+    editor
+        .run_command(table::MakeEditable { scene: Some(scene) })
+        .unwrap();
     assert_eq!(interface_columns(&editor, scene), ["word", "weight"]);
     editor
         .run_command(table::SetCell {
@@ -270,7 +275,9 @@ fn an_imported_csv_is_made_editable() {
 fn removing_a_column_leaves_another_its_cells() {
     let mut editor = TestEditor::new();
     let scene = import_csv(&mut editor, "x,X\n1,2\n");
-    editor.run_command(table::MakeEditable { scene }).unwrap();
+    editor
+        .run_command(table::MakeEditable { scene: Some(scene) })
+        .unwrap();
     assert_eq!(interface_columns(&editor, scene), ["x", "x_2"]);
 
     editor
@@ -289,7 +296,9 @@ fn removing_a_column_leaves_another_its_cells() {
 fn a_table_is_exported_as_a_csv() {
     let mut editor = TestEditor::new();
     let scene = import_csv(&mut editor, "word,Weight\nstar,3\nmoon,1\n");
-    editor.run_command(table::MakeEditable { scene }).unwrap();
+    editor
+        .run_command(table::MakeEditable { scene: Some(scene) })
+        .unwrap();
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("export.csv");
 
@@ -366,7 +375,9 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
     );
     assert_eq!(position(&editor), merged);
 
-    editor.run_command(table::MakeEditable { scene }).unwrap();
+    editor
+        .run_command(table::MakeEditable { scene: Some(scene) })
+        .unwrap();
     editor.settle();
     assert_eq!(position(&editor), merged);
     assert_eq!(cell(&editor, scene, 1, "position"), "-3 4");
@@ -403,4 +414,61 @@ fn a_table_is_there_again_after_a_restart() {
     let editor = editor.restart();
     assert_eq!(authored(&editor, scene), before);
     assert_eq!(interface_columns(&editor, scene), ["x", "y"]);
+}
+
+/// Left without a table, the Table tab's buttons act on the table it shows:
+/// that of the UiNode the preview renders, the last one selected.
+#[test]
+fn argument_less_commands_act_on_the_shown_table() {
+    let mut editor = TestEditor::new();
+    let other = new_table(&mut editor);
+    let shown = new_table(&mut editor);
+    let rows = authored(&editor, shown).rows.len();
+
+    editor.run_command(table::AddRow::default()).unwrap();
+    editor
+        .run_command_from_json("table.add_column", serde_json::json!({}))
+        .unwrap();
+    assert_eq!(authored(&editor, shown).rows.len(), rows + 1);
+    assert_eq!(interface_columns(&editor, shown), ["x", "y", "column"]);
+    assert_eq!(authored(&editor, other).rows.len(), rows);
+    assert_eq!(interface_columns(&editor, other), ["x", "y"]);
+}
+
+/// A table read from a file, shown, is made editable with no argument;
+/// until then its rows are not the project's to add to.
+#[test]
+fn the_shown_imported_table_is_made_editable_without_arguments() {
+    let mut editor = TestEditor::new();
+    let place_at = PlaceAt {
+        scene: editor.shown_scene(),
+        at: Pos2::ZERO,
+    };
+    let scene = import_csv_placed(&mut editor, "word,weight\nstar,3\n", Some(place_at));
+    assert!(matches!(
+        editor.run_command(table::AddRow::default()).unwrap(),
+        CommandCompletion::Unavailable { .. }
+    ));
+
+    editor.run_command(table::MakeEditable::default()).unwrap();
+    assert_eq!(cell(&editor, scene, 0, "word"), "star");
+    assert!(matches!(
+        editor.run_command(table::MakeEditable::default()).unwrap(),
+        CommandCompletion::Unavailable { .. }
+    ));
+}
+
+#[test]
+fn argument_less_commands_are_unavailable_with_no_table_shown() {
+    let mut editor = TestEditor::new();
+    let mut is_unavailable = |command: Box<dyn Command>| {
+        matches!(
+            editor.run_boxed_command(command).unwrap(),
+            CommandCompletion::Unavailable { .. }
+        )
+    };
+    assert!(is_unavailable(Box::<table::AddRow>::default()));
+    assert!(is_unavailable(Box::<table::AddColumn>::default()));
+    assert!(is_unavailable(Box::<table::MakeEditable>::default()));
+    assert!(is_unavailable(Box::<table::ExportCsvDialog>::default()));
 }

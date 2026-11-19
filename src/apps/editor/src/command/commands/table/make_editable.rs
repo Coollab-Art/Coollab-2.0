@@ -1,4 +1,4 @@
-use super::{csv_table_of, require_csv_table};
+use super::{csv_table_of, require_csv_table, scene_or_shown};
 use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
@@ -15,29 +15,29 @@ use utils::{OptionExt, Result, internal_error};
 /// in the project: its rows are read off the UI thread, then held in the
 /// project, each cell its own (`table.made_editable`, one undo step). The
 /// file it came from still offers its updates, which replace the edits.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeEditable {
-    pub scene: SceneId,
+    /// The table the Table tab shows when left out.
+    #[serde(default)]
+    pub scene: Option<SceneId>,
 }
 
 impl Command for MakeEditable {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let table = csv_table_of(ctx.document, self.scene)?;
+        let scene = scene_or_shown(ctx, self.scene)?;
+        let table = csv_table_of(ctx.document, scene)?;
         let TableRows::Csv(rows) = &table.rows else {
-            return Err(internal_error!(
-                "table {} is not read from a CSV file",
-                self.scene
-            ));
+            return Err(internal_error!("table {scene} is not read from a CSV file"));
         };
         let asset = ctx.document.asset(*rows).with_internal_context(|| {
-            format!("the rows of table {} are not in the project", self.scene)
+            format!("the rows of table {scene} are not in the project")
         })?;
         let folder =
             project_folder(ctx).internal_context("reading a table's rows with no project open")?;
         let handle = ctx.tasks.spawn(task::ReadRows {
-            scene: self.scene,
+            scene,
             path: folder.join(asset.path(*rows)),
             columns: table.columns.clone(),
         })?;

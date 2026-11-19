@@ -30,7 +30,7 @@ impl Command for ExportCsv {
     /// Whether the file exists is the export's to find out, off the UI
     /// thread.
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_table(ctx, self.scene)
+        require_table(ctx, Some(self.scene))
     }
 
     fn display_name(&self) -> String {

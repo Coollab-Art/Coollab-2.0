@@ -1,4 +1,4 @@
-use super::{new_id, require_column_type, require_table, table_of};
+use super::{new_id, require_column_type, require_table, scene_or_shown, table_of};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -15,24 +15,39 @@ use utils::Result;
 /// 0 for a number. Its pin's id is its name normalized; a name another
 /// column has too gets a suffix (`size_2`). Recompiles the table.
 #[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct AddColumn {
-    pub scene: SceneId,
-    /// What the user calls it: `"Word weight"`.
+    /// The table the Table tab shows when left out.
+    pub scene: Option<SceneId>,
+    /// What the user calls it: `"Word weight"`. `"column"` when left out.
     pub name: String,
     /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
     /// `"Vector2"`, `"Vector3"`, `"Vector4"` or `"SdrColor"`. A vector's or
     /// a colour's cell holds its components separated by spaces (`0.5 1`).
+    /// `"Number"` when left out.
     #[schemars(with = "String")]
     pub kind: TypeKind,
     /// An `"SdrColor"`'s: its alpha after its red, green and blue.
-    #[serde(default)]
     pub with_alpha: bool,
+}
+
+/// What the Table tab's button adds, for the user to rename and retype from
+/// its header.
+impl Default for AddColumn {
+    fn default() -> Self {
+        Self {
+            scene: None,
+            name: "column".to_owned(),
+            kind: TypeKind::Number,
+            with_alpha: false,
+        }
+    }
 }
 
 impl Command for AddColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let table = table_of(ctx.document, self.scene)?;
+        let scene = scene_or_shown(ctx, self.scene)?;
+        let table = table_of(ctx.document, scene)?;
         let column = Column {
             id: ColumnId::from_raw(new_id()?),
             name: self.name,
@@ -42,11 +57,7 @@ impl Command for AddColumn {
             created: table.next_created(),
         };
         let at = table.columns.len();
-        ctx.apply(Edit::AddColumn {
-            scene: self.scene,
-            column,
-            at,
-        })?;
+        ctx.apply(Edit::AddColumn { scene, column, at })?;
         Ok(CommandOutput::Nothing.into())
     }
 

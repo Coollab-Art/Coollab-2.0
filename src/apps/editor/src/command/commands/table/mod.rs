@@ -32,7 +32,8 @@ pub use set_cell::SetCell;
 pub use set_column::SetColumn;
 
 use crate::command::{Availability, CommandCompletion, CommandContext};
-use crate::document::{AssetId, Document, SceneId};
+use crate::document::{AssetId, AuthoredNode, Document, SceneId};
+use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::FileSource;
@@ -41,6 +42,29 @@ use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
 use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, TableRows, TableSource, column_type};
 use utils::{Result, ResultExt, user_error};
+
+// Why a command acting on a table defaults to the one shown:
+// `191-Command Buttons and Key Bindings.md`.
+/// The table the Table tab shows: the scene of the UiNode the preview
+/// renders, when it places a table, authored or read from a CSV file.
+pub fn shown_table(document: &Document, node_graph: &NodeGraphState) -> Option<SceneId> {
+    let node = node_graph.preview_root(document)?;
+    let AuthoredNode::Scene(placed) = document.node(node)?.payload.authored();
+    let scene = placed.scene;
+    let is_table =
+        document.scene(scene)?.table().is_some() || csv_table_of(document, scene).is_ok();
+    is_table.then_some(scene)
+}
+
+/// `scene`, or the table the Table tab shows when left out.
+fn scene_or_shown(ctx: &CommandContext, scene: Option<SceneId>) -> Result<SceneId> {
+    match scene {
+        Some(scene) => Ok(scene),
+        None => shown_table(ctx.document, ctx.node_graph).ok_or_else(|| {
+            user_error!("no table is shown").fix("select a table's node, or name its scene")
+        }),
+    }
+}
 
 /// The authored table at `scene`.
 pub fn table_of(document: &Document, scene: SceneId) -> Result<&AuthoredTable> {
@@ -91,17 +115,23 @@ fn row_id(document: &Document, scene: SceneId, row: usize) -> Result<RowId> {
     })
 }
 
-/// Available while `scene` is an authored table.
-fn require_table(ctx: &CommandContext, scene: SceneId) -> Availability {
-    match table_of(ctx.document, scene) {
+/// Available while `scene` (the table shown when left out) is an authored
+/// table.
+fn require_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availability {
+    match scene_or_shown(ctx, scene).and_then(|scene| table_of(ctx.document, scene)) {
         Ok(_) => Availability::Available,
         Err(error) => Availability::from(&error),
     }
 }
 
-/// Available while `scene` is a table whose rows are in a CSV file, which
-/// `table.make_editable` makes the document hold.
-fn require_csv_table(ctx: &CommandContext, scene: SceneId) -> Availability {
+/// Available while `scene` (the table shown when left out) is a table whose
+/// rows are in a CSV file, which `table.make_editable` makes the document
+/// hold.
+fn require_csv_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availability {
+    let scene = match scene_or_shown(ctx, scene) {
+        Ok(scene) => scene,
+        Err(error) => return Availability::from(&error),
+    };
     if ctx
         .document
         .scene(scene)

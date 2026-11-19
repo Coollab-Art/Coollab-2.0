@@ -3,6 +3,7 @@
 use utils::ImageSize;
 
 use crate::command::CommandQueue;
+use crate::command::commands::table::shown_table;
 use crate::document::Document;
 use crate::errors::Errors;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
@@ -80,7 +81,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
             Tab::Table => show_table_tab(
                 ui,
                 self.document,
-                self.node_graph.preview_root(self.document),
+                shown_table(self.document, self.node_graph),
                 self.commands,
             ),
         }

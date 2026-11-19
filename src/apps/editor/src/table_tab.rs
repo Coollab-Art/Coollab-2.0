@@ -1,11 +1,14 @@
-//! The Table tab: the rows of the table the previewed UiNode places, a widget
+//! The Table tab: the rows of the table the previewed UiNode places
+//! (`table_commands::shown_table`, which the argument-less `table.*` commands
+//! act on too), a widget
 //! per cell picked from its column's type, and its columns, each declared
 //! again from its header's menu. Every change is a `table.*` command.
 
 use crate::command::CommandQueue;
 use crate::command::commands::history;
 use crate::command::commands::table as table_commands;
-use crate::document::{AuthoredNode, Document, NodeId, SceneId};
+use crate::command_button::command_button;
+use crate::document::{Document, SceneId};
 use crate::widgets::{self, Enabled};
 use egui::{Button, DragValue, Response, TextEdit, Ui};
 use egui_extras::{Column as TableColumn, TableBuilder};
@@ -17,10 +20,10 @@ use table::{AuthoredTable, COLUMN_KINDS, Column};
 pub fn show_table_tab(
     ui: &mut Ui,
     document: &Document,
-    preview_root: Option<NodeId>,
+    shown: Option<SceneId>,
     commands: &mut CommandQueue,
 ) {
-    let Some(scene) = preview_root.and_then(|node| table_scene(document, node)) else {
+    let Some(scene) = shown else {
         ui.weak("Select a table's node to edit its rows. New tables are made in the Project tab.");
         return;
     };
@@ -28,45 +31,27 @@ pub fn show_table_tab(
         Ok(table) => show_table(ui, scene, table, commands),
         Err(_) => {
             ui.label("Its rows are in the file it was read from.");
-            if ui
-                .button("Edit its cells here")
-                .on_hover_text(
-                    "Holds its rows in the project. The file it came from still offers its updates, which replace your edits.",
-                )
-                .clicked()
-            {
-                commands.push(table_commands::MakeEditable { scene });
-            }
+            command_button::<table_commands::MakeEditable>(
+                ui,
+                commands,
+                Button::new("Edit its cells here"),
+            )
+            .on_hover_text(
+                "Holds its rows in the project. The file it came from still offers its updates, which replace your edits.",
+            );
         }
     }
 }
 
-/// The table scene `node` places, if it places one: authored or read from a
-/// CSV file.
-fn table_scene(document: &Document, node: NodeId) -> Option<SceneId> {
-    let AuthoredNode::Scene(placed) = document.node(node)?.payload.authored();
-    let scene = placed.scene;
-    let is_table = document.scene(scene)?.table().is_some()
-        || table_commands::csv_table_of(document, scene).is_ok();
-    is_table.then_some(scene)
-}
-
 fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut CommandQueue) {
     ui.horizontal(|ui| {
-        if ui.button("Add a row").clicked() {
-            commands.push(table_commands::AddRow { scene, at: None });
-        }
-        if ui.button("Add a column").clicked() {
-            commands.push(table_commands::AddColumn {
-                scene,
-                name: "column".to_owned(),
-                kind: TypeKind::Number,
-                with_alpha: false,
-            });
-        }
-        if ui.button("Export as CSV...").clicked() {
-            commands.push(table_commands::ExportCsvDialog { scene });
-        }
+        command_button::<table_commands::AddRow>(ui, commands, Button::new("Add a row"));
+        command_button::<table_commands::AddColumn>(ui, commands, Button::new("Add a column"));
+        command_button::<table_commands::ExportCsvDialog>(
+            ui,
+            commands,
+            Button::new("Export as CSV..."),
+        );
     });
     ui.separator();
     let row_height = ui.spacing().interact_size.y;

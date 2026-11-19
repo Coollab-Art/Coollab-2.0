@@ -24,7 +24,7 @@ impl Command for ExportCsvAndOverwrite {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_table(ctx, self.scene)
+        require_table(ctx, Some(self.scene))
     }
 
     fn display_name(&self) -> String {

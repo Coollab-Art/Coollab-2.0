@@ -29,7 +29,7 @@ impl Command for MadeEditable {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_csv_table(ctx, self.scene)
+        require_csv_table(ctx, Some(self.scene))
     }
 
     fn display_name(&self) -> String {

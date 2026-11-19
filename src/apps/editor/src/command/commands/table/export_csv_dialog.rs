@@ -1,4 +1,4 @@
-use super::require_table;
+use super::{require_table, scene_or_shown};
 use crate::command::commands::project::require_window;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
@@ -10,16 +10,18 @@ use utils::Result;
 
 /// Pick where to save a table as a CSV with the OS file picker, which asks
 /// before replacing a file, and save it there - see `table.export_csv`.
-#[derive(Deserialize, JsonSchema)]
+#[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportCsvDialog {
-    pub scene: SceneId,
+    /// The table the Table tab shows when left out.
+    #[serde(default)]
+    pub scene: Option<SceneId>,
 }
 
 impl Command for ExportCsvDialog {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let scene = self.scene;
+        let scene = scene_or_shown(ctx, self.scene)?;
         let name = ctx
             .document
             .scene(scene)
