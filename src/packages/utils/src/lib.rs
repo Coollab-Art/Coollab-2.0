@@ -22,6 +22,7 @@ mod rect;
 #[cfg(not(target_arch = "wasm32"))]
 mod running_lock;
 mod serde_hash;
+mod session_hash;
 mod similarity;
 mod sorted_vec;
 mod string;
@@ -43,6 +44,7 @@ pub use rect::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use running_lock::*;
 pub use serde_hash::*;
+pub use session_hash::*;
 pub use similarity::*;
 pub use sorted_vec::*;
 pub use string::*;

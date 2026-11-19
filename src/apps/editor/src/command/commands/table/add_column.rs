@@ -1,4 +1,4 @@
-use super::{authored_table, edit_columns, require_column_kind, unavailable};
+use super::{edit_columns, require_column_id_free, require_column_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -26,12 +26,7 @@ pub struct AddColumn {
 
 impl Command for AddColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let column = ColumnDeclaration {
-            id: self.column,
-            kind: self.kind,
-            role: None,
-            label: None,
-        };
+        let column = ColumnDeclaration::new(self.column, self.kind);
         edit_columns(ctx, self.scene, |columns, cells| {
             cells.add_column(&column)?;
             columns.push(column);
@@ -41,20 +36,9 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if let unavailable @ Availability::Unavailable { .. } = require_column_kind(self.kind) {
-            return unavailable;
-        }
-        match authored_table(ctx.document, self.scene) {
-            Ok((table, _)) if table.columns.iter().any(|column| column.id == self.column) => {
-                Availability::Unavailable {
-                    reason: format!(
-                        "table {} has a column `{}` already: give this one another id",
-                        self.scene, self.column
-                    ),
-                }
-            }
-            Ok(_) => Availability::Available,
-            Err(error) => unavailable(&error),
+        match require_column_kind(self.kind) {
+            Availability::Available => require_column_id_free(ctx, self.scene, &self.column),
+            unavailable => unavailable,
         }
     }
 

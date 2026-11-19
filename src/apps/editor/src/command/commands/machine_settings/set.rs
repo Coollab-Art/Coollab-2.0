@@ -25,9 +25,7 @@ impl Command for Set {
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match with_setting(&ctx.settings.machine, &self.id, self.value.clone()) {
             Ok(_) => Availability::Available,
-            Err(error) => Availability::Unavailable {
-                reason: error.to_string(),
-            },
+            Err(error) => Availability::from(&error),
         }
     }
 

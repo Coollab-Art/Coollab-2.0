@@ -26,7 +26,7 @@ pub use window::{show_errors_menu, show_errors_window};
 use crate::document::{AssetId, NodeId, SceneId};
 use coollab_scenes::SceneInLibraryId;
 use std::collections::{BTreeMap, VecDeque};
-use utils::{Error, ErrorKind};
+use utils::{Error, ErrorKind, session_hash};
 
 /// Where the user fixes it, when the error knows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -167,7 +167,9 @@ impl Errors {
     ) {
         if level > tracing::Level::WARN
             || (level == tracing::Level::WARN && !toast)
-            || !self.library_events_seen.insert(hash_of(&(target, message)))
+            || !self
+                .library_events_seen
+                .insert(session_hash(&(target, message)))
         {
             return;
         }
@@ -367,14 +369,6 @@ impl Errors {
 /// mistake of ours: shown as such in a debug build, so it is noticed while
 /// developing, and padded with a generic line in a release, where the user
 /// still has to see the error.
-/// Within this session only: never stored.
-fn hash_of(value: &impl std::hash::Hash) -> u64 {
-    use std::hash::{DefaultHasher, Hasher};
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
-}
-
 fn vet(error: Error, location: Option<&Location>, status: Option<&StatusKey>) -> Error {
     match error.kind() {
         ErrorKind::Internal | ErrorKind::Unsupported => error,

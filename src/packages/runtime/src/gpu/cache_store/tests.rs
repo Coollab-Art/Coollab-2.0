@@ -107,15 +107,14 @@ fn publish_texture_with(
     let key = Key::of(&key);
     let texture = store.acquire_texture(gpu, &spec()).unwrap();
     store.publish(
-        Arc::new(KeyedOutputs {
+        Arc::new(KeyedOutputs::single(
             key,
-            outputs: vec![Some(Data::Image(ImageData::from_gpu(
+            Data::Image(ImageData::from_gpu(
                 key,
                 texture,
                 Encoding::SRGB_U8_STRAIGHT,
-            )))],
-            warnings: Vec::new(),
-        }),
+            )),
+        )),
         retention,
     );
     key
@@ -129,11 +128,10 @@ fn a_lost_device_takes_the_entries_holding_gpu_objects_only() {
     let store = CacheStore::default();
     let on_cpu = Key::of(&1u64);
     store.publish(
-        Arc::new(KeyedOutputs {
-            key: on_cpu,
-            outputs: vec![Some(Data::Bytes(BytesData(Arc::new(vec![1, 2, 3]))))],
-            warnings: Vec::new(),
-        }),
+        Arc::new(KeyedOutputs::single(
+            on_cpu,
+            Data::Bytes(BytesData(Arc::new(vec![1, 2, 3]))),
+        )),
         Retention::UntilIdle,
     );
     let on_gpu = publish_texture(&store, runtime.gpu(), 2);
@@ -186,14 +184,13 @@ fn an_entry_kept_until_idle_goes_once_unused_for_a_while() {
     // A device object published `UntilIdle` is kept as one.
     let sampler = Key::of(&4u64);
     store.publish(
-        Arc::new(KeyedOutputs {
-            key: sampler,
-            outputs: vec![Some(Data::Sampler(
+        Arc::new(KeyedOutputs::single(
+            sampler,
+            Data::Sampler(
                 gpu.device
                     .create_sampler(&wgpu::SamplerDescriptor::default()),
-            ))],
-            warnings: Vec::new(),
-        }),
+            ),
+        )),
         Retention::UntilIdle,
     );
     begin_pull_at(&store, 2, IDLE_LIFETIME);
@@ -253,28 +250,26 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
     store.begin_pull(PullId(1));
     let sampler = Key::of(&1u64);
     store.publish(
-        Arc::new(KeyedOutputs {
-            key: sampler,
-            outputs: vec![Some(Data::Sampler(
+        Arc::new(KeyedOutputs::single(
+            sampler,
+            Data::Sampler(
                 gpu.device
                     .create_sampler(&wgpu::SamplerDescriptor::default()),
-            ))],
-            warnings: Vec::new(),
-        }),
+            ),
+        )),
         Retention::UntilIdle,
     );
     let shared = Key::of(&2u64);
     let texture = store.acquire_texture(gpu, &spec()).unwrap();
     store.publish(
-        Arc::new(KeyedOutputs {
-            key: shared,
-            outputs: vec![Some(Data::Image(ImageData::from_gpu(
+        Arc::new(KeyedOutputs::single(
+            shared,
+            Data::Image(ImageData::from_gpu(
                 shared,
                 texture.clone(),
                 Encoding::SRGB_U8_STRAIGHT,
-            )))],
-            warnings: Vec::new(),
-        }),
+            )),
+        )),
         Retention::UntilIdle,
     );
     store.begin_pull(PullId(2));

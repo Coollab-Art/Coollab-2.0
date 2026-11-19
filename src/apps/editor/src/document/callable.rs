@@ -9,27 +9,25 @@ use super::{Asset, AssetId, SceneId};
 use coollab_scenes::FileSource;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk};
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{Hash, Hasher};
-use utils::{Result, internal_error};
+use std::hash::Hash;
+use utils::{Result, internal_error, session_hash_with};
 
 /// A hash of what a scene's `CallableScene` is derived from: its name, its source,
 /// and of each asset it reads what the derived scene reads - where its file
 /// is, its bytes' hash and its revision, bumped by a new file or a relink.
 /// Not where the file is copied in from, nor who refreshed it: finishing a
 /// copy changes neither what the scene reads nor its compile.
-/// Compared within a session only, so a hasher that is not stable across
-/// Rust versions is fine.
 fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<AssetId, Asset>) -> u64 {
-    let mut hasher = std::hash::DefaultHasher::new();
-    name.hash(&mut hasher);
-    source.hash(&mut hasher);
-    for (_, id) in source.files_by_name() {
-        assets
-            .get(id)
-            .map(|asset| (asset.path(*id), asset.content_hash, asset.revision))
-            .hash(&mut hasher);
-    }
-    hasher.finish()
+    session_hash_with(|hasher| {
+        name.hash(hasher);
+        source.hash(hasher);
+        for (_, id) in source.files_by_name() {
+            assets
+                .get(id)
+                .map(|asset| (asset.path(*id), asset.content_hash, asset.revision))
+                .hash(hasher);
+        }
+    })
 }
 
 /// The scene a node calls, its files located on disk from the project's

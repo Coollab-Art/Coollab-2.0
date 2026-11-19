@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::csv_cell_encoding;
 use runtime::operations::prelude::*;
-use slots::{Bundle, Shape, SlotType};
+use slots::{Bundle, SlotType};
 use utils::{OptionExt, Result, ResultExt};
 
 /// Parses a CSV file's bytes (`OpParseCsv`) and outputs the Table, a Bundle
@@ -46,17 +46,12 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
         .members()
         .iter()
         .map(|member| {
-            let kind = member
-                .slot_type
-                .as_simple()
-                .filter(|simple| simple.shape() == Shape::Buffer)
-                .map(|simple| *simple.kind())
-                .with_internal_context(|| {
-                    format!(
-                        "`{}`, a member of a Table read from a CSV, is not a column",
-                        member.id
-                    )
-                })?;
+            let kind = member.slot_type.column_kind().with_internal_context(|| {
+                format!(
+                    "`{}`, a member of a Table read from a CSV, is not a column",
+                    member.id
+                )
+            })?;
             Ok(CsvColumn {
                 id: member.id.clone(),
                 encoding: csv_cell_encoding(kind)

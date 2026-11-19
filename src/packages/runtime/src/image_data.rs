@@ -1,12 +1,8 @@
 use crate::counters::Counter;
-use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::padded_bytes_per_row;
-use crate::gpu::readback::{ReadbackMapping, acquire_readback_buffer};
+use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 use image::GenericImageView;
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 
 /// The texture format an image of `encoding` is uploaded in: an sRGB colour
 /// stays raw in unorm bytes, which a shader decodes itself
@@ -446,32 +442,24 @@ impl ImageData {
             return Ok(texture);
         }
         let texture = upload_cpu_pixels(ctx, cpu, texture_format_of(&self.encoding)?, upload_spec)?;
-        let key = self.upload_key()?;
-        let upload = Arc::new(KeyedOutputs {
-            key,
-            outputs: vec![Some(Data::Image(ImageData::from_gpu(
+        ctx.keep_twin(
+            self.upload_key()?,
+            Data::Image(ImageData::from_gpu(
                 self.key,
                 texture.clone(),
                 self.encoding,
-            )))],
-            warnings: Vec::new(),
-        });
-        match ctx.store.get_and_record_ask(key).1 {
-            KeyAsked::Again => ctx.frame.publish_on_submit(upload, Retention::UntilIdle),
-            KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(upload),
-        }
+            )),
+        );
         Ok(texture)
     }
 
     /// The upload of its pixels, by this frame or an earlier one.
     fn existing_upload(&self, ctx: &FrameContext<'_>) -> Option<PooledTexture> {
-        let key = self.upload_key().ok()?;
-        let upload = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))?;
-        match upload.outputs.first() {
-            Some(Some(Data::Image(ImageData {
+        match ctx.find_twin(self.upload_key().ok()?)? {
+            Data::Image(ImageData {
                 content: ImageContent::Gpu(texture),
                 ..
-            }))) => Some(texture.clone()),
+            }) => Some(texture),
             _ => None,
         }
     }
@@ -537,21 +525,22 @@ impl ImageData {
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingImageReadback> {
         let size = self.size()?;
         let readback_key = self.readback_key();
-        if let Some(pixels) = existing_readback(ctx.store, readback_key) {
-            return Ok(PendingImageReadback {
-                size,
-                state: ImageReadback::Ready(Some(pixels)),
-            });
+        if let Some(Data::Bytes(BytesData(pixels))) = ctx.find_twin(readback_key) {
+            return Ok(PendingImageReadback::ready(ReadbackData { pixels, size }));
         }
         let gpu_texture = self.to_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
-        Ok(PendingImageReadback {
-            size,
-            state: ImageReadback::InFlight {
-                read: submit_gpu_readback(ctx, &gpu_texture)?,
-                store: ctx.store.clone(),
-                readback_key,
+        Ok(PendingImageReadback::in_flight(
+            submit_gpu_readback(ctx, &gpu_texture)?,
+            move |bytes| {
+                Ok(ReadbackData {
+                    pixels: Arc::new(rows_without_padding(bytes, size)?),
+                    size,
+                })
             },
-        })
+            |read_back| Data::Bytes(BytesData(read_back.pixels.clone())),
+            ctx.store.clone(),
+            readback_key,
+        ))
     }
 
     /// What the readback of its pixels as RGBA8 is kept under.
@@ -560,94 +549,23 @@ impl ImageData {
     }
 }
 
-/// The RGBA8 pixels an earlier readback kept under `key`.
-fn existing_readback(store: &CacheStore, key: Key) -> Option<Arc<Vec<u8>>> {
-    match store.get(key)?.outputs.first() {
-        Some(Some(Data::Bytes(BytesData(pixels)))) => Some(pixels.clone()),
-        _ => None,
-    }
-}
-
-/// An image's readback, not yet on the CPU. A future, so a task awaits it
-/// without holding a thread; `wait_and_read` blocks for a caller outside any
-/// lane. See `63-NDI Output.md`.
-pub struct PendingImageReadback {
-    size: ImageSize,
-    state: ImageReadback,
-}
-
-enum ImageReadback {
-    /// Read back by an earlier readback of its key: its pixels, until they
-    /// are taken.
-    Ready(Option<Arc<Vec<u8>>>),
-    /// Submitted to the GPU; its pixels are kept in `store` under
-    /// `readback_key` once read.
-    InFlight {
-        read: ReadbackMapping,
-        store: CacheStore,
-        readback_key: Key,
-    },
-}
-
-impl std::fmt::Debug for PendingImageReadback {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("PendingImageReadback")
-            .field("size", &self.size)
-            .finish_non_exhaustive()
-    }
-}
+/// An image's readback, not yet on the CPU.
+pub type PendingImageReadback = PendingReadback<ReadbackData>;
 
 /// Raw RGBA8 pixel data downloaded from the GPU.
 pub struct ReadbackData {
-    pub pixels: Vec<u8>,
+    /// Shared with the store's entry, which keeps them for the next
+    /// readback of their key.
+    pub pixels: Arc<Vec<u8>>,
     pub size: ImageSize,
 }
 
 impl ReadbackData {
+    /// Copies the pixels only while the store still shares them.
     pub fn into_rgba_image(self) -> Result<image::RgbaImage> {
-        image::RgbaImage::from_raw(self.size.width(), self.size.height(), self.pixels)
+        let pixels = Arc::unwrap_or_clone(self.pixels);
+        image::RgbaImage::from_raw(self.size.width(), self.size.height(), pixels)
             .internal_context("making an image of the pixels read back from the GPU")
-    }
-}
-
-impl PendingImageReadback {
-    /// Blocks until the GPU is done and the pixels are here. Native only: a
-    /// browser cannot wait on the GPU, it awaits the future instead.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn wait_and_read(mut self) -> Result<ReadbackData> {
-        if let ImageReadback::InFlight { read, .. } = &mut self.state {
-            read.wait()?;
-        }
-        self.read_mapped()
-    }
-
-    /// The pixels, once read back before or mapped.
-    fn read_mapped(&mut self) -> Result<ReadbackData> {
-        let size = self.size;
-        let pixels = match &mut self.state {
-            ImageReadback::Ready(pixels) => pixels
-                .take()
-                .internal_context("a readback's pixels were taken twice")?
-                .to_vec(),
-            ImageReadback::InFlight {
-                read,
-                store,
-                readback_key,
-            } => {
-                let pixels = read.read(|bytes| rows_without_padding(bytes, size))?;
-                store.publish(
-                    Arc::new(KeyedOutputs {
-                        key: *readback_key,
-                        outputs: vec![Some(Data::Bytes(BytesData(Arc::new(pixels.clone()))))],
-                        warnings: Vec::new(),
-                    }),
-                    Retention::UntilIdle,
-                );
-                pixels
-            }
-        };
-        Ok(ReadbackData { pixels, size })
     }
 }
 
@@ -662,21 +580,6 @@ fn rows_without_padding(bytes: &[u8], size: ImageSize) -> Result<Vec<u8>> {
         );
     }
     Ok(pixels)
-}
-
-impl Future for PendingImageReadback {
-    type Output = Result<ReadbackData>;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if let ImageReadback::InFlight { read, .. } = &mut self.state {
-            match read.poll_mapped(cx) {
-                Poll::Ready(Ok(())) => {}
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        Poll::Ready(self.read_mapped())
-    }
 }
 
 /// Records a copy of `texture` as RGBA8 into a buffer the CPU can map, and
@@ -1021,6 +924,10 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::gpu::cache_store::texture_bytes;
+    use crate::graph::in_frame;
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::Context;
 
     fn red(key: u8) -> ImageData {
         ImageData::flat_color(Key::of(&key), 1., 0., 0., 1., ImageSize::new(4, 4).unwrap())
@@ -1402,26 +1309,5 @@ mod tests {
                 .map(|image| (*image.to_gpu_texture(ctx).unwrap()).clone())
                 .collect()
         })
-    }
-
-    /// `work` recorded in one frame of pull `pull`, a step of its own, then
-    /// submitted.
-    fn in_frame<T>(
-        runtime: &Runtime,
-        store: &CacheStore,
-        pull: u64,
-        work: impl FnOnce(&mut FrameContext<'_>) -> T,
-    ) -> T {
-        store.begin_step();
-        store.begin_pull(PullId(pull));
-        let gpu = runtime.gpu();
-        let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
-        let result = work(&mut FrameContext {
-            gpu,
-            store,
-            frame: &mut frame,
-        });
-        frame.flush().unwrap();
-        result
     }
 }

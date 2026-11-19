@@ -2,7 +2,7 @@
 //! when there is one, fall back to a default while none is picked.
 
 use crate::data_graph::{DataGraph, ErasedDataNode};
-use crate::ir::{DtnLoadFile, DtnMatchOption, DtnMatchOptionDyn, IrGraph};
+use crate::ir::{DtnLoadFile, DtnMatchOption, IrGraph};
 use crate::pin::{IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBytes, WithDataType};
 use utils::Result;
@@ -15,15 +15,8 @@ pub(crate) fn load_and_decode<Output: WithDataType + StaticPinKind, P: IntoOutpu
     label: Option<String>,
     decode: impl FnOnce(&mut DataGraph, OutputPin<DtyBytes>) -> P,
     none: Box<dyn ErasedDataNode>,
-) -> OutputPin<Output> {
-    let file = graph.add_node(file);
-    let mut decoded = DtnMatchOption::<DtyBytes, Output>::new(
-        Box::new(DataGraph::of_one_parameter::<DtyBytes, _>("bytes", decode)),
-        none,
-    );
-    decoded.label = label;
-    decoded.option.connect(file);
-    graph.add_node(decoded)
+) -> Result<OutputPin<Output>> {
+    load_and_decode_dyn(graph, file, label, Output::data_type(), decode, none)?.try_typed()
 }
 
 /// [`load_and_decode`] for an `output` whose type is known only once built
@@ -37,7 +30,7 @@ pub(crate) fn load_and_decode_dyn<P: IntoOutputPin>(
     none: Box<dyn ErasedDataNode>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let file = graph.add_node(file);
-    let mut decoded = DtnMatchOptionDyn::new(
+    let mut decoded = DtnMatchOption::new(
         DtyBytes::data_type(),
         output,
         Box::new(DataGraph::of_one_parameter::<DtyBytes, _>("bytes", decode)),

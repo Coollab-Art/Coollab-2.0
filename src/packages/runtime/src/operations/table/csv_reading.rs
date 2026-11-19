@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::{IntWidth, SlotId, TypeKind};
+use slots::{IntWidth, TypeKind};
 
 /// How a parsed cell of a CSV column of `kind` is stored. Errs on a kind a
 /// CSV column can't hold yet.
@@ -14,52 +14,68 @@ pub fn csv_cell_encoding(kind: TypeKind) -> Result<Encoding> {
     }
 }
 
-/// The id each of a CSV's `headers` gives its column, in order: its header
-/// normalized, two headers normalizing alike kept apart (`x`, `X` give `x`,
-/// `x_2`). A header that is an id already gives itself.
-pub fn csv_header_ids<'a>(headers: impl IntoIterator<Item = &'a str>) -> Vec<SlotId> {
-    SlotId::normalized_distinct(headers, &[])
-}
-
-/// The header of the CSV in `bytes`, then its rows, read the one way every
+/// The header of a CSV, then its rows one at a time, read the one way every
 /// reader of a Table's CSV must, so they all agree on what a cell holds:
 /// each cell trimmed, a short row padded with empty cells, and a row longer
-/// than the header refused, since its extra cells are under no column. Rows
-/// are numbered from 1 in the errors, the header not counted.
-pub fn read_csv(
-    bytes: &[u8],
-) -> Result<(
-    csv::StringRecord,
-    impl Iterator<Item = Result<csv::StringRecord>> + '_,
-)> {
-    let mut reader = csv::ReaderBuilder::new()
-        .trim(csv::Trim::All)
-        .flexible(true)
-        .from_reader(bytes);
-    let header = reader
-        .headers()
-        .context("reading the CSV's header")?
-        .clone();
-    let width = header.len();
-    let rows = reader
-        .into_records()
-        .enumerate()
-        .map(move |(row_index, record)| {
-            let row = row_index + 1;
-            let mut record = record.with_context(|| format!("reading row {row} of the CSV"))?;
-            if record.len() > width {
-                return Err(user_error!(
-                    "row {row} of the CSV has {} cells, more than its header's {width}",
-                    record.len()
-                )
-                .fix("give the extra cells a header, or remove them"));
-            }
-            while record.len() < width {
-                record.push_field("");
-            }
-            Ok(record)
-        });
-    Ok((header, rows))
+/// than the header refused, since its extra cells are under no column. Each
+/// column's id is its header normalized, two headers normalizing alike kept
+/// apart (`SlotId::normalized_distinct`).
+pub struct CsvRows<'a> {
+    reader: csv::Reader<&'a [u8]>,
+    header: csv::StringRecord,
+    /// The row last read, its storage reused for the next.
+    record: csv::StringRecord,
+    /// The number of the row last read, from 1, the header not counted.
+    row: usize,
+}
+
+impl<'a> CsvRows<'a> {
+    pub fn read(bytes: &'a [u8]) -> Result<Self> {
+        let mut reader = csv::ReaderBuilder::new()
+            .trim(csv::Trim::All)
+            .flexible(true)
+            .from_reader(bytes);
+        let header = reader
+            .headers()
+            .context("reading the CSV's header")?
+            .clone();
+        Ok(Self {
+            reader,
+            header,
+            record: csv::StringRecord::new(),
+            row: 0,
+        })
+    }
+
+    pub fn header(&self) -> &csv::StringRecord {
+        &self.header
+    }
+
+    /// The next row and its number, from 1 (which the errors name), the
+    /// header not counted; `None` past the last.
+    pub fn next_row(&mut self) -> Result<Option<(usize, &csv::StringRecord)>> {
+        let row = self.row + 1;
+        let is_read = self
+            .reader
+            .read_record(&mut self.record)
+            .with_context(|| format!("reading row {row} of the CSV"))?;
+        if !is_read {
+            return Ok(None);
+        }
+        self.row = row;
+        let width = self.header.len();
+        if self.record.len() > width {
+            return Err(user_error!(
+                "row {row} of the CSV has {} cells, more than its header's {width}",
+                self.record.len()
+            )
+            .fix("give the extra cells a header, or remove them"));
+        }
+        while self.record.len() < width {
+            self.record.push_field("");
+        }
+        Ok(Some((row, &self.record)))
+    }
 }
 
 #[cfg(test)]
@@ -67,9 +83,12 @@ mod tests {
     use super::*;
 
     fn rows(csv: &str) -> Result<Vec<Vec<String>>> {
-        let (_, rows) = read_csv(csv.as_bytes())?;
-        rows.map(|row| Ok(row?.iter().map(str::to_owned).collect()))
-            .collect()
+        let mut csv = CsvRows::read(csv.as_bytes())?;
+        let mut rows = Vec::new();
+        while let Some((_, row)) = csv.next_row()? {
+            rows.push(row.iter().map(str::to_owned).collect());
+        }
+        Ok(rows)
     }
 
     #[test]
@@ -82,12 +101,5 @@ mod tests {
     #[test]
     fn a_row_longer_than_the_header_is_refused() {
         assert!(rows("x,y\n1,2,3\n").is_err());
-    }
-
-    #[test]
-    fn a_header_that_is_an_id_gives_itself() {
-        let ids = csv_header_ids(["x_2", "x"]);
-        let ids: Vec<&str> = ids.iter().map(SlotId::as_str).collect();
-        assert_eq!(ids, ["x_2", "x"]);
     }
 }

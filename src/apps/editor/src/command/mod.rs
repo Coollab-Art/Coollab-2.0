@@ -53,7 +53,7 @@ use tasks::{
     Visibility, WhenUnwanted,
 };
 use tokio::sync::oneshot;
-use utils::Result;
+use utils::{Error, Result};
 use winit::window::Window;
 
 /// One thing the user can do. Implemented once per action, one file each, in
@@ -220,6 +220,19 @@ pub enum Availability {
         /// selected: click one first", not "nothing selected".
         reason: String,
     },
+}
+
+/// Why a command cannot run now: what is wrong, then what to do about it,
+/// the error's fixes.
+impl From<&Error> for Availability {
+    fn from(error: &Error) -> Self {
+        let mut reason = error.to_string();
+        for fix in error.fixes() {
+            reason.push_str(" - ");
+            reason.push_str(fix);
+        }
+        Availability::Unavailable { reason }
+    }
 }
 
 /// How a call ended - the state of the call, where a [`CommandOutput`] is the

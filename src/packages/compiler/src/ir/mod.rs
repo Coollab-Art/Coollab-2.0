@@ -107,7 +107,7 @@ pub enum IrNode {
     // Boxed: a call's pins are a scene's, any number of them.
     Call(Box<DtnCall>),
     // Boxed: it holds its two bodies.
-    MatchOption(Box<DtnMatchOptionDyn>),
+    MatchOption(Box<DtnMatchOption>),
     // Boxed: a Bundle's members are any number of pins.
     Bundle(Box<DtnBundle>),
     // Boxed: its pin's type is the whole Bundle it reads a member of.

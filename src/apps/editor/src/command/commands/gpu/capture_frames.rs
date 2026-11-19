@@ -34,9 +34,7 @@ impl Command for CaptureFrames {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         if let Err(error) = runtime::verify_graphics_debugger() {
-            return Availability::Unavailable {
-                reason: error.to_string(),
-            };
+            return Availability::from(&error);
         }
         if !ctx.preview.has_simulation() {
             return Availability::Unavailable {

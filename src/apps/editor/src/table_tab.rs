@@ -11,13 +11,15 @@ use crate::widgets::{self, Enabled};
 use egui::{Button, DragValue, Response, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 use slots::{ElementRole, Role, SlotId, TypeKind};
+use std::str::FromStr;
 use std::sync::Arc;
 use strum::IntoEnumIterator;
 use table::{COLUMN_KINDS, ColumnDeclaration, CsvCells, TableSource};
 use utils::Error;
 
 /// Rows that do not read are a status on the table's node
-/// (`StatusKey::TableRows`), kept until the tab reads them again.
+/// (`StatusKey::TableRows`), kept until the tab reads them again, or the
+/// table has no rows to read (`EditorState::clear_stale_table_statuses`).
 pub fn show_table_tab(
     ui: &mut Ui,
     document: &Document,
@@ -25,17 +27,6 @@ pub fn show_table_tab(
     errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
-    // A table no longer in the project, or no longer authored, has no rows
-    // to read.
-    errors.replace_statuses(
-        |key| match key {
-            StatusKey::TableRows(scene) => {
-                table_commands::authored_table(document, *scene).is_err()
-            }
-            _ => false,
-        },
-        [],
-    );
     let Some((node, scene)) =
         preview_root.and_then(|node| Some((node, table_scene(document, node)?)))
     else {
@@ -126,6 +117,12 @@ fn show_table(
     });
     ui.separator();
     let row_height = ui.spacing().interact_size.y;
+    // Where each declared column is in the CSV, `None` for one it lacks.
+    let indexes: Vec<Option<usize>> = source
+        .columns
+        .iter()
+        .map(|column| cells.column_index(&column.id))
+        .collect();
     egui::ScrollArea::horizontal()
         .id_salt("table_tab_scroll")
         .show(ui, |ui| {
@@ -156,9 +153,11 @@ fn show_table(
                                 commands.push(table_commands::RemoveRow { scene, row: index });
                             }
                         });
-                        for column in &source.columns {
+                        for (column, column_index) in source.columns.iter().zip(&indexes) {
                             row.col(|ui| {
-                                show_cell(ui, scene, index, column, cells, commands);
+                                let text = column_index
+                                    .and_then(|column_index| cells.cell_at(index, column_index));
+                                show_cell(ui, scene, index, column, text, commands);
                             });
                         }
                     });
@@ -224,7 +223,7 @@ fn show_rename(
         .horizontal(|ui| {
             let edited = ui.add(TextEdit::singleline(&mut name).desired_width(100.0));
             let new_id = SlotId::normalized_from(&name);
-            let is_taken = source.columns.iter().any(|other| other.id == new_id);
+            let is_taken = source.has_column(&new_id);
             let can_rename = new_id != column.id && !is_taken;
             let why_not = match is_taken {
                 true => "another column has this id",
@@ -276,18 +275,18 @@ fn show_role_choice(ui: &mut Ui, column: &ColumnDeclaration) -> Option<Option<Ro
     picked
 }
 
-/// One cell: a number field for a number column whose cell reads as one, a
-/// text field otherwise. Each change is a `table.set_cell`; letting go of the
-/// field ends its undo entry.
+/// One cell, `text`: a number field for a number column whose cell reads
+/// as one, a text field otherwise. Each change is a `table.set_cell`;
+/// letting go of the field ends its undo entry.
 fn show_cell(
     ui: &mut Ui,
     scene: SceneId,
     row: usize,
     column: &ColumnDeclaration,
-    cells: &CsvCells,
+    text: Option<&str>,
     commands: &mut CommandQueue,
 ) {
-    let Some(text) = cells.cell(row, &column.id) else {
+    let Some(text) = text else {
         ui.weak("missing").on_hover_text(format!(
             "The CSV has no column `{}`: declare the column again, or remove it",
             column.id
@@ -300,39 +299,36 @@ fn show_cell(
         column: column.id.clone(),
         text,
     };
-    // The undo entry of every value this cell takes, whatever the text.
-    let coalesce_key = set_cell(String::new()).coalesce_key();
     let (response, edited): (Response, Option<String>) = match column.kind {
-        TypeKind::Number => match text.parse::<f64>() {
-            Ok(mut value) => {
-                let response = ui.add(DragValue::new(&mut value).speed(0.01));
-                // `{}` writes the shortest text that reads back as the same
-                // number, so a cell round-trips exactly.
-                (
-                    response.clone(),
-                    response.changed().then(|| value.to_string()),
-                )
-            }
-            Err(_) => text_cell(ui, text),
-        },
-        TypeKind::Integer => match text.parse::<i64>() {
-            Ok(mut value) => {
-                let response = ui.add(DragValue::new(&mut value));
-                (
-                    response.clone(),
-                    response.changed().then(|| value.to_string()),
-                )
-            }
-            Err(_) => text_cell(ui, text),
-        },
+        TypeKind::Number => drag_cell::<f64>(ui, text, 0.01),
+        TypeKind::Integer => drag_cell::<i64>(ui, text, 1.0),
         _ => text_cell(ui, text),
     };
     if let Some(text) = edited {
         commands.push(set_cell(text));
     }
     if response.drag_stopped() || response.lost_focus() {
-        commands.push(history::EndEntry { key: coalesce_key });
+        // The undo entry of every value this cell takes, whatever the text.
+        let key = set_cell(String::new()).coalesce_key();
+        commands.push(history::EndEntry { key });
     }
+}
+
+/// A number field dragged at `speed` over `text` read as a `T`, a text field
+/// when it does not read as one: the edited text when it changed. `{}`
+/// writes the shortest text that reads back as the same number, so a cell
+/// round-trips exactly.
+fn drag_cell<T: egui::emath::Numeric + FromStr + ToString>(
+    ui: &mut Ui,
+    text: &str,
+    speed: f64,
+) -> (Response, Option<String>) {
+    let Ok(mut value) = text.parse::<T>() else {
+        return text_cell(ui, text);
+    };
+    let response = ui.add(DragValue::new(&mut value).speed(speed));
+    let changed = response.changed();
+    (response, changed.then(|| value.to_string()))
 }
 
 /// A text field over `text`: the edited text when it changed.

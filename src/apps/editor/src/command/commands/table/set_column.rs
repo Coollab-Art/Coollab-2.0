@@ -1,4 +1,4 @@
-use super::{authored_table, edit_columns, require_column, require_column_kind};
+use super::{edit_columns, require_column, require_column_id_free, require_column_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -53,17 +53,11 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let taken = self.new_id != self.column
-            && authored_table(ctx.document, self.scene).is_ok_and(|(table, _)| {
-                table.columns.iter().any(|column| column.id == self.new_id)
-            });
-        if taken {
-            return Availability::Unavailable {
-                reason: format!(
-                    "table {} has a column `{}` already: give this one another id",
-                    self.scene, self.new_id
-                ),
-            };
+        if self.new_id != self.column
+            && let unavailable @ Availability::Unavailable { .. } =
+                require_column_id_free(ctx, self.scene, &self.new_id)
+        {
+            return unavailable;
         }
         match require_column_kind(self.kind) {
             Availability::Available => require_column(ctx, self.scene, &self.column),

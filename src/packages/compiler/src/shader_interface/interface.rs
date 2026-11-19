@@ -15,7 +15,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::{Encoding, Shape, SimpleType, SlotType};
+use slots::Encoding;
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -102,10 +102,7 @@ pub(crate) fn data_type_of_binding(
         } => {
             let element =
                 buffer_element.internal_context("a storage buffer binding declares no element")?;
-            Ok(DataType::Slot(SlotType::Simple(SimpleType::shaped(
-                element.kind(),
-                Shape::Buffer,
-            ))))
+            Ok(DataType::column_of(element.kind()))
         }
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,

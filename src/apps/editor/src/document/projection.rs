@@ -138,7 +138,15 @@ impl Document {
         let mut changes = Changes::default();
         self.revision += 1;
         let stored = store::scenes(&self.loro)?;
-        self.assets = store::assets(&self.loro)?;
+        let assets = store::assets(&self.loro)?;
+        for (id, asset) in &assets {
+            if self.assets.get(id) != Some(asset) {
+                self.asset_changed_at.insert(*id, self.revision);
+            }
+        }
+        self.asset_changed_at
+            .retain(|id, _| assets.contains_key(id));
+        self.assets = assets;
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 

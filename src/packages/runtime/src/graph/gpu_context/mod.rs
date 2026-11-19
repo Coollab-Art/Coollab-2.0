@@ -6,6 +6,7 @@ mod resolve;
 use crate::Counter;
 use crate::audio::AudioCapture;
 use crate::files::Files;
+use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::graph::loaded_module::{DecidedCall, DecidedCalls, make_call};
 use crate::jobs::PullJobs;
@@ -78,6 +79,24 @@ impl FrameContext<'_> {
             .mipmap_pipeline(self.gpu, texture.format())?
             .generate(&self.gpu.device, self.frame, texture);
         Ok(())
+    }
+
+    /// The twin kept under `key` - data in its other form, an upload or a
+    /// readback - by this frame or an earlier one.
+    pub(crate) fn find_twin(&self, key: Key) -> Option<Data> {
+        let twin = self.frame.find_held(key).or_else(|| self.store.get(key))?;
+        twin.outputs.first().cloned().flatten()
+    }
+
+    /// Keeps `twin` under `key` for this frame, and in the store once the
+    /// frame is submitted when `key` was asked for in an earlier step too:
+    /// a twin of data that changes every frame is never asked for again.
+    pub(crate) fn keep_twin(&mut self, key: Key, twin: Data) {
+        let twin = Arc::new(KeyedOutputs::single(key, twin));
+        match self.store.get_and_record_ask(key).1 {
+            KeyAsked::Again => self.frame.publish_on_submit(twin, Retention::UntilIdle),
+            KeyAsked::FirstTime => self.frame.hold_for_the_frame(twin),
+        }
     }
 }
 
@@ -305,4 +324,26 @@ impl<'a> GpuContext<'a> {
     ) -> Result<PooledBuffer> {
         self.frame_context().upload_buffer(usage, bytes)
     }
+}
+
+/// `work` recorded in one frame of pull `pull`, a step of its own, then
+/// submitted.
+#[cfg(test)]
+pub(crate) fn in_frame<T>(
+    runtime: &crate::Runtime,
+    store: &CacheStore,
+    pull: u64,
+    work: impl FnOnce(&mut FrameContext<'_>) -> T,
+) -> T {
+    store.begin_step();
+    store.begin_pull(PullId(pull));
+    let gpu = runtime.gpu();
+    let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
+    let result = work(&mut FrameContext {
+        gpu,
+        store,
+        frame: &mut frame,
+    });
+    frame.flush().unwrap();
+    result
 }

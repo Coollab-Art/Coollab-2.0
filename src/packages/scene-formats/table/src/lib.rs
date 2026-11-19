@@ -15,7 +15,7 @@ use compiler::compile_unit;
 use compiler::data_graph::DataGraph;
 use compiler::ir::DtnConstant;
 use compiler::table::DtnLoadCsv;
-use runtime::operations::{Module, csv_cell_encoding, csv_header_ids, read_csv};
+use runtime::operations::{CsvRows, Module, csv_cell_encoding};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -38,7 +38,7 @@ pub struct TableSource<Location> {
     /// In the Table's order.
     #[schemars(with = "Vec<serde_json::Value>")]
     pub columns: Vec<ColumnDeclaration>,
-    /// A CSV whose header gives each column its id (`csv_header_ids`).
+    /// A CSV whose header gives each column its id (`CsvRows`).
     pub rows: Location,
 }
 
@@ -64,6 +64,11 @@ pub struct ColumnDeclaration {
 pub const COLUMN_KINDS: [TypeKind; 3] = [TypeKind::Number, TypeKind::Integer, TypeKind::Text];
 
 impl<Location> TableSource<Location> {
+    /// Whether it declares a column `id`.
+    pub fn has_column(&self, id: &SlotId) -> bool {
+        self.columns.iter().any(|column| column.id == *id)
+    }
+
     /// Its one file, by name.
     pub fn files_by_name(&self) -> impl Iterator<Item = (&str, &Location)> {
         std::iter::once((ROWS_FILE_KEY, &self.rows))
@@ -104,6 +109,16 @@ impl<Location> TableSource<Location> {
 }
 
 impl ColumnDeclaration {
+    /// Playing no role, labelled by its id.
+    pub fn new(id: SlotId, kind: TypeKind) -> Self {
+        Self {
+            id,
+            kind,
+            role: None,
+            label: None,
+        }
+    }
+
     /// Errs on a kind a CSV column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
         let contract = OutputSlotContract::new(
@@ -138,7 +153,11 @@ impl SceneFormat for TableSource<FileOnDisk> {
         Ok(TableSource {
             columns: propose_columns(&bytes)
                 .with_context(|| format!("reading the table '{}'", path.display()))?,
-            rows: FileOnDisk::hashed(path.to_owned())?,
+            // As `FileOnDisk::hashed` would, without reading the file again.
+            rows: FileOnDisk {
+                path: path.to_owned(),
+                content_hash: Some(utils::stable_hash_of_bytes(&bytes)),
+            },
         })
     }
 
@@ -175,21 +194,21 @@ impl SceneFormat for TableSource<FileOnDisk> {
 }
 
 /// The columns a CSV's header proposes, all editable once stored: ids from
-/// the headers ([`csv_header_ids`]), Number where every cell is a number and
+/// the headers ([`CsvRows`]), Number where every cell is a number and
 /// Text otherwise, and the element role whose name a header gives
 /// (`position`, `color`...).
 fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
-    let (headers, rows) = read_csv(bytes)?;
-    let mut is_numeric_column = vec![true; headers.len()];
-    for record in rows {
-        let record = record?;
+    let mut csv = CsvRows::read(bytes)?;
+    let mut is_numeric_column = vec![true; csv.header().len()];
+    while let Some((_, record)) = csv.next_row()? {
         for (cell, is_numeric) in record.iter().zip(&mut is_numeric_column) {
             *is_numeric &= cell.parse::<f64>().is_ok();
         }
     }
-    Ok(csv_header_ids(&headers)
+    let headers = csv.header();
+    Ok(SlotId::normalized_distinct(headers, &[])
         .into_iter()
-        .zip(&headers)
+        .zip(headers)
         .zip(is_numeric_column)
         .map(|((id, header), is_numeric)| ColumnDeclaration {
             role: ElementRole::iter()

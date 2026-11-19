@@ -62,6 +62,20 @@ pub enum AssetFile {
 }
 
 impl Asset {
+    /// Authored in the editor as `text`, a file of `extension`, by `by`.
+    pub fn authored(extension: &str, text: String, by: Option<String>) -> Self {
+        Asset {
+            file: AssetFile::Authored {
+                extension: extension.to_owned(),
+                text,
+            },
+            copy_from: None,
+            content_hash: None,
+            revision: 0,
+            refreshed_by: by,
+        }
+    }
+
     /// Where its file is, relative to the project's folder: what the runtime
     /// reads.
     pub fn path(&self, id: AssetId) -> PathBuf {

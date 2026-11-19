@@ -66,6 +66,7 @@ fn codegen_function(
 ) -> Result<(Function, Vec<Error>)> {
     let mut codegen = Codegen {
         nodes: &graph.nodes,
+        parameter_parts: parameter_parts(&graph.nodes)?,
         generated: HashMap::new(),
         out: Function::default(),
         builder,
@@ -102,6 +103,45 @@ fn codegen_function(
     Ok((codegen.out, codegen.warnings))
 }
 
+/// Where the parts of each parameter of the unit of `nodes` sit among those
+/// a call passes, by the parameter's position: a Bundle parameter takes one
+/// per part (`DataType::part_count`), the next one following them. Every
+/// position up to the last one read must have a node, which says its type.
+fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
+    let mut data_types: Vec<Option<&DataType>> = Vec::new();
+    for node in nodes {
+        let IrNode::Parameter(parameter) = node else {
+            continue;
+        };
+        if data_types.len() <= parameter.index {
+            data_types.resize(parameter.index + 1, None);
+        }
+        match &mut data_types[parameter.index] {
+            Some(declared) if **declared != parameter.data_type => {
+                return Err(internal_error!(
+                    "the parameter {} is read as {declared:?} and as {:?}",
+                    parameter.index,
+                    parameter.data_type
+                ));
+            }
+            Some(_) => {}
+            declared @ None => *declared = Some(&parameter.data_type),
+        }
+    }
+    let part_counts = data_types
+        .iter()
+        .enumerate()
+        .map(|(position, data_type)| {
+            data_type
+                .map(DataType::part_count)
+                .with_internal_context(|| {
+                    format!("no node reads the parameter {position}, so its parts are unknown")
+                })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(leaf_ranges(part_counts).collect())
+}
+
 /// How codegen lowers one kind of IR node into the function. Derived by
 /// `#[data_node(op = OpX)]` for a node whose pins and config map field for
 /// field onto its op; implemented in `lower.rs` for the nodes with logic of
@@ -126,6 +166,9 @@ pub(crate) enum LowersTo {
 pub(crate) struct Codegen<'a> {
     /// The unit's nodes, addressed by `NodeIndex`.
     nodes: &'a [IrNode],
+    /// Where the parts of each of the function's parameters, by position,
+    /// sit among the parameters a call passes: one per part.
+    parameter_parts: Vec<Range<usize>>,
     /// What each node already lowered to: a producer feeding several
     /// consumers lowers once.
     generated: HashMap<NodeIndex, Lowered>,
@@ -260,18 +303,23 @@ impl Codegen<'_> {
         GeneratedNode::Operation(self.out.add_operation(operation))
     }
 
-    /// The function's parameters from `first`, one per part of `data_type`
+    /// The function's parameter at `position`, one per part of `data_type`
     /// (`SlotType::leaves`), which the caller passes: a simple one playing
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
     /// member. A Bundle playing an inherited role itself is refused: no driver
     /// answers a whole Bundle. Errors when two nodes read one as two.
-    fn parameter_parts(
+    pub(crate) fn lower_parameter(
         &mut self,
-        first: usize,
+        position: usize,
         data_type: &DataType,
         role: Option<&Role>,
     ) -> Result<GeneratedNode> {
+        let first = self
+            .parameter_parts
+            .get(position)
+            .with_internal_context(|| format!("the function has no parameter {position}"))?
+            .start;
         if !matches!(data_type, DataType::Slot(SlotType::Bundle { .. })) {
             return Ok(GeneratedNode::Operand(
                 self.parameter(first, data_type, role)?,

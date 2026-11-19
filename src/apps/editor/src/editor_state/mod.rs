@@ -69,7 +69,7 @@ use crate::preview::PreviewTexture;
 use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
 use crate::preview_profile::PreviewProfile;
-use crate::project::Origins;
+use crate::project::{BroughtInAt, Origins};
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
@@ -173,9 +173,12 @@ pub struct EditorState {
     last_compiled: Option<CompileKey>,
     /// The version each stored or authored asset's file was last brought in
     /// at (`project::files_to_bring_in`).
-    brought_in_assets: BTreeMap<AssetId, u64>,
+    brought_in_assets: BTreeMap<AssetId, BroughtInAt>,
     /// The document's revision the assets to bring in were last looked for at.
     bring_ins_looked_for_at: Option<u64>,
+    /// The document's revision the statuses of tables' rows were last
+    /// checked against (`clear_stale_table_statuses`).
+    table_statuses_checked_at: Option<u64>,
     /// The assets' files being brought in: the preview compiles once they
     /// landed, rather than report as missing a file still on its way.
     // TODO(Assets) show a node whose file is on its way as loading, and
@@ -441,6 +444,7 @@ impl EditorState {
             last_compiled: None,
             brought_in_assets: BTreeMap::new(),
             bring_ins_looked_for_at: None,
+            table_statuses_checked_at: None,
             bringing_in_assets: Vec::new(),
             large_import: None,
             cleanup: None,

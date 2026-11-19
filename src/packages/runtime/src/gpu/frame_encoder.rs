@@ -359,18 +359,17 @@ mod tests {
         let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
         let key = Key::of(&1u8);
         frame.publish_on_submit(
-            Arc::new(KeyedOutputs {
+            Arc::new(KeyedOutputs::single(
                 key,
-                outputs: vec![Some(Data::Image(ImageData::flat_color(
+                Data::Image(ImageData::flat_color(
                     key,
                     1.,
                     0.,
                     0.,
                     1.,
                     ImageSize::ONE_PIXEL,
-                )))],
-                warnings: Vec::new(),
-            }),
+                )),
+            )),
             Retention::UntilIdle,
         );
         // A copy out of a buffer that allows none: refused at submit.

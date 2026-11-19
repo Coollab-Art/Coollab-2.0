@@ -1,11 +1,7 @@
 use crate::counters::Counter;
-use crate::gpu::cache_store::KeyAsked;
-use crate::gpu::readback::{ReadbackMapping, acquire_readback_buffer};
+use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 use slots::IntWidth;
-use std::future::Future;
-use std::pin::Pin;
-use std::task::{Context, Poll};
 
 /// A `Buffer<T>` of any kind - a Table's column, an audio channel, the
 /// positions a compute pass advances: what identifies its elements, the
@@ -175,9 +171,7 @@ fn elements_from_bytes(encoding: &Encoding, bytes: &[u8]) -> Result<Arc<dyn Elem
                     bytes.len()
                 ));
             }
-            let mut elements =
-                vec![<Element as bytemuck::Zeroable>::zeroed(); bytes.len() / size_of::<Element>()];
-            bytemuck::cast_slice_mut::<Element, u8>(&mut elements).copy_from_slice(bytes);
+            let elements: Vec<Element> = bytemuck::pod_collect_to_vec(bytes);
             Ok(Arc::new(elements) as Arc<dyn ElementBytes>)
         },
         Err(internal_error!(
@@ -286,21 +280,15 @@ impl BufferData {
         }
         let buffer = upload_elements(elements.bytes(), ctx)?;
         let size_in_bytes = elements.bytes().len() as u64;
-        let key = self.upload_key();
-        let upload = Arc::new(KeyedOutputs {
-            key,
-            outputs: vec![Some(Data::Buffer(BufferData::from_gpu(
+        ctx.keep_twin(
+            self.upload_key(),
+            Data::Buffer(BufferData::from_gpu(
                 self.key,
                 buffer.clone(),
                 size_in_bytes,
                 self.encoding,
-            )?))],
-            warnings: Vec::new(),
-        });
-        match ctx.store.get_and_record_ask(key).1 {
-            KeyAsked::Again => ctx.frame.publish_on_submit(upload, Retention::UntilIdle),
-            KeyAsked::FirstTime => ctx.frame.hold_for_the_frame(upload),
-        }
+            )?),
+        );
         Ok((buffer, size_in_bytes))
     }
 
@@ -366,11 +354,7 @@ impl BufferData {
             } => (buffer, *size_in_bytes),
         };
         let readback_key = self.readback_key();
-        if let Some(Some(Data::Buffer(read_before))) = ctx
-            .store
-            .get(readback_key)
-            .and_then(|readback| readback.outputs.first().cloned())
-        {
+        if let Some(Data::Buffer(read_before)) = ctx.find_twin(readback_key) {
             return Ok(PendingBufferReadback::ready(read_before));
         }
         if !buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) {
@@ -384,22 +368,27 @@ impl BufferData {
             .encoder()
             .copy_buffer_to_buffer(buffer, 0, &readback, 0, size_in_bytes);
         ctx.frame.flush()?;
-        Ok(PendingBufferReadback(BufferReadback::InFlight {
-            read: ReadbackMapping::new(readback, ctx.gpu.device.clone(), size_in_bytes),
-            store: ctx.store.clone(),
+        let (key, encoding) = (self.key, self.encoding);
+        Ok(PendingBufferReadback::in_flight(
+            ReadbackMapping::new(readback, ctx.gpu.device.clone(), size_in_bytes),
+            move |bytes| {
+                Ok(BufferData {
+                    key,
+                    encoding,
+                    content: BufferContent::Cpu(elements_from_bytes(&encoding, bytes)?),
+                })
+            },
+            |buffer| Data::Buffer(buffer.clone()),
+            ctx.store.clone(),
             readback_key,
-            buffer_key: self.key,
-            encoding: self.encoding,
-        }))
+        ))
     }
 
     /// The upload of its elements, by this frame or an earlier one, and the
     /// size of its elements.
     fn existing_upload(&self, ctx: &FrameContext<'_>) -> Option<(PooledBuffer, u64)> {
-        let key = self.upload_key();
-        let upload = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))?;
-        match upload.outputs.first() {
-            Some(Some(Data::Buffer(BufferData {
+        match ctx.find_twin(self.upload_key())? {
+            Data::Buffer(BufferData {
                 content:
                     BufferContent::Gpu {
                         buffer,
@@ -407,7 +396,7 @@ impl BufferData {
                         ..
                     },
                 ..
-            }))) => Some((buffer.clone(), *size_in_bytes)),
+            }) => Some((buffer, size_in_bytes)),
             _ => None,
         }
     }
@@ -469,104 +458,14 @@ pub(crate) fn storage_buffer_spec(size_in_bytes: u64) -> BufferSpec {
     }
 }
 
-/// A buffer's readback, not yet on the CPU. A future, so a task awaits it
-/// without holding a thread; `wait_and_read` blocks for a caller outside any
-/// lane.
-#[derive(Debug)]
-pub struct PendingBufferReadback(BufferReadback);
-
-enum BufferReadback {
-    /// On the CPU already, until it is taken.
-    Ready(Option<BufferData>),
-    /// Submitted to the GPU; what is read is kept in `store` under
-    /// `readback_key`.
-    InFlight {
-        read: ReadbackMapping,
-        store: CacheStore,
-        readback_key: Key,
-        buffer_key: Key,
-        encoding: Encoding,
-    },
-}
-
-impl std::fmt::Debug for BufferReadback {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            BufferReadback::Ready(_) => formatter.write_str("Ready"),
-            BufferReadback::InFlight { encoding, .. } => {
-                write!(formatter, "InFlight({encoding:?})")
-            }
-        }
-    }
-}
-
-impl PendingBufferReadback {
-    fn ready(buffer: BufferData) -> Self {
-        Self(BufferReadback::Ready(Some(buffer)))
-    }
-
-    /// Blocks until the GPU is done and the elements are here. Native only:
-    /// a browser cannot wait on the GPU, it awaits the future instead.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn wait_and_read(mut self) -> Result<BufferData> {
-        if let BufferReadback::InFlight { read, .. } = &mut self.0 {
-            read.wait()?;
-        }
-        self.read_mapped()
-    }
-
-    /// The buffer on the CPU, once it was there or is mapped.
-    fn read_mapped(&mut self) -> Result<BufferData> {
-        match &mut self.0 {
-            BufferReadback::Ready(buffer) => buffer
-                .take()
-                .internal_context("a readback's buffer was taken twice"),
-            BufferReadback::InFlight {
-                read,
-                store,
-                readback_key,
-                buffer_key,
-                encoding,
-            } => {
-                let elements = read.read(|bytes| elements_from_bytes(encoding, bytes))?;
-                let buffer = BufferData {
-                    key: *buffer_key,
-                    encoding: *encoding,
-                    content: BufferContent::Cpu(elements),
-                };
-                store.publish(
-                    Arc::new(KeyedOutputs {
-                        key: *readback_key,
-                        outputs: vec![Some(Data::Buffer(buffer.clone()))],
-                        warnings: Vec::new(),
-                    }),
-                    Retention::UntilIdle,
-                );
-                Ok(buffer)
-            }
-        }
-    }
-}
-
-impl Future for PendingBufferReadback {
-    type Output = Result<BufferData>;
-
-    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        if let BufferReadback::InFlight { read, .. } = &mut self.0 {
-            match read.poll_mapped(cx) {
-                Poll::Ready(Ok(())) => {}
-                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        Poll::Ready(self.read_mapped())
-    }
-}
+/// A buffer's readback, not yet on the CPU.
+pub type PendingBufferReadback = PendingReadback<BufferData>;
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Runtime;
+    use crate::graph::in_frame;
 
     #[test]
     fn its_elements_are_read_in_their_encoding() {
@@ -687,26 +586,5 @@ mod tests {
                 *kept.to_gpu_buffer(ctx).unwrap().0
             );
         });
-    }
-
-    /// `work` recorded in one frame of pull `pull`, a step of its own, then
-    /// submitted.
-    fn in_frame<T>(
-        runtime: &Runtime,
-        store: &CacheStore,
-        pull: u64,
-        work: impl FnOnce(&mut FrameContext<'_>) -> T,
-    ) -> T {
-        store.begin_step();
-        store.begin_pull(PullId(pull));
-        let gpu = runtime.gpu();
-        let mut frame = FrameEncoder::with_new_belt(gpu.clone(), store.clone());
-        let result = work(&mut FrameContext {
-            gpu,
-            store,
-            frame: &mut frame,
-        });
-        frame.flush().unwrap();
-        result
     }
 }

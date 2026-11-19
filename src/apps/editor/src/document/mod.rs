@@ -76,6 +76,8 @@ pub struct Document {
     callable_scenes: CallableScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
+    /// The `revision` each of `assets` last changed at.
+    asset_changed_at: BTreeMap<AssetId, u64>,
     /// Who each session that wrote to the document is, by session.
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
@@ -145,6 +147,7 @@ impl Document {
             projected: BTreeMap::new(),
             callable_scenes: CallableScenes::new(),
             assets: BTreeMap::new(),
+            asset_changed_at: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             revision: 0,
@@ -214,6 +217,13 @@ impl Document {
 
     pub fn asset(&self, id: AssetId) -> Option<&Asset> {
         self.assets.get(&id)
+    }
+
+    /// The [`Self::revision`] the asset `id` last changed at - any of its
+    /// fields, an authored one's text included: what tells whether it
+    /// changed, within this session.
+    pub fn asset_changed_at(&self, id: AssetId) -> Option<u64> {
+        self.asset_changed_at.get(&id).copied()
     }
 
     /// Who the session `session` is, if it recorded it.

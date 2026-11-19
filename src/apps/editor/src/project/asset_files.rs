@@ -9,7 +9,6 @@
 use crate::document::{AssetFile, AssetId, Document};
 use crate::editor_state::EditorState;
 use std::collections::BTreeMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{
@@ -19,21 +18,21 @@ use tasks::{
 use utils::{Error, Result};
 
 /// The assets of `document` whose file to bring in - a stored one's to copy
-/// in, an authored one's to write - each whose version (its revision, or its
-/// text) is not the one `brought_in` says it was last brought in at.
-/// `brought_in` takes them; a file that fails to come in forgets them again
-/// (`bringing_in_failed`), so the next look tries again.
+/// in, an authored one's to write - each whose version is not the one
+/// `brought_in` says it was last brought in at. `brought_in` takes them; a
+/// file that fails to come in forgets them again (`bringing_in_failed`), so
+/// the next look tries again.
 pub fn files_to_bring_in(
     document: &Document,
     folder: &Path,
-    brought_in: &mut BTreeMap<AssetId, u64>,
+    brought_in: &mut BTreeMap<AssetId, BroughtInAt>,
 ) -> Vec<AssetFileWrite> {
     let mut files = Vec::new();
     for (id, asset) in document.assets() {
-        let mut is_new = |version: u64| brought_in.insert(*id, version) != Some(version);
+        let mut is_new = |version: BroughtInAt| brought_in.insert(*id, version) != Some(version);
         let content = match (&asset.file, &asset.copy_from, asset.content_hash) {
             (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) => {
-                if !is_new(session_hash(&asset.revision)) {
+                if !is_new(BroughtInAt::Revision(asset.revision)) {
                     continue;
                 }
                 FileContent::CopiedFrom {
@@ -42,7 +41,7 @@ pub fn files_to_bring_in(
                 }
             }
             (AssetFile::Authored { text, .. }, _, _) => {
-                if !is_new(session_hash(text)) {
+                if !is_new(BroughtInAt::Change(document.asset_changed_at(*id))) {
                     continue;
                 }
                 FileContent::Text(text.clone())
@@ -59,12 +58,14 @@ pub fn files_to_bring_in(
     files
 }
 
-/// Compared within a session only, so a hasher that is not stable across
-/// Rust versions is fine.
-fn session_hash(value: &impl Hash) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    value.hash(&mut hasher);
-    hasher.finish()
+/// The version of an asset its file was last brought in at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BroughtInAt {
+    /// A stored asset's `revision`, bumped by a new file.
+    Revision(u64),
+    /// An authored asset's last change (`Document::asset_changed_at`): its
+    /// text's, which an edit changes without bumping its revision.
+    Change(Option<u64>),
 }
 
 /// The file of an asset the project stores or authors, and what it holds.

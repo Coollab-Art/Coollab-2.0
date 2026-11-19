@@ -22,9 +22,9 @@ use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_va
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
-use slots::{Bundle, Member, SlotPath, SlotType};
+use slots::{Bundle, Member, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Addresses a node within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -320,17 +320,11 @@ fn member_of(
     member: &Member,
     path: &SlotPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let optional = bundle
-        .data_type()
-        .as_slot()
-        .is_some_and(SlotType::is_optional);
     let only_member = Bundle::new(vec![member.clone()], false)?;
-    let mut read = DtnBundleMember::with_optional(only_member, &member.id, optional)?;
-    read.bundle.connect(bundle).fix(format!(
+    read_member(graph, bundle, only_member, &member.id).fix(format!(
         "wire into '{path}' a Bundle holding '{}', or wire that member itself",
         member.id
-    ))?;
-    Ok(graph.add_node(read))
+    ))
 }
 
 /// The output at `path` of a node whose outputs are `outputs`: one of them,
@@ -349,19 +343,39 @@ fn output_at(
         .find(|(name, _)| *name == path.slot.as_str())
         .map(|(_, producer)| producer.clone())
         .ok_or_else(missing)?;
+    let has_member = producer
+        .data_type()
+        .as_slot()
+        .is_some_and(|slot_type| slot_type.member_type(&path.member).is_some());
+    if !path.member.is_root() && !has_member {
+        return Err(missing());
+    }
     for id in path.member.ids() {
-        let Some(SlotType::Bundle { bundle, optional }) = producer.data_type().as_slot().cloned()
-        else {
-            return Err(missing());
+        let Some(SlotType::Bundle { bundle, .. }) = producer.data_type().as_slot().cloned() else {
+            return Err(internal_error!(
+                "'{path}' is a member of the output, yet '{id}' is read from no Bundle"
+            ));
         };
-        if !bundle.members().iter().any(|member| &member.id == id) {
-            return Err(missing());
-        }
-        let mut read = DtnBundleMember::with_optional(bundle, id, optional)?;
-        read.bundle.connect(producer)?;
-        producer = graph.add_node(read);
+        producer = read_member(graph, producer, bundle, id)?;
     }
     Ok(producer)
+}
+
+/// Member `id` of what `producer` makes, read as a member of `bundle` -
+/// optional when the producer is.
+fn read_member(
+    graph: &mut DataGraph,
+    producer: OutputPin<TypedAtConstruction>,
+    bundle: Bundle,
+    id: &SlotId,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let optional = producer
+        .data_type()
+        .as_slot()
+        .is_some_and(SlotType::is_optional);
+    let mut read = DtnBundleMember::with_optional(bundle, id, optional)?;
+    read.bundle.connect(producer)?;
+    Ok(graph.add_node(read))
 }
 
 /// The Bundles `path` is a member of, at every depth.
@@ -537,9 +551,13 @@ void main() {
     /// A wire from the only output of the node at `from`, an image, into
     /// the input `input` of the node at `to`.
     fn wire(from: usize, to: usize, input: &str) -> UiConnection {
+        connection(from, "image", to, input)
+    }
+
+    fn connection(from: usize, output: &str, to: usize, input: &str) -> UiConnection {
         UiConnection {
             from: UiNodeIndex(from),
-            from_output: path("image"),
+            from_output: path(output),
             to: UiNodeIndex(to),
             to_input: path(input),
         }
@@ -982,15 +1000,6 @@ void main() {
                 scenes.insert(CallableScene::from_source(id, name, 0, scene));
             }
             scenes
-        }
-
-        fn connection(from: usize, output: &str, to: usize, input: &str) -> UiConnection {
-            UiConnection {
-                from: UiNodeIndex(from),
-                from_output: path(output),
-                to: UiNodeIndex(to),
-                to_input: path(input),
-            }
         }
 
         /// Each call of an entry function, by the label of the node placing it.

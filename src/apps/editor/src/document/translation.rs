@@ -7,8 +7,8 @@ use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use runtime::operations::UpdateRate;
 use slots::Side;
 use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
-use utils::{OptionExt, Result};
+use std::hash::Hash;
+use utils::{OptionExt, Result, session_hash_with};
 
 impl Document {
     /// What the compiled graph depends on in the nodes' *payloads*, which
@@ -21,35 +21,33 @@ impl Document {
     /// changing one must not recompile, which would compile for nothing. Nor
     /// which outputs are split: a member's wire is what compiles.
     pub fn compilation_payload_key(&self) -> u64 {
-        // A within-session comparison, never stored, so a hasher that is not
-        // stable across Rust versions is fine here - unlike `VariableId`'s.
-        let mut hasher = std::hash::DefaultHasher::new();
-        for (id, node) in self.nodes() {
-            id.hash(&mut hasher);
-            node.payload.authored().hash(&mut hasher);
-            for split in node.payload.split_pins() {
-                if split.side == Side::Input {
-                    split.path.hash(&mut hasher);
+        session_hash_with(|hasher| {
+            for (id, node) in self.nodes() {
+                id.hash(hasher);
+                node.payload.authored().hash(hasher);
+                for split in node.payload.split_pins() {
+                    if split.side == Side::Input {
+                        split.path.hash(hasher);
+                    }
                 }
             }
-        }
-        // What the nodes run: each scene read from a file, and the revisions
-        // of its files.
-        for (id, source_hash) in self.callable_scenes.source_hashes() {
-            id.hash(&mut hasher);
-            source_hash.hash(&mut hasher);
-        }
-        hasher.finish()
+            // What the nodes run: each scene read from a file, and the
+            // revisions of its files.
+            for (id, source_hash) in self.callable_scenes.source_hashes() {
+                id.hash(hasher);
+                source_hash.hash(hasher);
+            }
+        })
     }
 
     /// Changes whenever a wire or a node is added or removed in any scene.
     pub fn topology_key(&self) -> u64 {
-        let mut hasher = std::hash::DefaultHasher::new();
-        for (id, _, scene) in self.graph_scenes() {
-            id.hash(&mut hasher);
-            scene.graph.topology_revision().hash(&mut hasher);
-        }
-        hasher.finish()
+        session_hash_with(|hasher| {
+            for (id, _, scene) in self.graph_scenes() {
+                id.hash(hasher);
+                scene.graph.topology_revision().hash(hasher);
+            }
+        })
     }
 
     /// The graph upstream of `root`, in the UI-agnostic form `coollab-formats`

@@ -17,7 +17,7 @@ use slots::{
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use variables::prelude::VariableId;
 
 /// A node the user placed: what they authored on it, and the slots of the
@@ -116,9 +116,8 @@ impl PinAddress {
         let (side, path) = key
             .split_once(':')
             .internal_context("a split pin in the document is not keyed by its side")?;
-        let side = Side::ALL
-            .into_iter()
-            .find(|candidate| candidate.as_str() == side)
+        let side = side
+            .parse::<Side>()
             .with_internal_context(|| format!("'{side}' is no side of a node"))?;
         Ok(Self {
             side,

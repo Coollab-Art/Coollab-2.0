@@ -31,7 +31,7 @@ impl TypedDataNode for DtnLoadFont {
         // TODO(DtnText) hot reload toggle for fonts?
         file.is_hot_reloaded = false;
         file.path.connect(self.path.require_producer()?);
-        Ok(load_and_decode(
+        load_and_decode(
             graph,
             file,
             self.label.clone(),
@@ -42,6 +42,6 @@ impl TypedDataNode for DtnLoadFont {
                 graph.add_node(font)
             },
             Box::new(DtnDefaultFont::new()),
-        ))
+        )
     }
 }

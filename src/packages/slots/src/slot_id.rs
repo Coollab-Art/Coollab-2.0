@@ -145,6 +145,15 @@ mod tests {
         assert_eq!(ids, ["my_input", "my_input_2", "output_2", "my_input_3"]);
     }
 
+    /// A Table's CSV written with its columns' ids as headers reads back
+    /// with the same ids.
+    #[test]
+    fn a_text_that_is_an_id_gives_itself() {
+        let ids = SlotId::normalized_distinct(["x_2", "x"], &[]);
+        let ids: Vec<&str> = ids.iter().map(SlotId::as_str).collect();
+        assert_eq!(ids, ["x_2", "x"]);
+    }
+
     #[test]
     fn an_id_read_from_json_is_validated() {
         assert!(serde_json::from_str::<SlotId>("\"radius\"").is_ok());

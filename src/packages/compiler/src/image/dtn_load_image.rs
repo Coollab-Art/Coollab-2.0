@@ -35,7 +35,7 @@ impl TypedDataNode for DtnLoadImage {
         file.is_hot_reloaded = self.is_hot_reloaded;
         file.content_hash = self.content_hash;
         file.path.connect(self.path.require_producer()?);
-        Ok(load_and_decode(
+        load_and_decode(
             graph,
             file,
             self.label.clone(),
@@ -46,7 +46,7 @@ impl TypedDataNode for DtnLoadImage {
                 graph.add_node(decode)
             },
             Box::new(transparent_pixel()),
-        ))
+        )
     }
 }
 

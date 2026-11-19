@@ -29,7 +29,7 @@ use crate::document::{Asset, AssetFile, AssetId, Document, Edit, SceneId};
 use coollab_scenes::FileSource;
 use slots::{SlotId, TypeKind};
 use table::{COLUMN_KINDS, ColumnDeclaration, CsvCells, TableSource};
-use utils::{Error, OptionExt, Result, internal_error, user_error};
+use utils::{OptionExt, Result, internal_error, user_error};
 
 // TODO(Tables) every row edit parses the whole CSV text and writes it whole,
 // and so do `row_count` in `availability`, a drag in a number cell (one
@@ -68,21 +68,11 @@ pub fn authored_table(
     }
 }
 
-/// `error` as why a command cannot run now: what is wrong, then what to do.
-fn unavailable(error: &Error) -> Availability {
-    let mut reason = error.to_string();
-    for fix in error.fixes() {
-        reason.push_str(" - ");
-        reason.push_str(fix);
-    }
-    Availability::Unavailable { reason }
-}
-
 /// Available while `scene` is a table whose rows the document holds.
 fn require_authored_table(ctx: &CommandContext, scene: SceneId) -> Availability {
     match authored_table(ctx.document, scene) {
         Ok(_) => Availability::Available,
-        Err(error) => unavailable(&error),
+        Err(error) => Availability::from(&error),
     }
 }
 
@@ -96,7 +86,7 @@ fn require_rows_in_file(ctx: &CommandContext, scene: SceneId) -> Availability {
             }
         }
         Ok(_) => Availability::Available,
-        Err(error) => unavailable(&error),
+        Err(error) => Availability::from(&error),
     }
 }
 
@@ -104,13 +94,25 @@ fn require_rows_in_file(ctx: &CommandContext, scene: SceneId) -> Availability {
 /// which has a column `column`.
 fn require_column(ctx: &CommandContext, scene: SceneId, column: &SlotId) -> Availability {
     match authored_table(ctx.document, scene) {
-        Ok((table, _)) if table.columns.iter().any(|declared| declared.id == *column) => {
-            Availability::Available
-        }
+        Ok((table, _)) if table.has_column(column) => Availability::Available,
         Ok(_) => Availability::Unavailable {
             reason: format!("table {scene} has no column `{column}`"),
         },
-        Err(error) => unavailable(&error),
+        Err(error) => Availability::from(&error),
+    }
+}
+
+/// Unavailable while the table at `scene` has a column `column` already,
+/// which another column cannot take.
+fn require_column_id_free(ctx: &CommandContext, scene: SceneId, column: &SlotId) -> Availability {
+    match authored_table(ctx.document, scene) {
+        Ok((table, _)) if table.has_column(column) => Availability::Unavailable {
+            reason: format!(
+                "table {scene} has a column `{column}` already: give this one another id"
+            ),
+        },
+        Ok(_) => Availability::Available,
+        Err(error) => Availability::from(&error),
     }
 }
 
@@ -122,7 +124,7 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
         Ok(count) => Availability::Unavailable {
             reason: format!("table {scene} has {count} rows, no row {row}"),
         },
-        Err(error) => unavailable(&error),
+        Err(error) => Availability::from(&error),
     }
 }
 
@@ -191,6 +193,15 @@ fn edit_columns(
     let mut cells = CsvCells::parse(text.as_bytes())?;
     edit(&mut table.columns, &mut cells)?;
     write_rows(ctx, table.rows, &cells)?;
+    update_table_source(ctx, scene, table)
+}
+
+/// The scene `scene` reads `table` from now on, keeping its origin.
+fn update_table_source(
+    ctx: &mut CommandContext,
+    scene: SceneId,
+    table: TableSource<AssetId>,
+) -> Result<()> {
     let origin = ctx
         .document
         .scene(scene)

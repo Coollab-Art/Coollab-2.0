@@ -5,10 +5,12 @@ use runtime::operations::prelude::*;
 use slots::Role;
 
 /// The erased parameter stored in the graph: what the caller passes at
-/// `index`. `data_type` is what the parent wires (Image for a subgraph image
-/// input, a value for a `DtnMatchOption` case); `role`, the part it plays, by
-/// which the driver fills the entry function's. A Bundle is one parameter
-/// per simple part (`SlotType::leaves`), from `index` on.
+/// `index`, its position among the function's parameters. `data_type` is
+/// what the parent wires (Image for a subgraph image input, a value for a
+/// `DtnMatchOption` case); `role`, the part it plays, by which the driver
+/// fills the entry function's. A Bundle is one parameter, which codegen
+/// flattens into one per simple part (`SlotType::leaves`), as a call passes
+/// its arguments.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnParameterDyn {
     pub index: usize,

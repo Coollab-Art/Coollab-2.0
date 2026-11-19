@@ -212,7 +212,7 @@ mod tests {
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
     use slots::prelude::PathValue;
-    use slots::{ChannelRole, Role, Shape, SimpleType, SlotId, TypeKind};
+    use slots::{ChannelRole, Role, SlotId, TypeKind};
     use std::time::Duration;
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
@@ -256,7 +256,7 @@ mod tests {
     fn column(id: &str, kind: TypeKind) -> Member {
         Member {
             id: SlotId::new(id).unwrap(),
-            slot_type: SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer)),
+            slot_type: SlotType::column_of(kind),
             role: None,
         }
     }

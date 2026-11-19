@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, ChannelRole, Member, Role, Shape, SimpleType, SlotId, SlotType, TypeKind};
+use slots::{Bundle, ChannelRole, Member, Role, SlotId, SlotType, TypeKind};
 use std::time::Duration;
 use utils::Result;
 
@@ -62,7 +62,7 @@ pub fn audio_table(channels: &[ChannelRole]) -> Result<Bundle> {
         .iter()
         .map(|channel| Member {
             id: channel.slot_id(),
-            slot_type: SlotType::Simple(SimpleType::shaped(TypeKind::Number, Shape::Buffer)),
+            slot_type: SlotType::column_of(TypeKind::Number),
             role: Some(Role::Channel(*channel)),
         })
         .collect();

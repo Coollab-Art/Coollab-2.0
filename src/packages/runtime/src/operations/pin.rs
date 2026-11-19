@@ -1,4 +1,4 @@
-use slots::{Shape, SimpleType, SlotType, TypeKind};
+use slots::{SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -172,8 +172,7 @@ macro_rules! define_pin_data_types {
             pub const IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
             /// A buffer of numbers: a column of an audio Table.
-            pub const NUMBER_BUFFER: DataType =
-                DataType::Slot(SlotType::Simple(SimpleType::shaped(TypeKind::Number, Shape::Buffer)));
+            pub const NUMBER_BUFFER: DataType = DataType::column_of(TypeKind::Number);
             pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
             pub const UNIFORM_BUFFER: DataType = DataType::plumbing(Plumbing::UniformBuffer);
             pub const SHADER: DataType = DataType::plumbing(Plumbing::Shader);
@@ -195,6 +194,11 @@ macro_rules! define_pin_data_types {
 
             pub const fn plumbing(kind: Plumbing) -> DataType {
                 DataType::Plumbing { kind, optional: false }
+            }
+
+            /// A column of `kind` (`SlotType::column_of`).
+            pub const fn column_of(kind: TypeKind) -> DataType {
+                DataType::Slot(SlotType::column_of(kind))
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
@@ -416,10 +420,7 @@ pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
 
 impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
     fn data_type() -> DataType {
-        DataType::Slot(SlotType::Simple(SimpleType::shaped(
-            Element::KIND,
-            Shape::Buffer,
-        )))
+        DataType::column_of(Element::KIND)
     }
 }
 

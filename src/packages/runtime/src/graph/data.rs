@@ -263,6 +263,15 @@ pub struct KeyedOutputs {
 }
 
 impl KeyedOutputs {
+    /// `data` alone under `key`, degraded by nothing.
+    pub fn single(key: Key, data: Data) -> Self {
+        Self {
+            key,
+            outputs: vec![Some(data)],
+            warnings: Vec::new(),
+        }
+    }
+
     /// Output `index` of `op`, which these are.
     pub fn output(&self, op: OpIndex, index: usize) -> Result<&Data> {
         self.outputs

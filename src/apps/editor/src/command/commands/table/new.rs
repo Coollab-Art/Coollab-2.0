@@ -3,18 +3,17 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Asset, AssetFile, AssetId, AuthoredNode, Edit, PortableScene, SceneNode};
+use crate::document::{Asset, AssetId, AuthoredNode, Edit, PortableScene, SceneNode};
 use crate::project::PlaceAt;
 use coollab_scenes::FileSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{SlotId, TypeKind};
-use table::{ColumnDeclaration, TableSource};
+use table::{ColumnDeclaration, CsvCells, TableSource};
 use utils::Result;
 
-/// What a new table starts with: two number columns, headed by their ids,
-/// and a few rows.
-const NEW_TABLE_CSV: &str = "x,y\n0,0\n0.5,0.25\n1,1\n";
+/// The rows a new table starts with, a cell per column, `x` then `y`.
+const NEW_TABLE_ROWS: [[&str; 2]; 3] = [["0", "0"], ["0.5", "0.25"], ["1", "1"]];
 
 /// Make a table in the project - two number columns, `x` and `y`, of a few
 /// rows, all editable in the Table tab - and, with `place_at`, a node for
@@ -28,37 +27,28 @@ pub struct New {
 
 impl Command for New {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
+        let columns = vec![
+            ColumnDeclaration::new(SlotId::new("x")?, TypeKind::Number),
+            ColumnDeclaration::new(SlotId::new("y")?, TypeKind::Number),
+        ];
+        let mut cells = CsvCells::empty(&columns);
+        for (row, texts) in NEW_TABLE_ROWS.iter().enumerate() {
+            cells.insert_row(row, &columns)?;
+            for (column, text) in columns.iter().zip(texts) {
+                cells.set_cell(row, &column.id, (*text).to_owned())?;
+            }
+        }
         let rows = AssetId::new()?;
         ctx.apply(Edit::AddAsset {
             id: rows,
-            asset: Asset {
-                file: AssetFile::Authored {
-                    extension: "csv".to_owned(),
-                    text: NEW_TABLE_CSV.to_owned(),
-                },
-                copy_from: None,
-                content_hash: None,
-                revision: 0,
-                refreshed_by: ctx.document.own_name(),
-            },
+            asset: Asset::authored("csv", cells.to_csv()?, ctx.document.own_name()),
         })?;
-        let column = |id: &str| -> Result<ColumnDeclaration> {
-            Ok(ColumnDeclaration {
-                id: SlotId::new(id)?,
-                kind: TypeKind::Number,
-                role: None,
-                label: None,
-            })
-        };
         let scene = add_file_scene(
             ctx,
             PortableScene {
                 name: "Table".to_owned(),
                 origin: None,
-                source: FileSource::Table(TableSource {
-                    columns: vec![column("x")?, column("y")?],
-                    rows,
-                }),
+                source: FileSource::Table(TableSource { columns, rows }),
             },
         )?;
         let mut node = None;

@@ -121,12 +121,10 @@ impl DataGraph {
         name: impl Into<String>,
         data_type: DataType,
     ) -> OutputPin<TypedAtConstruction> {
-        // Numbered by parts, as a call passes its arguments.
-        let first_part = part_count(&self.parameters);
         let parameter_position = self.parameters.len();
         self.parameters
             .push(InputPin::new_typed(name, data_type.clone()));
-        let producer = self.add_node(DtnParameterDyn::new(first_part, data_type));
+        let producer = self.add_node(DtnParameterDyn::new(parameter_position, data_type));
         self.parameter_nodes.insert(
             producer.address.node,
             ParameterRef::Positional(parameter_position),
@@ -245,15 +243,8 @@ impl DataGraph {
                 // parameter still reads the unit's parameter of that index,
                 // the same value only by coincidence: it should be an error.
                 if let ParameterRef::Role(position) = parameter {
-                    // Numbered by parts, as a call passes its arguments: a
-                    // Bundle parameter before it is as many parameters as
-                    // it has parts.
-                    let role_parameters_before =
-                        role_parameters.get(..position).with_internal_context(|| {
-                            format!("the graph has no role parameter {position}")
-                        })?;
-                    let first_part = part_count(parameters) + part_count(role_parameters_before);
-                    let mut parameter = DtnParameterDyn::new(first_part, pin.data_type());
+                    let mut parameter =
+                        DtnParameterDyn::new(parameters.len() + position, pin.data_type());
                     parameter.role = pin.role.clone();
                     node = Box::new(parameter);
                 }
@@ -337,11 +328,6 @@ impl TypedDataNode for DataGraph {
         )?;
         Self::resolve_outputs(outputs, &expanded)
     }
-}
-
-/// How many parameters `pins` are once flattened (`DataType::part_count`).
-fn part_count(pins: &[InputPin<TypedAtConstruction>]) -> usize {
-    pins.iter().map(|pin| pin.data_type().part_count()).sum()
 }
 
 #[cfg(test)]

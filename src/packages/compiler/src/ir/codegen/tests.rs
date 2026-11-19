@@ -793,11 +793,13 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
         decode.data.connect(bytes);
         graph.add_node(decode)
     });
-    let mut match_option = DtnMatchOption::<DtyBytes, DtyImage>::new(
+    let mut match_option = DtnMatchOption::new(
+        DataType::BYTES,
+        DataType::IMAGE,
         Box::new(decoded),
         Box::new(DtnDefaultFont::new()),
     );
-    match_option.option.connect(file);
+    match_option.option.connect(file).unwrap();
     let image = graph.add_node(match_option);
     graph.set_output(image);
     assert!(codegen_blocking(&graph).is_err());
@@ -826,9 +828,13 @@ fn a_match_case_reading_the_render_size_gets_the_match_s() {
         missing.set_output(image);
         missing
     };
-    let mut match_option =
-        DtnMatchOption::<DtyBytes, DtyImage>::new(Box::new(decoded), Box::new(missing));
-    match_option.option.connect(file);
+    let mut match_option = DtnMatchOption::new(
+        DataType::BYTES,
+        DataType::IMAGE,
+        Box::new(decoded),
+        Box::new(missing),
+    );
+    match_option.option.connect(file).unwrap();
     let image = graph.add_forwarding(match_option);
     graph.set_output(image);
     codegen_blocking(&graph).unwrap();

@@ -1,11 +1,117 @@
 use crate::prelude::*;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
-/// What an image readback and a buffer readback share: a copy submitted to
-/// the GPU, into `buffer`, mapped for the CPU to read once done. Polled as a
-/// future, so a task waits without holding a thread; `wait` blocks, for a
-/// caller outside any lane. See `63-NDI Output.md`.
+/// A readback not yet on the CPU: a `T` decoded from the bytes the GPU
+/// copied, then kept in the store under its key - as the `Data` its `twin`
+/// makes of it - for the next readback of that key. A future, so a task
+/// awaits it without holding a thread; `wait_and_read` blocks for a caller
+/// outside any lane. See `63-NDI Output.md`.
+pub struct PendingReadback<T>(ReadbackState<T>);
+
+/// Turns the mapped bytes into what was read back.
+type Decode<T> = Box<dyn FnOnce(&[u8]) -> Result<T> + Send + Sync>;
+
+enum ReadbackState<T> {
+    /// On the CPU already, until it is taken.
+    Ready(Option<T>),
+    /// Submitted to the GPU.
+    InFlight {
+        read: ReadbackMapping,
+        decode: Decode<T>,
+        twin: fn(&T) -> Data,
+        store: CacheStore,
+        key: Key,
+    },
+}
+
+impl<T> PendingReadback<T> {
+    pub(crate) fn ready(read_back: T) -> Self {
+        Self(ReadbackState::Ready(Some(read_back)))
+    }
+
+    /// `decode` of what `read` maps, kept in `store` under `key` as its
+    /// `twin` once read.
+    pub(crate) fn in_flight(
+        read: ReadbackMapping,
+        decode: impl FnOnce(&[u8]) -> Result<T> + Send + Sync + 'static,
+        twin: fn(&T) -> Data,
+        store: CacheStore,
+        key: Key,
+    ) -> Self {
+        Self(ReadbackState::InFlight {
+            read,
+            decode: Box::new(decode),
+            twin,
+            store,
+            key,
+        })
+    }
+
+    /// Blocks until the GPU is done and the result is here. Native only: a
+    /// browser cannot wait on the GPU, it awaits the future instead.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn wait_and_read(mut self) -> Result<T> {
+        if let ReadbackState::InFlight { read, .. } = &mut self.0 {
+            read.wait()?;
+        }
+        self.read_mapped()
+    }
+
+    /// The result, once it was on the CPU or is mapped.
+    fn read_mapped(&mut self) -> Result<T> {
+        match std::mem::replace(&mut self.0, ReadbackState::Ready(None)) {
+            ReadbackState::Ready(read_back) => {
+                read_back.internal_context("a readback was read twice")
+            }
+            ReadbackState::InFlight {
+                mut read,
+                decode,
+                twin,
+                store,
+                key,
+            } => {
+                let read_back = read.read(decode)?;
+                store.publish(
+                    Arc::new(KeyedOutputs::single(key, twin(&read_back))),
+                    Retention::UntilIdle,
+                );
+                Ok(read_back)
+            }
+        }
+    }
+}
+
+impl<T: Unpin> Future for PendingReadback<T> {
+    type Output = Result<T>;
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+        if let ReadbackState::InFlight { read, .. } = &mut self.0 {
+            match read.poll_mapped(cx) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+        Poll::Ready(self.read_mapped())
+    }
+}
+
+impl<T> std::fmt::Debug for PendingReadback<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            ReadbackState::Ready(_) => formatter.write_str("PendingReadback(Ready)"),
+            ReadbackState::InFlight { key, .. } => {
+                write!(formatter, "PendingReadback(InFlight {key:?})")
+            }
+        }
+    }
+}
+
+/// A copy submitted to the GPU, into `buffer`, mapped for the CPU to read
+/// once done: what a `PendingReadback` polls, or `wait`s on.
 pub(crate) struct ReadbackMapping {
     /// At least `size_in_bytes`: a pooled buffer's size rounds up.
     buffer: PooledBuffer,

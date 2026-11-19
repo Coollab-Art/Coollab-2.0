@@ -1,4 +1,4 @@
-use super::{edit_rows, require_authored_table, row_count, unavailable};
+use super::{edit_rows, require_authored_table, row_count};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -40,7 +40,7 @@ impl Command for AddRow {
                     self.scene
                 ),
             },
-            Err(error) => unavailable(&error),
+            Err(error) => Availability::from(&error),
         }
     }
 

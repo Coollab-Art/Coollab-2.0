@@ -443,7 +443,7 @@ impl DtnCall {
     }
 }
 
-impl Lower for DtnMatchOptionDyn {
+impl Lower for DtnMatchOption {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
@@ -545,7 +545,7 @@ impl Lower for DtnParameterDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.parameter_parts(self.index, &self.data_type, self.role.as_ref())
+        codegen.lower_parameter(self.index, &self.data_type, self.role.as_ref())
     }
 }
 

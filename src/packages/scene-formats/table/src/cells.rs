@@ -2,49 +2,60 @@
 //! back: what a table view edits.
 
 use crate::ColumnDeclaration;
-use runtime::operations::{csv_header_ids, read_csv};
+use runtime::operations::CsvRows;
 use slots::{SlotId, TypeKind};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// The cells of a CSV, as text: each row as long as the header.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CsvCells {
-    /// What each column is found by ([`csv_header_ids`]).
     header: Vec<String>,
+    /// What each column is found by: its header normalized
+    /// (`SlotId::normalized_distinct`), as the runtime finds it - derived
+    /// from `header` once, and again by each edit to it.
+    ids: Vec<SlotId>,
     rows: Vec<Vec<String>>,
 }
 
 impl CsvCells {
-    /// Read as the runtime reads a Table's CSV (`read_csv`): cells trimmed,
+    /// Read as the runtime reads a Table's CSV ([`CsvRows`]): cells trimmed,
     /// a short row padded with empty cells, a row longer than the header
     /// refused.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let (header, rows) = read_csv(bytes)?;
-        let header = header.iter().map(str::to_owned).collect();
-        let rows = rows
-            .map(|row| Ok(row?.iter().map(str::to_owned).collect()))
-            .collect::<Result<_>>()?;
-        Ok(Self { header, rows })
+        let mut csv = CsvRows::read(bytes)?;
+        let header = csv.header().iter().map(str::to_owned).collect();
+        let mut rows = Vec::new();
+        while let Some((_, row)) = csv.next_row()? {
+            rows.push(row.iter().map(str::to_owned).collect());
+        }
+        Ok(Self::new(header, rows))
     }
 
-    /// The same cells, each column headed by its id ([`csv_header_ids`])
-    /// rather than by the text it was found by: what a table the user edits
-    /// holds, so that no edit to one header shifts the id another gives
-    /// (`x`, `X` give `x`, `x_2`, and `X` alone would give `x`).
+    fn new(header: Vec<String>, rows: Vec<Vec<String>>) -> Self {
+        let mut cells = Self {
+            header,
+            ids: Vec::new(),
+            rows,
+        };
+        cells.derive_ids();
+        cells
+    }
+
+    /// The same cells, each column headed by its id rather than by the text
+    /// it was found by: what a table the user edits holds, so that no edit
+    /// to one header shifts the id another gives (`x`, `X` give `x`, `x_2`,
+    /// and `X` alone would give `x`).
     pub fn with_id_headers(self) -> Self {
-        let header = csv_header_ids(self.header.iter().map(String::as_str))
-            .into_iter()
-            .map(|id| id.to_string())
-            .collect();
+        let header = self.ids.iter().map(SlotId::to_string).collect();
         Self { header, ..self }
     }
 
     /// No row, a column per declaration, each headed by its id.
     pub fn empty(columns: &[ColumnDeclaration]) -> Self {
-        Self {
-            header: columns.iter().map(|column| column.id.to_string()).collect(),
-            rows: Vec::new(),
-        }
+        Self::new(
+            columns.iter().map(|column| column.id.to_string()).collect(),
+            Vec::new(),
+        )
     }
 
     pub fn to_csv(&self) -> Result<String> {
@@ -66,9 +77,22 @@ impl CsvCells {
 
     /// The index of the column `column` reads, by its header.
     pub fn column_index(&self, column: &SlotId) -> Option<usize> {
-        csv_header_ids(self.header.iter().map(String::as_str))
-            .iter()
-            .position(|id| id == column)
+        self.ids.iter().position(|id| id == column)
+    }
+
+    /// Whether a column is found by `column`.
+    pub fn has_column(&self, column: &SlotId) -> bool {
+        self.column_index(column).is_some()
+    }
+
+    /// The cell of `row` (from 0) in the column at `index`
+    /// ([`Self::column_index`]).
+    pub fn cell_at(&self, row: usize, index: usize) -> Option<&str> {
+        Some(self.rows.get(row)?.get(index)?.as_str())
+    }
+
+    fn derive_ids(&mut self) {
+        self.ids = SlotId::normalized_distinct(self.header.iter().map(String::as_str), &[]);
     }
 
     fn column_index_or_err(&self, column: &SlotId) -> Result<usize> {
@@ -88,8 +112,7 @@ impl CsvCells {
 
     /// The cell of `row` (from 0) in `column`.
     pub fn cell(&self, row: usize, column: &SlotId) -> Option<&str> {
-        let index = self.column_index(column)?;
-        Some(self.rows.get(row)?.get(index)?.as_str())
+        self.cell_at(row, self.column_index(column)?)
     }
 
     pub fn set_cell(&mut self, row: usize, column: &SlotId, text: String) -> Result<()> {
@@ -128,13 +151,14 @@ impl CsvCells {
     /// A column for `column`, last, each of its cells what the column starts
     /// at.
     pub fn add_column(&mut self, column: &ColumnDeclaration) -> Result<()> {
-        if self.column_index(&column.id).is_some() {
+        if self.has_column(&column.id) {
             return Err(internal_error!(
                 "the table has a column `{}` already",
                 column.id
             ));
         }
         self.header.push(column.id.to_string());
+        self.derive_ids();
         for row in &mut self.rows {
             row.push(column.initial_cell_text().to_owned());
         }
@@ -144,6 +168,7 @@ impl CsvCells {
     pub fn remove_column(&mut self, column: &SlotId) -> Result<()> {
         let index = self.column_index_or_err(column)?;
         self.header.remove(index);
+        self.derive_ids();
         for row in &mut self.rows {
             row.remove(index);
         }
@@ -155,11 +180,12 @@ impl CsvCells {
         if from == to {
             return Ok(());
         }
-        if self.column_index(to).is_some() {
+        if self.has_column(to) {
             return Err(internal_error!("the table has a column `{to}` already"));
         }
         let index = self.column_index_or_err(from)?;
         self.header[index] = to.to_string();
+        self.derive_ids();
         Ok(())
     }
 }
@@ -183,12 +209,7 @@ mod tests {
     }
 
     fn column(name: &str, kind: TypeKind) -> ColumnDeclaration {
-        ColumnDeclaration {
-            id: id(name),
-            kind,
-            role: None,
-            label: None,
-        }
+        ColumnDeclaration::new(id(name), kind)
     }
 
     fn cells(csv: &str) -> CsvCells {

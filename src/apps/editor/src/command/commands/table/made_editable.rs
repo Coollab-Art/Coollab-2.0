@@ -1,10 +1,9 @@
-use super::{require_rows_in_file, table_of};
+use super::{require_rows_in_file, table_of, update_table_source};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Asset, AssetFile, AssetId, Edit, SceneId};
-use coollab_scenes::FileSource;
+use crate::document::{Asset, AssetId, Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -24,31 +23,13 @@ impl Command for MadeEditable {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let (table, _) = table_of(ctx.document, self.scene)?;
         let mut table = table.clone();
-        let origin = ctx
-            .document
-            .scene(self.scene)
-            .and_then(|scene| scene.origin())
-            .cloned();
         let rows = AssetId::new()?;
         ctx.apply(Edit::AddAsset {
             id: rows,
-            asset: Asset {
-                file: AssetFile::Authored {
-                    extension: "csv".to_owned(),
-                    text: self.text,
-                },
-                copy_from: None,
-                content_hash: None,
-                revision: 0,
-                refreshed_by: ctx.document.own_name(),
-            },
+            asset: Asset::authored("csv", self.text, ctx.document.own_name()),
         })?;
         table.rows = rows;
-        ctx.apply(Edit::UpdateFileScene {
-            id: self.scene,
-            origin,
-            source: FileSource::Table(table),
-        })?;
+        update_table_source(ctx, self.scene, table)?;
         Ok(CommandOutput::Nothing.into())
     }
 

@@ -145,6 +145,11 @@ impl SlotType {
         SlotType::Simple(SimpleType::image(kind))
     }
 
+    /// A column of `kind`: a buffer of its values, with no wrapper.
+    pub const fn column_of(kind: TypeKind) -> Self {
+        SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer))
+    }
+
     pub fn bundle(bundle: Bundle) -> Self {
         SlotType::Bundle {
             bundle,
@@ -158,6 +163,14 @@ impl SlotType {
         self.as_simple()
             .filter(|simple| simple.shape() == Shape::Single)
             .map(SimpleType::kind)
+    }
+
+    /// The kind of a column (a buffer), wrapped or not; `None` for any
+    /// other type.
+    pub fn column_kind(&self) -> Option<TypeKind> {
+        self.as_simple()
+            .filter(|simple| simple.shape() == Shape::Buffer)
+            .map(|simple| *simple.kind())
     }
 
     /// Of any kind, wrapped or not.
@@ -785,7 +798,10 @@ impl Bundle {
     /// column that is not a buffer, or a table-wide member that is not a
     /// single value.
     pub fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<Self> {
-        if let Some(column) = columns.iter().find(|column| !is_column(&column.slot_type)) {
+        if let Some(column) = columns
+            .iter()
+            .find(|column| column.slot_type.column_kind().is_none())
+        {
             return Err(user_error!(
                 "the column `{}` of a Table is not a buffer",
                 column.id
@@ -819,7 +835,7 @@ impl Bundle {
     pub fn columns(&self) -> impl Iterator<Item = &Member> {
         self.members
             .iter()
-            .filter(|member| is_column(&member.slot_type))
+            .filter(|member| member.slot_type.column_kind().is_some())
     }
 
     /// Where the leaves of the member `id` sit among the Bundle's own
@@ -859,13 +875,6 @@ impl Bundle {
     pub fn has_shared_extent(&self) -> bool {
         self.shared_extent
     }
-}
-
-/// A buffer, wrapped or not.
-fn is_column(slot_type: &SlotType) -> bool {
-    slot_type
-        .as_simple()
-        .is_some_and(|simple| simple.shape() == Shape::Buffer)
 }
 
 impl TypeKind {

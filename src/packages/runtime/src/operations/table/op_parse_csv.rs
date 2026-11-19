@@ -1,11 +1,11 @@
-use super::csv_reading::{csv_header_ids, read_csv};
+use super::csv_reading::CsvRows;
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
 use slots::{IntWidth, SlotId};
 
 /// Parses a CSV file's bytes into a Table: one column per column of
 /// `schema`, in its order, each read from the CSV column whose header
-/// gives its id ([`csv_header_ids`]), so the file's columns may come in any
+/// gives its id ([`CsvRows`]), so the file's columns may come in any
 /// order and the ones no column reads are left out. The schema is fixed
 /// when compiling; a changed file is read again by its version, with no
 /// recompile.
@@ -62,8 +62,8 @@ impl OpTraits for OpParseCsv {
 /// index identified by the key at that index of `keys`. A user error names
 /// the row and the column of a cell that does not parse.
 fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<BufferData>> {
-    let (header, rows) = read_csv(bytes)?;
-    let header_ids = csv_header_ids(&header);
+    let mut csv = CsvRows::read(bytes)?;
+    let header_ids = SlotId::normalized_distinct(csv.header(), &[]);
     let mut columns = schema
         .iter()
         .map(|column| {
@@ -75,9 +75,7 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
             Ok((csv_position, column, ParsedCells::of(column.encoding)?))
         })
         .collect::<Result<Vec<_>>>()?;
-    for (row_index, record) in rows.enumerate() {
-        let row = row_index + 1;
-        let record = record?;
+    while let Some((row, record)) = csv.next_row()? {
         for (csv_position, column, cells) in &mut columns {
             let cell = record.get(*csv_position).with_internal_context(|| {
                 format!("row {row} has no cell in the column `{}`", column.id)
