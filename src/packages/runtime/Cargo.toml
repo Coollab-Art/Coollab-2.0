@@ -15,6 +15,7 @@ bytemuck = {workspace = true, features = ["derive"]}
 chrono = {workspace = true}
 cosmic-text = {workspace = true}
 cpal = {workspace = true}
+csv = {workspace = true}
 derivative = {workspace = true}
 etagere = {workspace = true}
 half = {workspace = true, features = ["bytemuck"]}

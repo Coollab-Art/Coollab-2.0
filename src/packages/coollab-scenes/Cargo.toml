@@ -9,6 +9,7 @@ publish = false
 compiler = {path = "../compiler"}
 image-file = {path = "../scene-formats/image-file"}
 isf = {path = "../scene-formats/isf"}
+table = {path = "../scene-formats/table"}
 runtime = {path = "../runtime"}
 scene-format = {path = "../scene-format"}
 slots = {path = "../slots"}

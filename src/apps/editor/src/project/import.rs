@@ -181,7 +181,9 @@ fn import_content(
 ) -> Result<ImportedContent> {
     let path = &candidate.path;
     let file = match (candidate.format, mode) {
-        (Format::Isf, _) | (Format::Image, ImportMode::Copy) => {
+        // TODO(Tables) a large CSV linked or moved in as an image is, and a
+        // linked one followed by its version (no hash) rather than copied.
+        (Format::Isf | Format::Table, _) | (Format::Image, ImportMode::Copy) => {
             return Ok(ImportedContent::Copied {
                 path: path.clone(),
                 source: FileSource::read(path)?,

@@ -12,6 +12,7 @@ use slots::Interface;
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
+use table::TableSource;
 use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, user_error};
 
@@ -34,6 +35,7 @@ use utils::{Error, Result, StableHasher, user_error};
 pub enum FileSource<Location> {
     Isf(IsfSource<Location>),
     Image(ImageSource<Location>),
+    Table(TableSource<Location>),
 }
 
 impl<Location> FileSource<Location> {
@@ -46,6 +48,7 @@ impl<Location> FileSource<Location> {
         Ok(match self {
             FileSource::Isf(isf) => FileSource::Isf(isf.try_map_files(locate)?),
             FileSource::Image(image) => FileSource::Image(image.try_map_files(locate)?),
+            FileSource::Table(table) => FileSource::Table(table.try_map_files(locate)?),
         })
     }
 
@@ -54,6 +57,7 @@ impl<Location> FileSource<Location> {
         match self {
             FileSource::Isf(isf) => Box::new(isf.files_by_name()),
             FileSource::Image(image) => Box::new(image.files_by_name()),
+            FileSource::Table(table) => Box::new(table.files_by_name()),
         }
     }
 }
@@ -87,6 +91,7 @@ impl Format {
         match self {
             Format::Isf => IsfSource::<FileOnDisk>::recognizes(path),
             Format::Image => ImageSource::<FileOnDisk>::recognizes(path),
+            Format::Table => TableSource::<FileOnDisk>::recognizes(path),
         }
     }
 
@@ -95,6 +100,7 @@ impl Format {
         match self {
             Format::Isf => "an ISF (`.fs`)",
             Format::Image => "an image",
+            Format::Table => "a table (`.csv`)",
         }
     }
 }
@@ -115,6 +121,7 @@ impl SceneFormat for FileSource<FileOnDisk> {
         Ok(match format {
             Format::Isf => FileSource::Isf(IsfSource::read(path)?),
             Format::Image => FileSource::Image(ImageSource::read(path)?),
+            Format::Table => FileSource::Table(TableSource::read(path)?),
         })
     }
 
@@ -122,6 +129,7 @@ impl SceneFormat for FileSource<FileOnDisk> {
         match self {
             FileSource::Isf(isf) => isf.interface(),
             FileSource::Image(image) => image.interface(),
+            FileSource::Table(table) => table.interface(),
         }
     }
 
@@ -129,6 +137,7 @@ impl SceneFormat for FileSource<FileOnDisk> {
         match self {
             FileSource::Isf(isf) => isf.compile(scene_name, task).await,
             FileSource::Image(image) => image.compile(scene_name, task).await,
+            FileSource::Table(table) => table.compile(scene_name, task).await,
         }
     }
 }

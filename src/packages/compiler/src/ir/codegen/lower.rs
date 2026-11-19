@@ -288,6 +288,21 @@ impl Lower for DtnAudioInput {
     }
 }
 
+/// One output per column of its Table.
+impl Lower for DtnParseCsv {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpParseCsv {
+            label: self.label.clone(),
+            bytes: codegen.lower_pin(&self.bytes)?,
+            schema: self.schema()?,
+        };
+        Ok(codegen.add_operation(Operation::ParseCsv(operation)))
+    }
+}
+
 impl Lower for DtnColumnsToImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

@@ -25,18 +25,7 @@ pub struct DtnMatchOption<Inner: WithDataType, Output: WithDataType + StaticPinK
 
 impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> DtnMatchOption<Inner, Output> {
     pub fn new(some: Box<dyn ErasedDataNode>, none: Box<dyn ErasedDataNode>) -> Self {
-        let some = Callee::body(
-            "the branch run with a value",
-            some,
-            vec![Inner::data_type()],
-            vec![Output::data_type()],
-        );
-        let none = Callee::body(
-            "the branch run without a value",
-            none,
-            Vec::new(),
-            vec![Output::data_type()],
-        );
+        let (some, none) = branches(Inner::data_type(), Output::data_type(), some, none);
         dtn_match_option_with_pins!({
             label: None,
             role_inputs: forwarded_role_inputs([&some, &none]),
@@ -78,7 +67,8 @@ impl<Inner: WithDataType, Output: WithDataType + StaticPinKind> TypedDataNode
 
 /// The erased `MatchOption` payload stored in the graph, with `Inner` and
 /// `Output` erased to runtime `DataType`s. Built via the typed
-/// `DtnMatchOption`.
+/// `DtnMatchOption`, or [`Self::new`] for an output whose type is known
+/// only once built (a Table of the schema compiled).
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnMatchOptionDyn {
@@ -92,6 +82,26 @@ pub struct DtnMatchOptionDyn {
 }
 
 impl DtnMatchOptionDyn {
+    /// [`DtnMatchOption::new`], with `option` holding an `inner` and both
+    /// cases giving an `output`.
+    pub fn new(
+        inner: DataType,
+        output: DataType,
+        some: Box<dyn ErasedDataNode>,
+        none: Box<dyn ErasedDataNode>,
+    ) -> Self {
+        let option = InputPin::new_typed("option", inner.clone().optional());
+        let (some, none) = branches(inner, output.clone(), some, none);
+        Self {
+            label: None,
+            option,
+            role_inputs: forwarded_role_inputs([&some, &none]),
+            some,
+            none,
+            output,
+        }
+    }
+
     pub fn some(&self) -> &Callee {
         &self.some
     }
@@ -110,4 +120,40 @@ impl DynOutputNode for DtnMatchOptionDyn {
     fn data_type(&self) -> DataType {
         self.output.clone()
     }
+}
+
+impl TypedDataNode for DtnMatchOptionDyn {
+    type Outputs = OutputPin<TypedAtConstruction>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnMatchOptionDyn {
+    fn into_node(self) -> IrNode {
+        IrNode::MatchOption(Box::new(self))
+    }
+}
+
+/// The two cases of a match on an option of `inner`, each giving an
+/// `output`: `some` takes the value, `none` nothing.
+fn branches(
+    inner: DataType,
+    output: DataType,
+    some: Box<dyn ErasedDataNode>,
+    none: Box<dyn ErasedDataNode>,
+) -> (Callee, Callee) {
+    let some = Callee::body(
+        "the branch run with a value",
+        some,
+        vec![inner],
+        vec![output.clone()],
+    );
+    let none = Callee::body(
+        "the branch run without a value",
+        none,
+        Vec::new(),
+        vec![output],
+    );
+    (some, none)
 }

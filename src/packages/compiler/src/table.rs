@@ -1,13 +1,94 @@
-//! Composites over a Table's columns. A Table's schema is static per
-//! compilation, so what runs per column is unrolled when expanding: one copy
-//! of the work per column, each its own nodes.
+//! Composites over Tables: loading one from a CSV, and running work on each
+//! of a Table's columns. A Table's schema is static per compilation, so what
+//! runs per column is unrolled when expanding: one copy of the work per
+//! column, each its own nodes.
 
-use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
-use crate::ir::{DtnBundle, DtnBundleMember, IrGraph};
+use crate::data_graph::{DataGraph, DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
+use crate::ir::{DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnLoadFile, DtnParseCsv, IrGraph};
+use crate::load_file::load_and_decode_dyn;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, DtyPath};
 use slots::{Bundle, Member, SlotType};
+use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
+
+/// Loads a Table of the columns `table` declares from a CSV file: reads the
+/// file, then parses it (`DtnParseCsv`). With no file picked yet, a Table
+/// with no row.
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
+pub struct DtnLoadCsv {
+    pub label: Option<String>,
+    /// See `DtnLoadFile::content_hash`: without it, a change to the file is
+    /// read again with no recompile.
+    pub content_hash: Option<u64>,
+    pub path: InputPin<DtyPath>,
+    table: Bundle,
+}
+
+impl DtnLoadCsv {
+    /// Errs as `DtnParseCsv::new` does.
+    pub fn new(table: Bundle) -> Result<Self> {
+        DtnParseCsv::new(table.clone())?;
+        Ok(dtn_load_csv_with_pins!({
+            label: None,
+            content_hash: None,
+            table,
+        }))
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.data_type())]
+    }
+}
+
+impl DynOutputNode for DtnLoadCsv {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::bundle(self.table.clone()))
+    }
+}
+
+impl TypedDataNode for DtnLoadCsv {
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let mut file = DtnLoadFile::new();
+        file.content_hash = self.content_hash;
+        file.path.connect(self.path.require_producer()?);
+        let mut parse = DtnParseCsv::new(self.table.clone())?;
+        parse.label = self.label.clone();
+        let no_row = {
+            let mut header = self
+                .table
+                .members()
+                .iter()
+                .map(|member| member.id.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
+            header.push('\n');
+            let mut graph = DataGraph::new();
+            let mut parse = parse.clone();
+            parse
+                .bytes
+                .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(header.into_bytes()))));
+            let table = graph.add_node(parse);
+            graph.set_output(table);
+            graph
+        };
+        let data_type = self.data_type();
+        load_and_decode_dyn(
+            graph,
+            file,
+            self.label,
+            data_type,
+            |graph, bytes| {
+                parse.bytes.connect(bytes);
+                graph.add_node(parse)
+            },
+            Box::new(no_row),
+        )
+    }
+}
 
 /// Runs `body` on each column of a Table, a copy of it per column expanded
 /// in place, and gathers what each copy made into a Bundle of the same
@@ -127,10 +208,11 @@ impl TypedDataNode for DtnForEachColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnAudioInput, DtnFft, DtnParameterDyn};
+    use crate::ir::{DtnAudioInput, DtnConstant, DtnFft, DtnParameterDyn};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
-    use slots::{ChannelRole, Role, SlotId, TypeKind};
+    use slots::prelude::PathValue;
+    use slots::{ChannelRole, Role, Shape, SimpleType, SlotId, TypeKind};
     use std::time::Duration;
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
@@ -169,6 +251,43 @@ mod tests {
             .count();
         assert_eq!(ffts, 2);
         assert_eq!(function.outputs.len(), 2, "one output per spectrum");
+    }
+
+    fn column(id: &str, kind: TypeKind) -> Member {
+        Member {
+            id: SlotId::new(id).unwrap(),
+            slot_type: SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer)),
+            role: None,
+        }
+    }
+
+    /// The load and both of its cases (the file's rows, no row while no
+    /// file is picked) wire up: one output per column.
+    #[test]
+    fn a_table_loaded_from_a_csv_codegens_to_one_output_per_column() {
+        let table = Bundle::table(
+            vec![
+                column("weight", TypeKind::Number),
+                column("count", TypeKind::Integer),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut graph = IrGraph::new();
+        let path = graph.add_node(DtnConstant::new(PathValue::new("words.csv")));
+        let mut load = DtnLoadCsv::new(table).unwrap();
+        load.path.connect(path);
+        let load = graph.add_node(load).unwrap();
+        graph.set_output(load);
+
+        let function = codegen_blocking(&graph).unwrap().entry_function().clone();
+        assert_eq!(function.outputs.len(), 2);
+    }
+
+    #[test]
+    fn a_text_column_is_refused() {
+        let table = Bundle::table(vec![column("word", TypeKind::Text)], vec![]).unwrap();
+        assert!(DtnLoadCsv::new(table).is_err());
     }
 
     #[test]

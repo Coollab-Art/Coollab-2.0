@@ -25,6 +25,7 @@ members = [
   "packages/scene-formats/image-file",
   "packages/scene-formats/isf",
   "packages/scene-formats/shadertoy",
+  "packages/scene-formats/table",
   "packages/tasks",
   "packages/utils",
   "packages/slots",
@@ -74,6 +75,7 @@ clap = "4.6"
 colored = "3"
 cosmic-text = "0.19"
 cpal = "0.18"
+csv = "1.4"
 derivative = "2"
 dhat = "0.3"
 dirs = "7.0"

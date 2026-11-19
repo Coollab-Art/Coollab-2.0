@@ -29,6 +29,7 @@ CRATES = [
     "scene-format",
     "isf",
     "shadertoy",
+    "table",
     "image-file",
     "coollab-formats",
     "coollab-scenes",

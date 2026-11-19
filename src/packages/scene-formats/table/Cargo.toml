@@ -1,0 +1,26 @@
+[package]
+edition = "2024"
+name = "table"
+license = "BSL-1.0"
+publish = false
+
+[dependencies]
+# Internal
+compiler = {path = "../../compiler"}
+runtime = {path = "../../runtime"}
+scene-format = {path = "../../scene-format"}
+slots = {path = "../../slots"}
+tasks = {path = "../../tasks"}
+utils = {path = "../../utils"}
+# External
+csv = {workspace = true}
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}
+serde_json = {workspace = true}
+strum = {workspace = true}
+
+[dev-dependencies]
+tempfile = {workspace = true}
+
+[lints]
+workspace = true
