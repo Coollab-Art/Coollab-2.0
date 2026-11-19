@@ -1,13 +1,12 @@
 //! Where a unit's images need a mip chain, and in which encoding. See
 //! `240-Mipmaps Where Read.md`.
 
-use crate::encodings::{image_conversion, produced_encoding};
+use crate::encodings::{ImageConversion, image_conversion, produced_encoding};
 use crate::ir::{
     BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
 };
 use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::MipmapMode;
-use slots::Encoding;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
 use utils::{OptionExt, Result, internal_error};
 
@@ -31,10 +30,11 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
             read.image,
             output_spec(&graph.nodes, read.image)?.data_type,
         ))?;
-        mipmapped
-            .target
-            .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.target))));
-        mipmapped.also_accepted = read.also_accepted.clone();
+        mipmapped.target.connect(
+            graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.conversion.target))),
+        );
+        mipmapped.also_accepted = read.conversion.also_accepted.clone();
+        mipmapped.alpha_removal = read.conversion.alpha_removal;
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
         mipmapped_of.push((read, mipmapped));
     }
@@ -67,14 +67,13 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
     Ok(())
 }
 
-/// An image a pass reads, and the encoding it reads it in: its own when the
-/// pass accepts it, otherwise the best accepted, the others passed through
-/// as they are when the image's own is known only at runtime.
+/// An image a pass reads, and how: in its own encoding when the pass
+/// accepts it, otherwise converted to the best accepted, the others passed
+/// through as they are when the image's own is known only at runtime.
 #[derive(Clone, PartialEq, Eq)]
 struct MipRead {
     image: OutputPinAddress,
-    target: Encoding,
-    also_accepted: Vec<Encoding>,
+    conversion: ImageConversion,
 }
 
 /// How `slot`'s pass reads what it binds there; `None` for a binding
@@ -96,24 +95,21 @@ fn mip_read(graph: &IrGraph, slot: &BindingSlot) -> Result<Option<MipRead>> {
         .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
         .kind();
     let produced = produced_encoding(graph, image)?;
-    let (target, also_accepted) =
-        match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())? {
-            Some(conversion) => conversion,
-            None => (
-                produced.with_internal_context(|| {
-                    format!(
-                        "the texture `{}` accepts an image of unknown encoding",
-                        slot.name
-                    )
-                })?,
-                Vec::new(),
-            ),
-        };
-    Ok(Some(MipRead {
-        image,
-        target,
-        also_accepted,
-    }))
+    let conversion = match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())?
+    {
+        Some(conversion) => conversion,
+        None => ImageConversion {
+            target: produced.with_internal_context(|| {
+                format!(
+                    "the texture `{}` accepts an image of unknown encoding",
+                    slot.name
+                )
+            })?,
+            also_accepted: Vec::new(),
+            alpha_removal: accepts.alpha_removal(),
+        },
+    };
+    Ok(Some(MipRead { image, conversion }))
 }
 
 /// How the images the passes read above level 0 are read, in the order the

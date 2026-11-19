@@ -1,4 +1,4 @@
-use crate::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth, SlotId, TypeKind};
+use crate::{AlphaEncoding, AlphaRemoval, ColorSpace, Encoding, NormalizedWidth, SlotId, TypeKind};
 use serde::{Deserialize, Serialize};
 
 /// What an input accepts, best first: the compiler converts what arrives in
@@ -19,6 +19,10 @@ pub struct ColorAccepts {
     pub spaces: Part<ColorSpace>,
     pub alphas: Part<AlphaEncoding>,
     pub widths: Part<NormalizedWidth>,
+    /// How a colour with alpha loses it when converted to an accepted one
+    /// without (`AlphaEncoding::Opaque`). Only `Drop` where `alphas` may
+    /// be `Opaque` (`Signature::verify`).
+    pub alpha_removal: AlphaRemoval,
 }
 
 /// One part of what an input accepts: a list, best first, or what another
@@ -75,6 +79,15 @@ pub enum EncodingConversion {
 impl Accepts {
     pub fn only(encoding: Encoding) -> Self {
         Accepts::List(vec![encoding])
+    }
+
+    /// How a colour with alpha loses it when converted to an accepted one
+    /// without: a list's always composites over black.
+    pub fn alpha_removal(&self) -> AlphaRemoval {
+        match self {
+            Accepts::List(_) => AlphaRemoval::default(),
+            Accepts::Color(colors) => colors.alpha_removal,
+        }
     }
 
     /// The encodings it accepts for `kind`, best first; `None` when a part is
@@ -134,6 +147,7 @@ mod tests {
             spaces: Part::List(spaces),
             alphas: Part::List(alphas),
             widths: Part::List(widths),
+            alpha_removal: AlphaRemoval::default(),
         })
     }
 
@@ -216,6 +230,7 @@ mod tests {
             spaces: Part::NamedBy(SlotId::new("space").unwrap()),
             alphas: Part::List(vec![AlphaEncoding::Straight]),
             widths: Part::List(vec![NormalizedWidth::F32]),
+            alpha_removal: AlphaRemoval::default(),
         });
         let incoming = sdr(
             ColorSpace::Srgb,

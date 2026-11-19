@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin};
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{AlphaRemoval, Encoding};
 
 /// `image` in the `target` encoding, passed through when it already is: what
 /// the compiler inserts before a reader that accepts another
@@ -17,6 +17,9 @@ pub struct DtnConvertImage {
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only for a conversion that keeps the size.
     pub also_accepted: Vec<Encoding>,
+    /// How an image with alpha loses it, for a `target` without: as its
+    /// reader declares (`Accepts::alpha_removal`).
+    pub alpha_removal: AlphaRemoval,
     pub(crate) target_size: Option<InputPin<DtyImageSize>>,
     pub(crate) fit: Option<ResizeBehaviour>,
 }

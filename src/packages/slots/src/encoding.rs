@@ -183,6 +183,30 @@ impl AlphaEncoding {
     }
 }
 
+/// How a colour with alpha loses it, for a reader of colours without
+/// (`AlphaEncoding::Opaque`). Either way its alpha becomes 1.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+pub enum AlphaRemoval {
+    /// What it shows over black: its colour times its alpha, multiplied in
+    /// the space it is converted to, as a premultiplied colour of that space
+    /// is. Transparent pixels turn black, as an opaque window shows them.
+    #[default]
+    CompositeOverBlack,
+    /// Its straight colour, as it is even where alpha is 0: for a reader that
+    /// says its alpha means nothing (a glTF material in OPAQUE mode).
+    Drop,
+}
+
+impl AlphaRemoval {
+    /// `color`, straight, without its alpha: its alpha is 1.
+    pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4]) -> [f32; 4] {
+        match self {
+            AlphaRemoval::CompositeOverBlack => [red * alpha, green * alpha, blue * alpha, 1.],
+            AlphaRemoval::Drop => [red, green, blue, 1.],
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AngleUnit {
     Radians,
@@ -589,6 +613,18 @@ mod tests {
             CoordinateSpace::World
         )));
         assert!(!mapped.differs_only_in_width(&Encoding::Vector3(FloatWidth::F16)));
+    }
+
+    /// By default a colour shows over black what it would over anything,
+    /// times its alpha; dropped, it keeps its straight colour.
+    #[test]
+    fn removing_alpha_composites_over_black_unless_dropped() {
+        let half_red = [1., 0.5, 0., 0.5];
+        assert_eq!(
+            AlphaRemoval::default().removed_from(half_red),
+            [0.5, 0.25, 0., 1.]
+        );
+        assert_eq!(AlphaRemoval::Drop.removed_from(half_red), [1., 0.5, 0., 1.]);
     }
 
     /// What would band, or clip, is refused.

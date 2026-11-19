@@ -28,7 +28,7 @@ use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, AlphaEncoding, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape,
+    Accepts, AlphaRemoval, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape,
     SimpleType, SlotType, TypeKind,
 };
 use std::collections::HashMap;
@@ -333,10 +333,20 @@ fn rebuilt_bundle(
 #[derive(PartialEq, Eq, Hash)]
 struct Rewire {
     from: OutputPinAddress,
-    target: Encoding,
+    conversion: ImageConversion,
+}
+
+/// How an image input reads an image it does not accept as it is.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct ImageConversion {
+    /// The encoding it is converted to.
+    pub(crate) target: Encoding,
     /// Passed through as they are: an image known only at runtime may already
     /// be in another encoding the input accepts.
-    also_accepted: Vec<Encoding>,
+    pub(crate) also_accepted: Vec<Encoding>,
+    /// How it loses its alpha for a `target` without, as the input declares
+    /// (`Accepts::alpha_removal`).
+    pub(crate) alpha_removal: AlphaRemoval,
 }
 
 fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<TypedAtConstruction>> {
@@ -344,11 +354,14 @@ fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<Type
         rewire.from,
         output_spec(&graph.nodes, rewire.from)?.data_type,
     );
-    let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(rewire.target)));
+    let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(
+        rewire.conversion.target,
+    )));
     let mut conversion = DtnConvertImage::new();
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
-    conversion.also_accepted = rewire.also_accepted.clone();
+    conversion.also_accepted = rewire.conversion.also_accepted.clone();
+    conversion.alpha_removal = rewire.conversion.alpha_removal;
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
@@ -373,25 +386,22 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
     let conversion = leaf_conversion(&simple, accepts, pin.name(), || {
         produced_encoding(graph, from)
     })?;
-    Ok(conversion.map(|(target, also_accepted)| Rewire {
-        from,
-        target,
-        also_accepted,
-    }))
+    Ok(conversion.map(|conversion| Rewire { from, conversion }))
 }
 
-/// The encoding to convert to, and those passed through as they are, for an
-/// input of `simple` accepting `accepts`, named `name`, when it reads an
-/// image in an encoding it does not accept (`image_conversion`), the one of
-/// what feeds it being `produced_encoding`. A colour value carries no
-/// encoding at runtime, so one asked in another space, or premultiplied, is
-/// refused; one asked without alpha drops it where a uniform is written.
+/// The conversion an input of `simple` accepting `accepts`, named `name`,
+/// needs when it reads an image in an encoding it does not accept
+/// (`image_conversion`), the one of what feeds it being
+/// `produced_encoding`. A colour value carries no encoding at runtime, so one
+/// asked in another space, or premultiplied, is refused; one asked without
+/// alpha is composited over black where a uniform is written, the only way
+/// a value loses its alpha.
 fn leaf_conversion(
     simple: &SimpleType,
     accepts: &Accepts,
     name: &str,
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
-) -> Result<Option<(Encoding, Vec<Encoding>)>> {
+) -> Result<Option<ImageConversion>> {
     let kind = simple.kind();
     if simple.shape() == Shape::Image {
         return image_conversion(kind, accepts, name, produced_encoding()?.as_ref());
@@ -400,18 +410,22 @@ fn leaf_conversion(
         return Ok(None);
     }
     match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
-        // A value's width narrows, and its straight alpha drops, at a
-        // uniform's write, nowhere else.
+        // A value's width narrows, and its alpha is composited over black,
+        // at a uniform's write, nowhere else.
         EncodingConversion::To(target)
             if ColorValue::ENCODING.color_space() != target.color_space()
-                || (ColorValue::ENCODING.alpha() != target.alpha()
-                    && target.alpha() != Some(AlphaEncoding::Opaque)) =>
+                || (ColorValue::ENCODING.alpha() != target.alpha() && target.has_alpha()) =>
         {
             Err(unsupported_error!(
                 "converting a colour value from {:?} to {target:?}",
                 ColorValue::ENCODING
             ))
         }
+        // TODO(Color) a value without alpha of its own, or a wire policy
+        // (`Policy::DropAlpha`), would carry the drop to the uniform's write.
+        EncodingConversion::To(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
+            unsupported_error!("dropping the alpha of a colour value at the input `{name}`"),
+        ),
         EncodingConversion::Accepted | EncodingConversion::To(_) => Ok(None),
         EncodingConversion::AtRuntime => Err(unsupported_error!(
             "a colour value whose encoding is another input's"
@@ -419,18 +433,18 @@ fn leaf_conversion(
     }
 }
 
-/// The encoding to convert to, and those passed through as they are, for an
-/// image input named `name` accepting `accepts` when what arrives - an image
-/// of `produced_kind` in `produced`, `None` when known only at runtime - is
-/// not accepted; `None` when it is. The input reads images of its accepted
-/// encodings' kind (a colour of what arrives' range for one accepted part
-/// by part): an image of another kind is our wiring bug.
+/// The conversion an image input named `name` accepting `accepts` needs when
+/// what arrives - an image of `produced_kind` in `produced`, `None` when
+/// known only at runtime - is not accepted; `None` when it is. The input
+/// reads images of its accepted encodings' kind (a colour of what arrives'
+/// range for one accepted part by part): an image of another kind is our
+/// wiring bug.
 pub(crate) fn image_conversion(
     produced_kind: &TypeKind,
     accepts: &Accepts,
     name: &str,
     produced: Option<&Encoding>,
-) -> Result<Option<(Encoding, Vec<Encoding>)>> {
+) -> Result<Option<ImageConversion>> {
     let kind = match accepts {
         Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
         Accepts::Color(_) if is_color(produced_kind) => *produced_kind,
@@ -449,7 +463,7 @@ pub(crate) fn image_conversion(
     // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
     // wires, instead of knowing a few IrNode kinds: a pass, a resize and a
     // conversion know theirs too, and are checked at runtime until then.
-    Ok(Some(match accepts.conversion(&kind, produced) {
+    let (target, also_accepted) = match accepts.conversion(&kind, produced) {
         EncodingConversion::Accepted => return Ok(None),
         EncodingConversion::To(target) => (target, Vec::new()),
         EncodingConversion::AtRuntime => match accepts.listed(&kind) {
@@ -465,6 +479,11 @@ pub(crate) fn image_conversion(
                 ));
             }
         },
+    };
+    Ok(Some(ImageConversion {
+        target,
+        also_accepted,
+        alpha_removal: accepts.alpha_removal(),
     }))
 }
 

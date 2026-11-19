@@ -179,16 +179,18 @@ fn write_ubo_bytes(
             ValueRef::SdrColor(SdrColorValue(color)),
         ) => {
             // A value holds its colour straight: a field without alpha
-            // drops it, and holds 1 in its place.
-            let alpha = match encoding.alpha() {
-                Some(AlphaEncoding::Opaque) => 1.,
-                _ if encoding.has_same_space_and_alpha(&ColorValue::ENCODING) => color.a,
+            // holds it composited over black, the one way a value loses its
+            // alpha (`leaf_conversion`, in the compiler).
+            let straight = [color.r, color.g, color.b, color.a];
+            let written = match encoding.alpha() {
+                Some(AlphaEncoding::Opaque) => AlphaRemoval::default().removed_from(straight),
+                _ if encoding.has_same_space_and_alpha(&ColorValue::ENCODING) => straight,
                 _ => return Err(mismatch()),
             };
             if encoding.color_space() != ColorValue::ENCODING.color_space() {
                 return Err(mismatch());
             }
-            write_floats(buffer, [color.r, color.g, color.b, alpha].map(f64::from));
+            write_floats(buffer, written.map(f64::from));
         }
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
         (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
@@ -365,10 +367,11 @@ mod tests {
         assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
     }
 
-    /// A field without alpha holds the colour as it is, and 1 for its alpha.
+    /// A field without alpha holds the colour as it shows over black, and 1
+    /// for its alpha.
     #[test]
-    fn a_colour_without_alpha_writes_an_alpha_of_one() {
-        let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 0.));
+    fn a_colour_without_alpha_is_written_composited_over_black() {
+        let color = Value::Color(ColorValue::new(0.5, 1., 0.75, 0.5));
         let opaque = Encoding::Color {
             width: FloatWidth::F32,
             space: ColorSpace::Srgb,
@@ -381,7 +384,7 @@ mod tests {
             .iter()
             .map(|chunk| f32::from_ne_bytes(*chunk))
             .collect();
-        assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
+        assert_eq!(floats, vec![0.25, 0.5, 0.375, 1.]);
     }
 
     /// std140 pads each `mat3` column (a vec3) to 16 bytes, which glam does not

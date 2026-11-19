@@ -11,7 +11,9 @@ pub use crate::image_data::*;
 pub use crate::operations::input_pin::InputPin;
 pub use crate::operations::prelude::*;
 pub use crate::text_data::*;
-pub use slots::{AlphaEncoding, ColorSpace, DepthWidth, Encoding, FloatWidth, NormalizedWidth};
+pub use slots::{
+    AlphaEncoding, AlphaRemoval, ColorSpace, DepthWidth, Encoding, FloatWidth, NormalizedWidth,
+};
 pub use std::collections::HashMap;
 pub use std::path::PathBuf;
 pub use std::sync::Arc;

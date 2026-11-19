@@ -183,10 +183,12 @@ impl Output for WindowOutput {
 }
 
 /// What a surface of `format`, composited as `alpha_mode` says, holds: what
-/// the frame presented to it is rendered in. Premultiplied, but for a
-/// compositor that multiplies itself: an opaque window ignores alpha, so a
-/// transparent pixel shows black, as if composited over it, rather than its
-/// colour. An `*Srgb` format encodes in hardware, so it is handed linear
+/// the frame presented to it is rendered in. An opaque window ignores alpha,
+/// so it holds colours without (`AlphaEncoding::Opaque`): the frame's are
+/// composited over black on the way (`AlphaRemoval::CompositeOverBlack`, the
+/// root's conversion), so a transparent pixel shows black rather than its
+/// colour. Otherwise premultiplied, but for a compositor that multiplies
+/// itself. An `*Srgb` format encodes in hardware, so it is handed linear
 /// light; one of extended range (`Rgba16Float`) holds linear light too.
 fn surface_encoding(
     format: wgpu::TextureFormat,
@@ -194,9 +196,9 @@ fn surface_encoding(
 ) -> Result<Encoding> {
     use wgpu::TextureFormat;
     let alpha = match alpha_mode {
+        wgpu::CompositeAlphaMode::Opaque => AlphaEncoding::Opaque,
         wgpu::CompositeAlphaMode::PostMultiplied => AlphaEncoding::Straight,
         wgpu::CompositeAlphaMode::Auto
-        | wgpu::CompositeAlphaMode::Opaque
         | wgpu::CompositeAlphaMode::PreMultiplied
         | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
     };
@@ -225,4 +227,21 @@ fn surface_encoding(
             ));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An opaque window asks colours without alpha, which the frame's lose
+    /// composited over black by default.
+    #[test]
+    fn an_opaque_surface_asks_colours_without_alpha() {
+        let encoding = surface_encoding(
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+            wgpu::CompositeAlphaMode::Opaque,
+        )
+        .unwrap();
+        assert_eq!(encoding.alpha(), Some(AlphaEncoding::Opaque));
+    }
 }

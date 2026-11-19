@@ -258,8 +258,8 @@ mod tests {
         ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        Accepts, AlphaEncoding, ColorSpace, CoordinateSpace, DirectionStorage, Encoding,
-        FloatWidth, NormalizedWidth,
+        Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, CoordinateSpace,
+        DirectionStorage, Encoding, FloatWidth, NormalizedWidth, Part,
     };
     use utils::Result;
 
@@ -551,7 +551,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     /// A texture read above level 0 gets one mip chain, built in the encoding
     /// its pass accepts: of one flat sRGB image, a pass reading it as linear
     /// light gets a chain in linear light and no conversion besides - its
-    /// alpha dropped for one reading a colour without alpha - one reading it
+    /// alpha removed for one reading a colour without alpha - one reading it
     /// as it is stored a chain in sRGB.
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
@@ -565,7 +565,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             linear(AlphaEncoding::Opaque),
             Encoding::SRGB_U8_STRAIGHT,
         ] {
-            let module = compile_reading(red_image, accepted, MipmapMode::Linear).unwrap();
+            let module =
+                compile_reading(red_image, Accepts::only(accepted), MipmapMode::Linear).unwrap();
             let operations = &module.entry_function().operations;
             let mipmapped: Vec<_> = operations
                 .iter()
@@ -587,6 +588,48 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         }
     }
 
+    /// A pass reading a colour without alpha removes it as it declares,
+    /// compositing over black unless it says to drop it: in the conversion
+    /// before it, and in the mip chain it reads above level 0.
+    #[test]
+    fn alpha_is_removed_as_its_reader_declares() {
+        let without_alpha = |alpha_removal| {
+            Accepts::Color(ColorAccepts {
+                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                alphas: Part::List(vec![AlphaEncoding::Opaque]),
+                widths: Part::List(vec![NormalizedWidth::F16]),
+                alpha_removal,
+            })
+        };
+        for alpha_removal in [AlphaRemoval::CompositeOverBlack, AlphaRemoval::Drop] {
+            let converted =
+                compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Off).unwrap();
+            let conversion = converted
+                .entry_function()
+                .operations
+                .iter()
+                .find_map(|operation| match operation {
+                    Operation::ConvertImage(conversion) => Some(conversion),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(conversion.alpha_removal, alpha_removal);
+            let mipmapped =
+                compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Linear)
+                    .unwrap();
+            let chain = mipmapped
+                .entry_function()
+                .operations
+                .iter()
+                .find_map(|operation| match operation {
+                    Operation::Mipmapped(chain) => Some(chain),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(chain.alpha_removal, alpha_removal);
+        }
+    }
+
     /// A normal map stored mapped into 8 bits, read by a pass accepting
     /// directions as floats, is converted to them: the shader never unmaps it.
     #[test]
@@ -595,7 +638,8 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             storage: DirectionStorage::Float(FloatWidth::F16),
             space: CoordinateSpace::Tangent,
         };
-        let module = compile_reading(mapped_normal_map, floats, MipmapMode::Off).unwrap();
+        let module =
+            compile_reading(mapped_normal_map, Accepts::only(floats), MipmapMode::Off).unwrap();
         let conversion = module
             .entry_function()
             .operations
@@ -617,7 +661,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             storage: DirectionStorage::Float(FloatWidth::F16),
             space: CoordinateSpace::Tangent,
         };
-        assert!(compile_reading(red_image, floats, MipmapMode::Off).is_err());
+        assert!(compile_reading(red_image, Accepts::only(floats), MipmapMode::Off).is_err());
     }
 
     fn red_image(
@@ -645,10 +689,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     }
 
     /// `FRAGMENT_WITH_UBO` sampling the image `image` makes through a sampler
-    /// of `mipmap_mode`, its texture accepting `accepted`, compiled.
+    /// of `mipmap_mode`, its texture accepting `accepts`, compiled.
     fn compile_reading(
         image: fn(&mut DataGraph, OutputPin<DtyImageSize>) -> OutputPin<TypedAtConstruction>,
-        accepted: Encoding,
+        accepts: Accepts,
         mipmap_mode: MipmapMode,
     ) -> Result<Module> {
         let mut graph = DataGraph::new();
@@ -662,7 +706,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let mut pass = DtnFullscreenPass::new(
             FRAGMENT_WITH_UBO,
             wgpu::TextureFormat::Rgba8Unorm,
-            TextureReads::ByName(vec![("t_diffuse".to_owned(), Accepts::only(accepted))]),
+            TextureReads::ByName(vec![("t_diffuse".to_owned(), accepts)]),
         )?;
         pass.color_attachment.connect(graph.add_node(attachment));
         pass.input_pin("t_diffuse")?.connect(image)?;

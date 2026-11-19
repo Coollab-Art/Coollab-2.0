@@ -12,6 +12,8 @@ pub struct OpConvertImage {
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only without a `target_size`.
     pub also_accepted: Vec<Encoding>,
+    /// How an image with alpha loses it, for a `target` without.
+    pub alpha_removal: AlphaRemoval,
     /// Set with `fit`.
     pub target_size: Option<InputPin<DtyImageSize>>,
     pub fit: Option<ResizeBehaviour>,
@@ -25,7 +27,14 @@ impl Execute for OpConvertImage {
         let converted = match (&self.target_size, self.fit) {
             (Some(target_size), Some(fit)) => {
                 let target_size = ctx.resolve(target_size)?.0;
-                image.resampled(target_size, fit, &target, key, &mut ctx.frame_context())?
+                image.resampled(
+                    target_size,
+                    fit,
+                    &target,
+                    self.alpha_removal,
+                    key,
+                    &mut ctx.frame_context(),
+                )?
             }
             (None, None) => {
                 if self
@@ -35,7 +44,7 @@ impl Execute for OpConvertImage {
                 {
                     return Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]));
                 }
-                image.converted_to(&target, key, &mut ctx.frame_context())?
+                image.converted_to(&target, self.alpha_removal, key, &mut ctx.frame_context())?
             }
             (Some(_), None) | (None, Some(_)) => {
                 return Err(internal_error!(

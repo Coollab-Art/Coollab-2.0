@@ -1,6 +1,6 @@
 // `TexelSteps`' flags, applied in the order `converted` lists them. `TexelConversion::flags` puts
-// the steps done to each texel in the low eight bits, those done after
-// filtering in the next eight.
+// the steps done to each texel in the low sixteen bits, those done after
+// filtering in the next sixteen.
 const UNPREMULTIPLY: u32 = 1u;
 const DECODE_SRGB: u32 = 2u;
 const UNMAP_DIRECTION: u32 = 4u;
@@ -9,13 +9,14 @@ const ENCODE_SRGB: u32 = 16u;
 const MAP_DIRECTION: u32 = 32u;
 const PREMULTIPLY: u32 = 64u;
 const MAKE_OPAQUE: u32 = 128u;
+const COMPOSITE_OVER_BLACK: u32 = 256u;
 
 fn per_texel(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
-    return converted(texel, conversion & 255u);
+    return converted(texel, conversion & 65535u);
 }
 
 fn after_filtering(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
-    return converted(texel, (conversion >> 8u) & 255u);
+    return converted(texel, conversion >> 16u);
 }
 
 fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
@@ -44,6 +45,9 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
     }
     if ((steps & PREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb * texel.a, texel.a);
+    }
+    if ((steps & COMPOSITE_OVER_BLACK) != 0u) {
+        texel = vec4<f32>(texel.rgb * texel.a, 1.0);
     }
     return texel;
 }

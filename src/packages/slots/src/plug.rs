@@ -171,7 +171,7 @@ fn alpha_conversion(from: &SimpleType, to: &SimpleType) -> Option<Conversion> {
         TypeKind::Color | TypeKind::SdrColor | TypeKind::Number | TypeKind::Normalized
     );
     Some(Conversion::Choice(if composes {
-        vec![Policy::DropAlpha, Policy::CompositeOver]
+        vec![Policy::CompositeOver, Policy::DropAlpha]
     } else {
         vec![Policy::DropAlpha]
     }))
@@ -311,13 +311,13 @@ mod tests {
     }
 
     #[test]
-    fn dropping_alpha_is_a_policy() {
+    fn removing_alpha_composites_by_default() {
         let with_alpha = SlotType::Simple(SimpleType::single(TypeKind::Color).with_alpha());
         let plugged = plug(
             (&with_alpha, None, &[]),
             (&single(TypeKind::Color), None, &[]),
         );
-        assert_eq!(default_policies(&plugged), [Policy::DropAlpha]);
+        assert_eq!(default_policies(&plugged), [Policy::CompositeOver]);
     }
 
     #[test]

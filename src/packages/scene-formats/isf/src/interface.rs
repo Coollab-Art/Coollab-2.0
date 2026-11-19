@@ -9,9 +9,10 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::{ColorValue, ValueMetadata};
 use slots::{
-    Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorAccepts, ColorSpace,
-    Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, Shape, SimpleType, SlotId,
+    Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth, ColorAccepts,
+    ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface,
+    NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, Shape,
+    SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -28,6 +29,7 @@ pub(super) fn image_accepts() -> Accepts {
             NormalizedWidth::F16,
             NormalizedWidth::F32,
         ]),
+        alpha_removal: AlphaRemoval::default(),
     })
 }
 

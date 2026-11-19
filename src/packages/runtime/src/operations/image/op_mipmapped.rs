@@ -14,6 +14,8 @@ pub struct OpMipmapped {
     /// What else its reader accepts: an image already in one of them keeps
     /// its own encoding, its chain built in it.
     pub also_accepted: Vec<Encoding>,
+    /// How an image with alpha loses it, for a `target` without.
+    pub alpha_removal: AlphaRemoval,
 }
 
 impl Execute for OpMipmapped {
@@ -30,7 +32,8 @@ impl Execute for OpMipmapped {
             target
         };
         let key = ctx.output_key(0);
-        let mipmapped = image.mipmapped(key, &target, &mut ctx.frame_context())?;
+        let mipmapped =
+            image.mipmapped(key, &target, self.alpha_removal, &mut ctx.frame_context())?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
     }
 }

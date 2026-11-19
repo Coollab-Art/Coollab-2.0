@@ -17,8 +17,8 @@ use runtime::operations::{
 };
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{
-    Accepts, AlphaEncoding, ColorAccepts, ColorSpace, Encoding, FloatWidth, NormalizedWidth, Part,
-    Produces,
+    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, Encoding, FloatWidth,
+    NormalizedWidth, Part, Produces,
 };
 use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
@@ -271,6 +271,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
             NormalizedWidth::F16,
             NormalizedWidth::F32,
         ]),
+        alpha_removal: AlphaRemoval::default(),
     }));
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.

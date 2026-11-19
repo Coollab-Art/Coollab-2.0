@@ -2,7 +2,9 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::{Accepts, AlphaEncoding, ColorAccepts, ColorSpace, NormalizedWidth, Part};
+use slots::{
+    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part,
+};
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an
 /// image already at that size passes through. It filters linear,
@@ -32,6 +34,7 @@ impl Default for DtnResizeImage {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
             widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+            alpha_removal: AlphaRemoval::default(),
         }));
         node
     }

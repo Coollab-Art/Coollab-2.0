@@ -2,14 +2,15 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::Encoding;
+use slots::{AlphaRemoval, Encoding};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
 /// image, its `target` what they accept, so a graph never places it by hand.
 /// Its level 0 is converted into `target` and each smaller level filtered as
 /// the type wants - a colour in linear premultiplied light (one without
-/// alpha unpremultiplied), a direction averaged then renormalised, numbers averaged - in one pass per level: it
+/// alpha unpremultiplied), a direction averaged then renormalised, numbers
+/// averaged - in one pass per level: it
 /// is the reader's conversion too, none other comes before it. See
 /// `240-Mipmaps Where Read.md` and `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, DataNode)]
@@ -21,6 +22,9 @@ pub struct DtnMipmapped {
     /// What else its readers accept: an image already in one of them keeps
     /// its own encoding.
     pub also_accepted: Vec<Encoding>,
+    /// How an image with alpha loses it, for a `target` without: as its
+    /// readers declare (`Accepts::alpha_removal`).
+    pub alpha_removal: AlphaRemoval,
 }
 
 impl DtnMipmapped {

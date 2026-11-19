@@ -25,8 +25,8 @@ use slots::prelude::{
     PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, BoolWidth, ColorAccepts, ColorSpace, CoordinateSpace, DirectionStorage,
-    Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
+    Accepts, AlphaEncoding, AlphaRemoval, BoolWidth, ColorAccepts, ColorSpace, CoordinateSpace,
+    DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -302,7 +302,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     let base_color = if material.is_masked {
                         linear_light()
                     } else {
-                        linear_light_without_alpha()
+                        linear_light_ignoring_alpha()
                     };
                     template.insert(gbuffer_template(base_color)?).clone()
                 }
@@ -1201,14 +1201,14 @@ impl TextureImages {
 
 /// What a pass drawing a material accepts of its textures, and of the
 /// `others` it samples: the base colour as `base_color` says, the emissive
-/// colour in linear light without alpha, the normal map as tangent-space
+/// colour in linear light, its alpha ignored, the normal map as tangent-space
 /// directions, the occlusion as a number, and the metallic-roughness map as
 /// the four numbers glTF packs in it.
 fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -> TextureReads {
     TextureReads::ByName(
         [
             ("t_base_color".to_owned(), base_color),
-            ("t_emissive".to_owned(), linear_light_without_alpha()),
+            ("t_emissive".to_owned(), linear_light_ignoring_alpha()),
             ("t_metallic_roughness".to_owned(), vectors()),
             ("t_normal".to_owned(), directions(CoordinateSpace::Tangent)),
             ("t_occlusion".to_owned(), numbers_in_zero_one()),
@@ -1223,20 +1223,29 @@ fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -
 /// environment, the composite and a base colour whose alpha is read are
 /// read as.
 fn linear_light() -> Accepts {
-    linear_light_stored(AlphaEncoding::Straight)
+    linear_light_stored(AlphaEncoding::Straight, AlphaRemoval::default())
 }
 
-/// `linear_light` without alpha: what the IBL maps, the albedo, the
-/// emissive colour and an opaque material's base colour are read as.
+/// `linear_light` without alpha, a colour with alpha composited over black:
+/// what the IBL maps and the albedo are read as.
 fn linear_light_without_alpha() -> Accepts {
-    linear_light_stored(AlphaEncoding::Opaque)
+    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::CompositeOverBlack)
 }
 
-fn linear_light_stored(alpha: AlphaEncoding) -> Accepts {
+/// `linear_light` without alpha, a colour with alpha keeping its straight
+/// colour: what glTF says to read ignoring alpha, an OPAQUE material's base
+/// colour (whose alpha may be 0 where it was never meant to show) and the
+/// emissive colour.
+fn linear_light_ignoring_alpha() -> Accepts {
+    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::Drop)
+}
+
+fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> Accepts {
     Accepts::Color(ColorAccepts {
         spaces: Part::List(vec![ColorSpace::LinearSrgb]),
         alphas: Part::List(vec![alpha]),
         widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+        alpha_removal,
     })
 }
 

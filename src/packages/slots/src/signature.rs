@@ -1,8 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::{
-    Accepts, AlphaEncoding, Archetype, ArchetypePart, Bundle, ColorProduces, Domain, Encoding,
-    InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape, Side,
-    SimpleType, SlotId, SlotType, TypeKind,
+    Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, Bundle, ColorProduces, Domain,
+    Encoding, InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape,
+    Side, SimpleType, SlotId, SlotType, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -516,6 +516,13 @@ impl Signature {
         )?;
         if let Part::List(alphas) = &colors.alphas {
             verify_alpha(&input.slot_type, alphas.iter().copied())?;
+            if colors.alpha_removal == AlphaRemoval::Drop
+                && !alphas.contains(&AlphaEncoding::Opaque)
+            {
+                return Err(user_error!(
+                    "it drops the alpha of what it reads, but accepts no colour without alpha"
+                ));
+            }
         }
         match input.accepts.listed(kind) {
             Some(listed) if listed.is_empty() => Err(user_error!(
@@ -809,7 +816,8 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{
-        BoolWidth, ClockRole, ColorSpace, ElementRole, FloatWidth, IntWidth, NormalizedWidth,
+        BoolWidth, ClockRole, ColorAccepts, ColorSpace, ElementRole, FloatWidth, IntWidth,
+        NormalizedWidth,
     };
 
     fn id(text: &str) -> SlotId {
@@ -944,6 +952,29 @@ mod tests {
         assert!(signature(vec![opaque]).verify().is_err());
         let premultiplied = tint(with_alpha, AlphaEncoding::Premultiplied);
         assert!(signature(vec![premultiplied]).verify().is_ok());
+    }
+
+    /// Dropping alpha is a way to read a colour without one: a reader
+    /// accepting none has no alpha to drop.
+    #[test]
+    fn only_a_reader_of_colours_without_alpha_drops_alpha() {
+        let dropping = |slot_type, alpha| {
+            InputSlotContract::new(
+                id("tint"),
+                slot_type,
+                Accepts::Color(ColorAccepts {
+                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                    alphas: Part::List(vec![alpha]),
+                    widths: Part::List(vec![NormalizedWidth::F16]),
+                    alpha_removal: AlphaRemoval::Drop,
+                }),
+            )
+        };
+        let image = SimpleType::image(TypeKind::SdrColor);
+        let without_alpha = dropping(image.clone(), AlphaEncoding::Opaque);
+        assert!(signature(vec![without_alpha]).verify().is_ok());
+        let with_alpha = dropping(image.with_alpha(), AlphaEncoding::Straight);
+        assert!(signature(vec![with_alpha]).verify().is_err());
     }
 
     #[test]

@@ -248,11 +248,20 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let key = Key::of(&(self.key, target_size, settings));
-        self.resampled(target_size, settings, &self.encoding, key, ctx)
+        // In its own encoding, it keeps its alpha.
+        self.resampled(
+            target_size,
+            settings,
+            &self.encoding,
+            AlphaRemoval::default(),
+            key,
+            ctx,
+        )
     }
 
     /// The image at `target_size`, placed and filtered as `settings` say, in
-    /// `target`'s encoding, under `key`: only converted when already at that
+    /// `target`'s encoding, its alpha removed as `alpha_removal` says where
+    /// `target` has none, under `key`: only converted when already at that
     /// size (`converted_to`); otherwise decoded, filtered as its type wants -
     /// a colour in linear premultiplied light - and encoded in one blit, on
     /// the GPU, uploading a CPU image first - straight into its mip chain
@@ -262,14 +271,15 @@ impl ImageData {
         target_size: ImageSize,
         settings: ResizeBehaviour,
         target: &Encoding,
+        alpha_removal: AlphaRemoval,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
-            return self.converted_to(target, key, ctx);
+            return self.converted_to(target, alpha_removal, key, ctx);
         }
-        let conversion = TexelConversion::filtering(&self.encoding, target)?;
+        let conversion = TexelConversion::filtering(&self.encoding, target, alpha_removal)?;
         let format = texture_format_of(target)?;
         ctx.frame.count(Counter::Resizes);
         let destination_rect = settings
@@ -281,8 +291,13 @@ impl ImageData {
             || target_size.height() < source_size.height();
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         let source = if shrinks && settings.filter == InterpolationFilter::Linear {
-            self.mipmapped(Key::of(&("mipmapped", self.key)), &self.encoding, ctx)?
-                .to_gpu_texture(ctx)?
+            self.mipmapped(
+                Key::of(&("mipmapped", self.key)),
+                &self.encoding,
+                AlphaRemoval::default(),
+                ctx,
+            )?
+            .to_gpu_texture(ctx)?
         } else {
             self.to_gpu_texture(ctx)?
         };
@@ -390,7 +405,8 @@ impl ImageData {
     /// The image in `target`'s encoding with its whole mip chain, under
     /// `key`, for a reader that samples above level 0: no other texture has
     /// levels (`240-Mipmaps Where Read.md`). Level 0 is converted into
-    /// `target` on its way into the chain, and each smaller level filtered
+    /// `target` on its way into the chain, its alpha removed as
+    /// `alpha_removal` says where `target` has none, and each smaller level filtered
     /// from the one above as the type wants (`TexelConversion::filtering`) - a
     /// colour in linear premultiplied light (one without alpha
     /// unpremultiplied), a direction averaged then renormalised, plain
@@ -402,13 +418,14 @@ impl ImageData {
         &self,
         key: Key,
         target: &Encoding,
+        alpha_removal: AlphaRemoval,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let format = texture_format_of(target)?;
         if !renders_as_float(format, ctx.gpu.device.features()) {
             return Ok(ImageData {
                 key,
-                ..self.converted_to(target, key, ctx)?
+                ..self.converted_to(target, alpha_removal, key, ctx)?
             });
         }
         let is_in_target = self.encoding.holds_as(target);
@@ -434,7 +451,11 @@ impl ImageData {
                         source.base_level_view(),
                         &destination,
                         BlitSettings {
-                            conversion: TexelConversion::between(&self.encoding, target)?,
+                            conversion: TexelConversion::between(
+                                &self.encoding,
+                                target,
+                                alpha_removal,
+                            )?,
                             ..BlitSettings::exact_copy(size)
                         },
                     )?;
@@ -442,23 +463,29 @@ impl ImageData {
                 destination
             }
         };
-        ctx.generate_mipmaps(&destination, TexelConversion::filtering(target, target)?)?;
+        // Level 0 is in `target` already: no alpha is left to remove.
+        ctx.generate_mipmaps(
+            &destination,
+            TexelConversion::filtering(target, target, AlphaRemoval::default())?,
+        )?;
         Ok(ImageData::from_gpu(key, destination, *target))
     }
 
     /// The image in `target`'s encoding, under `key`: itself when its own
     /// already is, otherwise copied into a texture of that encoding,
-    /// converted on the way.
+    /// converted on the way, its alpha removed as `alpha_removal` says where
+    /// `target` has none.
     pub fn converted_to(
         &self,
         target: &Encoding,
+        alpha_removal: AlphaRemoval,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         if self.encoding.holds_as(target) {
             return Ok(self.clone());
         }
-        let conversion = TexelConversion::between(&self.encoding, target)?;
+        let conversion = TexelConversion::between(&self.encoding, target, alpha_removal)?;
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,
@@ -1227,11 +1254,16 @@ mod tests {
                 ImageSize::new(4, 4).unwrap(),
             );
             let same = image
-                .converted_to(&Encoding::SRGB_U8_STRAIGHT, Key::of(&2u8), ctx)
+                .converted_to(
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    Key::of(&2u8),
+                    ctx,
+                )
                 .unwrap();
             assert_eq!(same.key(), image.key());
             let converted = image
-                .converted_to(&premultiplied, Key::of(&3u8), ctx)
+                .converted_to(&premultiplied, AlphaRemoval::default(), Key::of(&3u8), ctx)
                 .unwrap();
             assert_eq!(converted.encoding(), &premultiplied);
             let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
@@ -1266,6 +1298,7 @@ mod tests {
                     ImageSize::new(1, 1).unwrap(),
                     stretched,
                     &Encoding::SRGB_U8_PREMULTIPLIED,
+                    AlphaRemoval::default(),
                     Key::of(&2u8),
                     ctx,
                 )
@@ -1279,6 +1312,7 @@ mod tests {
                     ImageSize::new(4, 2).unwrap(),
                     stretched,
                     &Encoding::SRGB_U8_PREMULTIPLIED,
+                    AlphaRemoval::default(),
                     Key::of(&3u8),
                     ctx,
                 )
@@ -1311,7 +1345,12 @@ mod tests {
                 wgpu::TextureFormat::Rgba16Float
             );
             let bytes = image
-                .converted_to(&Encoding::SRGB_U8_STRAIGHT, Key::of(&2u8), ctx)
+                .converted_to(
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    Key::of(&2u8),
+                    ctx,
+                )
                 .unwrap()
                 .to_cpu_image_rgba8(ctx)
                 .unwrap();
@@ -1328,7 +1367,12 @@ mod tests {
         in_frame(&runtime, &store, 1, |ctx| {
             let image = red(1);
             let mipmapped = image
-                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .mipmapped(
+                    Key::of(&2u8),
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    ctx,
+                )
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
@@ -1338,14 +1382,24 @@ mod tests {
             let pixels = mipmapped.to_cpu_image_rgba8(ctx).unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
             let again = mipmapped
-                .mipmapped(Key::of(&3u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .mipmapped(
+                    Key::of(&3u8),
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    ctx,
+                )
                 .unwrap();
             assert_eq!(*again.to_gpu_texture(ctx).unwrap(), *texture);
 
             // Already on the GPU, its pixels are copied into the chain.
             let on_the_gpu = storage_image(ctx);
             let mipmapped = on_the_gpu
-                .mipmapped(Key::of(&4u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .mipmapped(
+                    Key::of(&4u8),
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    ctx,
+                )
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
@@ -1375,6 +1429,7 @@ mod tests {
             let converted = image
                 .converted_to(
                     &tangent_directions(DirectionStorage::Float(FloatWidth::F16)),
+                    AlphaRemoval::default(),
                     Key::of(&2u8),
                     ctx,
                 )
@@ -1404,7 +1459,9 @@ mod tests {
             mapped,
         );
         in_frame(&runtime, &store, 1, |ctx| {
-            let mipmapped = image.mipmapped(Key::of(&2u8), &mapped, ctx).unwrap();
+            let mipmapped = image
+                .mipmapped(Key::of(&2u8), &mapped, AlphaRemoval::default(), ctx)
+                .unwrap();
             let [x, y, z, _] = level_one_pixel(&mipmapped, ctx);
             assert!(x.abs_diff(218) <= 2 && y.abs_diff(218) <= 2, "{x} {y}");
             assert!(z.abs_diff(128) <= 1, "{z}");
@@ -1426,7 +1483,12 @@ mod tests {
         );
         in_frame(&runtime, &store, 1, |ctx| {
             let mipmapped = image
-                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .mipmapped(
+                    Key::of(&2u8),
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    ctx,
+                )
                 .unwrap();
             let [red, _, _, alpha] = level_one_pixel(&mipmapped, ctx);
             assert!(red.abs_diff(188) <= 2, "{red}");
@@ -1437,11 +1499,16 @@ mod tests {
     /// Red where alpha is 0 beside opaque black, as an opaque material's
     /// base colour holds it.
     fn red_hidden_beside_black() -> ImageData {
-        let pixels = image::RgbaImage::from_vec(2, 1, vec![255, 0, 0, 0, 0, 0, 0, 255]).unwrap();
+        rgba8_image(vec![255, 0, 0, 0, 0, 0, 0, 255], Encoding::SRGB_U8_STRAIGHT)
+    }
+
+    fn rgba8_image(pixels: Vec<u8>, encoding: Encoding) -> ImageData {
+        let width = u32::try_from(pixels.len() / 4).unwrap();
+        let pixels = image::RgbaImage::from_vec(width, 1, pixels).unwrap();
         ImageData::from_cpu(
             Key::of(&1u8),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
-            Encoding::SRGB_U8_STRAIGHT,
+            encoding,
         )
     }
 
@@ -1453,29 +1520,61 @@ mod tests {
         }
     }
 
+    /// The two pixels of `image` once its alpha is removed as `alpha_removal`
+    /// says.
+    fn without_alpha(image: ImageData, alpha_removal: AlphaRemoval) -> [[u8; 4]; 2] {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let mut pixels = [[0; 4]; 2];
+        in_frame(&runtime, &store, 1, |ctx| {
+            let opaque = image
+                .converted_to(&srgb_u8_opaque(), alpha_removal, Key::of(&2u8), ctx)
+                .unwrap();
+            let cpu = opaque.to_cpu_image_rgba8(ctx).unwrap();
+            pixels = [cpu.get_pixel(0, 0).0, cpu.get_pixel(1, 0).0];
+        });
+        pixels
+    }
+
+    /// By default a colour loses its alpha as it shows over black, whether
+    /// held straight or premultiplied: half-transparent red is half as
+    /// bright, transparent red black.
+    #[test]
+    fn removing_alpha_composites_over_black_by_default() {
+        let composited = [[128, 0, 0, 255], [0, 0, 0, 255]];
+        let straight = rgba8_image(
+            vec![255, 0, 0, 128, 255, 0, 0, 0],
+            Encoding::SRGB_U8_STRAIGHT,
+        );
+        assert_eq!(without_alpha(straight, AlphaRemoval::default()), composited);
+        let premultiplied = rgba8_image(
+            vec![128, 0, 0, 128, 0, 0, 0, 0],
+            Encoding::SRGB_U8_PREMULTIPLIED,
+        );
+        assert_eq!(
+            without_alpha(premultiplied, AlphaRemoval::default()),
+            composited
+        );
+    }
+
     /// Dropping a straight alpha keeps the colour where alpha was 0.
     #[test]
     fn dropping_alpha_keeps_the_straight_colour() {
-        let runtime = Runtime::new_headless().unwrap();
-        let store = CacheStore::default();
-        in_frame(&runtime, &store, 1, |ctx| {
-            let opaque = red_hidden_beside_black()
-                .converted_to(&srgb_u8_opaque(), Key::of(&2u8), ctx)
-                .unwrap();
-            let pixel = opaque.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
-            assert_eq!(pixel, [255, 0, 0, 255]);
-        });
+        let [hidden_red, black] = without_alpha(red_hidden_beside_black(), AlphaRemoval::Drop);
+        assert_eq!(hidden_red, [255, 0, 0, 255]);
+        assert_eq!(black, [0, 0, 0, 255]);
     }
 
-    /// A level of colours without alpha averages them as they are: the red
-    /// alpha hid is half the light, not premultiplied away into black.
+    /// A level of colours whose alpha is dropped averages them as they are:
+    /// the red alpha hid is half the light, not premultiplied away into
+    /// black.
     #[test]
     fn a_mip_level_without_alpha_averages_plainly() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let mipmapped = red_hidden_beside_black()
-                .mipmapped(Key::of(&2u8), &srgb_u8_opaque(), ctx)
+                .mipmapped(Key::of(&2u8), &srgb_u8_opaque(), AlphaRemoval::Drop, ctx)
                 .unwrap();
             let [red, green, _, alpha] = level_one_pixel(&mipmapped, ctx);
             assert!(red.abs_diff(188) <= 2, "{red}");
@@ -1496,7 +1595,9 @@ mod tests {
             alpha: AlphaEncoding::Premultiplied,
         };
         in_frame(&runtime, &store, 1, |ctx| {
-            let mipmapped = red(1).mipmapped(Key::of(&2u8), &linear, ctx).unwrap();
+            let mipmapped = red(1)
+                .mipmapped(Key::of(&2u8), &linear, AlphaRemoval::default(), ctx)
+                .unwrap();
             assert_eq!(mipmapped.encoding(), &linear);
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float);
@@ -1546,7 +1647,12 @@ mod tests {
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let mipmapped = red(1)
-                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .mipmapped(
+                    Key::of(&2u8),
+                    &Encoding::SRGB_U8_STRAIGHT,
+                    AlphaRemoval::default(),
+                    ctx,
+                )
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             let written = mipmapped
