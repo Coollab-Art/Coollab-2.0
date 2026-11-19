@@ -1,6 +1,7 @@
 use crate::{Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
+use std::ops::Range;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
@@ -123,7 +124,8 @@ pub struct Member {
 pub enum MemberMatch<'a> {
     Found(&'a Member),
     Missing,
-    /// Several members play the role: the consumer must name one by id.
+    /// Several members play the role: none matches, not even one with the
+    /// id asked.
     Ambiguous,
 }
 
@@ -146,30 +148,6 @@ impl SlotType {
             bundle,
             optional: false,
         }
-    }
-
-    /// A Table: `columns`, buffers sharing one length, and `values` that
-    /// apply to the whole table (a sample rate). Errors on a column that is
-    /// no buffer, or a value that is no single value.
-    pub fn table(columns: Vec<Member>, values: Vec<Member>) -> Result<Self> {
-        if let Some(column) = columns.iter().find(|column| {
-            column
-                .slot_type
-                .as_simple()
-                .is_none_or(|simple| simple.shape() != Shape::Buffer)
-        }) {
-            return Err(user_error!("the column `{}` of a Table is no buffer", column.id));
-        }
-        if let Some(value) = values.iter().find(|value| value.slot_type.single_kind().is_none()) {
-            return Err(user_error!(
-                "`{}`, a value of a whole Table, is no single value",
-                value.id
-            ));
-        }
-        Ok(SlotType::bundle(Bundle::new(
-            columns.into_iter().chain(values).collect(),
-            true,
-        )?))
     }
 
     /// The kind of a single value, wrapped or not; `None` for a shaped type
@@ -215,7 +193,8 @@ impl SlotType {
     /// conversion, so the user graph plugs it without asking. The compiled
     /// graph still spells the conversion out. A Bundle is a subtype of one
     /// whose every member it has, found by role or else by id, each a
-    /// subtype of the member it is found for: extra members are ignored.
+    /// subtype of the member it is found for: extra members are ignored. One
+    /// whose members share an extent takes only a Bundle promising it too.
     pub fn is_subtype_of(&self, other: &SlotType) -> bool {
         match (self, other) {
             (SlotType::Simple(simple), SlotType::Simple(other)) => simple.is_subtype_of(other),
@@ -227,10 +206,16 @@ impl SlotType {
                 },
             ) => {
                 (!optional || *other_optional)
-                    && other.members.iter().all(|wanted| match bundle.find(wanted) {
-                        MemberMatch::Found(member) => member.slot_type.is_subtype_of(&wanted.slot_type),
-                        MemberMatch::Missing | MemberMatch::Ambiguous => false,
-                    })
+                    && (!other.shared_extent || bundle.shared_extent)
+                    && other
+                        .members
+                        .iter()
+                        .all(|wanted| match bundle.find(wanted) {
+                            MemberMatch::Found(member) => {
+                                member.slot_type.is_subtype_of(&wanted.slot_type)
+                            }
+                            MemberMatch::Missing | MemberMatch::Ambiguous => false,
+                        })
             }
             (SlotType::Simple(_), SlotType::Bundle { .. })
             | (SlotType::Bundle { .. }, SlotType::Simple(_)) => false,
@@ -288,8 +273,9 @@ impl SlotType {
     /// For each of `wanted`'s leaves, the index among `self`'s leaves of the
     /// one standing for it: its members found as [`Self::is_subtype_of`]
     /// finds them, by role or else by id, at every depth. `None` when a
-    /// member is missing or ambiguous, or a simple type meets a Bundle. The
-    /// leaves' own types are not compared.
+    /// member is missing or ambiguous, a simple type meets a Bundle, or
+    /// `wanted` shares an extent where `self` does not. The leaves' own types
+    /// are not compared. The one structural match a Bundle is read through.
     pub fn leaves_standing_for(&self, wanted: &SlotType) -> Option<Vec<usize>> {
         let mut indices = Vec::new();
         self.push_leaves_standing_for(wanted, 0, &mut indices)?;
@@ -308,19 +294,17 @@ impl SlotType {
                 Some(())
             }
             (SlotType::Bundle { bundle, .. }, SlotType::Bundle { bundle: wanted, .. }) => {
+                if wanted.shared_extent && !bundle.shared_extent {
+                    return None;
+                }
                 for wanted_member in &wanted.members {
                     let MemberMatch::Found(found) = bundle.find(wanted_member) else {
                         return None;
                     };
-                    let offset: usize = bundle
-                        .members
-                        .iter()
-                        .take_while(|member| member.id != found.id)
-                        .map(|member| member.slot_type.leaf_count())
-                        .sum();
+                    let range = bundle.leaf_range(&found.id)?;
                     found.slot_type.push_leaves_standing_for(
                         &wanted_member.slot_type,
-                        first_leaf + offset,
+                        first_leaf + range.start,
                         indices,
                     )?;
                 }
@@ -348,6 +332,19 @@ impl MemberPath {
         let mut ids = self.0.clone();
         ids.push(member.clone());
         Self(ids)
+    }
+
+    /// `self`, then `rest`.
+    pub fn joined(&self, rest: &MemberPath) -> Self {
+        let mut ids = self.0.clone();
+        ids.extend_from_slice(&rest.0);
+        Self(ids)
+    }
+
+    /// Its outermost member, and the path from there; `None` for the root.
+    pub fn split_first(&self) -> Option<(&SlotId, MemberPath)> {
+        let (first, rest) = self.0.split_first()?;
+        Some((first, Self(rest.to_vec())))
     }
 
     /// Outermost first.
@@ -555,9 +552,31 @@ impl Bundle {
         })
     }
 
-    /// What [`Self::new`] has already verified, as members built from slots
-    /// it verified (`BundleContract`).
-    pub(crate) fn verified(members: Vec<Member>, shared_extent: bool) -> Self {
+    /// A Table: `columns`, buffers sharing one length, and `table_wide`
+    /// members that apply to the whole Table (a sample rate). Errors on a
+    /// column that is not a buffer, or a table-wide member that is not a
+    /// single value.
+    pub fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<Self> {
+        if let Some(column) = columns.iter().find(|column| !is_column(&column.slot_type)) {
+            return Err(user_error!(
+                "the column `{}` of a Table is not a buffer",
+                column.id
+            ));
+        }
+        if let Some(value) = table_wide
+            .iter()
+            .find(|value| value.slot_type.single_kind().is_none())
+        {
+            return Err(user_error!(
+                "`{}`, a value of a whole Table, is not a single value",
+                value.id
+            ));
+        }
+        Bundle::new(columns.into_iter().chain(table_wide).collect(), true)
+    }
+
+    /// Members `BundleContract::new` already verified through [`Self::new`].
+    pub(crate) fn from_verified_members(members: Vec<Member>, shared_extent: bool) -> Self {
         Self {
             members,
             shared_extent,
@@ -568,11 +587,35 @@ impl Bundle {
         &self.members
     }
 
+    /// Its buffer members: a Table's columns.
+    pub fn columns(&self) -> impl Iterator<Item = &Member> {
+        self.members
+            .iter()
+            .filter(|member| is_column(&member.slot_type))
+    }
+
+    /// Where the leaves of the member `id` sit among the Bundle's own
+    /// (`SlotType::leaves`); `None` when it has no such member.
+    pub fn leaf_range(&self, id: &SlotId) -> Option<Range<usize>> {
+        let mut start = 0;
+        for member in &self.members {
+            let count = member.slot_type.leaf_count();
+            if &member.id == id {
+                return Some(start..start + count);
+            }
+            start += count;
+        }
+        None
+    }
+
     /// The member standing for `wanted`: the one playing its role when it
     /// has one, else the one with its id.
     pub fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
-            let mut playing = self.members.iter().filter(|member| member.role.as_ref() == Some(role));
+            let mut playing = self
+                .members
+                .iter()
+                .filter(|member| member.role.as_ref() == Some(role));
             match (playing.next(), playing.next()) {
                 (Some(member), None) => return MemberMatch::Found(member),
                 (Some(_), Some(_)) => return MemberMatch::Ambiguous,
@@ -588,6 +631,13 @@ impl Bundle {
     pub fn has_shared_extent(&self) -> bool {
         self.shared_extent
     }
+}
+
+/// A buffer, wrapped or not.
+fn is_column(slot_type: &SlotType) -> bool {
+    slot_type
+        .as_simple()
+        .is_some_and(|simple| simple.shape() == Shape::Buffer)
 }
 
 impl TypeKind {
@@ -730,6 +780,10 @@ mod tests {
         Some(Role::Element(ElementRole::Position))
     }
 
+    fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<SlotType> {
+        Bundle::table(columns, table_wide).map(SlotType::bundle)
+    }
+
     #[test]
     fn a_bundle_has_members_with_distinct_ids() {
         assert!(Bundle::new(vec![], false).is_err());
@@ -749,23 +803,32 @@ mod tests {
     /// found by role whatever their ids.
     #[test]
     fn a_bundle_matches_a_superset_of_members_by_role() {
-        let particles = SlotType::table(
+        let particles = table(
             vec![
                 column("where", TypeKind::Position2D, position()),
-                column("speed", TypeKind::Displacement2D, Some(Role::Element(ElementRole::Velocity))),
+                column(
+                    "speed",
+                    TypeKind::Displacement2D,
+                    Some(Role::Element(ElementRole::Velocity)),
+                ),
             ],
             vec![],
         )
         .unwrap();
-        let positions = SlotType::table(vec![column("position", TypeKind::Vector2, position())], vec![]).unwrap();
+        let positions = table(
+            vec![column("position", TypeKind::Vector2, position())],
+            vec![],
+        )
+        .unwrap();
         assert!(particles.is_subtype_of(&positions));
         assert!(!positions.is_subtype_of(&particles));
     }
 
-    /// Two members playing the role leave the match to the id.
+    /// Two members playing the role match nothing, even when one has the id
+    /// asked.
     #[test]
     fn an_ambiguous_role_matches_nothing() {
-        let two_positions = SlotType::table(
+        let two_positions = table(
             vec![
                 column("a", TypeKind::Position2D, position()),
                 column("b", TypeKind::Position2D, position()),
@@ -773,15 +836,21 @@ mod tests {
             vec![],
         )
         .unwrap();
-        let positions = SlotType::table(vec![column("a", TypeKind::Position2D, position())], vec![]).unwrap();
+        let positions = table(vec![column("a", TypeKind::Position2D, position())], vec![]).unwrap();
         assert!(!two_positions.is_subtype_of(&positions));
     }
 
     #[test]
     fn a_nested_bundle_matches_by_its_members() {
-        let vertices = |columns| SlotType::table(columns, vec![]).unwrap();
+        let vertices = |columns| table(columns, vec![]).unwrap();
         let mesh = |vertex_columns| {
-            SlotType::bundle(Bundle::new(vec![member("vertices", vertices(vertex_columns), None)], false).unwrap())
+            SlotType::bundle(
+                Bundle::new(
+                    vec![member("vertices", vertices(vertex_columns), None)],
+                    false,
+                )
+                .unwrap(),
+            )
         };
         let full = mesh(vec![
             column("position", TypeKind::Position3D, position()),
@@ -790,6 +859,39 @@ mod tests {
         let wanted = mesh(vec![column("position", TypeKind::Position3D, position())]);
         assert!(full.is_subtype_of(&wanted));
         assert!(!wanted.is_subtype_of(&full));
+    }
+
+    /// Columns of one length are a promise a Bundle of loose buffers does not
+    /// make: it plugs into no Table, though a Table plugs into it.
+    #[test]
+    fn a_bundle_sharing_an_extent_takes_only_one_sharing_it() {
+        let columns = || vec![column("a", TypeKind::Number, None)];
+        let shared = table(columns(), vec![]).unwrap();
+        let loose = SlotType::bundle(Bundle::new(columns(), false).unwrap());
+        assert!(!loose.is_subtype_of(&shared));
+        assert!(shared.is_subtype_of(&loose));
+        assert_eq!(loose.leaves_standing_for(&shared), None);
+        assert_eq!(shared.leaves_standing_for(&loose), Some(vec![0]));
+    }
+
+    /// A member's leaves start past those of the members before it, a nested
+    /// Bundle counting all of its own.
+    #[test]
+    fn the_leaves_of_a_member_follow_those_before_it() {
+        let pair = SlotType::bundle(
+            Bundle::new(vec![image_member("x"), image_member("y")], false).unwrap(),
+        );
+        let bundle = Bundle::new(
+            vec![member("pair", pair, None), image_member("after")],
+            false,
+        )
+        .unwrap();
+        assert_eq!(bundle.leaf_range(&SlotId::new("pair").unwrap()), Some(0..2));
+        assert_eq!(
+            bundle.leaf_range(&SlotId::new("after").unwrap()),
+            Some(2..3)
+        );
+        assert_eq!(bundle.leaf_range(&SlotId::new("missing").unwrap()), None);
     }
 
     fn image_member(id: &str) -> Member {
@@ -839,8 +941,9 @@ mod tests {
             )
             .unwrap(),
         );
-        let wanted =
-            SlotType::bundle(Bundle::new(vec![image_member("b"), image_member("a")], false).unwrap());
+        let wanted = SlotType::bundle(
+            Bundle::new(vec![image_member("b"), image_member("a")], false).unwrap(),
+        );
         assert_eq!(produced.leaves_standing_for(&wanted), Some(vec![2, 0]));
         assert_eq!(wanted.leaves_standing_for(&produced), None);
         assert_eq!(produced.leaves_standing_for(&SlotType::IMAGE), None);
@@ -869,7 +972,7 @@ mod tests {
         let buffer = column("buffer", TypeKind::Number, None);
         assert!(Bundle::new(vec![image.clone(), buffer.clone()], true).is_err());
         assert!(Bundle::new(vec![image, buffer], false).is_ok());
-        assert!(SlotType::table(vec![member("image", SlotType::IMAGE, None)], vec![]).is_err());
+        assert!(table(vec![member("image", SlotType::IMAGE, None)], vec![]).is_err());
     }
 
     #[test]

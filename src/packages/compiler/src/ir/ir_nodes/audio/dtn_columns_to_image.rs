@@ -1,9 +1,9 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{Bundle, Role, Shape, SlotType, TypeKind};
-use utils::{Result, ResultExt, user_error};
+use utils::{Result, ResultExt, internal_error, user_error};
 
 /// Uploads the channel columns of a Bundle (an audio Table, or what was
 /// computed per channel) to a texture so they can bind as an image, one row
@@ -19,12 +19,14 @@ pub struct DtnColumnsToImage {
 
 impl DtnColumnsToImage {
     /// Reads the members of `producer`, a Bundle, that play a channel role:
-    /// each a `Buffer<Number>`, or a single Number, a column of one. Errors
+    /// each a `Buffer<Number>`, or a single Number, a row of one. Errors
     /// when it has none, or one of another type.
-    pub fn of_channels(producer: &DataType) -> Result<Self> {
-        let bundle = match producer.as_slot() {
-            Some(SlotType::Bundle { bundle, .. }) => bundle,
-            _ => return Err(user_error!("an image of channels is made of a Bundle, not a {producer}")),
+    pub fn of_channels(producer: OutputPin<TypedAtConstruction>) -> Result<Self> {
+        let produced = producer.data_type();
+        let Some(SlotType::Bundle { bundle, .. }) = produced.as_slot() else {
+            return Err(internal_error!(
+                "an image of channels is made of a Bundle, not a {produced}"
+            ));
         };
         let channels: Vec<_> = bundle
             .members()
@@ -32,24 +34,30 @@ impl DtnColumnsToImage {
             .filter(|member| matches!(member.role, Some(Role::Channel(_))))
             .cloned()
             .collect();
-        if let Some(member) = channels.iter().find(|member| !is_number_column(&member.slot_type)) {
+        if let Some(member) = channels
+            .iter()
+            .find(|member| !is_number_row(&member.slot_type))
+        {
             return Err(user_error!(
                 "the channel `{}` is a {}, not numbers to make an image of",
                 member.id,
                 member.slot_type
             ));
         }
-        let columns = Bundle::new(channels, bundle.has_shared_extent())
+        let channels = Bundle::new(channels, bundle.has_shared_extent())
             .context("an image of channels needs channels")?;
+        let mut columns =
+            InputPin::new_typed("columns", DataType::Slot(SlotType::bundle(channels)));
+        columns.connect(producer)?;
         Ok(Self {
             label: None,
-            columns: InputPin::new_typed("columns", DataType::Slot(SlotType::bundle(columns))),
+            columns,
         })
     }
 }
 
 /// A `Buffer<Number>`, or a single Number.
-fn is_number_column(slot_type: &SlotType) -> bool {
+fn is_number_row(slot_type: &SlotType) -> bool {
     slot_type.as_simple().is_some_and(|simple| {
         *simple.kind() == TypeKind::Number
             && matches!(simple.shape(), Shape::Buffer | Shape::Single)

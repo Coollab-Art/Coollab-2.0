@@ -461,3 +461,26 @@ impl fmt::Display for DataType {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slots::{Bundle, Member, SlotId};
+
+    /// A Table's columns share one length; a Bundle of loose buffers makes
+    /// no such promise, so it does not plug where a Table is asked.
+    #[test]
+    fn a_bundle_plugs_where_a_shared_extent_is_asked_only_if_it_shares_one() {
+        let column = || {
+            vec![Member {
+                id: SlotId::new("a").unwrap(),
+                slot_type: DataType::NUMBER_BUFFER.as_slot().unwrap().clone(),
+                role: None,
+            }]
+        };
+        let table = DataType::Slot(SlotType::bundle(Bundle::table(column(), vec![]).unwrap()));
+        let loose = DataType::Slot(SlotType::bundle(Bundle::new(column(), false).unwrap()));
+        assert!(!loose.plugs_into(&table));
+        assert!(table.plugs_into(&loose));
+    }
+}

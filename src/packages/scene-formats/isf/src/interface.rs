@@ -45,7 +45,7 @@ pub(crate) fn interface_of(
     let role_inputs = roles_read(variables_read)
         .into_iter()
         .map(InputSlot::of_inherited_role)
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let taken: Vec<SlotId> = role_inputs
         .iter()
         .map(|slot| slot.contract.id.clone())
@@ -188,7 +188,9 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {
-            return Err(internal_error!("an ISF image or audio input is no value"));
+            return Err(internal_error!(
+                "an ISF image or audio input is not a value"
+            ));
         }
     })
 }
@@ -196,9 +198,9 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::SlotType;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
+    use slots::SlotType;
     use slots::{Archetype, ClockRole};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {

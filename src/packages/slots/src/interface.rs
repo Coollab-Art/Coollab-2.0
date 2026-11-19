@@ -3,7 +3,7 @@ use crate::{
     Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Produces, Role,
     Signature, SimpleType, SlotId,
 };
-use utils::{Result, ResultExt};
+use utils::Result;
 
 /// An input as its author declares it: what binds the compiled code, and
 /// what only the UI reads.
@@ -49,12 +49,13 @@ impl InputSlot {
 
     /// A scene's input of the inherited `role`, named after it, accepting
     /// the 64-bit form a driver gives.
-    pub fn of_inherited_role(role: InheritedRole) -> Result<Self> {
-        let id = SlotId::new(role.slot_id())
-            .internal_context("an inherited role's slot id is not a valid slot id")?;
-        let contract =
-            InputSlotContract::new(id, role.simple_type(), Accepts::only(role.driver_encoding()));
-        Ok(Self::new(contract.with_role(Role::Inherited(role))))
+    pub fn of_inherited_role(role: InheritedRole) -> Self {
+        let contract = InputSlotContract::new(
+            role.slot_id(),
+            role.simple_type(),
+            Accepts::only(role.driver_encoding()),
+        );
+        Self::new(contract.with_role(Role::Inherited(role)))
     }
 }
 

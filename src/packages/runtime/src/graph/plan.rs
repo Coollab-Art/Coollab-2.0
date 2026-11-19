@@ -125,8 +125,8 @@ pub(crate) enum PlannedArgument {
     /// What feeds the op's argument pin at this index
     /// (`Planner::argument_pins`).
     Pin(usize),
-    /// Data the plan made: a channel's buffer, the option's inner value, a
-    /// transition's progress.
+    /// Data the plan made: the option's inner value, a transition's
+    /// progress.
     Data(KeyedData),
     /// An output of one of the op's earlier calls, the call by its position
     /// among them, the output by its index: a transition's scenes.

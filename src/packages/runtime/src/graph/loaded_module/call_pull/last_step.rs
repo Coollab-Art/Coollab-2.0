@@ -177,7 +177,7 @@ impl CallPull<'_> {
         let function = self.function;
         let analysis = &function.analysis;
         self.ops.iter().enumerate().all(|(index, decision)| {
-            if !self.include[index] {
+            if !self.decided_ops[index] {
                 return true;
             }
             let is_current =

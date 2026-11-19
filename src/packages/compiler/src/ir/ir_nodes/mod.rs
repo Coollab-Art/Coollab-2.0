@@ -5,9 +5,9 @@
 //!
 //! Nodes are grouped by domain into the folders below, mirroring the `runtime`
 //! crate's `operations` one-for-one - except `bundle`, whose nodes lower to no
-//! operation. A node is filed by what it *operates on*,
-//! not by what it outputs. A domain earns a folder once it has two files; a lone
-//! node stays here at the root. See `131-IrNode and Operation Folders.md`.
+//! operation. A node is filed by what it *operates on*, not by what it
+//! outputs. A domain earns a folder once it has two files; a lone node stays
+//! here at the root. See `131-IrNode and Operation Folders.md`.
 
 mod audio;
 mod bundle;

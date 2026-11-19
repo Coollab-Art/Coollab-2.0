@@ -88,8 +88,9 @@ fn producer_of_input(
 }
 
 /// Each audio input gets its own audio input node, then an FFT per channel
-/// for audioFFT, or a volume per channel for a MAX of 1. They bind as
-/// textures just like image inputs. See `56-ISF Audio.md`.
+/// for an audioFFT input, or a volume per channel for an audio input whose
+/// MAX is 1. They bind as textures just like image inputs. See
+/// `56-ISF Audio.md`.
 pub(super) fn add_isf_audio_inputs(
     isf: &isf::ParsedIsf,
     code_builder: &mut ShaderCodeBuilder,
@@ -200,13 +201,13 @@ fn add_audio_node(
     // recompile with: the device opens once a simulation leases it, after
     // compiling. A mono device feeds both columns (`OpAudioInput`), which
     // samples as the one row the ISF reference gives it.
-    let channels = vec![ChannelRole::Left, ChannelRole::Right];
+    let channels = [ChannelRole::Left, ChannelRole::Right];
 
     let audio = match kind {
         // The FFT reads the full input window (no downsampling), and runs on
         // each channel.
         AudioNodeKind::Fft => {
-            let capture = add_audio_input(graph, name, channels, default_input_duration, None)?;
+            let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
             for_each_column(
                 graph,
                 capture,
@@ -216,7 +217,7 @@ fn add_audio_node(
         // The RMS of each channel: a 1-pixel-wide texture, one row per
         // channel.
         AudioNodeKind::Volume => {
-            let capture = add_audio_input(graph, name, channels, default_input_duration, None)?;
+            let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
             for_each_column(
                 graph,
                 capture,
@@ -226,17 +227,16 @@ fn add_audio_node(
         AudioNodeKind::Waveform => add_audio_input(
             graph,
             name,
-            channels,
+            &channels,
             default_input_duration,
             Some(output_sample_count),
         )?,
     };
 
-    // Audio nodes produce channel columns; a ToImage node makes them a real
-    // Image (type-honest - see `111-Audio as Image Node.md`).
-    let mut to_image = DtnColumnsToImage::of_channels(&audio.data_type())?;
+    // Audio nodes produce channel columns; a `DtnColumnsToImage` makes them a
+    // real Image (type-honest - see `111-Audio as Image Node.md`).
+    let mut to_image = DtnColumnsToImage::of_channels(audio)?;
     to_image.label = Some(format!("Audio texture for '{name}'"));
-    to_image.columns.connect(audio)?;
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image),
@@ -252,7 +252,7 @@ fn add_audio_node(
 fn add_audio_input(
     graph: &mut IrGraph,
     name: &str,
-    channels: Vec<ChannelRole>,
+    channels: &[ChannelRole],
     input_duration: Duration,
     output_sample_count: Option<u32>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -267,9 +267,7 @@ fn for_each_column(
     capture: OutputPin<TypedAtConstruction>,
     body: impl ErasedDataNode + 'static,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut per_column = DtnForEachColumn::new(&capture.data_type(), body)?;
-    per_column.table.connect(capture)?;
-    graph.add_node(per_column)
+    graph.add_node(DtnForEachColumn::new(capture, body)?)
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what

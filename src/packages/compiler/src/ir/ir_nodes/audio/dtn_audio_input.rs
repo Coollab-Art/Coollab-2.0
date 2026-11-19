@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{ChannelRole, Member, Role, Shape, SimpleType, SlotId, SlotType, TypeKind};
+use slots::{Bundle, ChannelRole, Member, Role, Shape, SimpleType, SlotId, SlotType, TypeKind};
 use std::time::Duration;
 use utils::Result;
 
@@ -13,34 +13,39 @@ use utils::Result;
 #[data_node(no_default)]
 pub struct DtnAudioInput {
     pub label: Option<String>,
-    /// The Table's columns, fixed when compiling: a device of another
-    /// layout is laid out onto it.
-    channels: Vec<ChannelRole>,
     /// Length of the audio analysis window.
     pub input_duration: Duration,
     /// How many samples to output (None = all samples from the window).
     pub output_sample_count: Option<u32>,
-    table: SlotType,
+    /// Its columns, fixed when compiling: a device of another layout is
+    /// laid out onto them.
+    table: Bundle,
 }
 
 impl DtnAudioInput {
     /// Errors on no channel, or one listed twice.
     pub fn new(
-        channels: Vec<ChannelRole>,
+        channels: &[ChannelRole],
         input_duration: Duration,
         output_sample_count: Option<u32>,
     ) -> Result<Self> {
         Ok(Self {
             label: None,
-            table: audio_table(&channels)?,
-            channels,
             input_duration,
             output_sample_count,
+            table: audio_table(channels)?,
         })
     }
 
-    pub fn channels(&self) -> &[ChannelRole] {
-        &self.channels
+    /// The channel each column feeds, in the Table's order.
+    pub fn channels(&self) -> Vec<ChannelRole> {
+        self.table
+            .columns()
+            .filter_map(|column| match column.role {
+                Some(Role::Channel(channel)) => Some(channel),
+                _ => None,
+            })
+            .collect()
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -52,7 +57,7 @@ impl DtnAudioInput {
 /// The Table of audio in `channels`: a `Buffer<Number>` column per channel,
 /// playing its role, and the sample rate, `sample_rate`, for the whole
 /// Table.
-pub fn audio_table(channels: &[ChannelRole]) -> Result<SlotType> {
+pub fn audio_table(channels: &[ChannelRole]) -> Result<Bundle> {
     let columns = channels
         .iter()
         .map(|channel| Member {
@@ -66,12 +71,12 @@ pub fn audio_table(channels: &[ChannelRole]) -> Result<SlotType> {
         slot_type: SlotType::single(TypeKind::Frequency),
         role: None,
     };
-    SlotType::table(columns, vec![sample_rate])
+    Bundle::table(columns, vec![sample_rate])
 }
 
 impl DynOutputNode for DtnAudioInput {
     fn data_type(&self) -> DataType {
-        DataType::Slot(self.table.clone())
+        DataType::Slot(SlotType::bundle(self.table.clone()))
     }
 }
 

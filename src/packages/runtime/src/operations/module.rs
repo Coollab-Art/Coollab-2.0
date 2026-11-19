@@ -1,7 +1,7 @@
 //! `Module`: what the compiler emits and the runtime runs - a set of
 //! functions addressed by their content, one of them the entry. A function
 //! never nests another: an op that runs one (a switcher's scene, a state's
-//! initial value, a per-channel body) calls it by id through the
+//! initial value, a `DtnMatchOption` case) calls it by id through the
 //! executor. See `222-Flat Module.md`.
 
 use crate::graph::Key;

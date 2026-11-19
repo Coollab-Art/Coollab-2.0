@@ -134,14 +134,6 @@ impl Function {
         self.outputs.iter().map(|output| output.from)
     }
 
-    /// Label of the operation producing its first output, if any.
-    pub fn first_output_label(&self) -> Option<&str> {
-        match self.outputs.first()?.from {
-            Operand::Op { op, .. } => self.operations.get(op.0)?.user_label(),
-            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => None,
-        }
-    }
-
     pub fn state(&self, id: StateId) -> Result<&StateDeclaration> {
         self.states
             .get(&id)

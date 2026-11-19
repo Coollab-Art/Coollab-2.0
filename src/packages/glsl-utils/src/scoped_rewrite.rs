@@ -429,7 +429,7 @@ mod tests {
             !read.contains("TIME") && !read.contains("FRAMEINDEX"),
             "{read:?}"
         );
-        assert!(!read.contains("x"), "a swizzle is no variable: {read:?}");
+        assert!(!read.contains("x"), "a swizzle is not a variable: {read:?}");
     }
 
     #[test]

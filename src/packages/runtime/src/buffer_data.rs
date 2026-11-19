@@ -1,3 +1,4 @@
+use derivative::Derivative;
 use slots::{Encoding, FloatWidth, IntWidth};
 use std::sync::Arc;
 use utils::{Result, internal_error};
@@ -6,11 +7,13 @@ use utils::{Result, internal_error};
 /// the encoding each is stored in, as a runtime tag (as `ImageData` carries
 /// its `Encoding`). Which kind it holds is its slot type's, checked at
 /// compile time; the tag is what reading it checks. Cloning shares the
-/// elements.
-#[derive(Clone)]
+/// elements, which `{:?}` leaves out: a buffer reaches it through pin-mismatch
+/// error messages.
+#[derive(Clone, Derivative)]
+#[derivative(Debug)]
 pub struct BufferData {
     encoding: Encoding,
-    len: usize,
+    #[derivative(Debug = "ignore")]
     elements: Arc<dyn ElementBytes>,
 }
 
@@ -45,11 +48,16 @@ impl BufferElement for u32 {
 /// element type its tag names, so the bytes are aligned for it.
 trait ElementBytes: Send + Sync {
     fn bytes(&self) -> &[u8];
+    /// How many elements, not bytes.
+    fn len(&self) -> usize;
 }
 
 impl<T: BufferElement> ElementBytes for Vec<T> {
     fn bytes(&self) -> &[u8] {
         bytemuck::cast_slice(self)
+    }
+    fn len(&self) -> usize {
+        Vec::len(self)
     }
 }
 
@@ -57,7 +65,6 @@ impl BufferData {
     pub fn new<T: BufferElement>(elements: Vec<T>) -> Self {
         Self {
             encoding: T::ENCODING,
-            len: elements.len(),
             elements: Arc::new(elements),
         }
     }
@@ -67,11 +74,11 @@ impl BufferData {
     }
 
     pub fn len(&self) -> usize {
-        self.len
+        self.elements.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.len == 0
+        self.len() == 0
     }
 
     /// Its elements, read as `T`. Reading them in another encoding than
@@ -86,24 +93,15 @@ impl BufferData {
             ));
         }
         bytemuck::try_cast_slice(self.elements.bytes()).map_err(|error| {
-            internal_error!("a buffer of {:?} is not laid out as one: {error}", self.encoding)
+            internal_error!(
+                "a buffer of {:?} is not laid out as one: {error}",
+                self.encoding
+            )
         })
     }
 
     pub fn bytes(&self) -> &[u8] {
         self.elements.bytes()
-    }
-}
-
-/// Prints the encoding and the length rather than the elements: a buffer
-/// reaches `{:?}` through pin-mismatch error messages.
-impl std::fmt::Debug for BufferData {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "BufferData({} of {:?})",
-            self.len, self.encoding
-        )
     }
 }
 

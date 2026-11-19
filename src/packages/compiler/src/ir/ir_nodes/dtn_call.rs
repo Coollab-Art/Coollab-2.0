@@ -8,14 +8,11 @@ use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
 /// one input pin per input slot of its callee and one output per output
-/// slot, wired like any node's. A Bundle slot is one pin, lowered to one
-/// parameter or function output per simple part (`SlotType::leaves`), the
-/// argument's parts picked from its producer's by member
-/// (`SlotType::leaves_standing_for`). Its callee compiles when the graph
-/// holding the call does, in a
-/// task of its own; codegen then links the callee's module into the one
-/// being built: its functions are added once whatever calls them, and each
-/// call keeps its own state. See `224-Scenes as Called Functions.md`.
+/// slot, wired like any node's, a Bundle slot included. Its callee compiles
+/// when the graph holding the call does, in a task of its own; codegen then
+/// links the callee's module into the one being built: its functions are
+/// added once whatever calls them, and each call keeps its own state. See
+/// `224-Scenes as Called Functions.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnCall {

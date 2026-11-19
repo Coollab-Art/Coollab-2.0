@@ -12,7 +12,7 @@ use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
 pub fn role_input(role: &InheritedRole) -> InputPin<TypedAtConstruction> {
-    InputPin::new_typed(role.slot_id(), DataType::Slot(role.slot_type()))
+    InputPin::new_typed(role.slot_id().as_str(), DataType::Slot(role.slot_type()))
         .with_role(Role::Inherited(role.clone()))
 }
 

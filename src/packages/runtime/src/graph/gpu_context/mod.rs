@@ -151,27 +151,11 @@ pub enum CallOutcome {
     Pending,
 }
 
-impl CallOutcome {
-    /// Its first output, which a callee returning one value computes: `None`
-    /// while pending.
-    pub fn into_first(self) -> Result<Option<KeyedData>> {
-        match self {
-            CallOutcome::Outputs(outputs) => outputs
-                .into_iter()
-                .next()
-                .flatten()
-                .internal_context("the called function returns nothing")
-                .map(Some),
-            CallOutcome::Pending => Ok(None),
-        }
-    }
-}
-
 /// What an op whose outputs are the call's returns.
 impl From<CallOutcome> for ExecuteOutcome {
     fn from(outcome: CallOutcome) -> Self {
         match outcome {
-            CallOutcome::Outputs(outputs) => ExecuteOutcome::Partial(
+            CallOutcome::Outputs(outputs) => ExecuteOutcome::ReadyExceptUnread(
                 outputs
                     .into_iter()
                     .map(|output| output.map(|output| output.data))
@@ -206,11 +190,6 @@ impl<'a> GpuContext<'a> {
     /// to put back.
     pub(crate) fn into_unmade_calls(self) -> (Vec<DecidedCall<'a>>, StateAccess<'a>) {
         (self.calls.calls, self.scope.state)
-    }
-
-    /// How many calls the op's plan decided.
-    pub fn planned_call_count(&self) -> usize {
-        self.calls.calls.len()
     }
 
     /// Makes the call whose outputs are the op's, as its plan says

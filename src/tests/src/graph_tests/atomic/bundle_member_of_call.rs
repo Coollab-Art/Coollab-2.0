@@ -19,7 +19,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         unreachable!("a Bundle contract is a Bundle");
     };
     let interface = Interface {
-        inputs: vec![InputSlot::of_inherited_role(InheritedRole::render_size())?],
+        inputs: vec![InputSlot::of_inherited_role(InheritedRole::render_size())],
         outputs: vec![OutputSlot::new(OutputSlotContract::bundle(
             SlotId::new("images")?,
             images,

@@ -259,7 +259,7 @@ impl KeyedData {
 pub struct KeyedOutputs {
     pub key: Key,
     /// `None` for one its op did not compute, read by nothing under this key:
-    /// a call's output its caller does not read (`ExecuteOutcome::Partial`).
+    /// a call's output its caller does not read (`ExecuteOutcome::ReadyExceptUnread`).
     pub outputs: Vec<Option<Data>>,
     /// What degrades the outputs without failing them, read by whoever
     /// shows them: it goes away with its cause, since an output computed

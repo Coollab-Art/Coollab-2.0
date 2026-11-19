@@ -38,7 +38,7 @@ enum CallOutputsRead {
     Every,
     /// Those of its op's outputs read this pull: the call whose outputs are
     /// its op's (`Planned::Calls::output`).
-    TheOps,
+    ReadByItsOp,
 }
 
 /// An argument of a decided call: a planned one, its pin resolved.
@@ -61,6 +61,15 @@ enum CallState<'a> {
     Made(Option<CallOutputs>),
 }
 
+/// What a call's outputs are keyed by, once it is decided.
+enum DecidedOutputKeys {
+    /// Pending before it was decided, an earlier call it reads pending: no
+    /// output has a key yet.
+    AllPending,
+    /// One per output of its callee.
+    PerOutput(Vec<DecidedOutputKey>),
+}
+
 /// What one of a call's outputs is keyed by, once the call is decided.
 enum DecidedOutputKey {
     Keyed(Key),
@@ -78,35 +87,35 @@ impl DecidedCall<'_> {
         }
     }
 
-    /// What each of its outputs is keyed by; one `Pending` alone for a call
-    /// pending before it was decided, an earlier call it reads pending.
-    fn output_keys(&self, shared: &SharedContext<'_>) -> Vec<DecidedOutputKey> {
+    fn output_keys(&self, shared: &SharedContext<'_>) -> DecidedOutputKeys {
         match &self.state {
-            CallState::Decided(pull) => pull.decided_output_keys(shared),
-            CallState::Made(None) => vec![DecidedOutputKey::Pending],
-            CallState::Made(Some(outputs)) => outputs
-                .iter()
-                .map(|output| match output {
-                    Some(output) => DecidedOutputKey::Keyed(output.key),
-                    None => DecidedOutputKey::Unread,
-                })
-                .collect(),
+            CallState::Decided(pull) => {
+                DecidedOutputKeys::PerOutput(pull.decided_output_keys(shared))
+            }
+            CallState::Made(None) => DecidedOutputKeys::AllPending,
+            CallState::Made(Some(outputs)) => DecidedOutputKeys::PerOutput(
+                outputs
+                    .iter()
+                    .map(|output| match output {
+                        Some(output) => DecidedOutputKey::Keyed(output.key),
+                        None => DecidedOutputKey::Unread,
+                    })
+                    .collect(),
+            ),
         }
     }
 
     /// What its output at `output` is keyed by.
     fn output_key(&self, output: usize, shared: &SharedContext<'_>) -> DecidedOutputKey {
-        if let CallState::Made(None) = &self.state {
-            return DecidedOutputKey::Pending;
-        }
-        let mut keys = self.output_keys(shared);
-        if output < keys.len() {
-            keys.swap_remove(output)
-        } else {
-            DecidedOutputKey::Failed(internal_error!(
+        match self.output_keys(shared) {
+            DecidedOutputKeys::AllPending => DecidedOutputKey::Pending,
+            DecidedOutputKeys::PerOutput(mut keys) if output < keys.len() => {
+                keys.swap_remove(output)
+            }
+            DecidedOutputKeys::PerOutput(keys) => DecidedOutputKey::Failed(internal_error!(
                 "a call is read at its output {output}, of {}",
                 keys.len()
-            ))
+            )),
         }
     }
 }
@@ -318,11 +327,11 @@ impl<'a> CallPull<'a> {
             Planned::Calls { calls, output } => (calls, output),
         };
         verify_plan(&calls, output)?;
-        let output_keys = match self.decide_calls(module, op, calls, output, state.reborrow(), shared)
-        {
-            Ok(output_keys) => output_keys,
-            Err(status) => return Ok((status, None)),
-        };
+        let output_keys =
+            match self.decide_calls(module, op, calls, output, state.reborrow(), shared) {
+                Ok(output_keys) => output_keys,
+                Err(status) => return Ok((status, None)),
+            };
         self.ops[op.0].calls.output = output;
         let key = planned_key(op, &self.key_context(shared), choice, &output_keys)?;
         Ok((OpStatus::Current(key), None))
@@ -355,7 +364,7 @@ impl<'a> CallPull<'a> {
         let mut failed = None;
         for (index, call) in calls.into_iter().enumerate() {
             let outputs_read = if output == Some(index) && !read_by_a_call.contains(&index) {
-                CallOutputsRead::TheOps
+                CallOutputsRead::ReadByItsOp
             } else {
                 CallOutputsRead::Every
             };
@@ -364,13 +373,20 @@ impl<'a> CallPull<'a> {
             });
             match call {
                 Ok(call) => {
-                    for key in call.output_keys(shared) {
-                        match key {
-                            DecidedOutputKey::Keyed(key) => output_keys.push(key),
-                            DecidedOutputKey::Unread => output_keys.push(unread_output_key()),
-                            DecidedOutputKey::Pending => pending = true,
-                            DecidedOutputKey::Failed(error) => {
-                                failed.get_or_insert(error);
+                    match call.output_keys(shared) {
+                        DecidedOutputKeys::AllPending => pending = true,
+                        DecidedOutputKeys::PerOutput(keys) => {
+                            for key in keys {
+                                match key {
+                                    DecidedOutputKey::Keyed(key) => output_keys.push(key),
+                                    DecidedOutputKey::Unread => {
+                                        output_keys.push(unread_output_key());
+                                    }
+                                    DecidedOutputKey::Pending => pending = true,
+                                    DecidedOutputKey::Failed(error) => {
+                                        failed.get_or_insert(error);
+                                    }
+                                }
                             }
                         }
                     }
@@ -451,11 +467,13 @@ impl<'a> CallPull<'a> {
         } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
         let callee = module.function(function_id)?;
-        let wanted_outputs =
-            WantedOutputs::those(callee.function.outputs.len(), |output| match outputs_read {
+        let wanted_outputs = WantedOutputs::from_predicate(
+            callee.function.outputs.len(),
+            |output| match outputs_read {
                 CallOutputsRead::Every => true,
-                CallOutputsRead::TheOps => self.reads_output(op, output),
-            });
+                CallOutputsRead::ReadByItsOp => self.reads_output(op, output),
+            },
+        );
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
             return Ok(pending(arguments));
         };
@@ -703,10 +721,10 @@ impl<'a> CallPull<'a> {
             .collect()
     }
 
-    /// What the output returning what `output` holds is keyed by, once
+    /// What the output returning what `from` holds is keyed by, once
     /// decided.
-    fn decided_output_key(&self, output: Operand, shared: &SharedContext<'_>) -> DecidedOutputKey {
-        match output {
+    fn decided_output_key(&self, from: Operand, shared: &SharedContext<'_>) -> DecidedOutputKey {
+        match from {
             Operand::Op { op, output } => {
                 if self.reused {
                     return match &self.memory.root_outputs[op.0] {
@@ -732,7 +750,7 @@ impl<'a> CallPull<'a> {
                 }
             }
             Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
-                match self.inputs(shared).input_key(output) {
+                match self.inputs(shared).input_key(from) {
                     Ok(key) => DecidedOutputKey::Keyed(key),
                     Err(error) => DecidedOutputKey::Failed(error),
                 }

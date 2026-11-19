@@ -246,7 +246,7 @@ impl Encoding {
                     alpha,
                 })
             }
-            kind => Err(internal_error!("a {kind:?} is no colour")),
+            kind => Err(internal_error!("a {kind:?} is not a colour")),
         }
     }
 

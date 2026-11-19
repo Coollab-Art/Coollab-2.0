@@ -1,8 +1,7 @@
 use crate::{
     Accepts, AlphaEncoding, Archetype, ArchetypePart, Bundle, ColorProduces, Domain, Encoding,
     InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape, Side,
-    SimpleType,
-    SlotId, SlotType, TypeKind,
+    SimpleType, SlotId, SlotType, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -168,9 +167,7 @@ impl InputSlotContract {
             InputContent::Bundle(_) => None,
         }
     }
-}
 
-impl InputSlotContract {
     /// Derived from its content: a Bundle's from its members.
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
@@ -256,9 +253,7 @@ impl OutputSlotContract {
             OutputContent::Bundle(_) => None,
         }
     }
-}
 
-impl OutputSlotContract {
     /// Derived from its content: a Bundle's from its members.
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
@@ -323,7 +318,7 @@ impl<Slot: SlotContract> BundleContract<Slot> {
 
     pub fn slot_type(&self) -> SlotType {
         SlotType::Bundle {
-            bundle: Bundle::verified(
+            bundle: Bundle::from_verified_members(
                 self.members.iter().map(member_of).collect(),
                 self.shared_extent,
             ),
@@ -354,7 +349,11 @@ impl<Slot: SlotContract> TryFrom<BundleContractParts<Slot>> for BundleContract<S
     type Error = utils::Error;
     fn try_from(parts: BundleContractParts<Slot>) -> Result<Self> {
         let bundle = BundleContract::new(parts.members, parts.shared_extent)?;
-        Ok(if parts.optional { bundle.optional() } else { bundle })
+        Ok(if parts.optional {
+            bundle.optional()
+        } else {
+            bundle
+        })
     }
 }
 
@@ -424,7 +423,8 @@ impl Signature {
     }
 
     /// `input`, or a member of it at any depth: a member is verified as an
-    /// input of its own, the inputs it names being the signature's.
+    /// input of its own, the inputs it names being the signature's, but is
+    /// used and compiled as its Bundle is, so it says neither.
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
         match &input.content {
@@ -436,7 +436,8 @@ impl Signature {
             }
             InputContent::Bundle(bundle) => {
                 for member in bundle.members() {
-                    self.verify_input(member)
+                    verify_bundle_member(member)
+                        .and_then(|()| self.verify_input(member))
                         .with_context(|| format!("in member `{}`", member.id))?;
                 }
             }
@@ -519,7 +520,7 @@ impl Signature {
                 "it shares its encoding with `{shared}`, of another kind"
             )),
             None => Err(user_error!(
-                "it shares its encoding with `{shared}`, which is no simple input"
+                "it shares its encoding with `{shared}`, which is not a simple input"
             )),
         }
     }
@@ -536,9 +537,7 @@ impl Signature {
                 verify_unsigned(std::slice::from_ref(encoding), output.domain.as_ref())?;
                 verify_alpha(&output.slot_type, encoding.alpha())
             }
-            Produces::SameAs(slot) | Produces::NamedBy(slot) => {
-                self.verify_reads_inputs([slot])
-            }
+            Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
             Produces::AtRuntime => Ok(()),
             Produces::Color(ColorProduces {
                 space,
@@ -678,6 +677,22 @@ impl Signature {
     }
 }
 
+/// A member is received with its Bundle, whole: whether it is used, and
+/// whether it shapes the code, are the Bundle's.
+fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
+    if member.used_when.is_some() {
+        return Err(
+            user_error!("a Bundle member is used whenever its Bundle is")
+                .fix("put the condition on the Bundle"),
+        );
+    }
+    if member.compile_time {
+        return Err(user_error!("a Bundle member is compiled as its Bundle is")
+            .fix("mark the Bundle as compile-time"));
+    }
+    Ok(())
+}
+
 fn verify_encodings(kind: &TypeKind, declared: &[Encoding]) -> Result<()> {
     if declared.is_empty() {
         return Err(user_error!("it lists no encoding").fix("list the encodings it accepts"));
@@ -769,7 +784,9 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BoolWidth, ClockRole, ColorSpace, ElementRole, FloatWidth, IntWidth, NormalizedWidth};
+    use crate::{
+        BoolWidth, ClockRole, ColorSpace, ElementRole, FloatWidth, IntWidth, NormalizedWidth,
+    };
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -804,7 +821,10 @@ mod tests {
     }
 
     /// `input`, its simple part changed by `change`.
-    fn changed(mut input: InputSlotContract, change: impl FnOnce(&mut SimpleInput)) -> InputSlotContract {
+    fn with_simple(
+        mut input: InputSlotContract,
+        change: impl FnOnce(&mut SimpleInput),
+    ) -> InputSlotContract {
         if let Some(simple) = input.simple_mut() {
             change(simple);
         }
@@ -856,7 +876,7 @@ mod tests {
 
     #[test]
     fn an_encoding_must_store_its_slots_kind() {
-        let wrong = changed(number("radius"), |simple| {
+        let wrong = with_simple(number("radius"), |simple| {
             simple.accepts = Accepts::List(vec![Encoding::Bool(BoolWidth::Native)]);
         });
         assert!(signature(vec![wrong]).verify().is_err());
@@ -864,7 +884,9 @@ mod tests {
 
     #[test]
     fn an_input_accepts_at_least_one_encoding() {
-        let wrong = changed(number("radius"), |simple| simple.accepts = Accepts::List(vec![]));
+        let wrong = with_simple(number("radius"), |simple| {
+            simple.accepts = Accepts::List(vec![])
+        });
         assert!(signature(vec![wrong]).verify().is_err());
     }
 
@@ -948,7 +970,8 @@ mod tests {
                 .verify()
                 .is_err()
         );
-        let number_with_options = changed(number("speed"), |simple| simple.options = vec![fast()]);
+        let number_with_options =
+            with_simple(number("speed"), |simple| simple.options = vec![fast()]);
         assert!(signature(vec![number_with_options]).verify().is_err());
     }
 
@@ -961,7 +984,7 @@ mod tests {
                 SimpleType::single(TypeKind::Integer),
                 Accepts::List(vec![Encoding::Integer(IntWidth::U32)]),
             );
-            changed(count, |simple| simple.domain = domain)
+            with_simple(count, |simple| simple.domain = domain)
         };
         let natural = Domain::NON_NEGATIVE;
         assert!(signature(vec![count(Some(natural))]).verify().is_ok());
@@ -991,14 +1014,14 @@ mod tests {
     #[test]
     fn a_domain_belongs_to_a_numeric_kind_and_inside_its_restriction() {
         let unit = Domain::inclusive(0.0, 1.0).unwrap();
-        let on_toggle = changed(toggle("glow"), |simple| simple.domain = Some(unit));
+        let on_toggle = with_simple(toggle("glow"), |simple| simple.domain = Some(unit));
         assert!(signature(vec![on_toggle]).verify().is_err());
         let normalized = InputSlotContract::new(
             id("amount"),
             SimpleType::single(TypeKind::Normalized),
             Accepts::List(vec![Encoding::Normalized(NormalizedWidth::F32)]),
         );
-        let too_wide = changed(normalized, |simple| {
+        let too_wide = with_simple(normalized, |simple| {
             simple.domain = Some(Domain::inclusive(0.0, 2.0).unwrap());
         });
         assert!(signature(vec![too_wide]).verify().is_err());
@@ -1067,21 +1090,52 @@ mod tests {
         let position = number("x").with_role(Role::Element(ElementRole::Position));
         let bundle = BundleContract::new(vec![position, number("y")], false).unwrap();
         let point = InputSlotContract::bundle(id("point"), bundle);
-        let SlotType::Bundle { bundle: derived, .. } = point.slot_type() else {
+        let SlotType::Bundle {
+            bundle: derived, ..
+        } = point.slot_type()
+        else {
             panic!("a Bundle input has a Bundle type");
         };
         assert_eq!(derived.members().len(), 2);
-        assert_eq!(derived.members()[0].role, Some(Role::Element(ElementRole::Position)));
+        assert_eq!(
+            derived.members()[0].role,
+            Some(Role::Element(ElementRole::Position))
+        );
         assert!(signature(vec![point]).verify().is_ok());
 
-        let wrong_member = changed(number("x"), |simple| simple.accepts = Accepts::List(vec![]));
+        let wrong_member =
+            with_simple(number("x"), |simple| simple.accepts = Accepts::List(vec![]));
         let wrong = BundleContract::new(vec![wrong_member], false).unwrap();
-        assert!(signature(vec![InputSlotContract::bundle(id("point"), wrong)]).verify().is_err());
+        assert!(
+            signature(vec![InputSlotContract::bundle(id("point"), wrong)])
+                .verify()
+                .is_err()
+        );
     }
 
     #[test]
     fn a_bundle_refuses_members_sharing_an_id() {
         assert!(BundleContract::new(vec![number("x"), number("x")], false).is_err());
         assert!(BundleContract::<InputSlotContract>::new(vec![], false).is_err());
+    }
+
+    /// A member arrives with its Bundle: a condition or a compile-time flag
+    /// of its own would mean nothing.
+    #[test]
+    fn a_bundle_member_has_no_condition_and_is_not_compile_time() {
+        let in_point = |member: InputSlotContract| {
+            let bundle = BundleContract::new(vec![member], false).unwrap();
+            signature(vec![
+                toggle("glow"),
+                InputSlotContract::bundle(id("point"), bundle),
+            ])
+        };
+        assert!(in_point(number("x")).verify().is_ok());
+        assert!(in_point(used_when(number("x"), "glow")).verify().is_err());
+        let compile_time = InputSlotContract {
+            compile_time: true,
+            ..number("x")
+        };
+        assert!(in_point(compile_time).verify().is_err());
     }
 }

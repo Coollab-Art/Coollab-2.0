@@ -9,8 +9,8 @@ use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
 use slots::{
     Accepts, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
-    InputSlotContract, IntWidth, Member, SimpleType, SlotType, TypeKind,
-    Interface, OutputSlot, OutputSlotContract, Produces, SlotId,
+    InputSlotContract, IntWidth, Interface, Member, OutputSlot, OutputSlotContract, Produces,
+    SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::num::NonZeroUsize;
 use variables::prelude::VariableId;
@@ -1487,7 +1487,7 @@ fn red_scene() -> (Callee, Interface) {
 
 /// The input a scene filling the render size takes it through.
 fn render_size_slot() -> InputSlot {
-    InputSlot::of_inherited_role(InheritedRole::render_size()).unwrap()
+    InputSlot::of_inherited_role(InheritedRole::render_size())
 }
 
 fn output_slot(id: &str, data_type: DataType) -> OutputSlot {
@@ -1513,9 +1513,12 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let (scene, interface) = red_scene();
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
-        let call = graph.add_forwarding(
-            DtnCall::new("red", interface, scene.clone(), UpdateRate::EveryFrame),
-        );
+        let call = graph.add_forwarding(DtnCall::new(
+            "red",
+            interface,
+            scene.clone(),
+            UpdateRate::EveryFrame,
+        ));
         graph.set_output(call.output_pin().unwrap());
         codegen_blocking(&graph)
     };
@@ -1561,10 +1564,18 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 fn two_calls_of_one_module_link_it_once() {
     let (scene, interface) = red_scene();
     let mut graph = DataGraph::new();
-    let first = graph.add_node(
-        DtnCall::new("first", &interface, scene.clone(), UpdateRate::EveryFrame),
-    );
-    graph.add_node(DtnCall::new("second", &interface, scene, UpdateRate::EveryFrame));
+    let first = graph.add_node(DtnCall::new(
+        "first",
+        &interface,
+        scene.clone(),
+        UpdateRate::EveryFrame,
+    ));
+    graph.add_node(DtnCall::new(
+        "second",
+        &interface,
+        scene,
+        UpdateRate::EveryFrame,
+    ));
     graph.set_output(first.output_pin().unwrap());
     let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
@@ -1723,7 +1734,10 @@ fn member(id: &str, data_type: DataType) -> Member {
 /// A number `a` and an integer `b`.
 fn number_and_integer() -> Bundle {
     Bundle::new(
-        vec![member("a", DataType::NUMBER), member("b", DataType::INTEGER)],
+        vec![
+            member("a", DataType::NUMBER),
+            member("b", DataType::INTEGER),
+        ],
         false,
     )
     .unwrap()
@@ -1793,7 +1807,12 @@ fn a_bundle_output_codegens_to_one_output_per_member() {
 fn reading_one_member_of_a_call_reads_its_output_alone() {
     let (scene, interface) = pair_scene();
     let mut graph = DataGraph::new();
-    let call = graph.add_node(DtnCall::new("pair", &interface, scene, UpdateRate::EveryFrame));
+    let call = graph.add_node(DtnCall::new(
+        "pair",
+        &interface,
+        scene,
+        UpdateRate::EveryFrame,
+    ));
     let b = {
         let mut b = DtnBundleMember::new(number_and_integer(), &slot_id("b")).unwrap();
         b.bundle.connect(call.output_pin().unwrap()).unwrap();

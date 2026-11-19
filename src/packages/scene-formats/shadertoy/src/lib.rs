@@ -120,7 +120,7 @@ fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interf
     let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT)?;
     let mut interface = Interface::image_generator(image_type, Produces::Fixed(encoding))?;
     for role in roles {
-        interface.inputs.push(InputSlot::of_inherited_role(role)?);
+        interface.inputs.push(InputSlot::of_inherited_role(role));
     }
     Ok(interface)
 }

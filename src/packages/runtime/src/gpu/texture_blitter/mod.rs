@@ -48,7 +48,7 @@ impl ColorConversion {
     pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
         let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
             (Some(space), Some(alpha)) => Ok((space, alpha)),
-            _ => Err(internal_error!("{encoding:?} is no colour to convert")),
+            _ => Err(internal_error!("{encoding:?} is not a colour to convert")),
         };
         let ((from_space, from_alpha), (to_space, to_alpha)) = (parts(from)?, parts(to)?);
         let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;

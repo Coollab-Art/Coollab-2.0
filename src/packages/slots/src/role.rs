@@ -48,7 +48,7 @@ pub enum ElementRole {
     /// A multiplier on top of its colour's alpha.
     Opacity,
     /// Survives births and deaths, where an index would shift.
-    ElementId,
+    Id,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -212,13 +212,13 @@ impl InheritedRole {
     }
 
     /// What a slot added to play this role is called.
-    pub fn slot_id(&self) -> &'static str {
+    pub fn slot_id(&self) -> SlotId {
         match self {
             InheritedRole::Clock(role) => role.slot_id(),
-            InheritedRole::CurrentDate => "current_date",
-            InheritedRole::RenderSize { .. } => "render_size",
-            InheritedRole::TickProgress => "tick_progress",
-            InheritedRole::OutputEncoding => "output_encoding",
+            InheritedRole::CurrentDate => SlotId::normalized_from("current_date"),
+            InheritedRole::RenderSize { .. } => SlotId::normalized_from("render_size"),
+            InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
+            InheritedRole::OutputEncoding => SlotId::normalized_from("output_encoding"),
         }
     }
 
@@ -265,14 +265,15 @@ impl ChannelRole {
 }
 
 impl ClockRole {
-    pub fn slot_id(self) -> &'static str {
-        match self {
+    /// What a slot added to play it is called.
+    pub fn slot_id(self) -> SlotId {
+        SlotId::normalized_from(match self {
             ClockRole::CurrentTime => "current_time",
             ClockRole::FrameDelta => "frame_delta",
             ClockRole::FrameIndex => "frame_index",
             ClockRole::FrameRate => "frame_rate",
             ClockRole::TimeJump => "time_jump",
-        }
+        })
     }
 
     pub fn type_kind(self) -> TypeKind {
@@ -298,7 +299,7 @@ impl ClockRole {
 
 impl fmt::Display for InheritedRole {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.slot_id())
+        write!(formatter, "{}", self.slot_id())
     }
 }
 
@@ -315,16 +316,15 @@ impl fmt::Display for Role {
             Role::MotionVectors => formatter.write_str("motion_vectors"),
             Role::Archetype(part) => part.fmt(formatter),
             Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
-            Role::Channel(ChannelRole::Numbered(index)) => write!(formatter, "channel({index})"),
-            Role::Channel(channel) => write!(formatter, "channel.{channel:?}"),
+            Role::Channel(channel) => write!(formatter, "channel.{}", channel.slot_id()),
         }
     }
 }
 
 impl ElementRole {
     /// What a member playing it is called when nothing else names it.
-    pub fn slot_id(self) -> &'static str {
-        match self {
+    pub fn slot_id(self) -> SlotId {
+        SlotId::normalized_from(match self {
             ElementRole::Position => "position",
             ElementRole::Rotation => "rotation",
             ElementRole::Color => "color",
@@ -335,8 +335,8 @@ impl ElementRole {
             ElementRole::Scale => "scale",
             ElementRole::Size => "size",
             ElementRole::Opacity => "opacity",
-            ElementRole::ElementId => "element_id",
-        }
+            ElementRole::Id => "element_id",
+        })
     }
 }
 

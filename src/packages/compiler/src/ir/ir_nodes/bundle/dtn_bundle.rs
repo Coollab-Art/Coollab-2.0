@@ -11,19 +11,31 @@ use slots::{Bundle, SlotType};
 pub struct DtnBundle {
     pub label: Option<String>,
     bundle: Bundle,
+    optional: bool,
     pub(crate) members: Vec<InputPin<TypedAtConstruction>>,
 }
 
 impl DtnBundle {
     pub fn new(bundle: Bundle) -> Self {
+        Self::with_optional(bundle, false)
+    }
+
+    /// An optional Bundle, each of whose member pins is optional.
+    pub fn optional(bundle: Bundle) -> Self {
+        Self::with_optional(bundle, true)
+    }
+
+    fn with_optional(bundle: Bundle, optional: bool) -> Self {
         let members = bundle
             .members()
             .iter()
             .map(|member| {
-                let mut pin = InputPin::new_typed(
-                    member.id.as_str(),
-                    DataType::Slot(member.slot_type.clone()),
-                );
+                let slot_type = if optional {
+                    member.slot_type.clone().optional()
+                } else {
+                    member.slot_type.clone()
+                };
+                let mut pin = InputPin::new_typed(member.id.as_str(), DataType::Slot(slot_type));
                 pin.role = member.role.clone();
                 pin
             })
@@ -31,16 +43,9 @@ impl DtnBundle {
         Self {
             label: None,
             bundle,
+            optional,
             members,
         }
-    }
-
-    pub fn bundle(&self) -> &Bundle {
-        &self.bundle
-    }
-
-    pub(crate) fn members(&self) -> &[InputPin<TypedAtConstruction>] {
-        &self.members
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -51,7 +56,10 @@ impl DtnBundle {
 
 impl DynOutputNode for DtnBundle {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.bundle.clone()))
+        DataType::Slot(SlotType::Bundle {
+            bundle: self.bundle.clone(),
+            optional: self.optional,
+        })
     }
 }
 

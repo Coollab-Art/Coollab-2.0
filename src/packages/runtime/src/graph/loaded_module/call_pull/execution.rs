@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// What running an op gave: one entry per output, `None` for one it did
+/// not compute (a call's unread output), and its warnings.
+type RanOp = (Vec<Option<Data>>, Vec<Error>);
+
 impl CallPull<'_> {
     /// Runs `op`, whose operands are at hand: starts its job, computes its
     /// outputs or makes its placeholder, and publishes what is to be.
@@ -147,7 +151,7 @@ impl CallPull<'_> {
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<(Vec<Option<Data>>, Vec<Error>)>> {
+    ) -> Result<Option<RanOp>> {
         let operation = &self.function.function.operations[op.0];
         let label = || failure_context(operation);
         match operation.runs_as() {
@@ -160,7 +164,7 @@ impl CallPull<'_> {
                     ExecuteOutcome::Ready(outputs) => {
                         Ok(Some((outputs.into_iter().map(Some).collect(), warnings)))
                     }
-                    ExecuteOutcome::Partial(outputs) => Ok(Some((outputs, warnings))),
+                    ExecuteOutcome::ReadyExceptUnread(outputs) => Ok(Some((outputs, warnings))),
                     ExecuteOutcome::Pending => {
                         self.ops[op.0].status = OpStatus::Pending;
                         Ok(None)

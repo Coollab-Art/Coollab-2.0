@@ -4,12 +4,13 @@
 //! ordered execution list, or an `Operand` read on reference: a constant, a
 //! variable, or one of the function's *parameters* (`DtnParameter`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
-//! simple parts' operands (`SlotType::leaves`), a Bundle parameter, output
-//! or call argument to one per part. What the unit calls - a scene a `DtnCall` places,
-//! a gated container's body (a switcher scene, a state's initial value, a
-//! `DtnMatchOption` case) - is a `Callee`, a unit compiled on its own, in a task
-//! of its own, and linked into the module. An unplugged pin is a codegen
-//! error. See `85-IrGraph and OpList.md` and `222-Flat Module.md`.
+//! *parts*, the operands of its simple leaves (`SlotType::leaves`), a Bundle
+//! parameter, output or call argument to one per part. What the unit calls -
+//! a scene a `DtnCall` places, a gated container's body (a switcher scene, a
+//! state's initial value, a `DtnMatchOption` case) - is a `Callee`, a unit
+//! compiled on its own, in a task of its own, and linked into the module. An
+//! unplugged pin is a codegen error. See `85-IrGraph and OpList.md` and
+//! `222-Flat Module.md`.
 
 mod bindings;
 mod lower;
@@ -64,7 +65,6 @@ fn codegen_function(
     let mut codegen = Codegen {
         nodes: &graph.nodes,
         generated: HashMap::new(),
-        output_leaf_counts: HashMap::new(),
         out: Function::default(),
         builder,
         written_states: HashSet::new(),
@@ -81,7 +81,7 @@ fn codegen_function(
     }
     // A Bundle output is one output per simple part.
     for output in &graph.outputs {
-        let parts = codegen.resolve_leaves(output.from)?;
+        let parts = codegen.output_parts(output.from)?;
         let data_types = leaf_data_types(&output.data_type);
         if parts.len() != data_types.len() {
             return Err(internal_error!(
@@ -127,9 +127,6 @@ pub(crate) struct Codegen<'a> {
     /// What each node already lowered to: a producer feeding several
     /// consumers lowers once.
     generated: HashMap<NodeIndex, GeneratedNode>,
-    /// How many simple parts each output of an operation node has, counted
-    /// on its first read: its op's outputs are its parts, in order.
-    output_leaf_counts: HashMap<NodeIndex, Vec<usize>>,
     out: Function,
     /// Where the functions this unit calls are linked.
     builder: &'a mut ModuleBuilder,
@@ -183,10 +180,12 @@ impl Codegen<'_> {
         GeneratedNode::Operation(self.out.add_operation(operation))
     }
 
-    /// The function's parameters from `first`, one per simple part of
-    /// `data_type` (`SlotType::leaves`), which the caller passes, a lone one
-    /// playing `role`. Errors when two nodes read one as two.
-    fn parameters(
+    /// The function's parameters from `first`, one per part of `data_type`
+    /// (`SlotType::leaves`), which the caller passes, a simple one playing
+    /// `role`. A Bundle's parts play no role: only an inherited role is read
+    /// from a parameter, and none is a Bundle. Errors when two nodes read one
+    /// as two.
+    fn parameter_parts(
         &mut self,
         first: usize,
         data_type: &DataType,
@@ -197,8 +196,11 @@ impl Codegen<'_> {
                 self.parameter(first, data_type, role)?,
             ));
         }
-        // A part of a Bundle plays no role of its own: only an inherited role
-        // is read from a parameter, and none is a Bundle.
+        if let Some(role) = role {
+            return Err(internal_error!(
+                "the Bundle parameter {first} plays the {role} role, which no Bundle plays"
+            ));
+        }
         let parts = leaf_data_types(data_type)
             .iter()
             .enumerate()
@@ -271,12 +273,12 @@ impl Codegen<'_> {
         let from = pin
             .from()
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
-        self.resolve_pin_address(from)
+        self.resolve_simple_output(from)
     }
 
-    /// What a simple pin wired to `pin` reads.
-    fn resolve_pin_address(&mut self, pin: OutputPinAddress) -> Result<Operand> {
-        match self.resolve_leaves(pin)?.as_slice() {
+    /// What a simple pin wired to `output` reads.
+    fn resolve_simple_output(&mut self, output: OutputPinAddress) -> Result<Operand> {
+        match self.output_parts(output)?.as_slice() {
             [operand] => Ok(*operand),
             parts => Err(internal_error!(
                 "a simple pin reads an output of {} parts",
@@ -289,13 +291,13 @@ impl Codegen<'_> {
     /// read: picked from its producer's parts, member by member, as `connect`
     /// matched them (`SlotType::leaves_standing_for`), in the order of the
     /// pin's own parts. A member the pin does not ask is not read.
-    pub(crate) fn resolve_parts(&mut self, pin: &dyn InputPinView) -> Result<Vec<Operand>> {
+    pub(crate) fn resolve_input_parts(&mut self, pin: &dyn InputPinView) -> Result<Vec<Operand>> {
         let from = pin
             .from()
             .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
         let wanted = pin.data_type();
         let Some(wanted_slot @ SlotType::Bundle { .. }) = wanted.as_slot() else {
-            return Ok(vec![self.resolve_pin_address(from)?]);
+            return Ok(vec![self.resolve_simple_output(from)?]);
         };
         let produced = self.output_data_type(from)?;
         let standing_for = produced
@@ -307,7 +309,7 @@ impl Codegen<'_> {
                     pin.name()
                 )
             })?;
-        let parts = self.resolve_leaves(from)?;
+        let parts = self.output_parts(from)?;
         standing_for
             .into_iter()
             .map(|index| {
@@ -319,29 +321,29 @@ impl Codegen<'_> {
             .collect()
     }
 
-    /// Every simple part of the output at `pin`: one operand unless it is a
+    /// Every part of the output at `pin`: one operand unless it is a
     /// Bundle.
-    fn resolve_leaves(&mut self, pin: OutputPinAddress) -> Result<Vec<Operand>> {
+    fn output_parts(&mut self, pin: OutputPinAddress) -> Result<Vec<Operand>> {
         match self.resolve_node(pin.node)? {
             GeneratedNode::Operation(op) => {
-                if !self.output_leaf_counts.contains_key(&pin.node) {
-                    let counts = self
-                        .output_specs(pin.node)?
-                        .iter()
-                        .map(|spec| leaf_count(&spec.data_type))
-                        .collect();
-                    self.output_leaf_counts.insert(pin.node, counts);
-                }
-                let counts = self
-                    .output_leaf_counts
-                    .get(&pin.node)
-                    .internal_context("the output parts of a node just counted")?;
-                let count = counts
+                // An op's outputs are its node's outputs' parts, in order: an
+                // output after a Bundle starts past all of the Bundle's.
+                // TODO(Slots) verify that each op outputs as many parts as its
+                // node's output specs hold, once an op can say how many it
+                // outputs (an `OpTraits` property): a node and its op that
+                // disagree shift every output after the first mismatch.
+                let specs = self.output_specs(pin.node)?;
+                let count = specs
                     .get(pin.output)
-                    .copied()
-                    .with_internal_context(|| format!("no output {} at {:?}", pin.output, pin.node))?;
-                // An output after a Bundle starts past all its parts.
-                let first: usize = counts.iter().take(pin.output).sum();
+                    .map(|spec| leaf_count(&spec.data_type))
+                    .with_internal_context(|| {
+                        format!("no output {} at {:?}", pin.output, pin.node)
+                    })?;
+                let first: usize = specs
+                    .iter()
+                    .take(pin.output)
+                    .map(|spec| leaf_count(&spec.data_type))
+                    .sum();
                 Ok((first..first + count)
                     .map(|output| Operand::Op { op, output })
                     .collect())

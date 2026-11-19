@@ -54,8 +54,16 @@ fn reading_outputs(read: &[usize]) -> Arc<Module> {
 /// `first` red, `second` green.
 fn colors() -> Blackboard {
     let mut blackboard = Blackboard::default();
-    set_color(&mut blackboard, "first", ColorValue::new(1.0, 0.0, 0.0, 1.0));
-    set_color(&mut blackboard, "second", ColorValue::new(0.0, 1.0, 0.0, 1.0));
+    set_color(
+        &mut blackboard,
+        "first",
+        ColorValue::new(1.0, 0.0, 0.0, 1.0),
+    );
+    set_color(
+        &mut blackboard,
+        "second",
+        ColorValue::new(0.0, 1.0, 0.0, 1.0),
+    );
     blackboard
 }
 
@@ -123,7 +131,11 @@ fn an_output_nobody_reads_moving_reruns_nothing() {
     let mut simulation = runtime.instantiate(reading_outputs(&[0])).unwrap();
     let mut blackboard = colors();
     step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    set_color(&mut blackboard, "second", ColorValue::new(0.0, 0.0, 1.0, 1.0));
+    set_color(
+        &mut blackboard,
+        "second",
+        ColorValue::new(0.0, 0.0, 1.0, 1.0),
+    );
     let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
     assert_eq!(executed_anywhere(&simulation), 0);
     assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);

@@ -70,7 +70,7 @@ impl SceneFile {
             .with_internal_context(|| format!("exporting scene {scene}, which is not there"))?;
         let graph = projected
             .graph_source()
-            .with_internal_context(|| format!("exporting scene {scene}, which is no graph"))?;
+            .with_internal_context(|| format!("exporting scene {scene}, which is not a graph"))?;
         let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),

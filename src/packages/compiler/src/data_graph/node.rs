@@ -227,8 +227,8 @@ impl GraphBuilder for DataGraph {
 
 /// A node with exactly one output whose data type is a runtime value rather
 /// than a `Dty*` marker, so its producer is `TypedAtConstruction` and the *node*
-/// is the only thing that knows the type: the `Dtn*Dyn` sources, a match on
-/// an option. See `139-Dynamically-Typed Source Nodes.md`.
+/// is the only thing that knows the type: e.g. the `Dtn*Dyn` sources, a match
+/// on an option. See `139-Dynamically-Typed Source Nodes.md`.
 pub trait DynOutputNode {
     fn data_type(&self) -> DataType;
 }

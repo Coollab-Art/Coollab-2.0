@@ -6,8 +6,8 @@ use crate::data_graph::{DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnBundle, DtnBundleMember, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
-use slots::{Bundle, Member, Shape, SlotType};
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use slots::{Bundle, Member, SlotType};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// Runs `body` on each column of a Table, a copy of it per column expanded
 /// in place, and gathers what each copy made into a Bundle of the same
@@ -27,12 +27,18 @@ pub struct DtnForEachColumn {
 }
 
 impl DtnForEachColumn {
-    /// Runs `body` on the columns of a `table`, a Bundle whose buffer
-    /// members are its columns. Errors when `table` has no column, or
-    /// `body` does not take one input and give one output.
-    pub fn new(table: &DataType, body: impl ErasedDataNode + 'static) -> Result<Self> {
-        let Some(SlotType::Bundle { bundle, .. }) = table.as_slot() else {
-            return Err(user_error!("a {table} has no columns to run a node on"));
+    /// Runs `body` on the columns of `table`, a Bundle whose buffer members
+    /// are its columns. Errors on a type that is not a Bundle, or holds no
+    /// column, or a `body` that does not take one input and give one output.
+    pub fn new(
+        table: OutputPin<TypedAtConstruction>,
+        body: impl ErasedDataNode + 'static,
+    ) -> Result<Self> {
+        let table_type = table.data_type();
+        let Some(SlotType::Bundle { bundle, .. }) = table_type.as_slot() else {
+            return Err(internal_error!(
+                "a {table_type} has no columns to run a node on"
+            ));
         };
         let [_column_pin] = body.input_pins()[..] else {
             return Err(internal_error!(
@@ -54,21 +60,22 @@ impl DtnForEachColumn {
                 format!("a node run per column gives a {}", output.data_type)
             })?;
         let gathered = bundle
-            .members()
-            .iter()
-            .filter(|member| is_column(&member.slot_type))
+            .columns()
             .map(|column| Member {
                 id: column.id.clone(),
                 slot_type: made.clone(),
                 role: column.role.clone(),
             })
             .collect();
+        let gathered = Bundle::new(gathered, bundle.has_shared_extent())
+            .context("running a node on each column of a Table")?;
+        let mut table_pin = InputPin::new_typed("table", table_type.clone());
+        table_pin.connect(table)?;
         Ok(Self {
             label: None,
-            table: InputPin::new_typed("table", table.clone()),
+            table: table_pin,
             body: Box::new(body),
-            gathered: Bundle::new(gathered, bundle.has_shared_extent())
-                .context("running a node on each column of a Table")?,
+            gathered,
         })
     }
 
@@ -76,13 +83,6 @@ impl DtnForEachColumn {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.data_type())]
     }
-}
-
-/// A Table's column: a buffer.
-fn is_column(slot_type: &SlotType) -> bool {
-    slot_type
-        .as_simple()
-        .is_some_and(|simple| simple.shape() == Shape::Buffer)
 }
 
 impl DynOutputNode for DtnForEachColumn {
@@ -127,10 +127,10 @@ impl TypedDataNode for DtnForEachColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DtnAudioInput, DtnFft, audio_table};
+    use crate::ir::{DtnAudioInput, DtnFft, DtnParameterDyn};
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::Operation;
-    use slots::ChannelRole;
+    use slots::{ChannelRole, Role, SlotId, TypeKind};
     use std::time::Duration;
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
@@ -138,25 +138,25 @@ mod tests {
     /// sample rate is left behind.
     #[test]
     fn a_body_runs_once_per_column_into_a_bundle_of_the_same_columns() {
-        let channels = vec![ChannelRole::Left, ChannelRole::Right];
+        let channels = [ChannelRole::Left, ChannelRole::Right];
         let mut graph = IrGraph::new();
-        let capture = graph.add_node(
-            DtnAudioInput::new(channels.clone(), Duration::from_millis(100), None).unwrap(),
-        );
-        let table = audio_table(&channels).unwrap();
-        let mut spectra =
-            DtnForEachColumn::new(&DataType::Slot(table), DtnFft::new(16)).unwrap();
-        spectra.table.connect(capture).unwrap();
+        let capture = graph
+            .add_node(DtnAudioInput::new(&channels, Duration::from_millis(100), None).unwrap());
+        let spectra = DtnForEachColumn::new(capture, DtnFft::new(16)).unwrap();
         let spectra = graph.add_node(spectra).unwrap();
         let DataType::Slot(SlotType::Bundle { bundle, .. }) = spectra.data_type() else {
             panic!("per-column work gathers into a Bundle");
         };
-        let roles: Vec<_> = bundle.members().iter().map(|member| member.role.clone()).collect();
+        let roles: Vec<_> = bundle
+            .members()
+            .iter()
+            .map(|member| member.role.clone())
+            .collect();
         assert_eq!(
             roles,
             [
-                Some(slots::Role::Channel(ChannelRole::Left)),
-                Some(slots::Role::Channel(ChannelRole::Right))
+                Some(Role::Channel(ChannelRole::Left)),
+                Some(Role::Channel(ChannelRole::Right))
             ]
         );
         graph.set_output(spectra);
@@ -172,8 +172,24 @@ mod tests {
     }
 
     #[test]
-    fn a_table_with_no_column_is_refused() {
-        let not_a_table = DataType::NUMBER_BUFFER;
-        assert!(DtnForEachColumn::new(&not_a_table, DtnFft::new(16)).is_err());
+    fn a_non_bundle_is_refused() {
+        let mut graph = IrGraph::new();
+        let not_a_table = graph.add_node(DtnParameterDyn::new(0, DataType::NUMBER_BUFFER));
+        assert!(DtnForEachColumn::new(not_a_table, DtnFft::new(16)).is_err());
+    }
+
+    /// A Bundle of single values alone (a Table's table-wide values) has no
+    /// column to run a node on.
+    #[test]
+    fn a_bundle_with_no_column_is_refused() {
+        let rate = Member {
+            id: SlotId::new("rate").unwrap(),
+            slot_type: SlotType::single(TypeKind::Number),
+            role: None,
+        };
+        let values = DataType::Slot(SlotType::bundle(Bundle::new(vec![rate], false).unwrap()));
+        let mut graph = IrGraph::new();
+        let values = graph.add_node(DtnParameterDyn::new(0, values));
+        assert!(DtnForEachColumn::new(values, DtnFft::new(16)).is_err());
     }
 }

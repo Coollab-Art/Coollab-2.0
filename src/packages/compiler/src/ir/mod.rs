@@ -97,7 +97,7 @@ pub enum IrNode {
     Switcher(Box<DtnSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<DtnOrbitCamera>),
-    // Boxed: it holds the Table it outputs.
+    // Boxed: it holds the Table it outputs, any number of columns.
     AudioInput(Box<DtnAudioInput>),
     Fft(DtnFft),
     AudioVolume(DtnAudioVolume),
@@ -107,6 +107,7 @@ pub enum IrNode {
     MatchOption(Box<DtnMatchOptionDyn>),
     // Boxed: a Bundle's members are any number of pins.
     Bundle(Box<DtnBundle>),
+    // Boxed: its pin's type is the whole Bundle it reads a member of.
     BundleMember(Box<DtnBundleMember>),
     VideoPlayer(DtnVideoPlayer),
     // What enters the function from elsewhere, lowered to an `Operand`. The

@@ -84,7 +84,7 @@ impl LoadedFunction {
 
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
-        CallMemory::new(self.function.operations.len())
+        CallMemory::new(self.function.operations.len(), self.function.outputs.len())
     }
 }
 
@@ -101,13 +101,13 @@ impl WantedOutputs {
     }
 
     /// Of a function's `count` outputs, those `is_wanted` accepts.
-    pub(super) fn those(count: usize, is_wanted: impl Fn(usize) -> bool) -> Self {
+    pub(super) fn from_predicate(count: usize, is_wanted: impl Fn(usize) -> bool) -> Self {
         Self((0..count).map(is_wanted).collect())
     }
 
-    /// None of a function's outputs.
-    pub(super) fn none() -> Self {
-        Self(Vec::new())
+    /// None of a function's `count` outputs.
+    pub(super) fn none(count: usize) -> Self {
+        Self(vec![false; count])
     }
 
     pub(super) fn contains(&self, output: usize) -> bool {
@@ -595,8 +595,7 @@ impl FunctionAnalysis {
 
 /// `FunctionAnalysis::output_readers`.
 fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
-    let mut readers: Vec<Vec<(usize, OutputReader)>> =
-        vec![Vec::new(); function.operations.len()];
+    let mut readers: Vec<Vec<(usize, OutputReader)>> = vec![Vec::new(); function.operations.len()];
     let mut read = |from: Operand, reader: OutputReader| {
         if let Operand::Op { op, output } = from
             && !readers[op.0].contains(&(output, reader))

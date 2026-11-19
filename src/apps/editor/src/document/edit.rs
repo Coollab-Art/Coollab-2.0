@@ -136,7 +136,7 @@ impl Edit {
         let verify_graph = |id: SceneId, doing: &str| {
             verify_scene(id, doing)?
                 .graph_source()
-                .with_internal_context(|| format!("{doing} scene {id}, which is no graph"))
+                .with_internal_context(|| format!("{doing} scene {id}, which is not a graph"))
         };
         let verify_assets = |source: &FileSource<AssetId>, doing: &str| match source
             .files_by_name()

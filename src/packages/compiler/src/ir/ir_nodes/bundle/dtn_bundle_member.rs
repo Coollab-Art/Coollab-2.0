@@ -17,18 +17,30 @@ pub struct DtnBundleMember {
 }
 
 impl DtnBundleMember {
-    /// The member `member` of a `bundle`. Errors when `bundle` has none of
-    /// that id.
-    pub fn new(bundle: Bundle, member: &SlotId) -> Result<Self> {
+    /// The member `member_id` of a `bundle`. Errors when `bundle` has none
+    /// of that id.
+    pub fn new(bundle: Bundle, member_id: &SlotId) -> Result<Self> {
+        Self::with_optional(bundle, member_id, false)
+    }
+
+    /// [`Self::new`] of an optional Bundle: the member is optional too.
+    pub fn of_optional(bundle: Bundle, member_id: &SlotId) -> Result<Self> {
+        Self::with_optional(bundle, member_id, true)
+    }
+
+    fn with_optional(bundle: Bundle, member_id: &SlotId, optional: bool) -> Result<Self> {
         let member = bundle
             .members()
             .iter()
-            .find(|candidate| &candidate.id == member)
-            .with_internal_context(|| format!("the Bundle has no member `{member}`"))?
+            .find(|candidate| &candidate.id == member_id)
+            .with_internal_context(|| format!("the Bundle has no member `{member_id}`"))?
             .clone();
         Ok(Self {
             label: None,
-            bundle: InputPin::new_typed("bundle", DataType::Slot(SlotType::bundle(bundle))),
+            bundle: InputPin::new_typed(
+                "bundle",
+                DataType::Slot(SlotType::Bundle { bundle, optional }),
+            ),
             member,
         })
     }
@@ -45,7 +57,17 @@ impl DtnBundleMember {
 
 impl DynOutputNode for DtnBundleMember {
     fn data_type(&self) -> DataType {
-        DataType::Slot(self.member.slot_type.clone())
+        let in_optional = self
+            .bundle
+            .data_type()
+            .as_slot()
+            .is_some_and(SlotType::is_optional);
+        let slot_type = self.member.slot_type.clone();
+        DataType::Slot(if in_optional {
+            slot_type.optional()
+        } else {
+            slot_type
+        })
     }
 }
 

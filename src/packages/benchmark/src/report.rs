@@ -389,7 +389,7 @@ pub fn read_report<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     let bytes = utils::read_file(path)?
         .with_context(|| format!("there is no benchmark report at {}", path.display()))?;
     serde_json::from_slice(&bytes)
-        .with_context(|| format!("{} is no benchmark report of this kind", path.display()))
+        .with_context(|| format!("{} is not a benchmark report of this kind", path.display()))
         .fix("a report an older bench wrote may have another shape: run the bench again with `--out`")
 }
 

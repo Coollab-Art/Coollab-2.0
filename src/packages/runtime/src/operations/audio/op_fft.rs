@@ -33,7 +33,9 @@ impl Execute for OpFft {
         let magnitudes = compute_fft_magnitude(samples, &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
-        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(result))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(
+            result,
+        ))]))
     }
 }
 

@@ -47,9 +47,9 @@ pub(super) struct CallPull<'a> {
     /// The function's outputs its caller reads: the pull computes them
     /// alone.
     wanted_outputs: WantedOutputs,
-    /// The ops it decides, once deciding starts: those reachable in its
-    /// scope from what it wants.
-    include: Cow<'a, [bool]>,
+    /// By op, whether it decides it: those reachable in its scope from what
+    /// it wants. Empty until `decide`.
+    decided_ops: Cow<'a, [bool]>,
     /// How many steps the call ran, this one included, once decided: what
     /// its state reads are keyed by (`SimulationState::steps_of`).
     steps_of_call: u64,
@@ -285,7 +285,7 @@ impl<'a> CallPull<'a> {
             path,
             scope,
             wanted_outputs,
-            include: Cow::Borrowed(&[]),
+            decided_ops: Cow::Borrowed(&[]),
             steps_of_call: 0,
             arguments,
             memory,
@@ -428,24 +428,24 @@ impl<'a> CallPull<'a> {
         warmed
     }
 
-    /// Decides every op `include` accepts, in index order: an operand is
+    /// Decides every op `decided_ops` accepts, in index order: an operand is
     /// decided before its consumer.
     pub(super) fn decide(
         &mut self,
         module: &'a LoadedModule,
-        include: Cow<'a, [bool]>,
+        decided_ops: Cow<'a, [bool]>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let _scope = tracing::info_span!("decide").entered();
         let operations = &self.function.function.operations;
-        self.include = include;
+        self.decided_ops = decided_ops;
         self.ops = std::iter::repeat_with(OpDecision::default)
             .take(operations.len())
             .collect();
         let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
-            if self.include[index] {
+            if self.decided_ops[index] {
                 let kept = self
                     .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
                     .with_context(|| {
@@ -957,7 +957,7 @@ impl<'a> CallPull<'a> {
             .any(|&(read, reader)| {
                 read == output
                     && match reader {
-                        OutputReader::Op(reader) => self.include[reader.0],
+                        OutputReader::Op(reader) => self.decided_ops[reader.0],
                         // A tick returns nothing.
                         OutputReader::FunctionOutput(index) => {
                             self.scope != PullScope::Tick && self.wanted_outputs.contains(index)
@@ -1085,12 +1085,12 @@ impl<'a> CallPull<'a> {
         Ok(Pulled::Ready(outputs))
     }
 
-    /// The output returning what `output` holds, with its key and what
+    /// The output returning what `from` holds, with its key and what
     /// degrades it: an op's, or a source's - an argument passed through, a
     /// constant. An output op that is pending shows, in `Live`, its previous
     /// output when it has one; `None` when it has none.
-    fn output(&self, output: Operand, shared: &SharedContext<'_>) -> Result<Option<PulledOutput>> {
-        Ok(match output {
+    fn output(&self, from: Operand, shared: &SharedContext<'_>) -> Result<Option<PulledOutput>> {
+        Ok(match from {
             Operand::Op { op, output } => {
                 // A reused pull decided nothing: its output op is current.
                 let is_pending = !self.reused && matches!(self.ops[op.0].status, OpStatus::Pending);
@@ -1116,7 +1116,7 @@ impl<'a> CallPull<'a> {
             }
             Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
                 Some(PulledOutput {
-                    data: self.inputs(shared).resolve_keyed(output)?,
+                    data: self.inputs(shared).resolve_keyed(from)?,
                     warnings: Vec::new(),
                 })
             }

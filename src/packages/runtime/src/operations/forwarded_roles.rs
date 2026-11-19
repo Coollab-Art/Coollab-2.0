@@ -45,8 +45,8 @@ impl ForwardedRoles {
 mod tests {
     use super::*;
 
-    /// A body called once per channel is one body: every call gets its role
-    /// pins, listed after the ones the container's planner passes.
+    /// A body called N times is one body: every call gets its role pins,
+    /// listed after the ones the container's planner passes.
     #[test]
     fn every_call_of_a_repeated_body_gets_its_roles_after_the_planner_pins() {
         let roles = ForwardedRoles {

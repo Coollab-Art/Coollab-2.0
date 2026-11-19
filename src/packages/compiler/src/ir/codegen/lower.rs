@@ -280,7 +280,7 @@ impl Lower for DtnAudioInput {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpAudioInput {
             label: self.label.clone(),
-            channels: self.channels().to_vec(),
+            channels: self.channels(),
             input_duration: self.input_duration,
             output_sample_count: self.output_sample_count,
         };
@@ -294,7 +294,7 @@ impl Lower for DtnColumnsToImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let columns = codegen
-            .resolve_parts(&self.columns)?
+            .resolve_input_parts(&self.columns)?
             .into_iter()
             .map(|from| UntypedInputPin { from })
             .collect();
@@ -327,7 +327,7 @@ impl Lower for DtnCall {
         for pin in self.arguments() {
             arguments.extend(
                 codegen
-                    .resolve_parts(pin)?
+                    .resolve_input_parts(pin)?
                     .into_iter()
                     .map(|from| UntypedInputPin { from }),
             );
@@ -453,8 +453,8 @@ impl Lower for DtnBundle {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let mut parts = Vec::new();
-        for member in self.members() {
-            parts.extend(codegen.resolve_parts(member)?);
+        for member in &self.members {
+            parts.extend(codegen.resolve_input_parts(member)?);
         }
         Ok(GeneratedNode::Parts(parts))
     }
@@ -466,7 +466,7 @@ impl Lower for DtnBundleMember {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let parts = codegen.resolve_parts(&self.bundle)?;
+        let parts = codegen.resolve_input_parts(&self.bundle)?;
         let Some(SlotType::Bundle { bundle, .. }) = self.bundle.data_type().as_slot().cloned()
         else {
             return Err(internal_error!(
@@ -475,14 +475,9 @@ impl Lower for DtnBundleMember {
             ));
         };
         let member = self.member();
-        let first: usize = bundle
-            .members()
-            .iter()
-            .take_while(|candidate| candidate.id != member.id)
-            .map(|candidate| candidate.slot_type.leaf_count())
-            .sum();
-        let parts = parts
-            .get(first..first + member.slot_type.leaf_count())
+        let parts = bundle
+            .leaf_range(&member.id)
+            .and_then(|range| parts.get(range))
             .internal_context("a Bundle member's parts out of its Bundle's")?;
         Ok(match (&member.slot_type, parts) {
             (SlotType::Simple(_), [operand]) => GeneratedNode::Operand(*operand),
@@ -534,7 +529,7 @@ impl Lower for DtnParameterDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.parameters(self.index, &self.data_type, self.role.as_ref())
+        codegen.parameter_parts(self.index, &self.data_type, self.role.as_ref())
     }
 }
 

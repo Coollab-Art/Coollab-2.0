@@ -36,8 +36,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 fn interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![
-            InputSlot::of_inherited_role(InheritedRole::render_size())?,
-            InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::FrameIndex))?,
+            InputSlot::of_inherited_role(InheritedRole::render_size()),
+            InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::FrameIndex)),
         ],
         outputs: vec![OutputSlot::new(OutputSlotContract::new(
             SlotId::new("image")?,

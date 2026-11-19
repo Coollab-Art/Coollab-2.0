@@ -8,15 +8,16 @@ use crate::pin::OutputPin;
 use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizePlacement,
 };
-use slots::{InheritedRole, Role};
+use slots::{InheritedRole, Role, Shape, SlotType};
 use tasks::TaskContext;
-use utils::{Error, Result, internal_error};
+use utils::{Error, Result, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
-/// its image outputs first fitted, letterboxed, to the render size the driver
-/// gives, then converted to the encoding it asks
+/// its simple image outputs first fitted, letterboxed, to the render size the
+/// driver gives, then converted to the encoding it asks
 /// (`InheritedRole::OutputEncoding`). Only the root is sized: a scene placed
 /// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
+/// Errors on a Bundle output holding an image, which is not fitted yet.
 pub async fn compile_root(
     root: Box<dyn ErasedDataNode>,
     task: &TaskContext,
@@ -43,11 +44,18 @@ pub async fn compile_unit(
 /// `root`, each image it outputs fitted to the render size.
 fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
     let is_image = |data_type: &DataType| data_type.plugs_into(&DataType::IMAGE);
-    if !root
-        .output_pin_specs()
+    let specs = root.output_pin_specs();
+    // TODO(Slots) split a Bundle output by member and fit each image.
+    if let Some(bundle) = specs
         .iter()
-        .any(|output| is_image(&output.data_type))
+        .find(|output| holds_an_image_in_a_bundle(&output.data_type))
     {
+        return Err(unsupported_error!(
+            "rendering the Bundle output `{}`, which holds an image",
+            bundle.name
+        ));
+    }
+    if !specs.iter().any(|output| is_image(&output.data_type)) {
         return Ok(root);
     }
     let mut graph = DataGraph::new();
@@ -61,6 +69,17 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
         }
     }
     Ok(Box::new(graph))
+}
+
+/// A Bundle with an image among its leaves.
+fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
+    match data_type.as_slot() {
+        Some(slot_type @ SlotType::Bundle { .. }) => slot_type
+            .leaves()
+            .iter()
+            .any(|(_, leaf)| leaf.shape() == Shape::Image),
+        Some(SlotType::Simple(_)) | None => false,
+    }
 }
 
 /// `image` fitted to the render size, in the encoding its driver asks.
@@ -153,12 +172,12 @@ pub(crate) fn verify_signature(
 mod tests {
     use super::*;
     use crate::image::flat_color_image;
-    use crate::ir::DtnFlatColorImage;
+    use crate::ir::{DtnBundle, DtnFlatColorImage};
     use crate::pin::{NodeIndex, OutputPinAddress, TypedAtConstruction};
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyNumber, Operation};
-    use slots::InheritedRole;
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
+    use slots::{Bundle, InheritedRole, Member, SlotId};
     use utils::ImageSize;
 
     /// An image root of its own size is fitted to the render size its
@@ -186,7 +205,7 @@ mod tests {
         let size = graph.add_node(DtnConstant::new(ImageSizeValue(
             ImageSize::new(4, 4).unwrap(),
         )));
-        let red = flat_color_image(&mut graph, size.clone(), ColorValue::new(1., 0., 0., 1.));
+        let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
         let green = flat_color_image(&mut graph, size, ColorValue::new(0., 1., 0., 1.));
         let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
         graph.add_output("red", red);
@@ -211,6 +230,29 @@ mod tests {
         graph.set_output(number);
         let root = fitted_to_render_size(Box::new(graph)).unwrap();
         assert!(!reads_the_render_size(&compile_blocking(root).unwrap()));
+    }
+
+    /// An image inside a Bundle would reach its driver unfitted and in no
+    /// encoding it asked for: refused until it is fitted.
+    #[test]
+    fn a_bundle_root_holding_an_image_is_refused() {
+        let mut graph = DataGraph::new();
+        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+            ImageSize::new(4, 4).unwrap(),
+        )));
+        let red = flat_color_image(&mut graph, size, ColorValue::new(1., 0., 0., 1.));
+        let image = Member {
+            id: SlotId::new("image").unwrap(),
+            slot_type: SlotType::IMAGE,
+            role: None,
+        };
+        let bundle = {
+            let mut bundle = DtnBundle::new(Bundle::new(vec![image], false).unwrap());
+            bundle.input_pin("image").unwrap().connect(red).unwrap();
+            graph.add_node(bundle)
+        };
+        graph.set_output(bundle);
+        assert!(fitted_to_render_size(Box::new(graph)).is_err());
     }
 
     /// A 4x4 red image, whatever the render size.
@@ -254,7 +296,9 @@ mod tests {
         // Its render size is a role parameter, which its container forwards.
         assert!(verify_signature(&generator, &[], &[DataType::IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
-        assert!(verify_signature(&generator, &[DataType::NUMBER_BUFFER], &[DataType::IMAGE]).is_err());
+        assert!(
+            verify_signature(&generator, &[DataType::NUMBER_BUFFER], &[DataType::IMAGE]).is_err()
+        );
         // Right parameters, wrong output type.
         assert!(verify_signature(&generator, &[], &[DataType::NUMBER_BUFFER]).is_err());
     }
