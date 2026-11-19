@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 # Internal
 compiler = {path = "../compiler"}
+coollab-formats = {path = "../scene-formats/coollab"}
 image-file = {path = "../scene-formats/image-file"}
 isf = {path = "../scene-formats/isf"}
 table = {path = "../scene-formats/table"}

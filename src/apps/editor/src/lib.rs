@@ -217,7 +217,7 @@ impl ApplicationHandler<accesskit_winit::Event> for App {
                 .expect("Failed to create window"),
         );
         let started = (|| -> Result<EditorWindow> {
-            let scene_library = SceneLibrary::new(shipped_library_folder()?);
+            let scene_library = SceneLibrary::new(shipped_library_folder()?)?;
             let environment = EditorEnvironment {
                 directories: self.directories.clone()?,
                 log: self

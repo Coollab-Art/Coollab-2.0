@@ -4,12 +4,14 @@
 
 use super::callable::refresh_callable_scenes;
 use super::events::Touched;
+use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
-use egui_noodle::{Graph, Wire};
-use std::collections::BTreeSet;
+use egui_noodle::{Graph, InPin, Wire};
+use slots::BoundTypes;
+use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{Result, internal_error};
 
@@ -77,7 +79,7 @@ impl Document {
         for scene in scenes_to_rewire {
             changes
                 .nodes
-                .extend(self.graph_source_mut(scene)?.project_wires()?);
+                .extend(self.graph_source_mut(scene)?.project_wires_and_bindings()?);
         }
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
@@ -305,7 +307,7 @@ impl Document {
             }
         }
         scene.stored_wires = stored.wires;
-        changes.nodes.extend(scene.project_wires()?);
+        changes.nodes.extend(scene.project_wires_and_bindings()?);
         Ok(scene)
     }
 
@@ -377,8 +379,10 @@ impl Document {
                         .nodes()
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
-                            let pin_values_and_split_pins =
-                                format!("{:?} {:?}", payload.pin_values, payload.split_pins);
+                            let pin_values_and_split_pins = format!(
+                                "{:?} {:?} {:?}",
+                                payload.pin_values, payload.split_pins, payload.bound_types
+                            );
                             let has_interface = payload.interface.is_some();
                             (
                                 node,
@@ -453,6 +457,88 @@ impl GraphSource {
         Ok(())
     }
 
+    /// [`Self::project_wires`], then each UiNode's generic inputs bound to
+    /// the types of what is wired into them, again until both settle: a wire
+    /// from a member of a generic output only shows once its UiNode is bound.
+    /// Returns the UiNodes whose wires or pins changed.
+    fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
+        let mut touched = self.project_wires()?;
+        // Each round settles at least one more UiNode down a chain.
+        for _ in 0..=self.graph.nodes().count() {
+            let rebound = self.bind_generic_inputs();
+            if rebound.is_empty() {
+                return Ok(touched);
+            }
+            touched.extend(rebound);
+            touched.extend(self.project_wires()?);
+        }
+        Err(internal_error!(
+            "the bindings of a graph's generic inputs do not settle"
+        ))
+    }
+
+    /// Binds each UiNode's generic inputs to the types of the outputs wired
+    /// into them, producers first, so a chain of UiNodes keeping "the same
+    /// Table" carries its type through, as the compile does
+    /// (`coollab_formats::ui_graph`). One wired nothing, or what it does not
+    /// take, leaves its UiNode unbound, showing the types it declares: the
+    /// compile says why. Returns the UiNodes whose bound types changed.
+    fn bind_generic_inputs(&mut self) -> BTreeSet<NodeId> {
+        let any_bound = self.graph.nodes().any(|(_, node)| {
+            let payload = &node.payload;
+            !payload.bound_types.is_empty()
+                || payload
+                    .interface
+                    .as_ref()
+                    .is_some_and(|interface| interface.is_generic())
+        });
+        if !any_bound {
+            return BTreeSet::new();
+        }
+        let mut rebound = BTreeSet::new();
+        for id in self.dependency_order() {
+            let Some(node) = self.graph.node(id) else {
+                continue;
+            };
+            let bound_types = match node.payload.interface.as_deref() {
+                Some(interface) if interface.is_generic() => interface
+                    .bind(|input| {
+                        let input = input_id(input.as_str());
+                        let source = self.graph.sources_of(InPin { node: id, input }).next()?;
+                        let producer = &self.graph.node(source.node)?.payload;
+                        Some(producer.output_pin(source.output)?.slot_type)
+                    })
+                    .unwrap_or_default(),
+                Some(_) | None => BoundTypes::default(),
+            };
+            if let Some(node) = self.graph.node_mut(id)
+                && node.payload.bound_types != bound_types
+            {
+                node.payload.bound_types = bound_types;
+                rebound.insert(id);
+            }
+        }
+        rebound
+    }
+
+    /// Every UiNode, each after those wired into it; a cycle is cut where
+    /// the walk first meets it.
+    fn dependency_order(&self) -> Vec<NodeId> {
+        let mut producers: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        for wire in self.graph.wires() {
+            producers
+                .entry(wire.to.node)
+                .or_default()
+                .push(wire.from.node);
+        }
+        let mut order = Vec::new();
+        let mut visited = BTreeSet::new();
+        for (id, _) in self.graph.nodes() {
+            push_producers_first(id, &producers, &mut visited, &mut order);
+        }
+        order
+    }
+
     /// Shows the wires the document holds, less those whose UiNodes are gone
     /// (one deleted by a teammate while another wired it) and those into or
     /// out of a pin the UiNode no longer draws: its scene lost it, or it is a
@@ -491,4 +577,20 @@ impl GraphSource {
         }
         Ok(touched)
     }
+}
+
+/// Pushes `id` onto `order` after the UiNodes wired into it, each once.
+fn push_producers_first(
+    id: NodeId,
+    producers: &BTreeMap<NodeId, Vec<NodeId>>,
+    visited: &mut BTreeSet<NodeId>,
+    order: &mut Vec<NodeId>,
+) {
+    if !visited.insert(id) {
+        return;
+    }
+    for producer in producers.get(&id).into_iter().flatten() {
+        push_producers_first(*producer, producers, visited, order);
+    }
+    order.push(id);
 }

@@ -11,12 +11,14 @@ runtime = {path = "../../runtime"}
 scene-format = {path = "../../scene-format"}
 utils = {path = "../../utils"}
 slots = {path = "../../slots"}
+tasks = {path = "../../tasks"}
+# External
+schemars = {workspace = true, features = ["derive"]}
+serde = {workspace = true, features = ["derive"]}
 
 [dev-dependencies]
 glsl-utils = {path = "../../glsl-utils"}
 isf = {path = "../isf"}
-tasks = {path = "../../tasks"}
-serde = {workspace = true, features = ["derive"]}
 
 [lints]
 workspace = true

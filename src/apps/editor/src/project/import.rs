@@ -13,7 +13,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
 /// What becomes of a file bigger than the user's limit
 /// (`import_ask_above_in_megabytes`): the user's choice, asked for when
@@ -191,6 +191,12 @@ fn import_content(
         }
         (Format::Image, ImportMode::Link) => AssetFile::linked(path, folder, machine_id)?,
         (Format::Image, ImportMode::Move) => AssetFile::stored_like(path),
+        (Format::BuiltIn, _) => {
+            return Err(internal_error!(
+                "'{}' imported as a built-in scene, which no file holds",
+                path.display()
+            ));
+        }
     };
     let content_hash =
         utils::hash_file(path)?.with_context(|| format!("'{}' is gone", path.display()))?;

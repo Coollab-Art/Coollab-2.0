@@ -12,7 +12,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
 use slots::{
-    ArchetypePart, InputSlot, Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType,
+    ArchetypePart, BoundTypes, InputSlot, Interface, OutputContent, OutputSlot, Role, Side, SlotId,
+    SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,6 +45,12 @@ pub struct GraphNode {
     /// as "nothing known yet" rather than "this UiNode takes nothing".
     /// See `181-Pins Belong to the Node.md`.
     pub(super) interface: Option<Arc<Interface>>,
+    /// The types its scene's generic inputs are bound to by what is wired
+    /// into them, which its pins show (`Interface::bind`); empty while
+    /// nothing binds them, its pins showing the types they declare. Derived
+    /// by the projection, from the wires shown, as the compile binds them
+    /// (`coollab_formats::ui_graph`).
+    pub(super) bound_types: BoundTypes,
     /// What separates this UiNode from the other placements of its scene: the
     /// variable-ID scope of its unwired pins. Set with `interface`.
     pub(super) instance_label: String,
@@ -161,6 +168,7 @@ impl GraphNode {
             pin_values,
             split_pins,
             interface: None,
+            bound_types: BoundTypes::default(),
             instance_label: String::new(),
         }
     }
@@ -270,19 +278,33 @@ impl GraphNode {
     }
 
     /// The input pins to draw and wire: [`Self::scene_inputs`], each split
-    /// one followed by its members' pins.
+    /// one followed by its members' pins, a generic one of the type it is
+    /// bound to.
     pub fn input_pins(&self) -> Vec<Pin<InputId>> {
-        let slots = self
-            .scene_inputs()
-            .map(|slot| (&slot.contract.id, slot.label(), slot.contract.slot_type()));
+        let slots = self.scene_inputs().map(|slot| {
+            let contract = &slot.contract;
+            let slot_type = self
+                .bound_types
+                .type_of(&contract.id)
+                .cloned()
+                .unwrap_or_else(|| contract.slot_type());
+            (&contract.id, slot.label(), slot_type)
+        });
         self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()))
     }
 
-    /// The output pins to draw and wire, as [`Self::input_pins`].
+    /// The output pins to draw and wire, as [`Self::input_pins`]: one the
+    /// same as a bound input of that input's type.
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
-        let slots = self
-            .scene_outputs()
-            .map(|slot| (&slot.contract.id, slot.label(), slot.contract.slot_type()));
+        let slots = self.scene_outputs().map(|slot| {
+            let contract = &slot.contract;
+            let bound = match &contract.content {
+                OutputContent::SameAs(same_as) => self.bound_types.type_of(&same_as.input),
+                OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
+            };
+            let slot_type = bound.cloned().unwrap_or_else(|| contract.slot_type());
+            (&contract.id, slot.label(), slot_type)
+        });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
 

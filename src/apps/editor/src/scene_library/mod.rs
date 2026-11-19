@@ -79,7 +79,7 @@ fn load_scene_library() -> SceneLibrary {
     let library_root = shipped_library_folder().unwrap();
     let roots = BTreeMap::from([(Library::Shipped, library_root.clone())]);
     let watcher = watch_library_folders(&roots).unwrap();
-    let mut scene_library = SceneLibrary::new(&library_root);
+    let mut scene_library = SceneLibrary::new(&library_root).unwrap();
     let (changes, watch_failure) = read_library_file_changes(&watcher, &roots);
     assert!(watch_failure.is_none(), "{watch_failure:?}");
     apply_library_file_changes(&mut scene_library, changes);
@@ -268,7 +268,9 @@ void main() { gl_FragColor = vec4(1.0); }
             (Library::User, user_root.clone()),
         ]);
         let watcher = watch_library_folders(&roots).unwrap();
-        let mut scene_library = SceneLibrary::new(shipped.path()).with_user_root(&user_root);
+        let mut scene_library = SceneLibrary::new(shipped.path())
+            .unwrap()
+            .with_user_root(&user_root);
         let (changes, failure) = read_library_file_changes(&watcher, &roots);
         assert!(failure.is_none(), "{failure:?}");
         apply_library_file_changes(&mut scene_library, changes);
@@ -325,6 +327,14 @@ void main() { gl_FragColor = vec4(1.0); }
             .run_and_wait("compile every shipped node", |task| async move {
                 let mut failures = Vec::new();
                 for (entry, scene) in placed {
+                    // Only what is wired into it binds a generic scene: the
+                    // built-in ones' own tests place them on a Table.
+                    if scenes
+                        .interface(scene)
+                        .is_some_and(|interface| interface.is_generic())
+                    {
+                        continue;
+                    }
                     let ui_graph = UiGraph {
                         nodes: vec![UiNode {
                             instance_label: entry.name.clone(),

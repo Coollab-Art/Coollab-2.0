@@ -1,5 +1,5 @@
-//! The `CallableScene` of each scene read from a file, or authored table,
-//! which the UiNodes placing it call: derived from the scene's source and the
+//! The `CallableScene` of each scene read from a file, built in, or an
+//! authored table, which the UiNodes placing it call: derived from the scene's source and the
 //! assets it reads - a table's columns, never its cells - never stored.
 //! Derived again when either changes, so an image relinked under an ISF is
 //! read anew, and the scene compiles again the next time a graph placing it
@@ -74,10 +74,10 @@ fn locate_on_disk(
     })
 }
 
-/// Brings `callable_scenes` in line with the scenes read from files among
-/// `stored`, each derived against `assets` again when what it is derived
-/// from moved: the ids whose scene changed, gone ones included, for the
-/// UiNodes placing them to read their pins anew.
+/// Brings `callable_scenes` in line with the scenes read from files, built
+/// in, or authored tables among `stored`, each derived against `assets`
+/// again when what it is derived from moved: the ids whose scene changed,
+/// gone ones included, for the UiNodes placing them to read their pins anew.
 pub(super) fn refresh_callable_scenes(
     callable_scenes: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,
@@ -105,7 +105,8 @@ pub(super) fn refresh_callable_scenes(
 }
 
 /// Removes from `callable_scenes` the scenes `stored` no longer holds as
-/// read from a file or a table, and returns their ids.
+/// read from a file, built in, or a table, and returns their ids. A built-in
+/// scene goes only with the project's scene naming it.
 fn remove_gone_scenes(
     callable_scenes: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,
@@ -124,9 +125,9 @@ fn remove_gone_scenes(
     gone
 }
 
-/// Every scene read from a file `loro` holds, derived: what opening a
-/// project does off the UI thread, so the first projection finds them all up
-/// to date.
+/// Every scene read from a file, built in or an authored table `loro`
+/// holds, derived: what opening a project does off the UI thread, so the
+/// first projection finds them all up to date.
 pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
     let scenes = super::store::scenes(loro)?;
     let assets = super::store::assets(loro)?;
@@ -138,4 +139,33 @@ pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
 /// The id the tables store knows the authored table `scene` by.
 pub fn table_id(scene: SceneId) -> TableId {
     TableId::from_raw(scene.raw())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Document, Edit, PortableScene, new_scene_id};
+    use coollab_formats::BuiltInSource;
+    use coollab_scenes::FileSource;
+
+    /// A project saved by a newer build names a built-in scene this one
+    /// lacks: it still opens, the scene does not load, and says so on the
+    /// UiNodes placing it.
+    #[test]
+    fn a_built_in_scene_this_build_lacks_does_not_load() {
+        let mut document = Document::new();
+        let id = new_scene_id().unwrap();
+        let scene = PortableScene {
+            name: "From the future".to_owned(),
+            origin: None,
+            source: FileSource::BuiltIn(BuiltInSource {
+                id: "table.from_the_future".to_owned(),
+            }),
+        };
+        Edit::AddFileScene { id, scene }
+            .apply(&mut document)
+            .unwrap();
+        let scene = document.callable_scenes().get(id).unwrap();
+        assert!(scene.interface().is_err());
+        assert!(document.interface(id).is_none());
+    }
 }

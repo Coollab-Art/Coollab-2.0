@@ -642,7 +642,17 @@ impl fmt::Display for SlotType {
                     .iter()
                     .map(|member| member.id.as_str())
                     .collect();
-                (*optional, format!("Bundle{{{}}}", members.join(", ")))
+                let kind = if bundle.has_shared_extent() {
+                    "Table"
+                } else {
+                    "Bundle"
+                };
+                // "any Table", not "any Table{}".
+                let described = match members[..] {
+                    [] => kind.to_owned(),
+                    _ => format!("{kind}{{{}}}", members.join(", ")),
+                };
+                (*optional, described)
             }
         };
         if optional {

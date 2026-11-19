@@ -5,15 +5,21 @@
 
 use super::project::{files_under, folder};
 use super::undo;
-use crate::command::commands::{project, table};
+use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
+use crate::command::commands::{canvas, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
-use crate::document::SceneId;
+use crate::document::test_support::input;
+use crate::document::{NodeId, SceneId, output_id};
 use crate::project::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, CsvCells};
-use coollab_scenes::FileSource;
+use coollab_formats::built_in_scenes;
+use coollab_scenes::{FileSource, SceneInLibraryId};
 use egui::Pos2;
+use runtime::Data;
+use slots::prelude::{IntegerValue, Value};
 use slots::{ElementRole, Role, SlotId, SlotType, TypeKind};
+use std::collections::BTreeSet;
 use utils::AlreadyExists;
 
 /// Makes a table, its UiNode placed and selected, and answers its scene.
@@ -471,4 +477,149 @@ fn argument_less_commands_are_unavailable_with_no_table_shown() {
     assert!(is_unavailable(Box::<table::AddColumn>::default()));
     assert!(is_unavailable(Box::<table::MakeEditable>::default()));
     assert!(is_unavailable(Box::<table::ExportCsvDialog>::default()));
+}
+
+/// The UiNode placing `scene`.
+fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
+    editor
+        .document()
+        .graph()
+        .nodes()
+        .find(|(_, node)| node.payload.scene() == scene)
+        .unwrap()
+        .0
+}
+
+/// Places Keep the first rows, built in, after a new table, wired to it:
+/// answers the table's scene and the UiNode keeping its rows.
+fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
+    let table = new_table(editor);
+    let table_node = node_placing(editor, table);
+    let keep_first_rows = built_in_scenes()
+        .iter()
+        .find(|scene| scene.id == "table.keep_first_rows")
+        .unwrap();
+    let first_rows = editor.node(AddNode {
+        placing: SceneInLibraryId::built_in(keep_first_rows).into(),
+        scene: editor.shown_scene(),
+        pos: Pos2::new(300.0, 0.0),
+    });
+    editor.settle();
+    // Placed, it is previewed before anything is wired into it.
+    assert!(editor.take_error().is_some());
+    let table_output = editor.document().interface(table).unwrap().outputs[0]
+        .contract
+        .id
+        .clone();
+    editor
+        .run_command(Connect {
+            from: egui_noodle::OutPin {
+                node: table_node,
+                output: output_id(table_output.as_str()),
+            },
+            to: input(first_rows, "table"),
+        })
+        .unwrap();
+    editor
+        .run_command(canvas::Select {
+            nodes: [first_rows].into(),
+        })
+        .unwrap();
+    editor.settle();
+    (table, first_rows)
+}
+
+/// The ids of the columns the pin `path` of `node` shows, on `side`.
+fn pin_columns(editor: &TestEditor, node: NodeId, side: slots::Side, path: &str) -> Vec<String> {
+    let pin_type = editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .pin_type_at(side, &slots::SlotPath::parse(path).unwrap())
+        .unwrap();
+    let SlotType::Bundle { bundle, .. } = pin_type else {
+        panic!("a Table is a Bundle");
+    };
+    bundle
+        .members()
+        .iter()
+        .map(|member| member.id.to_string())
+        .collect()
+}
+
+/// How many rows the preview's output Table has: the length of each of its
+/// columns, all the same.
+fn preview_rows(editor: &mut TestEditor) -> usize {
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let lengths: BTreeSet<usize> = outputs
+        .iter()
+        .map(|output| match output {
+            Data::Buffer(column) => column.len(),
+            other => panic!("a Table's column is a buffer, not {other:?}"),
+        })
+        .collect();
+    assert_eq!(lengths.len(), 1, "every column has as many rows");
+    lengths.into_iter().next().unwrap()
+}
+
+/// Keep the first rows, built in, placed from the library on a table: its
+/// pins show the table's columns, and the preview keeps as many rows as its
+/// count says, a new count read with no recompile.
+#[test]
+fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
+    let mut editor = TestEditor::new();
+    let (table, first_rows) = first_rows_of_a_new_table(&mut editor);
+    let rows = authored(&editor, table).rows.len();
+    assert_eq!(
+        pin_columns(&editor, first_rows, slots::Side::Input, "table"),
+        ["x", "y"]
+    );
+    assert_eq!(
+        pin_columns(&editor, first_rows, slots::Side::Output, "kept"),
+        ["x", "y"]
+    );
+    // Its count defaults to more rows than the table has.
+    assert_eq!(preview_rows(&mut editor), rows);
+
+    let compiles = editor.compiles_ended();
+    editor
+        .run_command(SetPinValue {
+            node: first_rows,
+            pin: "count".to_owned(),
+            value: Some(Value::Integer(IntegerValue(2))),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(preview_rows(&mut editor), 2);
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// A project holding a built-in scene names it by its id: it opens again,
+/// its UiNode bound and compiling.
+#[test]
+fn a_built_in_scene_is_there_again_after_a_restart() {
+    let mut editor = TestEditor::new();
+    let (_, first_rows) = first_rows_of_a_new_table(&mut editor);
+    editor
+        .run_command(SetPinValue {
+            node: first_rows,
+            pin: "count".to_owned(),
+            value: Some(Value::Integer(IntegerValue(1))),
+        })
+        .unwrap();
+    editor.settle();
+
+    let mut editor = editor.restart();
+    assert_eq!(
+        pin_columns(&editor, first_rows, slots::Side::Output, "kept"),
+        ["x", "y"]
+    );
+    editor
+        .run_command(canvas::Select {
+            nodes: [first_rows].into(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(preview_rows(&mut editor), 1);
 }

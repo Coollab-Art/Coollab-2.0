@@ -830,11 +830,12 @@ void main() {
     /// reads which operand each call argument is.
     mod split_pins {
         use super::*;
+        use crate::BuiltInSource;
         use compiler::data_graph::DataGraph;
         use compiler::ir::{DtnConstant, DtnParameterDyn};
-        use compiler::table::{DtnKeepFirstRows, DtnLoadCsv};
+        use compiler::table::DtnLoadCsv;
         use runtime::operations::OpCall;
-        use runtime::operations::prelude::{DataType, DtyInteger};
+        use runtime::operations::prelude::DataType;
         use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
         use scene_format::SceneFormat;
         use slots::prelude::{IntegerValue, NumberValue, PathValue};
@@ -862,9 +863,6 @@ void main() {
             /// Outputs `rows`, a Table of a number column `x` and an integer
             /// column `n`, loaded from a CSV.
             Rows,
-            /// Takes any Table, generic, and outputs its first rows: the
-            /// same Table (`DtnKeepFirstRows`).
-            FirstRows,
         }
 
         const PAIR_ID: SceneId = SceneId::from_raw(10);
@@ -924,7 +922,6 @@ void main() {
                             .unwrap(),
                         ))],
                     },
-                    NumberScene::FirstRows => DtnKeepFirstRows::interface()?,
                 };
                 Ok((interface, Vec::new()))
             }
@@ -932,7 +929,7 @@ void main() {
             async fn build_graph(
                 &self,
                 _: &str,
-                bound_types: &BoundTypes,
+                _: &BoundTypes,
                 _: &TaskContext,
             ) -> Result<(DataGraph, Vec<Error>)> {
                 let mut graph = DataGraph::new();
@@ -988,24 +985,6 @@ void main() {
                         rows.path.connect(path);
                         let rows = graph.add_node(rows);
                         graph.add_output("rows", rows);
-                    }
-                    NumberScene::FirstRows => {
-                        let (interface, _) = self.interface()?;
-                        let (parameters, _) =
-                            graph.declare_parameters(&interface.inputs, bound_types)?;
-                        let [table, count] = &parameters[..] else {
-                            unreachable!("the first rows take a Table and a count");
-                        };
-                        let Some(SlotType::Bundle { bundle, .. }) =
-                            table.data_type().as_slot().cloned()
-                        else {
-                            unreachable!("the first rows are bound to a Table");
-                        };
-                        let mut kept = DtnKeepFirstRows::new(bundle)?;
-                        kept.table.connect(table.clone())?;
-                        kept.count.connect(count.clone().try_typed::<DtyInteger>()?);
-                        let kept = graph.add_node(kept);
-                        graph.add_output("kept", kept);
                     }
                 }
                 Ok((graph, Vec::new()))
@@ -1081,10 +1060,20 @@ void main() {
                 (TAKES_PAIR_ID, "takes pair", NumberScene::TakesPair),
                 (TAKES_NESTED_ID, "takes nested", NumberScene::TakesNested),
                 (ROWS_ID, "rows", NumberScene::Rows),
-                (FIRST_ROWS_ID, "first rows", NumberScene::FirstRows),
             ] {
                 scenes.insert(CallableScene::from_source(id, name, 0, scene));
             }
+            // Takes any Table, generic, and outputs its first rows: the
+            // same Table.
+            let first_rows = BuiltInSource {
+                id: "table.keep_first_rows".to_owned(),
+            };
+            scenes.insert(CallableScene::from_source(
+                FIRST_ROWS_ID,
+                "first rows",
+                0,
+                first_rows,
+            ));
             scenes
         }
 

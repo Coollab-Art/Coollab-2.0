@@ -104,6 +104,33 @@ impl EditorState {
         &self.gpu_lane.runtime
     }
 
+    /// What the preview's simulation outputs, stepped and rendered once more
+    /// as the preview renders it: one `Data` per part of its output, a
+    /// Table's columns each. `None` while nothing is compiled or the Preview
+    /// tab is not laid out.
+    pub fn render_preview_outputs(&mut self) -> Option<utils::Result<Vec<runtime::Data>>> {
+        let render_size = self.preview_size?;
+        let super::GpuLane {
+            runtime: executor,
+            simulation,
+            blackboard,
+            clock,
+            ..
+        } = &mut self.gpu_lane;
+        let simulation = simulation.as_mut()?;
+        let roles = super::graph::role_values(
+            render_size,
+            slots::Encoding::SRGB_U8_PREMULTIPLIED,
+            runtime::wall_clock_date(),
+            clock.next(),
+        );
+        let rendered = executor
+            .step::<runtime::Live>(simulation, blackboard, &roles, None)
+            .and_then(|_| executor.render::<runtime::Live>(simulation, blackboard, &roles, None))
+            .map(runtime::LiveEvaluation::into_value);
+        Some(rendered)
+    }
+
     /// The preview compiles that ended this session, cancelled ones
     /// included.
     pub fn compiles_ended(&self) -> u64 {

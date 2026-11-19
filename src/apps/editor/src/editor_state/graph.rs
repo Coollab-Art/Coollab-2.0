@@ -612,7 +612,7 @@ impl Default for PreviewClock {
 impl PreviewClock {
     /// The clock of the next frame: the last one's, moved by the real time
     /// elapsed since - frame 0 the first time.
-    fn next(&mut self) -> Clock {
+    pub(super) fn next(&mut self) -> Clock {
         let now = Instant::now();
         if let Some(stepped_at) = self.stepped_at {
             self.last = self.last.next(now - stepped_at);

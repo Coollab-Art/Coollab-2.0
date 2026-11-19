@@ -3,9 +3,9 @@
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
 //! ([`CallableScene`]), compiled once to a `Module` of its own that every
 //! placement calls - once per set of types its generic inputs are bound to
-//! (`slots::BoundTypes`). A format - an ISF, an image file, Coollab's own graph one
-//! day - is the implementation detail behind a scene, which the user sees as
-//! a black box with inputs and outputs. A format hands out its scene's graph;
+//! (`slots::BoundTypes`). A format - an ISF, an image file, a DataNode built
+//! in, Coollab's own graph one day - is the implementation detail behind a
+//! scene, which the user sees as a black box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
 //! every unit. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.

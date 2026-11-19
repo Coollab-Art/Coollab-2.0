@@ -1,18 +1,22 @@
-//! The library of scenes the user can place: those we ship and their own.
-//! A scene in the library holds its source, with the files it reads found on
-//! disk and hashed - what a project copies of it, so the project never
-//! depends on where the library is (`211-Scenes and Library Copies.md`) - and
-//! its interface, the pins the menus show. Reading it is cheap: an ISF's
+//! The library of scenes the user can place: those built in, those we ship
+//! and the user's own. A scene in the library holds its source, with the
+//! files it reads found on disk and hashed - what a project copies of it, so
+//! the project never depends on where the library is
+//! (`211-Scenes and Library Copies.md`) - and its interface, the pins the
+//! menus show. Reading it is cheap: an ISF's
 //! header is parsed, no GLSL, no naga; a scene compiles once a project holds
 //! its copy and a graph placing it is built. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
 //!
-//! [`FileSource`] is the closed set of formats Coollab reads files of.
+//! [`FileSource`] is the closed set of formats Coollab reads files of, and
+//! the built-in one, scenes defined in Rust, which the library lists in the
+//! tabs their definitions name.
 
 mod source;
 
 pub use source::{FileSource, Format};
 
+use coollab_formats::{BuiltInScene, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{FileOnDisk, SceneFormat};
 use slots::Interface;
@@ -94,6 +98,14 @@ impl SceneInLibrary {
         Self::from_source(id, FileSource::Isf(source))
     }
 
+    /// The entry listing the built-in `scene`.
+    pub fn built_in(scene: &BuiltInScene) -> Result<Self> {
+        let id = SceneInLibraryId::built_in(scene);
+        let (entry, _) = Self::from_source(&id, FileSource::BuiltIn(scene.source()))
+            .with_internal_context(|| format!("listing the built-in node '{}'", scene.id))?;
+        Ok(entry)
+    }
+
     /// The entry at `id` holding `source`; an error if its interface does
     /// not load.
     fn from_source(
@@ -144,6 +156,9 @@ pub enum Library {
     Shipped,
     /// The user's own folder.
     User,
+    /// The scenes defined in Rust (`coollab_formats::built_in_scenes`), in no
+    /// folder.
+    BuiltIn,
 }
 
 /// Names an entry of a library: which library, and where in it. Stable for as
@@ -170,6 +185,16 @@ pub struct SceneInLibraryId {
 }
 
 impl SceneInLibraryId {
+    /// Where the library lists the built-in `scene`.
+    pub fn built_in(scene: &BuiltInScene) -> Self {
+        Self {
+            library: Library::BuiltIn,
+            tab: scene.tab.to_owned(),
+            category: scene.category.to_owned(),
+            name: scene.label.to_owned(),
+        }
+    }
+
     /// Whether `other` sits at the same tab, category and name, whichever
     /// library: one of the two shadows the other.
     fn same_place(&self, other: &SceneInLibraryId) -> bool {
@@ -214,15 +239,20 @@ impl SceneInLibraryId {
 }
 
 impl SceneLibrary {
-    /// With the shipped scenes in `shipped_root`; the user's library has no
-    /// folder until [`Self::with_user_root`].
-    pub fn new(shipped_root: impl Into<PathBuf>) -> Self {
-        Self {
+    /// With the built-in scenes, the shipped ones to be read from
+    /// `shipped_root`; the user's library has no folder until
+    /// [`Self::with_user_root`].
+    pub fn new(shipped_root: impl Into<PathBuf>) -> Result<Self> {
+        let mut library = Self {
             tabs: vec![],
             shadowed: vec![],
             roots: BTreeMap::from([(Library::Shipped, shipped_root.into())]),
             revision: 0,
+        };
+        for scene in built_in_scenes() {
+            library.add_or_replace_entry(SceneInLibrary::built_in(scene)?);
         }
+        Ok(library)
     }
 
     pub fn with_user_root(mut self, root: impl Into<PathBuf>) -> Self {
@@ -476,7 +506,7 @@ void main() { gl_FragColor = vec4(0.0); }
     }
 
     fn library() -> SceneLibrary {
-        SceneLibrary::new("nodes")
+        SceneLibrary::new("nodes").unwrap()
     }
 
     /// An entry's inputs *are* the slots its format declares, so an input the
@@ -605,7 +635,19 @@ void main() { gl_FragColor = vec4(0.0); }
         assert_eq!(categories, vec!["Kept"]);
 
         lib.remove_entry(&kept);
-        assert!(lib.tabs().is_empty());
+        assert!(lib.tabs().iter().all(|tab| tab.name != "2D"));
+    }
+
+    /// A library lists the built-in scenes from the start, in the tab their
+    /// definitions name, and a project's copy of one reads no file.
+    #[test]
+    fn a_library_lists_the_built_in_scenes() {
+        let lib = library();
+        for scene in built_in_scenes() {
+            let entry = lib.find(&SceneInLibraryId::built_in(scene)).unwrap();
+            assert!(lib.tabs().iter().any(|tab| tab.name == scene.tab));
+            assert_eq!(entry.source().files_by_name().count(), 0);
+        }
     }
 
     #[test]

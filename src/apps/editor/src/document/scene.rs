@@ -1,5 +1,5 @@
 //! A scene of the project, whatever its format: a node graph the user authors,
-//! an ISF, an image. Every kind has a name, tags and, unless the user authored
+//! an ISF, an image, a built-in one. Every kind has a name, tags and, unless the user authored
 //! it, the origin it came from; a scene read from a file locates the files it
 //! reads at assets of the project, so nothing it reads stays where it came
 //! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
@@ -30,8 +30,9 @@ pub struct SceneInProject<G = GraphSource> {
 }
 
 /// What a scene is made of: a graph and a table are the editor's own,
-/// mergeable structures; a file's source is what its format holds, replaced whole, its
-/// files located at the project's assets. Generic over the form of its graph:
+/// mergeable structures; a file's source is what its format holds, replaced
+/// whole, its files located at the project's assets - a built-in scene's, its
+/// id, reading no file. Generic over the form of its graph:
 /// parsed as the canvas shows it (`GraphSource`), or as the Loro document
 /// holds it, its UiNodes unparsed (`store::StoredGraph`). Not generic over
 /// where files are, as a library's sources are: only the project holds
@@ -53,7 +54,7 @@ pub struct GraphSource {
     pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
 }
 
-/// A scene read from a file as it travels: what an edit adds, what the
+/// A scene read from a file, or built in, as it travels: what an edit adds, what the
 /// clipboard carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -110,7 +111,8 @@ impl<G> SceneInProject<G> {
         self.origin.as_ref()
     }
 
-    /// Its source, for a scene read from a file; `None` for a graph.
+    /// Its source, for a scene read from a file or built in; `None` for a
+    /// graph or an authored table.
     pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         self.source.file_source()
     }
@@ -145,7 +147,7 @@ impl<G> SceneInProject<G> {
 }
 
 impl<G> SceneSource<G> {
-    /// Its source, for a scene read from a file.
+    /// Its source, for a scene read from a file or built in.
     pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         match self {
             SceneSource::Graph(_) | SceneSource::Table(_) => None,

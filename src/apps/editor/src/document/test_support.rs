@@ -126,7 +126,7 @@ pub fn isf_entry(name: &str, source: &str) -> (SceneInLibrary, Vec<Error>) {
 }
 
 pub fn library() -> SceneLibrary {
-    let mut library = SceneLibrary::new("nodes");
+    let mut library = SceneLibrary::new("nodes").unwrap();
     library
         .add_or_replace_isf(&entry_id("generator.fs"), GENERATOR.into())
         .unwrap();
