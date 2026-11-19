@@ -21,6 +21,45 @@ pub enum Role {
     SurfaceNormal,
     MotionVectors,
     Archetype(ArchetypePart),
+    /// The part a member plays in each row of a Table, or in an Entity.
+    Element(ElementRole),
+    /// The speaker a column of an audio Table feeds.
+    Channel(ChannelRole),
+}
+
+/// The canonical parts of an element, which nodes find a Table's columns by.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum ElementRole {
+    /// The element's own position, never one it points at.
+    Position,
+    Rotation,
+    Color,
+    Velocity,
+    Age,
+    /// How long it lives; its age over its lifetime is derived, never stored.
+    Lifetime,
+    /// Its physical extent, for collisions.
+    Radius,
+    /// A multiplier of its transform.
+    Scale,
+    /// A local box's size (a word's, in a word cloud).
+    Size,
+    /// A multiplier on top of its colour's alpha.
+    Opacity,
+    /// Survives births and deaths, where an index would shift.
+    ElementId,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum ChannelRole {
+    Left,
+    Right,
+    Center,
+    LowFrequencyEffects,
+    SurroundLeft,
+    SurroundRight,
+    /// An interface's channel with no speaker layout, counted from 0.
+    Numbered(u16),
 }
 
 /// A role every slot of which, left unplugged in a subtree, gets the same
@@ -110,7 +149,9 @@ impl Role {
             | Role::Finished
             | Role::SurfaceNormal
             | Role::MotionVectors
-            | Role::Archetype(_) => None,
+            | Role::Archetype(_)
+            | Role::Element(_)
+            | Role::Channel(_) => None,
         }
     }
 
@@ -121,15 +162,16 @@ impl Role {
                 Some(Side::Input)
             }
             Role::Finished => Some(Side::Output),
-            Role::SurfaceNormal | Role::MotionVectors => None,
+            Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
         }
     }
 
     /// Whether a slot of `slot_type` may play this role. An archetype part
-    /// takes any type: a transition between Numbers is a transition.
+    /// takes any type: a transition between Numbers is a transition. So does
+    /// an element part: a Table column or an Entity's member alike.
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
-        if let Role::Archetype(_) = self {
+        if let Role::Archetype(_) | Role::Element(_) = self {
             return true;
         }
         let Some(simple) = slot_type.as_simple() else {
@@ -151,7 +193,8 @@ impl Role {
             }
             Role::SurfaceNormal => *simple.kind() == TypeKind::Direction3D,
             Role::MotionVectors => *simple.kind() == TypeKind::Displacement2D,
-            Role::Archetype(_) => true,
+            Role::Channel(_) => simple.shape() == Shape::Buffer && *simple.kind() == TypeKind::Number,
+            Role::Archetype(_) | Role::Element(_) => true,
         }
     }
 }
@@ -248,6 +291,28 @@ impl fmt::Display for Role {
             Role::SurfaceNormal => formatter.write_str("surface_normal"),
             Role::MotionVectors => formatter.write_str("motion_vectors"),
             Role::Archetype(part) => part.fmt(formatter),
+            Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
+            Role::Channel(ChannelRole::Numbered(index)) => write!(formatter, "channel({index})"),
+            Role::Channel(channel) => write!(formatter, "channel.{channel:?}"),
+        }
+    }
+}
+
+impl ElementRole {
+    /// What a member playing it is called when nothing else names it.
+    pub fn slot_id(self) -> &'static str {
+        match self {
+            ElementRole::Position => "position",
+            ElementRole::Rotation => "rotation",
+            ElementRole::Color => "color",
+            ElementRole::Velocity => "velocity",
+            ElementRole::Age => "age",
+            ElementRole::Lifetime => "lifetime",
+            ElementRole::Radius => "radius",
+            ElementRole::Scale => "scale",
+            ElementRole::Size => "size",
+            ElementRole::Opacity => "opacity",
+            ElementRole::ElementId => "element_id",
         }
     }
 }

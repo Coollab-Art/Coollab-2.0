@@ -106,7 +106,7 @@ pub fn plug(
     Plug::Allowed(conversions)
 }
 
-/// A Bundle plugs only into itself, until Bundles match by their members.
+/// A Bundle plugs into one whose every member it has (`SlotType::is_subtype_of`).
 fn plug_bundles(from: &SlotType, to: &SlotType) -> Plug {
     if from == to {
         Plug::Allowed(vec![])
