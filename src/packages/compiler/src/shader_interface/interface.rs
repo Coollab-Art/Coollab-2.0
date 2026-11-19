@@ -15,7 +15,7 @@ use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::{Encoding, Shape, SimpleType, SlotType};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -84,9 +84,13 @@ impl WrittenBindingKind {
     }
 }
 
-/// The `DataType` of what a binding of type `ty` is fed: the one table that
-/// types a reflected pin and that codegen checks a bound producer against.
-pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
+/// The `DataType` of what a binding of type `ty` is fed, a storage buffer's
+/// of the kind of its `buffer_element`: the one table that types a reflected
+/// pin and that codegen checks a bound producer against.
+pub(crate) fn data_type_of_binding(
+    ty: &wgpu::BindingType,
+    buffer_element: Option<&Encoding>,
+) -> Result<DataType> {
     match ty {
         wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
@@ -95,7 +99,14 @@ pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
         wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { .. },
             ..
-        } => Ok(DataType::STORAGE_BUFFER),
+        } => {
+            let element =
+                buffer_element.internal_context("a storage buffer binding declares no element")?;
+            Ok(DataType::Slot(SlotType::Simple(SimpleType::shaped(
+                element.kind(),
+                Shape::Buffer,
+            ))))
+        }
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             ..
@@ -113,7 +124,7 @@ pub(crate) fn data_type_of_binding(ty: &wgpu::BindingType) -> Result<DataType> {
 impl ShaderInterface {
     /// Reflects `stages`' whole bind-group interface into named pins: one per
     /// texture binding (`DtyImage`, or depth for `texture_depth_2d`), storage
-    /// texture (`DtyImage`), storage buffer (`DtyStorageBuffer`), sampler
+    /// texture (`DtyImage`), storage buffer (`Buffer` of what its array holds), sampler
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass node's own pins) - which
@@ -130,8 +141,9 @@ impl ShaderInterface {
         for (group_index, layout) in bind_group_layouts.iter().enumerate() {
             let group_index = group_index as u32;
             for entry in &layout.entries {
-                let data_type = data_type_of_binding(&entry.entry.ty)
-                    .with_context(|| format!("the shader input '{}'", entry.name))?;
+                let data_type =
+                    data_type_of_binding(&entry.entry.ty, entry.buffer_element.as_ref())
+                        .with_context(|| format!("the shader input '{}'", entry.name))?;
                 if data_type == DataType::UNIFORM_BUFFER {
                     let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                     for field in &ubo_layout.fields {

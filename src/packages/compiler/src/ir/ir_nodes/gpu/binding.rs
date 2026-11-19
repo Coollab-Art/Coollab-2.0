@@ -1,5 +1,6 @@
 use crate::pin::{InputPin, IntoOutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
+use slots::Encoding;
 use std::collections::BTreeSet;
 
 /// One resource a pass binds. The pin takes any producer; codegen checks its
@@ -14,6 +15,8 @@ pub struct BindingSlot {
     pub access: BindingAccess,
     pub resource: InputPin<TypedAtConstruction>,
     pub sampling: TextureSampling,
+    /// What a storage buffer's array holds; `None` for any other binding.
+    pub buffer_element: Option<Encoding>,
 }
 
 /// How a pass's shader reads a binding's levels: what decides whether the
@@ -57,6 +60,7 @@ pub(crate) fn binding_slot(
     location: BindingLocation,
     access: BindingAccess,
     sampling: TextureSampling,
+    buffer_element: Option<Encoding>,
     producer: impl IntoOutputPin,
 ) -> BindingSlot {
     let name = name.into();
@@ -66,5 +70,6 @@ pub(crate) fn binding_slot(
         location,
         access,
         sampling,
+        buffer_element,
     }
 }

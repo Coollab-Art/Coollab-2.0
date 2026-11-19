@@ -21,9 +21,12 @@ impl Execute for OpFft {
         let samples = buffer.elements::<f32>()?;
 
         if samples.is_empty() {
-            return Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(
-                vec![0.0f32; self.output_bin_count as usize],
-            ))]));
+            return Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
+                BufferData::from_cpu(
+                    ctx.output_key(0),
+                    vec![0.0f32; self.output_bin_count as usize],
+                ),
+            )]));
         }
 
         let length = samples.len();
@@ -33,9 +36,9 @@ impl Execute for OpFft {
         let magnitudes = compute_fft_magnitude(samples, &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
-        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(
-            result,
-        ))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
+            BufferData::from_cpu(ctx.output_key(0), result),
+        )]))
     }
 }
 

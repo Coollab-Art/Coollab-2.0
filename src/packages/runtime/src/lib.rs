@@ -39,14 +39,15 @@ pub mod output_configuration;
 mod prelude;
 mod runtime_handle;
 mod simulation;
-mod storage_buffer_data;
 mod text_data;
 mod vertex_buffer_data;
 mod wall_clock;
 
 pub use audio::AudioDeviceInfo;
 pub use blackboard::seeded_blackboard;
-pub use buffer_data::{BufferData, BufferElement};
+pub use buffer_data::{
+    BufferData, BufferElement, PendingBufferReadback, buffer_element_size_in_bytes,
+};
 pub use clock::Clock;
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::{RoleProvider, Runtime};

@@ -133,6 +133,7 @@ impl BindGroupLayouts {
                 location,
                 access,
                 layout_entry.sampling.clone(),
+                layout_entry.buffer_element,
                 producer,
             ));
         }
@@ -183,6 +184,7 @@ mod tests {
                     count: None,
                 },
                 sampling: TextureSampling::Ignored,
+                buffer_element: None,
             }],
         }
     }

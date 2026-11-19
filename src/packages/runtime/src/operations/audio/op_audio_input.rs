@@ -43,10 +43,11 @@ impl Execute for OpAudioInput {
                 )
             }
         };
-        let mut outputs: Vec<Data> = device_channels_to_columns(device_channels, &self.channels)
-            .into_iter()
-            .map(Data::Buffer)
-            .collect();
+        let mut outputs: Vec<Data> =
+            device_channels_to_columns(device_channels, &self.channels, ctx.output_key(0))
+                .into_iter()
+                .map(Data::Buffer)
+                .collect();
         outputs.push(Data::Value(Value::Frequency(FrequencyValue(
             sample_rate_in_hertz,
         ))));
@@ -79,15 +80,20 @@ impl OpTraits for OpAudioInput {
 /// `columns`, each the device channel its role names (`device_channel_of`):
 /// a mono device feeds every column, as a mono source played on speakers
 /// does; otherwise a column is silent where the device has no such channel,
-/// and the device's channels no column names are left out.
+/// and the device's channels no column names are left out. Each column's key
+/// is derived from `key`, its device channel's.
 fn device_channels_to_columns(
     device_channels: Vec<Vec<f32>>,
     columns: &[ChannelRole],
+    key: Key,
 ) -> Vec<BufferData> {
     let sample_count = device_channels.first().map_or(0, Vec::len);
     // Each shared by every column reading it.
-    let device_channels: Vec<BufferData> =
-        device_channels.into_iter().map(BufferData::new).collect();
+    let device_channels: Vec<BufferData> = device_channels
+        .into_iter()
+        .enumerate()
+        .map(|(index, samples)| BufferData::from_cpu(Key::of(&(key, index)), samples))
+        .collect();
     if let [mono] = device_channels.as_slice() {
         return vec![mono.clone(); columns.len()];
     }
@@ -97,7 +103,9 @@ fn device_channels_to_columns(
             device_channels
                 .get(device_channel_of(column))
                 .cloned()
-                .unwrap_or_else(|| BufferData::new(vec![0.0_f32; sample_count]))
+                .unwrap_or_else(|| {
+                    BufferData::from_cpu(Key::of(&(key, "silence")), vec![0.0_f32; sample_count])
+                })
         })
         .collect()
 }
@@ -156,7 +164,7 @@ mod tests {
 
     /// `device_channels_to_columns`, each column's samples read back.
     fn columns_of(device_channels: Vec<Vec<f32>>, columns: &[ChannelRole]) -> Vec<Vec<f32>> {
-        device_channels_to_columns(device_channels, columns)
+        device_channels_to_columns(device_channels, columns, Key::of(&0u8))
             .iter()
             .map(|column| column.elements::<f32>().unwrap().to_vec())
             .collect()

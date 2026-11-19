@@ -1,42 +1,67 @@
-use crate::data_graph::DataNode;
-use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
+use crate::ir::{IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::prelude::{IntegerMetadata, ValueMetadata};
+use slots::{Encoding, Shape, SimpleType, SlotType};
+use utils::Result;
 
-/// A storage buffer of `size_in_bytes` that starts at zero, the base for
-/// accumulation.
+/// A column of `length` zeros on the GPU, each stored as `element`, the base
+/// for accumulation: a `Buffer` of `element`'s kind.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpZeroedBuffer)]
 #[data_node(no_default)]
 pub struct DtnZeroedBuffer {
     pub label: Option<String>,
-    /// A positive multiple of 4.
-    pub size_in_bytes: InputPin<DtyInteger>,
+    /// What the shader reading it declares its array of: `Vector2(F32)` for
+    /// `array<vec2f>`.
+    pub element: Encoding,
+    /// How many elements, at least one.
+    pub length: InputPin<DtyInteger>,
 }
 
 impl DtnZeroedBuffer {
-    pub fn new() -> Self {
-        let mut buffer = dtn_zeroed_buffer_with_pins!({ label: None });
+    /// Errs on an `element` no buffer stores.
+    pub fn new(element: Encoding) -> Result<Self> {
+        buffer_element_size_in_bytes(&element)?;
+        let mut buffer = dtn_zeroed_buffer_with_pins!({ label: None, element });
         // A plugged variable starts here, which `Int`'s 0 is not.
-        buffer.size_in_bytes =
-            buffer
-                .size_in_bytes
-                .with_metadata(ValueMetadata::Integer(IntegerMetadata {
-                    default: 4,
-                    min: Some(4),
-                    max: None,
-                    steps: Some(4),
-                }));
-        buffer
+        buffer.length = buffer
+            .length
+            .with_metadata(ValueMetadata::Integer(IntegerMetadata {
+                default: 1,
+                min: Some(1),
+                max: None,
+                steps: None,
+            }));
+        Ok(buffer)
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        vec![OutputPinSpec::new("output", self.data_type())]
     }
 }
 
-/// `new`'s, metadata included.
-impl Default for DtnZeroedBuffer {
-    fn default() -> Self {
-        Self::new()
+impl DynOutputNode for DtnZeroedBuffer {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(SimpleType::shaped(
+            self.element.kind(),
+            Shape::Buffer,
+        )))
     }
 }
 
-impl_ir_node!(DtnZeroedBuffer => DtyStorageBuffer, ZeroedBuffer);
+impl TypedDataNode for DtnZeroedBuffer {
+    type Outputs = OutputPin<TypedAtConstruction>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        graph.add_atomic(self)
+    }
+}
+
+impl IntoIrNode for DtnZeroedBuffer {
+    fn into_node(self) -> IrNode {
+        IrNode::ZeroedBuffer(self)
+    }
+}

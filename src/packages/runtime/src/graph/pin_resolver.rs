@@ -184,8 +184,8 @@ pub(crate) fn into_pin_type<T: PinType>(pin: &InputPin<T>, data: Data) -> Result
     match T::from_data(data) {
         Ok(output) => Ok(output),
         Err(data) => Err(internal_error!(
-            "{:?} pin fed by {:?}, which holds {data:?}, resolved at {resolved_at} (compiler bug)",
-            T::data_type(),
+            "{} pin fed by {:?}, which holds {data:?}, resolved at {resolved_at} (compiler bug)",
+            std::any::type_name::<T>(),
             pin.from
         )),
     }
@@ -200,8 +200,11 @@ mod tests {
     #[test]
     fn a_pin_fed_by_the_wrong_type_names_where_it_was_resolved() {
         let pin = InputPin::<DtyNumber>::new(Operand::Parameter(0));
-        let error =
-            into_pin_type(&pin, Data::Buffer(BufferData::new(Vec::<f32>::new()))).unwrap_err();
+        let error = into_pin_type(
+            &pin,
+            Data::Buffer(BufferData::from_cpu(Key::of(&0u8), Vec::<f32>::new())),
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("pin_resolver.rs"), "{error}");
     }
 }

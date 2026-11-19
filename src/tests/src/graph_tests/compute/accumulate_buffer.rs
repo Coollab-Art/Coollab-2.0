@@ -12,12 +12,13 @@ use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use slots::prelude::*;
+use slots::{Encoding, FloatWidth};
 
 const VALUE_COUNT: i64 = 64;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let values = zeroed_values(&mut graph);
+    let values = zeroed_values(&mut graph)?;
     let ramp = dispatch_adding_into(&mut graph, ADD_RAMP_WGSL, values)?;
     let striped_ramp = dispatch_adding_into(&mut graph, ADD_STRIPES_WGSL, ramp)?;
     let drawn = draw(&mut graph, striped_ramp)?;
@@ -26,12 +27,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `VALUE_COUNT` zeroed `f32`s.
-fn zeroed_values(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
-    let mut values = DtnZeroedBuffer::new();
+fn zeroed_values(graph: &mut DataGraph) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut values = DtnZeroedBuffer::new(Encoding::Number(FloatWidth::F32))?;
     values
-        .size_in_bytes
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT * 4))));
-    graph.add_node(values).into_output_pin()
+        .length
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT))));
+    Ok(graph.add_node(values))
 }
 
 /// `values` drawn as column bands, one invocation per pixel.

@@ -47,7 +47,6 @@ fn accumulating_module() -> Arc<Module> {
     let mut pool = Pool::default();
     let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
-    let size_in_bytes = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT * 4)));
     let count = variable(&mut pool, "count");
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
@@ -55,7 +54,8 @@ fn accumulating_module() -> Arc<Module> {
         pipeline(0, 1),                      // 2
         Operation::ZeroedBuffer(OpZeroedBuffer {
             label: None,
-            size_in_bytes: InputPin::new(size_in_bytes),
+            element: Encoding::Number(FloatWidth::F32),
+            length: InputPin::new(value_count),
         }), // 3
         add_one(output_of(3), value_count),  // 4
         add_one(output_of(4), count),        // 5
@@ -114,6 +114,7 @@ fn draw(
                     location: location(0),
                     resource: BindingResource::StorageBuffer {
                         buffer: InputPin::new(values),
+                        element: Encoding::Number(FloatWidth::F32),
                         access: BindingAccess::Read,
                     },
                 },
@@ -218,12 +219,13 @@ fn buffer_state_module() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let zeroed = {
         let mut pool = Pool::default();
-        let size_in_bytes = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT * 4)));
+        let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
             .add(Function {
                 operations: vec![Operation::ZeroedBuffer(OpZeroedBuffer {
                     label: None,
-                    size_in_bytes: InputPin::new(size_in_bytes),
+                    element: Encoding::Number(FloatWidth::F32),
+                    length: InputPin::new(length),
                 })],
                 constants: pool.constants,
                 variables_read: pool.variables_read,
@@ -265,7 +267,7 @@ fn buffer_state_module() -> Arc<Module> {
         states: BTreeMap::from([(
             STATE,
             StateDeclaration {
-                data_type: DataType::STORAGE_BUFFER,
+                data_type: DataType::NUMBER_BUFFER,
                 history_depth: NonZeroUsize::MIN,
                 initial: zeroed,
             },
@@ -347,6 +349,7 @@ fn add_one(values: Operand, count: Operand) -> Operation {
             location: location(0),
             resource: BindingResource::StorageBuffer {
                 buffer: InputPin::new(values),
+                element: Encoding::Number(FloatWidth::F32),
                 access: BindingAccess::Write(WriteMode::Update),
             },
         }],

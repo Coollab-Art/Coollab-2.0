@@ -65,7 +65,7 @@ pub struct DtnAllInOneComputePass {
 impl DtnAllInOneComputePass {
     /// Reflects `compute_wgsl`'s whole bind-group interface: every binding
     /// becomes a named input pin (typed like `DtnFullscreenPass`'s, a storage
-    /// buffer as `DtyStorageBuffer`), and each binding the shader writes an
+    /// buffer as a `Buffer` of what its array holds), and each binding the shader writes an
     /// output named after it. Errs on a duplicate input name or a shader with
     /// no single `@compute` entry point.
     pub fn new(compute_wgsl: &str) -> Result<Self> {
@@ -259,9 +259,9 @@ mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
-    use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
-    use slots::Encoding;
+    use runtime::operations::prelude::{DtyImage, MipmapMode, SamplerFilter};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
+    use slots::{Encoding, FloatWidth};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"
 struct Params { brightness: f32 };
@@ -335,8 +335,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             inputs,
             vec![
                 ("invocation_count_x", DataType::INTEGER),
-                ("weights", DataType::STORAGE_BUFFER),
-                ("sums", DataType::STORAGE_BUFFER),
+                ("weights", DataType::NUMBER_BUFFER),
+                ("sums", DataType::NUMBER_BUFFER),
                 ("accumulated", DataType::IMAGE),
             ]
         );
@@ -359,7 +359,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
-        pass.input_pin("weights").unwrap().connect(buffer).unwrap();
+        pass.input_pin("weights")
+            .unwrap()
+            .connect(buffer.clone())
+            .unwrap();
         pass.input_pin("sums").unwrap().connect(buffer).unwrap();
         let image = rgba8_image(&mut graph);
         pass.input_pin("accumulated")
@@ -401,7 +404,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
         for name in ["first", "weights", "second"] {
-            pass.input_pin(name).unwrap().connect(buffer).unwrap();
+            pass.input_pin(name)
+                .unwrap()
+                .connect(buffer.clone())
+                .unwrap();
         }
         pass.input_pin("gain")
             .unwrap()
@@ -481,11 +487,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .unwrap()
     }
 
-    fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<DtyStorageBuffer> {
-        let mut buffer = DtnZeroedBuffer::new();
+    fn zeroed_buffer(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
+        let mut buffer = DtnZeroedBuffer::new(Encoding::Number(FloatWidth::F32)).unwrap();
         buffer
-            .size_in_bytes
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(16))));
+            .length
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         graph.add_node(buffer)
     }
 
@@ -505,7 +511,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             pass.invocation_count_x
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
             let buffer = zeroed_buffer(&mut graph);
-            pass.input_pin("weights").unwrap().connect(buffer).unwrap();
+            pass.input_pin("weights")
+                .unwrap()
+                .connect(buffer.clone())
+                .unwrap();
             if unwired != "sums" {
                 pass.input_pin("sums").unwrap().connect(buffer).unwrap();
             }

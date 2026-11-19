@@ -177,7 +177,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Live);
     let audio = KeyedData {
         key: Key::of(&1u64),
-        data: Data::Buffer(BufferData::new(vec![0.5f32; 4])),
+        data: Data::Buffer(BufferData::from_cpu(Key::of(&0u8), vec![0.5f32; 4])),
     };
     let step = |state: &mut SimulationState| {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());

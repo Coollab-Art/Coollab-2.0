@@ -32,9 +32,12 @@ pub enum BindingResource {
         format: wgpu::TextureFormat,
         access: BindingAccess,
     },
-    /// Never `Write(Overwrite)`: WGSL has no write-only storage buffer.
+    /// A column, bound as an array of `element`, the encoding the shader
+    /// declares: a buffer in another one is refused. Never
+    /// `Write(Overwrite)`: WGSL has no write-only storage buffer.
     StorageBuffer {
-        buffer: InputPin<DtyStorageBuffer>,
+        buffer: InputPin<DtyAnyBuffer>,
+        element: Encoding,
         access: BindingAccess,
     },
 }
@@ -121,8 +124,17 @@ impl Binding {
             }
             BindingResource::StorageBuffer {
                 buffer,
+                element,
                 access: BindingAccess::Read,
-            } => BoundResource::StorageBuffer(ctx.resolve(buffer)?),
+            } => {
+                let buffer = ctx.resolve(buffer)?;
+                verify_element(&buffer, element)?;
+                let (buffer, size_in_bytes) = buffer.to_gpu_buffer(&mut ctx.frame_context())?;
+                BoundResource::StorageBuffer {
+                    buffer,
+                    size_in_bytes,
+                }
+            }
             BindingResource::StorageTexture {
                 access: BindingAccess::Write(_),
                 ..
@@ -139,11 +151,29 @@ impl Binding {
     }
 }
 
+/// Refuses `buffer` where a shader declares an array of `element`: its bytes
+/// would be read as another type.
+// TODO(Slots) convert a buffer to the encoding its reader accepts, as
+// `insert_conversions` does an image's.
+pub(crate) fn verify_element(buffer: &BufferData, element: &Encoding) -> Result<()> {
+    if buffer.encoding() != *element {
+        return Err(unsupported_error!(
+            "binding a buffer of {:?} where the shader declares an array of {element:?}: we do not convert buffers yet",
+            buffer.encoding()
+        ));
+    }
+    Ok(())
+}
+
 /// A resource a pass binds, resolved.
 pub(crate) enum BoundResource {
     UniformBuffer(PooledBuffer),
-    /// Bound as its `size_in_bytes`, not the whole pooled buffer.
-    StorageBuffer(StorageBufferData),
+    /// Bound as its `size_in_bytes`, not the whole pooled buffer, so
+    /// `arrayLength` counts its elements.
+    StorageBuffer {
+        buffer: PooledBuffer,
+        size_in_bytes: u64,
+    },
     Texture {
         /// Never read, only held: the view does not keep it out of reuse.
         _texture: PooledTexture,
@@ -273,13 +303,14 @@ pub(crate) fn create_bind_groups(
                         binding: location.binding_index,
                         resource: match resource {
                             BoundResource::UniformBuffer(buffer) => buffer.as_entire_binding(),
-                            BoundResource::StorageBuffer(buffer) => {
-                                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                    buffer: &buffer.buffer,
-                                    offset: 0,
-                                    size: wgpu::BufferSize::new(buffer.size_in_bytes),
-                                })
-                            }
+                            BoundResource::StorageBuffer {
+                                buffer,
+                                size_in_bytes,
+                            } => wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer,
+                                offset: 0,
+                                size: wgpu::BufferSize::new(*size_in_bytes),
+                            }),
                             BoundResource::Texture { view, .. } => {
                                 wgpu::BindingResource::TextureView(view)
                             }

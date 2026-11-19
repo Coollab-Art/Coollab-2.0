@@ -13,16 +13,20 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use runtime::operations::prelude::{DtyStorageBuffer, StateId};
+use runtime::operations::prelude::{DtyBuffer, DtyVector2, StateId};
 use slots::prelude::*;
+use slots::{Encoding, FloatWidth};
 use std::num::NonZeroUsize;
 
 const PARTICLE_COUNT: i64 = 64;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let positions =
-        StateSpec::<DtyStorageBuffer>::new(StateId(0), NonZeroUsize::MIN, initial_positions()?);
+    let positions = StateSpec::<DtyBuffer<DtyVector2>>::new(
+        StateId(0),
+        NonZeroUsize::MIN,
+        initial_positions()?,
+    );
     let advanced_positions = advance(&mut graph, &positions)?;
     let particles = draw(&mut graph, advanced_positions)?;
     graph.set_output(particles);
@@ -33,7 +37,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// for the next step to read.
 fn advance(
     graph: &mut DataGraph,
-    positions: &StateSpec<DtyStorageBuffer>,
+    positions: &StateSpec<DtyBuffer<DtyVector2>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let previous_positions = {
         let mut previous_positions = DtnStateRead::new(positions);
@@ -72,11 +76,10 @@ fn draw(
 fn initial_positions() -> Result<DataGraph> {
     let mut graph = DataGraph::new();
     let zeroed = {
-        let mut zeroed = DtnZeroedBuffer::new();
+        let mut zeroed = DtnZeroedBuffer::new(Encoding::Vector2(FloatWidth::F32))?;
         zeroed
-            .size_in_bytes
-            // A `vec2f` per particle.
-            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT * 8))));
+            .length
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
         graph.add_node(zeroed)
     };
     let grid = {

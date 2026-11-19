@@ -112,8 +112,8 @@ mod tests {
     #[test]
     fn columns_of_several_lengths_are_refused() {
         let columns = [
-            Data::Buffer(BufferData::new(vec![0.0f32; 4])),
-            Data::Buffer(BufferData::new(vec![0.0f32; 5])),
+            Data::Buffer(BufferData::from_cpu(Key::of(&0u8), vec![0.0f32; 4])),
+            Data::Buffer(BufferData::from_cpu(Key::of(&1u8), vec![0.0f32; 5])),
         ];
         assert!(rows_of(&columns).is_err());
     }

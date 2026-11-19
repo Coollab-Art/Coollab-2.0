@@ -122,7 +122,6 @@ macro_rules! define_pin_data_types {
         // multi-megabyte blob has no business being.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyStorageBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyComputePipeline;
@@ -155,7 +154,6 @@ macro_rules! define_pin_data_types {
         pub enum Plumbing {
             Bytes,
             UniformBuffer,
-            StorageBuffer,
             Shader,
             RenderPipeline,
             ComputePipeline,
@@ -178,7 +176,6 @@ macro_rules! define_pin_data_types {
                 DataType::Slot(SlotType::Simple(SimpleType::shaped(TypeKind::Number, Shape::Buffer)));
             pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
             pub const UNIFORM_BUFFER: DataType = DataType::plumbing(Plumbing::UniformBuffer);
-            pub const STORAGE_BUFFER: DataType = DataType::plumbing(Plumbing::StorageBuffer);
             pub const SHADER: DataType = DataType::plumbing(Plumbing::Shader);
             pub const RENDER_PIPELINE: DataType = DataType::plumbing(Plumbing::RenderPipeline);
             pub const COMPUTE_PIPELINE: DataType = DataType::plumbing(Plumbing::ComputePipeline);
@@ -261,7 +258,7 @@ macro_rules! define_pin_data_types {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, StorageBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         /// A value-kind marker: what a `DtyBuffer` holds.
@@ -305,7 +302,7 @@ slots::for_each_value_variant!(define_pin_data_types);
 /// variant a pin of this type can carry. Lets `GpuContext::resolve` hand back
 /// a typed value, so the "pin fed by the wrong type" compiler-bug error is
 /// written once, in `into_pin_type`, instead of in every operation.
-pub trait PinType: WithDataType {
+pub trait PinType {
     type Output;
     /// `Err` hands the mismatched `Data` back, for the error message: boxed,
     /// since only a compiler bug takes that path.
@@ -355,7 +352,6 @@ impl_data_pin_type! {
     DepthImage => Image, crate::image_data::ImageData;
     Bytes => Bytes, crate::graph::BytesData;
     UniformBuffer => UniformBuffer, crate::graph::UniformBufferData;
-    StorageBuffer => StorageBuffer, crate::storage_buffer_data::StorageBufferData;
     Shader => Shader, std::sync::Arc<crate::graph::CompiledShader>;
     RenderPipeline => RenderPipeline, std::sync::Arc<crate::graph::RenderPipelineData>;
     ComputePipeline => ComputePipeline, std::sync::Arc<crate::graph::ComputePipelineData>;
@@ -431,6 +427,23 @@ impl<Element: ValueKind> PinKind for DtyBuffer<Element> {
 }
 
 impl<Element: ValueKind> PinType for DtyBuffer<Element> {
+    type Output = crate::buffer_data::BufferData;
+    fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
+        match data {
+            crate::graph::Data::Buffer(buffer) => Ok(buffer),
+            other => Err(Box::new(other)),
+        }
+    }
+}
+
+/// A buffer of whichever kind arrives, for an op binding any buffer a shader
+/// declares (`BindingResource::StorageBuffer`): the kind was checked when
+/// wiring, and the encoding is checked against the shader's when binding.
+/// Only an op's pin: no graph pin has this type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DtyAnyBuffer;
+
+impl PinType for DtyAnyBuffer {
     type Output = crate::buffer_data::BufferData;
     fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
         match data {

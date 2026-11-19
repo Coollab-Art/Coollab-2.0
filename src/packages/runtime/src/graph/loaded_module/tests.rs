@@ -1095,7 +1095,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     );
     let audio = KeyedData {
         key: Key::of(&1u64),
-        data: Data::Buffer(BufferData::new(vec![0.0f32; 4])),
+        data: Data::Buffer(BufferData::from_cpu(Key::of(&0u8), vec![0.0f32; 4])),
     };
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
@@ -1169,7 +1169,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let argument = |samples: Vec<f32>, key: u64| KeyedData {
         key: Key::of(&key),
-        data: Data::Buffer(BufferData::new(samples)),
+        data: Data::Buffer(BufferData::from_cpu(Key::of(&key), samples)),
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();

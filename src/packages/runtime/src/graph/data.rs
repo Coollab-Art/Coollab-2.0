@@ -4,7 +4,6 @@ use crate::graph::Key;
 use crate::image_data::ImageData;
 use crate::index_buffer_data::IndexBufferData;
 use crate::prelude::OpIndex;
-use crate::storage_buffer_data::StorageBufferData;
 use crate::text_data::{GlyphInfoMap, TextLayoutData};
 use crate::vertex_buffer_data::VertexBufferData;
 use slots::prelude::Value;
@@ -22,8 +21,8 @@ pub enum Data {
     Bytes(BytesData),
     Image(ImageData),
     UniformBuffer(UniformBufferData),
-    StorageBuffer(StorageBufferData),
-    /// A `Buffer<T>` of any kind: an audio Table's column, an FFT's bins.
+    /// A `Buffer<T>` of any kind: a Table's column, an FFT's bins, what a
+    /// compute shader binds as `var<storage>`.
     Buffer(BufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
@@ -52,14 +51,13 @@ impl Data {
         let bytes = match self {
             Data::Image(image) => return image.cpu_bytes(),
             Data::Bytes(bytes) => bytes.0.len(),
-            Data::Buffer(buffer) => buffer.bytes().len(),
+            Data::Buffer(buffer) => return buffer.cpu_bytes(),
             Data::Option(data) => return data.as_ref().map_or(0, |data| data.cpu_bytes()),
             Data::Value(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
             | Data::UniformBuffer(_)
-            | Data::StorageBuffer(_)
             | Data::Shader(_)
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)
@@ -83,8 +81,8 @@ impl Data {
             | Data::DepthStencilAttachment(DepthStencilAttachmentData { image, .. }) => {
                 image.pooled_bytes_held_alone()
             }
+            Data::Buffer(buffer) => buffer.pooled_bytes_held_alone(),
             Data::UniformBuffer(UniformBufferData { buffer })
-            | Data::StorageBuffer(StorageBufferData { buffer, .. })
             | Data::VertexBuffer(VertexBufferData { buffer, .. })
             | Data::IndexBuffer(IndexBufferData { buffer, .. }) => buffer.bytes_held_alone(),
             Data::Option(data) => data
@@ -92,7 +90,6 @@ impl Data {
                 .map_or(0, |data| data.pooled_bytes_held_alone()),
             Data::Value(_)
             | Data::Bytes(_)
-            | Data::Buffer(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
@@ -117,7 +114,6 @@ impl Data {
             | Data::Bytes(_)
             | Data::Image(_)
             | Data::UniformBuffer(_)
-            | Data::StorageBuffer(_)
             | Data::Buffer(_)
             | Data::VertexBuffer(_)
             | Data::IndexBuffer(_)
@@ -135,15 +131,14 @@ impl Data {
     pub(crate) fn holds_gpu_objects(&self) -> bool {
         match self {
             Data::Image(image) => image.is_made_on_gpu(),
+            Data::Buffer(buffer) => buffer.is_made_on_gpu(),
             Data::Option(data) => data.as_ref().is_some_and(|data| data.holds_gpu_objects()),
             Data::Value(_)
             | Data::Bytes(_)
-            | Data::Buffer(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_) => false,
             Data::UniformBuffer(_)
-            | Data::StorageBuffer(_)
             | Data::Shader(_)
             | Data::RenderPipeline(_)
             | Data::ComputePipeline(_)

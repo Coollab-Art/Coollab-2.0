@@ -7,6 +7,7 @@ use super::mip_reads::{LevelReads, textures_read_above_level_zero};
 use crate::ir::{TextureSampling, UboField, UboLayout};
 use slots::{Encoding, FloatWidth, IntWidth};
 
+use runtime::buffer_element_size_in_bytes;
 use runtime::operations::wgpu;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, internal_error, unsupported_error, user_error};
@@ -47,7 +48,9 @@ pub fn reflect_bind_group_layouts(
                     bindings.insert(key, entry);
                 }
                 Some(existing)
-                    if existing.name == entry.name && existing.entry.ty == entry.entry.ty =>
+                    if existing.name == entry.name
+                        && existing.entry.ty == entry.entry.ty
+                        && existing.buffer_element == entry.buffer_element =>
                 {
                     existing.entry.visibility |= entry.entry.visibility;
                     existing.sampling.merge(entry.sampling);
@@ -373,17 +376,50 @@ fn reflect_field_encoding(
     ty: naga::Handle<naga::ir::Type>,
     block_name: &str,
 ) -> Result<Encoding> {
-    use naga::ir::{ScalarKind, TypeInner, VectorSize};
     let inner = &module.types[ty].inner;
-    let unsupported = || -> utils::Error {
+    encoding_of_value_type(inner).ok_or_else(|| {
         unsupported_error!("uniform block '{block_name}' has a field of unsupported type {inner:?}")
+    })
+}
+
+/// What a storage buffer's array holds, each element as a buffer stores it
+/// (`buffer_element_size_in_bytes`): a number or a 2- or 4-component vector.
+fn reflect_storage_element(
+    module: &naga::Module,
+    ty: naga::Handle<naga::ir::Type>,
+    binding_name: &str,
+) -> Result<Encoding> {
+    let inner = &module.types[ty].inner;
+    // TODO(Slots) an array of structs is an interleaved Table: the particles
+    // plan's.
+    let unsupported = || {
+        unsupported_error!(
+            "the storage buffer '{binding_name}' holds {inner:?}: we only bind arrays of numbers and of 2- or 4-component vectors"
+        )
     };
-    Ok(match inner {
+    let naga::ir::TypeInner::Array { base, stride, .. } = inner else {
+        return Err(unsupported());
+    };
+    let element = encoding_of_value_type(&module.types[*base].inner).ok_or_else(unsupported)?;
+    // A 3-component vector or a matrix is padded in an array, which no buffer
+    // stores.
+    match buffer_element_size_in_bytes(&element) {
+        Ok(size) if size == u64::from(*stride) => Ok(element),
+        _ => Err(unsupported()),
+    }
+}
+
+/// The encoding a shader's scalar, vector or square matrix of 32-bit numbers
+/// is stored in; `None` for any other type (`bvec`, a non-square matrix,
+/// f16/f64).
+fn encoding_of_value_type(inner: &naga::ir::TypeInner) -> Option<Encoding> {
+    use naga::ir::{ScalarKind, TypeInner, VectorSize};
+    Some(match inner {
         TypeInner::Scalar(scalar) => match scalar.kind {
             ScalarKind::Float => Encoding::Number(FloatWidth::F32),
             ScalarKind::Sint => Encoding::Integer(IntWidth::I32),
             ScalarKind::Uint => Encoding::Integer(IntWidth::U32),
-            _ => return Err(unsupported()),
+            _ => return None,
         },
         TypeInner::Vector { size, scalar } => match (scalar.kind, size) {
             (ScalarKind::Float, VectorSize::Bi) => Encoding::Vector2(FloatWidth::F32),
@@ -395,7 +431,7 @@ fn reflect_field_encoding(
             (ScalarKind::Uint, VectorSize::Bi) => Encoding::IntVector2(IntWidth::U32),
             (ScalarKind::Uint, VectorSize::Tri) => Encoding::IntVector3(IntWidth::U32),
             (ScalarKind::Uint, VectorSize::Quad) => Encoding::IntVector4(IntWidth::U32),
-            _ => return Err(unsupported()),
+            _ => return None,
         },
         TypeInner::Matrix {
             columns,
@@ -404,9 +440,9 @@ fn reflect_field_encoding(
         } if scalar.kind == ScalarKind::Float => match (columns, rows) {
             (VectorSize::Tri, VectorSize::Tri) => Encoding::Matrix3(FloatWidth::F32),
             (VectorSize::Quad, VectorSize::Quad) => Encoding::Matrix4(FloatWidth::F32),
-            _ => return Err(unsupported()),
+            _ => return None,
         },
-        _ => return Err(unsupported()),
+        _ => return None,
     })
 }
 
@@ -524,6 +560,12 @@ fn reflect_global(
         ));
     };
 
+    let buffer_element = match global.space {
+        naga::AddressSpace::Storage { .. } => {
+            Some(reflect_storage_element(module, global.ty, &name)?)
+        }
+        _ => None,
+    };
     let binding_type = match (global.space, &ty.inner) {
         (naga::AddressSpace::Uniform, _) => wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
@@ -604,6 +646,7 @@ fn reflect_global(
             count: None,
         },
         sampling,
+        buffer_element,
     })
 }
 
@@ -1073,6 +1116,35 @@ fn main() {
             };
         assert!(storage_buffer_is_read_only(2));
         assert!(!storage_buffer_is_read_only(3));
+    }
+
+    /// A storage buffer is an array of the elements a column stores; an
+    /// element padded in the array (a `vec3f`) or a struct is refused rather
+    /// than bound with the wrong stride.
+    #[test]
+    fn a_storage_buffer_reflects_what_its_array_holds() {
+        let element_of = |declaration: &str| {
+            let module = naga::front::wgsl::parse_str(&format!(
+                "@group(0) @binding(0) var<storage, read> values: {declaration};\n@compute @workgroup_size(1) fn main() {{}}"
+            ))
+            .unwrap();
+            reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)])
+                .map(|layouts| layouts[0].entries[0].buffer_element)
+        };
+        assert_eq!(
+            element_of("array<f32>").unwrap(),
+            Some(Encoding::Number(FloatWidth::F32))
+        );
+        assert_eq!(
+            element_of("array<vec2f>").unwrap(),
+            Some(Encoding::Vector2(FloatWidth::F32))
+        );
+        assert_eq!(
+            element_of("array<vec4u>").unwrap(),
+            Some(Encoding::IntVector4(IntWidth::U32))
+        );
+        assert!(element_of("array<vec3f>").is_err());
+        assert!(element_of("array<mat4x4f>").is_err());
     }
 
     #[test]

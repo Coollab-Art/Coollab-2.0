@@ -34,7 +34,7 @@ pub enum Counter {
     /// came from its memory, none of its ops decided.
     CallsReused,
     Submits,
-    /// An image read back from the GPU.
+    /// An image or a buffer read back from the GPU.
     Readbacks,
     /// A buffer or texture written from the CPU.
     Uploads,
@@ -43,9 +43,9 @@ pub enum Counter {
     /// A texture copied on the GPU, by a copy or a blit: for a write that
     /// keeps the original intact, or in a format a pass binds.
     TextureCopies,
-    /// A storage buffer copied, for a write that keeps the original intact.
+    /// A buffer copied, for a write that keeps the original intact.
     BufferCopies,
-    /// An op wrote the image or storage buffer it held alone, with no copy.
+    /// An op wrote the image or buffer it held alone, with no copy.
     InPlaceWrites,
     /// A store entry dropped to fit the memory budget.
     Evictions,

@@ -1,4 +1,4 @@
-use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
+use crate::operations::gpu::{BoundResource, create_bind_groups, verify_element, writable_texture};
 use crate::prelude::*;
 
 /// Dispatches one compute shader. Every resource it binds arrives on a pin,
@@ -110,10 +110,20 @@ impl OpComputePass {
                     outputs.push(Data::Image(image));
                     BoundResource::storage(texture)
                 }
-                BindingResource::StorageBuffer { buffer, .. } => {
-                    let buffer = ctx.take(buffer)?.into_writable(&mut ctx.frame_context())?;
-                    outputs.push(Data::StorageBuffer(buffer.clone()));
-                    BoundResource::StorageBuffer(buffer)
+                BindingResource::StorageBuffer {
+                    buffer, element, ..
+                } => {
+                    let buffer = ctx.take(buffer)?;
+                    verify_element(&buffer, element)?;
+                    let buffer = buffer
+                        .into_writable(ctx.output_key(outputs.len()), &mut ctx.frame_context())?;
+                    let (written, size_in_bytes) =
+                        buffer.to_gpu_buffer(&mut ctx.frame_context())?;
+                    outputs.push(Data::Buffer(buffer));
+                    BoundResource::StorageBuffer {
+                        buffer: written,
+                        size_in_bytes,
+                    }
                 }
                 BindingResource::UniformBuffer(_)
                 | BindingResource::Texture(_)

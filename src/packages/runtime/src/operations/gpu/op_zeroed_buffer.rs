@@ -1,25 +1,24 @@
+use crate::buffer_data::storage_buffer_spec;
 use crate::prelude::*;
-use crate::storage_buffer_data::storage_buffer_spec;
 
-/// A storage buffer of `size_in_bytes` holding zeros: a reused buffer holds
-/// garbage, and a pass accumulating into one needs a known start. Cleared in
-/// the frame's encoder.
+/// A column of `length` zeros on the GPU, each stored as `element`: a reused
+/// buffer holds garbage, and a pass accumulating into one needs a known
+/// start. Cleared in the frame's encoder.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpZeroedBuffer {
     pub label: Option<String>,
-    pub size_in_bytes: InputPin<DtyInteger>,
+    pub element: Encoding,
+    pub length: InputPin<DtyInteger>,
 }
 
 impl Execute for OpZeroedBuffer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let size_in_bytes = u64::from(ctx.resolve_count(&self.size_in_bytes, "size_in_bytes")?);
-        if size_in_bytes == 0 || !size_in_bytes.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT) {
-            return Err(user_error!(
-                "a storage buffer of {size_in_bytes} bytes cannot be bound: its size must be a positive multiple of {}",
-                wgpu::COPY_BUFFER_ALIGNMENT
-            )
-            .fix("size it in whole 32-bit values"));
+        let length = u64::from(ctx.resolve_count(&self.length, "length")?);
+        if length == 0 {
+            return Err(user_error!("an empty buffer cannot be bound to a shader")
+                .fix("give it at least one element"));
         }
+        let size_in_bytes = length * buffer_element_size_in_bytes(&self.element)?;
         let buffer = ctx
             .shared
             .store
@@ -28,11 +27,8 @@ impl Execute for OpZeroedBuffer {
             .frame
             .encoder()
             .clear_buffer(&buffer, 0, Some(size_in_bytes));
-        Ok(ExecuteOutcome::Ready(vec![Data::StorageBuffer(
-            StorageBufferData {
-                buffer,
-                size_in_bytes,
-            },
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
+            BufferData::from_gpu(ctx.output_key(0), buffer, size_in_bytes, self.element)?,
         )]))
     }
 }

@@ -1,12 +1,12 @@
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
 use crate::gpu::frame_encoder::padded_bytes_per_row;
+use crate::gpu::readback::{MappedRead, acquire_readback_buffer};
 use crate::prelude::*;
 use image::GenericImageView;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Mutex;
-use std::task::{Context, Poll, Waker};
+use std::task::{Context, Poll};
 
 /// The texture format an image of `encoding` is uploaded in: an sRGB colour
 /// stays raw in unorm bytes, which a shader decodes itself
@@ -82,8 +82,9 @@ pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
 
 /// An image: what identifies its pixels, their encoding, and the one
 /// representation it was made as - pixels on the CPU, or a texture. Its
-/// upload to the GPU, when needed, is a store entry keyed by its key and
-/// format, shared by every image of that key and dropped on its own.
+/// upload to the GPU and its readback to the CPU, when needed, are store
+/// entries keyed by its key and format, shared by every image of that key and
+/// dropped on their own.
 /// See `221-ImageData as a Handle.md`.
 #[derive(Clone, Debug)]
 pub struct ImageData {
@@ -527,29 +528,65 @@ impl ImageData {
         }
     }
 
-    /// Submits the frame recorded so far with a readback of the image,
-    /// without waiting for it, enabling pipelined readback: submit for frame
-    /// N, wait for frame N-1.
+    /// Its pixels as RGBA8 on the CPU: read back from the store when an
+    /// earlier readback of its key was, otherwise the frame recorded so far
+    /// submitted with a readback, without waiting for it - which enables
+    /// pipelined readback: submit for frame N, wait for frame N-1. The
+    /// pixels read back are kept in the store under its key and the format
+    /// read, for the next readback of its key.
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingReadback> {
+        let size = self.size()?;
+        let key = self.readback_key();
+        if let Some(pixels) = existing_readback(ctx.store, key) {
+            return Ok(PendingReadback {
+                size,
+                state: ImageReadback::ReadBefore(Some(pixels)),
+            });
+        }
         let gpu_texture = self.to_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
-        submit_gpu_readback(ctx, &gpu_texture)
+        Ok(PendingReadback {
+            size,
+            state: ImageReadback::InFlight {
+                read: submit_gpu_readback(ctx, &gpu_texture)?,
+                store: ctx.store.clone(),
+                key,
+            },
+        })
+    }
+
+    /// What the readback of its pixels as RGBA8 is kept under.
+    fn readback_key(&self) -> Key {
+        Key::of(&(self.key, "cpu", wgpu::TextureFormat::Rgba8Unorm))
     }
 }
 
-/// A readback submitted to the GPU, not yet on the CPU. A future, so a task
-/// awaits it without holding a thread; `wait_and_read` blocks for a caller
-/// outside any lane. See `63-NDI Output.md`.
+/// The RGBA8 pixels an earlier readback kept under `key`.
+fn existing_readback(store: &CacheStore, key: Key) -> Option<Arc<Vec<u8>>> {
+    match store.get(key)?.outputs.first() {
+        Some(Some(Data::Bytes(BytesData(pixels)))) => Some(pixels.clone()),
+        _ => None,
+    }
+}
+
+/// An image's readback, not yet on the CPU. A future, so a task awaits it
+/// without holding a thread; `wait_and_read` blocks for a caller outside any
+/// lane. See `63-NDI Output.md`.
 pub struct PendingReadback {
-    /// At least `padded_bytes_per_row` times the image's height: a pooled
-    /// buffer's size rounds up.
-    buffer: PooledBuffer,
-    device: wgpu::Device,
     size: ImageSize,
-    /// `None` until the first poll asks for the mapping.
-    mapping: Option<Arc<Mutex<Mapping>>>,
-    /// A mapping was asked for and the buffer not unmapped since: it must
-    /// be, before the pool lends it again.
-    is_mapping: bool,
+    state: ImageReadback,
+}
+
+enum ImageReadback {
+    /// Read back by an earlier readback of its key: its pixels, until they
+    /// are taken.
+    ReadBefore(Option<Arc<Vec<u8>>>),
+    /// Submitted to the GPU; its pixels are kept in `store` under `key` once
+    /// read.
+    InFlight {
+        read: MappedRead,
+        store: CacheStore,
+        key: Key,
+    },
 }
 
 impl std::fmt::Debug for PendingReadback {
@@ -559,13 +596,6 @@ impl std::fmt::Debug for PendingReadback {
             .field("size", &self.size)
             .finish_non_exhaustive()
     }
-}
-
-/// What the map callback hands the future.
-#[derive(Default)]
-struct Mapping {
-    result: Option<std::result::Result<(), wgpu::BufferAsyncError>>,
-    waker: Option<Waker>,
 }
 
 /// Raw RGBA8 pixel data downloaded from the GPU.
@@ -586,132 +616,69 @@ impl PendingReadback {
     /// browser cannot wait on the GPU, it awaits the future instead.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait_and_read(mut self) -> Result<ReadbackData> {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        self.map_rows(move |result| {
-            let _ = sender.send(result);
-        });
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .context("waiting for the GPU to read the image back")?;
-        receiver
-            .recv()
-            .context("receiving the readback buffer's mapping")?
-            .context("mapping the readback buffer")?;
+        if let ImageReadback::InFlight { read, .. } = &mut self.state {
+            read.wait()?;
+        }
         self.read_mapped()
     }
 
-    /// Asks for the rows to be mapped; `on_mapped` runs once they are, or
-    /// once the mapping failed.
-    fn map_rows(
-        &mut self,
-        on_mapped: impl FnOnce(std::result::Result<(), wgpu::BufferAsyncError>) + Send + 'static,
-    ) {
-        self.read_rows().map_async(wgpu::MapMode::Read, on_mapped);
-        self.is_mapping = true;
-    }
-
-    /// The part of the buffer the rows were copied into.
-    fn read_rows(&self) -> wgpu::BufferSlice<'_> {
-        let (_, padded_bytes_per_row) = readback_bytes_per_row(self.size);
-        let len = u64::from(padded_bytes_per_row) * u64::from(self.size.height());
-        self.buffer.slice(..len)
-    }
-
-    /// The pixels, once the buffer is mapped.
+    /// The pixels, once read back before or mapped.
     fn read_mapped(&mut self) -> Result<ReadbackData> {
-        let data = self
-            .read_rows()
-            .get_mapped_range()
-            .context("reading the mapped readback buffer")?;
-        // Strip row padding
-        let (unpadded_bytes_per_row, padded_bytes_per_row) = readback_bytes_per_row(self.size);
-        let mut pixels = Vec::with_capacity(self.size.pixels_count() as usize * 4);
-        for row in data.chunks_exact(padded_bytes_per_row as usize) {
-            pixels.extend_from_slice(
-                row.get(..unpadded_bytes_per_row as usize)
-                    .internal_context("a padded row is shorter than the pixels it holds")?,
-            );
-        }
-        // The range must be gone before the buffer is unmapped.
-        drop(data);
-        self.buffer.unmap();
-        self.is_mapping = false;
-        Ok(ReadbackData {
-            pixels,
-            size: self.size,
-        })
+        let size = self.size;
+        let pixels = match &mut self.state {
+            ImageReadback::ReadBefore(pixels) => pixels
+                .take()
+                .internal_context("a readback's pixels were taken twice")?
+                .to_vec(),
+            ImageReadback::InFlight { read, store, key } => {
+                let pixels = read.read(|bytes| rows_without_padding(bytes, size))?;
+                store.publish(
+                    Arc::new(KeyedOutputs {
+                        key: *key,
+                        outputs: vec![Some(Data::Bytes(BytesData(Arc::new(pixels.clone()))))],
+                        warnings: Vec::new(),
+                    }),
+                    Retention::UntilIdle,
+                );
+                pixels
+            }
+        };
+        Ok(ReadbackData { pixels, size })
     }
 }
 
-impl Drop for PendingReadback {
-    fn drop(&mut self) {
-        // Aborts a pending mapping, releases a done one: unmapping a buffer
-        // that is neither is a GPU error.
-        if self.is_mapping {
-            self.buffer.unmap();
-        }
+/// The pixels of `size` in `bytes`, whose rows are padded for the copy.
+fn rows_without_padding(bytes: &[u8], size: ImageSize) -> Result<Vec<u8>> {
+    let (unpadded_bytes_per_row, padded_bytes_per_row) = readback_bytes_per_row(size);
+    let mut pixels = Vec::with_capacity(size.pixels_count() as usize * 4);
+    for row in bytes.chunks_exact(padded_bytes_per_row as usize) {
+        pixels.extend_from_slice(
+            row.get(..unpadded_bytes_per_row as usize)
+                .internal_context("a padded row is shorter than the pixels it holds")?,
+        );
     }
+    Ok(pixels)
 }
 
 impl Future for PendingReadback {
     type Output = Result<ReadbackData>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // The map callback fires when some thread processes the GPU's
-        // completed work - a `queue.submit`, or a `Runtime::poll_device`,
-        // since a frame may submit nothing; this poll adds a non-blocking
-        // one so a readback already done answers at once.
-        let mapping = match &self.mapping {
-            Some(mapping) => mapping.clone(),
-            None => {
-                let mapping = Arc::new(Mutex::new(Mapping::default()));
-                let shared = mapping.clone();
-                self.map_rows(move |result| {
-                    let waker = {
-                        let mut mapping = utils::lock(&shared);
-                        mapping.result = Some(result);
-                        mapping.waker.take()
-                    };
-                    // Outside the lock: the wake may poll this future.
-                    if let Some(waker) = waker {
-                        waker.wake();
-                    }
-                });
-                self.mapping = Some(mapping.clone());
-                mapping
+        if let ImageReadback::InFlight { read, .. } = &mut self.state {
+            match read.poll_mapped(cx) {
+                Poll::Ready(Ok(())) => {}
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+                Poll::Pending => return Poll::Pending,
             }
-        };
-        // Before the lock: the callback may fire from inside this call, on
-        // this very thread, and it takes the lock.
-        if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
-            return Poll::Ready(Err(
-                Error::from(error).context("reading the image back from the GPU")
-            ));
         }
-        let mapped = {
-            let mut mapping = utils::lock(&mapping);
-            match mapping.result.take() {
-                Some(mapped) => mapped,
-                None => {
-                    mapping.waker = Some(cx.waker().clone());
-                    return Poll::Pending;
-                }
-            }
-        };
-        Poll::Ready(
-            mapped
-                .context("mapping the readback buffer")
-                .and_then(|()| self.read_mapped()),
-        )
+        Poll::Ready(self.read_mapped())
     }
 }
 
-/// Records a readback of `texture` as RGBA8 and submits the frame: the one
-/// explicit mid-pull submit, since the CPU can only map what was submitted.
-fn submit_gpu_readback(
-    ctx: &mut FrameContext<'_>,
-    texture: &PooledTexture,
-) -> Result<PendingReadback> {
+/// Records a copy of `texture` as RGBA8 into a buffer the CPU can map, and
+/// submits the frame: the one explicit mid-pull submit, since the CPU can
+/// only map what was submitted.
+fn submit_gpu_readback(ctx: &mut FrameContext<'_>, texture: &PooledTexture) -> Result<MappedRead> {
     let size = texture.spec().size;
     ctx.frame.count(Counter::Readbacks);
 
@@ -731,13 +698,8 @@ fn submit_gpu_readback(
 
     // Copy to the buffer to get the pixels on the CPU
     let (_, padded_bytes_per_row) = readback_bytes_per_row(size);
-    let buffer = ctx.store.acquire_buffer(
-        ctx.gpu,
-        &BufferSpec {
-            size: padded_buffer_size(padded_bytes_per_row as usize * size.height() as usize),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        },
-    )?;
+    let len = u64::from(padded_bytes_per_row) * u64::from(size.height());
+    let buffer = acquire_readback_buffer(ctx, len)?;
 
     ctx.frame.encoder().copy_texture_to_buffer(
         staging_texture.as_image_copy(),
@@ -754,13 +716,7 @@ fn submit_gpu_readback(
 
     ctx.frame.flush()?;
 
-    Ok(PendingReadback {
-        buffer,
-        device: ctx.gpu.device.clone(),
-        size,
-        mapping: None,
-        is_mapping: false,
-    })
+    Ok(MappedRead::new(buffer, ctx.gpu.device.clone(), len))
 }
 
 /// What a row of a readback's RGBA8 pixels of `size` takes, then what it
@@ -1104,6 +1060,22 @@ mod tests {
                 .unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
         });
+    }
+
+    /// An image made on the GPU is read back once: the next readback of its
+    /// key is the store's.
+    #[test]
+    fn an_image_is_read_back_once_per_key() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let image = in_frame(&runtime, &store, 1, storage_image);
+        for pull in 2..4 {
+            let pixels = in_frame(&runtime, &store, pull, |ctx| {
+                image.to_cpu_image_rgba8(ctx).unwrap()
+            });
+            assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
+        }
+        assert_eq!(store.counters().snapshot().get(Counter::Readbacks), 1);
     }
 
     /// A CPU image made writable while its upload exists is copied from that

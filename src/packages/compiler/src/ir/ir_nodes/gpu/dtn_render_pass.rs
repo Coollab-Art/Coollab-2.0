@@ -67,6 +67,7 @@ impl DtnRenderPass {
             location,
             BindingAccess::Read,
             TextureSampling::Ignored,
+            None,
             producer,
         ));
     }

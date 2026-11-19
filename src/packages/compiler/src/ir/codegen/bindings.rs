@@ -33,7 +33,7 @@ impl Codegen<'_> {
                 }
                 Ok(Binding {
                     location: slot.location,
-                    resource: binding_resource(&ty, slot.access, slot.resource.data_type(), from)
+                    resource: binding_resource(&ty, slot, from)
                         .with_context(|| format!("binding '{}'", slot.name))?,
                 })
             })
@@ -177,14 +177,16 @@ fn declared_types_of_slots(
     Ok(types)
 }
 
-/// The `BindingResource` for a producer of `data_type` bound at a layout
-/// entry of type `ty`. Errs when the kinds or the access disagree.
+/// The `BindingResource` for `slot`'s producer, read through `from`, bound
+/// at a layout entry of type `ty`. Errs when the kinds or the access
+/// disagree.
 fn binding_resource(
     ty: &wgpu::BindingType,
-    access: BindingAccess,
-    data_type: DataType,
+    slot: &BindingSlot,
     from: Operand,
 ) -> Result<BindingResource> {
+    let access = slot.access;
+    let data_type = slot.resource.data_type();
     let declared_access = BindingAccess::of(ty);
     if access.is_write() != declared_access.is_write() {
         return Err(internal_error!(
@@ -193,7 +195,7 @@ fn binding_resource(
     }
     // A depth texture takes a `Depth` producer and any other texture an
     // `Image` one: see `127-Depth Texture Type.md`.
-    let declared_data_type = data_type_of_binding(ty)?;
+    let declared_data_type = data_type_of_binding(ty, slot.buffer_element.as_ref())?;
     if data_type != declared_data_type {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
@@ -217,6 +219,9 @@ fn binding_resource(
             }
             BindingResource::StorageBuffer {
                 buffer: InputPin::new(from),
+                element: slot
+                    .buffer_element
+                    .internal_context("a storage buffer binding declares no element")?,
                 access,
             }
         }
