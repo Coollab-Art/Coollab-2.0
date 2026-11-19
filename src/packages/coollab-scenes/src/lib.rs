@@ -8,13 +8,13 @@
 //! its copy and a graph placing it is built. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
 //!
-//! [`FileSource`] is the closed set of formats Coollab reads files of, and
+//! [`FormatSource`] is the closed set of formats Coollab reads files of, and
 //! the built-in one, scenes defined in Rust, which the library lists in the
 //! tabs their definitions name.
 
 mod source;
 
-pub use source::{FileSource, Format};
+pub use source::{Format, FormatSource};
 
 use coollab_formats::{BuiltInScene, built_in_scenes};
 use isf::IsfSource;
@@ -72,7 +72,7 @@ pub struct SceneInLibrary {
     /// Always loads: an entry whose interface does not is rejected.
     interface: Arc<Interface>,
     /// What the library read it from: what a project copies.
-    source: FileSource<FileOnDisk>,
+    source: FormatSource<FileOnDisk>,
     /// `source`'s, hashed once as it is read, off the thread that owns the
     /// library.
     version_hash: u64,
@@ -84,7 +84,7 @@ impl SceneInLibrary {
     /// asked for.
     pub fn read(root: &Path, id: &SceneInLibraryId) -> Result<(Self, Vec<Error>)> {
         let path = root.join(&id.tab).join(&id.category).join(&id.name);
-        Self::from_source(id, FileSource::read(&path)?)
+        Self::from_source(id, FormatSource::read(&path)?)
     }
 
     /// [`Self::read`] for a caller holding the fragment's text.
@@ -95,13 +95,13 @@ impl SceneInLibrary {
     ) -> Result<(Self, Vec<Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
         let source = IsfSource::read_beside(&folder, &id.name, fragment)?;
-        Self::from_source(id, FileSource::Isf(source))
+        Self::from_source(id, FormatSource::Isf(source))
     }
 
     /// The entry listing the built-in `scene`.
     pub fn built_in(scene: &BuiltInScene) -> Result<Self> {
         let id = SceneInLibraryId::built_in(scene);
-        let (entry, _) = Self::from_source(&id, FileSource::BuiltIn(scene.source()))
+        let (entry, _) = Self::from_source(&id, FormatSource::BuiltIn(scene.source()))
             .with_internal_context(|| format!("listing the built-in node '{}'", scene.id))?;
         Ok(entry)
     }
@@ -110,7 +110,7 @@ impl SceneInLibrary {
     /// not load.
     fn from_source(
         id: &SceneInLibraryId,
-        source: FileSource<FileOnDisk>,
+        source: FormatSource<FileOnDisk>,
     ) -> Result<(Self, Vec<Error>)> {
         let (interface, warnings) = source.interface()?;
         let entry = Self {
@@ -127,11 +127,11 @@ impl SceneInLibrary {
     }
 
     /// What a project copies of it.
-    pub fn source(&self) -> &FileSource<FileOnDisk> {
+    pub fn source(&self) -> &FormatSource<FileOnDisk> {
         &self.source
     }
 
-    /// Its source's [`FileSource::version_hash`].
+    /// Its source's [`FormatSource::version_hash`].
     pub fn version_hash(&self) -> u64 {
         self.version_hash
     }

@@ -220,7 +220,7 @@ impl Document {
                 .get(&id)
                 .is_some_and(|previous| previous.name != name);
             let source = match source {
-                SceneSource::File(source) => SceneSource::File(source),
+                SceneSource::Format(source) => SceneSource::Format(source),
                 SceneSource::Table(table) => {
                     self.note_table(id, &table);
                     SceneSource::Table(table)

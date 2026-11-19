@@ -1,11 +1,11 @@
-use crate::command::commands::{add_file_scene, require_scene};
+use crate::command::commands::{add_format_scene, require_scene};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
 use crate::document::{AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode};
 use crate::project::{Imported, ImportedContent, PlaceAt};
-use coollab_scenes::FileSource;
+use coollab_scenes::FormatSource;
 use image_file::ImageSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -96,9 +96,9 @@ fn add(ctx: &mut CommandContext, imported: Imported) -> Result<SceneId> {
             let scene = PortableScene {
                 name,
                 origin: None,
-                source: FileSource::Image(ImageSource { image: id }),
+                source: FormatSource::Image(ImageSource { image: id }),
             };
-            add_file_scene(ctx, scene)?
+            add_format_scene(ctx, scene)?
         }
     };
     if !tags.is_empty() {

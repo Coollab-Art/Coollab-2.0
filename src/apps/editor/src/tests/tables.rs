@@ -14,7 +14,7 @@ use crate::project::PlaceAt;
 use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, CsvCells};
 use coollab_formats::built_in_scenes;
-use coollab_scenes::{FileSource, SceneInLibraryId};
+use coollab_scenes::{FormatSource, SceneInLibraryId};
 use egui::Pos2;
 use runtime::Data;
 use slots::prelude::{IntegerValue, Value};
@@ -96,7 +96,7 @@ fn import_csv_placed(editor: &mut TestEditor, text: &str, place_at: Option<Place
     editor
         .document()
         .called_scenes()
-        .find(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Table(_))))
+        .find(|(_, scene)| matches!(scene.format_source(), Some(FormatSource::Table(_))))
         .unwrap()
         .0
 }

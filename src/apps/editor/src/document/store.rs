@@ -26,7 +26,7 @@ use super::{
     Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, PinAddress, SceneId,
     SceneInProject, SceneSource,
 };
-use coollab_scenes::FileSource;
+use coollab_scenes::FormatSource;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
 use loro::{
@@ -115,7 +115,7 @@ enum SourceFields {
         wires: BTreeMap<String, WireSource>,
     },
     File {
-        source: FileSource<AssetId>,
+        source: FormatSource<AssetId>,
     },
     Table {
         #[serde(default)]
@@ -200,18 +200,18 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
 }
 
 /// A scene read from a file: its UiNodes name it.
-pub(super) fn insert_file_scene(
+pub(super) fn insert_format_scene(
     doc: &LoroDoc,
     id: SceneId,
     name: &str,
     origin: Option<&Origin>,
-    source: &FileSource<AssetId>,
+    source: &FormatSource<AssetId>,
 ) -> Result<()> {
     let scene = new_scene(doc, id, name)?;
     scene
         .insert(KIND, FILE_SCENE)
         .internal_context("could not write a scene")?;
-    write_file_scene(&scene, origin, source)
+    write_format_scene(&scene, origin, source)
 }
 
 /// A scene, its tags made with it, so two peers' first tags on it can't
@@ -261,11 +261,11 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
 /// What the scene at `id` holds and where it came from replaced: the newer
 /// version of its origin. An authored table it was becomes read from a file
 /// again, its cells gone with its edits.
-pub(super) fn update_file_scene(
+pub(super) fn update_format_scene(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
-    source: &FileSource<AssetId>,
+    source: &FormatSource<AssetId>,
 ) -> Result<()> {
     let scene = scene(doc, id)?;
     scene
@@ -276,7 +276,7 @@ pub(super) fn update_file_scene(
             .delete(table_part)
             .internal_context("could not write a scene")?;
     }
-    write_file_scene(&scene, origin, source)
+    write_format_scene(&scene, origin, source)
 }
 
 /// An authored table: its UiNodes name it.
@@ -519,10 +519,10 @@ fn authored_table(
     })
 }
 
-fn write_file_scene(
+fn write_format_scene(
     scene: &LoroMap,
     origin: Option<&Origin>,
-    source: &FileSource<AssetId>,
+    source: &FormatSource<AssetId>,
 ) -> Result<()> {
     scene
         .insert(ORIGIN, to_loro(&origin)?)
@@ -772,7 +772,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     .map(|(key, source)| parse_wire(&key, source))
                     .collect::<Result<_>>()?,
             }),
-            SourceFields::File { source } => SceneSource::File(source),
+            SourceFields::File { source } => SceneSource::Format(source),
             SourceFields::Table {
                 columns,
                 column_order,

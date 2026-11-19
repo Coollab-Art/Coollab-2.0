@@ -132,7 +132,7 @@ impl Document {
     ) -> Result<(PortableScene, Vec<Edit>)> {
         let previous_files = previous_scene
             .and_then(|scene| self.scenes.get(&scene))
-            .and_then(|scene| scene.file_source())
+            .and_then(|scene| scene.format_source())
             .map(|source| source.files_by_name().collect::<Vec<_>>())
             .unwrap_or_default();
         let mut plan = AssetPlan::new();
@@ -156,7 +156,7 @@ impl Document {
     pub fn add_edits(&self, name: &str, version: NewVersion) -> Result<(SceneId, Vec<Edit>)> {
         let (scene, mut edits) = self.scene_from(name, version, None)?;
         let id = new_scene_id()?;
-        edits.push(Edit::AddFileScene { id, scene });
+        edits.push(Edit::AddFormatScene { id, scene });
         Ok((id, edits))
     }
 
@@ -188,7 +188,7 @@ impl Document {
             .name()
             .to_owned();
         let (updated, mut edits) = self.scene_from(&name, version, Some(scene))?;
-        edits.push(Edit::UpdateFileScene {
+        edits.push(Edit::UpdateFormatScene {
             id: scene,
             origin: updated.origin,
             source: updated.source,
@@ -219,7 +219,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::entry_id;
-    use coollab_scenes::{FileSource, SceneInLibrary};
+    use coollab_scenes::{FormatSource, SceneInLibrary};
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
@@ -257,7 +257,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     }
 
     fn imported(document: &Document, scene: SceneId, path: &str) -> AssetId {
-        let Some(FileSource::Isf(isf)) = document.scene(scene).unwrap().file_source() else {
+        let Some(FormatSource::Isf(isf)) = document.scene(scene).unwrap().format_source() else {
             panic!("no ISF");
         };
         isf.files[path]

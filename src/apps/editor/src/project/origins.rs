@@ -7,7 +7,7 @@
 
 use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
-use coollab_scenes::{FileSource, SceneLibrary};
+use coollab_scenes::{FormatSource, SceneLibrary};
 use scene_format::SceneFormat;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -366,7 +366,7 @@ fn check(check: Check) -> Found {
 /// What the file holds, read; `None` when it is gone.
 fn read(watched: &Watched) -> Result<Option<NewVersion>> {
     let path = &watched.path;
-    let source = match FileSource::read(path) {
+    let source = match FormatSource::read(path) {
         Ok(source) => source,
         Err(_) if !path.exists() => return Ok(None),
         Err(error) => {

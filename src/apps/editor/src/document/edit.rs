@@ -7,7 +7,7 @@ use super::{
     Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PinAddress, PortableScene,
     SceneId, store,
 };
-use coollab_scenes::FileSource;
+use coollab_scenes::FormatSource;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use runtime::ColumnId;
@@ -40,16 +40,16 @@ pub enum Edit {
     /// A scene read from a file: a library entry's copy, a file imported. The
     /// assets it reads must be there: what it runs is derived from them - with
     /// no file read, so it is cheap.
-    AddFileScene {
+    AddFormatScene {
         id: SceneId,
         scene: PortableScene,
     },
     /// What the scene holds and where it came from replaced, its name and
     /// tags kept: the newer version of its origin.
-    UpdateFileScene {
+    UpdateFormatScene {
         id: SceneId,
         origin: Option<Origin>,
-        source: FileSource<AssetId>,
+        source: FormatSource<AssetId>,
     },
     /// Its file must already be where `asset` says: an edit never touches a
     /// file, so undoing one leaves the files as they are.
@@ -200,7 +200,7 @@ impl Edit {
                 .table()
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a table"))
         };
-        let verify_assets = |source: &FileSource<AssetId>, doing: &str| match source
+        let verify_assets = |source: &FormatSource<AssetId>, doing: &str| match source
             .files_by_name()
             .map(|(_, asset)| asset)
             .find(|asset| !document.assets.contains_key(asset))
@@ -225,12 +225,12 @@ impl Edit {
                 verify_scene(id, "renaming")?;
                 store::rename_scene(loro, id, &name)?;
             }
-            Edit::AddFileScene { id, scene } => {
+            Edit::AddFormatScene { id, scene } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 verify_assets(&scene.source, "adding")?;
-                store::insert_file_scene(
+                store::insert_format_scene(
                     loro,
                     id,
                     &scene.name,
@@ -238,14 +238,14 @@ impl Edit {
                     &scene.source,
                 )?;
             }
-            Edit::UpdateFileScene { id, origin, source } => {
+            Edit::UpdateFormatScene { id, origin, source } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!(
                         "updating scene {id}, which was not read from a file"
                     ));
                 }
                 verify_assets(&source, "updating")?;
-                store::update_file_scene(loro, id, origin.as_ref(), &source)?;
+                store::update_format_scene(loro, id, origin.as_ref(), &source)?;
             }
             Edit::AddAsset { id, asset } => {
                 if document.assets.contains_key(&id) {
@@ -278,7 +278,7 @@ impl Edit {
             }
             Edit::MakeTable { id, table } => {
                 if verify_scene(id, "making a table of")?
-                    .file_source()
+                    .format_source()
                     .is_none()
                 {
                     return Err(internal_error!(

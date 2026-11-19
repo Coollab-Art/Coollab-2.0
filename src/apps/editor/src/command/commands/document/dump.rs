@@ -53,21 +53,21 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
             })
         })
         .collect();
-    let file_scenes: Vec<serde_json::Value> = document
+    let format_scenes: Vec<serde_json::Value> = document
         .called_scenes()
         .map(|(id, scene)| {
             json!({
                 "id": id,
                 "name": scene.name(),
                 "origin": scene.origin(),
-                "source": scene.file_source(),
+                "source": scene.format_source(),
                 "table": scene.table(),
             })
         })
         .collect();
     json!({
         "scenes": scenes,
-        "file_scenes": file_scenes,
+        "format_scenes": format_scenes,
         "shown_scene": node_graph.shown_scene(document),
         "preview_root": node_graph.preview_root(document),
         "selection": node_graph.canvas.selection().nodes,

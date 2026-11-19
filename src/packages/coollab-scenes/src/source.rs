@@ -21,10 +21,7 @@ use utils::{Error, Result, StableHasher, user_error};
 /// A scene's source, by format: the closed set of formats Coollab reads files
 /// of, and the scenes it defines in Rust, which read none. Each variant's
 /// type, and what it does, is its format's; [`Format`] names the variants,
-/// which `FileSource::read` dispatches on.
-// TODO(Scenes) named for the files it reads, it holds the built-in scenes
-// too: `FormatSource`? The editor's `SceneSource::File`, `file_source` and
-// `Edit::AddFileScene` would follow.
+/// which `FormatSource::read` dispatches on.
 #[derive(
     Debug,
     Clone,
@@ -38,40 +35,40 @@ use utils::{Error, Result, StableHasher, user_error};
 )]
 #[strum_discriminants(name(Format), derive(EnumIter))]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum FileSource<Location> {
+pub enum FormatSource<Location> {
     Isf(IsfSource<Location>),
     Image(ImageSource<Location>),
     Table(TableSource<Location>),
     BuiltIn(BuiltInSource),
 }
 
-impl<Location> FileSource<Location> {
+impl<Location> FormatSource<Location> {
     /// The same source, each file located where `locate` says from its name
     /// and where it is located now.
     pub fn try_map_files<To, E>(
         &self,
         locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
-    ) -> std::result::Result<FileSource<To>, E> {
+    ) -> std::result::Result<FormatSource<To>, E> {
         Ok(match self {
-            FileSource::Isf(isf) => FileSource::Isf(isf.try_map_files(locate)?),
-            FileSource::Image(image) => FileSource::Image(image.try_map_files(locate)?),
-            FileSource::Table(table) => FileSource::Table(table.try_map_files(locate)?),
-            FileSource::BuiltIn(built_in) => FileSource::BuiltIn(built_in.clone()),
+            FormatSource::Isf(isf) => FormatSource::Isf(isf.try_map_files(locate)?),
+            FormatSource::Image(image) => FormatSource::Image(image.try_map_files(locate)?),
+            FormatSource::Table(table) => FormatSource::Table(table.try_map_files(locate)?),
+            FormatSource::BuiltIn(built_in) => FormatSource::BuiltIn(built_in.clone()),
         })
     }
 
     /// Each file it reads, by name.
     pub fn files_by_name(&self) -> Box<dyn Iterator<Item = (&str, &Location)> + '_> {
         match self {
-            FileSource::Isf(isf) => Box::new(isf.files_by_name()),
-            FileSource::Image(image) => Box::new(image.files_by_name()),
-            FileSource::Table(table) => Box::new(table.files_by_name()),
-            FileSource::BuiltIn(_) => Box::new(std::iter::empty()),
+            FormatSource::Isf(isf) => Box::new(isf.files_by_name()),
+            FormatSource::Image(image) => Box::new(image.files_by_name()),
+            FormatSource::Table(table) => Box::new(table.files_by_name()),
+            FormatSource::BuiltIn(_) => Box::new(std::iter::empty()),
         }
     }
 }
 
-impl FileSource<FileOnDisk> {
+impl FormatSource<FileOnDisk> {
     /// What tells a version from another: a change to what it holds or to the
     /// bytes of a file it reads changes it, moving the files does not. Stored
     /// in projects: a change to how a source serializes changes every stored
@@ -116,9 +113,9 @@ impl Format {
     }
 }
 
-/// Dispatches to the format of the file: `FileSource` reads any format
+/// Dispatches to the format of the file: `FormatSource` reads any format
 /// Coollab knows.
-impl SceneFormat for FileSource<FileOnDisk> {
+impl SceneFormat for FormatSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         Self::format_of(path).is_some()
     }
@@ -130,19 +127,19 @@ impl SceneFormat for FileSource<FileOnDisk> {
                 .fix(format!("import {}", formats.join(" or ")))
         })?;
         Ok(match format {
-            Format::Isf => FileSource::Isf(IsfSource::read(path)?),
-            Format::Image => FileSource::Image(ImageSource::read(path)?),
-            Format::Table => FileSource::Table(TableSource::read(path)?),
-            Format::BuiltIn => FileSource::BuiltIn(BuiltInSource::read(path)?),
+            Format::Isf => FormatSource::Isf(IsfSource::read(path)?),
+            Format::Image => FormatSource::Image(ImageSource::read(path)?),
+            Format::Table => FormatSource::Table(TableSource::read(path)?),
+            Format::BuiltIn => FormatSource::BuiltIn(BuiltInSource::read(path)?),
         })
     }
 
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.interface(),
-            FileSource::Image(image) => image.interface(),
-            FileSource::Table(table) => table.interface(),
-            FileSource::BuiltIn(built_in) => built_in.interface(),
+            FormatSource::Isf(isf) => isf.interface(),
+            FormatSource::Image(image) => image.interface(),
+            FormatSource::Table(table) => table.interface(),
+            FormatSource::BuiltIn(built_in) => built_in.interface(),
         }
     }
 
@@ -153,10 +150,10 @@ impl SceneFormat for FileSource<FileOnDisk> {
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.build_graph(scene_name, bound_types, task).await,
-            FileSource::Image(image) => image.build_graph(scene_name, bound_types, task).await,
-            FileSource::Table(table) => table.build_graph(scene_name, bound_types, task).await,
-            FileSource::BuiltIn(built_in) => {
+            FormatSource::Isf(isf) => isf.build_graph(scene_name, bound_types, task).await,
+            FormatSource::Image(image) => image.build_graph(scene_name, bound_types, task).await,
+            FormatSource::Table(table) => table.build_graph(scene_name, bound_types, task).await,
+            FormatSource::BuiltIn(built_in) => {
                 built_in.build_graph(scene_name, bound_types, task).await
             }
         }

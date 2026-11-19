@@ -229,9 +229,9 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &SceneInLibraryId) -> Result<
 }
 
 /// Adds `scene`, answering its new id.
-fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
+fn add_format_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
     let id = new_scene_id()?;
-    ctx.apply(Edit::AddFileScene { id, scene })?;
+    ctx.apply(Edit::AddFormatScene { id, scene })?;
     Ok(id)
 }
 
@@ -269,7 +269,7 @@ fn add_portable_nodes(
         let same_here = ctx
             .document
             .scene(id)
-            .is_some_and(|here| here.file_source() == Some(&portable.source));
+            .is_some_and(|here| here.format_source() == Some(&portable.source));
         let shared = portable
             .origin
             .as_ref()
@@ -277,7 +277,7 @@ fn add_portable_nodes(
         let kept = match (same_here, shared) {
             (true, _) => id,
             (false, Some(shared)) => shared,
-            (false, None) => add_file_scene(ctx, portable)?,
+            (false, None) => add_format_scene(ctx, portable)?,
         };
         scenes.insert(id, kept);
     }

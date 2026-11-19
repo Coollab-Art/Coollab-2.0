@@ -45,7 +45,7 @@ pub use scene::*;
 pub use scene_file::*;
 
 #[cfg(test)]
-use coollab_scenes::FileSource;
+use coollab_scenes::FormatSource;
 use egui_noodle::{Graph, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
@@ -337,14 +337,14 @@ impl Document {
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Isf(_))))
+            .filter(|(_, scene)| matches!(scene.format_source(), Some(FormatSource::Isf(_))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Image(_))))
+            .filter(|(_, scene)| matches!(scene.format_source(), Some(FormatSource::Image(_))))
     }
 
     /// The graph of the document's one graph scene, for a test that made one.
@@ -688,12 +688,12 @@ mod tests {
         .apply(&mut document)
         .unwrap();
         let image = new_scene_id().unwrap();
-        Edit::AddFileScene {
+        Edit::AddFormatScene {
             id: image,
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                source: FileSource::Image(image_file::ImageSource { image: asset_id }),
+                source: FormatSource::Image(image_file::ImageSource { image: asset_id }),
             },
         }
         .apply(&mut document)

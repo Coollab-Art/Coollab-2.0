@@ -5,7 +5,7 @@
 //! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{AssetId, GraphNode, NodeId};
-use coollab_scenes::{FileSource, SceneInLibrary, SceneInLibraryId};
+use coollab_scenes::{FormatSource, SceneInLibrary, SceneInLibraryId};
 use egui_noodle::{Graph, Wire};
 use scene_format::FileOnDisk;
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,7 @@ pub struct SceneInProject<G = GraphSource> {
 /// graphs today. See `214-Scene Formats.md`.
 pub enum SceneSource<G = GraphSource> {
     Graph(G),
-    File(FileSource<AssetId>),
+    Format(FormatSource<AssetId>),
     Table(AuthoredTable),
 }
 
@@ -61,7 +61,7 @@ pub struct GraphSource {
 pub struct PortableScene {
     pub name: String,
     pub origin: Option<Origin>,
-    pub source: FileSource<AssetId>,
+    pub source: FormatSource<AssetId>,
 }
 
 /// Where a scene that was not authored comes from, and what it held then:
@@ -72,7 +72,7 @@ pub enum Origin {
     /// Placed from a library: one of the copies no list shows.
     Library {
         entry: SceneInLibraryId,
-        /// `FileSource::version_hash`.
+        /// `FormatSource::version_hash`.
         #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
@@ -80,7 +80,7 @@ pub enum Origin {
     /// Imported from a file of the user's.
     File {
         path: PathBuf,
-        /// `FileSource::version_hash`.
+        /// `FormatSource::version_hash`.
         #[serde(with = "utils::hash_as_string")]
         #[schemars(with = "String")]
         version_hash: u64,
@@ -91,7 +91,7 @@ pub enum Origin {
 #[derive(Clone, Debug)]
 pub struct NewVersion {
     pub origin: Origin,
-    pub source: FileSource<FileOnDisk>,
+    pub source: FormatSource<FileOnDisk>,
 }
 
 impl<G> SceneInProject<G> {
@@ -113,14 +113,14 @@ impl<G> SceneInProject<G> {
 
     /// Its source, for a scene read from a file or built in; `None` for a
     /// graph or an authored table.
-    pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
-        self.source.file_source()
+    pub fn format_source(&self) -> Option<&FormatSource<AssetId>> {
+        self.source.format_source()
     }
 
     pub fn graph_source(&self) -> Option<&G> {
         match &self.source {
             SceneSource::Graph(graph) => Some(graph),
-            SceneSource::File(_) | SceneSource::Table(_) => None,
+            SceneSource::Format(_) | SceneSource::Table(_) => None,
         }
     }
 
@@ -128,13 +128,13 @@ impl<G> SceneInProject<G> {
     pub fn table(&self) -> Option<&AuthoredTable> {
         match &self.source {
             SceneSource::Table(table) => Some(table),
-            SceneSource::Graph(_) | SceneSource::File(_) => None,
+            SceneSource::Graph(_) | SceneSource::Format(_) => None,
         }
     }
 
     /// The files a UiNode running it reads.
     pub fn assets(&self) -> Vec<AssetId> {
-        self.file_source()
+        self.format_source()
             .map(|source| source.files_by_name().map(|(_, asset)| *asset).collect())
             .unwrap_or_default()
     }
@@ -148,10 +148,10 @@ impl<G> SceneInProject<G> {
 
 impl<G> SceneSource<G> {
     /// Its source, for a scene read from a file or built in.
-    pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
+    pub fn format_source(&self) -> Option<&FormatSource<AssetId>> {
         match self {
             SceneSource::Graph(_) | SceneSource::Table(_) => None,
-            SceneSource::File(source) => Some(source),
+            SceneSource::Format(source) => Some(source),
         }
     }
 }
@@ -175,7 +175,7 @@ impl PortableScene {
 }
 
 impl Origin {
-    /// The `FileSource::version_hash` of what the scene held when it came in.
+    /// The `FormatSource::version_hash` of what the scene held when it came in.
     pub fn version_hash(&self) -> u64 {
         match self {
             Origin::Library { version_hash, .. } | Origin::File { version_hash, .. } => {
@@ -207,7 +207,7 @@ impl NewVersion {
     }
 
     /// What the user's file at `path` holds.
-    pub fn of_file(path: PathBuf, source: FileSource<FileOnDisk>) -> Self {
+    pub fn of_file(path: PathBuf, source: FormatSource<FileOnDisk>) -> Self {
         let origin = Origin::File {
             path,
             version_hash: source.version_hash(),

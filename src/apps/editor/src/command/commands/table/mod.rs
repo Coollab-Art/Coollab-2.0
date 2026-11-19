@@ -36,7 +36,7 @@ use crate::document::{AssetId, AuthoredNode, Document, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
-use coollab_scenes::FileSource;
+use coollab_scenes::FormatSource;
 use runtime::operations::csv_cell_encoding;
 use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
@@ -85,9 +85,11 @@ pub fn table_of(document: &Document, scene: SceneId) -> Result<&AuthoredTable> {
 /// The table at `scene` read from a CSV file: one imported, not yet made
 /// editable.
 pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<AssetId>> {
-    let source = document.scene(scene).and_then(|scene| scene.file_source());
+    let source = document
+        .scene(scene)
+        .and_then(|scene| scene.format_source());
     match source {
-        Some(FileSource::Table(
+        Some(FormatSource::Table(
             table @ TableSource {
                 rows: TableRows::Csv(_),
                 ..

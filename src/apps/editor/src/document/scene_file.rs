@@ -128,14 +128,14 @@ impl PortableNodes {
             .iter()
             .flat_map(|node| node.authored.scenes())
             .collect();
-        let file_scenes = scenes
+        let format_scenes = scenes
             .iter()
             .filter_map(|id| {
                 let scene = document.scene(*id)?;
                 let portable = PortableScene {
                     name: scene.name.clone(),
                     origin: scene.origin.clone(),
-                    source: scene.file_source()?.clone(),
+                    source: scene.format_source()?.clone(),
                 };
                 Some((*id, portable))
             })
@@ -168,7 +168,7 @@ impl PortableNodes {
         Self {
             nodes: portable,
             wires,
-            scenes: file_scenes,
+            scenes: format_scenes,
             tables,
             assets,
         }
