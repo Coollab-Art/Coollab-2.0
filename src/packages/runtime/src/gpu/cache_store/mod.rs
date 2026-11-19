@@ -200,8 +200,8 @@ impl CacheStore {
             }
             return;
         }
-        let cpu_bytes = outputs.outputs.iter().map(Data::cpu_bytes).sum();
-        let retention = if outputs.outputs.iter().all(Data::is_device_object) {
+        let cpu_bytes = outputs.computed().map(Data::cpu_bytes).sum();
+        let retention = if outputs.computed().all(Data::is_device_object) {
             Retention::WhileBudgetAllows
         } else {
             retention
@@ -245,7 +245,7 @@ impl CacheStore {
             for data in keyed
                 .entries
                 .values()
-                .flat_map(|entry| &entry.outputs.outputs)
+                .flat_map(|entry| entry.outputs.computed())
             {
                 // The variant's name (`strum::IntoStaticStr`).
                 let outputs = report
@@ -387,7 +387,7 @@ impl CacheStore {
     /// that compiles, keeping what a first frame keeps - a benchmark's warm
     /// first frame.
     pub fn keep_only_device_objects(&self) {
-        self.retain_entries(|entry| entry.outputs.outputs.iter().all(Data::is_device_object));
+        self.retain_entries(|entry| entry.outputs.computed().all(Data::is_device_object));
         lock(&self.keyed).asked_for.clear();
     }
 
@@ -398,7 +398,7 @@ impl CacheStore {
     pub fn forget_device(&self) {
         let memos = std::mem::take(&mut lock(&self.keyed).memos);
         drop(memos);
-        self.retain_entries(|entry| !entry.outputs.outputs.iter().any(Data::holds_gpu_objects));
+        self.retain_entries(|entry| !entry.outputs.computed().any(Data::holds_gpu_objects));
         self.reset_pool();
     }
 

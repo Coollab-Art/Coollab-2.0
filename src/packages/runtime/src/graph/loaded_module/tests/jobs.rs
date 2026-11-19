@@ -88,7 +88,7 @@ fn decoded_file(content_hash: Option<u64>) -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(1))),
+        outputs: vec![FunctionOutput::untyped(output_of(1))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -125,7 +125,7 @@ fn live_frame(
         .unwrap();
     let loading = matches!(rendered, LiveEvaluation::Loading(_));
     assert_eq!(loading, matches!(stepped, LiveEvaluation::Loading(_)));
-    let image = rendered.into_value().unwrap();
+    let image = only_image(rendered.into_value());
     (image.key(), first_pixel(runtime, &image), loading)
 }
 
@@ -223,7 +223,7 @@ fn tinted_at_the_size_of_a_file() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(3))),
+        outputs: vec![FunctionOutput::untyped(output_of(3))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -289,7 +289,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
     let as_they_are = functions
         .add(Function {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
-            output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
+            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
             ..Function::default()
         })
         .unwrap();
@@ -300,7 +300,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
                 data: Arc::new(Vec::new()),
                 content_hash: 0,
             })],
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         })
         .unwrap();
@@ -330,7 +330,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -372,7 +372,7 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(1))),
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
                 ..Function::default()
             })
             .unwrap()
@@ -393,7 +393,7 @@ fn switching_to_a_loading_scene_by_an_op() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(1))),
+        outputs: vec![FunctionOutput::untyped(output_of(1))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -480,12 +480,13 @@ fn await_returns_pending_then_the_image_once_the_jobs_are_done() {
     ));
     // The step pending twice was finished twice: one step.
     assert_eq!(simulation.state.step_count, 1);
-    let image = runtime
-        .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
-        .unwrap()
-        .into_done()
-        .unwrap()
-        .unwrap();
+    let image = only_image(
+        runtime
+            .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap(),
+    );
     assert_eq!(first_pixel(&mut runtime, &image), RED);
 }
 
@@ -522,7 +523,7 @@ fn the_warm_up_runs_its_jobs_at_once() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(1))),
+        outputs: vec![FunctionOutput::untyped(output_of(1))],
         ..Function::default()
     };
     let module = Arc::new(functions.finish(entry).unwrap());
@@ -552,7 +553,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(1))),
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
                 ..Function::default()
             })
             .unwrap()
@@ -565,7 +566,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             placed_by: None,
             fixed_rate: None,
         })],
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     };
     let (mut runtime, spawner) = runtime_holding_jobs();
@@ -653,7 +654,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(1))),
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
                 ..Function::default()
             })
             .unwrap()
@@ -678,7 +679,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -740,7 +741,7 @@ fn a_pull_starting_a_job_asks_the_store_once_per_key() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(4))),
+        outputs: vec![FunctionOutput::untyped(output_of(4))],
         ..Function::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, red());

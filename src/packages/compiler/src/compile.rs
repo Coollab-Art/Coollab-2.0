@@ -4,6 +4,7 @@
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::insert_conversions;
 use crate::ir::{DtnConstant, DtnConvertImageEncoding, DtnResizeImage, IrGraph, codegen};
+use crate::pin::OutputPin;
 use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizePlacement,
 };
@@ -11,9 +12,9 @@ use slots::{InheritedRole, Role};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error};
 
-/// What a driver renders, compiled: `root` through [`compile_unit`], its image
-/// output - if it has one - first fitted, letterboxed, to the render size the
-/// driver gives, then converted to the encoding it asks
+/// What a driver renders, compiled: `root` through [`compile_unit`], each of
+/// its image outputs first fitted, letterboxed, to the render size the driver
+/// gives, then converted to the encoding it asks
 /// (`InheritedRole::OutputEncoding`). Only the root is sized: a scene placed
 /// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
 pub async fn compile_root(
@@ -39,20 +40,34 @@ pub async fn compile_unit(
     codegen(graph, task).await
 }
 
-/// `root` fitted to the render size, when it outputs an image.
+/// `root`, each image it outputs fitted to the render size.
 fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
-    let outputs_an_image = matches!(
-        root.output_pin_specs().as_slice(),
-        [output] if output.data_type.plugs_into(&DataType::IMAGE)
-    );
-    if !outputs_an_image {
+    let is_image = |data_type: &DataType| data_type.plugs_into(&DataType::IMAGE);
+    if !root
+        .output_pin_specs()
+        .iter()
+        .any(|output| is_image(&output.data_type))
+    {
         return Ok(root);
     }
     let mut graph = DataGraph::new();
-    let image = graph
-        .add_erased_node(root)
-        .output_pin()?
-        .try_typed::<DtyImage>()?;
+    let outputs = graph.add_erased_node(root);
+    for (name, output) in outputs.iter() {
+        if is_image(&output.data_type()) {
+            let fitted = fitted_and_encoded(&mut graph, output.try_typed::<DtyImage>()?)?;
+            graph.add_output(name, fitted);
+        } else {
+            graph.add_output(name, output.clone());
+        }
+    }
+    Ok(Box::new(graph))
+}
+
+/// `image` fitted to the render size, in the encoding its driver asks.
+fn fitted_and_encoded(
+    graph: &mut DataGraph,
+    image: OutputPin<DtyImage>,
+) -> Result<OutputPin<DtyImage>> {
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
@@ -73,23 +88,21 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
             .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
         graph.add_node(fitted)
     };
-    let encoded = {
-        let mut encoded = DtnConvertImageEncoding::new();
-        encoded.image.connect(fitted);
-        encoded.target.connect(output_encoding);
-        graph.add_node(encoded)
-    };
-    graph.set_output(encoded);
-    Ok(Box::new(graph))
+    let mut encoded = DtnConvertImageEncoding::new();
+    encoded.image.connect(fitted);
+    encoded.target.connect(output_encoding);
+    Ok(graph.add_node(encoded))
 }
 
-/// The expand phase alone: `node` into a fresh `IrGraph`, its output wired to
-/// the graph's, for inspecting the graph before codegen.
+/// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
+/// to the graph's, for inspecting the graph before codegen.
 #[tracing::instrument(skip_all)]
 pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
     let mut graph = IrGraph::new();
     let outputs = node.expand_into_dyn(&mut graph)?;
-    graph.set_output(outputs.output_pin()?);
+    for (name, output) in outputs.iter() {
+        graph.add_output(name, output.clone());
+    }
     Ok(graph)
 }
 
@@ -141,7 +154,7 @@ mod tests {
     use super::*;
     use crate::image::flat_color_image;
     use crate::ir::DtnFlatColorImage;
-    use crate::pin::{NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction};
+    use crate::pin::{NodeIndex, OutputPinAddress, TypedAtConstruction};
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyNumber, Operation};
     use slots::InheritedRole;
@@ -164,6 +177,30 @@ mod tests {
                 .iter()
                 .any(|operation| matches!(operation, Operation::ResizeImage(_)))
         );
+    }
+
+    /// Each image a root outputs is fitted, a value beside them left as it is.
+    #[test]
+    fn each_image_output_of_a_root_is_fitted() {
+        let mut graph = DataGraph::new();
+        let size = graph.add_node(DtnConstant::new(ImageSizeValue(
+            ImageSize::new(4, 4).unwrap(),
+        )));
+        let red = flat_color_image(&mut graph, size.clone(), ColorValue::new(1., 0., 0., 1.));
+        let green = flat_color_image(&mut graph, size, ColorValue::new(0., 1., 0., 1.));
+        let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+        graph.add_output("red", red);
+        graph.add_output("number", number);
+        graph.add_output("green", green);
+        let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+        let function = module.entry_function();
+        assert_eq!(function.outputs.len(), 3);
+        let resizes = function
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ResizeImage(_)))
+            .count();
+        assert_eq!(resizes, 2);
     }
 
     /// A value has no size: it is left as it is, and reads no render size.

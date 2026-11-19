@@ -448,11 +448,11 @@ impl ImageData {
         let key = self.upload_key()?;
         let upload = Arc::new(KeyedOutputs {
             key,
-            outputs: vec![Data::Image(ImageData::from_gpu(
+            outputs: vec![Some(Data::Image(ImageData::from_gpu(
                 self.key,
                 texture.clone(),
                 self.encoding,
-            ))],
+            )))],
             warnings: Vec::new(),
         });
         match ctx.store.get_and_record_ask(key).1 {
@@ -467,10 +467,10 @@ impl ImageData {
         let key = self.upload_key().ok()?;
         let upload = ctx.frame.find_held(key).or_else(|| ctx.store.get(key))?;
         match upload.outputs.first() {
-            Some(Data::Image(ImageData {
+            Some(Some(Data::Image(ImageData {
                 content: ImageContent::Gpu(texture),
                 ..
-            })) => Some(texture.clone()),
+            }))) => Some(texture.clone()),
             _ => None,
         }
     }
@@ -1073,10 +1073,10 @@ mod tests {
         uploads_in_pull(&runtime, &store, 2, &[red(1)]);
         let published = store.get(upload_key).unwrap();
         let third_pull = uploads_in_pull(&runtime, &store, 3, &[red(1)]);
-        let Some(Data::Image(ImageData {
+        let Some(Some(Data::Image(ImageData {
             content: ImageContent::Gpu(published),
             ..
-        })) = published.outputs.first()
+        }))) = published.outputs.first()
         else {
             panic!("an upload is published as a texture");
         };

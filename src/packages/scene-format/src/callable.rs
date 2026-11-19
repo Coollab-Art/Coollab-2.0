@@ -131,7 +131,7 @@ impl CallableScene {
         label: impl Into<String>,
         update_rate: UpdateRate,
     ) -> Result<(DtnCall, Vec<Error>)> {
-        let call = DtnCall::new(label, self.interface()?, self.callee.clone(), update_rate)?;
+        let call = DtnCall::new(label, self.interface()?, self.callee.clone(), update_rate);
         Ok((call, self.interface_warnings.clone()))
     }
 }
@@ -274,7 +274,7 @@ mod tests {
         let mut graph = DataGraph::new();
         let first = graph.add_node(first.place("first", UpdateRate::EveryFrame).unwrap().0);
         graph.add_node(second.place("second", UpdateRate::EveryFrame).unwrap().0);
-        graph.set_output(first);
+        graph.set_output(first.output_pin().unwrap());
         tasks
             .run_and_wait("build", move |task| async move {
                 compiler::compile_root(Box::new(graph), &task).await

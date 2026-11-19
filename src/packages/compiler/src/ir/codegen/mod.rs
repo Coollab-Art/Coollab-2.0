@@ -27,7 +27,7 @@ use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error};
 
 /// Codegens an expanded root graph into a module whose entry it is - its
-/// first output is the entry's output - and what compiled degraded. Its
+/// outputs are the entry's, in order - and what compiled degraded. Its
 /// images read above level 0 get their mip chains first
 /// (`place_mip_chains`). Every callee the graph holds starts compiling, each
 /// in a child task of `task`, before any is awaited; the graph is lowered
@@ -59,14 +59,6 @@ fn codegen_function(
     graph: &IrGraph,
     builder: &mut ModuleBuilder,
 ) -> Result<(Function, Vec<Error>)> {
-    // TODO(Slots) a scene with several outputs compiles to a function
-    // returning them all, once something places one.
-    let [output] = graph.outputs.as_slice() else {
-        return Err(internal_error!(
-            "a unit has one output, but the graph has {}",
-            graph.outputs.len()
-        ));
-    };
     let mut codegen = Codegen {
         nodes: &graph.nodes,
         generated: HashMap::new(),
@@ -84,10 +76,13 @@ fn codegen_function(
             codegen.resolve_node(NodeIndex(index))?;
         }
     }
-    codegen.out.output = Some(FunctionOutput {
-        from: codegen.resolve_pin_address(output.from)?,
-        data_type: output.data_type.clone(),
-    });
+    for output in &graph.outputs {
+        let from = codegen.resolve_pin_address(output.from)?;
+        codegen.out.outputs.push(FunctionOutput {
+            from,
+            data_type: output.data_type.clone(),
+        });
+    }
     codegen.verify_states_written()?;
     Ok((codegen.out, codegen.warnings))
 }

@@ -37,7 +37,7 @@ fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
                 }),
             })])
             .collect(),
-        output: Some(FunctionOutput::untyped(output_of(unrelated_ops_before))),
+        outputs: vec![FunctionOutput::untyped(output_of(unrelated_ops_before))],
         constants: pool.constants,
         ..Function::default()
     };
@@ -70,12 +70,13 @@ fn step_and_render_frame(
         .unwrap()
         .into_done()
         .unwrap();
-    let image = runtime
-        .render::<Await>(simulation, &blackboard, &roles, None)
-        .unwrap()
-        .into_done()
-        .unwrap()
-        .unwrap();
+    let image = only_image(
+        runtime
+            .render::<Await>(simulation, &blackboard, &roles, None)
+            .unwrap()
+            .into_done()
+            .unwrap(),
+    );
     assert_eq!(first_pixel(runtime, &image), [255, 0, 0, 255]);
 }
 

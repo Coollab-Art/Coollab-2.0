@@ -283,7 +283,7 @@ impl Lower for DtnPerChannel {
             codegen
                 .builder
                 .function(body)?
-                .output_label()
+                .first_output_label()
                 .unwrap_or("?")
         );
         let operation = OpPerChannel {
@@ -373,15 +373,28 @@ impl DtnCall {
                 ));
             }
         }
-        let returned = entry.output.as_ref().map(|output| &output.data_type);
-        // A scene may declare its image more precisely than the runtime types
-        // the image it returns (an 8-bit SDR render is returned as an image).
-        if !returned.is_some_and(|returned| self.data_type().plugs_into(returned)) {
+        let outputs = self.output_pin_specs();
+        if outputs.len() != entry.outputs.len() {
             return Err(internal_error!(
-                "the call '{}' outputs {:?}, but its function returns {returned:?}",
+                "the call '{}' has {} outputs, but its function returns {}",
                 self.label,
-                self.data_type()
+                outputs.len(),
+                entry.outputs.len()
             ));
+        }
+        for (output, returned) in outputs.iter().zip(&entry.outputs) {
+            // A scene may declare its image more precisely than the runtime
+            // types the image it returns (an 8-bit SDR render is returned as
+            // an image).
+            if !output.data_type.plugs_into(&returned.data_type) {
+                return Err(internal_error!(
+                    "the call '{}' outputs {:?} as '{}', but its function returns {:?} there",
+                    self.label,
+                    output.data_type,
+                    output.name,
+                    returned.data_type
+                ));
+            }
         }
         Ok(())
     }

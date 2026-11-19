@@ -5,7 +5,7 @@
 //! (`192-Task System.md`).
 
 use crate::command::CommandOutput;
-use crate::editor_state::{GpuLane, role_values};
+use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
 use runtime::{Await, AwaitedEvaluation, PendingReadback};
@@ -56,12 +56,12 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                             &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, clock),
                             None,
                         )?
-                        .try_map(|image| {
-                            let image = image.ok_or_else(|| {
+                        .try_map(|outputs| {
+                            let image = first_image(outputs).ok_or_else(|| {
                                 user_error!(
-                                    "the graph has no output node, so there is no image to export"
+                                    "the graph outputs no image, so there is none to export"
                                 )
-                                .fix("connect a node to the output")
+                                .fix("connect a node making an image to the output")
                             })?;
                             runtime.submit_image_readback(&image)
                         })

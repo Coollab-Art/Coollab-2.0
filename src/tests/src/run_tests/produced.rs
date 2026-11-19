@@ -6,7 +6,7 @@ use crate::test_definition::{TestInputs, TestOutput};
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
-use runtime::{Await, Clock, CounterSnapshot, ImageData, OpProfiler, Runtime, Simulation};
+use runtime::{Await, Clock, CounterSnapshot, Data, ImageData, OpProfiler, Runtime, Simulation};
 use slots::InheritedRole;
 use slots::prelude::*;
 use std::collections::HashSet;
@@ -136,26 +136,41 @@ pub(crate) fn advance(
         .step::<Await>(simulation, blackboard, &roles, profiler.as_deref_mut())
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
+    let outputs = runtime
+        .render::<Await>(simulation, blackboard, &roles, profiler)
+        .and_then(|render| render.into_done())
+        .context("Failed to render")?;
+    // A test compares one reference.
+    let output = match <[Data; 1]>::try_from(outputs) {
+        Ok([output]) => Some(output),
+        Err(outputs) if outputs.is_empty() => None,
+        Err(outputs) => {
+            return Err(user_error!(
+                "the graph has {} outputs, but a test compares one",
+                outputs.len()
+            ));
+        }
+    };
     Ok(match render_size {
         Some(render_size) => {
-            let image = runtime
-                .render::<Await>(simulation, blackboard, &roles, profiler)
-                .and_then(|render| render.into_done())
-                .context("Failed to render")?;
-            if let Some(image) = &image {
-                verify_rendered_at(image, render_size)?;
-            }
+            let image = match output {
+                Some(Data::Image(image)) => {
+                    verify_rendered_at(&image, render_size)?;
+                    Some(image)
+                }
+                Some(_) => return Err(internal_error!("Output node should produce an Image")),
+                None => None,
+            };
             Frame::Image {
                 image,
                 rendered_size: render_size,
             }
         }
-        None => Frame::Value(
-            runtime
-                .execute_value::<Await>(simulation, blackboard, &roles, profiler)
-                .and_then(|value| value.into_done())
-                .context("Failed to execute")?,
-        ),
+        None => Frame::Value(match output {
+            Some(Data::Value(value)) => Some(value),
+            Some(_) => return Err(internal_error!("Output node should produce a Value")),
+            None => None,
+        }),
     })
 }
 

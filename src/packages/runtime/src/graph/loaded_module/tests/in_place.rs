@@ -277,7 +277,7 @@ fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Func
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(output_op))),
+        outputs: vec![FunctionOutput::untyped(output_of(output_op))],
         variables: vec![],
         states: BTreeMap::new(),
     }

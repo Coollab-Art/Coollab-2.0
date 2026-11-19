@@ -154,6 +154,14 @@ impl<T> LiveEvaluation<T> {
             LiveEvaluation::Done(value) | LiveEvaluation::Loading(value) => value,
         }
     }
+
+    /// Maps what it gave, still done or loading.
+    pub fn map<U>(self, transform: impl FnOnce(T) -> U) -> LiveEvaluation<U> {
+        match self {
+            LiveEvaluation::Done(value) => LiveEvaluation::Done(transform(value)),
+            LiveEvaluation::Loading(value) => LiveEvaluation::Loading(transform(value)),
+        }
+    }
 }
 
 impl EvaluationMode for Live {

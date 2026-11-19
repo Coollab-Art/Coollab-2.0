@@ -15,7 +15,7 @@ pub struct AuthoredId(pub u64);
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the module rather than pasted into
-/// its caller. Its output is the callee's, which the callee keeps: a call
+/// its caller. Its outputs are the callee's, which the callee keeps: a call
 /// is never published itself (`FunctionAnalysis`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCall {

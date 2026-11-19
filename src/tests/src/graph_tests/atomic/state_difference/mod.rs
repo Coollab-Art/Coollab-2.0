@@ -82,7 +82,7 @@ void main() {
         let (mut difference, _) = scene.place("difference", UpdateRate::EveryFrame)?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
-        graph.add_node(difference)
+        graph.add_node(difference).output_pin()?
     };
 
     graph.set_output(difference);

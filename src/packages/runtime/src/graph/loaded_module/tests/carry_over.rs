@@ -19,7 +19,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
             parameters: (0..placed_by.len())
                 .map(|index| (index, Parameter::new(DataType::IMAGE)))
                 .collect(),
-            output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
+            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
             ..Function::default()
         })
         .unwrap();
@@ -37,7 +37,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
         .collect();
     operations.push(call(first_of_all, placements, None));
     let entry = Function {
-        output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
+        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
@@ -163,7 +163,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(0))),
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
             })
             .unwrap(),
@@ -213,7 +213,7 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<M
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                output: Some(FunctionOutput::untyped(output_of(0))),
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
             })
             .unwrap(),

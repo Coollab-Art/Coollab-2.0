@@ -25,8 +25,8 @@ pub struct Function {
     pub parameters: BTreeMap<usize, Parameter>,
     /// The blackboard variables it reads, through `Operand::Variable`.
     pub variables_read: Vec<VariableId>,
-    /// The pin whose value is this function's result.
-    pub output: Option<FunctionOutput>,
+    /// What it returns, in order: a caller reads each by its index.
+    pub outputs: Vec<FunctionOutput>,
     /// The blackboard variables **this function** declares
     pub variables: Vec<(VariableId, NamedVariable)>,
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
@@ -72,7 +72,7 @@ impl FunctionOutput {
     }
 }
 
-/// The code: operations, constants, parameters, variables read, output and
+/// The code: operations, constants, parameters, variables read, outputs and
 /// states, and how each op's pins are wired - which an op's hash leaves out
 /// but which tells two functions apart. Not `variables`, which declare how
 /// the app seeds its store; a variable's value enters a cache key when an
@@ -84,7 +84,7 @@ impl std::hash::Hash for Function {
             constants,
             parameters,
             variables_read,
-            output,
+            outputs,
             variables: _,
             states,
         } = self;
@@ -92,7 +92,7 @@ impl std::hash::Hash for Function {
         constants.hash(hasher);
         parameters.hash(hasher);
         variables_read.hash(hasher);
-        output.hash(hasher);
+        outputs.hash(hasher);
         states.hash(hasher);
         for operation in operations {
             operation.inputs().hash(hasher);
@@ -129,14 +129,14 @@ impl Function {
             .with_internal_context(|| format!("the function reads no variable {index:?}"))
     }
 
-    /// The pin holding the function's result.
-    pub fn output_pin(&self) -> Option<Operand> {
-        self.output.as_ref().map(|output| output.from)
+    /// The pin holding each of its outputs, in order.
+    pub fn output_pins(&self) -> impl Iterator<Item = Operand> + '_ {
+        self.outputs.iter().map(|output| output.from)
     }
 
-    /// Label of the operation producing this function's output, if any.
-    pub fn output_label(&self) -> Option<&str> {
-        match self.output_pin()? {
+    /// Label of the operation producing its first output, if any.
+    pub fn first_output_label(&self) -> Option<&str> {
+        match self.outputs.first()?.from {
             Operand::Op { op, .. } => self.operations.get(op.0)?.user_label(),
             Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => None,
         }

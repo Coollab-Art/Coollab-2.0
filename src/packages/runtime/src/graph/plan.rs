@@ -56,7 +56,7 @@ pub(crate) enum Planned {
     Calls {
         /// The calls it makes, in the order its `execute` may make them.
         calls: Vec<PlannedCall>,
-        /// The one whose output is the op's, when one is: `None` when its
+        /// The one whose outputs are the op's, when one is: `None` when its
         /// `execute` makes its output out of theirs.
         output: Option<usize>,
     },
@@ -128,9 +128,9 @@ pub(crate) enum PlannedArgument {
     /// Data the plan made: a channel's buffer, the option's inner value, a
     /// transition's progress.
     Data(KeyedData),
-    /// The output of one of the op's earlier calls, by its position among
-    /// them: a transition's scenes.
-    OutputOf(usize),
+    /// An output of one of the op's earlier calls, the call by its position
+    /// among them, the output by its index: a transition's scenes.
+    OutputOf { call: usize, output: usize },
 }
 
 /// What an op's plan reads: its plan inputs, and the state of the call it

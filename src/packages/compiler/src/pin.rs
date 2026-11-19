@@ -706,6 +706,11 @@ impl OutputPins {
             })
     }
 
+    /// Each output's name and producer, in declaration order.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &OutputPin<TypedAtConstruction>)> {
+        self.0.iter().map(|(name, producer)| (name.as_str(), producer))
+    }
+
     /// Names and data types, for checking against a node's declared `output_pin_specs()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0

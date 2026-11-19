@@ -9,6 +9,7 @@ use super::state::CallMemory;
 use crate::graph::keying::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
 use crate::prelude::*;
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 #[derive(Debug)]
@@ -52,22 +53,88 @@ impl LoadedFunction {
         self.retentions[op.0]
     }
 
-    /// Whether a pull in `scope` wants `root`, one of the function's roots: a
-    /// step wants them all, a tick its sinks alone, a render the output
-    /// alone.
-    pub(super) fn is_wanted_root(&self, root: OpIndex, scope: PullScope) -> bool {
+    /// Whether a pull in `scope`, computing the `wanted` outputs, wants
+    /// `root`, one of the function's roots: a step wants its sinks and the
+    /// ops of the wanted outputs, a tick its sinks alone, a render those
+    /// outputs' ops alone.
+    pub(super) fn is_wanted_root(
+        &self,
+        root: OpIndex,
+        scope: PullScope,
+        wanted: &WantedOutputs,
+    ) -> bool {
         let is_sink = self.function.operations[root.0].is_sink();
+        let is_wanted_output = || {
+            self.function
+                .output_pins()
+                .enumerate()
+                .any(|(output, from)| wanted.contains(output) && from.op() == Some(root))
+        };
         match scope {
-            PullScope::Step => true,
+            PullScope::Step => is_sink || is_wanted_output(),
             PullScope::Tick => is_sink,
-            PullScope::Render => !is_sink,
+            PullScope::Render => is_wanted_output(),
         }
+    }
+
+    /// Every one of its outputs: what its driver reads of the entry.
+    pub(super) fn all_outputs(&self) -> WantedOutputs {
+        WantedOutputs::all(self.function.outputs.len())
     }
 
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
         CallMemory::new(self.function.operations.len())
     }
+}
+
+/// Which of a function's outputs a pull of it computes, by index: those its
+/// caller reads, every one at the entry, which its driver reads. The ops only
+/// an output not wanted reaches are not decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WantedOutputs(Vec<bool>);
+
+impl WantedOutputs {
+    /// Each of a function's `count` outputs.
+    pub(super) fn all(count: usize) -> Self {
+        Self(vec![true; count])
+    }
+
+    /// Of a function's `count` outputs, those `is_wanted` accepts.
+    pub(super) fn those(count: usize, is_wanted: impl Fn(usize) -> bool) -> Self {
+        Self((0..count).map(is_wanted).collect())
+    }
+
+    /// None of a function's outputs.
+    pub(super) fn none() -> Self {
+        Self(Vec::new())
+    }
+
+    pub(super) fn contains(&self, output: usize) -> bool {
+        self.0.get(output) == Some(&true)
+    }
+
+    /// Each output `other` wants, it wants too.
+    pub(super) fn covers(&self, other: &WantedOutputs) -> bool {
+        other.indices().all(|output| self.contains(output))
+    }
+
+    fn is_all(&self) -> bool {
+        self.0.iter().all(|&wanted| wanted)
+    }
+
+    fn indices(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.0.len()).filter(|&output| self.0[output])
+    }
+}
+
+/// Who reads an op's output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OutputReader {
+    /// One of the function's ops, through one of its pins.
+    Op(OpIndex),
+    /// The function itself: the output at this index returns it.
+    FunctionOutput(usize),
 }
 
 /// Whether the functions an op calls can run in a module's warm-up.
@@ -92,10 +159,15 @@ pub(super) struct FunctionAnalysis {
     pub(super) reachable_in_tick: Vec<bool>,
     /// Its step half runs something: stepping it is no empty work.
     pub(super) has_step_half: bool,
-    /// The output depends on the op: what a render may run.
-    pub(super) reachable_in_render: Vec<bool>,
-    /// The output op, or a sink.
+    /// An output depends on the op: what a render of every output may run.
+    reachable_in_render: Vec<bool>,
+    /// By output, the ops it depends on: a render of some outputs runs those
+    /// they depend on alone.
+    reachable_by_output: Vec<Vec<bool>>,
+    /// An output's op, or a sink.
     pub(super) is_root: Vec<bool>,
+    /// By op, each of its outputs read and by whom: `(output, reader)`.
+    pub(super) output_readers: Vec<Vec<(usize, OutputReader)>>,
     /// The ops `is_root` says are, in index order.
     pub(super) roots: Vec<OpIndex>,
     /// The op's output may be kept in the store (`publishing_ops`): never a
@@ -324,9 +396,10 @@ fn function_leaves(
     reachable: &[bool],
     op_leaves: &[HashSet<Leaf>],
 ) -> (Vec<ExternalLeaf>, Vec<usize>) {
-    let output_leaf = function
-        .output_pin()
-        .and_then(|output| operand_leaf(function, output));
+    let output_leaves: Vec<Leaf> = function
+        .output_pins()
+        .filter_map(|output| operand_leaf(function, output))
+        .collect();
     let reachable_leaves = op_leaves
         .iter()
         .enumerate()
@@ -334,7 +407,7 @@ fn function_leaves(
         .flat_map(|(_, leaves)| leaves.iter());
     let mut external = BTreeSet::new();
     let mut arguments = BTreeSet::new();
-    for leaf in reachable_leaves.chain(output_leaf.as_ref()) {
+    for leaf in reachable_leaves.chain(&output_leaves) {
         match leaf {
             Leaf::External(leaf) => {
                 external.insert(leaf.clone());
@@ -377,12 +450,32 @@ fn direct_leaves(
 }
 
 impl FunctionAnalysis {
-    /// What a pull in `scope` may run.
-    pub(super) fn reachable(&self, scope: PullScope) -> &[bool] {
+    /// What a pull in `scope` computing the `wanted` outputs may run.
+    // TODO(Runtime) reachability is per op: a call reached for one of its
+    // outputs reaches every argument it passes, those its callee reads only
+    // for an output nobody wants included; and a call's leaves are those of
+    // all its outputs, so one moving for an unread output decides the call
+    // again (its ops keep their keys). Per-output parameter reads and leaves
+    // of the callee would leave both out.
+    pub(super) fn reachable(&self, scope: PullScope, wanted: &WantedOutputs) -> Cow<'_, [bool]> {
         match scope {
-            PullScope::Step => &self.reachable_in_step,
-            PullScope::Tick => &self.reachable_in_tick,
-            PullScope::Render => &self.reachable_in_render,
+            PullScope::Tick => Cow::Borrowed(&self.reachable_in_tick),
+            PullScope::Step if wanted.is_all() => Cow::Borrowed(&self.reachable_in_step),
+            PullScope::Render if wanted.is_all() => Cow::Borrowed(&self.reachable_in_render),
+            PullScope::Step | PullScope::Render => {
+                let mut reachable = match scope {
+                    PullScope::Step => self.reachable_in_tick.clone(),
+                    PullScope::Tick | PullScope::Render => vec![false; self.is_root.len()],
+                };
+                for output in wanted.indices() {
+                    for (reached, &by_output) in
+                        reachable.iter_mut().zip(&self.reachable_by_output[output])
+                    {
+                        *reached |= by_output;
+                    }
+                }
+                Cow::Owned(reachable)
+            }
         }
     }
 
@@ -396,13 +489,20 @@ impl FunctionAnalysis {
         let count = function.operations.len();
         let callee_leaves = callee_leaves(callees);
         let op_leaves = op_leaves(function, &callee_leaves);
-        let output_op = function.output_pin().and_then(|output| output.op());
         let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
         let mut is_output = vec![false; count];
-        if let Some(op) = output_op {
-            is_root[op.0] = true;
-            is_output[op.0] = true;
-        }
+        let reachable_by_output = function
+            .output_pins()
+            .map(|output| {
+                let mut is_its_op = vec![false; count];
+                if let Some(op) = output.op() {
+                    is_root[op.0] = true;
+                    is_output[op.0] = true;
+                    is_its_op[op.0] = true;
+                }
+                reachable_ops(function, &is_its_op)
+            })
+            .collect();
         let step_roots: Vec<bool> = (0..count)
             .map(|index| {
                 let operation = &function.operations[index];
@@ -476,11 +576,13 @@ impl FunctionAnalysis {
             has_step_half: reachable_in_tick.contains(&true),
             reachable_in_tick,
             reachable_in_render,
+            reachable_by_output,
             roots: (0..count)
                 .filter(|&index| is_root[index])
                 .map(OpIndex)
                 .collect(),
             is_root,
+            output_readers: output_readers(function),
             publishes,
             calls_at_load,
             plan_inputs,
@@ -489,6 +591,28 @@ impl FunctionAnalysis {
         };
         (analysis, op_leaves, pins_read_while_deciding)
     }
+}
+
+/// `FunctionAnalysis::output_readers`.
+fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
+    let mut readers: Vec<Vec<(usize, OutputReader)>> =
+        vec![Vec::new(); function.operations.len()];
+    let mut read = |from: Operand, reader: OutputReader| {
+        if let Operand::Op { op, output } = from
+            && !readers[op.0].contains(&(output, reader))
+        {
+            readers[op.0].push((output, reader));
+        }
+    };
+    for (index, operation) in function.operations.iter().enumerate() {
+        for from in operation.inputs() {
+            read(from, OutputReader::Op(OpIndex(index)));
+        }
+    }
+    for (output, from) in function.output_pins().enumerate() {
+        read(from, OutputReader::FunctionOutput(output));
+    }
+    readers
 }
 
 /// Each op's consumers among the `reachable` ops, in index order, from each
@@ -611,7 +735,7 @@ fn verify_operand_order(function: &Function) -> Result<()> {
             verify(from, consumer)?;
         }
     }
-    if let Some(output) = function.output_pin() {
+    for output in function.output_pins() {
         verify(output, function.operations.len())?;
     }
     Ok(())

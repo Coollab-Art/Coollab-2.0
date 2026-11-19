@@ -1,9 +1,9 @@
 //! What each op of a simulation cost, pull after pull: whether it ran or its
 //! output was at hand, and how long it took on the CPU and on the GPU. The
-//! caller passes an [`OpProfiler`] to `Runtime::step`, `render` or
-//! `execute_value` to have the pull measured; without one, a pull does no
-//! extra work. GPU times come back a frame or two later, through
-//! `Runtime::poll_profiles` or the next profiled pull
+//! caller passes an [`OpProfiler`] to `Runtime::step` or `render` to have
+//! the pull measured; without one, a pull does no extra work. GPU times come
+//! back a frame or two later, through `Runtime::poll_profiles` or the next
+//! profiled pull
 //! (`guidelines/profiling.md`, `233-Op Profiler.md`).
 
 mod gpu_timing;

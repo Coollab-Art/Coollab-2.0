@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use utils::{internal_error, lock};
 use variables::prelude::*;
 
+mod call_outputs;
 mod call_steps;
 mod carry_over;
 mod compute;
@@ -40,7 +41,7 @@ fn shader_module_function(code: &str) -> Function {
         constants: vec![],
         parameters: BTreeMap::from([]),
         variables_read: vec![],
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     }
@@ -124,7 +125,7 @@ fn color_at_render_size(color: Value) -> Function {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     }
 }
@@ -180,7 +181,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
                 fixed_rate: None,
             })],
             parameters: BTreeMap::from([(0, render_size_parameter())]),
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         };
         LoadedModule::load(
@@ -200,7 +201,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
             constants: pool.constants,
             variables_read: pool.variables_read,
             parameters: BTreeMap::new(),
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         }
     };
@@ -289,6 +290,14 @@ fn first_pixel(runtime: &mut Runtime, image: &ImageData) -> [u8; 4] {
     runtime.to_cpu_image_rgba8(image).unwrap().get_pixel(0, 0).0
 }
 
+/// The one output a render gave, an image.
+fn only_image(outputs: Vec<Data>) -> ImageData {
+    let [Data::Image(image)] = <[Data; 1]>::try_from(outputs).unwrap() else {
+        panic!("the render gave no image");
+    };
+    image
+}
+
 fn output_of(op: usize) -> Operand {
     Operand::Op {
         op: OpIndex(op),
@@ -341,7 +350,7 @@ fn load_image(
                 data: InputPin::new(Operand::Parameter(0)),
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         })
         .unwrap();
@@ -358,7 +367,7 @@ fn load_image(
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(0))),
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
             })
             .unwrap()
@@ -423,12 +432,13 @@ fn render_at(
     blackboard: &Blackboard,
     render_size: ImageSize,
 ) -> ImageData {
-    runtime
-        .render::<Await>(simulation, blackboard, &roles_at(render_size), None)
-        .unwrap()
-        .into_done()
-        .unwrap()
-        .unwrap()
+    only_image(
+        runtime
+            .render::<Await>(simulation, blackboard, &roles_at(render_size), None)
+            .unwrap()
+            .into_done()
+            .unwrap(),
+    )
 }
 
 /// [`step`], then [`render_at`] the step's size: the frame's output.
@@ -451,9 +461,12 @@ fn counted<T>(
     (runtime.counter_snapshot().since(&before), pulled)
 }
 
-/// The output of a pull that gave one.
+/// The one output of a pull that gave one.
 fn output_of_pull(pulled: Result<Pulled>) -> PulledOutput {
-    let Pulled::Ready(Some(output)) = pulled.unwrap() else {
+    let Pulled::Ready(outputs) = pulled.unwrap() else {
+        panic!("the pull is pending");
+    };
+    let [Some(output)] = <[Option<PulledOutput>; 1]>::try_from(outputs).unwrap() else {
         panic!("the pull gave no output");
     };
     output
@@ -469,7 +482,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -502,7 +515,7 @@ fn constant_size_variable_color() -> Function {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         variables: vec![],
         states: BTreeMap::new(),
     }
@@ -533,7 +546,7 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -653,7 +666,7 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -713,7 +726,7 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -734,7 +747,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
             constants: pool.constants,
             variables_read: pool.variables_read,
             parameters: BTreeMap::new(),
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             variables: vec![],
             states: BTreeMap::new(),
         }
@@ -751,7 +764,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
             constants: pool.constants,
             variables_read: pool.variables_read,
             parameters: BTreeMap::new(),
-            output: Some(FunctionOutput::untyped(output_of(1))),
+            outputs: vec![FunctionOutput::untyped(output_of(1))],
             variables: vec![],
             states: BTreeMap::new(),
         }
@@ -771,7 +784,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -803,7 +816,7 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     })
@@ -866,7 +879,7 @@ fn reading_a_variables_path(
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output)),
+                outputs: vec![FunctionOutput::untyped(output)],
                 ..Function::default()
             })
             .unwrap(),
@@ -894,7 +907,7 @@ fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> FunctionId {
         .add(Function {
             operations,
             parameters: BTreeMap::from([(0, Parameter::new(DataType::PATH))]),
-            output: Some(FunctionOutput::untyped(output)),
+            outputs: vec![FunctionOutput::untyped(output)],
             ..Function::default()
         })
         .unwrap()
@@ -1028,7 +1041,7 @@ fn a_forward_operand_reference_is_refused() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1048,7 +1061,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
             variables_read: vec![VariableId("gain".to_owned())],
-            output: Some(FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))),
+            outputs: vec![FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))],
             variables: vec![],
             states: BTreeMap::new(),
         })
@@ -1063,7 +1076,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
         variables_read: vec![],
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1139,7 +1152,7 @@ fn a_call_with_another_argument_recomputes() {
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
         variables_read: vec![],
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1210,7 +1223,7 @@ fn render_size_feedback() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1314,7 +1327,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         roles: forwarding_render_size(Operand::Parameter(0), 1),
     }));
     let mut entry = Function {
-        output: Some(FunctionOutput::untyped(output_of(operations.len() - 1))),
+        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         variables_read: pool.variables_read,
@@ -1390,7 +1403,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                 (1, Parameter::new(DataType::IMAGE)),
             ]),
             variables_read: vec![],
-            output: Some(FunctionOutput::untyped(Operand::Parameter(0))),
+            outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
             variables: vec![],
             states: BTreeMap::new(),
         })
@@ -1416,7 +1429,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         constants: vec![],
         parameters: BTreeMap::from([]),
         variables_read: vec![],
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         variables: vec![],
         states: BTreeMap::new(),
     };
@@ -1477,7 +1490,7 @@ fn the_workgroup_count_chain_divides_exactly() {
             constants: pool.constants,
             variables_read: pool.variables_read,
             parameters: BTreeMap::new(),
-            output: Some(FunctionOutput::untyped(output_of(2))),
+            outputs: vec![FunctionOutput::untyped(output_of(2))],
             variables: vec![],
             states: BTreeMap::new(),
         };
@@ -1572,7 +1585,7 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
     let entry = Function {
         operations: vec![flat_color(color, own_size)],
         constants: pool.constants,
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
@@ -1584,11 +1597,12 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
         .unwrap()
         .into_done()
         .unwrap();
-    let image = runtime
-        .render::<Await>(&simulation, &blackboard, &no_role, None)
-        .unwrap()
-        .into_done()
-        .unwrap()
-        .unwrap();
+    let image = only_image(
+        runtime
+            .render::<Await>(&simulation, &blackboard, &no_role, None)
+            .unwrap()
+            .into_done()
+            .unwrap(),
+    );
     assert_eq!(image.size().unwrap(), size());
 }

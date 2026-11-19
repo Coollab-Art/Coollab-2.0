@@ -226,8 +226,8 @@ impl OpSwitcher {
                 self.transition_callee(),
                 // (from: the outgoing scene, to: the incoming one, progress).
                 vec![
-                    PlannedArgument::OutputOf(1),
-                    PlannedArgument::OutputOf(0),
+                    PlannedArgument::OutputOf { call: 1, output: 0 },
+                    PlannedArgument::OutputOf { call: 0, output: 0 },
                     PlannedArgument::Data(Self::progress_argument(progress)),
                 ],
             ));

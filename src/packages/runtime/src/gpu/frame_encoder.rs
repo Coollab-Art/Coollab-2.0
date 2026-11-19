@@ -361,14 +361,14 @@ mod tests {
         frame.publish_on_submit(
             Arc::new(KeyedOutputs {
                 key,
-                outputs: vec![Data::Image(ImageData::flat_color(
+                outputs: vec![Some(Data::Image(ImageData::flat_color(
                     key,
                     1.,
                     0.,
                     0.,
                     1.,
                     ImageSize::ONE_PIXEL,
-                ))],
+                )))],
                 warnings: Vec::new(),
             }),
             Retention::UntilIdle,

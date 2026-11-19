@@ -5,7 +5,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use call_pull::{DecidedCall, DecidedCalls, OpDecision, make_call};
+pub(crate) use call_pull::{DecidedCall, DecidedCalls, OpDecision, deduplicated, make_call};
 pub use state::CallPath;
 pub use state::PullKind;
 pub(crate) use state::{SimulationState, StateAccess};
@@ -36,7 +36,8 @@ pub struct LoadedModule {
     warmed: Vec<(FunctionId, OpIndex)>,
 }
 
-/// What a `Pulled::Ready` carries: the output, keyed, and what degrades it.
+/// What a `Pulled::Ready` carries of each output: its data, keyed, and what
+/// degrades it.
 #[derive(Debug, Clone)]
 pub(crate) struct PulledOutput {
     pub data: KeyedData,
@@ -46,9 +47,10 @@ pub(crate) struct PulledOutput {
 /// What a pull gave.
 #[derive(Debug)]
 pub(crate) enum Pulled {
-    /// Its output, `None` for a function with none.
-    Ready(Option<PulledOutput>),
-    /// Its output waits on a job, and nothing stands in for it.
+    /// One per output of the function, those its caller does not read - and
+    /// every one of a tick's - `None`.
+    Ready(Vec<Option<PulledOutput>>),
+    /// An output it computes waits on a job, and nothing stands in for it.
     Pending,
 }
 
@@ -160,6 +162,7 @@ impl LoadedModule {
                         Arc::new(function.fresh_memory()),
                         StoreAccess::WarmUp,
                         PullScope::Step,
+                        function.all_outputs(),
                     )
                     .warm_up(self, makes_calls, state, &mut shared)?;
                     std::mem::take(ignore_poison(state.executed.get_mut()))
@@ -179,7 +182,7 @@ impl LoadedModule {
         Ok(warmed)
     }
 
-    /// One step of the entry function: the pull of its output and its
+    /// One step of the entry function: the pull of its outputs and its
     /// sinks, which moves the simulation's state (`223-Step and Render.md`).
     pub(crate) fn step_entry(
         &self,
@@ -193,7 +196,7 @@ impl LoadedModule {
 
     /// One render of the entry function: reads the simulation's state,
     /// changes nothing a later frame shows. At the size the last step pulled
-    /// at, it finds the step's output.
+    /// at, it finds the step's outputs.
     pub(crate) fn render_entry(
         &self,
         state: &SimulationState,
@@ -269,6 +272,7 @@ impl LoadedModule {
             memory,
             store_access,
             PullScope::at_entry(state.pull_kind()),
+            function.all_outputs(),
         )
         .decided(self, state.reborrow(), shared)?
         .run_and_put_back(self, state, shared)

@@ -1,4 +1,4 @@
-use super::loaded_function::LoadedFunction;
+use super::loaded_function::{LoadedFunction, WantedOutputs};
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
 use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState, TickSchedule};
@@ -429,7 +429,7 @@ impl StateAccess<'_> {
 /// a copy and drops it.
 #[derive(Debug, Clone)]
 pub(super) struct CallMemory {
-    /// The last outputs of the output op and of the sinks. The output op's
+    /// The last outputs of the outputs' ops and of the sinks. An output op's
     /// is what the call returns; a sink's proves its effect - writing this
     /// simulation's state - happened under its key, which a store entry,
     /// written by any simulation, cannot.
@@ -451,6 +451,9 @@ pub(super) struct CallMemory {
     /// whose leaves moved returns the call's output from here, deciding
     /// nothing.
     pub(super) settled: bool,
+    /// The outputs that decision computed: a pull wanting another one decides
+    /// the call.
+    pub(super) settled_outputs: WantedOutputs,
     /// By op, the key the last step gave it when current: what an op may
     /// keep, and what its readers check their operands against
     /// (`CallPull::kept_key`). Unlike `last_output_keys`, forgotten as soon
@@ -468,6 +471,7 @@ impl CallMemory {
             reused_in_step: None,
             leaf_keys: None,
             settled: false,
+            settled_outputs: WantedOutputs::none(),
             keys_in_last_step: vec![None; op_count],
         }
     }

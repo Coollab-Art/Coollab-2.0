@@ -24,7 +24,7 @@ impl CallPull<'_> {
             OpStatus::Placeholder(placeholder) => {
                 let outputs = KeyedOutputs {
                     key: placeholder.key(),
-                    outputs: placeholder.outputs(),
+                    outputs: placeholder.outputs().into_iter().map(Some).collect(),
                     warnings: Vec::new(),
                 };
                 self.keep_and_publish(op, outputs, state.read(), shared);
@@ -147,7 +147,7 @@ impl CallPull<'_> {
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
-    ) -> Result<Option<(Vec<Data>, Vec<Error>)>> {
+    ) -> Result<Option<(Vec<Option<Data>>, Vec<Error>)>> {
         let operation = &self.function.function.operations[op.0];
         let label = || failure_context(operation);
         match operation.runs_as() {
@@ -157,7 +157,10 @@ impl CallPull<'_> {
                         inline.execute(ctx).with_context(label)
                     })?;
                 match output {
-                    ExecuteOutcome::Ready(outputs) => Ok(Some((outputs, warnings))),
+                    ExecuteOutcome::Ready(outputs) => {
+                        Ok(Some((outputs.into_iter().map(Some).collect(), warnings)))
+                    }
+                    ExecuteOutcome::Partial(outputs) => Ok(Some((outputs, warnings))),
                     ExecuteOutcome::Pending => {
                         self.ops[op.0].status = OpStatus::Pending;
                         Ok(None)
@@ -166,7 +169,10 @@ impl CallPull<'_> {
             }
             // Started before, by this run when it is under an inline spawner.
             RunsAs::Job(_) => match shared.jobs.status(key) {
-                JobStatus::Done(outputs) => Ok(Some((outputs.to_vec(), Vec::new()))),
+                JobStatus::Done(outputs) => Ok(Some((
+                    outputs.iter().cloned().map(Some).collect(),
+                    Vec::new(),
+                ))),
                 JobStatus::Failed(error) => Err(error.context(label())),
                 JobStatus::Running | JobStatus::NotStarted => Err(internal_error!(
                     "operation {op:?} ran before its job was done"

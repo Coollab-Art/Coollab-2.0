@@ -238,7 +238,7 @@ fn a_reused_call_is_named_by_the_profile() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();

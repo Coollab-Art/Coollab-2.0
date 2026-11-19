@@ -404,8 +404,14 @@ impl Runtime {
                     }
                     loaded.step_entry(state, roles, shared)
                 },
-                |output| {
-                    *warnings = output.map(|output| output.warnings).unwrap_or_default();
+                |outputs| {
+                    *warnings = deduplicated(
+                        outputs
+                            .into_iter()
+                            .flatten()
+                            .flat_map(|output| output.warnings)
+                            .collect(),
+                    );
                     Ok(())
                 },
             )
@@ -418,17 +424,18 @@ impl Runtime {
     }
 
     /// Renders `simulation` as its last step left it, given what `roles`
-    /// gives (an export answers the render size with its own): its output as
-    /// it is, which a root graph fits to the render size itself
-    /// (`253-Root Fitted to the Render Size.md`); `None` for a graph with no
-    /// output node, which has no image to show - or,
+    /// gives (an export answers the render size with its own): its outputs as
+    /// they are, in order, each image of a root graph fitted to the render
+    /// size by the graph itself (`253-Root Fitted to the Render Size.md`) -
+    /// none for a graph with no output node - or,
     /// [`LiveEvaluation::Loading`], none to show yet. What degrades the
     /// render is dropped: the warnings shown are the step's
     /// (`Simulation::warnings`). Publishes no op output, and what it changes
     /// - an upload published, an op's state behind its lock (a video
     /// decoder's cursor), the working set, the jobs it starts - is keyed by
     /// content: an export at another size between two frames leaves the next
-    /// frame as it would have been. Does NOT present to a window. See
+    /// frame as it would have been. Does NOT present to a window. The jobs
+    /// it asks for are held by the simulation until its next step. See
     /// `32-Device Loss Check in render().md` and `223-Step and Render.md`.
     #[instrument(skip_all)]
     pub fn render<M: EvaluationMode>(
@@ -437,55 +444,8 @@ impl Runtime {
         variables: &dyn VariableStore,
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
-    ) -> Result<M::Outcome<Option<ImageData>>> {
-        self.render_entry::<M, _>(
-            simulation,
-            variables,
-            roles,
-            profiler,
-            |output| match output.map(|output| output.data.data) {
-                Some(Data::Image(image_data)) => Ok(Some(image_data)),
-                Some(_) => Err(internal_error!("Output node should produce an Image")),
-                None => Ok(None),
-            },
-        )
-    }
-
-    /// Runs a graph whose output is a CPU value rather than an image. `None`
-    /// when the graph has no output node.
-    #[instrument(skip_all)]
-    pub fn execute_value<M: EvaluationMode>(
-        &mut self,
-        simulation: &Simulation,
-        variables: &dyn VariableStore,
-        roles: RoleProvider<'_>,
-        profiler: Option<&mut OpProfiler>,
-    ) -> Result<M::Outcome<Option<Value>>> {
-        self.render_entry::<M, _>(
-            simulation,
-            variables,
-            roles,
-            profiler,
-            |output| match output.map(|output| output.data.data) {
-                Some(Data::Value(value)) => Ok(Some(value)),
-                Some(_) => Err(internal_error!("Output node should produce a Value")),
-                None => Ok(None),
-            },
-        )
-    }
-
-    /// A render of `simulation`'s entry, its output through `finish_output`
-    /// (see [`Self::checked_pull`]); the jobs it asks for, held by the
-    /// simulation until its next step.
-    fn render_entry<M: EvaluationMode, T>(
-        &mut self,
-        simulation: &Simulation,
-        variables: &dyn VariableStore,
-        roles: RoleProvider<'_>,
-        profiler: Option<&mut OpProfiler>,
-        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
-    ) -> Result<M::Outcome<T>> {
-        let (evaluation, held) = self.checked_pull::<M, T>(
+    ) -> Result<M::Outcome<Vec<Data>>> {
+        let (evaluation, held) = self.checked_pull::<M, Vec<Data>>(
             simulation.generation,
             variables,
             PullProfiling {
@@ -497,7 +457,16 @@ impl Runtime {
                     .loaded
                     .render_entry(&simulation.state, roles, shared)
             },
-            finish_output,
+            |outputs| {
+                outputs
+                    .into_iter()
+                    .map(|output| {
+                        output
+                            .map(|output| output.data.data)
+                            .internal_context("the entry left one of its outputs uncomputed")
+                    })
+                    .collect()
+            },
         );
         if let Some(held) = held {
             simulation.extend_held_jobs(held);
@@ -513,7 +482,7 @@ impl Runtime {
     /// Runs `pull` - a step or a render of a simulation built under
     /// `generation` - bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
-    /// `finish_output` runs on the output (`None` for a side-effect-only
+    /// `finish_outputs` runs on the outputs (none for a side-effect-only
     /// graph, with no output node). Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
@@ -523,7 +492,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
+        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, Option<HeldJobs>) {
         if let Some(error) = self.wgpu.device_lost_error() {
             if let Err(recovery) = self.recover_from_device_loss() {
@@ -546,7 +515,7 @@ impl Runtime {
             return (Err(error), None);
         }
 
-        let (result, held) = self.pull_in_frame::<M, T>(variables, profiling, pull, finish_output);
+        let (result, held) = self.pull_in_frame::<M, T>(variables, profiling, pull, finish_outputs);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -561,7 +530,7 @@ impl Runtime {
         variables: &dyn VariableStore,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
-        finish_output: impl FnOnce(Option<PulledOutput>) -> Result<T>,
+        finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
     ) -> (Result<M::Outcome<T>>, HeldJobs) {
         let timer = profiler
             .as_deref_mut()
@@ -591,11 +560,11 @@ impl Runtime {
             });
             let loading = jobs.is_loading();
             held = jobs.into_held();
-            let (output, pending) = match pulled? {
-                Pulled::Ready(output) => (output, false),
-                Pulled::Pending => (None, true),
+            let (outputs, pending) = match pulled? {
+                Pulled::Ready(outputs) => (outputs, false),
+                Pulled::Pending => (Vec::new(), true),
             };
-            let outcome = M::outcome(pending, loading, &held, || finish_output(output));
+            let outcome = M::outcome(pending, loading, &held, || finish_outputs(outputs));
             finished_timer = frame.finish_timing();
             outcome
         });

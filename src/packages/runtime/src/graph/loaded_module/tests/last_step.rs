@@ -119,7 +119,7 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();

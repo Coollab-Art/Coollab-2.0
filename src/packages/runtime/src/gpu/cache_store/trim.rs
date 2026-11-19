@@ -189,8 +189,7 @@ impl Entry {
     /// is an allocation something else also holds.
     fn pooled_bytes_held_alone(&self) -> u64 {
         self.outputs
-            .outputs
-            .iter()
+            .computed()
             .map(Data::pooled_bytes_held_alone)
             .sum()
     }

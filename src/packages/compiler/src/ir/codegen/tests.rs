@@ -114,11 +114,11 @@ fn consuming_a_second_output_addresses_output_index_1() {
 
     let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
     assert_eq!(
-        function.output_pin(),
-        Some(Operand::Op {
+        function.output_pins().collect::<Vec<_>>(),
+        [Operand::Op {
             op: OpIndex(pass_op),
             output: 1
-        })
+        }]
     );
 }
 
@@ -359,8 +359,7 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 
     let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
-    let output = function.output_pin().unwrap();
-    let Operand::Op { op, .. } = output else {
+    let Some(Operand::Op { op, .. }) = function.output_pins().next() else {
         panic!("the output is an op's");
     };
     let reads_render_size = function.operations[op.0]
@@ -1514,9 +1513,9 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
         let call = graph.add_forwarding(
-            DtnCall::new("red", interface, scene.clone(), UpdateRate::EveryFrame).unwrap(),
+            DtnCall::new("red", interface, scene.clone(), UpdateRate::EveryFrame),
         );
-        graph.set_output(call);
+        graph.set_output(call.output_pin().unwrap());
         codegen_blocking(&graph)
     };
     assert!(codegen_call(&interface).is_ok());
@@ -1545,14 +1544,13 @@ fn a_call_disagreeing_with_its_module_is_refused() {
         },
         reads_a_float,
         UpdateRate::EveryFrame,
-    )
-    .unwrap();
+    );
     call.input_pin("progress")
         .unwrap()
         .connect(graph.add_node(DtnConstant::new(IntegerValue(1))))
         .unwrap();
     let call = graph.add_node(call);
-    graph.set_output(call);
+    graph.set_output(call.output_pin().unwrap());
     assert!(codegen_blocking(&graph).is_err());
 }
 
@@ -1563,12 +1561,65 @@ fn two_calls_of_one_module_link_it_once() {
     let (scene, interface) = red_scene();
     let mut graph = DataGraph::new();
     let first = graph.add_node(
-        DtnCall::new("first", &interface, scene.clone(), UpdateRate::EveryFrame).unwrap(),
+        DtnCall::new("first", &interface, scene.clone(), UpdateRate::EveryFrame),
     );
-    graph.add_node(DtnCall::new("second", &interface, scene, UpdateRate::EveryFrame).unwrap());
-    graph.set_output(first);
+    graph.add_node(DtnCall::new("second", &interface, scene, UpdateRate::EveryFrame));
+    graph.set_output(first.output_pin().unwrap());
     let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
+}
+
+/// A number and an integer, as two outputs.
+fn two_outputs() -> DataGraph {
+    let mut graph = DataGraph::new();
+    let number = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+    let integer = graph.add_node(DtnConstant::new(IntegerValue(2)));
+    graph.add_output("number", number);
+    graph.add_output("integer", integer);
+    graph
+}
+
+/// A unit of two outputs is a function returning both, in order.
+#[test]
+fn a_graph_of_two_outputs_codegens_to_a_function_returning_both() {
+    let module = compile_blocking(Box::new(two_outputs())).unwrap();
+    let returned: Vec<DataType> = module
+        .entry_function()
+        .outputs
+        .iter()
+        .map(|output| output.data_type.clone())
+        .collect();
+    assert_eq!(returned, [DataType::NUMBER, DataType::INTEGER]);
+}
+
+/// A call of a unit of two outputs has both, each read by its index.
+#[test]
+fn a_call_outputs_each_output_of_its_callee() {
+    let interface = Interface {
+        inputs: Vec::new(),
+        outputs: vec![
+            output_slot("number", DataType::NUMBER),
+            output_slot("integer", DataType::INTEGER),
+        ],
+    };
+    let mut graph = DataGraph::new();
+    let call = graph.add_node(DtnCall::new(
+        "two outputs",
+        &interface,
+        Callee::compiling("two outputs", two_outputs()),
+        UpdateRate::EveryFrame,
+    ));
+    graph.add_output("integer", call.at(1).unwrap());
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+    let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
+    assert_eq!(
+        function.output_pins().collect::<Vec<_>>(),
+        [Operand::Op {
+            op: OpIndex(call),
+            output: 1
+        }]
+    );
 }
 
 /// Two calls placed by one node would keep one state between them.
@@ -1576,14 +1627,14 @@ fn two_calls_of_one_module_link_it_once() {
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, interface) = red_scene();
     let placed_by_one_node = |label: &str, scene: Callee| {
-        let mut call = DtnCall::new(label, &interface, scene, UpdateRate::EveryFrame).unwrap();
+        let mut call = DtnCall::new(label, &interface, scene, UpdateRate::EveryFrame);
         call.placed_by = Some(AuthoredId(1));
         call
     };
     let mut graph = DataGraph::new();
     let first = graph.add_node(placed_by_one_node("first", scene.clone()));
     graph.add_node(placed_by_one_node("second", scene));
-    graph.set_output(first);
+    graph.set_output(first.output_pin().unwrap());
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
@@ -1595,11 +1646,11 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
     let broken = Callee::new("a broken scene", None, |_| {
         Box::pin(async { Err(utils::user_error!("the scene is broken")) })
     });
-    let mut call = DtnCall::new("broken", &interface, broken, UpdateRate::EveryFrame).unwrap();
+    let mut call = DtnCall::new("broken", &interface, broken, UpdateRate::EveryFrame);
     call.placed_by = Some(AuthoredId(7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
-    graph.set_output(call);
+    graph.set_output(call.output_pin().unwrap());
     let error = compile_blocking(Box::new(graph)).unwrap_err();
     assert_eq!(error.find::<AuthoredId>(), Some(&AuthoredId(7)));
 }
@@ -1616,11 +1667,11 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
             Ok((module, vec![utils::user_error!("it compiled degraded")]))
         })
     });
-    let mut call = DtnCall::new("degraded", &interface, degraded, UpdateRate::EveryFrame).unwrap();
+    let mut call = DtnCall::new("degraded", &interface, degraded, UpdateRate::EveryFrame);
     call.placed_by = Some(AuthoredId(7));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
-    graph.set_output(call);
+    graph.set_output(call.output_pin().unwrap());
     let warnings = codegen_with_warnings(&graph).unwrap();
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, got {warnings:?}");
@@ -1654,15 +1705,4 @@ fn a_body_nested_in_a_body_compiles() {
             .iter()
             .any(|(id, _)| id.as_str() == "inner scene")
     );
-}
-
-/// A unit returns one output: a graph with two would silently lose one.
-#[test]
-fn a_graph_with_two_outputs_is_refused() {
-    let mut graph = DataGraph::new();
-    let one = graph.add_node(DtnConstant::new(NumberValue(1.0)));
-    let two = graph.add_node(DtnConstant::new(NumberValue(2.0)));
-    graph.add_output("one", one);
-    graph.add_output("two", two);
-    assert!(compile_blocking(Box::new(graph)).is_err());
 }

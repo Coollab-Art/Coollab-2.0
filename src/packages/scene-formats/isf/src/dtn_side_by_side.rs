@@ -106,7 +106,7 @@ void main() {{
             Box::pin(async move { isf.compile("side_by_side", task).await })
         });
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
-        let mut call = DtnCall::new(label, &interface, callee, UpdateRate::EveryFrame)?;
+        let mut call = DtnCall::new(label, &interface, callee, UpdateRate::EveryFrame);
         for image in &self.images {
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;
@@ -116,6 +116,6 @@ void main() {{
             self.render_size.require_producer()?,
         );
         connect_role_inputs(&mut call, |role| roles.producer_of(role))?;
-        graph.add_node(call).try_typed()
+        graph.add_node(call).output_pin()?.try_typed()
     }
 }

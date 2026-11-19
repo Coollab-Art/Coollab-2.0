@@ -109,11 +109,11 @@ fn publish_texture_with(
     store.publish(
         Arc::new(KeyedOutputs {
             key,
-            outputs: vec![Data::Image(ImageData::from_gpu(
+            outputs: vec![Some(Data::Image(ImageData::from_gpu(
                 key,
                 texture,
                 Encoding::SRGB_U8_STRAIGHT,
-            ))],
+            )))],
             warnings: Vec::new(),
         }),
         retention,
@@ -131,7 +131,7 @@ fn a_lost_device_takes_the_entries_holding_gpu_objects_only() {
     store.publish(
         Arc::new(KeyedOutputs {
             key: on_cpu,
-            outputs: vec![Data::Bytes(BytesData(Arc::new(vec![1, 2, 3])))],
+            outputs: vec![Some(Data::Bytes(BytesData(Arc::new(vec![1, 2, 3]))))],
             warnings: Vec::new(),
         }),
         Retention::UntilIdle,
@@ -188,10 +188,10 @@ fn an_entry_kept_until_idle_goes_once_unused_for_a_while() {
     store.publish(
         Arc::new(KeyedOutputs {
             key: sampler,
-            outputs: vec![Data::Sampler(
+            outputs: vec![Some(Data::Sampler(
                 gpu.device
                     .create_sampler(&wgpu::SamplerDescriptor::default()),
-            )],
+            ))],
             warnings: Vec::new(),
         }),
         Retention::UntilIdle,
@@ -255,10 +255,10 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
     store.publish(
         Arc::new(KeyedOutputs {
             key: sampler,
-            outputs: vec![Data::Sampler(
+            outputs: vec![Some(Data::Sampler(
                 gpu.device
                     .create_sampler(&wgpu::SamplerDescriptor::default()),
-            )],
+            ))],
             warnings: Vec::new(),
         }),
         Retention::UntilIdle,
@@ -268,11 +268,11 @@ fn trimming_for_the_gpu_cap_keeps_entries_that_free_no_pooled_memory() {
     store.publish(
         Arc::new(KeyedOutputs {
             key: shared,
-            outputs: vec![Data::Image(ImageData::from_gpu(
+            outputs: vec![Some(Data::Image(ImageData::from_gpu(
                 shared,
                 texture.clone(),
                 Encoding::SRGB_U8_STRAIGHT,
-            ))],
+            )))],
             warnings: Vec::new(),
         }),
         Retention::UntilIdle,

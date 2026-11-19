@@ -79,7 +79,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         parent.add_node(load)
     })?;
     plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
-    let output = parent.add_node(node);
+    let output = parent.add_node(node).output_pin()?;
     parent.set_output(output);
 
     Ok(Box::new(parent))

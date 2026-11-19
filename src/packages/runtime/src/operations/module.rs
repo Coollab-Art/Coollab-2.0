@@ -239,10 +239,10 @@ mod tests {
                 (1, Parameter::new(DataType::COLOR)),
                 (2, Parameter::new(DataType::IMAGE_SIZE)),
             ]),
-            output: Some(FunctionOutput::untyped(Operand::Op {
+            outputs: vec![FunctionOutput::untyped(Operand::Op {
                 op: OpIndex(0),
                 output: 0,
-            })),
+            })],
             ..Function::default()
         };
         let mut module = ModuleBuilder::new();

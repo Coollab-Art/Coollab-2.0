@@ -133,8 +133,9 @@ fn add_node(
         flat_color_image(graph, size, ColorValue::BLACK)
     })?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-    // `DtnCall` has exactly one output, so it is this node's producer.
-    producers.insert(index, graph.add_node(node));
+    // TODO(Editor) a wire names no output of the node it leaves, so a scene
+    // of several outputs cannot be placed: `output_pin` refuses it.
+    producers.insert(index, graph.add_node(node).output_pin()?);
     Ok(warnings)
 }
 

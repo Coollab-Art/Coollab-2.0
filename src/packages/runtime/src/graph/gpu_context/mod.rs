@@ -139,21 +139,44 @@ pub struct GpuContext<'a> {
     warnings: Vec<Error>,
 }
 
-/// What a planned call gave an op: the callee's output (its warnings already
-/// the op's), or pending.
+/// What a planned call gave an op: the callee's outputs (their warnings
+/// already the op's), or pending.
 #[derive(Debug)]
 pub enum CallOutcome {
-    Output(KeyedData),
+    /// One per output of the callee, those the op's readers do not read
+    /// absent.
+    Outputs(Vec<Option<KeyedData>>),
     /// The callee waits on a job: the op calling it has nothing to output
     /// yet either, and returns `ExecuteOutcome::Pending`.
     Pending,
 }
 
-/// What an op whose output is the call's returns.
+impl CallOutcome {
+    /// Its first output, which a callee returning one value computes: `None`
+    /// while pending.
+    pub fn into_first(self) -> Result<Option<KeyedData>> {
+        match self {
+            CallOutcome::Outputs(outputs) => outputs
+                .into_iter()
+                .next()
+                .flatten()
+                .internal_context("the called function returns nothing")
+                .map(Some),
+            CallOutcome::Pending => Ok(None),
+        }
+    }
+}
+
+/// What an op whose outputs are the call's returns.
 impl From<CallOutcome> for ExecuteOutcome {
     fn from(outcome: CallOutcome) -> Self {
         match outcome {
-            CallOutcome::Output(output) => ExecuteOutcome::Ready(vec![output.data]),
+            CallOutcome::Outputs(outputs) => ExecuteOutcome::Partial(
+                outputs
+                    .into_iter()
+                    .map(|output| output.map(|output| output.data))
+                    .collect(),
+            ),
             CallOutcome::Pending => ExecuteOutcome::Pending,
         }
     }
@@ -190,7 +213,7 @@ impl<'a> GpuContext<'a> {
         self.calls.calls.len()
     }
 
-    /// Makes the call whose output is the op's, as its plan says
+    /// Makes the call whose outputs are the op's, as its plan says
     /// (`make_planned_call`).
     pub fn make_output_call(&mut self) -> Result<CallOutcome> {
         let output = self
@@ -214,8 +237,8 @@ impl<'a> GpuContext<'a> {
             &|from| resolve::resolve_data(inputs, handed_over, from),
         )?;
         self.warnings.extend(made.warnings);
-        Ok(match made.output {
-            Some(output) => CallOutcome::Output(output),
+        Ok(match made.outputs {
+            Some(outputs) => CallOutcome::Outputs(outputs),
             None => CallOutcome::Pending,
         })
     }

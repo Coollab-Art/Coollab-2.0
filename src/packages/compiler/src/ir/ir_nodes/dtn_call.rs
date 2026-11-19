@@ -1,11 +1,10 @@
 use crate::Callee;
-use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
+use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyEvent, DtyTimePoint};
 use runtime::operations::{AuthoredId, TickRate, UpdateRate};
-use slots::{ClockRole, InheritedRole, InputSlot, Interface, Role};
-use utils::{Result, internal_error};
+use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
 /// one input pin per parameter of its entry function, wired like any
@@ -23,7 +22,8 @@ pub struct DtnCall {
     pub placed_by: Option<AuthoredId>,
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
-    output: OutputPinSpec,
+    /// One per output of its callee, in order.
+    outputs: Vec<OutputPinSpec>,
     /// `Some` at a fixed rate, with the two clock pins below: the caller's
     /// clock its ticks are scheduled on, which the graph it is added to
     /// forwards.
@@ -36,41 +36,25 @@ pub struct DtnCall {
 
 impl DtnCall {
     /// A call of `callee`, whose entry function takes and returns what
-    /// `interface` declares, one pin per input named after its slot,
-    /// stepping it at `update_rate`. Errs unless it declares exactly one
-    /// output.
+    /// `interface` declares, one input pin per input and one output per
+    /// output, each named after its slot, stepping it at `update_rate`.
     pub fn new(
         label: impl Into<String>,
         interface: &Interface,
         callee: Callee,
         update_rate: UpdateRate,
-    ) -> Result<Self> {
-        let [output] = interface.outputs.as_slice() else {
-            return Err(internal_error!(
-                "a call has one output, but the scene declares {}",
-                interface.outputs.len()
-            ));
-        };
-        Ok(Self {
+    ) -> Self {
+        Self {
             label: label.into(),
             placed_by: None,
             callee,
             arguments: interface.inputs.iter().map(argument_pin).collect(),
-            output: {
-                let spec = OutputPinSpec::new(
-                    output.contract.id.as_str(),
-                    DataType::Slot(output.contract.slot_type()),
-                );
-                match output.contract.simple() {
-                    Some(simple) => spec.with_produces(simple.produces.clone()),
-                    None => spec,
-                }
-            },
+            outputs: interface.outputs.iter().map(output_spec).collect(),
             tick_rate: None,
             rate_current_time: None,
             rate_time_jump: None,
         }
-        .with_update_rate(update_rate))
+        .with_update_rate(update_rate)
     }
 
     fn with_update_rate(self, update_rate: UpdateRate) -> Self {
@@ -107,18 +91,12 @@ impl DtnCall {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![self.output.clone()]
-    }
-}
-
-impl DynOutputNode for DtnCall {
-    fn data_type(&self) -> DataType {
-        self.output.data_type.clone()
+        self.outputs.clone()
     }
 }
 
 impl TypedDataNode for DtnCall {
-    type Outputs = OutputPin<TypedAtConstruction>;
+    type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         graph.add_atomic(self)
     }
@@ -132,6 +110,18 @@ impl IntoIrNode for DtnCall {
 
 fn clock_pin<T: StaticPinKind>(name: &str, role: ClockRole) -> InputPin<T> {
     InputPin::new(name).with_role(Role::Inherited(InheritedRole::Clock(role)))
+}
+
+/// The output a call gives for `slot`: what it produces, when it is simple.
+fn output_spec(slot: &OutputSlot) -> OutputPinSpec {
+    let spec = OutputPinSpec::new(
+        slot.contract.id.as_str(),
+        DataType::Slot(slot.contract.slot_type()),
+    );
+    match slot.contract.simple() {
+        Some(simple) => spec.with_produces(simple.produces.clone()),
+        None => spec,
+    }
 }
 
 fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {

@@ -13,7 +13,7 @@ mod planned_calls;
 use planned_calls::put_back_calls;
 pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 
-use super::loaded_function::{CallsAtLoad, LoadedFunction};
+use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, WantedOutputs};
 use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
 use crate::counters::Counter;
@@ -26,6 +26,7 @@ use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::mem;
 use std::time::Duration;
@@ -43,6 +44,12 @@ pub(super) struct CallPull<'a> {
     function: &'a LoadedFunction,
     path: CallPath,
     scope: PullScope,
+    /// The function's outputs its caller reads: the pull computes them
+    /// alone.
+    wanted_outputs: WantedOutputs,
+    /// The ops it decides, once deciding starts: those reachable in its
+    /// scope from what it wants.
+    include: Cow<'a, [bool]>,
     /// How many steps the call ran, this one included, once decided: what
     /// its state reads are keyed by (`SimulationState::steps_of`).
     steps_of_call: u64,
@@ -98,12 +105,12 @@ struct RunReaders {
 /// What a pull of a call runs, and whether it steps the call's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PullScope {
-    /// The output and the sinks, the state stepped once.
+    /// The outputs and the sinks, the state stepped once.
     Step,
     /// The step half alone (`FunctionAnalysis::reachable_in_tick`), the
     /// state stepped once: a tick of a fixed-rate call.
     Tick,
-    /// The output alone, the state untouched: a render, or a fixed-rate
+    /// The outputs alone, the state untouched: a render, or a fixed-rate
     /// call's output half, its ticks run.
     Render,
 }
@@ -271,11 +278,14 @@ impl<'a> CallPull<'a> {
         memory: Arc<CallMemory>,
         store_access: StoreAccess,
         scope: PullScope,
+        wanted_outputs: WantedOutputs,
     ) -> Self {
         Self {
             function,
             path,
             scope,
+            wanted_outputs,
+            include: Cow::Borrowed(&[]),
             steps_of_call: 0,
             arguments,
             memory,
@@ -347,8 +357,11 @@ impl<'a> CallPull<'a> {
         }
         // A tick makes no output.
         let output = ran.and_then(|()| match self.scope {
-            PullScope::Tick => Ok(Pulled::Ready(None)),
-            PullScope::Step | PullScope::Render => self.output(shared),
+            PullScope::Tick => Ok(Pulled::Ready(vec![
+                None;
+                self.function.function.outputs.len()
+            ])),
+            PullScope::Step | PullScope::Render => self.outputs(shared),
         });
         // Kept even when the pull failed: what ran is still what the call
         // last made.
@@ -379,7 +392,12 @@ impl<'a> CallPull<'a> {
             .map(|(&warmable, &reachable)| warmable && reachable)
             .collect();
         let warmed = (|| {
-            self.decide(module, &include, StateAccess::Step(&mut *state), shared)?;
+            self.decide(
+                module,
+                Cow::Owned(include),
+                StateAccess::Step(&mut *state),
+                shared,
+            )?;
             let wanted = |op: OpIndex| analysis.publishes[op.0] || analysis.is_root[op.0];
             let needs = self.walk_needs(wanted, true, self.ops.len(), state, shared);
             self.start_run(&needs, shared);
@@ -415,18 +433,19 @@ impl<'a> CallPull<'a> {
     pub(super) fn decide(
         &mut self,
         module: &'a LoadedModule,
-        include: &[bool],
+        include: Cow<'a, [bool]>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let _scope = tracing::info_span!("decide").entered();
         let operations = &self.function.function.operations;
+        self.include = include;
         self.ops = std::iter::repeat_with(OpDecision::default)
             .take(operations.len())
             .collect();
         let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
-            if include[index] {
+            if self.include[index] {
                 let kept = self
                     .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
                     .with_context(|| {
@@ -462,7 +481,10 @@ impl<'a> CallPull<'a> {
             return Ok(self);
         }
         self.moved_leaves = self.find_moved_leaves();
-        let include = self.function.analysis.reachable(self.scope);
+        let function = self.function;
+        let include = function
+            .analysis
+            .reachable(self.scope, &self.wanted_outputs);
         match self.decide(module, include, state.reborrow(), shared) {
             Ok(()) => Ok(self),
             Err(error) => {
@@ -543,7 +565,8 @@ impl<'a> CallPull<'a> {
         Ok(self.status_from_operands(op, state.read(), shared))
     }
 
-    /// A step pulls the output and the sinks; a render, the output alone.
+    /// A step pulls the wanted outputs and the sinks; a render, those outputs
+    /// alone.
     /// Runs what is to run of the decided pull, and the calls with work of
     /// their own of an op that does not run.
     pub(super) fn run(
@@ -559,7 +582,10 @@ impl<'a> CallPull<'a> {
         let function = self.function;
         let analysis = &function.analysis;
         let scope = self.scope;
-        let wanted = |op: OpIndex| analysis.is_root[op.0] && function.is_wanted_root(op, scope);
+        let wanted_outputs = self.wanted_outputs.clone();
+        let wanted = |op: OpIndex| {
+            analysis.is_root[op.0] && function.is_wanted_root(op, scope, &wanted_outputs)
+        };
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
@@ -922,6 +948,24 @@ impl<'a> CallPull<'a> {
         needs
     }
 
+    /// Whether an op this pull decides reads `op`'s output at `output`, or a
+    /// wanted output of the function returns it: which of a call's outputs
+    /// its callee computes (`decide_call`).
+    fn reads_output(&self, op: OpIndex, output: usize) -> bool {
+        self.function.analysis.output_readers[op.0]
+            .iter()
+            .any(|&(read, reader)| {
+                read == output
+                    && match reader {
+                        OutputReader::Op(reader) => self.include[reader.0],
+                        // A tick returns nothing.
+                        OutputReader::FunctionOutput(index) => {
+                            self.scope != PullScope::Tick && self.wanted_outputs.contains(index)
+                        }
+                    }
+            })
+    }
+
     /// What became of each op of this pull, for a profiled pull: once
     /// [`Self::run`] ran.
     pub(super) fn samples(&self) -> impl Iterator<Item = OpSample> + '_ {
@@ -1024,13 +1068,28 @@ impl<'a> CallPull<'a> {
         }
     }
 
-    /// The call's output, with its key and what degrades it: an op's, or a
-    /// source's - an argument passed through, a constant. An output op that
-    /// is pending shows, in `Live`, its previous output when it has one.
-    pub(super) fn output(&self, shared: &SharedContext<'_>) -> Result<Pulled> {
-        let Some(output) = self.function.function.output_pin() else {
-            return Ok(Pulled::Ready(None));
-        };
+    /// The call's outputs, one per output of its function, those it does not
+    /// want `None`; pending when a wanted one is.
+    pub(super) fn outputs(&self, shared: &SharedContext<'_>) -> Result<Pulled> {
+        let mut outputs = Vec::with_capacity(self.function.function.outputs.len());
+        for (index, from) in self.function.function.output_pins().enumerate() {
+            if !self.wanted_outputs.contains(index) {
+                outputs.push(None);
+                continue;
+            }
+            match self.output(from, shared)? {
+                Some(output) => outputs.push(Some(output)),
+                None => return Ok(Pulled::Pending),
+            }
+        }
+        Ok(Pulled::Ready(outputs))
+    }
+
+    /// The output returning what `output` holds, with its key and what
+    /// degrades it: an op's, or a source's - an argument passed through, a
+    /// constant. An output op that is pending shows, in `Live`, its previous
+    /// output when it has one; `None` when it has none.
+    fn output(&self, output: Operand, shared: &SharedContext<'_>) -> Result<Option<PulledOutput>> {
         Ok(match output {
             Operand::Op { op, output } => {
                 // A reused pull decided nothing: its output op is current.
@@ -1040,26 +1099,26 @@ impl<'a> CallPull<'a> {
                         shared.jobs.mark_loading();
                         previous
                     }
-                    (true, _) => return Ok(Pulled::Pending),
+                    (true, _) => return Ok(None),
                     (false, Some(outputs)) => outputs,
                     (false, None) => {
                         return Err(internal_error!("the call's output op kept no output"));
                     }
                 };
                 let data = outputs.output(op, output)?.clone();
-                Pulled::Ready(Some(PulledOutput {
+                Some(PulledOutput {
                     data: KeyedData {
                         key: outputs.key.of_output(output),
                         data,
                     },
                     warnings: outputs.warnings.clone(),
-                }))
+                })
             }
             Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
-                Pulled::Ready(Some(PulledOutput {
+                Some(PulledOutput {
                     data: self.inputs(shared).resolve_keyed(output)?,
                     warnings: Vec::new(),
-                }))
+                })
             }
         })
     }
@@ -1156,7 +1215,7 @@ pub(super) fn warmable_ops(
 /// `warnings`, each once: two operands degraded by the same upstream cause
 /// both carry it, and without this a chain of diamonds would double it at
 /// each one.
-fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
+pub(crate) fn deduplicated(warnings: Vec<Error>) -> Vec<Error> {
     // Nothing to compare: what most ops have, and formatting is not free.
     if warnings.len() < 2 {
         return warnings;

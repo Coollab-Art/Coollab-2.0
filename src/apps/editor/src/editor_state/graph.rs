@@ -20,7 +20,10 @@ use coollab_formats::ui_graph::{UiGraph, build_data_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
-use runtime::{Clock, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
+use runtime::{
+    Clock, Data, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation,
+    seeded_blackboard,
+};
 use scene_format::CallableScenes;
 use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
 use slots::{Encoding, InheritedRole};
@@ -404,7 +407,8 @@ impl EditorState {
         );
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped
-            .and_then(|_| runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler)));
+            .and_then(|_| runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler)))
+            .map(|rendered| rendered.map(first_image));
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.
         if let Err(error) = self.preview_profile.after_frame(runtime) {
@@ -639,6 +643,17 @@ impl CompileKey {
         .collect();
         changes.join(", ")
     }
+}
+
+/// What the editor shows and exports of a render's `outputs`: the first
+/// image, `None` when it has none.
+// TODO(Editor) let the user choose which image output the preview shows and
+// an export saves.
+pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
+    outputs.into_iter().find_map(|output| match output {
+        Data::Image(image) => Some(image),
+        _ => None,
+    })
 }
 
 /// What the editor gives a scene for each role it reads: the size it is

@@ -258,13 +258,15 @@ impl KeyedData {
     }
 }
 
-/// An operation's cached outputs (one `Data` per output pin, in `output_pin_specs()`
+/// An operation's cached outputs (one per output pin, in `output_pin_specs()`
 /// order) plus the key they were produced under. All outputs of an op are
 /// produced together and cached under the one key.
 #[derive(Clone, Debug)]
 pub struct KeyedOutputs {
     pub key: Key,
-    pub outputs: Vec<Data>,
+    /// `None` for one its op did not compute, read by nothing under this key:
+    /// a call's output its caller does not read (`ExecuteOutcome::Partial`).
+    pub outputs: Vec<Option<Data>>,
     /// What degrades the outputs without failing them, read by whoever
     /// shows them: it goes away with its cause, since an output computed
     /// without the cause carries none.
@@ -276,7 +278,16 @@ impl KeyedOutputs {
     pub fn output(&self, op: OpIndex, index: usize) -> Result<&Data> {
         self.outputs
             .get(index)
-            .with_internal_context(|| no_such_output(op, index))
+            .with_internal_context(|| no_such_output(op, index))?
+            .as_ref()
+            .with_internal_context(|| {
+                format!("output {index} of operation {op:?} was not computed (pull bug)")
+            })
+    }
+
+    /// The outputs it holds, those not computed left out.
+    pub(crate) fn computed(&self) -> impl Iterator<Item = &Data> {
+        self.outputs.iter().flatten()
     }
 }
 
@@ -286,7 +297,7 @@ pub(crate) enum TransientOutputs {
     Shared(Arc<KeyedOutputs>),
     /// Not kept past the pull.
     Owned {
-        /// `None` once handed over to its last reader.
+        /// `None` once handed over to its last reader, or not computed.
         outputs: Vec<Option<Data>>,
         warnings: Vec<Error>,
     },
@@ -295,7 +306,7 @@ pub(crate) enum TransientOutputs {
 impl From<KeyedOutputs> for TransientOutputs {
     fn from(outputs: KeyedOutputs) -> Self {
         TransientOutputs::Owned {
-            outputs: outputs.outputs.into_iter().map(Some).collect(),
+            outputs: outputs.outputs,
             warnings: outputs.warnings,
         }
     }
@@ -312,7 +323,7 @@ impl TransientOutputs {
                 .as_ref()
                 .with_internal_context(|| {
                     format!(
-                        "output {index} of operation {op:?} was handed over to another reader (pull bug)"
+                        "output {index} of operation {op:?} was handed over to another reader, or not computed (pull bug)"
                     )
                 }),
         }

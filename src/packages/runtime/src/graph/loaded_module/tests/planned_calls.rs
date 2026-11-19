@@ -24,7 +24,7 @@ fn ignoring_its_argument() -> Function {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     }
 }
@@ -48,7 +48,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::new(),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
@@ -86,7 +86,7 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(1))),
+        outputs: vec![FunctionOutput::untyped(output_of(1))],
         ..Function::default()
     };
     let runtime = Runtime::new_headless().unwrap();
@@ -146,7 +146,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
                 audio: InputPin::new(Operand::Parameter(0)),
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
-            output: Some(FunctionOutput::untyped(output_of(0))),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         })
         .unwrap();
@@ -158,7 +158,7 @@ fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
             body,
         })],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     }
 }
@@ -242,7 +242,7 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(3))),
+        outputs: vec![FunctionOutput::untyped(output_of(3))],
         ..Function::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, green());
@@ -294,7 +294,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(2))),
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
     };
     declare_image_state(&mut functions, &mut scene, STATE, red());
@@ -310,7 +310,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
             fixed_rate: None,
         })],
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(0))),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())

@@ -52,6 +52,7 @@ impl CallPull<'_> {
             return false;
         }
         if !self.memory.settled
+            || !self.memory.settled_outputs.covers(&self.wanted_outputs)
             || self.leaf_keys.is_none()
             || self.leaf_keys != self.memory.leaf_keys
         {
@@ -59,18 +60,20 @@ impl CallPull<'_> {
         }
         let function = self.function;
         let scope = PullScope::at_entry(pull);
-        let wanted = || {
-            function
-                .analysis
-                .roots
-                .iter()
-                .copied()
-                .filter(move |&root| function.is_wanted_root(root, scope))
-        };
-        if wanted().any(|root| self.memory.root_outputs[root.0].is_none()) {
+        let wanted: Vec<OpIndex> = function
+            .analysis
+            .roots
+            .iter()
+            .copied()
+            .filter(|&root| function.is_wanted_root(root, scope, &self.wanted_outputs))
+            .collect();
+        if wanted
+            .iter()
+            .any(|root| self.memory.root_outputs[root.0].is_none())
+        {
             return false;
         }
-        for root in wanted() {
+        for root in wanted {
             let Some(key) = self.memory.root_outputs[root.0]
                 .as_ref()
                 .map(|kept| kept.key)
@@ -137,6 +140,7 @@ impl CallPull<'_> {
                 .iter()
                 .all(|path| state.calls.get(path).is_some_and(|memory| memory.settled));
         let moved = self.memory.settled != settled
+            || self.memory.settled_outputs != self.wanted_outputs
             || self.memory.leaf_keys != self.leaf_keys
             || self
                 .ops
@@ -148,6 +152,7 @@ impl CallPull<'_> {
         }
         let memory = Arc::make_mut(&mut self.memory);
         memory.settled = settled;
+        memory.settled_outputs.clone_from(&self.wanted_outputs);
         memory.leaf_keys.clone_from(&self.leaf_keys);
         for (decision, kept) in self.ops.iter().zip(&mut memory.keys_in_last_step) {
             *kept = decision.status.current_key();
@@ -166,17 +171,20 @@ impl CallPull<'_> {
 
     /// The next step under the same leaf keys would decide the same and run
     /// nothing: every op the step decided is current and started no job,
-    /// and each root is kept under its key, published when it may be. The
-    /// calls it decided are checked by the caller (`record_step`).
+    /// and each root it wants is kept under its key, published when it may
+    /// be. The calls it decided are checked by the caller (`record_step`).
     fn has_settled(&self) -> bool {
-        let analysis = &self.function.analysis;
+        let function = self.function;
+        let analysis = &function.analysis;
         self.ops.iter().enumerate().all(|(index, decision)| {
-            if !analysis.reachable_in_step[index] {
+            if !self.include[index] {
                 return true;
             }
             let is_current =
                 decision.status.current_key().is_some() && decision.job_to_start.is_none();
-            let is_kept = !analysis.is_root[index]
+            let is_wanted_root = analysis.is_root[index]
+                && function.is_wanted_root(OpIndex(index), self.scope, &self.wanted_outputs);
+            let is_kept = !is_wanted_root
                 || (self.memory.root_outputs[index]
                     .as_ref()
                     .is_some_and(|outputs| Some(outputs.key) == decision.status.key())

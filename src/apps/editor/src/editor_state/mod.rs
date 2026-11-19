@@ -31,7 +31,7 @@ mod shared_files;
 mod test_access;
 mod ui_automation;
 
-pub(crate) use graph::{PreviewClock, role_values};
+pub(crate) use graph::{PreviewClock, first_image, role_values};
 pub use painting::PaintTarget;
 
 use std::collections::{BTreeMap, BTreeSet};

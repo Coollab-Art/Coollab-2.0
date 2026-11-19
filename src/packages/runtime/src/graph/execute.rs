@@ -37,6 +37,9 @@ pub trait ExecuteJob {
 #[derive(Debug)]
 pub enum ExecuteOutcome {
     Ready(Vec<Data>),
+    /// Its outputs, those no reader wants this pull absent: a call's, whose
+    /// callee computes only the outputs its caller reads.
+    Partial(Vec<Option<Data>>),
     /// A function it called has no output yet: a job it waits on is not
     /// done ([`CallOutcome::Pending`]).
     Pending,

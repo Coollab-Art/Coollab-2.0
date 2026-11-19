@@ -26,8 +26,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         &interface()?,
         Callee::compiling("a ticking scene", scene()),
         UpdateRate::Fixed(TickRate::at(10.0)?),
-    )?);
-    graph.set_output(call);
+    ));
+    graph.set_output(call.output_pin()?);
     Ok(Box::new(graph))
 }
 

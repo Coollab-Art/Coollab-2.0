@@ -66,7 +66,7 @@ fn accumulating_module() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(10))),
+        outputs: vec![FunctionOutput::untyped(output_of(10))],
         variables: vec![],
         states: BTreeMap::new(),
     })
@@ -228,7 +228,7 @@ fn buffer_state_module() -> Arc<Module> {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::new(),
-                output: Some(FunctionOutput::untyped(output_of(0))),
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
             })
             .unwrap()
@@ -260,7 +260,7 @@ fn buffer_state_module() -> Arc<Module> {
         constants: pool.constants,
         variables_read: pool.variables_read,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        output: Some(FunctionOutput::untyped(output_of(10))),
+        outputs: vec![FunctionOutput::untyped(output_of(10))],
         variables: vec![],
         states: BTreeMap::from([(
             STATE,
@@ -448,7 +448,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
                 constants: pool.constants,
                 variables_read: pool.variables_read,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                output: Some(FunctionOutput::untyped(output_of(5))),
+                outputs: vec![FunctionOutput::untyped(output_of(5))],
                 variables: vec![],
                 states: BTreeMap::new(),
             },

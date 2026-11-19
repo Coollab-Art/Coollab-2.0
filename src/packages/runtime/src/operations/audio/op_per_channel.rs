@@ -43,7 +43,7 @@ impl Execute for OpPerChannel {
         let count = ctx.planned_call_count();
         let mut result_channels: Vec<Arc<Vec<f32>>> = Vec::with_capacity(count);
         for index in 0..count {
-            let CallOutcome::Output(output) = ctx.make_planned_call(index)? else {
+            let Some(output) = ctx.make_planned_call(index)?.into_first()? else {
                 return Ok(ExecuteOutcome::Pending);
             };
             match output.data {
