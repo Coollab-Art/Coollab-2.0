@@ -1940,3 +1940,43 @@ fn a_nested_bundle_flattens_by_member_path() {
         ]
     );
 }
+
+/// A Bundle parameter is one parameter per part, each playing its own
+/// member's role, and the parameters after it are numbered past its parts.
+#[test]
+fn a_bundle_parameters_parts_play_their_members_roles() {
+    let time = Role::Inherited(InheritedRole::Clock(slots::ClockRole::CurrentTime));
+    let clock = Bundle::new(
+        vec![
+            Member {
+                role: Some(time.clone()),
+                ..member(
+                    "time",
+                    DataType::Slot(InheritedRole::Clock(slots::ClockRole::CurrentTime).slot_type()),
+                )
+            },
+            member("other", DataType::INTEGER),
+        ],
+        false,
+    )
+    .unwrap();
+    let mut graph = DataGraph::new();
+    let parameter =
+        graph.add_parameter_dyn("clock", DataType::Slot(SlotType::bundle(clock.clone())));
+    let other = {
+        let mut other = DtnBundleMember::new(clock, &slot_id("other")).unwrap();
+        other.bundle.connect(parameter).unwrap();
+        graph.add_node(other)
+    };
+    let size = graph.render_size();
+    graph.add_output("other", other);
+    graph.add_output("size", size);
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let parameters = &module.entry_function().parameters;
+    assert_eq!(parameters[&0].role, Some(time));
+    assert_eq!(parameters[&1].role, None);
+    assert_eq!(
+        parameters[&2].role,
+        Some(Role::Inherited(InheritedRole::render_size()))
+    );
+}

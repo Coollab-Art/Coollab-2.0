@@ -251,6 +251,20 @@ impl SlotType {
         types
     }
 
+    /// The role each of [`Self::leaves`] plays, in order: a simple type's is
+    /// `own`, the role its slot plays; a member's is the member's own, so a
+    /// Bundle's own role reaches none of its parts.
+    pub fn leaf_roles(&self, own: Option<&Role>) -> Vec<Option<Role>> {
+        match self {
+            SlotType::Simple(_) => vec![own.cloned()],
+            SlotType::Bundle { bundle, .. } => bundle
+                .members
+                .iter()
+                .flat_map(|member| member.slot_type.leaf_roles(member.role.as_ref()))
+                .collect(),
+        }
+    }
+
     /// How many simple parts [`Self::leaves`] gives: 1 for a simple type.
     pub fn leaf_count(&self) -> usize {
         match self {

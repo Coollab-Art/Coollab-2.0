@@ -1,12 +1,13 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
-use crate::ir::{DtnParameter, DtnParameterDyn, IrGraph};
+use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::{
     InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{connect_role_inputs, role_input};
+use runtime::operations::prelude::DataType;
 use runtime::operations::prelude::{DtyImageSize, WithDataType};
-use slots::InheritedRole;
+use slots::{InheritedRole, SlotType};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -111,12 +112,24 @@ impl DataGraph {
         &mut self,
         name: impl Into<String>,
     ) -> OutputPin<T> {
-        let index = self.parameters.len();
+        OutputPin::new(self.add_parameter_dyn(name, T::data_type()).address)
+    }
+
+    /// [`Self::add_parameter`], of a data type known only at runtime: a
+    /// Bundle input, which is one parameter per part.
+    pub fn add_parameter_dyn(
+        &mut self,
+        name: impl Into<String>,
+        data_type: DataType,
+    ) -> OutputPin<TypedAtConstruction> {
+        // Numbered by parts, as a call passes its arguments.
+        let index = part_count(&self.parameters);
+        let position = self.parameters.len();
         self.parameters
-            .push(InputPin::new_typed(name, T::data_type()));
-        let producer = self.add_node(DtnParameter::<T>::new(index));
+            .push(InputPin::new_typed(name, data_type.clone()));
+        let producer = self.add_node(DtnParameterDyn::new(index, data_type));
         self.parameter_nodes
-            .insert(producer.address.node, ParameterRef::Positional(index));
+            .insert(producer.address.node, ParameterRef::Positional(position));
         producer
     }
 
@@ -231,8 +244,12 @@ impl DataGraph {
                 // parameter still reads the unit's parameter of that index,
                 // the same value only by coincidence: it should be an error.
                 if let ParameterRef::Role(position) = parameter {
-                    let mut parameter =
-                        DtnParameterDyn::new(parameters.len() + position, pin.data_type());
+                    // Numbered by parts, as a call passes its arguments: a
+                    // Bundle parameter before it is as many parameters as
+                    // it has parts.
+                    let index = part_count(parameters)
+                        + part_count(role_parameters.get(..position).unwrap_or_default());
+                    let mut parameter = DtnParameterDyn::new(index, pin.data_type());
                     parameter.role = pin.role.clone();
                     node = Box::new(parameter);
                 }
@@ -316,6 +333,13 @@ impl TypedDataNode for DataGraph {
         )?;
         Self::resolve_outputs(outputs, &expanded)
     }
+}
+
+/// How many parameters `pins` are once flattened: one per simple part of each.
+fn part_count(pins: &[InputPin<TypedAtConstruction>]) -> usize {
+    pins.iter()
+        .map(|pin| pin.data_type().as_slot().map_or(1, SlotType::leaf_count))
+        .sum()
 }
 
 #[cfg(test)]

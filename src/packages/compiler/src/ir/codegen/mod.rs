@@ -265,10 +265,11 @@ impl Codegen<'_> {
     }
 
     /// The function's parameters from `first`, one per part of `data_type`
-    /// (`SlotType::leaves`), which the caller passes, a simple one playing
-    /// `role`. A Bundle's parts play no role: only an inherited role is read
-    /// from a parameter, and none is a Bundle. Errors when two nodes read one
-    /// as two.
+    /// (`SlotType::leaves`), which the caller passes: a simple one playing
+    /// `role`, a Bundle's parts each playing its own member's role
+    /// (`SlotType::leaf_roles`), so a driver answers a role played by a
+    /// member. A Bundle playing an inherited role itself is refused: no driver
+    /// answers a whole Bundle. Errors when two nodes read one as two.
     fn parameter_parts(
         &mut self,
         first: usize,
@@ -280,15 +281,20 @@ impl Codegen<'_> {
                 self.parameter(first, data_type, role)?,
             ));
         }
-        if let Some(role) = role {
+        if let Some(role) = role.filter(|role| role.is_inherited()) {
             return Err(internal_error!(
-                "the Bundle parameter {first} plays the {role} role, which no Bundle plays"
+                "the Bundle parameter {first} plays the {role} role, which a driver answers per part: its members play it"
             ));
         }
+        let roles = match data_type {
+            DataType::Slot(slot_type) => slot_type.leaf_roles(role),
+            DataType::Plumbing { .. } => vec![role.cloned()],
+        };
         let parts = leaf_data_types(data_type)
             .iter()
+            .zip(&roles)
             .enumerate()
-            .map(|(offset, part)| self.parameter(first + offset, part, None))
+            .map(|(offset, (part, role))| self.parameter(first + offset, part, role.as_ref()))
             .collect::<Result<Vec<_>>>()?;
         Ok(GeneratedNode::Parts(parts.into()))
     }
