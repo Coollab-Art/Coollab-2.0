@@ -1,4 +1,4 @@
-use super::{require_rows_in_file, table_of};
+use super::{csv_table_of, require_csv_table};
 use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
@@ -6,14 +6,15 @@ use crate::command::{
 use crate::document::SceneId;
 use schemars::JsonSchema;
 use serde::Deserialize;
+use table::TableRows;
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, internal_error};
 
 /// Make the cells of a table read from a CSV file - one imported - editable
 /// in the project: its rows are read off the UI thread, then held in the
-/// project (`table.made_editable`, one undo step). The file it came from
-/// still offers its updates, which replace the edits.
+/// project, each cell its own (`table.made_editable`, one undo step). The
+/// file it came from still offers its updates, which replace the edits.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MakeEditable {
@@ -23,12 +24,22 @@ pub struct MakeEditable {
 impl Command for MakeEditable {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (table, asset) = table_of(ctx.document, self.scene)?;
+        let table = csv_table_of(ctx.document, self.scene)?;
+        let TableRows::Csv(rows) = &table.rows else {
+            return Err(internal_error!(
+                "table {} is not read from a CSV file",
+                self.scene
+            ));
+        };
+        let asset = ctx.document.asset(*rows).with_internal_context(|| {
+            format!("the rows of table {} are not in the project", self.scene)
+        })?;
         let folder =
             project_folder(ctx).internal_context("reading a table's rows with no project open")?;
         let handle = ctx.tasks.spawn(task::ReadRows {
             scene: self.scene,
-            path: folder.join(asset.path(table.rows)),
+            path: folder.join(asset.path(*rows)),
+            columns: table.columns.clone(),
         })?;
         Ok(CommandCompletion::Pending(handle))
     }
@@ -39,7 +50,7 @@ impl Command for MakeEditable {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_rows_in_file(ctx, self.scene)
+        require_csv_table(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {
@@ -58,24 +69,26 @@ impl StaticRisk for MakeEditable {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod task {
-    use super::super::MadeEditable;
+    use super::super::{MadeEditable, new_id};
     use crate::command::CommandOutput;
     use crate::document::SceneId;
     use crate::editor_state::EditorState;
     use std::path::{Path, PathBuf};
     use std::time::Duration;
-    use table::CsvCells;
+    use table::{AuthoredTable, ColumnDeclaration, CsvCells};
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
         Visibility, WhenUnwanted,
     };
     use utils::{OptionExt, Result, ResultExt, read_file};
 
-    /// Reads a table's rows, which must be a CSV of text.
+    /// Reads a table's rows, which must be a CSV of text, into the cells of
+    /// `columns`.
     #[derive(Debug)]
     pub struct ReadRows {
         pub scene: SceneId,
         pub path: PathBuf,
+        pub columns: Vec<ColumnDeclaration>,
     }
 
     impl Task for ReadRows {
@@ -122,31 +135,28 @@ mod task {
         }
 
         async fn run(self, task: TaskContext) -> Result<CommandOutput> {
-            let path = self.path;
-            let text = task.blocking(move || read_rows(&path)).await??;
-            let scene = self.scene;
+            let Self {
+                scene,
+                path,
+                columns,
+            } = self;
+            let table = task.blocking(move || read_rows(&path, &columns)).await??;
             task.main(move |editor: &mut EditorState| {
-                editor.push_command(MadeEditable { scene, text })
+                editor.push_command(MadeEditable { scene, table })
             })
             .await?;
             Ok(CommandOutput::Nothing)
         }
     }
 
-    /// The CSV at `path`, each column headed by its id from now on, so that
-    /// no edit to one header shifts the id another gives
-    /// (`CsvCells::with_id_headers`). The original header stays the
-    /// column's label.
-    fn read_rows(path: &Path) -> Result<String> {
+    /// The CSV at `path`, the cells of `columns` read from it, each column
+    /// named by the header it was declared from.
+    fn read_rows(path: &Path, columns: &[ColumnDeclaration]) -> Result<AuthoredTable> {
         let bytes = read_file(path)?
             .with_context(|| format!("'{}' does not exist", path.display()))
             .fix("put the table's file back, or import it again")?;
-        let text = String::from_utf8(bytes)
-            .with_context(|| format!("'{}' is not text", path.display()))
-            .fix("save the table as a CSV in UTF-8")?;
-        CsvCells::parse(text.as_bytes())
-            .with_context(|| format!("reading the table '{}'", path.display()))?
-            .with_id_headers()
-            .to_csv()
+        let cells = CsvCells::parse(&bytes)
+            .with_context(|| format!("reading the table '{}'", path.display()))?;
+        AuthoredTable::from_csv(&cells, columns, new_id)
     }
 }

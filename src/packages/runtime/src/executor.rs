@@ -15,6 +15,7 @@ use crate::output::*;
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
+use crate::tables::AuthoredTables;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use slots::InheritedRole;
 use slots::prelude::*;
@@ -392,11 +393,13 @@ impl Runtime {
                 loaded,
                 state,
                 warnings,
+                tables,
                 ..
             } = &mut *simulation;
             self.checked_pull::<M, ()>(
                 generation,
                 &*variables,
+                tables,
                 PullProfiling {
                     kind: PullKind::Step,
                     profiler,
@@ -451,6 +454,7 @@ impl Runtime {
         let (evaluation, held) = self.checked_pull::<M, Vec<Data>>(
             simulation.generation,
             variables,
+            &simulation.tables,
             PullProfiling {
                 kind: PullKind::Render,
                 profiler,
@@ -493,6 +497,7 @@ impl Runtime {
         &mut self,
         generation: DeviceGeneration,
         variables: &dyn VariableStore,
+        tables: &AuthoredTables,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
@@ -518,7 +523,8 @@ impl Runtime {
             return (Err(error), None);
         }
 
-        let (result, held) = self.pull_in_frame::<M, T>(variables, profiling, pull, finish_outputs);
+        let (result, held) =
+            self.pull_in_frame::<M, T>(variables, tables, profiling, pull, finish_outputs);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -531,6 +537,7 @@ impl Runtime {
     fn pull_in_frame<M: EvaluationMode, T>(
         &mut self,
         variables: &dyn VariableStore,
+        tables: &AuthoredTables,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
         finish_outputs: impl FnOnce(Vec<Option<PulledOutput>>) -> Result<T>,
@@ -558,6 +565,7 @@ impl Runtime {
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),
                 files: &runtime.files,
+                tables,
                 jobs: &jobs,
                 op_samples: op_samples.as_mut(),
             });

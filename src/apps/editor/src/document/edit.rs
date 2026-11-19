@@ -10,8 +10,10 @@ use super::{
 use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
+use runtime::ColumnId;
 use slots::prelude::Value;
 use std::collections::BTreeSet;
+use table::{AuthoredTable, Column, Row, RowId};
 use utils::{OptionExt, Result, internal_error};
 
 /// An atomic change to the document. Kept few: anything a command wants to
@@ -60,6 +62,53 @@ pub enum Edit {
         asset: Asset,
     },
     RemoveAsset(AssetId),
+    /// An authored table, with its cells.
+    AddTable {
+        id: SceneId,
+        name: String,
+        origin: Option<Origin>,
+        table: AuthoredTable,
+    },
+    /// The scene, read from a file, becomes an authored table holding
+    /// `table`: its name, tags and origin kept.
+    MakeTable {
+        id: SceneId,
+        table: AuthoredTable,
+    },
+    /// A column of the authored table `scene`, at `at` among its columns.
+    AddColumn {
+        scene: SceneId,
+        column: Column,
+        at: usize,
+    },
+    /// The name, kind and role of the column `column.id`.
+    SetColumn {
+        scene: SceneId,
+        column: Column,
+    },
+    /// Its cells stay in the rows, ignored, for an undo to find.
+    RemoveColumn {
+        scene: SceneId,
+        column: ColumnId,
+    },
+    AddRow {
+        scene: SceneId,
+        row: Row,
+        at: usize,
+    },
+    RemoveRow {
+        scene: SceneId,
+        row: RowId,
+    },
+    /// One cell, as text; `None` puts it back to its column's start.
+    /// Recompiles nothing: the module reads the cells by the table's
+    /// version.
+    SetCell {
+        scene: SceneId,
+        row: RowId,
+        column: ColumnId,
+        text: Option<String>,
+    },
     /// Who the session `session` is: what its first commit says.
     RecordSession {
         session: String,
@@ -146,6 +195,11 @@ impl Edit {
                 .graph_source()
                 .with_internal_context(|| format!("{doing} scene {id}, which is not a graph"))
         };
+        let verify_table = |id: SceneId, doing: &str| {
+            verify_scene(id, doing)?
+                .table()
+                .with_internal_context(|| format!("{doing} scene {id}, which is not a table"))
+        };
         let verify_assets = |source: &FileSource<AssetId>, doing: &str| match source
             .files_by_name()
             .map(|(_, asset)| asset)
@@ -210,6 +264,81 @@ impl Edit {
                     return Err(internal_error!("removing asset {id}, which is not there"));
                 }
                 store::remove_asset(loro, id)?;
+            }
+            Edit::AddTable {
+                id,
+                name,
+                origin,
+                table,
+            } => {
+                if document.contains_scene(id) {
+                    return Err(internal_error!("adding scene {id}, which is already there"));
+                }
+                store::insert_table_scene(loro, id, &name, origin.as_ref(), &table)?;
+            }
+            Edit::MakeTable { id, table } => {
+                if verify_scene(id, "making a table of")?
+                    .file_source()
+                    .is_none()
+                {
+                    return Err(internal_error!(
+                        "making a table of scene {id}, which was not read from a file"
+                    ));
+                }
+                store::make_table(loro, id, &table)?;
+            }
+            Edit::AddColumn { scene, column, at } => {
+                let table = verify_table(scene, "adding a column to")?;
+                if at > table.columns.len() || has_column(table, column.id) {
+                    return Err(internal_error!(
+                        "adding column {} at {at} to table {scene}, which has it or fewer columns",
+                        column.id
+                    ));
+                }
+                store::add_column(loro, scene, &column, at)?;
+            }
+            Edit::SetColumn { scene, column } => {
+                if !has_column(verify_table(scene, "declaring a column of")?, column.id) {
+                    return Err(missing_column(scene, column.id));
+                }
+                store::set_column(loro, scene, &column)?;
+            }
+            Edit::RemoveColumn { scene, column } => {
+                if !has_column(verify_table(scene, "removing a column of")?, column) {
+                    return Err(missing_column(scene, column));
+                }
+                store::remove_column(loro, scene, column)?;
+            }
+            Edit::AddRow { scene, row, at } => {
+                let table = verify_table(scene, "adding a row to")?;
+                if at > table.rows.len() || has_row(table, row.id) {
+                    return Err(internal_error!(
+                        "adding row {} at {at} to table {scene}, which has it or fewer rows",
+                        row.id
+                    ));
+                }
+                store::insert_row(loro, scene, &row, at)?;
+            }
+            Edit::RemoveRow { scene, row } => {
+                if !has_row(verify_table(scene, "removing a row of")?, row) {
+                    return Err(missing_row(scene, row));
+                }
+                store::remove_row(loro, scene, row)?;
+            }
+            Edit::SetCell {
+                scene,
+                row,
+                column,
+                text,
+            } => {
+                let table = verify_table(scene, "setting a cell of")?;
+                if !has_row(table, row) {
+                    return Err(missing_row(scene, row));
+                }
+                if !has_column(table, column) {
+                    return Err(missing_column(scene, column));
+                }
+                store::set_cell(loro, scene, row, column, text.as_deref())?;
             }
             Edit::RecordSession { session, person } => {
                 store::insert_session(loro, &session, &person)?;
@@ -301,6 +430,22 @@ impl Edit {
         }
         document.commit_edit()
     }
+}
+
+fn has_column(table: &AuthoredTable, id: ColumnId) -> bool {
+    table.columns.iter().any(|column| column.id == id)
+}
+
+fn has_row(table: &AuthoredTable, id: RowId) -> bool {
+    table.rows.iter().any(|row| row.id == id)
+}
+
+fn missing_column(scene: SceneId, column: ColumnId) -> utils::Error {
+    internal_error!("table {scene} has no column {column}")
+}
+
+fn missing_row(scene: SceneId, row: RowId) -> utils::Error {
+    internal_error!("table {scene} has no row {row}")
 }
 
 #[cfg(test)]
@@ -543,5 +688,221 @@ mod tests {
             assert_eq!(tags_of(&document), before);
             history.redo(&mut document).unwrap();
         }
+    }
+
+    fn number_column(id: u64, name: &str, created: u64) -> Column {
+        Column {
+            id: ColumnId::from_raw(id),
+            name: name.to_owned(),
+            kind: slots::TypeKind::Number,
+            role: None,
+            created,
+        }
+    }
+
+    const X: ColumnId = ColumnId::from_raw(1);
+    const FIRST_ROW: RowId = RowId::from_raw(1);
+
+    /// A table of one column `x` and one row, its cell `1`.
+    fn table_document() -> (Document, SceneId) {
+        let mut document = Document::new();
+        let id = new_scene_id().unwrap();
+        Edit::AddTable {
+            id,
+            name: "Table".to_owned(),
+            origin: None,
+            table: AuthoredTable {
+                columns: vec![number_column(1, "x", 0)],
+                rows: vec![Row {
+                    id: FIRST_ROW,
+                    cells: [(X, "1".to_owned())].into(),
+                }],
+            },
+        }
+        .apply(&mut document)
+        .unwrap();
+        (document, id)
+    }
+
+    fn table(document: &Document, scene: SceneId) -> AuthoredTable {
+        document.scene(scene).unwrap().table().unwrap().clone()
+    }
+
+    fn slot_ids(document: &Document, scene: SceneId) -> Vec<String> {
+        let ids = table(document, scene).slot_ids();
+        ids.iter().map(ToString::to_string).collect()
+    }
+
+    /// Undoing then redoing lands exactly where the edit did, for every
+    /// edit of a table.
+    #[test]
+    fn every_table_edit_is_undone_and_redone_exactly() {
+        let (mut document, scene) = table_document();
+        let mut history = History::new(&document);
+        let y = number_column(2, "y", 1);
+        let second_row = RowId::from_raw(2);
+        let edits = [
+            Edit::AddColumn {
+                scene,
+                column: y.clone(),
+                at: 0,
+            },
+            Edit::SetColumn {
+                scene,
+                column: Column {
+                    name: "height".to_owned(),
+                    kind: slots::TypeKind::Text,
+                    ..y.clone()
+                },
+            },
+            Edit::AddRow {
+                scene,
+                row: Row {
+                    id: second_row,
+                    cells: BTreeMap::new(),
+                },
+                at: 1,
+            },
+            Edit::SetCell {
+                scene,
+                row: second_row,
+                column: y.id,
+                text: Some("tall".to_owned()),
+            },
+            Edit::SetCell {
+                scene,
+                row: second_row,
+                column: y.id,
+                text: None,
+            },
+            Edit::RemoveRow {
+                scene,
+                row: FIRST_ROW,
+            },
+            Edit::RemoveColumn { scene, column: X },
+        ];
+        for edit in edits {
+            let before = table(&document, scene);
+            history.begin_entry(&mut document, None, 0.0).unwrap();
+            edit.clone().apply(&mut document).unwrap();
+            history.commit_entry(&mut document).unwrap();
+            let after = table(&document, scene);
+            assert_ne!(before, after, "{edit:?} changed nothing");
+            for _ in 0..2 {
+                history.undo(&mut document).unwrap();
+                assert_eq!(table(&document, scene), before, "undoing {edit:?}");
+                history.redo(&mut document).unwrap();
+                assert_eq!(table(&document, scene), after, "redoing {edit:?}");
+            }
+        }
+    }
+
+    /// Two people adding a column of one name at once: both columns are
+    /// kept, told apart the same way on both sides, never renamed.
+    #[test]
+    fn two_peers_adding_a_column_at_once_both_keep_theirs() {
+        let (mut first, scene) = table_document();
+        let mut second = Document::new();
+        second.import(&[first.export()]).unwrap();
+        for (document, id) in [(&mut first, 2), (&mut second, 3)] {
+            let created = table(document, scene).next_created();
+            Edit::AddColumn {
+                scene,
+                column: number_column(id, "size", created),
+                at: 1,
+            }
+            .apply(document)
+            .unwrap();
+        }
+        let (from_first, from_second) = (first.export(), second.export());
+        first.import(&[from_second]).unwrap();
+        second.import(&[from_first]).unwrap();
+
+        assert_eq!(table(&first, scene), table(&second, scene));
+        let mut ids = slot_ids(&first, scene);
+        ids.sort();
+        assert_eq!(ids, ["size", "size_2", "x"]);
+        let names: Vec<String> = table(&first, scene)
+            .columns
+            .into_iter()
+            .map(|column| column.name)
+            .collect();
+        assert_eq!(names.iter().filter(|name| *name == "size").count(), 2);
+    }
+
+    /// Two people writing two cells of one row both keep theirs.
+    #[test]
+    fn two_peers_writing_two_cells_of_a_row_both_keep_theirs() {
+        let (mut first, scene) = table_document();
+        let y = number_column(2, "y", 1);
+        Edit::AddColumn {
+            scene,
+            column: y.clone(),
+            at: 1,
+        }
+        .apply(&mut first)
+        .unwrap();
+        let mut second = Document::new();
+        second.import(&[first.export()]).unwrap();
+        for (document, column, text) in [(&mut first, X, "5"), (&mut second, y.id, "7")] {
+            Edit::SetCell {
+                scene,
+                row: FIRST_ROW,
+                column,
+                text: Some(text.to_owned()),
+            }
+            .apply(document)
+            .unwrap();
+        }
+        first.import(&[second.export()]).unwrap();
+        let cells = table(&first, scene).cells();
+        assert_eq!(cells.columns[&X], ["5"]);
+        assert_eq!(cells.columns[&y.id], ["7"]);
+    }
+
+    /// A removed column's cells stay in the rows, ignored, and come back
+    /// with it on undo.
+    #[test]
+    fn a_removed_columns_cells_are_ignored_and_come_back_with_an_undo() {
+        let (mut document, scene) = table_document();
+        let mut history = History::new(&document);
+        history.begin_entry(&mut document, None, 0.0).unwrap();
+        Edit::RemoveColumn { scene, column: X }
+            .apply(&mut document)
+            .unwrap();
+        history.commit_entry(&mut document).unwrap();
+        let cells = table(&document, scene).cells();
+        assert!(cells.columns.is_empty());
+        assert_eq!(cells.row_count, 1);
+
+        history.undo(&mut document).unwrap();
+        assert_eq!(table(&document, scene).cells().columns[&X], ["1"]);
+    }
+
+    /// The interface is the columns': a cell edit leaves the scene's
+    /// compile as it was, a column edit does not.
+    #[test]
+    fn a_cell_edit_changes_what_is_read_and_not_what_compiles() {
+        let (mut document, scene) = table_document();
+        let key = document.compilation_payload_key();
+        let changed_at = document.table_changed_at(scene);
+        Edit::SetCell {
+            scene,
+            row: FIRST_ROW,
+            column: X,
+            text: Some("2".to_owned()),
+        }
+        .apply(&mut document)
+        .unwrap();
+        assert_eq!(document.compilation_payload_key(), key);
+        assert_ne!(document.table_changed_at(scene), changed_at);
+
+        Edit::SetColumn {
+            scene,
+            column: number_column(1, "width", 0),
+        }
+        .apply(&mut document)
+        .unwrap();
+        assert_ne!(document.compilation_payload_key(), key);
     }
 }

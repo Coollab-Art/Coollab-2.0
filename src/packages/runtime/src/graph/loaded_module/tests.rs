@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use utils::{internal_error, lock};
 use variables::prelude::*;
 
+mod authored_tables;
 mod call_outputs;
 mod call_steps;
 mod carry_over;
@@ -1173,6 +1174,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             store: &store,
             audio_capture: None,
             files: &crate::files::Files::default(),
+            tables: &crate::tables::AuthoredTables::default(),
             jobs: &jobs,
             op_samples: None,
         };
@@ -1229,6 +1231,7 @@ fn a_call_with_another_argument_recomputes() {
         store: &store,
         audio_capture: None,
         files: &crate::files::Files::default(),
+        tables: &crate::tables::AuthoredTables::default(),
         jobs: &jobs,
         op_samples: None,
     };
@@ -1638,6 +1641,7 @@ fn pull_entry(function: Function) -> PulledOutput {
         store: &store,
         audio_capture: None,
         files: &crate::files::Files::default(),
+        tables: &crate::tables::AuthoredTables::default(),
         jobs: &jobs,
         op_samples: None,
     };

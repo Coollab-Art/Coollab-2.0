@@ -7,6 +7,7 @@ use crate::audio::AudioCapture;
 use crate::files::Files;
 use crate::graph::pin_resolver::variable_key;
 use crate::prelude::*;
+use crate::tables::{AuthoredTables, TableId};
 use std::hash::Hash;
 use variables::prelude::VariableId;
 
@@ -21,6 +22,7 @@ pub(crate) struct KeyContext<'a> {
     pub steps_of_call: u64,
     pub audio_capture: Option<&'a AudioCapture>,
     pub files: &'a Files,
+    pub tables: &'a AuthoredTables,
 }
 
 /// How an op's key is made. Every op but a handful is `Pure`; the others
@@ -38,6 +40,9 @@ pub(crate) enum KeyKind {
     /// (`246-File Versions.md`). A hashed file is `Pure`: the hash is in its
     /// configuration.
     FileVersion { path: Operand },
+    /// An authored table read from the tables store: `Pure`, plus the
+    /// version the store holds it at (`tables.rs`).
+    TableVersion { table: TableId },
 }
 
 impl KeyKind {
@@ -48,6 +53,7 @@ impl KeyKind {
             KeyKind::Pure => None,
             KeyKind::AudioCapture => Some(ExternalLeaf::AudioCapture),
             KeyKind::FileVersion { .. } => Some(ExternalLeaf::FileVersions),
+            KeyKind::TableVersion { .. } => Some(ExternalLeaf::AuthoredTables),
         }
     }
 }
@@ -73,14 +79,21 @@ pub(crate) enum ExternalLeaf {
     /// call reading one is decided again after any change, its own read
     /// keyed by its file's version.
     FileVersions,
+    /// The authored tables, which the app updates: a call reading one is
+    /// decided again after any change, its own read keyed by its table's
+    /// version.
+    AuthoredTables,
 }
 
 impl ExternalLeaf {
     /// Whether only a frame provides it: a module's warm-up, which has no
-    /// variables, state or audio, cannot.
+    /// variables, state, audio or tables, cannot.
     pub(crate) fn is_provided_by_a_frame(&self) -> bool {
         match self {
-            ExternalLeaf::Variable(_) | ExternalLeaf::State | ExternalLeaf::AudioCapture => true,
+            ExternalLeaf::Variable(_)
+            | ExternalLeaf::State
+            | ExternalLeaf::AudioCapture
+            | ExternalLeaf::AuthoredTables => true,
             ExternalLeaf::FileVersions => false,
         }
     }
@@ -100,6 +113,7 @@ impl KeyContext<'_> {
             ExternalLeaf::FileVersions => {
                 Ok(Key::of(&(self.files.generation(), self.files.root())))
             }
+            ExternalLeaf::AuthoredTables => Ok(Key::of(&self.tables.generation())),
         }
     }
 }
@@ -125,6 +139,9 @@ pub(crate) fn op_key(op: OpIndex, operation: &Operation, ctx: &KeyContext<'_>) -
                 let version = ctx.files.version(&resolved);
                 Key::of(&(pure, resolved, version))
             }
+        }
+        KeyKind::TableVersion { table } => {
+            Key::of(&(pure, ctx.tables.get(table).map(|(version, _)| version)))
         }
     })
 }

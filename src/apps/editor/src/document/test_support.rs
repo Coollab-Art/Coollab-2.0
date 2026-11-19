@@ -170,7 +170,7 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
 /// library's newer version does.
 pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     let scene = document
-        .file_scenes()
+        .called_scenes()
         .find(|(_, scene)| scene.origin().and_then(Origin::entry) == Some(&entry_id(name)))
         .map(|(id, _)| id)
         .unwrap();

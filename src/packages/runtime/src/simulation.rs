@@ -3,6 +3,7 @@ use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::jobs::HeldJobs;
 use crate::prelude::*;
+use crate::tables::AuthoredTables;
 use utils::{ignore_poison, lock};
 
 /// The GPU device a simulation was built for was lost since: the module
@@ -25,6 +26,9 @@ pub struct Simulation {
     /// What degrades the last step's output without failing it.
     pub(crate) warnings: Vec<Error>,
     pub(crate) generation: DeviceGeneration,
+    /// The authored tables its module reads, which its owner fills and
+    /// updates (`OpReadTable`).
+    pub(crate) tables: AuthoredTables,
     /// Held for as long as the module reads audio.
     _audio: Option<AudioLease>,
     /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
@@ -45,6 +49,7 @@ impl Simulation {
             state,
             warnings: Vec::new(),
             generation,
+            tables: AuthoredTables::new(),
             _audio: audio,
             unfinished_step: false,
         }
@@ -61,8 +66,9 @@ impl Simulation {
         lock(&self.state.jobs).extend(held);
     }
 
-    /// Takes nothing from a simulation of another device, whose allocations
-    /// are gone. Otherwise takes what of `previous` - the simulation this
+    /// Takes the authored tables of `previous`, as they are. Takes nothing
+    /// else from a simulation of another device, whose allocations are
+    /// gone. Otherwise takes what of `previous` - the simulation this
     /// one replaces, its graph edited and compiled again - still has a place
     /// in this one, not stepped yet: the states of the calls it still makes
     /// and the steps those calls ran, its jobs in flight, and its step count.
@@ -73,8 +79,10 @@ impl Simulation {
             loaded,
             state,
             generation,
+            tables,
             ..
         } = previous;
+        self.tables = tables;
         if generation != self.generation {
             return Ok(());
         }
@@ -83,7 +91,8 @@ impl Simulation {
     }
 
     /// Starts over on the same module: its states and its step count as at
-    /// instantiation. The jobs it holds go on, for a step still wanting them.
+    /// instantiation. The jobs it holds go on, for a step still wanting them,
+    /// and so do its tables.
     /// Its clock and its variables are the caller's to restart.
     pub fn restart(&mut self) {
         let jobs = std::mem::take(&mut self.state.jobs);
@@ -103,5 +112,11 @@ impl Simulation {
     /// every frame, a warning goes away with its cause.
     pub fn warnings(&self) -> Vec<Error> {
         self.warnings.clone()
+    }
+
+    /// The authored tables its module reads: what its owner updates when
+    /// one changes, never every frame.
+    pub fn tables_mut(&mut self) -> &mut AuthoredTables {
+        &mut self.tables
     }
 }

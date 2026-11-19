@@ -1,19 +1,20 @@
-//! Tables the user authors: a new one is a project scene whose rows the
-//! document holds and writes into the project's folder, an edit to a cell
-//! rewrites that file with no recompile, and an edit to a column changes the
-//! table's schema.
+//! Tables the user authors: a new one is a project scene whose cells the
+//! document holds, a cell or row edit is read again by the preview with no
+//! recompile, an edit to a column changes the table's schema, and a CSV is
+//! only imported or exported.
 
+use super::project::{files_under, folder};
 use super::undo;
 use crate::command::commands::{project, table};
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{Asset, AssetFile, SceneId};
+use crate::document::SceneId;
 use crate::project::PlaceAt;
 use crate::test_harness::TestEditor;
-use ::table::{CsvCells, TableSource};
+use ::table::{AuthoredTable, CsvCells};
 use coollab_scenes::FileSource;
 use egui::Pos2;
-use slots::{SlotId, TypeKind};
-use std::path::PathBuf;
+use slots::{SlotId, SlotType, TypeKind};
+use utils::AlreadyExists;
 
 /// Makes a table, its UiNode placed and selected, and answers its scene.
 fn new_table(editor: &mut TestEditor) -> SceneId {
@@ -32,173 +33,46 @@ fn new_table(editor: &mut TestEditor) -> SceneId {
     serde_json::from_value(answer["scene"].clone()).unwrap()
 }
 
-fn source(editor: &TestEditor, scene: SceneId) -> TableSource<crate::document::AssetId> {
-    match editor.document().scene(scene).unwrap().file_source() {
-        Some(FileSource::Table(table)) => table.clone(),
-        other => panic!("expected a table, got {other:?}"),
-    }
+fn authored(editor: &TestEditor, scene: SceneId) -> AuthoredTable {
+    editor
+        .document()
+        .scene(scene)
+        .unwrap()
+        .table()
+        .expect("an authored table")
+        .clone()
 }
 
-fn rows_asset(editor: &TestEditor, scene: SceneId) -> Asset {
-    editor.document().assets()[&source(editor, scene).rows].clone()
+/// The cell of `row` in the column whose pin is `column`.
+fn cell(editor: &TestEditor, scene: SceneId, row: usize, column: &str) -> String {
+    let table = authored(editor, scene);
+    let column = table.column(&id(column)).unwrap();
+    AuthoredTable::cell(&table.rows[row], column).to_owned()
 }
 
-/// The file the project's folder holds for the table's rows.
-fn rows_file(editor: &TestEditor, scene: SceneId) -> PathBuf {
-    let folder = editor.projects().current.as_ref().unwrap().folder();
-    folder.join(rows_asset(editor, scene).path(source(editor, scene).rows))
-}
-
-fn cells_on_disk(editor: &TestEditor, scene: SceneId) -> CsvCells {
-    CsvCells::parse(&std::fs::read(rows_file(editor, scene)).unwrap()).unwrap()
+/// The ids of the members of the Table the scene outputs: what its pins
+/// are.
+fn interface_columns(editor: &TestEditor, scene: SceneId) -> Vec<String> {
+    let interface = editor.document().interface(scene).unwrap();
+    let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
+        panic!("a Table is a Bundle");
+    };
+    bundle
+        .members()
+        .iter()
+        .map(|member| member.id.to_string())
+        .collect()
 }
 
 fn id(id: &str) -> SlotId {
     SlotId::new(id).unwrap()
 }
 
-#[test]
-fn a_new_table_holds_its_rows_and_writes_them_into_the_project() {
-    let mut editor = TestEditor::new();
-    let scene = new_table(&mut editor);
-
-    let columns: Vec<String> = source(&editor, scene)
-        .columns
-        .iter()
-        .map(|column| column.id.to_string())
-        .collect();
-    assert_eq!(columns, ["x", "y"]);
-    let AssetFile::Authored { text, .. } = rows_asset(&editor, scene).file else {
-        panic!("the document holds a new table's rows");
-    };
-    assert_eq!(
-        std::fs::read_to_string(rows_file(&editor, scene)).unwrap(),
-        text
-    );
-    assert!(editor.document().interface(scene).is_some());
-}
-
-/// The rows' file changes, the scene's source does not: the table is read
-/// again by its file's version, never compiled again. Undo puts the cell
-/// back, on disk too.
-#[test]
-fn a_cell_edit_rewrites_the_rows_without_a_recompile() {
-    let mut editor = TestEditor::new();
-    let scene = new_table(&mut editor);
-    let before = source(&editor, scene);
-    let compiles = editor.compiles_ended();
-    let old = cells_on_disk(&editor, scene)
-        .cell(1, &id("y"))
-        .unwrap()
-        .to_owned();
-
-    editor
-        .run_command_from_json(
-            "table.set_cell",
-            serde_json::json!({ "scene": scene, "row": 1, "column": "y", "text": "0.1" }),
-        )
-        .unwrap();
-    assert_eq!(cells_on_disk(&editor, scene).cell(1, &id("y")), Some("0.1"));
-    assert_eq!(source(&editor, scene), before);
-    assert_eq!(editor.compiles_ended(), compiles);
-
-    undo(&mut editor);
-    assert_eq!(
-        cells_on_disk(&editor, scene).cell(1, &id("y")),
-        Some(old.as_str())
-    );
-}
-
-#[test]
-fn rows_are_added_and_removed() {
-    let mut editor = TestEditor::new();
-    let scene = new_table(&mut editor);
-    let count = cells_on_disk(&editor, scene).rows().len();
-
-    editor
-        .run_command(table::AddRow { scene, at: Some(0) })
-        .unwrap();
-    let cells = cells_on_disk(&editor, scene);
-    assert_eq!(cells.rows().len(), count + 1);
-    assert_eq!(cells.cell(0, &id("x")), Some("0"));
-
-    editor
-        .run_command(table::RemoveRow { scene, row: 0 })
-        .unwrap();
-    assert_eq!(cells_on_disk(&editor, scene).rows().len(), count);
-    assert!(matches!(
-        editor
-            .run_command(table::RemoveRow { scene, row: count })
-            .unwrap(),
-        CommandCompletion::Unavailable { .. }
-    ));
-}
-
-/// A column added is in the schema, and in every row of the file.
-#[test]
-fn a_column_added_changes_the_schema() {
-    let mut editor = TestEditor::new();
-    let scene = new_table(&mut editor);
-
-    editor
-        .run_command(table::AddColumn {
-            scene,
-            column: id("size"),
-            kind: TypeKind::Integer,
-        })
-        .unwrap();
-    let column = source(&editor, scene)
-        .columns
-        .into_iter()
-        .find(|column| column.id == id("size"))
-        .unwrap();
-    assert_eq!(column.kind, TypeKind::Integer);
-    assert_eq!(
-        cells_on_disk(&editor, scene).cell(0, &id("size")),
-        Some("0")
-    );
-
-    editor
-        .run_command(table::SetColumn {
-            scene,
-            column: id("size"),
-            new_id: id("count"),
-            kind: TypeKind::Number,
-            role: None,
-        })
-        .unwrap();
-    let ids: Vec<String> = source(&editor, scene)
-        .columns
-        .iter()
-        .map(|column| column.id.to_string())
-        .collect();
-    assert_eq!(ids, ["x", "y", "count"]);
-    assert_eq!(
-        cells_on_disk(&editor, scene).cell(0, &id("count")),
-        Some("0")
-    );
-
-    editor
-        .run_command(table::RemoveColumn {
-            scene,
-            column: id("count"),
-        })
-        .unwrap();
-    assert_eq!(source(&editor, scene).columns.len(), 2);
-    assert_eq!(
-        cells_on_disk(&editor, scene).column_index(&id("count")),
-        None
-    );
-}
-
-/// An imported CSV is copied in, as an image is; made editable, its rows
-/// are held by the project and edited like a new table's.
-#[test]
-fn an_imported_csv_is_made_editable() {
-    let mut editor = TestEditor::new();
+/// Imports a CSV of `text` and answers its scene.
+fn import_csv(editor: &mut TestEditor, text: &str) -> SceneId {
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("words.csv");
-    std::fs::write(&path, "word,weight\nstar,3\nmoon,1\n").unwrap();
+    std::fs::write(&path, text).unwrap();
     editor
         .run_command(project::Import {
             paths: vec![path],
@@ -207,16 +81,153 @@ fn an_imported_csv_is_made_editable() {
         })
         .unwrap();
     editor.settle();
-    let scene = editor
+    editor
         .document()
-        .file_scenes()
+        .called_scenes()
         .find(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Table(_))))
         .unwrap()
-        .0;
+        .0
+}
+
+#[test]
+fn a_new_table_holds_its_cells_in_the_document_and_writes_no_file() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor.settle();
+
+    assert_eq!(interface_columns(&editor, scene), ["x", "y"]);
+    assert_eq!(authored(&editor, scene).rows.len(), 3);
+    assert_eq!(cell(&editor, scene, 1, "y"), "0.25");
+    let csv_files = files_under(&folder(&editor))
+        .into_iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "csv"))
+        .count();
+    assert_eq!(csv_files, 0);
+}
+
+/// The cells change, the scene's columns do not: the preview reads the
+/// table again by its version, never compiles it again. Undo puts the
+/// cell back.
+#[test]
+fn a_cell_edit_is_read_again_without_a_recompile() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor.settle();
+    let compiles = editor.compiles_ended();
+    let old = cell(&editor, scene, 1, "y");
+
+    editor
+        .run_command_from_json(
+            "table.set_cell",
+            serde_json::json!({ "scene": scene, "row": 1, "column": "y", "text": "0.1" }),
+        )
+        .unwrap();
+    editor.settle();
+    assert_eq!(cell(&editor, scene, 1, "y"), "0.1");
+    assert_eq!(editor.compiles_ended(), compiles);
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(cell(&editor, scene, 1, "y"), old);
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+#[test]
+fn rows_are_added_and_removed() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    let count = authored(&editor, scene).rows.len();
+
+    editor
+        .run_command(table::AddRow { scene, at: Some(0) })
+        .unwrap();
+    assert_eq!(authored(&editor, scene).rows.len(), count + 1);
+    assert_eq!(cell(&editor, scene, 0, "x"), "0");
+
+    editor
+        .run_command(table::RemoveRow { scene, row: 0 })
+        .unwrap();
+    assert_eq!(authored(&editor, scene).rows.len(), count);
     assert!(matches!(
-        rows_asset(&editor, scene).file,
-        AssetFile::Stored { .. }
+        editor
+            .run_command(table::RemoveRow { scene, row: count })
+            .unwrap(),
+        CommandCompletion::Unavailable { .. }
     ));
+}
+
+/// A column added, renamed and removed is the schema's, while the preview
+/// renders: the module compiled before reads the columns it was compiled
+/// for, so no frame between an edit and its recompile fails.
+#[test]
+fn a_column_added_changes_the_schema() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor.settle();
+
+    editor
+        .run_command(table::AddColumn {
+            scene,
+            name: "Size".to_owned(),
+            kind: TypeKind::Integer,
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(interface_columns(&editor, scene), ["x", "y", "size"]);
+    assert_eq!(cell(&editor, scene, 0, "size"), "0");
+
+    editor
+        .run_command(table::SetColumn {
+            scene,
+            column: id("size"),
+            name: "count".to_owned(),
+            kind: TypeKind::Number,
+            role: None,
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(interface_columns(&editor, scene), ["x", "y", "count"]);
+    assert_eq!(cell(&editor, scene, 0, "count"), "0");
+
+    editor
+        .run_command(table::RemoveColumn {
+            scene,
+            column: id("count"),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(interface_columns(&editor, scene), ["x", "y"]);
+}
+
+/// Two columns of one name: the one made second has the suffix, and
+/// neither is renamed.
+#[test]
+fn a_name_two_columns_share_is_told_apart_when_read() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor
+        .run_command(table::AddColumn {
+            scene,
+            name: "x".to_owned(),
+            kind: TypeKind::Number,
+        })
+        .unwrap();
+    assert_eq!(interface_columns(&editor, scene), ["x", "y", "x_2"]);
+    let names: Vec<String> = authored(&editor, scene)
+        .columns
+        .into_iter()
+        .map(|column| column.name)
+        .collect();
+    assert_eq!(names, ["x", "y", "x"]);
+}
+
+/// An imported CSV is copied in, as an image is; made editable, its cells
+/// are the document's and edited like a new table's.
+#[test]
+fn an_imported_csv_is_made_editable() {
+    let mut editor = TestEditor::new();
+    let scene = import_csv(&mut editor, "word,weight\nstar,3\nmoon,1\n");
+    assert!(editor.document().scene(scene).unwrap().table().is_none());
     assert!(matches!(
         editor
             .run_command(table::SetCell {
@@ -230,10 +241,7 @@ fn an_imported_csv_is_made_editable() {
     ));
 
     editor.run_command(table::MakeEditable { scene }).unwrap();
-    assert!(matches!(
-        rows_asset(&editor, scene).file,
-        AssetFile::Authored { .. }
-    ));
+    assert_eq!(interface_columns(&editor, scene), ["word", "weight"]);
     editor
         .run_command(table::SetCell {
             scene,
@@ -242,34 +250,19 @@ fn an_imported_csv_is_made_editable() {
             text: "5".to_owned(),
         })
         .unwrap();
-    let cells = cells_on_disk(&editor, scene);
-    assert_eq!(cells.cell(0, &id("weight")), Some("5"));
-    assert_eq!(cells.cell(1, &id("word")), Some("moon"));
+    assert_eq!(cell(&editor, scene, 0, "weight"), "5");
+    assert_eq!(cell(&editor, scene, 1, "word"), "moon");
 }
 
-/// Two headers normalizing alike give `x` and `x_2`: made editable, each
-/// column is headed by its id, so removing `x` leaves `x_2` its cells.
+/// Two headers normalizing alike give `x` and `x_2`, each named by its
+/// header once editable: removing `x` leaves the other its cells, its pin
+/// `x` again with no clash left.
 #[test]
-fn removing_a_column_never_shifts_another_columns_id() {
+fn removing_a_column_leaves_another_its_cells() {
     let mut editor = TestEditor::new();
-    let picked = tempfile::tempdir().unwrap();
-    let path = picked.path().join("pairs.csv");
-    std::fs::write(&path, "x,X\n1,2\n").unwrap();
-    editor
-        .run_command(project::Import {
-            paths: vec![path],
-            large_files: None,
-            place_at: None,
-        })
-        .unwrap();
-    editor.settle();
-    let scene = editor
-        .document()
-        .file_scenes()
-        .find(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Table(_))))
-        .unwrap()
-        .0;
+    let scene = import_csv(&mut editor, "x,X\n1,2\n");
     editor.run_command(table::MakeEditable { scene }).unwrap();
+    assert_eq!(interface_columns(&editor, scene), ["x", "x_2"]);
 
     editor
         .run_command(table::RemoveColumn {
@@ -277,11 +270,78 @@ fn removing_a_column_never_shifts_another_columns_id() {
             column: id("x"),
         })
         .unwrap();
-    let ids: Vec<String> = source(&editor, scene)
-        .columns
-        .iter()
-        .map(|column| column.id.to_string())
-        .collect();
-    assert_eq!(ids, ["x_2"]);
-    assert_eq!(cells_on_disk(&editor, scene).cell(0, &id("x_2")), Some("2"));
+    assert_eq!(interface_columns(&editor, scene), ["x"]);
+    assert_eq!(cell(&editor, scene, 0, "x"), "2");
+}
+
+/// Exported, a table reads back as the CSV it was made from; an existing
+/// file is replaced only by the command that says so.
+#[test]
+fn a_table_is_exported_as_a_csv() {
+    let mut editor = TestEditor::new();
+    let scene = import_csv(&mut editor, "word,Weight\nstar,3\nmoon,1\n");
+    editor.run_command(table::MakeEditable { scene }).unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("export.csv");
+
+    editor
+        .run_command(table::ExportCsv {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap();
+    editor.settle();
+    let exported = CsvCells::parse(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        exported,
+        CsvCells::parse(b"word,Weight\nstar,3\nmoon,1\n").unwrap()
+    );
+
+    let refused = editor
+        .run_command(table::ExportCsv {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap_err();
+    assert!(refused.find::<AlreadyExists>().is_some());
+
+    editor
+        .run_command(table::SetCell {
+            scene,
+            row: 0,
+            column: id("weight"),
+            text: "4".to_owned(),
+        })
+        .unwrap();
+    editor
+        .run_command(table::ExportCsvAndOverwrite {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap();
+    editor.settle();
+    let exported = CsvCells::parse(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(exported.cell(0, &id("weight")), Some("4"));
+}
+
+/// The project holds the table's cells: they are there again after a
+/// restart.
+#[test]
+fn a_table_is_there_again_after_a_restart() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    editor
+        .run_command(table::SetCell {
+            scene,
+            row: 2,
+            column: id("x"),
+            text: "7".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+    let before = authored(&editor, scene);
+
+    let editor = editor.restart();
+    assert_eq!(authored(&editor, scene), before);
+    assert_eq!(interface_columns(&editor, scene), ["x", "y"]);
 }

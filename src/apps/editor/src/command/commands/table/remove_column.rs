@@ -1,9 +1,9 @@
-use super::{edit_columns, require_column};
+use super::{column_of, require_column};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::SceneId;
+use crate::document::{Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
@@ -14,17 +14,17 @@ use utils::Result;
 #[serde(deny_unknown_fields)]
 pub struct RemoveColumn {
     pub scene: SceneId,
-    /// The column's id.
+    /// The column's pin id.
     #[schemars(with = "String")]
     pub column: SlotId,
 }
 
 impl Command for RemoveColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        edit_columns(ctx, self.scene, |columns, cells| {
-            cells.remove_column(&self.column)?;
-            columns.retain(|column| column.id != self.column);
-            Ok(())
+        let column = column_of(ctx.document, self.scene, &self.column)?.id;
+        ctx.apply(Edit::RemoveColumn {
+            scene: self.scene,
+            column,
         })?;
         Ok(CommandOutput::Nothing.into())
     }

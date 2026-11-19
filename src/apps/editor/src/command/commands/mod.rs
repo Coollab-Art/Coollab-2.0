@@ -281,6 +281,28 @@ fn add_portable_nodes(
         };
         scenes.insert(id, kept);
     }
+    // Shared only when the project holds the same cells: a table edited since
+    // it was copied is pasted as a table of its own.
+    for (id, portable) in nodes.tables {
+        let same_here = ctx
+            .document
+            .scene(id)
+            .is_some_and(|here| here.table() == Some(&portable.table));
+        let kept = match same_here {
+            true => id,
+            false => {
+                let new_id = new_scene_id()?;
+                ctx.apply(Edit::AddTable {
+                    id: new_id,
+                    name: portable.name,
+                    origin: portable.origin,
+                    table: portable.table,
+                })?;
+                new_id
+            }
+        };
+        scenes.insert(id, kept);
+    }
 
     let mut added = BTreeMap::new();
     for node in nodes.nodes {
@@ -364,8 +386,6 @@ fn add_portable_asset(
         ) => *relative = absolute.clone(),
         // Unpacked into the project already.
         (AssetFile::Stored { .. }, _, _) => asset.copy_from = None,
-        // Its bytes come with it, written into the project afterwards.
-        (AssetFile::Authored { .. }, _, _) => {}
     }
     ctx.apply(Edit::AddAsset { id, asset })?;
     Ok(id)

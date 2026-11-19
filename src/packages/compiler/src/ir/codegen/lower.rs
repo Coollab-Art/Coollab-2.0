@@ -328,6 +328,22 @@ impl Lower for DtnParseCsv {
     }
 }
 
+/// Outputs the Table, a Bundle of one column per schema entry (lowered to
+/// one operand per column).
+impl Lower for DtnReadTable {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpReadTable {
+            label: self.label.clone(),
+            table: self.table_id(),
+            schema: self.schema().to_vec(),
+        };
+        Ok(codegen.add_operation(Operation::ReadTable(operation)))
+    }
+}
+
 impl Lower for DtnColumnsToImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

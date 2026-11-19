@@ -188,6 +188,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
             store: &store,
             audio_capture: None,
             files: &crate::files::Files::default(),
+            tables: &crate::tables::AuthoredTables::default(),
             jobs: &jobs,
             op_samples: None,
         };

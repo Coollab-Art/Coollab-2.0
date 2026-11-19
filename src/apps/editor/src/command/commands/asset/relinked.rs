@@ -7,7 +7,7 @@ use crate::document::{AssetFile, Edit};
 use crate::project::FoundFile;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{OptionExt, Result, internal_error};
+use utils::{OptionExt, Result};
 
 /// Point assets at the files `asset.relink` found for them, read off the UI
 /// thread: a stored one is then copied in from there, a linked one reads it
@@ -34,12 +34,6 @@ impl Command for Relinked {
                     let folder =
                         project_folder(ctx).internal_context("relinking with no project open")?;
                     asset.file = AssetFile::linked(&found.path, folder, &ctx.settings.machine_id)?;
-                }
-                AssetFile::Authored { .. } => {
-                    return Err(internal_error!(
-                        "relinking asset {}, which the document holds",
-                        found.asset
-                    ));
                 }
             }
             asset.revision += 1;

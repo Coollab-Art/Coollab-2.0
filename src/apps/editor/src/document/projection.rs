@@ -10,6 +10,7 @@ use super::{
 };
 use egui_noodle::{Graph, Wire};
 use std::collections::BTreeSet;
+use table::AuthoredTable;
 use utils::{Result, internal_error};
 
 impl Document {
@@ -78,6 +79,9 @@ impl Document {
                 .nodes
                 .extend(self.graph_source_mut(scene)?.project_wires()?);
         }
+        for &scene in &touched.table_rows {
+            self.project_table(scene)?;
+        }
         Ok(changes)
     }
 
@@ -121,6 +125,26 @@ impl Document {
         Ok(())
     }
 
+    /// The authored table `scene` read again, its rows edited: its columns
+    /// change only with the scene, read whole again.
+    fn project_table(&mut self, scene: SceneId) -> Result<()> {
+        let Some(table) = store::table_read(&self.loro, scene)? else {
+            return Ok(()); // Gone: the scene's own change projects that.
+        };
+        self.note_table(scene, &table);
+        if let Some(projected) = self.scenes.get_mut(&scene) {
+            projected.source = SceneSource::Table(table);
+        }
+        Ok(())
+    }
+
+    /// Notes that the table `scene` changed when `table` is not what it held.
+    fn note_table(&mut self, scene: SceneId, table: &AuthoredTable) {
+        if self.scenes.get(&scene).and_then(|scene| scene.table()) != Some(table) {
+            self.table_changed_at.insert(scene, self.revision);
+        }
+    }
+
     fn graph_source_mut(&mut self, scene: SceneId) -> Result<&mut GraphSource> {
         match self.scenes.get_mut(&scene).map(|scene| &mut scene.source) {
             Some(SceneSource::Graph(graph)) => Ok(graph),
@@ -138,15 +162,7 @@ impl Document {
         let mut changes = Changes::default();
         self.revision += 1;
         let stored = store::scenes(&self.loro)?;
-        let assets = store::assets(&self.loro)?;
-        for (id, asset) in &assets {
-            if self.assets.get(id) != Some(asset) {
-                self.asset_changed_at.insert(*id, self.revision);
-            }
-        }
-        self.asset_changed_at
-            .retain(|id, _| assets.contains_key(id));
-        self.assets = assets;
+        self.assets = store::assets(&self.loro)?;
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
@@ -165,6 +181,8 @@ impl Document {
             }
             changes.scenes.insert(id);
         }
+        self.table_changed_at
+            .retain(|id, _| stored.get(id).is_some_and(|scene| scene.table().is_some()));
         // A UiNode now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
             let Some(graph) = scene.graph_source() else {
@@ -200,6 +218,10 @@ impl Document {
                 .is_some_and(|previous| previous.name != name);
             let source = match source {
                 SceneSource::File(source) => SceneSource::File(source),
+                SceneSource::Table(table) => {
+                    self.note_table(id, &table);
+                    SceneSource::Table(table)
+                }
                 SceneSource::Graph(graph) => {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
                     SceneSource::Graph(projected)
@@ -389,6 +411,13 @@ impl Document {
                 .collect()
         };
         assert_eq!(scenes(self), scenes(&fresh), "scenes differ");
+        let tables = |document: &Document| -> Vec<(SceneId, AuthoredTable)> {
+            document
+                .tables()
+                .map(|(id, table)| (id, table.clone()))
+                .collect()
+        };
+        assert_eq!(tables(self), tables(&fresh), "tables differ");
         assert_eq!(self.assets, fresh.assets, "assets differ");
         assert_eq!(self.sessions, fresh.sessions, "sessions differ");
         assert_eq!(self.missing, fresh.missing, "missing files differ");

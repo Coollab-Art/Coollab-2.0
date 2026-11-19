@@ -11,7 +11,7 @@ use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
 use crate::document::pin_takes;
-use crate::document::{NodeId, input_id};
+use crate::document::{NodeId, input_id, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
@@ -269,16 +269,23 @@ impl EditorState {
     /// next render refuses it, and the graph compiles again. Nothing is
     /// installed when its variables cannot be read. It takes the state of
     /// the simulation it replaces - a feedback trail goes on across an edit -
-    /// or, when that fails, which is reported, starts over.
+    /// or, when that fails, which is reported, starts over; and its tables,
+    /// or with none to take them from, is filled in at the next frame.
     fn install_simulation(&mut self, mut simulation: Simulation) -> Result<()> {
         let blackboard = seeded_blackboard(simulation.module())?;
-        if let Some(previous) = self.gpu_lane.simulation.take()
-            && let Err(error) = simulation.take_state_from(previous)
-        {
-            self.errors.report(
-                error.context("keeping the preview's state across the recompile"),
-                None,
-            );
+        match self.gpu_lane.simulation.take() {
+            Some(previous) => {
+                if let Err(error) = simulation.take_state_from(previous) {
+                    self.errors.report(
+                        error.context("keeping the preview's state across the recompile"),
+                        None,
+                    );
+                }
+            }
+            None => {
+                self.gpu_lane.tables_of = None;
+                self.gpu_lane.tables_held.clear();
+            }
         }
         self.gpu_lane.simulation = Some(simulation);
         self.gpu_lane.blackboard = blackboard;
@@ -366,11 +373,57 @@ impl EditorState {
         );
     }
 
+    /// Fills the tables store of the preview's simulation from the document:
+    /// each authored table whose cells or columns changed since it was last
+    /// filled in, and none the document no longer holds. Asked every frame,
+    /// it does something only when the document's revision moved or a
+    /// simulation with no tables landed. A compile in flight is no matter: a
+    /// module reads the columns it was compiled for by id, newer cells
+    /// included (`OpReadTable`).
+    fn project_authored_tables(&mut self) {
+        let GpuLane {
+            simulation: Some(simulation),
+            tables_of,
+            tables_held,
+            ..
+        } = &mut self.gpu_lane
+        else {
+            return; // Nothing compiled yet: filled in once something is.
+        };
+        let revision = self.document.revision();
+        if *tables_of == Some(revision) {
+            return;
+        }
+        *tables_of = Some(revision);
+        let store = simulation.tables_mut();
+        // TODO(Tables) a table's cells are copied whole at each change, a
+        // drag in a number cell included: fine for hand-sized tables, a
+        // per-cell update of the store beyond.
+        for (scene, table) in self.document.tables() {
+            let changed_at = self.document.table_changed_at(scene);
+            if tables_held.get(&scene) != Some(&changed_at) {
+                store.set(table_id(scene), table.cells());
+                tables_held.insert(scene, changed_at);
+            }
+        }
+        tables_held.retain(|scene, _| {
+            let is_held = self
+                .document
+                .scene(*scene)
+                .is_some_and(|scene| scene.table().is_some());
+            if !is_held {
+                store.remove(table_id(*scene));
+            }
+            is_held
+        });
+    }
+
     /// Render one frame of the graph and bind it into egui. The document's
     /// values reach the blackboard first, even with no frame to render, so
     /// a Gpu-lane export renders them too.
     pub(super) fn render_preview(&mut self) -> Result<()> {
         self.project_authored_values();
+        self.project_authored_tables();
         let Some(render_size) = self.preview_size else {
             return Ok(()); // The Preview tab hasn't been laid out yet.
         };

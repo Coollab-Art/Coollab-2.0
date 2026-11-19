@@ -81,7 +81,6 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 ui,
                 self.document,
                 self.node_graph.preview_root(self.document),
-                self.errors,
                 self.commands,
             ),
         }

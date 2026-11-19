@@ -6,14 +6,21 @@
 //! and, created with it, a map of its pin values and one of its split pins,
 //! keyed by `PinAddress::key`. A scene read from a file
 //! holds its source, with its files located at assets, as one value, which
-//! an update replaces whole. Each scene is contained: it is
+//! an update replaces whole. An authored table holds a map of its columns
+//! keyed by id - each a map of its name, kind, role and rank - with a movable
+//! list of their ids for their order, and a map of its rows keyed by id -
+//! each a map of its cells keyed by column id, as text - with a movable list
+//! for their order: a cell edit sets one key, so two people editing one
+//! table merge, and a removed column leaves its cells behind, ignored, for
+//! an undo to find. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
 //! the assets - the files they use - keyed by id, one of the sessions that
 //! wrote to the document - who each is - keyed by session, one of who misses
 //! which linked file, keyed by `<asset>/<machine>` so each machine writes
 //! keys of its own. See
-//! `207-Project Document and Sync.md`, `208-Project Assets.md` and
-//! `211-Scenes and Library Copies.md`.
+//! `207-Project Document and Sync.md`, `208-Project Assets.md`,
+//! `211-Scenes and Library Copies.md` and
+//! `257-Authored Tables in the Document.md`.
 
 use super::{
     Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, PinAddress, SceneId,
@@ -22,11 +29,17 @@ use super::{
 use coollab_scenes::FileSource;
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, OutPin, OutputId, Wire};
-use loro::{Container, Frontiers, Index, LoroDoc, LoroMap, LoroValue, PeerID, ValueOrContainer};
+use loro::{
+    Container, Frontiers, Index, LoroDoc, LoroMap, LoroMovableList, LoroValue, PeerID,
+    ValueOrContainer,
+};
+use runtime::ColumnId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
+use slots::{Role, TypeKind};
 use std::collections::{BTreeMap, BTreeSet};
+use table::{AuthoredTable, Column, Row, RowId};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 const SCENES: &str = "scenes";
@@ -53,6 +66,13 @@ const REVISION: &str = "revision";
 const CONTENT_HASH: &str = "content_hash";
 const TAGS: &str = "tags";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
+/// The kind of an authored table.
+const TABLE_SCENE: &str = "table";
+const COLUMNS: &str = "columns";
+const COLUMN_ORDER: &str = "column_order";
+const ROWS: &str = "rows";
+const ROW_ORDER: &str = "row_order";
+const ROLE: &str = "role";
 
 /// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
@@ -96,6 +116,16 @@ enum SourceFields {
     File {
         source: FileSource<AssetId>,
     },
+    Table {
+        #[serde(default)]
+        columns: BTreeMap<String, ColumnFields>,
+        #[serde(default)]
+        column_order: Vec<String>,
+        #[serde(default)]
+        rows: BTreeMap<String, BTreeMap<String, String>>,
+        #[serde(default)]
+        row_order: Vec<String>,
+    },
     /// A kind this version does not read: opening the project fails, naming
     /// the scene.
     #[serde(other)]
@@ -127,6 +157,28 @@ impl StoredNode {
 struct WireSource {
     node: String,
     output: String,
+}
+
+/// A column of an authored table, as its map holds it: its id is its key.
+#[derive(Serialize, Deserialize)]
+pub(super) struct ColumnFields {
+    name: String,
+    kind: TypeKind,
+    #[serde(default)]
+    role: Option<Role>,
+    #[serde(default)]
+    created: u64,
+}
+
+impl ColumnFields {
+    fn of(column: &Column) -> Self {
+        Self {
+            name: column.name.clone(),
+            kind: column.kind,
+            role: column.role.clone(),
+            created: column.created,
+        }
+    }
 }
 
 pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -> Result<()> {
@@ -202,15 +254,262 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
     Ok(())
 }
 
-/// What the scene at `id` holds and where it came from, replaced: the newer
-/// version of its origin.
+/// What the scene at `id` holds and where it came from replaced: the newer
+/// version of its origin. An authored table it was becomes read from a file
+/// again, its cells gone with its edits.
 pub(super) fn update_file_scene(
     doc: &LoroDoc,
     id: SceneId,
     origin: Option<&Origin>,
     source: &FileSource<AssetId>,
 ) -> Result<()> {
-    write_file_scene(&scene(doc, id)?, origin, source)
+    let scene = scene(doc, id)?;
+    scene
+        .insert(KIND, FILE_SCENE)
+        .internal_context("could not write a scene")?;
+    for table_part in [COLUMNS, COLUMN_ORDER, ROWS, ROW_ORDER] {
+        scene
+            .delete(table_part)
+            .internal_context("could not write a scene")?;
+    }
+    write_file_scene(&scene, origin, source)
+}
+
+/// An authored table: its UiNodes name it.
+pub(super) fn insert_table_scene(
+    doc: &LoroDoc,
+    id: SceneId,
+    name: &str,
+    origin: Option<&Origin>,
+    table: &AuthoredTable,
+) -> Result<()> {
+    let scene = new_scene(doc, id, name)?;
+    scene
+        .insert(ORIGIN, to_loro(&origin)?)
+        .internal_context("could not write a scene")?;
+    write_table(&scene, table)
+}
+
+/// The scene at `id`, read from a file, holds `table` from now on: its
+/// name, tags and origin kept.
+pub(super) fn make_table(doc: &LoroDoc, id: SceneId, table: &AuthoredTable) -> Result<()> {
+    write_table(&scene(doc, id)?, table)
+}
+
+fn write_table(scene: &LoroMap, table: &AuthoredTable) -> Result<()> {
+    let context = "could not write a table";
+    scene.insert(KIND, TABLE_SCENE).internal_context(context)?;
+    scene.delete(SOURCE).internal_context(context)?;
+    let columns = scene
+        .insert_container(COLUMNS, LoroMap::new())
+        .internal_context(context)?;
+    let column_order = scene
+        .insert_container(COLUMN_ORDER, LoroMovableList::new())
+        .internal_context(context)?;
+    for (at, column) in table.columns.iter().enumerate() {
+        insert_column(&columns, &column_order, column, at)?;
+    }
+    let rows = scene
+        .insert_container(ROWS, LoroMap::new())
+        .internal_context(context)?;
+    let row_order = scene
+        .insert_container(ROW_ORDER, LoroMovableList::new())
+        .internal_context(context)?;
+    for (at, row) in table.rows.iter().enumerate() {
+        insert_row_in(&rows, &row_order, row, at)?;
+    }
+    Ok(())
+}
+
+fn insert_column(
+    columns: &LoroMap,
+    order: &LoroMovableList,
+    column: &Column,
+    at: usize,
+) -> Result<()> {
+    let key = column.id.to_string();
+    let map = columns
+        .insert_container(&key, LoroMap::new())
+        .internal_context("could not add a column")?;
+    write_fields(&map, &ColumnFields::of(column))?;
+    order
+        .insert(at, key)
+        .internal_context("could not add a column")
+}
+
+/// Its cells, each under its own key, so two people writing two cells of
+/// the row both keep theirs.
+fn insert_row_in(rows: &LoroMap, order: &LoroMovableList, row: &Row, at: usize) -> Result<()> {
+    let key = row.id.to_string();
+    let cells = rows
+        .insert_container(&key, LoroMap::new())
+        .internal_context("could not add a row")?;
+    for (column, text) in &row.cells {
+        cells
+            .insert(&column.to_string(), text.as_str())
+            .internal_context("could not add a row")?;
+    }
+    order
+        .insert(at, key)
+        .internal_context("could not add a row")
+}
+
+/// `column` at `at` among the columns of the table `scene`.
+pub(super) fn add_column(doc: &LoroDoc, scene: SceneId, column: &Column, at: usize) -> Result<()> {
+    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    insert_column(&columns, &order, column, at)
+}
+
+/// The name, kind and role of `column`, each its own field, so two people
+/// changing two of them both keep theirs.
+pub(super) fn set_column(doc: &LoroDoc, scene: SceneId, column: &Column) -> Result<()> {
+    let (columns, _) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let map = child_map(&columns, &column.id.to_string())
+        .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
+    let context = "could not write a column";
+    map.insert(NAME, column.name.as_str())
+        .internal_context(context)?;
+    map.insert(KIND, to_loro(&column.kind)?)
+        .internal_context(context)?;
+    map.insert(ROLE, to_loro(&column.role)?)
+        .internal_context(context)
+}
+
+/// The column `column`, its cells left in the rows, ignored, for an undo to
+/// find.
+pub(super) fn remove_column(doc: &LoroDoc, scene: SceneId, column: ColumnId) -> Result<()> {
+    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let key = column.to_string();
+    columns
+        .delete(&key)
+        .internal_context("could not remove a column")?;
+    remove_from_order(&order, &key)
+}
+
+pub(super) fn insert_row(doc: &LoroDoc, scene: SceneId, row: &Row, at: usize) -> Result<()> {
+    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    insert_row_in(&rows, &order, row, at)
+}
+
+pub(super) fn remove_row(doc: &LoroDoc, scene: SceneId, row: RowId) -> Result<()> {
+    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let key = row.to_string();
+    rows.delete(&key)
+        .internal_context("could not remove a row")?;
+    remove_from_order(&order, &key)
+}
+
+/// One cell, as text; `None` puts it back to its column's start.
+pub(super) fn set_cell(
+    doc: &LoroDoc,
+    scene: SceneId,
+    row: RowId,
+    column: ColumnId,
+    text: Option<&str>,
+) -> Result<()> {
+    let (rows, _) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let cells = child_map(&rows, &row.to_string())
+        .with_internal_context(|| format!("row {row} is not in table {scene}"))?;
+    let key = column.to_string();
+    match text {
+        Some(text) => cells.insert(&key, text),
+        None => cells.delete(&key),
+    }
+    .internal_context("could not write a cell")
+}
+
+/// A map of the table `scene` and the list ordering it.
+fn table_part(
+    doc: &LoroDoc,
+    scene: SceneId,
+    map: &str,
+    order: &str,
+) -> Result<(LoroMap, LoroMovableList)> {
+    let scene_map = self::scene(doc, scene)?;
+    let not_a_table = || format!("scene {scene} in the document is not a table");
+    let map = child_map(&scene_map, map).with_internal_context(not_a_table)?;
+    let order = child_list(&scene_map, order).with_internal_context(not_a_table)?;
+    Ok((map, order))
+}
+
+fn remove_from_order(order: &LoroMovableList, key: &str) -> Result<()> {
+    let wanted = LoroValue::from(key);
+    let position = (0..order.len())
+        .find(|&index| {
+            matches!(order.get(index), Some(ValueOrContainer::Value(value)) if value == wanted)
+        })
+        .with_internal_context(|| format!("'{key}' is not in its table's order"))?;
+    order
+        .delete(position, 1)
+        .internal_context("could not reorder a table")
+}
+
+/// The table `scene` as `scenes` reads it: `None` once it is not there, or
+/// not a table.
+pub(super) fn table_read(doc: &LoroDoc, scene: SceneId) -> Result<Option<AuthoredTable>> {
+    let Some(map) = child_map(&doc.get_map(SCENES), &scene.to_string()) else {
+        return Ok(None);
+    };
+    match from_loro::<SceneFields>(map.get_deep_value())?.source {
+        SourceFields::Table {
+            columns,
+            column_order,
+            rows,
+            row_order,
+        } => Ok(Some(authored_table(
+            columns,
+            &column_order,
+            rows,
+            &row_order,
+        )?)),
+        SourceFields::Graph { .. } | SourceFields::File { .. } | SourceFields::Unread => Ok(None),
+    }
+}
+
+/// The columns and rows in their order. One no order lists - which no edit
+/// leaves - still shows, last, rather than being lost.
+fn authored_table(
+    mut columns: BTreeMap<String, ColumnFields>,
+    column_order: &[String],
+    mut rows: BTreeMap<String, BTreeMap<String, String>>,
+    row_order: &[String],
+) -> Result<AuthoredTable> {
+    let mut ordered_columns: Vec<(String, ColumnFields)> = column_order
+        .iter()
+        .filter_map(|key| Some((key.clone(), columns.remove(key)?)))
+        .collect();
+    ordered_columns.extend(columns);
+    let mut ordered_rows: Vec<(String, BTreeMap<String, String>)> = row_order
+        .iter()
+        .filter_map(|key| Some((key.clone(), rows.remove(key)?)))
+        .collect();
+    ordered_rows.extend(rows);
+    Ok(AuthoredTable {
+        columns: ordered_columns
+            .into_iter()
+            .map(|(key, fields)| {
+                Ok(Column {
+                    id: key.parse()?,
+                    name: fields.name,
+                    kind: fields.kind,
+                    role: fields.role,
+                    created: fields.created,
+                })
+            })
+            .collect::<Result<_>>()?,
+        rows: ordered_rows
+            .into_iter()
+            .map(|(key, cells)| {
+                Ok(Row {
+                    id: key.parse()?,
+                    cells: cells
+                        .into_iter()
+                        .map(|(column, text)| Ok((column.parse()?, text)))
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect::<Result<_>>()?,
+    })
 }
 
 fn write_file_scene(
@@ -467,6 +766,12 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                     .collect::<Result<_>>()?,
             }),
             SourceFields::File { source } => SceneSource::File(source),
+            SourceFields::Table {
+                columns,
+                column_order,
+                rows,
+                row_order,
+            } => SceneSource::Table(authored_table(columns, &column_order, rows, &row_order)?),
             SourceFields::Unread => {
                 return Err(user_error!(
                     "the scene '{}' was saved by another version of Coollab, and this one cannot read it",
@@ -587,6 +892,23 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
                 keep_other_changes_in(&old_child, &child, me)?;
             }
         }
+        // A table's orders are lists: a teammate's move or insert the undo
+        // reverts is not put back, as a deleted UiNode is not.
+        if let (Some(old_columns), Some(columns)) =
+            (child_map(&old_scene, COLUMNS), child_map(&scene, COLUMNS))
+        {
+            for (old_column, column) in common_children(&old_columns, &columns) {
+                for field in [NAME, KIND, ROLE] {
+                    keep_other_change(&old_column, &column, field, me)?;
+                }
+            }
+        }
+        if let (Some(old_rows), Some(rows)) = (child_map(&old_scene, ROWS), child_map(&scene, ROWS))
+        {
+            for (old_cells, cells) in common_children(&old_rows, &rows) {
+                keep_other_changes_in(&old_cells, &cells, me)?;
+            }
+        }
     }
     for (old_asset, asset) in common_children(&old.get_map(ASSETS), &doc.get_map(ASSETS)) {
         for field in [FILE, COPY_FROM, CONTENT_HASH, REVISION] {
@@ -652,6 +974,13 @@ fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
 fn child_map(map: &LoroMap, key: &str) -> Option<LoroMap> {
     match map.get(key)? {
         ValueOrContainer::Container(Container::Map(child)) => Some(child),
+        _ => None,
+    }
+}
+
+fn child_list(map: &LoroMap, key: &str) -> Option<LoroMovableList> {
+    match map.get(key)? {
+        ValueOrContainer::Container(Container::MovableList(child)) => Some(child),
         _ => None,
     }
 }

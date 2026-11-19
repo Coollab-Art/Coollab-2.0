@@ -39,6 +39,7 @@ pub mod output_configuration;
 mod prelude;
 mod runtime_handle;
 mod simulation;
+mod tables;
 mod text_data;
 mod vertex_buffer_data;
 mod wall_clock;
@@ -76,6 +77,7 @@ pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use simulation::{DeviceLost, Simulation};
+pub use tables::{AuthoredTables, ColumnId, TableCells, TableId};
 pub use wall_clock::wall_clock_date;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio

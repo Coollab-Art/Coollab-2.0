@@ -163,7 +163,7 @@ impl Document {
     /// The scene of this origin the project already holds, to share it rather
     /// than copy again.
     pub fn existing_copy(&self, origin: &Origin) -> Option<SceneId> {
-        self.file_scenes()
+        self.called_scenes()
             .find(|(_, scene)| scene.origin() == Some(origin))
             .map(|(id, _)| id)
     }

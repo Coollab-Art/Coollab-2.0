@@ -1,40 +1,35 @@
-use super::{require_rows_in_file, table_of, update_table_source};
+use super::require_csv_table;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Asset, AssetId, Edit, SceneId};
+use crate::document::{Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
+use table::AuthoredTable;
 use utils::Result;
 
-/// Hold a table's rows in the project as `text`, the CSV `table.make_editable`
-/// read off the UI thread, each column headed by its id, so its cells can be
-/// edited. Its file stays as it was, for the other scenes using it. One undo
-/// step.
+/// Hold a table's rows in the project as `table`, the cells
+/// `table.make_editable` read off the UI thread, so they can be edited. Its
+/// file stays as it was, for the other scenes using it. One undo step.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MadeEditable {
     pub scene: SceneId,
-    pub text: String,
+    pub table: AuthoredTable,
 }
 
 impl Command for MadeEditable {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (table, _) = table_of(ctx.document, self.scene)?;
-        let mut table = table.clone();
-        let rows = AssetId::new()?;
-        ctx.apply(Edit::AddAsset {
-            id: rows,
-            asset: Asset::authored("csv", self.text, ctx.document.own_name()),
+        ctx.apply(Edit::MakeTable {
+            id: self.scene,
+            table: self.table,
         })?;
-        table.rows = rows;
-        update_table_source(ctx, self.scene, table)?;
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_rows_in_file(ctx, self.scene)
+        require_csv_table(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {

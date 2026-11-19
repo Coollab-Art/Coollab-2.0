@@ -69,7 +69,7 @@ use crate::preview::PreviewTexture;
 use crate::preview_capture::PreviewCaptures;
 use crate::preview_png::WindowCaptureSender;
 use crate::preview_profile::PreviewProfile;
-use crate::project::{BroughtInAt, Origins};
+use crate::project::Origins;
 use crate::project::{Projects, Switch, SwitchProject};
 use crate::quit::Quit;
 use crate::resource_monitor::ResourceMonitor;
@@ -171,14 +171,11 @@ pub struct EditorState {
     /// the current key differs is what keeps the preview in step with the
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
-    /// The version each stored or authored asset's file was last brought in
-    /// at (`project::files_to_bring_in`).
-    brought_in_assets: BTreeMap<AssetId, BroughtInAt>,
+    /// The revision each stored asset's file was last brought in at
+    /// (`project::files_to_bring_in`).
+    brought_in_assets: BTreeMap<AssetId, u64>,
     /// The document's revision the assets to bring in were last looked for at.
     bring_ins_looked_for_at: Option<u64>,
-    /// The document's revision the statuses of tables' rows were last
-    /// checked against (`clear_stale_table_statuses`).
-    table_statuses_checked_at: Option<u64>,
     /// The assets' files being brought in: the preview compiles once they
     /// landed, rather than report as missing a file still on its way.
     // TODO(Assets) show a UiNode whose file is on its way as loading, and
@@ -444,7 +441,6 @@ impl EditorState {
             last_compiled: None,
             brought_in_assets: BTreeMap::new(),
             bring_ins_looked_for_at: None,
-            table_statuses_checked_at: None,
             bringing_in_assets: Vec::new(),
             large_import: None,
             cleanup: None,
@@ -460,6 +456,8 @@ impl EditorState {
                 simulation: None,
                 blackboard: Blackboard::default(),
                 authored_values_of: None,
+                tables_of: None,
+                tables_held: BTreeMap::new(),
                 clock: PreviewClock::default(),
             },
             preview_texture: None,
@@ -581,6 +579,11 @@ pub struct GpuLane {
     /// The document revision whose values the blackboard holds: `None`
     /// until they are projected onto it, after it is seeded afresh.
     pub authored_values_of: Option<u64>,
+    /// The document revision whose tables the simulation holds, and the
+    /// change of each it holds (`Document::table_changed_at`): `None`, and
+    /// none, until they are filled in, after a simulation with none lands.
+    pub tables_of: Option<u64>,
+    pub tables_held: BTreeMap<SceneId, Option<u64>>,
     /// A recompile keeps it; a restart starts it over.
     pub clock: PreviewClock,
 }

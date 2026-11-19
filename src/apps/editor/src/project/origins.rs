@@ -61,7 +61,7 @@ impl Origins {
         }
         self.computed_at = Some(now);
         self.updates = document
-            .file_scenes()
+            .called_scenes()
             .filter_map(|(id, _)| Some((id, document.library_update(id, library)?)))
             .chain(
                 self.file_updates
@@ -138,7 +138,7 @@ pub fn files_to_watch(
     read: &[(PathBuf, SystemTime)],
 ) -> BTreeSet<PathBuf> {
     let origins = document
-        .file_scenes()
+        .called_scenes()
         .filter_map(|(_, scene)| match scene.origin()? {
             Origin::File { path, .. } => Some(path.clone()),
             // The library watcher's.
@@ -200,8 +200,6 @@ struct WatchedAsset {
 enum ComesBack {
     /// A stored one is copied in again from there.
     CopyFrom(PathBuf),
-    /// The document holds its bytes: written again.
-    Authored,
     Nowhere,
 }
 
@@ -215,7 +213,7 @@ pub fn gather(
     changed: &BTreeSet<PathBuf>,
 ) -> Check {
     let watched_origins = document
-        .file_scenes()
+        .called_scenes()
         .filter_map(|(id, scene)| {
             let Some(Origin::File { path, version_hash }) = scene.origin() else {
                 return None;
@@ -237,7 +235,6 @@ pub fn gather(
             id: *id,
             path: folder.join(asset.path(*id)),
             comes_back: match (&asset.file, &asset.copy_from) {
-                (AssetFile::Authored { .. }, _) => ComesBack::Authored,
                 (AssetFile::Stored { .. } | AssetFile::Linked { .. }, Some(copy_from)) => {
                     ComesBack::CopyFrom(copy_from.clone())
                 }
@@ -354,7 +351,6 @@ fn check(check: Check) -> Found {
             continue;
         }
         let comes_back = match asset.comes_back {
-            ComesBack::Authored => true,
             ComesBack::CopyFrom(copy_from) => copy_from.is_file(),
             ComesBack::Nowhere => false,
         };

@@ -16,6 +16,7 @@ use crate::jobs::{InlineSpawn, JobTable, ModeKind, PullJobs};
 use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
+use crate::tables::AuthoredTables;
 use call_pull::{CallPull, PullScope, StoreAccess};
 use loaded_function::LoadedFunction;
 use slots::Role;
@@ -132,6 +133,7 @@ impl LoadedModule {
         // These ops read nothing a frame provides: no variables, no render
         // size, no state.
         let no_variables = Blackboard::default();
+        let no_tables = AuthoredTables::default();
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
         let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
@@ -145,6 +147,7 @@ impl LoadedModule {
             store: runtime.store(),
             audio_capture: None,
             files: runtime.files(),
+            tables: &no_tables,
             jobs: &jobs,
             op_samples: None,
         };

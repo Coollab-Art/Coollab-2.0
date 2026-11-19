@@ -34,7 +34,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
-pub use callable::derive_callable_scenes;
+pub use callable::{derive_callable_scenes, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use edit::Edit;
@@ -53,6 +53,7 @@ use scene_format::CallableScenes;
 use slots::Interface;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use table::AuthoredTable;
 use utils::{Result, ResultExt};
 
 /// What a commit under an origin starting with this is: off the undo
@@ -76,8 +77,9 @@ pub struct Document {
     callable_scenes: CallableScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
-    /// The `revision` each of `assets` last changed at.
-    asset_changed_at: BTreeMap<AssetId, u64>,
+    /// The `revision` each authored table last changed at: what tells what
+    /// reads its cells to read them again.
+    table_changed_at: BTreeMap<SceneId, u64>,
     /// Who each session that wrote to the document is, by session.
     sessions: BTreeMap<String, Person>,
     /// Who misses which linked file: the persons, by machine, by asset.
@@ -147,7 +149,7 @@ impl Document {
             projected: BTreeMap::new(),
             callable_scenes: CallableScenes::new(),
             assets: BTreeMap::new(),
-            asset_changed_at: BTreeMap::new(),
+            table_changed_at: BTreeMap::new(),
             sessions: BTreeMap::new(),
             missing: BTreeMap::new(),
             revision: 0,
@@ -185,7 +187,7 @@ impl Document {
             assets: Vec::new(),
         };
         let mut used_assets = BTreeSet::new();
-        for (id, scene) in self.file_scenes() {
+        for (id, scene) in self.called_scenes() {
             if used_scenes.contains(&id) {
                 used_assets.extend(scene.assets());
             } else if scene.is_imported() {
@@ -219,11 +221,18 @@ impl Document {
         self.assets.get(&id)
     }
 
-    /// The [`Self::revision`] the asset `id` last changed at - any of its
-    /// fields, an authored one's text included: what tells whether it
-    /// changed, within this session.
-    pub fn asset_changed_at(&self, id: AssetId) -> Option<u64> {
-        self.asset_changed_at.get(&id).copied()
+    /// The authored tables.
+    pub fn tables(&self) -> impl Iterator<Item = (SceneId, &AuthoredTable)> {
+        self.scenes
+            .iter()
+            .filter_map(|(id, scene)| Some((*id, scene.table()?)))
+    }
+
+    /// The [`Self::revision`] the authored table `scene` last changed at - its
+    /// cells or its columns: what tells whether it changed, within this
+    /// session.
+    pub fn table_changed_at(&self, scene: SceneId) -> Option<u64> {
+        self.table_changed_at.get(&scene).copied()
     }
 
     /// Who the session `session` is, if it recorded it.
@@ -262,11 +271,11 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The scenes read from files, which UiNodes run.
-    pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
+    /// The scenes UiNodes run: read from files, and authored tables.
+    pub fn called_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.scenes
             .iter()
-            .filter(|(_, scene)| scene.file_source().is_some())
+            .filter(|(_, scene)| scene.graph_source().is_none())
             .map(|(id, scene)| (*id, scene))
     }
 
@@ -287,7 +296,7 @@ impl Document {
     /// placed from a library: what the Project lists, sorted by name.
     pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject)> {
         let mut imported: Vec<_> = self
-            .file_scenes()
+            .called_scenes()
             .filter(|(id, scene)| scene.is_imported() && self.interface(*id).is_some())
             .collect();
         imported.sort_by_key(|(_, scene)| scene.name());
@@ -327,14 +336,14 @@ impl Document {
     /// The ISF scenes, for a test.
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
-        self.file_scenes()
+        self.called_scenes()
             .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Isf(_))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
-        self.file_scenes()
+        self.called_scenes()
             .filter(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Image(_))))
     }
 

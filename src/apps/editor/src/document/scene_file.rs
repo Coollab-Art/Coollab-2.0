@@ -6,7 +6,8 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PinAddress, PortableScene, SceneId,
+    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, Origin, PinAddress, PortableScene,
+    SceneId,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use table::AuthoredTable;
 use utils::{OptionExt, Result, user_error};
 
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
@@ -39,8 +41,20 @@ pub struct PortableNodes {
     pub wires: Vec<Wire<NodeId>>,
     /// The ones the UiNodes run, by the ids they name them by.
     pub scenes: BTreeMap<SceneId, PortableScene>,
+    /// The authored tables they run, by the ids they name them by.
+    #[serde(default)]
+    pub tables: BTreeMap<SceneId, PortableTable>,
     /// The files those scenes use.
     pub assets: BTreeMap<AssetId, PortableAsset>,
+}
+
+/// An authored table as it travels, its cells with it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PortableTable {
+    pub name: String,
+    pub origin: Option<Origin>,
+    pub table: AuthoredTable,
 }
 
 /// A file the scenes use, and where it is in the project it comes from: a
@@ -50,8 +64,7 @@ pub struct PortableNodes {
 pub struct PortableAsset {
     pub asset: Asset,
     /// `None` once the file is in the project already - unpacked from a
-    /// `.coollab-scene` - for a link, and for an authored asset, whose bytes
-    /// the asset holds.
+    /// `.coollab-scene` - and for a link.
     pub file: Option<PathBuf>,
 }
 
@@ -127,6 +140,18 @@ impl PortableNodes {
                 Some((*id, portable))
             })
             .collect();
+        let tables = scenes
+            .iter()
+            .filter_map(|id| {
+                let scene = document.scene(*id)?;
+                let portable = PortableTable {
+                    name: scene.name.clone(),
+                    origin: scene.origin.clone(),
+                    table: scene.table()?.clone(),
+                };
+                Some((*id, portable))
+            })
+            .collect();
         let assets = scenes
             .iter()
             .flat_map(|scene| document.assets_of(*scene))
@@ -136,8 +161,6 @@ impl PortableNodes {
                     AssetFile::Stored { .. } => folder.map(|folder| folder.join(asset.path(id))),
                     // Found where the link says, from the project it is added to.
                     AssetFile::Linked { .. } => None,
-                    // Its bytes are in the asset: written from them.
-                    AssetFile::Authored { .. } => None,
                 };
                 Some((id, PortableAsset { asset, file }))
             })
@@ -146,6 +169,7 @@ impl PortableNodes {
             nodes: portable,
             wires,
             scenes: file_scenes,
+            tables,
             assets,
         }
     }

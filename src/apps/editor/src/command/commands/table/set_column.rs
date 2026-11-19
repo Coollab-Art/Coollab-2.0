@@ -1,28 +1,28 @@
-use super::{edit_columns, require_column, require_column_id_free, require_column_kind};
+use super::{column_of, require_column, require_column_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::SceneId;
+use crate::document::{Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Role, SlotId, TypeKind};
-use utils::{OptionExt, Result};
+use table::Column;
+use utils::Result;
 
-/// Declare a column of a table again: rename it (its header in the CSV
-/// follows, its cells stay), retype it, or change the role it plays.
+/// Declare a column of a table again: rename it (its cells stay, its pin's
+/// id follows its name), retype it, or change the role it plays.
 /// Recompiles the table. Retyping leaves the cells as they are: one the new
 /// type does not read is reported, naming its row.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetColumn {
     pub scene: SceneId,
-    /// The column's id now.
+    /// The column's pin id now.
     #[schemars(with = "String")]
     pub column: SlotId,
-    /// Its id from now on: `column` again keeps it.
-    #[schemars(with = "String")]
-    pub new_id: SlotId,
+    /// What the user calls it from now on: its name again keeps it.
+    pub name: String,
     /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"` or `"Text"`.
     #[schemars(with = "String")]
     pub kind: TypeKind,
@@ -34,31 +34,20 @@ pub struct SetColumn {
 
 impl Command for SetColumn {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        edit_columns(ctx, self.scene, |columns, cells| {
-            let declared = columns
-                .iter_mut()
-                .find(|declared| declared.id == self.column)
-                .with_internal_context(|| format!("the table has no column `{}`", self.column))?;
-            if self.new_id != self.column {
-                cells.rename_column(&self.column, &self.new_id)?;
-                // Its header is its id now.
-                declared.label = None;
-            }
-            declared.id = self.new_id;
-            declared.kind = self.kind;
-            declared.role = self.role;
-            Ok(())
+        let column = Column {
+            name: self.name,
+            kind: self.kind,
+            role: self.role,
+            ..column_of(ctx.document, self.scene, &self.column)?.clone()
+        };
+        ctx.apply(Edit::SetColumn {
+            scene: self.scene,
+            column,
         })?;
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if self.new_id != self.column
-            && let unavailable @ Availability::Unavailable { .. } =
-                require_column_id_free(ctx, self.scene, &self.new_id)
-        {
-            return unavailable;
-        }
         match require_column_kind(self.kind) {
             Availability::Available => require_column(ctx, self.scene, &self.column),
             unavailable => unavailable,

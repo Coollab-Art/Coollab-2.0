@@ -54,13 +54,14 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
         })
         .collect();
     let file_scenes: Vec<serde_json::Value> = document
-        .file_scenes()
+        .called_scenes()
         .map(|(id, scene)| {
             json!({
                 "id": id,
                 "name": scene.name(),
                 "origin": scene.origin(),
                 "source": scene.file_source(),
+                "table": scene.table(),
             })
         })
         .collect();

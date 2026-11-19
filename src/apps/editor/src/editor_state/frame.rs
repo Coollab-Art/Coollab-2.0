@@ -128,7 +128,6 @@ impl EditorState {
         }
         self.refresh_origins();
         self.bring_in_asset_files();
-        self.clear_stale_table_statuses();
         let compile_key = self.compile_key();
         self.bringing_in_assets
             .retain(|bring_in| !bring_in.is_finished());
@@ -866,29 +865,5 @@ impl EditorState {
             .filter(|millihertz| *millihertz > 0)
             .unwrap_or(FrameBudget::DEFAULT_REFRESH_RATE_IN_MILLIHERTZ);
         self.frame_budget = FrameBudget::new(refresh_rate_in_millihertz, Some(Instant::now()));
-    }
-}
-
-impl EditorState {
-    /// Clears the status of a table's rows (`StatusKey::TableRows`, set by
-    /// the Table tab) once the table is no longer in the project, or no
-    /// longer authored: it has no rows to read. Looks again only once the
-    /// document changed.
-    fn clear_stale_table_statuses(&mut self) {
-        let revision = self.document.revision();
-        if self.table_statuses_checked_at == Some(revision) {
-            return;
-        }
-        self.table_statuses_checked_at = Some(revision);
-        let document = &self.document;
-        self.errors.replace_statuses(
-            |key| match key {
-                StatusKey::TableRows(scene) => {
-                    commands::table::authored_table(document, *scene).is_err()
-                }
-                _ => false,
-            },
-            [],
-        );
     }
 }

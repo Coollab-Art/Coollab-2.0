@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::path::PathBuf;
+use table::AuthoredTable;
 
 /// A scene as the project holds it; its graph as the canvas shows it by
 /// default.
@@ -28,8 +29,8 @@ pub struct SceneInProject<G = GraphSource> {
     pub(super) source: SceneSource<G>,
 }
 
-/// What a scene is made of: a graph is the editor's own, mergeable
-/// structure; a file's source is what its format holds, replaced whole, its
+/// What a scene is made of: a graph and a table are the editor's own,
+/// mergeable structures; a file's source is what its format holds, replaced whole, its
 /// files located at the project's assets. Generic over the form of its graph:
 /// parsed as the canvas shows it (`GraphSource`), or as the Loro document
 /// holds it, its UiNodes unparsed (`store::StoredGraph`). Not generic over
@@ -38,6 +39,7 @@ pub struct SceneInProject<G = GraphSource> {
 pub enum SceneSource<G = GraphSource> {
     Graph(G),
     File(FileSource<AssetId>),
+    Table(AuthoredTable),
 }
 
 /// A node graph the user authors, as the canvas shows it.
@@ -116,7 +118,15 @@ impl<G> SceneInProject<G> {
     pub fn graph_source(&self) -> Option<&G> {
         match &self.source {
             SceneSource::Graph(graph) => Some(graph),
-            SceneSource::File(_) => None,
+            SceneSource::File(_) | SceneSource::Table(_) => None,
+        }
+    }
+
+    /// Its table, for an authored one.
+    pub fn table(&self) -> Option<&AuthoredTable> {
+        match &self.source {
+            SceneSource::Table(table) => Some(table),
+            SceneSource::Graph(_) | SceneSource::File(_) => None,
         }
     }
 
@@ -127,10 +137,10 @@ impl<G> SceneInProject<G> {
             .unwrap_or_default()
     }
 
-    /// Whether the user brought it in, rather than authored it here or placed
-    /// it from a library: what the Project lists.
+    /// Whether the Project lists it: a scene UiNodes place - read from a file
+    /// or an authored table - not placed from a library.
     pub fn is_imported(&self) -> bool {
-        self.file_source().is_some() && !matches!(self.origin, Some(Origin::Library { .. }))
+        self.graph_source().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))
     }
 }
 
@@ -138,7 +148,7 @@ impl<G> SceneSource<G> {
     /// Its source, for a scene read from a file.
     pub fn file_source(&self) -> Option<&FileSource<AssetId>> {
         match self {
-            SceneSource::Graph(_) => None,
+            SceneSource::Graph(_) | SceneSource::Table(_) => None,
             SceneSource::File(source) => Some(source),
         }
     }

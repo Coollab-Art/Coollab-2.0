@@ -1,15 +1,16 @@
-use crate::command::commands::{add_file_scene, require_scene};
+use super::new_id;
+use crate::command::commands::require_scene;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Asset, AssetId, AuthoredNode, Edit, PortableScene, SceneNode};
+use crate::document::{AuthoredNode, Edit, SceneNode, new_scene_id};
 use crate::project::PlaceAt;
-use coollab_scenes::FileSource;
+use runtime::ColumnId;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::{SlotId, TypeKind};
-use table::{ColumnDeclaration, CsvCells, TableSource};
+use slots::TypeKind;
+use table::{AuthoredTable, Column, Row, RowId};
 use utils::Result;
 
 /// The rows a new table starts with, a cell per column, `x` then `y`.
@@ -27,30 +28,39 @@ pub struct New {
 
 impl Command for New {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let columns = vec![
-            ColumnDeclaration::new(SlotId::new("x")?, TypeKind::Number),
-            ColumnDeclaration::new(SlotId::new("y")?, TypeKind::Number),
-        ];
-        let mut cells = CsvCells::empty(&columns);
-        for (row, texts) in NEW_TABLE_ROWS.iter().enumerate() {
-            cells.insert_row(row, &columns)?;
-            for (column, text) in columns.iter().zip(texts) {
-                cells.set_cell(row, &column.id, (*text).to_owned())?;
-            }
-        }
-        let rows = AssetId::new()?;
-        ctx.apply(Edit::AddAsset {
-            id: rows,
-            asset: Asset::authored("csv", cells.to_csv()?, ctx.document.own_name()),
+        let columns = ["x", "y"]
+            .into_iter()
+            .zip(0..)
+            .map(|(name, created)| {
+                Ok(Column {
+                    id: ColumnId::from_raw(new_id()?),
+                    name: name.to_owned(),
+                    kind: TypeKind::Number,
+                    role: None,
+                    created,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let rows = NEW_TABLE_ROWS
+            .iter()
+            .map(|texts| {
+                Ok(Row {
+                    id: RowId::from_raw(new_id()?),
+                    cells: columns
+                        .iter()
+                        .zip(texts)
+                        .map(|(column, text)| (column.id, (*text).to_owned()))
+                        .collect(),
+                })
+            })
+            .collect::<Result<_>>()?;
+        let scene = new_scene_id()?;
+        ctx.apply(Edit::AddTable {
+            id: scene,
+            name: "Table".to_owned(),
+            origin: None,
+            table: AuthoredTable { columns, rows },
         })?;
-        let scene = add_file_scene(
-            ctx,
-            PortableScene {
-                name: "Table".to_owned(),
-                origin: None,
-                source: FileSource::Table(TableSource { columns, rows }),
-            },
-        )?;
         let mut node = None;
         if let Some(place_at) = self.place_at {
             let id = ctx.node_ids.mint();

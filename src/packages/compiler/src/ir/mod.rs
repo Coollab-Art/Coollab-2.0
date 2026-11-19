@@ -79,6 +79,8 @@ pub enum IrNode {
     ParseString(DtnParseString),
     // Boxed: it holds the Table it outputs, any number of columns.
     ParseCsv(Box<DtnParseCsv>),
+    // Boxed: it holds the Table it outputs, any number of columns.
+    ReadTable(Box<DtnReadTable>),
     // Boxed: 5+ fat IR pins make them much larger than the other variants.
     PlainTextToRichText(Box<DtnPlainTextToRichText>),
     MarkdownToRichText(Box<DtnMarkdownToRichText>),
@@ -159,6 +161,7 @@ macro_rules! with_node {
             IrNode::DefaultFont($node) => $body,
             IrNode::ParseString($node) => $body,
             IrNode::ParseCsv($node) => $body,
+            IrNode::ReadTable($node) => $body,
             IrNode::PlainTextToRichText($node) => $body,
             IrNode::MarkdownToRichText($node) => $body,
             IrNode::AnimateTextFall($node) => $body,
@@ -238,6 +241,7 @@ impl IrNode {
             | IrNode::DefaultFont(_)
             | IrNode::ParseString(_)
             | IrNode::ParseCsv(_)
+            | IrNode::ReadTable(_)
             | IrNode::PlainTextToRichText(_)
             | IrNode::MarkdownToRichText(_)
             | IrNode::AnimateTextFall(_)

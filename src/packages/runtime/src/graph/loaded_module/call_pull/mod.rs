@@ -1052,6 +1052,7 @@ impl<'a> CallPull<'a> {
             steps_of_call: self.steps_of_call,
             audio_capture: shared.audio_capture,
             files: shared.files,
+            tables: shared.tables,
         }
     }
 

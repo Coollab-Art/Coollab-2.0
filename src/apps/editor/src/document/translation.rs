@@ -32,7 +32,7 @@ impl Document {
                 }
             }
             // What the UiNodes run: each scene read from a file, and the
-            // revisions of its files.
+            // revisions of its files, and each authored table's columns.
             for (id, source_hash) in self.callable_scenes.source_hashes() {
                 id.hash(hasher);
                 source_hash.hash(hasher);

@@ -14,6 +14,11 @@ macro_rules! hex_id {
             pub const fn from_raw(raw: u64) -> Self {
                 Self(raw)
             }
+
+            /// Its bits: what another id derived from it is made from.
+            pub const fn raw(self) -> u64 {
+                self.0
+            }
         }
 
         impl std::fmt::Display for $name {

@@ -1,0 +1,167 @@
+use super::parsed_cells::ParsedCells;
+use crate::jobs::{Job, JobLane};
+use crate::prelude::*;
+use crate::tables::{ColumnId, TableCells, TableId};
+
+/// Reads an authored table from the simulation's tables store
+/// (`AuthoredTables`) into a Table: one column per column of `schema`, in
+/// its order, each found by its id, its cells parsed as it is stored. Keyed
+/// by the table's version (`KeyKind::TableVersion`), so an edit to the cells
+/// is read again with no recompile.
+///
+/// The schema is the module's and the cells the store's, which may be newer:
+/// a schema edit is read before the recompile it starts lands. A column the
+/// store lacks - removed since - is read as cells nobody wrote, and a table
+/// it lacks as no row, rather than failing the frames until the recompile.
+#[derive(Debug, Clone, Hash, InputPins)]
+pub struct OpReadTable {
+    pub label: Option<String>,
+    pub table: TableId,
+    pub schema: Vec<TableColumn>,
+}
+
+/// A column of a Table read from the tables store, and how its cells are
+/// stored.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TableColumn {
+    pub id: ColumnId,
+    /// What the user calls it: what an error names.
+    pub name: String,
+    /// One that [`super::csv_cell_encoding`] gives.
+    pub encoding: Encoding,
+}
+
+impl ExecuteJob for OpReadTable {
+    fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
+        let cells = ctx
+            .shared
+            .tables
+            .get(self.table)
+            .map(|(_, cells)| cells.clone());
+        let keys = (0..self.schema.len())
+            .map(|index| ctx.output_key(index))
+            .collect();
+        let schema = self.schema.clone();
+        Ok(Job {
+            name: ctx.op_label()?.to_owned(),
+            lane: JobLane::Cpu,
+            run: Box::new(move || {
+                let empty = TableCells::default();
+                Ok(
+                    read_table(cells.as_deref().unwrap_or(&empty), &schema, keys)?
+                        .into_iter()
+                        .map(Data::Buffer)
+                        .collect(),
+                )
+            }),
+        })
+    }
+}
+
+impl OpTraits for OpReadTable {
+    const TRAITS: Traits<Self> = Traits {
+        sink: false,
+        callee_output: false,
+        // A module's warm-up has no tables store: only a frame has one.
+        warmable: false,
+        reads_files: false,
+        placeholder_while_pending: |_| None,
+        keying: Keying::Kind(|op| KeyKind::TableVersion { table: op.table }),
+        config_key: |op, _| Ok(Key::of(op)),
+        audio_input_duration: |_| None,
+        unsupported: || None,
+    };
+}
+
+/// The columns of `schema` read from `cells`, the column at each index
+/// identified by the key at that index of `keys`. A user error names the
+/// row and the column of a cell that does not parse.
+fn read_table(
+    cells: &TableCells,
+    schema: &[TableColumn],
+    keys: Vec<Key>,
+) -> Result<Vec<BufferData>> {
+    schema
+        .iter()
+        .zip(keys)
+        .map(|(column, key)| {
+            let mut parsed = ParsedCells::of(column.encoding)?;
+            match cells.columns.get(&column.id) {
+                Some(texts) => {
+                    for (row, text) in texts.iter().enumerate() {
+                        parsed.push(text).with_context(|| {
+                            format!("row {}, column `{}`", row + 1, column.name)
+                        })?;
+                    }
+                }
+                None => parsed.push_initial(cells.row_count),
+            }
+            Ok(parsed.into_buffer(key))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::csv_cell_encoding;
+    use super::*;
+    use slots::TypeKind;
+
+    const WEIGHT: ColumnId = ColumnId::from_raw(1);
+    const WORD: ColumnId = ColumnId::from_raw(2);
+
+    fn column(id: ColumnId, kind: TypeKind) -> TableColumn {
+        TableColumn {
+            id,
+            name: id.to_string(),
+            encoding: csv_cell_encoding(kind).unwrap(),
+        }
+    }
+
+    fn cells(columns: &[(ColumnId, &[&str])]) -> TableCells {
+        TableCells {
+            row_count: columns.first().map_or(0, |(_, texts)| texts.len()),
+            columns: columns
+                .iter()
+                .map(|(id, texts)| (*id, texts.iter().map(|text| (*text).to_owned()).collect()))
+                .collect(),
+        }
+    }
+
+    fn read(cells: &TableCells, schema: &[TableColumn]) -> Result<Vec<BufferData>> {
+        let keys = (0..schema.len()).map(|index| Key::of(&index)).collect();
+        read_table(cells, schema, keys)
+    }
+
+    #[test]
+    fn each_column_is_read_by_its_id_in_the_schemas_order() {
+        let cells = cells(&[(WORD, &["star", "moon"]), (WEIGHT, &[" 1.5", "-2"])]);
+        let columns = read(
+            &cells,
+            &[
+                column(WEIGHT, TypeKind::Number),
+                column(WORD, TypeKind::Text),
+            ],
+        )
+        .unwrap();
+        assert_eq!(columns[0].elements::<f64>().unwrap(), [1.5, -2.0]);
+        let words: Vec<&str> = columns[1].texts().unwrap().iter().collect();
+        assert_eq!(words, ["star", "moon"]);
+    }
+
+    /// A module compiled before the column was removed still reads it:
+    /// cells nobody wrote, as many as the table has rows.
+    #[test]
+    fn a_column_the_cells_lack_reads_as_cells_nobody_wrote() {
+        let cells = cells(&[(WORD, &["star", "moon"])]);
+        let columns = read(&cells, &[column(WEIGHT, TypeKind::Integer)]).unwrap();
+        assert_eq!(columns[0].elements::<i64>().unwrap(), [0, 0]);
+    }
+
+    #[test]
+    fn a_bad_cell_is_a_user_error() {
+        let cells = cells(&[(WEIGHT, &["1", "many"])]);
+        let error = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+}

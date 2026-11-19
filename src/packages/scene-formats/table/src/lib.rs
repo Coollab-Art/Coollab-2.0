@@ -1,20 +1,23 @@
 //! A Table as a scene: no input, the Table as its output. Its source is the
-//! schema - the columns, each a member contract with its label - and the
-//! rows, a CSV file located as its holder locates it: for a table the user
-//! edits, a file the editor writes from the rows its project holds, located
-//! with no content hash, so a change to the rows is read again by the file's
-//! version with no recompile (`246-File Versions.md`); a CSV imported as it
-//! is, hashed. A change to the schema recompiles. [`CsvCells`] is what an
-//! editor edits the rows as.
+//! schema - the columns, each a member contract with its label - and where
+//! its rows are ([`TableRows`]): a CSV file located as its holder locates it,
+//! an import, or the tables store of the simulation reading it, for a table
+//! authored in an app ([`AuthoredTable`]), so an edit to its cells is read
+//! again by the table's version with no recompile. A change to the schema
+//! recompiles. [`CsvCells`] is what importing a CSV reads and exporting a
+//! table writes.
 
+mod authored;
 mod cells;
 
+pub use authored::{AuthoredTable, Column, Row, RowId, initial_cell_text};
 pub use cells::CsvCells;
 
 use compiler::data_graph::DataGraph;
-use compiler::ir::DtnConstant;
+use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
 use runtime::operations::{CsvRows, csv_cell_encoding};
+use runtime::{ColumnId, TableId};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -25,20 +28,37 @@ use slots::{
 use std::path::Path;
 use strum::IntoEnumIterator;
 use tasks::TaskContext;
-use utils::{Error, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
 /// The name the rows' file goes by in `files_by_name` and `try_map_files`,
-/// the same in every table source.
+/// the same in every table source read from a CSV.
 const ROWS_FILE_KEY: &str = "rows";
 
-/// A Table's schema and its rows, located as its holder locates them.
+/// A Table's schema and where its rows are.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TableSource<Location> {
     /// In the Table's order.
     #[schemars(with = "Vec<serde_json::Value>")]
     pub columns: Vec<ColumnDeclaration>,
-    /// A CSV whose header gives each column its id (`CsvRows`).
-    pub rows: Location,
+    pub rows: TableRows<Location>,
+}
+
+/// Where a Table's rows are.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+// A CSV's location as it is, so a source stored before authored tables
+// existed reads as it was written.
+#[serde(untagged)]
+pub enum TableRows<Location> {
+    /// A CSV whose header gives each column its id (`CsvRows`), located as
+    /// its holder locates it.
+    Csv(Location),
+    /// The table `table` of the tables store (`runtime::AuthoredTables`),
+    /// each of `columns` - a column's id, in the order of the source's
+    /// columns - read as that column.
+    Authored {
+        table: TableId,
+        columns: Vec<ColumnId>,
+    },
 }
 
 /// A column as its author declares it: its contract, a buffer of `kind`
@@ -49,7 +69,8 @@ pub struct ColumnDeclaration {
     pub kind: TypeKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
-    /// The header it was proposed from, when it differs from its id.
+    /// The header or the name it was declared from, when it differs from
+    /// its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
     // TODO(Tables) its editing spec, which picks its cell widget in the table
@@ -67,9 +88,13 @@ impl<Location> TableSource<Location> {
         self.columns.iter().any(|column| column.id == *id)
     }
 
-    /// Its one file, by name.
+    /// Its file, by name: none for an authored table.
     pub fn files_by_name(&self) -> impl Iterator<Item = (&str, &Location)> {
-        std::iter::once((ROWS_FILE_KEY, &self.rows))
+        let file = match &self.rows {
+            TableRows::Csv(location) => Some((ROWS_FILE_KEY, location)),
+            TableRows::Authored { .. } => None,
+        };
+        file.into_iter()
     }
 
     /// The same source, its file located where `locate` says from its name
@@ -78,31 +103,40 @@ impl<Location> TableSource<Location> {
         &self,
         mut locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
     ) -> std::result::Result<TableSource<To>, E> {
+        let rows = match &self.rows {
+            TableRows::Csv(location) => TableRows::Csv(locate(ROWS_FILE_KEY, location)?),
+            TableRows::Authored { table, columns } => TableRows::Authored {
+                table: *table,
+                columns: columns.clone(),
+            },
+        };
         Ok(TableSource {
             columns: self.columns.clone(),
-            rows: locate(ROWS_FILE_KEY, &self.rows)?,
+            rows,
         })
     }
 
-    /// Its output: a Table of the columns a CSV can hold. Also why each
-    /// other column is left out.
-    fn table(&self) -> Result<(OutputSlotContract, Vec<Error>)> {
+    /// Its output: a Table of the columns a table can hold, and the index of
+    /// each of them in `columns`. Also why each other column is left out.
+    fn table(&self) -> Result<(OutputSlotContract, Vec<usize>, Vec<Error>)> {
         let mut left_out = Vec::new();
-        let columns = self
-            .columns
-            .iter()
-            .filter_map(|column| match column.contract() {
-                Ok(contract) => Some(contract),
+        let mut kept = Vec::new();
+        let mut contracts = Vec::new();
+        for (index, column) in self.columns.iter().enumerate() {
+            match column.contract() {
+                Ok(contract) => {
+                    kept.push(index);
+                    contracts.push(contract);
+                }
                 Err(error) => {
                     left_out.push(error.context(format!("the column `{}` is left out", column.id)));
-                    None
                 }
-            })
-            .collect();
-        let table = BundleContract::new(columns, true).context("reading the table's columns")?;
+            }
+        }
+        let table = BundleContract::new(contracts, true).context("reading the table's columns")?;
         let output = OutputSlotContract::bundle(SlotId::new("table")?, table)
             .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
-        Ok((output, left_out))
+        Ok((output, kept, left_out))
     }
 }
 
@@ -117,7 +151,7 @@ impl ColumnDeclaration {
         }
     }
 
-    /// Errs on a kind a CSV column can't hold yet.
+    /// Errs on a kind a table column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
         let contract = OutputSlotContract::new(
             self.id.clone(),
@@ -128,6 +162,11 @@ impl ColumnDeclaration {
             Some(role) => contract.with_role(role.clone()),
             None => contract,
         })
+    }
+
+    /// What it is called to the user: its label, or its id.
+    pub fn name(&self) -> &str {
+        self.label.as_deref().unwrap_or(self.id.as_str())
     }
 }
 
@@ -152,18 +191,18 @@ impl SceneFormat for TableSource<FileOnDisk> {
             columns: propose_columns(&bytes)
                 .with_context(|| format!("reading the table '{}'", path.display()))?,
             // As `FileOnDisk::hashed` would, without reading the file again.
-            rows: FileOnDisk {
+            rows: TableRows::Csv(FileOnDisk {
                 path: path.to_owned(),
                 content_hash: Some(utils::stable_hash_of_bytes(&bytes)),
-            },
+            }),
         })
     }
 
-    /// A column of a kind a CSV can't hold (none of `COLUMN_KINDS`, from a
+    /// A column of a kind a table can't hold (none of `COLUMN_KINDS`, from a
     /// project written by hand) is left out, with a warning: the others still
     /// load.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        let (table, left_out) = self.table()?;
+        let (table, _, left_out) = self.table()?;
         Ok((
             Interface {
                 inputs: Vec::new(),
@@ -173,24 +212,43 @@ impl SceneFormat for TableSource<FileOnDisk> {
         ))
     }
 
-    /// `scene_name` labels the load. Quick: the rows are read when the
+    /// `scene_name` labels the read. Quick: the rows are read when the
     /// module runs.
     async fn build_graph(
         &self,
         scene_name: &str,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
-        let (table, _) = self.table()?;
+        let (table, kept, _) = self.table()?;
         let SlotType::Bundle { bundle, .. } = table.slot_type() else {
             return Err(internal_error!("a Table is not a Bundle"));
         };
         let mut graph = DataGraph::new();
-        let path = graph.add_node(DtnConstant::new(PathValue::new(self.rows.path.clone())));
-        let mut load = DtnLoadCsv::new(bundle)?;
-        load.label = Some(scene_name.to_owned());
-        load.content_hash = self.rows.content_hash;
-        load.path.connect(path);
-        let table = graph.add_node(load);
+        let table = match &self.rows {
+            TableRows::Csv(file) => {
+                let path = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
+                let mut load = DtnLoadCsv::new(bundle)?;
+                load.label = Some(scene_name.to_owned());
+                load.content_hash = file.content_hash;
+                load.path.connect(path);
+                graph.add_node(load)
+            }
+            TableRows::Authored { table, columns } => {
+                let read_as = kept
+                    .iter()
+                    .map(|&index| {
+                        let id = columns.get(index).with_internal_context(|| {
+                            format!("the table {table} names no id for its column {index}")
+                        })?;
+                        let name = self.columns.get(index).map_or("", ColumnDeclaration::name);
+                        Ok((*id, name.to_owned()))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let mut read = DtnReadTable::new(*table, bundle, &read_as)?;
+                read.label = Some(scene_name.to_owned());
+                graph.add_node(read)
+            }
+        };
         graph.set_output(table);
         Ok((graph, Vec::new()))
     }
@@ -239,10 +297,10 @@ mod tests {
     fn source(columns: Vec<ColumnDeclaration>) -> TableSource<FileOnDisk> {
         TableSource {
             columns,
-            rows: FileOnDisk {
+            rows: TableRows::Csv(FileOnDisk {
                 path: "table.csv".into(),
                 content_hash: None,
-            },
+            }),
         }
     }
 
@@ -321,6 +379,32 @@ mod tests {
         assert_eq!(read, source);
     }
 
+    /// A CSV source keeps the form it was stored in before tables were
+    /// authored, and an authored one reads back as one.
+    #[test]
+    fn where_the_rows_are_round_trips_through_json() {
+        let stored = r#"{"columns": [], "rows": {"path": "t.csv", "content_hash": null}}"#;
+        let read: TableSource<FileOnDisk> = serde_json::from_str(stored).unwrap();
+        assert!(matches!(read.rows, TableRows::Csv(_)));
+
+        let authored = TableSource::<FileOnDisk> {
+            columns: columns(
+                "x
+1
+",
+            ),
+            rows: TableRows::Authored {
+                table: TableId::from_raw(3),
+                columns: vec![ColumnId::from_raw(4)],
+            },
+        };
+        let json = serde_json::to_string(&authored).unwrap();
+        assert_eq!(
+            serde_json::from_str::<TableSource<FileOnDisk>>(&json).unwrap(),
+            authored
+        );
+    }
+
     #[test]
     fn reading_a_csv_file_proposes_its_schema_and_hashes_its_rows() {
         let folder = tempfile::tempdir().unwrap();
@@ -329,6 +413,12 @@ mod tests {
         assert!(TableSource::<FileOnDisk>::recognizes(&path));
         let source = TableSource::<FileOnDisk>::read(&path).unwrap();
         assert_eq!(source.columns.len(), 2);
-        assert!(source.rows.content_hash.is_some());
+        assert!(matches!(
+            source.rows,
+            TableRows::Csv(FileOnDisk {
+                content_hash: Some(_),
+                ..
+            })
+        ));
     }
 }

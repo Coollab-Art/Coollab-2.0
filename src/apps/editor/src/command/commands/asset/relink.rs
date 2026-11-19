@@ -33,8 +33,6 @@ impl Command for Relink {
                 let previous = match &file.file {
                     AssetFile::Linked { absolute, .. } => absolute.clone(),
                     AssetFile::Stored { .. } => file.copy_from.clone()?,
-                    // Written again from the document, never missing.
-                    AssetFile::Authored { .. } => return None,
                 };
                 Some((*asset, previous.file_name()?.to_owned()))
             })

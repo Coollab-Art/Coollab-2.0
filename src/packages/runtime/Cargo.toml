@@ -26,6 +26,7 @@ pastey = {workspace = true}
 pollster = {workspace = true}
 raw-window-handle = {workspace = true}
 realfft = {workspace = true}
+schemars = {workspace = true}
 serde = {workspace = true, features = ["derive"]}
 siphasher = {workspace = true}
 strum = {workspace = true, features = ["derive"]}

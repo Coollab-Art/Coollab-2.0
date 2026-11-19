@@ -1,13 +1,16 @@
-//! The `CallableScene` of each scene read from a file, which the UiNodes
-//! placing it call: derived from the scene's source and the assets it reads,
-//! never stored. Derived again when either changes, so an image relinked
-//! under an ISF is read anew, and the scene compiles again the next time a
-//! graph placing it is built.
+//! The `CallableScene` of each scene read from a file, or authored table,
+//! which the UiNodes placing it call: derived from the scene's source and the
+//! assets it reads - a table's columns, never its cells - never stored.
+//! Derived again when either changes, so an image relinked under an ISF is
+//! read anew, and the scene compiles again the next time a graph placing it
+//! is built.
 
 use super::store::StoredScene;
-use super::{Asset, AssetId, SceneId};
+use super::{Asset, AssetId, SceneId, SceneSource};
 use coollab_scenes::FileSource;
+use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use utils::{Result, internal_error, session_hash_with};
@@ -82,9 +85,12 @@ pub(super) fn refresh_callable_scenes(
 ) -> BTreeSet<SceneId> {
     let mut changed = remove_gone_scenes(callable_scenes, stored);
     for (id, scene) in stored {
-        let Some(source) = scene.file_source() else {
-            continue;
+        let source = match &scene.source {
+            SceneSource::File(source) => Cow::Borrowed(source),
+            SceneSource::Table(table) => Cow::Owned(FileSource::Table(table.source(table_id(*id)))),
+            SceneSource::Graph(_) => continue,
         };
+        let source = source.as_ref();
         let source_hash = source_hash(&scene.name, source, assets);
         if callable_scenes
             .get(*id)
@@ -99,7 +105,7 @@ pub(super) fn refresh_callable_scenes(
 }
 
 /// Removes from `callable_scenes` the scenes `stored` no longer holds as
-/// read from a file, and returns their ids.
+/// read from a file or a table, and returns their ids.
 fn remove_gone_scenes(
     callable_scenes: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,
@@ -109,8 +115,7 @@ fn remove_gone_scenes(
         .filter(|id| {
             stored
                 .get(id)
-                .and_then(|scene| scene.file_source())
-                .is_none()
+                .is_none_or(|scene| scene.graph_source().is_some())
         })
         .collect();
     for id in &gone {
@@ -128,4 +133,9 @@ pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
     let mut callable_scenes = CallableScenes::new();
     refresh_callable_scenes(&mut callable_scenes, &scenes, &assets);
     Ok(callable_scenes)
+}
+
+/// The id the tables store knows the authored table `scene` by.
+pub fn table_id(scene: SceneId) -> TableId {
+    TableId::from_raw(scene.raw())
 }

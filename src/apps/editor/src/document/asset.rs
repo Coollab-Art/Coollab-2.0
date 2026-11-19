@@ -38,13 +38,6 @@ pub struct Asset {
 pub enum AssetFile {
     /// In the project's [`ASSETS_FOLDER`], named after its id.
     Stored { extension: String },
-    /// Authored in the editor - a table's rows - so the document holds its
-    /// bytes, as `text`: an edit to it is undone and synced like any other,
-    /// and the editor writes it into [`ASSETS_FOLDER`] under its id
-    /// (`project::BringInAssetFiles`). It has no content hash, so the runtime
-    /// reads its file by version: a change to it reaches what reads it with
-    /// no recompile (`246-File Versions.md`).
-    Authored { extension: String, text: String },
     /// Left where it was: relative to the project's folder, which is what
     /// travels with a shared folder, and absolute for when that doesn't
     /// resolve - on the machine `linked_on`, which linked it, and copies it
@@ -62,25 +55,11 @@ pub enum AssetFile {
 }
 
 impl Asset {
-    /// Authored in the editor as `text`, a file of `extension`, by `by`.
-    pub fn authored(extension: &str, text: String, by: Option<String>) -> Self {
-        Asset {
-            file: AssetFile::Authored {
-                extension: extension.to_owned(),
-                text,
-            },
-            copy_from: None,
-            content_hash: None,
-            revision: 0,
-            refreshed_by: by,
-        }
-    }
-
     /// Where its file is, relative to the project's folder: what the runtime
     /// reads.
     pub fn path(&self, id: AssetId) -> PathBuf {
         match &self.file {
-            AssetFile::Stored { extension } | AssetFile::Authored { extension, .. } => {
+            AssetFile::Stored { extension } => {
                 Path::new(ASSETS_FOLDER).join(format!("{id}.{extension}"))
             }
             AssetFile::Linked { relative, .. } => relative.clone(),

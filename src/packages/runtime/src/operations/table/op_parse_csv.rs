@@ -1,7 +1,8 @@
 use super::csv_reading::CsvRows;
+use super::parsed_cells::ParsedCells;
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
-use slots::{IntWidth, SlotId};
+use slots::SlotId;
 
 /// Parses a CSV file's bytes into a Table: one column per column of
 /// `schema`, in its order, each read from the CSV column whose header
@@ -90,52 +91,6 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
         .zip(keys)
         .map(|((_, _, cells), key)| cells.into_buffer(key))
         .collect())
-}
-
-/// The cells of one column parsed so far, stored as its encoding says.
-enum ParsedCells {
-    Numbers(Vec<f64>),
-    Integers(Vec<i64>),
-    Texts(TextColumnBuilder),
-}
-
-impl ParsedCells {
-    /// Errs on an encoding [`super::csv_cell_encoding`] never gives.
-    fn of(encoding: Encoding) -> Result<Self> {
-        match encoding {
-            Encoding::Number(FloatWidth::F64) => Ok(ParsedCells::Numbers(Vec::new())),
-            Encoding::Integer(IntWidth::I64) => Ok(ParsedCells::Integers(Vec::new())),
-            Encoding::Text => Ok(ParsedCells::Texts(TextColumnBuilder::new())),
-            encoding => Err(internal_error!(
-                "a CSV column stored as {encoding:?}, which `csv_cell_encoding` never gives"
-            )),
-        }
-    }
-
-    fn push(&mut self, cell: &str) -> Result<()> {
-        match self {
-            ParsedCells::Numbers(numbers) => numbers.push(
-                cell.parse::<f64>()
-                    .with_context(|| format!("`{cell}` is not a number"))
-                    .fix("write a number in that cell")?,
-            ),
-            ParsedCells::Integers(integers) => integers.push(
-                cell.parse::<i64>()
-                    .with_context(|| format!("`{cell}` is not a whole number"))
-                    .fix("write a whole number in that cell")?,
-            ),
-            ParsedCells::Texts(texts) => texts.push(cell),
-        }
-        Ok(())
-    }
-
-    fn into_buffer(self, key: Key) -> BufferData {
-        match self {
-            ParsedCells::Numbers(numbers) => BufferData::from_cpu(key, numbers),
-            ParsedCells::Integers(integers) => BufferData::from_cpu(key, integers),
-            ParsedCells::Texts(texts) => BufferData::from_texts(key, texts.build()),
-        }
-    }
 }
 
 #[cfg(test)]
