@@ -22,6 +22,8 @@ pub struct DtnForEachColumn {
     /// Its one input pin takes the column, its one output is what it makes
     /// of it.
     body: Box<dyn ErasedDataNode>,
+    /// What `table` holds.
+    table_bundle: Bundle,
     /// What it gathers: a member per column.
     gathered: Bundle,
 }
@@ -69,12 +71,14 @@ impl DtnForEachColumn {
             .collect();
         let gathered = Bundle::new(gathered, bundle.has_shared_extent())
             .context("running a node on each column of a Table")?;
+        let table_bundle = bundle.clone();
         let mut table_pin = InputPin::new_typed("table", table_type.clone());
         table_pin.connect(table)?;
         Ok(Self {
             label: None,
             table: table_pin,
             body: Box::new(body),
+            table_bundle,
             gathered,
         })
     }
@@ -95,15 +99,11 @@ impl TypedDataNode for DtnForEachColumn {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
-        let Some(SlotType::Bundle { bundle, .. }) = self.table.data_type().as_slot().cloned()
-        else {
-            return Err(internal_error!("a Table pin holds no Bundle"));
-        };
         let mut gathered = DtnBundle::new(self.gathered.clone());
         gathered.label = self.label.clone();
         for member in self.gathered.members() {
             let column = {
-                let mut column = DtnBundleMember::new(bundle.clone(), &member.id)?;
+                let mut column = DtnBundleMember::new(self.table_bundle.clone(), &member.id)?;
                 column.bundle.connect(table.clone())?;
                 graph.add_node(column)
             };

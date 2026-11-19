@@ -21,11 +21,13 @@ use super::*;
 use crate::Callee;
 use crate::pin::{self, TypedAtConstruction};
 use runtime::operations::AuthoredId;
-use slots::{Role, SlotType};
+use slots::{Role, SlotType, leaf_ranges};
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::rc::Rc;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, internal_error};
 
@@ -92,7 +94,7 @@ fn codegen_function(
                 parts.len()
             ));
         }
-        for (from, data_type) in parts.into_iter().zip(data_types) {
+        for (from, data_type) in parts.iter().zip(data_types) {
             codegen.out.outputs.push(FunctionOutput { from, data_type });
         }
     }
@@ -126,7 +128,7 @@ pub(crate) struct Codegen<'a> {
     nodes: &'a [IrNode],
     /// What each node already lowered to: a producer feeding several
     /// consumers lowers once.
-    generated: HashMap<NodeIndex, GeneratedNode>,
+    generated: HashMap<NodeIndex, Lowered>,
     out: Function,
     /// Where the functions this unit calls are linked.
     builder: &'a mut ModuleBuilder,
@@ -152,7 +154,89 @@ pub(crate) enum GeneratedNode {
     Operand(Operand),
     /// A Bundle, which the runtime never sees: its simple parts' operands,
     /// in the order of `SlotType::leaves`.
-    Parts(Vec<Operand>),
+    Parts(Rc<[Operand]>),
+}
+
+/// A `GeneratedNode` as its readers find it: an op with where its node's
+/// outputs' parts sit among the op's, computed once.
+#[derive(Clone)]
+enum Lowered {
+    Operation(OpIndex, OpOutputs),
+    Operand(Operand),
+    Parts(Rc<[Operand]>),
+}
+
+/// Where the parts of an op's node's outputs sit among the op's outputs: an
+/// output after a Bundle starts past all of the Bundle's.
+#[derive(Clone)]
+enum OpOutputs {
+    /// No output is a Bundle: each is one part, at its own index.
+    OnePartEach { count: usize },
+    /// By output, its parts.
+    Parts(Rc<[Range<usize>]>),
+}
+
+impl OpOutputs {
+    // TODO(Slots) verify that each op outputs as many parts as its node's
+    // output specs hold, once an op can say how many it outputs (an
+    // `OpTraits` property): a node and its op that disagree shift every
+    // output after the first mismatch.
+    fn of(node: &IrNode) -> Self {
+        let specs = node.output_pin_specs();
+        let has_a_bundle = specs
+            .iter()
+            .any(|spec| matches!(spec.data_type, DataType::Slot(SlotType::Bundle { .. })));
+        if !has_a_bundle {
+            return OpOutputs::OnePartEach { count: specs.len() };
+        }
+        OpOutputs::Parts(
+            leaf_ranges(specs.iter().map(|spec| leaf_count(&spec.data_type))).collect(),
+        )
+    }
+
+    /// The parts of its output `output`.
+    fn parts(&self, output: usize) -> Option<Range<usize>> {
+        match self {
+            OpOutputs::OnePartEach { count } => (output < *count).then(|| output..output + 1),
+            OpOutputs::Parts(parts) => parts.get(output).cloned(),
+        }
+    }
+}
+
+/// The operands of one output's parts (`Codegen::output_parts`).
+pub(crate) enum OutputParts {
+    /// These outputs of an op.
+    Op {
+        op: OpIndex,
+        outputs: Range<usize>,
+    },
+    Operand(Operand),
+    Parts(Rc<[Operand]>),
+}
+
+impl OutputParts {
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            OutputParts::Op { outputs, .. } => outputs.len(),
+            OutputParts::Operand(_) => 1,
+            OutputParts::Parts(parts) => parts.len(),
+        }
+    }
+
+    pub(crate) fn get(&self, index: usize) -> Option<Operand> {
+        match self {
+            OutputParts::Op { op, outputs } => (index < outputs.len()).then(|| Operand::Op {
+                op: *op,
+                output: outputs.start + index,
+            }),
+            OutputParts::Operand(operand) => (index == 0).then_some(*operand),
+            OutputParts::Parts(parts) => parts.get(index).copied(),
+        }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Operand> + '_ {
+        (0..self.len()).filter_map(|index| self.get(index))
+    }
 }
 
 /// The data types of `data_type`'s simple parts (`SlotType::leaves`): itself
@@ -160,9 +244,9 @@ pub(crate) enum GeneratedNode {
 pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
     match data_type {
         DataType::Slot(slot_type @ SlotType::Bundle { .. }) => slot_type
-            .leaves()
+            .leaf_types()
             .into_iter()
-            .map(|(_, simple)| DataType::Slot(simple.into()))
+            .map(|simple| DataType::Slot(simple.into()))
             .collect(),
         DataType::Slot(SlotType::Simple(_)) | DataType::Plumbing { .. } => {
             vec![data_type.clone()]
@@ -206,7 +290,7 @@ impl Codegen<'_> {
             .enumerate()
             .map(|(offset, part)| self.parameter(first + offset, part, None))
             .collect::<Result<Vec<_>>>()?;
-        Ok(GeneratedNode::Parts(parts))
+        Ok(GeneratedNode::Parts(parts.into()))
     }
 
     /// The function's parameter `index`, which the caller passes as a
@@ -278,19 +362,19 @@ impl Codegen<'_> {
 
     /// What a simple pin wired to `output` reads.
     fn resolve_simple_output(&mut self, output: OutputPinAddress) -> Result<Operand> {
-        match self.output_parts(output)?.as_slice() {
-            [operand] => Ok(*operand),
-            parts => Err(internal_error!(
-                "a simple pin reads an output of {} parts",
-                parts.len()
+        let parts = self.output_parts(output)?;
+        match (parts.len(), parts.get(0)) {
+            (1, Some(operand)) => Ok(operand),
+            (count, _) => Err(internal_error!(
+                "a simple pin reads an output of {count} parts"
             )),
         }
     }
 
     /// What the parts of a Bundle `pin` asks, or the one a simple pin does,
     /// read: picked from its producer's parts, member by member, as `connect`
-    /// matched them (`SlotType::leaves_standing_for`), in the order of the
-    /// pin's own parts. A member the pin does not ask is not read.
+    /// matched them (`SlotType::matched_leaves`), in the order of the pin's
+    /// own parts. A member the pin does not ask is not read.
     pub(crate) fn resolve_input_parts(&mut self, pin: &dyn InputPinView) -> Result<Vec<Operand>> {
         let from = pin
             .from()
@@ -299,10 +383,10 @@ impl Codegen<'_> {
         let Some(wanted_slot @ SlotType::Bundle { .. }) = wanted.as_slot() else {
             return Ok(vec![self.resolve_simple_output(from)?]);
         };
-        let produced = self.output_data_type(from)?;
-        let standing_for = produced
+        let produced = output_spec(self.nodes, from)?.data_type;
+        let matched = produced
             .as_slot()
-            .and_then(|slot_type| slot_type.leaves_standing_for(wanted_slot))
+            .and_then(|slot_type| slot_type.matched_leaves(wanted_slot))
             .with_internal_context(|| {
                 format!(
                     "the pin '{}' asks a {wanted:?}, which its producer's {produced:?} does not hold",
@@ -310,12 +394,11 @@ impl Codegen<'_> {
                 )
             })?;
         let parts = self.output_parts(from)?;
-        standing_for
+        matched
             .into_iter()
-            .map(|index| {
+            .map(|leaf| {
                 parts
-                    .get(index)
-                    .copied()
+                    .get(leaf.produced_index)
                     .internal_context("a Bundle part out of its producer's")
             })
             .collect()
@@ -323,83 +406,53 @@ impl Codegen<'_> {
 
     /// Every part of the output at `pin`: one operand unless it is a
     /// Bundle.
-    fn output_parts(&mut self, pin: OutputPinAddress) -> Result<Vec<Operand>> {
+    fn output_parts(&mut self, pin: OutputPinAddress) -> Result<OutputParts> {
         match self.resolve_node(pin.node)? {
-            GeneratedNode::Operation(op) => {
-                // An op's outputs are its node's outputs' parts, in order: an
-                // output after a Bundle starts past all of the Bundle's.
-                // TODO(Slots) verify that each op outputs as many parts as its
-                // node's output specs hold, once an op can say how many it
-                // outputs (an `OpTraits` property): a node and its op that
-                // disagree shift every output after the first mismatch.
-                let specs = self.output_specs(pin.node)?;
-                let count = specs
-                    .get(pin.output)
-                    .map(|spec| leaf_count(&spec.data_type))
-                    .with_internal_context(|| {
-                        format!("no output {} at {:?}", pin.output, pin.node)
-                    })?;
-                let first: usize = specs
-                    .iter()
-                    .take(pin.output)
-                    .map(|spec| leaf_count(&spec.data_type))
-                    .sum();
-                Ok((first..first + count)
-                    .map(|output| Operand::Op { op, output })
-                    .collect())
+            Lowered::Operation(op, outputs) => {
+                let outputs = outputs.parts(pin.output).with_internal_context(|| {
+                    format!("no output {} at {:?}", pin.output, pin.node)
+                })?;
+                Ok(OutputParts::Op { op, outputs })
             }
-            GeneratedNode::Operand(operand) => {
+            Lowered::Operand(operand) => {
                 if pin.output != 0 {
                     return Err(internal_error!(
                         "an operand is addressed at output {}",
                         pin.output
                     ));
                 }
-                Ok(vec![operand])
+                Ok(OutputParts::Operand(operand))
             }
-            GeneratedNode::Parts(parts) => {
+            Lowered::Parts(parts) => {
                 if pin.output != 0 {
                     return Err(internal_error!(
                         "a Bundle is addressed at output {}",
                         pin.output
                     ));
                 }
-                Ok(parts)
+                Ok(OutputParts::Parts(parts))
             }
         }
-    }
-
-    fn output_specs(&self, node: NodeIndex) -> Result<Vec<OutputPinSpec>> {
-        Ok(self
-            .nodes
-            .get(node.0)
-            .with_internal_context(|| format!("no node at {node:?}"))?
-            .output_pin_specs())
-    }
-
-    /// The data type of the output at `pin`.
-    fn output_data_type(&self, pin: OutputPinAddress) -> Result<DataType> {
-        self.output_specs(pin.node)?
-            .into_iter()
-            .nth(pin.output)
-            .map(|spec| spec.data_type)
-            .with_internal_context(|| format!("no output {} at {:?}", pin.output, pin.node))
     }
 
     /// The node at `index`, lowered the first time it is asked for. This is
     /// where the operation/operand distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`.
-    fn resolve_node(&mut self, index: NodeIndex) -> Result<GeneratedNode> {
-        if let Some(generated) = self.generated.get(&index) {
-            return Ok(generated.clone());
+    fn resolve_node(&mut self, index: NodeIndex) -> Result<Lowered> {
+        if let Some(lowered) = self.generated.get(&index) {
+            return Ok(lowered.clone());
         }
         let nodes = self.nodes;
         let node = nodes
             .get(index.0)
             .with_internal_context(|| format!("no node at {index:?}"))?;
-        let generated = node.lower(self)?;
-        self.generated.insert(index, generated.clone());
-        Ok(generated)
+        let lowered = match node.lower(self)? {
+            GeneratedNode::Operation(op) => Lowered::Operation(op, OpOutputs::of(node)),
+            GeneratedNode::Operand(operand) => Lowered::Operand(operand),
+            GeneratedNode::Parts(parts) => Lowered::Parts(parts),
+        };
+        self.generated.insert(index, lowered.clone());
+        Ok(lowered)
     }
 
     /// Declares `state` on the function, its initial generator linked as a

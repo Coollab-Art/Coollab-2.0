@@ -462,9 +462,8 @@ pub(super) struct CallMemory {
 }
 
 impl CallMemory {
-    /// One of a function of `op_count` ops and `output_count` outputs, which
-    /// kept nothing yet.
-    pub(super) fn new(op_count: usize, output_count: usize) -> Self {
+    /// One of a function of `op_count` ops, which kept nothing yet.
+    pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
             last_output_keys: vec![None; op_count],
@@ -472,7 +471,7 @@ impl CallMemory {
             reused_in_step: None,
             leaf_keys: None,
             settled: false,
-            settled_outputs: WantedOutputs::none(output_count),
+            settled_outputs: WantedOutputs::none(),
             keys_in_last_step: vec![None; op_count],
         }
     }

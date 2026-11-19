@@ -35,6 +35,7 @@ use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPinAddress, OutputPinSpec, OutputPins,
 };
 use runtime::operations::prelude::*;
+use utils::{OptionExt, Result};
 
 /// Every node in the editable IR - operations and sources alike, with no
 /// distinction between them (that is `codegen`'s job: operations become ordered
@@ -275,6 +276,17 @@ impl DataNode for IrNode {
     fn output_pin_specs(&self) -> Vec<OutputPinSpec> {
         with_node!(self, node => node.output_pin_specs())
     }
+}
+
+/// The spec of the output `from` names among `nodes`.
+pub(crate) fn output_spec(nodes: &[IrNode], from: OutputPinAddress) -> Result<OutputPinSpec> {
+    nodes
+        .get(from.node.0)
+        .with_internal_context(|| format!("no node at {:?}", from.node))?
+        .output_pin_specs()
+        .into_iter()
+        .nth(from.output)
+        .with_internal_context(|| format!("no output {} at {:?}", from.output, from.node))
 }
 
 /// Erasure into the `IrNode` enum - how an *atomic* node reaches the graph's

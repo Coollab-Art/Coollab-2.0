@@ -75,9 +75,9 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
 fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     match data_type.as_slot() {
         Some(slot_type @ SlotType::Bundle { .. }) => slot_type
-            .leaves()
+            .leaf_types()
             .iter()
-            .any(|(_, leaf)| leaf.shape() == Shape::Image),
+            .any(|leaf| leaf.shape() == Shape::Image),
         Some(SlotType::Simple(_)) | None => false,
     }
 }

@@ -456,7 +456,7 @@ impl Lower for DtnBundle {
         for member in &self.members {
             parts.extend(codegen.resolve_input_parts(member)?);
         }
-        Ok(GeneratedNode::Parts(parts))
+        Ok(GeneratedNode::Parts(parts.into()))
     }
 }
 
@@ -481,7 +481,7 @@ impl Lower for DtnBundleMember {
             .internal_context("a Bundle member's parts out of its Bundle's")?;
         Ok(match (&member.slot_type, parts) {
             (SlotType::Simple(_), [operand]) => GeneratedNode::Operand(*operand),
-            _ => GeneratedNode::Parts(parts.to_vec()),
+            _ => GeneratedNode::Parts(parts.into()),
         })
     }
 }

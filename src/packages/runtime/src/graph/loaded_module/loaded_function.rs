@@ -9,8 +9,9 @@ use super::state::CallMemory;
 use crate::graph::keying::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
 use crate::prelude::*;
-use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
+use std::sync::Mutex;
+use utils::lock;
 
 #[derive(Debug)]
 pub(super) struct LoadedFunction {
@@ -53,30 +54,6 @@ impl LoadedFunction {
         self.retentions[op.0]
     }
 
-    /// Whether a pull in `scope`, computing the `wanted` outputs, wants
-    /// `root`, one of the function's roots: a step wants its sinks and the
-    /// ops of the wanted outputs, a tick its sinks alone, a render those
-    /// outputs' ops alone.
-    pub(super) fn is_wanted_root(
-        &self,
-        root: OpIndex,
-        scope: PullScope,
-        wanted: &WantedOutputs,
-    ) -> bool {
-        let is_sink = self.function.operations[root.0].is_sink();
-        let is_wanted_output = || {
-            self.function
-                .output_pins()
-                .enumerate()
-                .any(|(output, from)| wanted.contains(output) && from.op() == Some(root))
-        };
-        match scope {
-            PullScope::Step => is_sink || is_wanted_output(),
-            PullScope::Tick => is_sink,
-            PullScope::Render => is_wanted_output(),
-        }
-    }
-
     /// Every one of its outputs: what its driver reads of the entry.
     pub(super) fn all_outputs(&self) -> WantedOutputs {
         WantedOutputs::all(self.function.outputs.len())
@@ -84,47 +61,118 @@ impl LoadedFunction {
 
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
-        CallMemory::new(self.function.operations.len(), self.function.outputs.len())
+        CallMemory::new(self.function.operations.len())
     }
 }
 
 /// Which of a function's outputs a pull of it computes, by index: those its
 /// caller reads, every one at the entry, which its driver reads. The ops only
-/// an output not wanted reaches are not decided.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct WantedOutputs(Vec<bool>);
+/// an output not wanted reaches are not decided. One bit per output, of at
+/// most [`Self::MAX`] outputs (`Self::verify_count`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct WantedOutputs(u64);
 
 impl WantedOutputs {
+    /// The most outputs a function may have.
+    const MAX: usize = u64::BITS as usize;
+
     /// Each of a function's `count` outputs.
     pub(super) fn all(count: usize) -> Self {
-        Self(vec![true; count])
+        Self::from_predicate(count, |_| true)
     }
 
     /// Of a function's `count` outputs, those `is_wanted` accepts.
     pub(super) fn from_predicate(count: usize, is_wanted: impl Fn(usize) -> bool) -> Self {
-        Self((0..count).map(is_wanted).collect())
+        Self(
+            (0..count.min(Self::MAX))
+                .filter(|&output| is_wanted(output))
+                .fold(0, |bits, output| bits | 1 << output),
+        )
     }
 
-    /// None of a function's `count` outputs.
-    pub(super) fn none(count: usize) -> Self {
-        Self(vec![false; count])
+    pub(super) fn none() -> Self {
+        Self(0)
     }
 
-    pub(super) fn contains(&self, output: usize) -> bool {
-        self.0.get(output) == Some(&true)
+    pub(super) fn contains(self, output: usize) -> bool {
+        output < Self::MAX && self.0 & 1 << output != 0
     }
 
     /// Each output `other` wants, it wants too.
-    pub(super) fn covers(&self, other: &WantedOutputs) -> bool {
-        other.indices().all(|output| self.contains(output))
+    pub(super) fn covers(self, other: WantedOutputs) -> bool {
+        other.0 & !self.0 == 0
     }
 
-    fn is_all(&self) -> bool {
-        self.0.iter().all(|&wanted| wanted)
+    fn indices(self) -> impl Iterator<Item = usize> {
+        (0..Self::MAX).filter(move |&output| self.contains(output))
     }
 
-    fn indices(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.0.len()).filter(|&output| self.0[output])
+    /// A function of `count` outputs fits a set of them: our bug otherwise,
+    /// as only our code builds functions.
+    fn verify_count(count: usize) -> Result<()> {
+        if count > Self::MAX {
+            return Err(internal_error!(
+                "a function has {count} outputs, more than the {} a call chooses among",
+                Self::MAX
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// What a pull in one scope, computing some of the function's outputs, runs
+/// of it: computed once per scope and set of outputs
+/// (`FunctionAnalysis::masks`).
+#[derive(Debug)]
+pub(super) struct PullMasks {
+    /// By op, whether the pull decides it: those its scope reaches from
+    /// what it wants.
+    pub(super) decided: Box<[bool]>,
+    /// By op, whether it is a root the pull wants: a step wants the sinks
+    /// and the ops of the wanted outputs, a tick the sinks alone, a render
+    /// those outputs' ops alone.
+    pub(super) wanted_roots: Box<[bool]>,
+}
+
+/// What `PullMasks` are derived from, past the step half.
+#[derive(Debug)]
+struct OutputReach {
+    /// By output, the ops it depends on.
+    reachable_by_output: Vec<Vec<bool>>,
+    /// By output, the op it returns an output of.
+    output_ops: Vec<Option<OpIndex>>,
+    /// By op, whether it is a sink.
+    sinks: Vec<bool>,
+}
+
+impl OutputReach {
+    fn masks(
+        &self,
+        scope: PullScope,
+        wanted: WantedOutputs,
+        reachable_in_tick: &[bool],
+    ) -> PullMasks {
+        let (mut decided, mut wanted_roots) = match scope {
+            PullScope::Step | PullScope::Tick => (reachable_in_tick.to_vec(), self.sinks.clone()),
+            PullScope::Render => (vec![false; self.sinks.len()], vec![false; self.sinks.len()]),
+        };
+        // A tick returns nothing.
+        if scope != PullScope::Tick {
+            for output in wanted.indices() {
+                if let Some(reachable) = self.reachable_by_output.get(output) {
+                    for (decides, &by_output) in decided.iter_mut().zip(reachable) {
+                        *decides |= by_output;
+                    }
+                }
+                if let Some(Some(op)) = self.output_ops.get(output) {
+                    wanted_roots[op.0] = true;
+                }
+            }
+        }
+        PullMasks {
+            decided: decided.into(),
+            wanted_roots: wanted_roots.into(),
+        }
     }
 }
 
@@ -159,11 +207,13 @@ pub(super) struct FunctionAnalysis {
     pub(super) reachable_in_tick: Vec<bool>,
     /// Its step half runs something: stepping it is no empty work.
     pub(super) has_step_half: bool,
-    /// An output depends on the op: what a render of every output may run.
-    reachable_in_render: Vec<bool>,
-    /// By output, the ops it depends on: a render of some outputs runs those
-    /// they depend on alone.
-    reachable_by_output: Vec<Vec<bool>>,
+    output_reach: OutputReach,
+    /// The masks of a pull computing every output, by scope
+    /// (`scope_index`): most pulls'.
+    every_output_masks: [Arc<PullMasks>; 3],
+    /// The masks of the pulls computing fewer, as they come: a render of
+    /// some outputs runs what they depend on alone.
+    partial_masks: Mutex<HashMap<(PullScope, WantedOutputs), Arc<PullMasks>>>,
     /// An output's op, or a sink.
     pub(super) is_root: Vec<bool>,
     /// By op, each of its outputs read and by whom: `(output, reader)`.
@@ -203,6 +253,7 @@ impl LoadedFunction {
         callee: impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
     ) -> Result<Self> {
         verify_operand_order(&function)?;
+        WantedOutputs::verify_count(function.outputs.len())?;
         for operation in &function.operations {
             operation.verify_supported()?;
             if let Some(placeholder) = operation.placeholder_while_pending() {
@@ -450,33 +501,27 @@ fn direct_leaves(
 }
 
 impl FunctionAnalysis {
-    /// What a pull in `scope` computing the `wanted` outputs may run.
+    /// What a pull in `scope` computing the `wanted` outputs runs.
     // TODO(Runtime) reachability is per op: a call reached for one of its
     // outputs reaches every argument it passes, those its callee reads only
     // for an output nobody wants included; and a call's leaves are those of
     // all its outputs, so one moving for an unread output decides the call
     // again (its ops keep their keys). Per-output parameter reads and leaves
     // of the callee would leave both out.
-    pub(super) fn reachable(&self, scope: PullScope, wanted: &WantedOutputs) -> Cow<'_, [bool]> {
-        match scope {
-            PullScope::Tick => Cow::Borrowed(&self.reachable_in_tick),
-            PullScope::Step if wanted.is_all() => Cow::Borrowed(&self.reachable_in_step),
-            PullScope::Render if wanted.is_all() => Cow::Borrowed(&self.reachable_in_render),
-            PullScope::Step | PullScope::Render => {
-                let mut reachable = match scope {
-                    PullScope::Step => self.reachable_in_tick.clone(),
-                    PullScope::Tick | PullScope::Render => vec![false; self.is_root.len()],
-                };
-                for output in wanted.indices() {
-                    for (reached, &by_output) in
-                        reachable.iter_mut().zip(&self.reachable_by_output[output])
-                    {
-                        *reached |= by_output;
-                    }
-                }
-                Cow::Owned(reachable)
-            }
+    pub(super) fn masks(&self, scope: PullScope, wanted: WantedOutputs) -> Arc<PullMasks> {
+        let every_output = WantedOutputs::all(self.output_reach.reachable_by_output.len());
+        // A tick wants no output.
+        if scope == PullScope::Tick || wanted == every_output {
+            return Arc::clone(&self.every_output_masks[scope_index(scope)]);
         }
+        let mut partial = lock(&self.partial_masks);
+        let masks = partial.entry((scope, wanted)).or_insert_with(|| {
+            Arc::new(
+                self.output_reach
+                    .masks(scope, wanted, &self.reachable_in_tick),
+            )
+        });
+        Arc::clone(masks)
     }
 
     /// The analysis of `function`, whose ops call `callees`, loaded; what
@@ -489,20 +534,26 @@ impl FunctionAnalysis {
         let count = function.operations.len();
         let callee_leaves = callee_leaves(callees);
         let op_leaves = op_leaves(function, &callee_leaves);
-        let mut is_root: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
-        let mut is_output = vec![false; count];
-        let reachable_by_output = function
-            .output_pins()
-            .map(|output| {
+        let sinks: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
+        let mut is_root = sinks.clone();
+        let output_ops: Vec<Option<OpIndex>> =
+            function.output_pins().map(|output| output.op()).collect();
+        let reachable_by_output = output_ops
+            .iter()
+            .map(|op| {
                 let mut is_its_op = vec![false; count];
-                if let Some(op) = output.op() {
+                if let Some(op) = op {
                     is_root[op.0] = true;
-                    is_output[op.0] = true;
                     is_its_op[op.0] = true;
                 }
                 reachable_ops(function, &is_its_op)
             })
             .collect();
+        let output_reach = OutputReach {
+            reachable_by_output,
+            output_ops,
+            sinks,
+        };
         let step_roots: Vec<bool> = (0..count)
             .map(|index| {
                 let operation = &function.operations[index];
@@ -514,12 +565,12 @@ impl FunctionAnalysis {
             })
             .collect();
         let reachable_in_tick = reachable_ops(function, &step_roots);
-        let reachable_in_render = reachable_ops(function, &is_output);
-        let reachable: Vec<bool> = reachable_in_tick
-            .iter()
-            .zip(&reachable_in_render)
-            .map(|(&step, &output)| step || output)
-            .collect();
+        let every_output = WantedOutputs::all(function.outputs.len());
+        let every_output_masks = [PullScope::Step, PullScope::Tick, PullScope::Render]
+            .map(|scope| Arc::new(output_reach.masks(scope, every_output, &reachable_in_tick)));
+        let reachable = every_output_masks[scope_index(PullScope::Step)]
+            .decided
+            .to_vec();
         let operands: Vec<Vec<OpIndex>> = function
             .operations
             .iter()
@@ -575,8 +626,9 @@ impl FunctionAnalysis {
             reachable_in_step: reachable,
             has_step_half: reachable_in_tick.contains(&true),
             reachable_in_tick,
-            reachable_in_render,
-            reachable_by_output,
+            output_reach,
+            every_output_masks,
+            partial_masks: Mutex::new(HashMap::new()),
             roots: (0..count)
                 .filter(|&index| is_root[index])
                 .map(OpIndex)
@@ -590,6 +642,15 @@ impl FunctionAnalysis {
             read_while_deciding,
         };
         (analysis, op_leaves, pins_read_while_deciding)
+    }
+}
+
+/// Where `FunctionAnalysis::every_output_masks` holds the masks of `scope`.
+fn scope_index(scope: PullScope) -> usize {
+    match scope {
+        PullScope::Step => 0,
+        PullScope::Tick => 1,
+        PullScope::Render => 2,
     }
 }
 

@@ -90,9 +90,13 @@ fn rows_of(columns: &[Data]) -> Result<(Vec<u8>, usize)> {
                 ));
             }
         };
-        if *length.get_or_insert(row.len()) != row.len() {
+        let first_length = *length.get_or_insert_with(|| {
+            bytes.reserve_exact(columns.len() * std::mem::size_of_val(row));
+            row.len()
+        });
+        if first_length != row.len() {
             return Err(internal_error!(
-                "columns of several lengths make no image: {length:?} and {}",
+                "columns of several lengths make no image: {first_length} and {}",
                 row.len()
             ));
         }

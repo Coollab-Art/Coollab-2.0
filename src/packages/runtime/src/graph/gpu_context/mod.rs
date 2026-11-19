@@ -217,7 +217,7 @@ impl<'a> GpuContext<'a> {
         )?;
         self.warnings.extend(made.warnings);
         Ok(match made.outputs {
-            Some(outputs) => CallOutcome::Outputs(outputs),
+            Some(outputs) => CallOutcome::Outputs(outputs.clone()),
             None => CallOutcome::Pending,
         })
     }

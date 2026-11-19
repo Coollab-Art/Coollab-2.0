@@ -45,7 +45,7 @@ impl Execute for OpAudioInput {
         };
         let mut outputs: Vec<Data> = device_channels_to_columns(device_channels, &self.channels)
             .into_iter()
-            .map(|column| Data::Buffer(BufferData::new(column)))
+            .map(Data::Buffer)
             .collect();
         outputs.push(Data::Value(Value::Frequency(FrequencyValue(
             sample_rate_in_hertz,
@@ -83,8 +83,11 @@ impl OpTraits for OpAudioInput {
 fn device_channels_to_columns(
     device_channels: Vec<Vec<f32>>,
     columns: &[ChannelRole],
-) -> Vec<Vec<f32>> {
+) -> Vec<BufferData> {
     let sample_count = device_channels.first().map_or(0, Vec::len);
+    // Each shared by every column reading it.
+    let device_channels: Vec<BufferData> =
+        device_channels.into_iter().map(BufferData::new).collect();
     if let [mono] = device_channels.as_slice() {
         return vec![mono.clone(); columns.len()];
     }
@@ -94,7 +97,7 @@ fn device_channels_to_columns(
             device_channels
                 .get(device_channel_of(column))
                 .cloned()
-                .unwrap_or_else(|| vec![0.0; sample_count])
+                .unwrap_or_else(|| BufferData::new(vec![0.0_f32; sample_count]))
         })
         .collect()
 }
@@ -151,12 +154,17 @@ fn downsample(samples: &[f32], target_count: usize) -> Vec<f32> {
 mod tests {
     use super::*;
 
+    /// `device_channels_to_columns`, each column's samples read back.
+    fn columns_of(device_channels: Vec<Vec<f32>>, columns: &[ChannelRole]) -> Vec<Vec<f32>> {
+        device_channels_to_columns(device_channels, columns)
+            .iter()
+            .map(|column| column.elements::<f32>().unwrap().to_vec())
+            .collect()
+    }
+
     #[test]
     fn a_mono_device_feeds_every_column() {
-        let columns = device_channels_to_columns(
-            vec![vec![0.5; 3]],
-            &[ChannelRole::Left, ChannelRole::Right],
-        );
+        let columns = columns_of(vec![vec![0.5; 3]], &[ChannelRole::Left, ChannelRole::Right]);
         assert_eq!(columns, [vec![0.5; 3], vec![0.5; 3]]);
     }
 
@@ -166,12 +174,9 @@ mod tests {
     fn a_column_the_device_has_no_channel_for_is_silent() {
         let stereo = vec![vec![0.25; 2], vec![0.75; 2]];
         let surround = [ChannelRole::Left, ChannelRole::Right, ChannelRole::Center];
-        let columns = device_channels_to_columns(stereo.clone(), &surround);
+        let columns = columns_of(stereo.clone(), &surround);
         assert_eq!(columns, [vec![0.25; 2], vec![0.75; 2], vec![0.0; 2]]);
-        assert_eq!(
-            device_channels_to_columns(stereo, &[ChannelRole::Right]),
-            [vec![0.75; 2]]
-        );
+        assert_eq!(columns_of(stereo, &[ChannelRole::Right]), [vec![0.75; 2]]);
     }
 
     /// A column takes the device channel its role names, whatever its own
@@ -185,7 +190,7 @@ mod tests {
             ChannelRole::Numbered(2),
         ];
         assert_eq!(
-            device_channels_to_columns(device, &columns),
+            columns_of(device, &columns),
             [vec![3.0], vec![0.0], vec![2.0]]
         );
     }

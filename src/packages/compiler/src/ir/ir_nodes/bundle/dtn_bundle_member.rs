@@ -23,12 +23,9 @@ impl DtnBundleMember {
         Self::with_optional(bundle, member_id, false)
     }
 
-    /// [`Self::new`] of an optional Bundle: the member is optional too.
-    pub fn of_optional(bundle: Bundle, member_id: &SlotId) -> Result<Self> {
-        Self::with_optional(bundle, member_id, true)
-    }
-
-    fn with_optional(bundle: Bundle, member_id: &SlotId, optional: bool) -> Result<Self> {
+    /// [`Self::new`] of a Bundle optional when `optional`: the member is
+    /// optional too.
+    pub fn with_optional(bundle: Bundle, member_id: &SlotId, optional: bool) -> Result<Self> {
         let member = bundle
             .members()
             .iter()
@@ -62,12 +59,7 @@ impl DynOutputNode for DtnBundleMember {
             .data_type()
             .as_slot()
             .is_some_and(SlotType::is_optional);
-        let slot_type = self.member.slot_type.clone();
-        DataType::Slot(if in_optional {
-            slot_type.optional()
-        } else {
-            slot_type
-        })
+        DataType::Slot(self.member.slot_type.clone().optional_if(in_optional))
     }
 }
 

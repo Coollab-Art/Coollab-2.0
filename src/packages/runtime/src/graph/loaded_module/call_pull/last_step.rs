@@ -8,7 +8,7 @@
 
 use super::{CallPull, PullScope, StoreAccess};
 use crate::counters::Counter;
-use crate::graph::loaded_module::state::{CallPath, PullKind, SimulationState};
+use crate::graph::loaded_module::state::{CallPath, SimulationState};
 use crate::prelude::*;
 
 impl CallPull<'_> {
@@ -40,11 +40,9 @@ impl CallPull<'_> {
         state: &SimulationState,
         shared: &mut SharedContext<'_>,
     ) -> bool {
-        let pull = match self.store_access {
-            StoreAccess::Step => PullKind::Step,
-            StoreAccess::Render => PullKind::Render,
-            StoreAccess::WarmUp => return false,
-        };
+        if self.store_access == StoreAccess::WarmUp {
+            return false;
+        }
         // TODO(Runtime) a half settles nothing, so a fixed-rate call's callee
         // is decided - every op keyed - every pull, even when nothing moved:
         // settle each half on its own if it ever costs.
@@ -52,23 +50,22 @@ impl CallPull<'_> {
             return false;
         }
         if !self.memory.settled
-            || !self.memory.settled_outputs.covers(&self.wanted_outputs)
+            || !self.memory.settled_outputs.covers(self.wanted_outputs)
             || self.leaf_keys.is_none()
             || self.leaf_keys != self.memory.leaf_keys
         {
             return false;
         }
         let function = self.function;
-        let scope = PullScope::at_entry(pull);
-        let wanted: Vec<OpIndex> = function
+        let masks = Arc::clone(&self.masks);
+        let wanted = function
             .analysis
             .roots
             .iter()
             .copied()
-            .filter(|&root| function.is_wanted_root(root, scope, &self.wanted_outputs))
-            .collect();
+            .filter(|root| masks.wanted_roots[root.0]);
         if wanted
-            .iter()
+            .clone()
             .any(|root| self.memory.root_outputs[root.0].is_none())
         {
             return false;
@@ -152,7 +149,7 @@ impl CallPull<'_> {
         }
         let memory = Arc::make_mut(&mut self.memory);
         memory.settled = settled;
-        memory.settled_outputs.clone_from(&self.wanted_outputs);
+        memory.settled_outputs = self.wanted_outputs;
         memory.leaf_keys.clone_from(&self.leaf_keys);
         for (decision, kept) in self.ops.iter().zip(&mut memory.keys_in_last_step) {
             *kept = decision.status.current_key();
@@ -177,14 +174,12 @@ impl CallPull<'_> {
         let function = self.function;
         let analysis = &function.analysis;
         self.ops.iter().enumerate().all(|(index, decision)| {
-            if !self.decided_ops[index] {
+            if !self.masks.decided[index] {
                 return true;
             }
             let is_current =
                 decision.status.current_key().is_some() && decision.job_to_start.is_none();
-            let is_wanted_root = analysis.is_root[index]
-                && function.is_wanted_root(OpIndex(index), self.scope, &self.wanted_outputs);
-            let is_kept = !is_wanted_root
+            let is_kept = !self.masks.wanted_roots[index]
                 || (self.memory.root_outputs[index]
                     .as_ref()
                     .is_some_and(|outputs| Some(outputs.key) == decision.status.key())

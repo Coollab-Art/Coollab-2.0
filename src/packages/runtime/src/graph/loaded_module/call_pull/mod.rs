@@ -13,7 +13,7 @@ mod planned_calls;
 use planned_calls::put_back_calls;
 pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 
-use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, WantedOutputs};
+use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, PullMasks, WantedOutputs};
 use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
 use crate::counters::Counter;
@@ -26,7 +26,6 @@ use crate::jobs::{JobStatus, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::mem;
 use std::time::Duration;
@@ -47,9 +46,9 @@ pub(super) struct CallPull<'a> {
     /// The function's outputs its caller reads: the pull computes them
     /// alone.
     wanted_outputs: WantedOutputs,
-    /// By op, whether it decides it: those reachable in its scope from what
-    /// it wants. Empty until `decide`.
-    decided_ops: Cow<'a, [bool]>,
+    /// Which ops it decides, and which roots it wants
+    /// (`FunctionAnalysis::masks`).
+    masks: Arc<PullMasks>,
     /// How many steps the call ran, this one included, once decided: what
     /// its state reads are keyed by (`SimulationState::steps_of`).
     steps_of_call: u64,
@@ -103,7 +102,7 @@ struct RunReaders {
 }
 
 /// What a pull of a call runs, and whether it steps the call's state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum PullScope {
     /// The outputs and the sinks, the state stepped once.
     Step,
@@ -285,7 +284,7 @@ impl<'a> CallPull<'a> {
             path,
             scope,
             wanted_outputs,
-            decided_ops: Cow::Borrowed(&[]),
+            masks: function.analysis.masks(scope, wanted_outputs),
             steps_of_call: 0,
             arguments,
             memory,
@@ -386,18 +385,17 @@ impl<'a> CallPull<'a> {
         if !warmable.iter().any(|&warmable| warmable) {
             return Ok(());
         }
-        let include: Vec<bool> = warmable
+        let decided = warmable
             .iter()
             .zip(&analysis.reachable_in_step)
             .map(|(&warmable, &reachable)| warmable && reachable)
             .collect();
+        self.masks = Arc::new(PullMasks {
+            decided,
+            wanted_roots: self.masks.wanted_roots.clone(),
+        });
         let warmed = (|| {
-            self.decide(
-                module,
-                Cow::Owned(include),
-                StateAccess::Step(&mut *state),
-                shared,
-            )?;
+            self.decide(module, StateAccess::Step(&mut *state), shared)?;
             let wanted = |op: OpIndex| analysis.publishes[op.0] || analysis.is_root[op.0];
             let needs = self.walk_needs(wanted, true, self.ops.len(), state, shared);
             self.start_run(&needs, shared);
@@ -428,24 +426,22 @@ impl<'a> CallPull<'a> {
         warmed
     }
 
-    /// Decides every op `decided_ops` accepts, in index order: an operand is
-    /// decided before its consumer.
+    /// Decides every op its masks say it decides, in index order: an
+    /// operand is decided before its consumer.
     pub(super) fn decide(
         &mut self,
         module: &'a LoadedModule,
-        decided_ops: Cow<'a, [bool]>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let _scope = tracing::info_span!("decide").entered();
         let operations = &self.function.function.operations;
-        self.decided_ops = decided_ops;
         self.ops = std::iter::repeat_with(OpDecision::default)
             .take(operations.len())
             .collect();
         let mut decided = 0;
         for (index, operation) in operations.iter().enumerate() {
-            if self.decided_ops[index] {
+            if self.masks.decided[index] {
                 let kept = self
                     .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
                     .with_context(|| {
@@ -481,11 +477,7 @@ impl<'a> CallPull<'a> {
             return Ok(self);
         }
         self.moved_leaves = self.find_moved_leaves();
-        let function = self.function;
-        let include = function
-            .analysis
-            .reachable(self.scope, &self.wanted_outputs);
-        match self.decide(module, include, state.reborrow(), shared) {
+        match self.decide(module, state.reborrow(), shared) {
             Ok(()) => Ok(self),
             Err(error) => {
                 self.put_back(state);
@@ -579,13 +571,8 @@ impl<'a> CallPull<'a> {
             return Ok(());
         }
         let _scope = tracing::info_span!("run").entered();
-        let function = self.function;
-        let analysis = &function.analysis;
-        let scope = self.scope;
-        let wanted_outputs = self.wanted_outputs.clone();
-        let wanted = |op: OpIndex| {
-            analysis.is_root[op.0] && function.is_wanted_root(op, scope, &wanted_outputs)
-        };
+        let masks = Arc::clone(&self.masks);
+        let wanted = |op: OpIndex| masks.wanted_roots[op.0];
         let needs = self.walk_needs(wanted, true, self.ops.len(), state.read(), shared);
         self.start_run(&needs, shared);
         for (decision, need) in self.ops.iter_mut().zip(needs) {
@@ -957,7 +944,7 @@ impl<'a> CallPull<'a> {
             .any(|&(read, reader)| {
                 read == output
                     && match reader {
-                        OutputReader::Op(reader) => self.decided_ops[reader.0],
+                        OutputReader::Op(reader) => self.masks.decided[reader.0],
                         // A tick returns nothing.
                         OutputReader::FunctionOutput(index) => {
                             self.scope != PullScope::Tick && self.wanted_outputs.contains(index)

@@ -3,6 +3,7 @@ use crate::{
     SlotType, TimeEncoding, TypeKind,
 };
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::fmt;
 
 /// What part a slot plays: it decides who fills it and which archetype its
@@ -252,15 +253,16 @@ impl InheritedRole {
 impl ChannelRole {
     /// The id of a member playing it.
     pub fn slot_id(self) -> SlotId {
-        SlotId::normalized_from(&match self {
-            ChannelRole::Left => "left".to_owned(),
-            ChannelRole::Right => "right".to_owned(),
-            ChannelRole::Center => "center".to_owned(),
-            ChannelRole::LowFrequencyEffects => "low_frequency_effects".to_owned(),
-            ChannelRole::SurroundLeft => "surround_left".to_owned(),
-            ChannelRole::SurroundRight => "surround_right".to_owned(),
-            ChannelRole::Numbered(index) => format!("channel_{index}"),
-        })
+        let name: Cow<'static, str> = match self {
+            ChannelRole::Left => "left".into(),
+            ChannelRole::Right => "right".into(),
+            ChannelRole::Center => "center".into(),
+            ChannelRole::LowFrequencyEffects => "low_frequency_effects".into(),
+            ChannelRole::SurroundLeft => "surround_left".into(),
+            ChannelRole::SurroundRight => "surround_right".into(),
+            ChannelRole::Numbered(index) => format!("channel_{index}").into(),
+        };
+        SlotId::normalized_from(&name)
     }
 }
 

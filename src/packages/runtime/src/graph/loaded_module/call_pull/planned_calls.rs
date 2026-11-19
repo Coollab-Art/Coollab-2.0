@@ -2,6 +2,7 @@
 //! of its own, and making them (`243-Planned Calls.md`).
 
 use super::*;
+use std::sync::LazyLock;
 
 /// The calls an op's plan decided.
 #[derive(Default)]
@@ -107,47 +108,55 @@ impl DecidedCall<'_> {
 
     /// What its output at `output` is keyed by.
     fn output_key(&self, output: usize, shared: &SharedContext<'_>) -> DecidedOutputKey {
-        match self.output_keys(shared) {
-            DecidedOutputKeys::AllPending => DecidedOutputKey::Pending,
-            DecidedOutputKeys::PerOutput(mut keys) if output < keys.len() => {
-                keys.swap_remove(output)
-            }
-            DecidedOutputKeys::PerOutput(keys) => DecidedOutputKey::Failed(internal_error!(
-                "a call is read at its output {output}, of {}",
-                keys.len()
-            )),
+        match &self.state {
+            CallState::Decided(pull) => pull.decided_output_key_at(output, shared),
+            CallState::Made(None) => DecidedOutputKey::Pending,
+            CallState::Made(Some(outputs)) => match outputs.get(output) {
+                Some(Some(made)) => DecidedOutputKey::Keyed(made.key),
+                Some(None) => DecidedOutputKey::Unread,
+                None => DecidedOutputKey::Failed(read_past_its_outputs(output, outputs.len())),
+            },
+        }
+    }
+
+    /// Its outputs once made, `None` while pending or not made.
+    fn made_outputs(&self) -> Option<&CallOutputs> {
+        match &self.state {
+            CallState::Made(outputs) => outputs.as_ref(),
+            CallState::Decided(_) => None,
         }
     }
 }
 
-/// What an output nothing reads keys its call's op by: its place in the
-/// call's outputs, not what it would hold.
-fn unread_output_key() -> Key {
-    Key::of(&"an output nothing reads")
+/// A call read at its output `output`, of `count`: our bug.
+fn read_past_its_outputs(output: usize, count: usize) -> Error {
+    internal_error!("a call is read at its output {output}, of {count}")
 }
 
-/// What making a planned call gave: its outputs, `None` while pending, and
-/// what degrades them, the first time it is made.
-pub(crate) struct MadeCall {
-    pub outputs: Option<CallOutputs>,
+/// What an output nothing reads keys its call's op by: its place in the
+/// call's outputs, not what it would hold.
+static UNREAD_OUTPUT_KEY: LazyLock<Key> = LazyLock::new(|| Key::of(&"an output nothing reads"));
+
+/// What making a planned call gave: its outputs, kept with the call, `None`
+/// while pending, and what degrades them, the first time it is made.
+pub(crate) struct MadeCall<'c> {
+    pub outputs: Option<&'c CallOutputs>,
     pub warnings: Vec<Error>,
 }
 
-impl MadeCall {
+impl MadeCall<'_> {
     /// Its output at `output`, `None` while pending: one its callee was asked
     /// to compute.
-    fn output(self, call: usize, output: usize) -> Result<Option<KeyedData>> {
-        let Some(mut outputs) = self.outputs else {
+    fn output(&self, call: usize, output: usize) -> Result<Option<KeyedData>> {
+        let Some(outputs) = self.outputs else {
             return Ok(None);
         };
-        if output >= outputs.len() {
-            return Err(internal_error!(
-                "call {call} is read at its output {output}, of {}",
-                outputs.len()
-            ));
-        }
         outputs
-            .swap_remove(output)
+            .get(output)
+            .ok_or_else(|| {
+                read_past_its_outputs(output, outputs.len()).context(format!("reading call {call}"))
+            })?
+            .clone()
             .with_internal_context(|| {
                 format!("call {call} did not compute its output {output}, which a later call reads")
             })
@@ -157,27 +166,28 @@ impl MadeCall {
 
 /// Makes the `index`-th of `calls` once: runs its decided pull, its
 /// arguments read through `resolve` - the caller's pins - or from the
-/// earlier calls it reads, made first.
-pub(crate) fn make_call(
-    calls: &mut [DecidedCall<'_>],
+/// earlier calls it reads, made first. Its outputs are kept with it, and
+/// read from there.
+pub(crate) fn make_call<'c>(
+    calls: &'c mut [DecidedCall<'_>],
     index: usize,
     module: &LoadedModule,
     mut state: StateAccess<'_>,
     shared: &mut SharedContext<'_>,
     resolve: &dyn Fn(Operand) -> Result<Data>,
-) -> Result<MadeCall> {
+) -> Result<MadeCall<'c>> {
     let call = calls
-        .get_mut(index)
+        .get(index)
         .with_internal_context(|| format!("no call {index} was planned"))?;
-    if let CallState::Made(outputs) = &call.state {
+    if let CallState::Made(_) = &call.state {
         return Ok(MadeCall {
-            outputs: outputs.clone(),
+            outputs: calls[index].made_outputs(),
             warnings: Vec::new(),
         });
     }
     // Put back when an earlier call it reads turns out pending: it may be
     // made again.
-    let arguments = std::mem::take(&mut call.arguments);
+    let arguments = std::mem::take(&mut calls[index].arguments);
     let mut warnings = Vec::new();
     let mut data = Vec::with_capacity(arguments.len());
     for argument in &arguments {
@@ -185,9 +195,10 @@ pub(crate) fn make_call(
             Argument::Pin(from) => resolve(*from)?,
             Argument::Data(argument) => argument.data.clone(),
             Argument::OutputOf { call, output } => {
-                let mut made = make_call(calls, *call, module, state.reborrow(), shared, resolve)?;
-                warnings.append(&mut made.warnings);
-                let Some(output) = made.output(*call, *output)? else {
+                let made = make_call(calls, *call, module, state.reborrow(), shared, resolve)?;
+                let read = made.output(*call, *output)?;
+                warnings.extend(made.warnings);
+                let Some(output) = read else {
                     calls[index].arguments = arguments;
                     return Ok(MadeCall {
                         outputs: None,
@@ -220,8 +231,11 @@ pub(crate) fn make_call(
         ),
         Pulled::Pending => None,
     };
-    calls[index].state = CallState::Made(outputs.clone());
-    Ok(MadeCall { outputs, warnings })
+    calls[index].state = CallState::Made(outputs);
+    Ok(MadeCall {
+        outputs: calls[index].made_outputs(),
+        warnings,
+    })
 }
 
 /// Puts back, in a step, the memory of the decided `calls` not made - a made
@@ -380,7 +394,7 @@ impl<'a> CallPull<'a> {
                                 match key {
                                     DecidedOutputKey::Keyed(key) => output_keys.push(key),
                                     DecidedOutputKey::Unread => {
-                                        output_keys.push(unread_output_key());
+                                        output_keys.push(*UNREAD_OUTPUT_KEY);
                                     }
                                     DecidedOutputKey::Pending => pending = true,
                                     DecidedOutputKey::Failed(error) => {
@@ -627,14 +641,15 @@ impl<'a> CallPull<'a> {
                 }
                 Argument::Data(data) => data.data.clone(),
                 Argument::OutputOf { call, output } => {
-                    let mut made = {
+                    let made = {
                         let inputs = self.inputs(shared);
                         make_call(earlier, *call, module, state.reborrow(), shared, &|from| {
                             inputs.resolve_data(from)
                         })?
                     };
-                    self.ops[op.0].plan_warnings.append(&mut made.warnings);
-                    let Some(output) = made.output(*call, *output)? else {
+                    let read = made.output(*call, *output)?;
+                    self.ops[op.0].plan_warnings.extend(made.warnings);
+                    let Some(output) = read else {
                         return Ok(None);
                     };
                     output.data
@@ -707,18 +722,19 @@ impl<'a> CallPull<'a> {
 
     /// What each of the call's outputs is keyed by, once decided.
     fn decided_output_keys(&self, shared: &SharedContext<'_>) -> Vec<DecidedOutputKey> {
-        self.function
-            .function
-            .output_pins()
-            .enumerate()
-            .map(|(index, output)| {
-                if self.wanted_outputs.contains(index) {
-                    self.decided_output_key(output, shared)
-                } else {
-                    DecidedOutputKey::Unread
-                }
-            })
+        (0..self.function.function.outputs.len())
+            .map(|index| self.decided_output_key_at(index, shared))
             .collect()
+    }
+
+    /// What the call's output at `index` is keyed by, once decided.
+    fn decided_output_key_at(&self, index: usize, shared: &SharedContext<'_>) -> DecidedOutputKey {
+        let outputs = &self.function.function.outputs;
+        match outputs.get(index) {
+            None => DecidedOutputKey::Failed(read_past_its_outputs(index, outputs.len())),
+            Some(_) if !self.wanted_outputs.contains(index) => DecidedOutputKey::Unread,
+            Some(output) => self.decided_output_key(output.from, shared),
+        }
     }
 
     /// What the output returning what `from` holds is keyed by, once

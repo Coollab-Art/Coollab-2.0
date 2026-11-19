@@ -20,21 +20,13 @@ impl DtnBundle {
         Self::with_optional(bundle, false)
     }
 
-    /// An optional Bundle, each of whose member pins is optional.
-    pub fn optional(bundle: Bundle) -> Self {
-        Self::with_optional(bundle, true)
-    }
-
-    fn with_optional(bundle: Bundle, optional: bool) -> Self {
+    /// Optional when `optional`, each of its member pins then optional.
+    pub fn with_optional(bundle: Bundle, optional: bool) -> Self {
         let members = bundle
             .members()
             .iter()
             .map(|member| {
-                let slot_type = if optional {
-                    member.slot_type.clone().optional()
-                } else {
-                    member.slot_type.clone()
-                };
+                let slot_type = member.slot_type.clone().optional_if(optional);
                 let mut pin = InputPin::new_typed(member.id.as_str(), DataType::Slot(slot_type));
                 pin.role = member.role.clone();
                 pin

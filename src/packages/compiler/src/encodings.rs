@@ -3,22 +3,21 @@
 //! inserts a conversion to the input's best accepted one. It runs once per
 //! unit, after expansion and before codegen. See `254-Encodings as Contracts.md`.
 //!
-//! A Bundle input's parts accept encodings each: the pass first rebuilds it
-//! member by member (`rebundle_per_member`), each part then converted like a
-//! simple input.
+//! A Bundle input's parts accept encodings each: the pass first rebuilds one
+//! a part of which needs a conversion member by member
+//! (`rebundle_per_member`), each part then converted like a simple input.
 
 use crate::data_graph::DataNode;
 use crate::ir::{
-    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode,
+    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode, output_spec,
 };
 use crate::pin::{
-    InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec,
-    TypedAtConstruction,
+    InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction,
 };
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, Encoding, EncodingConversion, MemberMatch, MemberPath, Produces, Shape, SlotType,
+    Accepts, Encoding, EncodingConversion, MemberPath, Produces, Shape, SimpleType, SlotType,
     TypeKind,
 };
 use std::collections::HashMap;
@@ -69,10 +68,10 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
     Ok(())
 }
 
-/// Rewires each Bundle input whose parts accept encodings to a Bundle rebuilt
-/// from its producer's members, whose simple member pins each accept what
-/// their part does: its conversions are then inserted before those pins, as
-/// before any simple input. What it adds lowers to no operation.
+/// Rewires each Bundle input a part of which needs a conversion to a Bundle
+/// rebuilt from its producer's members, whose simple member pins each accept
+/// what their part does: its conversions are then inserted before those
+/// pins, as before any simple input. What it adds lowers to no operation.
 fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
     for consumer in 0..graph.nodes.len() {
         let mut splits = Vec::new();
@@ -88,14 +87,31 @@ fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
                 else {
                     continue;
                 };
-                if !pin.accepts().is_empty() {
-                    splits.push((pin_index, from, wanted.clone(), pin.accepts().to_vec()));
+                if pin.accepts().is_empty() {
+                    continue;
+                }
+                let matched = matched_paths(graph, from, wanted)?;
+                if a_leaf_needs_a_conversion(graph, *pin, from, &matched)? {
+                    splits.push((
+                        pin_index,
+                        from,
+                        wanted.clone(),
+                        pin.accepts().to_vec(),
+                        matched,
+                    ));
                 }
             }
         }
-        for (pin_index, from, wanted, accepts) in splits {
-            let producer = OutputPin::new_typed(from, spec_at(graph, from)?.data_type);
-            let rebuilt = rebuilt_bundle(graph, producer, &wanted, &accepts, &MemberPath::root())?;
+        for (pin_index, from, wanted, accepts, matched) in splits {
+            let producer = OutputPin::new_typed(from, output_spec(&graph.nodes, from)?.data_type);
+            let rebuilt = rebuilt_bundle(
+                graph,
+                producer,
+                &wanted,
+                &accepts,
+                &matched,
+                &MemberPath::root(),
+            )?;
             let node = graph
                 .nodes
                 .get_mut(consumer)
@@ -110,14 +126,77 @@ fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
     Ok(())
 }
 
+/// A leaf of what a Bundle pin asks, and the leaf of what its producer
+/// produces standing for it (`SlotType::matched_leaves`).
+struct MatchedPath {
+    wanted: MemberPath,
+    wanted_type: SimpleType,
+    produced: MemberPath,
+}
+
+/// The leaves of `wanted`, what a pin reading `from` asks, matched in what
+/// `from` produces.
+fn matched_paths(
+    graph: &IrGraph,
+    from: OutputPinAddress,
+    wanted: &SlotType,
+) -> Result<Vec<MatchedPath>> {
+    let produced = output_spec(&graph.nodes, from)?.data_type;
+    let matched = produced
+        .as_slot()
+        .and_then(|produced| produced.matched_leaves(wanted))
+        .with_internal_context(|| format!("a {produced:?} plugged into a {wanted:?}"))?;
+    let produced_paths = produced.as_slot().map(SlotType::leaves).unwrap_or_default();
+    wanted
+        .leaves()
+        .into_iter()
+        .zip(matched)
+        .map(|((wanted, _), leaf)| {
+            let (produced, _) = produced_paths
+                .get(leaf.produced_index)
+                .internal_context("a matched leaf out of its producer's")?;
+            Ok(MatchedPath {
+                wanted,
+                wanted_type: leaf.wanted,
+                produced: produced.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Whether a leaf of the Bundle `pin` reads from `from`, `matched`, needs a
+/// conversion, as it would once rebuilt into a simple pin of its own.
+fn a_leaf_needs_a_conversion(
+    graph: &IrGraph,
+    pin: &dyn InputPinView,
+    from: OutputPinAddress,
+    matched: &[MatchedPath],
+) -> Result<bool> {
+    let produced_type = output_spec(&graph.nodes, from)?.data_type;
+    for leaf in matched {
+        let Some((_, accepts)) = pin.accepts().iter().find(|(at, _)| *at == leaf.wanted) else {
+            continue;
+        };
+        let conversion = leaf_conversion(&leaf.wanted_type, accepts, pin.name(), || {
+            produced_encoding_read_as(graph, from, &produced_type, &leaf.produced)
+        })?;
+        if conversion.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// `wanted`, a Bundle, rebuilt from the members of `producer` standing for
-/// its own (`DtnBundleMember`), a simple one accepting what `accepts` lists
-/// at its path under `path`. A part of an optional Bundle is optional.
+/// its own (`DtnBundleMember`) as `matched` found them, a simple one
+/// accepting what `accepts` lists at its path under `path`. A part of an
+/// optional Bundle is optional.
 fn rebuilt_bundle(
     graph: &mut IrGraph,
     producer: OutputPin<TypedAtConstruction>,
     wanted: &SlotType,
     accepts: &[(MemberPath, Accepts)],
+    matched: &[MatchedPath],
     path: &MemberPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let produced_type = producer.data_type();
@@ -136,35 +215,36 @@ fn rebuilt_bundle(
             "a {produced_type:?} plugged into a {wanted:?}"
         ));
     };
-    let mut rebuilt = if *optional {
-        DtnBundle::optional(wanted_bundle.clone())
-    } else {
-        DtnBundle::new(wanted_bundle.clone())
-    };
+    let mut rebuilt = DtnBundle::with_optional(wanted_bundle.clone(), *optional);
+    let depth = path.ids().len();
     for (pin, wanted_member) in rebuilt.members.iter_mut().zip(wanted_bundle.members()) {
-        let MemberMatch::Found(found) = produced.find(wanted_member) else {
-            return Err(internal_error!(
-                "a {produced_type:?} plugged into a {wanted:?}, which it has no `{}` of",
-                wanted_member.id
-            ));
-        };
-        let mut member = if *produced_optional {
-            DtnBundleMember::of_optional(produced.clone(), &found.id)?
-        } else {
-            DtnBundleMember::new(produced.clone(), &found.id)?
-        };
+        let member_path = path.then(&wanted_member.id);
+        // The member of `producer` every leaf under the wanted one is in.
+        let found = matched
+            .iter()
+            .find(|leaf| leaf.wanted.starts_with(&member_path))
+            .and_then(|leaf| leaf.produced.ids().get(depth))
+            .with_internal_context(|| {
+                format!(
+                    "a {produced_type:?} plugged into a {wanted:?}, which it has no `{}` of",
+                    wanted_member.id
+                )
+            })?;
+        let mut member =
+            DtnBundleMember::with_optional(produced.clone(), found, *produced_optional)?;
         member.bundle.connect(producer.clone())?;
         let member = graph.add_node(member);
-        let member_path = path.then(&wanted_member.id);
         match &wanted_member.slot_type {
             SlotType::Bundle { .. } => {
-                let wanted_member_type = if *optional {
-                    wanted_member.slot_type.clone().optional()
-                } else {
-                    wanted_member.slot_type.clone()
-                };
-                let rebuilt_member =
-                    rebuilt_bundle(graph, member, &wanted_member_type, accepts, &member_path)?;
+                let wanted_member_type = wanted_member.slot_type.clone().optional_if(*optional);
+                let rebuilt_member = rebuilt_bundle(
+                    graph,
+                    member,
+                    &wanted_member_type,
+                    accepts,
+                    matched,
+                    &member_path,
+                )?;
                 pin.connect(rebuilt_member)?;
             }
             SlotType::Simple(_) => {
@@ -191,7 +271,10 @@ struct Rewire {
 }
 
 fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<TypedAtConstruction>> {
-    let image = OutputPin::new_typed(rewire.from, spec_at(graph, rewire.from)?.data_type);
+    let image = OutputPin::new_typed(
+        rewire.from,
+        output_spec(&graph.nodes, rewire.from)?.data_type,
+    );
     let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(rewire.target)));
     let mut conversion = DtnConvertImageEncoding::new();
     conversion.image.connect_dyn(image)?;
@@ -200,9 +283,7 @@ fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<Type
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
-/// The conversion `pin` needs, when it reads a colour image in an encoding it
-/// does not accept. A colour value carries no encoding at runtime, so one
-/// arriving in another space or alpha is refused.
+/// The conversion `pin` needs (`leaf_conversion`).
 fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<Rewire>> {
     // A Bundle's parts are rebuilt into simple pins first
     // (`rebundle_per_member`).
@@ -220,6 +301,27 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
     else {
         return Ok(None);
     };
+    let conversion = leaf_conversion(&simple, accepts, pin.name(), || {
+        produced_encoding(graph, from)
+    })?;
+    Ok(conversion.map(|(target, also_accepted)| Rewire {
+        from,
+        target,
+        also_accepted,
+    }))
+}
+
+/// The encoding to convert to, and those passed through as they are, for an
+/// input of `simple` accepting `accepts`, named `name`, when it reads a
+/// colour image in an encoding it does not accept, the one of what feeds it
+/// being `produced_encoding`. A colour value carries no encoding at runtime,
+/// so one arriving in another space or alpha is refused.
+fn leaf_conversion(
+    simple: &SimpleType,
+    accepts: &Accepts,
+    name: &str,
+    produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
+) -> Result<Option<(Encoding, Vec<Encoding>)>> {
     let kind = simple.kind();
     if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
         return Ok(None);
@@ -245,14 +347,14 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
     // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
     // wires, instead of knowing a few node kinds: a pass, a resize and a
     // conversion know theirs too, and are checked at runtime until then.
-    let (target, also_accepted) =
-        match accepts.conversion(kind, produced_encoding(graph, from)?.as_ref()) {
+    Ok(Some(
+        match accepts.conversion(kind, produced_encoding()?.as_ref()) {
             EncodingConversion::Accepted => return Ok(None),
             EncodingConversion::To(target) => (target, Vec::new()),
             EncodingConversion::AtRuntime => match accepts.listed(kind) {
                 Some(listed) => {
                     let (&best, others) = listed.split_first().with_internal_context(|| {
-                        format!("the input `{}` accepts no {kind:?} encoding", pin.name())
+                        format!("the input `{name}` accepts no {kind:?} encoding")
                     })?;
                     (best, others.to_vec())
                 }
@@ -262,25 +364,8 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
                     ));
                 }
             },
-        };
-    Ok(Some(Rewire {
-        from,
-        target,
-        also_accepted,
-    }))
-}
-
-/// The spec of the output `from` names.
-fn spec_at(graph: &IrGraph, from: OutputPinAddress) -> Result<OutputPinSpec> {
-    let NodeIndex(index) = from.node;
-    graph
-        .nodes
-        .get(index)
-        .internal_context("a pin wired to a node out of the graph")?
-        .output_pin_specs()
-        .into_iter()
-        .nth(from.output)
-        .internal_context("a wire from an output out of its node")
+        },
+    ))
 }
 
 /// The encoding what `from` produces is in, when the compiler knows it;
@@ -291,7 +376,7 @@ fn produced_encoding(graph: &IrGraph, from: OutputPinAddress) -> Result<Option<E
 
 /// `produced_encoding` of the leaf at `path` of what `from` produces, a
 /// Bundle's members followed to what fills them, each found in its producer
-/// as codegen finds it (`SlotType::leaves_standing_for`).
+/// as codegen finds it (`SlotType::matched_leaves`).
 fn produced_encoding_at(
     graph: &IrGraph,
     from: OutputPinAddress,
@@ -305,7 +390,7 @@ fn produced_encoding_at(
     Ok(match node {
         IrNode::UninitializedImage(image) if path.is_root() => Some(image.encoding),
         IrNode::FlatColorImage(_) if path.is_root() => Some(Encoding::SRGB_U8_STRAIGHT),
-        IrNode::Call(_) => spec_at(graph, from)?
+        IrNode::Call(_) => output_spec(&graph.nodes, from)?
             .produces
             .into_iter()
             .find_map(|(at, produces)| match produces {
@@ -365,7 +450,7 @@ fn path_in_producer(
     wanted: &DataType,
     path: &MemberPath,
 ) -> Result<Option<MemberPath>> {
-    let produced = spec_at(graph, from)?.data_type;
+    let produced = output_spec(&graph.nodes, from)?.data_type;
     let (Some(produced), Some(wanted)) = (produced.as_slot(), wanted.as_slot()) else {
         return Ok(path.is_root().then(MemberPath::root));
     };
@@ -373,8 +458,8 @@ fn path_in_producer(
         return Ok(None);
     };
     Ok(produced
-        .leaves_standing_for(wanted)
-        .and_then(|standing_for| standing_for.get(index).copied())
+        .matched_leaves(wanted)
+        .and_then(|matched| matched.get(index).map(|leaf| leaf.produced_index))
         .and_then(|leaf| produced.leaves().into_iter().nth(leaf))
         .map(|(at, _)| at))
 }
@@ -514,10 +599,10 @@ mod tests {
         assert_eq!(conversions, 1);
     }
 
-    /// An optional Bundle input is rebuilt member by member like any other,
-    /// each part optional: the call still passes one argument per part.
+    /// An optional Bundle input none of whose parts needs a conversion is
+    /// passed as it is, unrebuilt: one argument per part.
     #[test]
-    fn an_optional_bundle_input_is_rebuilt_per_member() {
+    fn an_optional_bundle_input_needing_no_conversion_passes_its_parts() {
         let number = |id: &str| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
@@ -535,7 +620,8 @@ mod tests {
         let callee = {
             let mut graph = DataGraph::new();
             let parameter = graph.add_node(DtnParameterDyn::new(0, numbers_type.clone()));
-            let mut a = DtnBundleMember::of_optional(bundle, &SlotId::new("a").unwrap()).unwrap();
+            let mut a =
+                DtnBundleMember::with_optional(bundle, &SlotId::new("a").unwrap(), true).unwrap();
             a.bundle.connect(parameter).unwrap();
             let a = graph.add_node(a);
             graph.set_output(a);
@@ -559,7 +645,9 @@ mod tests {
         call.input_pin("numbers").unwrap().connect(numbers).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
+        let node_count = graph.nodes.len();
         insert_conversions(&mut graph).unwrap();
+        assert_eq!(graph.nodes.len(), node_count, "nothing is rebuilt");
         let module = codegen_blocking(&graph).unwrap();
         let call = module
             .entry_function()

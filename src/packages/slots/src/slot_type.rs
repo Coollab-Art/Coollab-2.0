@@ -2,6 +2,7 @@ use crate::{Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
+use std::sync::Arc;
 use utils::{Result, first_duplicate, user_error};
 
 /// What a slot holds: one kind of value, shaped and wrapped, or a Bundle of
@@ -105,7 +106,8 @@ pub enum Shape {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "BundleParts", into = "BundleParts")]
 pub struct Bundle {
-    members: Vec<Member>,
+    /// Shared: a Bundle type is cloned with every pin and node carrying it.
+    members: Arc<[Member]>,
     shared_extent: bool,
 }
 
@@ -121,7 +123,7 @@ pub struct Member {
 
 /// What looking for a member found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum MemberMatch<'a> {
+enum MemberMatch<'a> {
     Found(&'a Member),
     Missing,
     /// Several members play the role: none matches, not even one with the
@@ -165,11 +167,19 @@ impl SlotType {
     }
 
     pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Made optional when `optional`, unchanged otherwise.
+    pub fn optional_if(self, optional: bool) -> Self {
         match self {
-            SlotType::Simple(simple) => SlotType::Simple(simple.optional()),
-            SlotType::Bundle { bundle, .. } => SlotType::Bundle {
+            SlotType::Simple(simple) => SlotType::Simple(simple.optional_if(optional)),
+            SlotType::Bundle {
                 bundle,
-                optional: true,
+                optional: already,
+            } => SlotType::Bundle {
+                bundle,
+                optional: already || optional,
             },
         }
     }
@@ -192,34 +202,17 @@ impl SlotType {
     /// Every value of `self` is a valid value of `other`, with one sensible
     /// conversion, so the user graph plugs it without asking. The compiled
     /// graph still spells the conversion out. A Bundle is a subtype of one
-    /// whose every member it has, found by role or else by id, each a
-    /// subtype of the member it is found for: extra members are ignored. One
-    /// whose members share an extent takes only a Bundle promising it too.
+    /// whose every member it has, as [`Self::matched_leaves`] finds them,
+    /// each a subtype of the member it is found for, and optional only where
+    /// that one is: extra members are ignored. One whose members share an
+    /// extent takes only a Bundle promising it too.
     pub fn is_subtype_of(&self, other: &SlotType) -> bool {
-        match (self, other) {
-            (SlotType::Simple(simple), SlotType::Simple(other)) => simple.is_subtype_of(other),
-            (
-                SlotType::Bundle { bundle, optional },
-                SlotType::Bundle {
-                    bundle: other,
-                    optional: other_optional,
-                },
-            ) => {
-                (!optional || *other_optional)
-                    && (!other.shared_extent || bundle.shared_extent)
-                    && other
-                        .members
-                        .iter()
-                        .all(|wanted| match bundle.find(wanted) {
-                            MemberMatch::Found(member) => {
-                                member.slot_type.is_subtype_of(&wanted.slot_type)
-                            }
-                            MemberMatch::Missing | MemberMatch::Ambiguous => false,
-                        })
-            }
-            (SlotType::Simple(_), SlotType::Bundle { .. })
-            | (SlotType::Bundle { .. }, SlotType::Simple(_)) => false,
-        }
+        self.match_leaves(
+            other,
+            &|optional, other_optional| !optional || other_optional,
+            &mut |leaf| leaf.produced.is_subtype_of(&leaf.wanted),
+        )
+        .is_some()
     }
 
     /// Its simple parts with their paths, members in order, depth first:
@@ -227,35 +220,22 @@ impl SlotType {
     /// where it exists no more. A part of an optional Bundle is optional.
     pub fn leaves(&self) -> Vec<(MemberPath, SimpleType)> {
         let mut leaves = Vec::new();
-        self.push_leaves(&MemberPath::root(), false, &mut leaves);
+        for_each_leaf(self, &mut |ids, simple, in_optional| {
+            leaves.push((
+                MemberPath::from_ids(ids),
+                simple.clone().optional_if(in_optional),
+            ));
+        });
         leaves
     }
 
-    fn push_leaves(
-        &self,
-        path: &MemberPath,
-        in_optional: bool,
-        leaves: &mut Vec<(MemberPath, SimpleType)>,
-    ) {
-        match self {
-            SlotType::Simple(simple) => {
-                let simple = if in_optional {
-                    simple.clone().optional()
-                } else {
-                    simple.clone()
-                };
-                leaves.push((path.clone(), simple));
-            }
-            SlotType::Bundle { bundle, optional } => {
-                for member in &bundle.members {
-                    member.slot_type.push_leaves(
-                        &path.then(&member.id),
-                        in_optional || *optional,
-                        leaves,
-                    );
-                }
-            }
-        }
+    /// The types of [`Self::leaves`], without their paths.
+    pub fn leaf_types(&self) -> Vec<SimpleType> {
+        let mut types = Vec::new();
+        for_each_leaf(self, &mut |_, simple, in_optional| {
+            types.push(simple.clone().optional_if(in_optional));
+        });
+        types
     }
 
     /// How many simple parts [`Self::leaves`] gives: 1 for a simple type.
@@ -270,48 +250,172 @@ impl SlotType {
         }
     }
 
-    /// For each of `wanted`'s leaves, the index among `self`'s leaves of the
-    /// one standing for it: its members found as [`Self::is_subtype_of`]
-    /// finds them, by role or else by id, at every depth. `None` when a
-    /// member is missing or ambiguous, a simple type meets a Bundle, or
-    /// `wanted` shares an extent where `self` does not. The leaves' own types
-    /// are not compared. The one structural match a Bundle is read through.
-    pub fn leaves_standing_for(&self, wanted: &SlotType) -> Option<Vec<usize>> {
-        let mut indices = Vec::new();
-        self.push_leaves_standing_for(wanted, 0, &mut indices)?;
-        Some(indices)
+    /// For each of `wanted`'s leaves, in order, the leaf of `self` standing
+    /// for it: its members found by role or else by id, at every depth.
+    /// `None` when a member is missing or ambiguous, a simple type meets a
+    /// Bundle, or `wanted` shares an extent where `self` does not. The
+    /// leaves' types are not compared. The one structural match a Bundle is
+    /// read through.
+    pub fn matched_leaves(&self, wanted: &SlotType) -> Option<Vec<MatchedLeaf>> {
+        let mut matched = Vec::new();
+        self.match_leaves(wanted, &|_, _| true, &mut |leaf| {
+            matched.push(leaf);
+            true
+        })?;
+        Some(matched)
     }
 
-    fn push_leaves_standing_for(
+    /// Calls `visit` on each leaf [`Self::matched_leaves`] matches, in order;
+    /// `None` when it matches none, `optionals_fit` refuses whether a pair -
+    /// two Bundles, or two leaves - is optional of its own, or `visit`
+    /// refuses a leaf.
+    fn match_leaves(
+        &self,
+        wanted: &SlotType,
+        optionals_fit: &impl Fn(bool, bool) -> bool,
+        visit: &mut impl FnMut(MatchedLeaf) -> bool,
+    ) -> Option<()> {
+        self.match_leaves_from(wanted, 0, (false, false), optionals_fit, visit)
+    }
+
+    fn match_leaves_from(
         &self,
         wanted: &SlotType,
         first_leaf: usize,
-        indices: &mut Vec<usize>,
+        (in_optional, wanted_in_optional): (bool, bool),
+        optionals_fit: &impl Fn(bool, bool) -> bool,
+        visit: &mut impl FnMut(MatchedLeaf) -> bool,
     ) -> Option<()> {
+        if !optionals_fit(self.is_optional(), wanted.is_optional()) {
+            return None;
+        }
         match (self, wanted) {
-            (SlotType::Simple(_), SlotType::Simple(_)) => {
-                indices.push(first_leaf);
-                Some(())
-            }
-            (SlotType::Bundle { bundle, .. }, SlotType::Bundle { bundle: wanted, .. }) => {
+            (SlotType::Simple(produced), SlotType::Simple(wanted)) => visit(MatchedLeaf {
+                produced_index: first_leaf,
+                produced: produced.clone().optional_if(in_optional),
+                wanted: wanted.clone().optional_if(wanted_in_optional),
+            })
+            .then_some(()),
+            (
+                SlotType::Bundle { bundle, optional },
+                SlotType::Bundle {
+                    bundle: wanted,
+                    optional: wanted_optional,
+                },
+            ) => {
                 if wanted.shared_extent && !bundle.shared_extent {
                     return None;
                 }
-                for wanted_member in &wanted.members {
+                let in_optional = (
+                    in_optional || *optional,
+                    wanted_in_optional || *wanted_optional,
+                );
+                for wanted_member in wanted.members() {
                     let MemberMatch::Found(found) = bundle.find(wanted_member) else {
                         return None;
                     };
                     let range = bundle.leaf_range(&found.id)?;
-                    found.slot_type.push_leaves_standing_for(
+                    found.slot_type.match_leaves_from(
                         &wanted_member.slot_type,
                         first_leaf + range.start,
-                        indices,
+                        in_optional,
+                        optionals_fit,
+                        visit,
                     )?;
                 }
                 Some(())
             }
             (SlotType::Simple(_), SlotType::Bundle { .. })
             | (SlotType::Bundle { .. }, SlotType::Simple(_)) => None,
+        }
+    }
+}
+
+/// A leaf a slot wants, and the leaf of what feeds it standing for it
+/// ([`SlotType::matched_leaves`]), both typed as [`SlotType::leaves`] types
+/// them.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MatchedLeaf {
+    /// Its index among the leaves of what feeds the slot.
+    pub produced_index: usize,
+    pub produced: SimpleType,
+    pub wanted: SimpleType,
+}
+
+/// Where the leaves of each of slots laid one after the other sit among all
+/// of theirs, from each one's leaf count: a Bundle's members, a function's
+/// parameters, an op's outputs.
+pub fn leaf_ranges(
+    leaf_counts: impl IntoIterator<Item = usize>,
+) -> impl Iterator<Item = Range<usize>> {
+    leaf_counts.into_iter().scan(0, |start, count| {
+        let range = *start..*start + count;
+        *start += count;
+        Some(range)
+    })
+}
+
+/// A slot seen as the tree [`SlotType::leaves`] flattens: a simple leaf, or
+/// a Bundle of members, each a tree of its own. Every flattening goes
+/// through [`for_each_leaf`], so their orders agree.
+pub(crate) trait SlotTree: Sized {
+    type Leaf;
+    type Member;
+    fn split(&self) -> Split<'_, Self>;
+    /// A member's id, and the tree it is.
+    fn member(member: &Self::Member) -> (&SlotId, &Self);
+}
+
+pub(crate) enum Split<'a, Tree: SlotTree> {
+    Leaf(&'a Tree::Leaf),
+    Bundle {
+        members: &'a [Tree::Member],
+        optional: bool,
+    },
+}
+
+impl SlotTree for SlotType {
+    type Leaf = SimpleType;
+    type Member = Member;
+    fn split(&self) -> Split<'_, Self> {
+        match self {
+            SlotType::Simple(simple) => Split::Leaf(simple),
+            SlotType::Bundle { bundle, optional } => Split::Bundle {
+                members: bundle.members(),
+                optional: *optional,
+            },
+        }
+    }
+    fn member(member: &Member) -> (&SlotId, &Self) {
+        (&member.id, &member.slot_type)
+    }
+}
+
+/// Calls `visit` on each leaf of `tree`, members in order, depth first, with
+/// the ids of the members leading to it, outermost first, and whether it is
+/// within an optional Bundle.
+pub(crate) fn for_each_leaf<'a, Tree: SlotTree>(
+    tree: &'a Tree,
+    visit: &mut impl FnMut(&[&'a SlotId], &'a Tree::Leaf, bool),
+) {
+    walk_leaves(tree, &mut Vec::new(), false, visit);
+}
+
+fn walk_leaves<'a, Tree: SlotTree>(
+    tree: &'a Tree,
+    ids: &mut Vec<&'a SlotId>,
+    in_optional: bool,
+    visit: &mut impl FnMut(&[&'a SlotId], &'a Tree::Leaf, bool),
+) {
+    match tree.split() {
+        Split::Leaf(leaf) => visit(ids, leaf, in_optional),
+        Split::Bundle { members, optional } => {
+            for member in members {
+                let (id, member) = Tree::member(member);
+                ids.push(id);
+                walk_leaves(member, ids, in_optional || optional, visit);
+                ids.pop();
+            }
         }
     }
 }
@@ -325,6 +429,11 @@ impl MemberPath {
     /// The slot itself.
     pub fn root() -> Self {
         Self::default()
+    }
+
+    /// The path through `ids`, outermost first.
+    pub(crate) fn from_ids(ids: &[&SlotId]) -> Self {
+        Self(ids.iter().map(|&id| id.clone()).collect())
     }
 
     /// `self`, then `member`.
@@ -354,6 +463,11 @@ impl MemberPath {
 
     pub fn is_root(&self) -> bool {
         self.0.is_empty()
+    }
+
+    /// `prefix`, then maybe more.
+    pub fn starts_with(&self, prefix: &MemberPath) -> bool {
+        self.0.starts_with(&prefix.0)
     }
 }
 
@@ -468,8 +582,13 @@ impl SimpleType {
     }
 
     pub fn optional(self) -> Self {
+        self.optional_if(true)
+    }
+
+    /// Made optional when `optional`, unchanged otherwise.
+    pub fn optional_if(self, optional: bool) -> Self {
         let wrappers = Wrappers {
-            optional: true,
+            optional: self.wrappers.optional || optional,
             ..self.wrappers
         };
         Self { wrappers, ..self }
@@ -547,7 +666,7 @@ impl Bundle {
             }
         }
         Ok(Self {
-            members,
+            members: members.into(),
             shared_extent,
         })
     }
@@ -578,7 +697,7 @@ impl Bundle {
     /// Members `BundleContract::new` already verified through [`Self::new`].
     pub(crate) fn from_verified_members(members: Vec<Member>, shared_extent: bool) -> Self {
         Self {
-            members,
+            members: members.into(),
             shared_extent,
         }
     }
@@ -597,20 +716,20 @@ impl Bundle {
     /// Where the leaves of the member `id` sit among the Bundle's own
     /// (`SlotType::leaves`); `None` when it has no such member.
     pub fn leaf_range(&self, id: &SlotId) -> Option<Range<usize>> {
-        let mut start = 0;
-        for member in &self.members {
-            let count = member.slot_type.leaf_count();
-            if &member.id == id {
-                return Some(start..start + count);
-            }
-            start += count;
-        }
-        None
+        let ranges = leaf_ranges(
+            self.members
+                .iter()
+                .map(|member| member.slot_type.leaf_count()),
+        );
+        self.members
+            .iter()
+            .zip(ranges)
+            .find_map(|(member, range)| (&member.id == id).then_some(range))
     }
 
     /// The member standing for `wanted`: the one playing its role when it
     /// has one, else the one with its id.
-    pub fn find(&self, wanted: &Member) -> MemberMatch<'_> {
+    fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
             let mut playing = self
                 .members
@@ -744,7 +863,7 @@ impl TryFrom<BundleParts> for Bundle {
 impl From<Bundle> for BundleParts {
     fn from(bundle: Bundle) -> Self {
         Self {
-            members: bundle.members,
+            members: bundle.members.to_vec(),
             shared_extent: bundle.shared_extent,
         }
     }
@@ -870,8 +989,8 @@ mod tests {
         let loose = SlotType::bundle(Bundle::new(columns(), false).unwrap());
         assert!(!loose.is_subtype_of(&shared));
         assert!(shared.is_subtype_of(&loose));
-        assert_eq!(loose.leaves_standing_for(&shared), None);
-        assert_eq!(shared.leaves_standing_for(&loose), Some(vec![0]));
+        assert_eq!(loose.matched_indices(&shared), None);
+        assert_eq!(shared.matched_indices(&loose), Some(vec![0]));
     }
 
     /// A member's leaves start past those of the members before it, a nested
@@ -892,6 +1011,14 @@ mod tests {
             Some(2..3)
         );
         assert_eq!(bundle.leaf_range(&SlotId::new("missing").unwrap()), None);
+    }
+
+    impl SlotType {
+        /// What [`SlotType::matched_leaves`] matches, by index.
+        fn matched_indices(&self, wanted: &SlotType) -> Option<Vec<usize>> {
+            self.matched_leaves(wanted)
+                .map(|leaves| leaves.iter().map(|leaf| leaf.produced_index).collect())
+        }
     }
 
     fn image_member(id: &str) -> Member {
@@ -933,7 +1060,7 @@ mod tests {
     /// Each leaf asked for is found in the producer, in the order asked,
     /// whatever the producer's order; an extra member is skipped.
     #[test]
-    fn the_leaves_standing_for_a_smaller_bundle_are_found_by_member() {
+    fn the_leaves_matched_in_a_bigger_bundle_are_found_by_member() {
         let produced = SlotType::bundle(
             Bundle::new(
                 vec![image_member("a"), image_member("extra"), image_member("b")],
@@ -944,9 +1071,9 @@ mod tests {
         let wanted = SlotType::bundle(
             Bundle::new(vec![image_member("b"), image_member("a")], false).unwrap(),
         );
-        assert_eq!(produced.leaves_standing_for(&wanted), Some(vec![2, 0]));
-        assert_eq!(wanted.leaves_standing_for(&produced), None);
-        assert_eq!(produced.leaves_standing_for(&SlotType::IMAGE), None);
+        assert_eq!(produced.matched_indices(&wanted), Some(vec![2, 0]));
+        assert_eq!(wanted.matched_indices(&produced), None);
+        assert_eq!(produced.matched_indices(&SlotType::IMAGE), None);
     }
 
     #[test]

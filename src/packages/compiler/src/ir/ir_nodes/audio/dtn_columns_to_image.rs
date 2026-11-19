@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, Role, Shape, SlotType, TypeKind};
+use slots::{Bundle, Member, Role, SlotType};
 use utils::{Result, ResultExt, internal_error, user_error};
 
 /// Uploads the channel columns of a Bundle (an audio Table, or what was
@@ -34,10 +34,7 @@ impl DtnColumnsToImage {
             .filter(|member| matches!(member.role, Some(Role::Channel(_))))
             .cloned()
             .collect();
-        if let Some(member) = channels
-            .iter()
-            .find(|member| !is_number_row(&member.slot_type))
-        {
+        if let Some(member) = channels.iter().find(|member| !is_number_row(member)) {
             return Err(user_error!(
                 "the channel `{}` is a {}, not numbers to make an image of",
                 member.id,
@@ -56,13 +53,14 @@ impl DtnColumnsToImage {
     }
 }
 
-/// A `Buffer<Number>`, or a single Number.
-fn is_number_row(slot_type: &SlotType) -> bool {
-    slot_type.as_simple().is_some_and(|simple| {
-        *simple.kind() == TypeKind::Number
-            && matches!(simple.shape(), Shape::Buffer | Shape::Single)
-            && !simple.wrappers().optional
-    })
+/// A channel its role accepts (a `Buffer<Number>`, or a single Number),
+/// never missing.
+fn is_number_row(member: &Member) -> bool {
+    member
+        .role
+        .as_ref()
+        .is_some_and(|role| role.accepts(&member.slot_type))
+        && !member.slot_type.is_optional()
 }
 
 impl_ir_node!(DtnColumnsToImage => DtyImage, ColumnsToImage);

@@ -5,7 +5,6 @@ use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
 use super::interface::value_encoding;
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
-use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -208,21 +207,19 @@ fn add_audio_node(
         // each channel.
         AudioNodeKind::Fft => {
             let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            for_each_column(
-                graph,
+            graph.add_node(DtnForEachColumn::new(
                 capture,
                 DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
-            )?
+            )?)?
         }
         // The RMS of each channel: a 1-pixel-wide texture, one row per
         // channel.
         AudioNodeKind::Volume => {
             let capture = add_audio_input(graph, name, &channels, default_input_duration, None)?;
-            for_each_column(
-                graph,
+            graph.add_node(DtnForEachColumn::new(
                 capture,
                 DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
-            )?
+            )?)?
         }
         AudioNodeKind::Waveform => add_audio_input(
             graph,
@@ -259,15 +256,6 @@ fn add_audio_input(
     let mut capture = DtnAudioInput::new(channels, input_duration, output_sample_count)?;
     capture.label = Some(format!("Audio input for '{name}'"));
     Ok(graph.add_node(capture))
-}
-
-/// `body` run on each channel of the Table `capture` outputs.
-fn for_each_column(
-    graph: &mut IrGraph,
-    capture: OutputPin<TypedAtConstruction>,
-    body: impl ErasedDataNode + 'static,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    graph.add_node(DtnForEachColumn::new(capture, body)?)
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what

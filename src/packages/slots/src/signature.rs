@@ -1,3 +1,4 @@
+use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::{
     Accepts, AlphaEncoding, Archetype, ArchetypePart, Bundle, ColorProduces, Domain, Encoding,
     InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape, Side,
@@ -169,6 +170,9 @@ impl InputSlotContract {
     }
 
     /// Derived from its content: a Bundle's from its members.
+    // TODO(Slots) built anew on each call, a Bundle's from each of its
+    // members, and the editor calls it per pin per frame (`pin_color_for`):
+    // build it once per contract if it ever costs.
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
             InputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
@@ -180,19 +184,27 @@ impl InputSlotContract {
     /// of `SlotType::leaves`: itself when simple.
     pub fn leaf_accepts(&self) -> Vec<(MemberPath, Accepts)> {
         let mut leaves = Vec::new();
-        self.push_leaf_accepts(&MemberPath::root(), &mut leaves);
+        for_each_leaf(self, &mut |ids, simple: &SimpleInput, _| {
+            leaves.push((MemberPath::from_ids(ids), simple.accepts.clone()));
+        });
         leaves
     }
+}
 
-    fn push_leaf_accepts(&self, path: &MemberPath, leaves: &mut Vec<(MemberPath, Accepts)>) {
+impl SlotTree for InputSlotContract {
+    type Leaf = SimpleInput;
+    type Member = InputSlotContract;
+    fn split(&self) -> Split<'_, Self> {
         match &self.content {
-            InputContent::Simple(simple) => leaves.push((path.clone(), simple.accepts.clone())),
-            InputContent::Bundle(bundle) => {
-                for member in bundle.members() {
-                    member.push_leaf_accepts(&path.then(&member.id), leaves);
-                }
-            }
+            InputContent::Simple(simple) => Split::Leaf(simple),
+            InputContent::Bundle(bundle) => Split::Bundle {
+                members: &bundle.members,
+                optional: bundle.optional,
+            },
         }
+    }
+    fn member(member: &Self) -> (&SlotId, &Self) {
+        (&member.id, member)
     }
 }
 
@@ -266,19 +278,27 @@ impl OutputSlotContract {
     /// paths of `SlotType::leaves`: itself when simple.
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
         let mut leaves = Vec::new();
-        self.push_leaf_produces(&MemberPath::root(), &mut leaves);
+        for_each_leaf(self, &mut |ids, simple: &SimpleOutput, _| {
+            leaves.push((MemberPath::from_ids(ids), simple.produces.clone()));
+        });
         leaves
     }
+}
 
-    fn push_leaf_produces(&self, path: &MemberPath, leaves: &mut Vec<(MemberPath, Produces)>) {
+impl SlotTree for OutputSlotContract {
+    type Leaf = SimpleOutput;
+    type Member = OutputSlotContract;
+    fn split(&self) -> Split<'_, Self> {
         match &self.content {
-            OutputContent::Simple(simple) => leaves.push((path.clone(), simple.produces.clone())),
-            OutputContent::Bundle(bundle) => {
-                for member in bundle.members() {
-                    member.push_leaf_produces(&path.then(&member.id), leaves);
-                }
-            }
+            OutputContent::Simple(simple) => Split::Leaf(simple),
+            OutputContent::Bundle(bundle) => Split::Bundle {
+                members: &bundle.members,
+                optional: bundle.optional,
+            },
         }
+    }
+    fn member(member: &Self) -> (&SlotId, &Self) {
+        (&member.id, member)
     }
 }
 
@@ -348,11 +368,9 @@ struct BundleContractParts<Slot> {
 impl<Slot: SlotContract> TryFrom<BundleContractParts<Slot>> for BundleContract<Slot> {
     type Error = utils::Error;
     fn try_from(parts: BundleContractParts<Slot>) -> Result<Self> {
-        let bundle = BundleContract::new(parts.members, parts.shared_extent)?;
-        Ok(if parts.optional {
-            bundle.optional()
-        } else {
-            bundle
+        Ok(Self {
+            optional: parts.optional,
+            ..BundleContract::new(parts.members, parts.shared_extent)?
         })
     }
 }
@@ -531,10 +549,9 @@ impl Signature {
         let kind = output.slot_type.kind();
         match &output.produces {
             Produces::Fixed(encoding) => {
-                if !encoding.stores(kind) {
-                    return Err(user_error!("{encoding:?} does not store a {kind:?}"));
-                }
-                verify_unsigned(std::slice::from_ref(encoding), output.domain.as_ref())?;
+                let encodings = std::slice::from_ref(encoding);
+                verify_encodings(kind, encodings)?;
+                verify_unsigned(encodings, output.domain.as_ref())?;
                 verify_alpha(&output.slot_type, encoding.alpha())
             }
             Produces::SameAs(slot) | Produces::NamedBy(slot) => self.verify_reads_inputs([slot]),
