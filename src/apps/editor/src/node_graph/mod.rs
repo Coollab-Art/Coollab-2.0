@@ -25,6 +25,7 @@ use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
 };
+use slots::{Side, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
@@ -48,6 +49,15 @@ pub struct NodeGraphState {
     /// The scene whose name is being typed in the scene bar, and the name so
     /// far.
     renaming: Option<(SceneId, String)>,
+    /// The pin a right-click opened a menu for, while it is open.
+    pin_menu: Option<PinMenu>,
+}
+
+/// The menu of a pin: what splits or recomposes it.
+struct PinMenu {
+    pin: AnyPin<NodeId>,
+    /// Opened this frame: the popup is told to open, at the pointer.
+    opening: bool,
 }
 
 impl NodeGraphState {
@@ -61,6 +71,7 @@ impl NodeGraphState {
             shown: None,
             stashed: BTreeMap::new(),
             renaming: None,
+            pin_menu: None,
         }
     }
 
@@ -229,13 +240,62 @@ impl NodeGraphState {
                 CanvasEvent::ConnectRequested { from, to, .. } => {
                     commands.push(commands::graph::Connect { from, to });
                 }
+                CanvasEvent::PinContextMenuRequested { pin } => {
+                    if !pin_menu_items(document, pin).is_empty() {
+                        self.pin_menu = Some(PinMenu { pin, opening: true });
+                    }
+                }
                 // Selection is view state, read below.
                 CanvasEvent::SelectionChanged { .. } => {}
             }
         }
+        self.show_pin_menu(ui, document, commands);
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
             self.last_single_selection = Some(selected);
+        }
+    }
+
+    /// The menu a right-click on a pin opened, at the pointer, until a click
+    /// closes it.
+    fn show_pin_menu(&mut self, ui: &Ui, document: &Document, commands: &mut CommandQueue) {
+        let Some(menu) = &mut self.pin_menu else {
+            return;
+        };
+        let opening = std::mem::take(&mut menu.opening);
+        let (node, side) = match menu.pin {
+            AnyPin::In(pin) => (pin.node, Side::Input),
+            AnyPin::Out(pin) => (pin.node, Side::Output),
+        };
+        let items = pin_menu_items(document, menu.pin);
+        let shown = egui::Popup::new(
+            ui.id().with("pin_menu"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            for item in items {
+                match item {
+                    PinMenuItem::Split(pin) => {
+                        if ui.button("Split into members").clicked() {
+                            commands.push(commands::graph::SplitPin { node, side, pin });
+                        }
+                    }
+                    PinMenuItem::Recompose(pin) => {
+                        if ui.button(format!("Recompose {pin}")).clicked() {
+                            commands.push(commands::graph::RecomposePin { node, side, pin });
+                        }
+                    }
+                }
+            }
+        });
+        if shown.is_none() {
+            self.pin_menu = None;
         }
     }
 
@@ -383,6 +443,39 @@ impl NodeGraphState {
             });
         }
     }
+}
+
+/// What the menu of a pin offers.
+enum PinMenuItem {
+    Split(SlotPath),
+    Recompose(SlotPath),
+}
+
+/// A Bundle pin splits, or recomposes once split; a member's pin
+/// recomposes the Bundle holding it. Empty for a pin with none of these.
+fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> {
+    let drawn = match pin {
+        AnyPin::In(pin) => document
+            .node(pin.node)
+            .and_then(|node| node.payload.input_pin(pin.input)),
+        AnyPin::Out(pin) => document
+            .node(pin.node)
+            .and_then(|node| node.payload.output_pin(pin.output)),
+    };
+    let Some(drawn) = drawn else {
+        return Vec::new();
+    };
+    let mut items = Vec::new();
+    if matches!(drawn.slot_type, SlotType::Bundle { .. }) {
+        items.push(match drawn.is_split {
+            true => PinMenuItem::Recompose(drawn.path.clone()),
+            false => PinMenuItem::Split(drawn.path.clone()),
+        });
+    }
+    if let Some(parent) = drawn.path.parent() {
+        items.push(PinMenuItem::Recompose(parent));
+    }
+    items
 }
 
 /// The one element of a set, if it has exactly one.

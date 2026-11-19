@@ -10,8 +10,10 @@ pub(in crate::command) mod move_nodes;
 pub(in crate::command) mod move_nodes_by;
 pub(in crate::command) mod paste;
 pub(in crate::command) mod portable_nodes;
+pub(in crate::command) mod recompose_pin;
 pub(in crate::command) mod set_pin_value;
 pub(in crate::command) mod splice_node_into_wire;
+pub(in crate::command) mod split_pin;
 
 pub use add_node::AddNode;
 pub use add_node_completing_wire::AddNodeCompletingWire;
@@ -25,13 +27,16 @@ pub use move_nodes::MoveNodes;
 pub use move_nodes_by::MoveNodesBy;
 pub use paste::Paste;
 pub use portable_nodes::PortableNodes;
+pub use recompose_pin::RecomposePin;
 pub use set_pin_value::SetPinValue;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
+pub use split_pin::SplitPin;
 
 use super::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId};
 use egui_noodle::Wire;
+use slots::{Side, SlotPath, SlotType};
 use std::collections::BTreeSet;
 
 /// The edits that put `wire` in place. Every input holds one wire, so the
@@ -93,6 +98,39 @@ fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availab
         Availability::Unavailable {
             reason: "no node is selected - select one first".to_owned(),
         }
+    }
+}
+
+/// Available while `node` draws a Bundle pin at `pin` on `side`: what
+/// splits or recomposes.
+fn require_bundle_pin(
+    ctx: &CommandContext,
+    node: NodeId,
+    side: Side,
+    pin: &SlotPath,
+) -> Availability {
+    let Some(placed) = ctx.document.node(node) else {
+        return require_nodes(ctx, [&node]);
+    };
+    match placed.payload.pin_at(side, pin) {
+        None => Availability::Unavailable {
+            reason: format!(
+                "node {node} draws no {} pin \"{pin}\" - split the Bundle holding it first",
+                match side {
+                    Side::Input => "input",
+                    Side::Output => "output",
+                }
+            ),
+        },
+        Some(drawn) if !matches!(drawn.slot_type, SlotType::Bundle { .. }) => {
+            Availability::Unavailable {
+                reason: format!(
+                    "pin \"{pin}\" is a {}, not a Bundle: only a Bundle has members",
+                    drawn.slot_type
+                ),
+            }
+        }
+        Some(_) => Availability::Available,
     }
 }
 

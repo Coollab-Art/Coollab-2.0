@@ -4,7 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PortableScene, SceneId, store,
+    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PortableScene, SceneId,
+    SplitPin, store,
 };
 use coollab_scenes::FileSource;
 use egui::Pos2;
@@ -117,6 +118,13 @@ pub enum Edit {
         id: NodeId,
         input: InputId,
         value: Option<Value>,
+    },
+    /// Whether one of the node's Bundle pins is split into its members'
+    /// pins. The wires into or out of its members are separate edits.
+    SetSplit {
+        id: NodeId,
+        pin: SplitPin,
+        split: bool,
     },
 }
 
@@ -286,6 +294,9 @@ impl Edit {
             Edit::SetPinValue { id, input, value } => {
                 let scene = scene_of(id, "setting a pin value on")?;
                 store::set_pin_value(loro, scene, id, input, value.as_ref())?;
+            }
+            Edit::SetSplit { id, pin, split } => {
+                store::set_split(loro, scene_of(id, "splitting a pin of")?, id, &pin, split)?;
             }
         }
         document.commit_edit()

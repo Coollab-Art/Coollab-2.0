@@ -94,6 +94,8 @@ registry! {
     entry!(graph::move_nodes::MoveNodes),
     entry!(graph::move_nodes_by::MoveNodesBy),
     entry!(graph::set_pin_value::SetPinValue),
+    entry!(graph::split_pin::SplitPin),
+    entry!(graph::recompose_pin::RecomposePin),
     entry!(graph::connect::Connect),
     entry!(graph::delete::Delete),
     entry!(graph::portable_nodes::PortableNodes),

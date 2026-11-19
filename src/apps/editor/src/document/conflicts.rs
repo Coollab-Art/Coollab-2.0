@@ -5,7 +5,7 @@
 //! winner (`207-Project Document and Sync.md`). Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{AuthoredNode, Document, Edit, NodeId, SceneId, session_name, store};
+use super::{AuthoredNode, Document, Edit, NodeId, SceneId, SplitPin, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -41,6 +41,8 @@ pub enum Field {
     /// What the node is: what it runs, what is authored on it.
     Node(NodeId),
     PinValue(NodeId, InputId),
+    /// Whether the pin is split.
+    SplitPin(NodeId, SplitPin),
     SceneName(SceneId),
     /// Anything else, by its path in the document.
     Other(String),
@@ -78,6 +80,11 @@ fn edit_setting(field: &Field, value: LoroValue) -> Result<Option<Edit>> {
                 LoroValue::Null => None,
                 value => Some(store::from_loro::<Value>(value)?),
             },
+        },
+        Field::SplitPin(id, pin) => Edit::SetSplit {
+            id: *id,
+            pin: pin.clone(),
+            split: value != LoroValue::Null,
         },
         Field::SceneName(id) => Edit::RenameScene {
             id: *id,

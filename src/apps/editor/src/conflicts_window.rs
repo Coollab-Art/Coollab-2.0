@@ -22,9 +22,12 @@ pub fn describe(document: &Document, field: &Field) -> String {
         Field::PinValue(node, input) => {
             let pin = document
                 .node(*node)
-                .and_then(|placed| placed.payload.input_pin(*input))
+                .and_then(|placed| placed.payload.input_slot(*input))
                 .map_or_else(|| "a pin".to_owned(), |pin| pin.contract.id.to_string());
             format!("{pin} on {}", node_name(*node))
+        }
+        Field::SplitPin(node, pin) => {
+            format!("whether {} on {} is split", pin.path, node_name(*node))
         }
         Field::SceneName(scene) => format!(
             "the name of scene {}",

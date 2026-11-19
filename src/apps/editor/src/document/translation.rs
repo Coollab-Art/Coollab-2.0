@@ -5,6 +5,7 @@
 use super::{Document, NodeId};
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use runtime::operations::UpdateRate;
+use slots::Side;
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use utils::{OptionExt, Result};
@@ -15,9 +16,10 @@ impl Document {
     /// nothing about.
     ///
     /// A hash rather than a revision counter because it must cover *less* than
-    /// every node edit: what was authored, not the pin values, which are
-    /// blackboard variables the runtime reads - changing one must not
-    /// recompile, which would compile for nothing.
+    /// every node edit: what was authored and which inputs are split, not
+    /// the pin values, which are blackboard variables the runtime reads -
+    /// changing one must not recompile, which would compile for nothing. Nor
+    /// which outputs are split: a member's wire is what compiles.
     pub fn compilation_payload_key(&self) -> u64 {
         // A within-session comparison, never stored, so a hasher that is not
         // stable across Rust versions is fine here - unlike `VariableId`'s.
@@ -25,6 +27,11 @@ impl Document {
         for (id, node) in self.nodes() {
             id.hash(&mut hasher);
             node.payload.authored().hash(&mut hasher);
+            for split in node.payload.split_pins() {
+                if split.side == Side::Input {
+                    split.path.hash(&mut hasher);
+                }
+            }
         }
         // What the nodes run: each scene read from a file, and the revisions
         // of its files.
@@ -76,23 +83,35 @@ impl Document {
                 // TODO(Time) the node's inspector sets it, saved in the
                 // document.
                 update_rate: UpdateRate::EveryFrame,
+                split_inputs: node
+                    .payload
+                    .split_pins()
+                    .iter()
+                    .filter(|pin| pin.side == Side::Input)
+                    .map(|pin| pin.path.clone())
+                    .collect(),
             })
             .collect();
 
         let mut connections = Vec::new();
         for wire in graph.wires() {
-            let Some(node) = graph.node(wire.to.node) else {
+            let (Some(from), Some(to)) = (graph.node(wire.from.node), graph.node(wire.to.node))
+            else {
                 continue;
             };
-            // A pin's id is the hash of its name, so the wire finds its input
+            // A pin's id is the hash of its path, so the wire finds its pin
             // whatever position the shader now declares it at.
-            let Some(pin) = node.payload.input_pin(wire.to.input) else {
+            let (Some(output), Some(input)) = (
+                from.payload.output_pin(wire.from.output),
+                to.payload.input_pin(wire.to.input),
+            ) else {
                 continue; // Its pins are not known yet.
             };
             connections.push(UiConnection {
                 from: index_of(wire.from.node)?,
+                from_output: output.path,
                 to: index_of(wire.to.node)?,
-                to_input: pin.contract.id.to_string(),
+                to_input: input.path,
             });
         }
 

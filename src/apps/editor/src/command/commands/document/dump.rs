@@ -85,12 +85,18 @@ fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
         .map(|(input, value)| {
             let name = node
                 .payload
-                .input_pin(*input)
+                .input_slot(*input)
                 .map_or_else(|| input.0.to_string(), |pin| pin.contract.id.to_string());
             (name, json!(value))
         })
         .collect();
-    json!({ "id": id, "pos": node.pos, "payload": payload, "pin_values": pin_values })
+    json!({
+        "id": id,
+        "pos": node.pos,
+        "payload": payload,
+        "pin_values": pin_values,
+        "split_pins": node.payload.split_pins(),
+    })
 }
 
 impl StaticRisk for Dump {

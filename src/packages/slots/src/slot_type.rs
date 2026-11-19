@@ -229,6 +229,19 @@ impl SlotType {
         leaves
     }
 
+    /// The type of its member at `path`, itself at the root; `None` when it
+    /// has no such member. A member of an optional Bundle is optional.
+    pub fn member_type(&self, path: &MemberPath) -> Option<SlotType> {
+        let Some((first, rest)) = path.split_first() else {
+            return Some(self.clone());
+        };
+        let SlotType::Bundle { bundle, optional } = self else {
+            return None;
+        };
+        let member = bundle.members().iter().find(|member| &member.id == first)?;
+        Some(member.slot_type.member_type(&rest)?.optional_if(*optional))
+    }
+
     /// The types of [`Self::leaves`], without their paths.
     pub fn leaf_types(&self) -> Vec<SimpleType> {
         let mut types = Vec::new();
@@ -422,7 +435,7 @@ fn walk_leaves<'a, Tree: SlotTree>(
 
 /// Where a simple part of a slot sits in it: the ids of the Bundle members
 /// leading to it, outermost first. Empty for a simple slot itself.
-#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
 pub struct MemberPath(Vec<SlotId>);
 
 impl MemberPath {
@@ -476,6 +489,83 @@ impl fmt::Display for MemberPath {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let ids: Vec<&str> = self.0.iter().map(SlotId::as_str).collect();
         formatter.write_str(&ids.join("."))
+    }
+}
+
+/// A slot, or a member of it at any depth: what a graph addresses a pin by
+/// once a Bundle pin is split into its members' pins. Written
+/// `transform.position`, never a slot id: ids hold no `.`.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SlotPath {
+    pub slot: SlotId,
+    pub member: MemberPath,
+}
+
+impl SlotPath {
+    /// The slot itself.
+    pub fn of_slot(slot: SlotId) -> Self {
+        Self {
+            slot,
+            member: MemberPath::root(),
+        }
+    }
+
+    /// `self`, then `member`.
+    pub fn then(&self, member: &SlotId) -> Self {
+        Self {
+            slot: self.slot.clone(),
+            member: self.member.then(member),
+        }
+    }
+
+    /// The Bundle it is a member of; `None` for a slot.
+    pub fn parent(&self) -> Option<SlotPath> {
+        let (_, outer) = self.member.0.split_last()?;
+        Some(Self {
+            slot: self.slot.clone(),
+            member: MemberPath(outer.to_vec()),
+        })
+    }
+
+    /// `ancestor`, or one of its members at any depth.
+    pub fn is_within(&self, ancestor: &SlotPath) -> bool {
+        self.slot == ancestor.slot && self.member.starts_with(&ancestor.member)
+    }
+
+    /// What its `Display` writes. Errors on an id breaking the convention.
+    pub fn parse(text: &str) -> Result<Self> {
+        let mut ids = text.split('.').map(SlotId::new);
+        let slot = ids
+            .next()
+            .unwrap_or_else(|| Err(user_error!("an empty slot path")))?;
+        Ok(Self {
+            slot,
+            member: MemberPath(ids.collect::<Result<_>>()?),
+        })
+    }
+}
+
+impl fmt::Display for SlotPath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.slot.as_str())?;
+        for id in &self.member.0 {
+            write!(formatter, ".{id}")?;
+        }
+        Ok(())
+    }
+}
+
+impl TryFrom<String> for SlotPath {
+    type Error = utils::Error;
+    fn try_from(text: String) -> Result<Self> {
+        Self::parse(&text)
+    }
+}
+
+impl From<SlotPath> for String {
+    fn from(path: SlotPath) -> Self {
+        path.to_string()
     }
 }
 
@@ -1157,5 +1247,37 @@ mod tests {
         assert!(serde_json::from_value::<SimpleType>(image).is_ok());
         let infinite_text = serde_json::json!({"kind": "Text", "maybe_infinite": true});
         assert!(serde_json::from_value::<SimpleType>(infinite_text).is_err());
+    }
+
+    /// What it writes, it parses back, members and all; a path naming an id
+    /// against the convention does not parse.
+    #[test]
+    fn a_slot_path_parses_what_it_writes() {
+        let path = SlotPath::of_slot(SlotId::new("transform").unwrap())
+            .then(&SlotId::new("position").unwrap())
+            .then(&SlotId::new("x").unwrap());
+        assert_eq!(SlotPath::parse(&path.to_string()).unwrap(), path);
+        assert_eq!(path.parent().unwrap().parent().unwrap().parent(), None);
+        assert!(SlotPath::parse("transform..x").is_err());
+        assert!(SlotPath::parse("").is_err());
+    }
+
+    /// A member of an optional Bundle is optional, however deep.
+    #[test]
+    fn a_member_type_is_optional_within_an_optional_bundle() {
+        let inner = SlotType::bundle(Bundle::new(vec![depth_member("depth")], false).unwrap());
+        let outer =
+            SlotType::bundle(Bundle::new(vec![member("inner", inner, None)], false).unwrap())
+                .optional();
+        let inner_id = SlotId::new("inner").unwrap();
+        let path = MemberPath::root()
+            .then(&inner_id)
+            .then(&SlotId::new("depth").unwrap());
+        assert_eq!(
+            outer.member_type(&path),
+            Some(SlotType::single(TypeKind::Depth).optional())
+        );
+        let missing = MemberPath::root().then(&SlotId::new("nope").unwrap());
+        assert_eq!(outer.member_type(&missing), None);
     }
 }

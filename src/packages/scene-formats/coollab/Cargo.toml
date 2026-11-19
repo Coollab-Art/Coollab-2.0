@@ -16,6 +16,7 @@ slots = {path = "../../slots"}
 glsl-utils = {path = "../../glsl-utils"}
 isf = {path = "../isf"}
 tasks = {path = "../../tasks"}
+serde = {workspace = true, features = ["derive"]}
 
 [lints]
 workspace = true

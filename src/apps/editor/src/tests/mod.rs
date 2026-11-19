@@ -24,6 +24,7 @@ mod quit;
 mod runtime;
 mod scenes;
 mod settings;
+mod split_pins;
 mod sync;
 mod tables;
 mod ui_costs;

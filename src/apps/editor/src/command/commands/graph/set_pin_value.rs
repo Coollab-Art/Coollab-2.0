@@ -45,7 +45,7 @@ impl Command for SetPinValue {
         let Some(node) = ctx.document.node(self.node) else {
             return super::require_nodes(ctx, [&self.node]);
         };
-        let Some(pin) = node.payload.input_pin(input_id(&self.pin)) else {
+        let Some(pin) = node.payload.input_slot(input_id(&self.pin)) else {
             return Availability::Unavailable {
                 reason: format!("node {} has no pin named \"{}\"", self.node, self.pin),
             };

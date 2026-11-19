@@ -301,7 +301,8 @@ impl Document {
 type SceneWires = (SceneId, Vec<Wire<NodeId>>, BTreeSet<Wire<NodeId>>);
 
 /// A graph scene's nodes as shown, for a test to compare: their position,
-/// what they place, their pin values, whether their pins are known.
+/// what they place, their pin values and split pins, whether their pins are
+/// known.
 #[cfg(test)]
 type SceneNodes = (
     SceneId,
@@ -346,7 +347,8 @@ impl Document {
                         .nodes()
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
-                            let pin_values = format!("{:?}", payload.pin_values);
+                            let pin_values =
+                                format!("{:?} {:?}", payload.pin_values, payload.split_pins);
                             let has_interface = payload.interface.is_some();
                             (
                                 node,
@@ -390,19 +392,22 @@ impl GraphSource {
     /// its interface is dropped, to be read again, when what it places
     /// changed.
     fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<()> {
+        let split_pins = node.split_pins()?;
         match self.graph.node_mut(id) {
             Some(existing) => {
                 if existing.payload.authored != node.authored {
                     existing.payload.authored = node.authored;
                     existing.payload.interface = None;
                 }
+                existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
             }
             None => {
-                let payload = GraphNode::without_interface(node.authored, node.pin_values);
+                let payload =
+                    GraphNode::without_interface(node.authored, node.pin_values, split_pins);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
@@ -412,20 +417,25 @@ impl GraphSource {
     }
 
     /// Shows the wires the document holds, less those whose nodes are gone
-    /// (one deleted by a teammate while another wired it) and those into an
-    /// input the node no longer declares. A node whose pins are not known
-    /// yet keeps its wires: nothing is known about its inputs. Returns the
-    /// nodes at the ends of the wires that changed.
+    /// (one deleted by a teammate while another wired it) and those into or
+    /// out of a pin the node no longer draws: its scene lost it, or it is a
+    /// member of a pin recomposed since. A node whose pins are not known yet
+    /// keeps its wires: nothing is known about its pins. Returns the nodes at
+    /// the ends of the wires that changed.
     fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
         let shown: BTreeSet<Wire<NodeId>> = self
             .stored_wires
             .iter()
             .copied()
             .filter(|wire| {
-                let Some(to) = self.graph.node(wire.to.node) else {
+                let (Some(from), Some(to)) = (
+                    self.graph.node(wire.from.node),
+                    self.graph.node(wire.to.node),
+                ) else {
                     return false;
                 };
-                self.graph.contains(wire.from.node)
+                (from.payload.interface.is_none()
+                    || from.payload.output_pin(wire.from.output).is_some())
                     && (to.payload.interface.is_none()
                         || to.payload.input_pin(wire.to.input).is_some())
             })

@@ -7,9 +7,7 @@
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{
-    Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, input_id, output_id,
-};
+use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
@@ -67,12 +65,17 @@ impl NodeContent for GraphContent<'_> {
     type Node = GraphNode;
     type Id = NodeId;
 
+    /// A split input's own pin is its rest, which its members' pins override.
     fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
         node.input_pins()
+            .into_iter()
             .map(|pin| InputSpec {
-                id: input_id(pin.contract.id.as_str()),
-                label: pin.label().to_owned(),
-                color: pin_color_for(&pin.contract.slot_type()),
+                id: pin.input_id(),
+                label: match pin.is_split {
+                    true => format!("{} (rest)", pin.label),
+                    false => pin.label.clone(),
+                },
+                color: pin_color_for(&pin.slot_type),
                 policy: ConnectionPolicy::Single,
             })
             .collect()
@@ -80,10 +83,11 @@ impl NodeContent for GraphContent<'_> {
 
     fn outputs(&mut self, node: &GraphNode) -> Vec<OutputSpec> {
         node.output_pins()
-            .map(|output| OutputSpec {
-                id: output_id(output.contract.id.as_str()),
-                label: output.label().to_owned(),
-                color: pin_color_for(&output.contract.slot_type()),
+            .into_iter()
+            .map(|pin| OutputSpec {
+                id: pin.output_id(),
+                color: pin_color_for(&pin.slot_type),
+                label: pin.label,
             })
             .collect()
     }

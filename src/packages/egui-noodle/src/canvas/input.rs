@@ -93,8 +93,9 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// A press on a node's frame or on a pin: what it selects, what it raises,
-    /// and the gesture it begins. The `+` on a wire is here too - it is a
-    /// click on a widget, even though it begins nothing.
+    /// and the gesture it begins, or the menu it asks for. The `+` on a wire
+    /// is here too - it is a click on a widget, even though it begins
+    /// nothing.
     fn press_on_widget<N>(
         &mut self,
         graph: &Graph<N, I>,
@@ -139,6 +140,9 @@ impl<I: NodeIdentifier> Canvas<I> {
                     origin: *pin,
                     current: pointer,
                 };
+            }
+            if response.secondary_clicked() {
+                events.push(CanvasEvent::PinContextMenuRequested { pin: *pin });
             }
         }
 

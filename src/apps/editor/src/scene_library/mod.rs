@@ -331,6 +331,7 @@ void main() { gl_FragColor = vec4(1.0); }
                             authored_id: AuthoredId(0),
                             scene,
                             update_rate: UpdateRate::EveryFrame,
+                            split_inputs: Default::default(),
                         }],
                         connections: vec![],
                         root: UiNodeIndex(0),

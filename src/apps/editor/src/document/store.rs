@@ -3,7 +3,8 @@
 //! the scene, so two peers' first nodes in it can't overwrite each other - a
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
-//! and, created with it, a map of its pin values. A scene read from a file
+//! and, created with it, a map of its pin values and one of its split pins,
+//! keyed by `SplitPin::key`. A scene read from a file
 //! holds its source, with its files located at assets, as one value, which
 //! an update replaces whole. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
@@ -16,7 +17,7 @@
 
 use super::{
     Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId, SceneInProject,
-    SceneSource,
+    SceneSource, SplitPin,
 };
 use coollab_scenes::FileSource;
 use egui::Pos2;
@@ -42,6 +43,7 @@ const WIRES: &str = "wires";
 const AUTHORED: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
+const SPLIT_PINS: &str = "split_pins";
 const ASSETS: &str = "assets";
 const SESSIONS: &str = "sessions";
 const MISSING: &str = "missing";
@@ -106,6 +108,17 @@ pub(super) struct StoredNode {
     pub authored: AuthoredNode,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
+    /// By `SplitPin::key`: read with [`Self::split_pins`].
+    split_pins: BTreeMap<String, bool>,
+}
+
+impl StoredNode {
+    pub fn split_pins(&self) -> Result<BTreeSet<SplitPin>> {
+        self.split_pins
+            .keys()
+            .map(|key| SplitPin::from_key(key))
+            .collect()
+    }
 }
 
 /// Where a wire comes from. Ids are written as decimal strings: an id is a
@@ -316,6 +329,11 @@ pub(super) fn field_at(path: &[Index]) -> Field {
             .ok()
             .zip(input.parse().ok())
             .map(|(node, input)| Field::PinValue(node, InputId(input))),
+        [SCENES, _, NODES, node, SPLIT_PINS, key] => node
+            .parse()
+            .ok()
+            .zip(SplitPin::from_key(key).ok())
+            .map(|(node, pin)| Field::SplitPin(node, pin)),
         _ => None,
     };
     parsed.unwrap_or_else(|| Field::Other(keys.join("/")))
@@ -356,6 +374,8 @@ pub(super) fn insert_node(
     write_pos(&node, pos)?;
     node.insert_container(PIN_VALUES, LoroMap::new())
         .internal_context("could not write a node's pin values")?;
+    node.insert_container(SPLIT_PINS, LoroMap::new())
+        .internal_context("could not write a node's split pins")?;
     Ok(())
 }
 
@@ -388,6 +408,24 @@ pub(super) fn set_pin_value(
     let values = child_map(&node(doc, scene, id)?, PIN_VALUES)
         .internal_context("a node in the document has no pin values")?;
     write_pin_value(&values, input, value)
+}
+
+/// Splits `pin`, or with `split` false, recomposes it.
+pub(super) fn set_split(
+    doc: &LoroDoc,
+    scene: SceneId,
+    id: NodeId,
+    pin: &SplitPin,
+    split: bool,
+) -> Result<()> {
+    let splits = child_map(&node(doc, scene, id)?, SPLIT_PINS)
+        .internal_context("a node in the document has no split pins")?;
+    let key = pin.key();
+    match split {
+        true => splits.insert(&key, true),
+        false => splits.delete(&key),
+    }
+    .internal_context("could not write whether a pin is split")
 }
 
 pub(super) fn add_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
@@ -533,11 +571,12 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
                 for field in [AUTHORED, POS] {
                     keep_other_change(&old_node, &node, field, me)?;
                 }
-                if let (Some(old_values), Some(values)) = (
-                    child_map(&old_node, PIN_VALUES),
-                    child_map(&node, PIN_VALUES),
-                ) {
-                    keep_other_changes_in(&old_values, &values, me)?;
+                for child in [PIN_VALUES, SPLIT_PINS] {
+                    if let (Some(old_child), Some(child)) =
+                        (child_map(&old_node, child), child_map(&node, child))
+                    {
+                        keep_other_changes_in(&old_child, &child, me)?;
+                    }
                 }
             }
         }

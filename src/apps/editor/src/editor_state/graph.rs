@@ -326,7 +326,7 @@ impl EditorState {
             .graph_scenes()
             .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
         for (graph, (id, node)) in nodes {
-            for pin in node.payload.input_pins() {
+            for pin in node.payload.input_slots() {
                 let Some(metadata) = &pin.editing_spec else {
                     continue; // Only a wire can feed it.
                 };

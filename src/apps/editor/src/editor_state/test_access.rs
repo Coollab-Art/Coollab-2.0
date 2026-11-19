@@ -28,7 +28,7 @@ impl EditorState {
     /// `pin` through. `None` while that pin is not compiled.
     pub fn pin_variable(&self, node: NodeId, pin: &str) -> Option<Value> {
         let placed = self.document.node(node)?;
-        let pin = placed.payload.input_pin(input_id(pin))?;
+        let pin = placed.payload.input_slot(input_id(pin))?;
         let variable = placed.payload.unwired_pin_variable(pin);
         Some(self.gpu_lane.blackboard.get(&variable)?.value.to_value())
     }

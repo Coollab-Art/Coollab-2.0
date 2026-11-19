@@ -302,6 +302,13 @@ fn add_portable_nodes(
                 value: Some(value),
             })?;
         }
+        for pin in node.split_pins {
+            ctx.apply(Edit::SetSplit {
+                id,
+                pin,
+                split: true,
+            })?;
+        }
     }
     for wire in nodes.wires {
         let (Some(from), Some(to)) = (added.get(&wire.from.node), added.get(&wire.to.node)) else {

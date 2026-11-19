@@ -543,6 +543,21 @@ fn a_right_click_removes_a_wire_or_asks_for_the_menu_on_empty_canvas() {
 }
 
 #[test]
+fn a_right_click_on_a_pin_asks_for_its_menu() {
+    let mut harness = harness();
+    let pin = input_pin(&harness, RIGHT);
+    click_at(&mut harness, pin, PointerButton::Secondary, Modifiers::NONE);
+    assert!(emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::PinContextMenuRequested { pin: AnyPin::In(pin) } if *pin == in_pin(RIGHT)
+    )));
+    assert!(!emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::ContextMenuRequested { .. }
+    )));
+}
+
+#[test]
 fn double_clicking_a_wire_asks_for_a_node_to_insert() {
     let mut harness = harness_with_wire();
     let on_the_wire = on_wire(&harness, wire(LEFT, RIGHT));

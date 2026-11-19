@@ -526,7 +526,7 @@ mod tests {
             .node(post)
             .unwrap()
             .payload
-            .input_pins()
+            .input_slots()
             .map(|pin| pin.contract.id.as_str())
             .collect();
         assert_eq!(names, vec!["input_image"]);
@@ -541,7 +541,7 @@ mod tests {
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
-        assert_eq!(ui_graph.connections[0].to_input, "input_image");
+        assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
         assert_eq!(ui_graph.root, ui_graph.connections[0].to);
     }
 
@@ -558,7 +558,7 @@ mod tests {
 
         let (ui_graph, _) = document.to_ui_graph(post).unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
-        assert_eq!(ui_graph.connections[0].to_input, "input_image");
+        assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
     }
 
     /// Hidden rather than rewired to whatever input took its place, and kept:
@@ -604,7 +604,7 @@ mod tests {
                 .node(post)
                 .unwrap()
                 .payload
-                .input_pins()
+                .input_slots()
                 .next()
                 .is_some()
         );

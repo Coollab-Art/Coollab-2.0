@@ -130,7 +130,20 @@ pub enum Archetype {
 }
 
 /// Whether a slot is one of the inputs or one of the outputs.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     Input,
     Output,

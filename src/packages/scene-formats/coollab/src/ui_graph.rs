@@ -5,15 +5,25 @@
 //! from there on - placing each node's scene as a call, wiring pins, deciding
 //! what feeds the pins the user left alone - happens here, so it is testable
 //! without a UI.
+//!
+//! A Bundle pin the user split shows its members as pins of their own. A
+//! wire from a member of an output reads that member alone (a
+//! `DtnBundleMember`, which costs nothing at runtime: codegen picks the
+//! member's operand). A split input is composed (a `DtnBundle`) from what is
+//! wired into each of its members, the others taken from what is wired into
+//! the input whole, its *rest*: wiring a member overrides that member of the
+//! rest.
 
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
-use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::ir::{DtnBundle, DtnBundleMember};
+use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
-use std::collections::HashMap;
+use slots::{Bundle, Member, SlotPath, SlotType};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// Addresses a node within one [`UiGraph`].
@@ -34,18 +44,25 @@ pub struct UiNode {
     pub scene: SceneId,
     /// How often it steps its scene.
     pub update_rate: UpdateRate,
+    /// The Bundle inputs, and members of them, the user split into their
+    /// members' pins. Each member left unwired takes the rest's, or with no
+    /// rest wired is plugged as an unwired input is. One its scene no longer
+    /// declares, or no longer as a Bundle, is read as not split.
+    pub split_inputs: BTreeSet<SlotPath>,
 }
 
-/// A wire, from a node's output to a named input pin of another.
+/// A wire, from an output of a node, or a member of one, to an input of
+/// another, or a member of one.
 #[derive(Debug, Clone)]
 pub struct UiConnection {
     pub from: UiNodeIndex,
+    pub from_output: SlotPath,
     pub to: UiNodeIndex,
-    /// The input's *name*, never its position. An index breaks as soon as the
+    /// The input's *id*, never its position. An index breaks as soon as the
     /// scene gains a pin, silently re-pointing every wire after the
     /// insertion at the wrong target. Why not a stable pin id (yet):
     /// `173-Editor Graph Preview.md`.
-    pub to_input: String,
+    pub to_input: SlotPath,
 }
 
 #[derive(Debug, Clone)]
@@ -75,7 +92,7 @@ pub fn build_data_graph(
     let order = upstream_of_root(ui_graph)?;
 
     let mut graph = DataGraph::new();
-    let mut producers: HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>> = HashMap::new();
+    let mut producers: HashMap<UiNodeIndex, OutputPins> = HashMap::new();
     let mut warnings = Vec::new();
     for index in order {
         let at_node = |error: Error| match node_at(ui_graph, index) {
@@ -89,10 +106,13 @@ pub fn build_data_graph(
         warnings.extend(node_warnings.into_iter().map(at_node));
     }
 
+    // TODO(Editor) the root's only output is what the graph outputs: a scene
+    // of several outputs can be placed, but not previewed.
     let root = producers
         .get(&ui_graph.root)
-        .internal_context("the graph has no output node")?;
-    graph.set_output(root.clone());
+        .internal_context("the graph has no output node")?
+        .output_pin()?;
+    graph.set_output(root);
     Ok((graph, warnings))
 }
 
@@ -102,7 +122,7 @@ fn add_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
-    producers: &mut HashMap<UiNodeIndex, OutputPin<TypedAtConstruction>>,
+    producers: &mut HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
 ) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
@@ -111,19 +131,65 @@ fn add_node(
         .place(&ui_node.instance_label, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
 
+    // No node name in these errors: `build_data_graph` adds it.
+    let mut wired = BTreeMap::new();
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-        // No node name in these errors: `build_data_graph` adds it.
-        let producer = producers
+        let outputs = producers
             .get(&connection.from)
             .internal_context("it is fed by a node that has not been built yet")?;
-        node.input_pin(&connection.to_input)
-            .with_context(|| format!("it has no input named '{}'", connection.to_input))
-            .fix("its file no longer declares that input: move the wire to another input, or remove it")?
-            .connect(producer.clone())
-            .fix(format!(
-                "remove the wire into '{}', or plug in an output of the type it expects",
-                connection.to_input
-            ))?;
+        let producer = output_at(graph, outputs, &connection.from_output)
+            .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
+        wired.insert(connection.to_input.clone(), producer);
+    }
+    // A wire into a member composes every Bundle above it, split or not.
+    let composed: BTreeSet<SlotPath> = ui_node
+        .split_inputs
+        .iter()
+        .cloned()
+        .chain(wired.keys().flat_map(ancestors))
+        .collect();
+    let wiring = Wiring {
+        scope: &ui_node.instance_label,
+        wired: &wired,
+        composed: &composed,
+    };
+    let inputs: BTreeSet<SlotPath> = wired
+        .keys()
+        .chain(&composed)
+        .map(|path| SlotPath::of_slot(path.slot.clone()))
+        .collect();
+    for input in inputs {
+        let Some(slot_type) = node
+            .input_pin(input.slot.as_str())
+            .ok()
+            .and_then(|pin| pin.data_type().as_slot().cloned())
+        else {
+            if !wired.keys().any(|path| path.is_within(&input)) {
+                continue; // Only split: nothing to move.
+            }
+            return Err(user_error!("it has no input '{input}'").fix(
+                "its file no longer declares that input: move the wire to another input, or remove it",
+            ));
+        };
+        for path in wired.keys().filter(|path| path.is_within(&input)) {
+            if slot_type.member_type(&path.member).is_none() {
+                return Err(user_error!("its input '{input}' has no member '{path}'")
+                    .fix("its file no longer declares that member: move the wire to another pin, or remove it"));
+            }
+        }
+        let producer = match &slot_type {
+            SlotType::Bundle { bundle, optional } if composed.contains(&input) => {
+                Some(compose(graph, &wiring, &input, bundle, *optional, None)?)
+            }
+            _ => wired.get(&input).cloned(),
+        };
+        if let Some(producer) = producer {
+            node.input_pin(input.slot.as_str())?
+                .connect(producer)
+                .fix(format!(
+                    "remove the wire into '{input}', or plug in an output of the type it expects"
+                ))?;
+        }
     }
 
     // The roles it reads, `add_node` forwards to the graph's caller: the
@@ -133,10 +199,154 @@ fn add_node(
         flat_color_image(graph, size, ColorValue::BLACK)
     })?;
     plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-    // TODO(Editor) a wire names no output of the node it leaves, so a scene
-    // of several outputs cannot be placed: `output_pin` refuses it.
-    producers.insert(index, graph.add_node(node).output_pin()?);
+    producers.insert(index, graph.add_node(node));
     Ok(warnings)
+}
+
+/// What split inputs are composed from: the producers wired into the node,
+/// by the input or member they plug into, and the inputs and members
+/// composed from their members.
+struct Wiring<'a> {
+    /// The node's instance label: what scopes the variables plugging its
+    /// unwired members.
+    scope: &'a str,
+    wired: &'a BTreeMap<SlotPath, OutputPin<TypedAtConstruction>>,
+    composed: &'a BTreeSet<SlotPath>,
+}
+
+/// The Bundle at `path`, composed from its members: each from the wire into
+/// it, else from the rest - the wire into `path` itself, else `rest`, what
+/// the Bundle holding it takes it from. A value member with neither is
+/// plugged with a variable; any other is an error naming it.
+fn compose(
+    graph: &mut DataGraph,
+    wiring: &Wiring,
+    path: &SlotPath,
+    bundle: &Bundle,
+    optional: bool,
+    rest: Option<OutputPin<TypedAtConstruction>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let rest = wiring.wired.get(path).cloned().or(rest);
+    let mut composed = DtnBundle::with_optional(bundle.clone(), optional);
+    // The scope of the variables plugging its unwired members, one per node
+    // and member path.
+    // TODO(Slots) the editor sets no value on a member's pin yet: these
+    // variables stay at their defaults.
+    composed.label = Some(format!("{} {path}", wiring.scope));
+    for member in bundle.members() {
+        let member_path = path.then(&member.id);
+        let wire = wiring.wired.get(&member_path).cloned();
+        let rest_of_member = |graph: &mut DataGraph| {
+            rest.clone()
+                .map(|rest| member_of(graph, rest, member, path))
+                .transpose()
+        };
+        let producer = match &member.slot_type {
+            SlotType::Bundle {
+                bundle: inner,
+                optional: inner_optional,
+            } if wiring.composed.contains(&member_path) => {
+                // Its own rest, when wired, overrides the outer one.
+                let inner_rest = match wire {
+                    Some(_) => None,
+                    None => rest_of_member(graph)?,
+                };
+                Some(compose(
+                    graph,
+                    wiring,
+                    &member_path,
+                    inner,
+                    *inner_optional || optional,
+                    inner_rest,
+                )?)
+            }
+            _ => match wire {
+                Some(wire) => Some(wire),
+                None => rest_of_member(graph)?,
+            },
+        };
+        if let Some(producer) = producer {
+            composed
+                .input_pin(member.id.as_str())?
+                .connect(producer)
+                .fix(format!(
+                    "remove the wire into '{member_path}', or plug in an output of the type it expects"
+                ))?;
+        }
+    }
+    plug_unwired_value_inputs_with_variables(graph, &mut composed)?;
+    // The pins are the members', in order.
+    let unwired = bundle
+        .members()
+        .iter()
+        .zip(composed.input_pins())
+        .find(|(_, pin)| pin.from().is_none());
+    if let Some((member, _)) = unwired {
+        return Err(
+            user_error!("'{}' is wired to nothing", path.then(&member.id)).fix(format!(
+                "wire it, or wire a Bundle holding it into '{path}'"
+            )),
+        );
+    }
+    Ok(graph.add_node(composed))
+}
+
+/// `member` of what `bundle` produces, found in it as a wire into a Bundle
+/// pin finds it: by its role, else by its id. `path` is the split input the
+/// Bundle is the rest of.
+fn member_of(
+    graph: &mut DataGraph,
+    bundle: OutputPin<TypedAtConstruction>,
+    member: &Member,
+    path: &SlotPath,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let optional = bundle
+        .data_type()
+        .as_slot()
+        .is_some_and(SlotType::is_optional);
+    let only_member = Bundle::new(vec![member.clone()], false)?;
+    let mut read = DtnBundleMember::with_optional(only_member, &member.id, optional)?;
+    read.bundle.connect(bundle).fix(format!(
+        "wire into '{path}' a Bundle holding '{}', or wire that member itself",
+        member.id
+    ))?;
+    Ok(graph.add_node(read))
+}
+
+/// The output at `path` of a node whose outputs are `outputs`: one of them,
+/// or a member of one, at any depth.
+fn output_at(
+    graph: &mut DataGraph,
+    outputs: &OutputPins,
+    path: &SlotPath,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let missing = || {
+        user_error!("the node it comes from has no output '{path}'")
+            .fix("its file no longer declares that output: move the wire to another output, or remove it")
+    };
+    let mut producer = outputs
+        .iter()
+        .find(|(name, _)| *name == path.slot.as_str())
+        .map(|(_, producer)| producer.clone())
+        .ok_or_else(missing)?;
+    for id in path.member.ids() {
+        let Some(SlotType::Bundle { bundle, optional }) = producer.data_type().as_slot().cloned()
+        else {
+            return Err(missing());
+        };
+        if !bundle.members().iter().any(|member| &member.id == id) {
+            return Err(missing());
+        }
+        let mut read = DtnBundleMember::with_optional(bundle, id, optional)?;
+        read.bundle.connect(producer)?;
+        producer = graph.add_node(read);
+    }
+    Ok(producer)
+}
+
+/// The Bundles `path` is a member of, at every depth.
+fn ancestors(path: &SlotPath) -> Vec<SlotPath> {
+    std::iter::successors(path.parent(), SlotPath::parent).collect()
 }
 
 fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
@@ -194,7 +404,6 @@ mod tests {
     use isf::IsfSource;
     use runtime::operations::Module;
     use scene_format::CallableScene;
-    use std::collections::BTreeSet;
     use std::path::Path;
     use std::sync::Arc;
     use tasks::{Config, Tasks};
@@ -301,7 +510,24 @@ void main() {
             authored_id: AuthoredId(utils::stable_hash(instance_label)),
             scene,
             update_rate: UpdateRate::EveryFrame,
+            split_inputs: BTreeSet::new(),
         }
+    }
+
+    /// A wire from the only output of the node at `from`, an image, into
+    /// the input `input` of the node at `to`.
+    fn wire(from: usize, to: usize, input: &str) -> UiConnection {
+        UiConnection {
+            from: UiNodeIndex(from),
+            from_output: path("image"),
+            to: UiNodeIndex(to),
+            to_input: path(input),
+        }
+    }
+
+    /// `text`, a slot or a member of one: `pair.a`.
+    fn path(text: &str) -> SlotPath {
+        SlotPath::parse(text).unwrap()
     }
 
     /// The graph is only worth anything if it reaches an executable module, so
@@ -359,11 +585,7 @@ void main() {
                 ui_node(POST_ID, "post"),
                 ui_node(GENERATOR_ID, "generator 2"),
             ],
-            connections: vec![UiConnection {
-                from: UiNodeIndex(0),
-                to: UiNodeIndex(1),
-                to_input: "input_image".into(),
-            }],
+            connections: vec![wire(0, 1, "input_image")],
             root: UiNodeIndex(1),
         };
         // Node 2 is not upstream of the root, so it must not even be built -
@@ -371,18 +593,7 @@ void main() {
         compile(&ui_graph).unwrap();
 
         let both_upstream = UiGraph {
-            connections: vec![
-                UiConnection {
-                    from: UiNodeIndex(0),
-                    to: UiNodeIndex(1),
-                    to_input: "input_image".into(),
-                },
-                UiConnection {
-                    from: UiNodeIndex(2),
-                    to: UiNodeIndex(1),
-                    to_input: "input_image".into(),
-                },
-            ],
+            connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
             ..ui_graph
         };
         compile(&both_upstream).unwrap();
@@ -396,18 +607,7 @@ void main() {
                 ui_node(POST_ID, "post"),
                 ui_node(GENERATOR_ID, "same"),
             ],
-            connections: vec![
-                UiConnection {
-                    from: UiNodeIndex(0),
-                    to: UiNodeIndex(1),
-                    to_input: "input_image".into(),
-                },
-                UiConnection {
-                    from: UiNodeIndex(2),
-                    to: UiNodeIndex(1),
-                    to_input: "input_image".into(),
-                },
-            ],
+            connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -438,11 +638,7 @@ void main() {
         };
         let twice = UiGraph {
             nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
-            connections: vec![UiConnection {
-                from: UiNodeIndex(0),
-                to: UiNodeIndex(1),
-                to_input: "input_image".into(),
-            }],
+            connections: vec![wire(0, 1, "input_image")],
             root: UiNodeIndex(1),
         };
         let function_count = |ui_graph| {
@@ -507,11 +703,7 @@ void main() {
     fn a_scene_that_does_not_compile_points_at_its_node() {
         let ui_graph = UiGraph {
             nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
-            connections: vec![UiConnection {
-                from: UiNodeIndex(1),
-                to: UiNodeIndex(0),
-                to_input: "input_image".into(),
-            }],
+            connections: vec![wire(1, 0, "input_image")],
             root: UiNodeIndex(0),
         };
         let error = compile_against(&ui_graph, &scenes()).unwrap_err();
@@ -553,11 +745,7 @@ void main() {
     fn unknown_input_name_is_an_error() {
         let ui_graph = UiGraph {
             nodes: vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
-            connections: vec![UiConnection {
-                from: UiNodeIndex(0),
-                to: UiNodeIndex(1),
-                to_input: "nope".into(),
-            }],
+            connections: vec![wire(0, 1, "nope")],
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -567,18 +755,7 @@ void main() {
     fn a_cycle_is_an_error() {
         let ui_graph = UiGraph {
             nodes: vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
-            connections: vec![
-                UiConnection {
-                    from: UiNodeIndex(0),
-                    to: UiNodeIndex(1),
-                    to_input: "input_image".into(),
-                },
-                UiConnection {
-                    from: UiNodeIndex(1),
-                    to: UiNodeIndex(0),
-                    to_input: "input_image".into(),
-                },
-            ],
+            connections: vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -592,5 +769,410 @@ void main() {
             root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
+    }
+
+    /// Split pins: the scenes here are built in Rust, of numbers, so a test
+    /// reads which operand each call argument is.
+    mod split_pins {
+        use super::*;
+        use compiler::compile_unit;
+        use compiler::data_graph::DataGraph;
+        use compiler::ir::{DtnConstant, DtnParameterDyn};
+        use runtime::operations::OpCall;
+        use runtime::operations::prelude::DataType;
+        use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
+        use scene_format::SceneFormat;
+        use slots::prelude::{IntegerValue, NumberValue};
+        use slots::{
+            Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, IntWidth,
+            Interface, OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
+        };
+        use tasks::TaskContext;
+
+        /// A scene of numbers, by what it does.
+        #[derive(Debug, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        enum NumberScene {
+            /// Outputs `pair`: the number `a`, 1, and the integer `b`, 2.
+            Pair,
+            /// Outputs the number `n`, 5.
+            Five,
+            /// Outputs its number input `x` as `out`.
+            TakesNumber,
+            /// Outputs its input `pair`, a number `a` and an integer `b`, as
+            /// `pair`.
+            TakesPair,
+            /// Takes `nested`: a `pair` as `TakesPair` takes it, and a number
+            /// `c`, which it outputs as `out`.
+            TakesNested,
+        }
+
+        const PAIR_ID: SceneId = SceneId::from_raw(10);
+        const FIVE_ID: SceneId = SceneId::from_raw(11);
+        const TAKES_NUMBER_ID: SceneId = SceneId::from_raw(12);
+        const TAKES_PAIR_ID: SceneId = SceneId::from_raw(13);
+        const TAKES_NESTED_ID: SceneId = SceneId::from_raw(14);
+
+        impl SceneFormat for NumberScene {
+            fn recognizes(_: &Path) -> bool {
+                false
+            }
+
+            fn read(_: &Path) -> Result<Self> {
+                unimplemented!("a test scene has no file")
+            }
+
+            fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+                let interface = match self {
+                    NumberScene::Pair => Interface {
+                        inputs: Vec::new(),
+                        outputs: vec![pair_output()],
+                    },
+                    NumberScene::Five => Interface {
+                        inputs: Vec::new(),
+                        outputs: vec![OutputSlot::new(number_output("n"))],
+                    },
+                    NumberScene::TakesNumber => Interface {
+                        inputs: vec![InputSlot::new(number_input("x"))],
+                        outputs: vec![OutputSlot::new(number_output("out"))],
+                    },
+                    NumberScene::TakesPair => Interface {
+                        inputs: vec![InputSlot::new(pair_input())],
+                        outputs: vec![pair_output()],
+                    },
+                    NumberScene::TakesNested => Interface {
+                        inputs: vec![InputSlot::new(InputSlotContract::bundle(
+                            id("nested"),
+                            BundleContract::new(vec![pair_input(), number_input("c")], false)
+                                .unwrap(),
+                        ))],
+                        outputs: vec![OutputSlot::new(number_output("out"))],
+                    },
+                };
+                Ok((interface, Vec::new()))
+            }
+
+            async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+                let mut graph = DataGraph::new();
+                match self {
+                    NumberScene::Pair => {
+                        let mut pair = DtnBundle::new(pair_bundle());
+                        let a = graph.add_node(DtnConstant::new(NumberValue(1.0)));
+                        pair.input_pin("a")?.connect(a)?;
+                        let b = graph.add_node(DtnConstant::new(IntegerValue(2)));
+                        pair.input_pin("b")?.connect(b)?;
+                        let pair = graph.add_node(pair);
+                        graph.add_output("pair", pair);
+                    }
+                    NumberScene::Five => {
+                        let five = graph.add_node(DtnConstant::new(NumberValue(5.0)));
+                        graph.add_output("n", five);
+                    }
+                    NumberScene::TakesNumber => {
+                        let x = graph.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+                        graph.add_output("out", x);
+                    }
+                    NumberScene::TakesPair => {
+                        let pair = graph.add_node(DtnParameterDyn::new(
+                            0,
+                            DataType::Slot(SlotType::bundle(pair_bundle())),
+                        ));
+                        graph.add_output("pair", pair);
+                    }
+                    NumberScene::TakesNested => {
+                        let (interface, _) = self.interface()?;
+                        let nested = interface.inputs[0].contract.slot_type();
+                        let SlotType::Bundle { bundle, .. } = nested.clone() else {
+                            unreachable!("a Bundle contract is a Bundle");
+                        };
+                        let nested =
+                            graph.add_node(DtnParameterDyn::new(0, DataType::Slot(nested)));
+                        let c = {
+                            let mut c = DtnBundleMember::new(bundle, &id("c"))?;
+                            c.bundle.connect(nested)?;
+                            graph.add_node(c)
+                        };
+                        graph.add_output("out", c);
+                    }
+                }
+                compile_unit(Box::new(graph), task).await
+            }
+        }
+
+        fn id(text: &str) -> SlotId {
+            SlotId::new(text).unwrap()
+        }
+
+        fn number_input(slot: &str) -> InputSlotContract {
+            InputSlotContract::new(
+                id(slot),
+                SimpleType::single(TypeKind::Number),
+                Accepts::List(vec![Encoding::Number(FloatWidth::F64)]),
+            )
+        }
+
+        /// The input `pair`: a number `a` and an integer `b`.
+        fn pair_input() -> InputSlotContract {
+            let integer = InputSlotContract::new(
+                id("b"),
+                SimpleType::single(TypeKind::Integer),
+                Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+            );
+            InputSlotContract::bundle(
+                id("pair"),
+                BundleContract::new(vec![number_input("a"), integer], false).unwrap(),
+            )
+        }
+
+        fn number_output(slot: &str) -> OutputSlotContract {
+            OutputSlotContract::new(
+                id(slot),
+                SimpleType::single(TypeKind::Number),
+                Produces::AtRuntime,
+            )
+        }
+
+        fn pair_output() -> OutputSlot {
+            let integer = OutputSlotContract::new(
+                id("b"),
+                SimpleType::single(TypeKind::Integer),
+                Produces::AtRuntime,
+            );
+            OutputSlot::new(OutputSlotContract::bundle(
+                id("pair"),
+                BundleContract::new(vec![number_output("a"), integer], false).unwrap(),
+            ))
+        }
+
+        fn pair_bundle() -> Bundle {
+            let SlotType::Bundle { bundle, .. } = pair_output().contract.slot_type() else {
+                unreachable!("a Bundle contract is a Bundle");
+            };
+            bundle
+        }
+
+        fn number_scenes() -> CallableScenes {
+            let mut scenes = CallableScenes::new();
+            for (id, name, scene) in [
+                (PAIR_ID, "pair", NumberScene::Pair),
+                (FIVE_ID, "five", NumberScene::Five),
+                (TAKES_NUMBER_ID, "takes number", NumberScene::TakesNumber),
+                (TAKES_PAIR_ID, "takes pair", NumberScene::TakesPair),
+                (TAKES_NESTED_ID, "takes nested", NumberScene::TakesNested),
+            ] {
+                scenes.insert(CallableScene::from_source(id, name, 0, scene));
+            }
+            scenes
+        }
+
+        fn connection(from: usize, output: &str, to: usize, input: &str) -> UiConnection {
+            UiConnection {
+                from: UiNodeIndex(from),
+                from_output: path(output),
+                to: UiNodeIndex(to),
+                to_input: path(input),
+            }
+        }
+
+        /// Each call of an entry function, by the label of the node placing it.
+        type CallsByLabel = BTreeMap<String, (OpIndex, OpCall)>;
+
+        /// `graph` compiled: its entry function, and each call in it, by
+        /// the label of the node placing it.
+        fn calls(ui_graph: &UiGraph) -> Result<(Arc<Function>, CallsByLabel)> {
+            let module = compile_against(ui_graph, &number_scenes())?;
+            let function = module.entry_function().clone();
+            let calls = function
+                .operations
+                .iter()
+                .enumerate()
+                .filter_map(|(index, operation)| match operation {
+                    Operation::Call(call) => {
+                        Some((call.label.clone()?, (OpIndex(index), call.clone())))
+                    }
+                    _ => None,
+                })
+                .collect();
+            Ok((function, calls))
+        }
+
+        /// What each argument of `call` reads.
+        fn arguments(call: &OpCall) -> Vec<Operand> {
+            call.arguments
+                .iter()
+                .map(|argument| argument.from)
+                .collect()
+        }
+
+        fn output_of(call: OpIndex, output: usize) -> Operand {
+            Operand::Op { op: call, output }
+        }
+
+        /// A wire from the member `a` of a split output reads that member's
+        /// output of the call alone.
+        #[test]
+        fn a_wire_from_an_output_member_reads_that_member_alone() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(PAIR_ID, "pair"),
+                    ui_node(TAKES_NUMBER_ID, "takes number"),
+                ],
+                connections: vec![connection(0, "pair.a", 1, "x")],
+                root: UiNodeIndex(1),
+            };
+            let (_, calls) = calls(&ui_graph).unwrap();
+            let (pair, _) = calls["pair"];
+            assert_eq!(arguments(&calls["takes number"].1), [output_of(pair, 0)]);
+        }
+
+        /// Each member of a split input takes the wire into it, from two
+        /// producers.
+        #[test]
+        fn a_split_input_is_composed_from_the_wires_into_its_members() {
+            let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
+            takes_pair.split_inputs.insert(path("pair"));
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(PAIR_ID, "pair"),
+                    takes_pair,
+                ],
+                connections: vec![
+                    connection(0, "n", 2, "pair.a"),
+                    connection(1, "pair.b", 2, "pair.b"),
+                ],
+                root: UiNodeIndex(2),
+            };
+            let (_, calls) = calls(&ui_graph).unwrap();
+            let (five, _) = calls["five"];
+            let (pair, _) = calls["pair"];
+            assert_eq!(
+                arguments(&calls["takes pair"].1),
+                [output_of(five, 0), output_of(pair, 1)]
+            );
+        }
+
+        /// The rest supplies the members left unwired; the one wired
+        /// overrides the rest's.
+        #[test]
+        fn the_rest_supplies_the_members_left_unwired() {
+            let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
+            takes_pair.split_inputs.insert(path("pair"));
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(PAIR_ID, "pair"),
+                    takes_pair,
+                ],
+                connections: vec![
+                    connection(0, "n", 2, "pair.a"),
+                    connection(1, "pair", 2, "pair"),
+                ],
+                root: UiNodeIndex(2),
+            };
+            let (_, calls) = calls(&ui_graph).unwrap();
+            let (five, _) = calls["five"];
+            let (pair, _) = calls["pair"];
+            assert_eq!(
+                arguments(&calls["takes pair"].1),
+                [output_of(five, 0), output_of(pair, 1)]
+            );
+        }
+
+        /// A split input with nothing wired plugs each value member with a
+        /// variable of its own.
+        #[test]
+        fn an_unwired_value_member_is_plugged_with_a_variable() {
+            let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
+            takes_pair.split_inputs.insert(path("pair"));
+            let ui_graph = UiGraph {
+                nodes: vec![takes_pair],
+                connections: Vec::new(),
+                root: UiNodeIndex(0),
+            };
+            let (function, calls) = calls(&ui_graph).unwrap();
+            let arguments = arguments(&calls["takes pair"].1);
+            assert!(
+                arguments
+                    .iter()
+                    .all(|argument| matches!(argument, Operand::Variable(_)))
+            );
+            assert_eq!(function.variables.len(), 2);
+        }
+
+        /// A wire into a member of an input composes it, split or not: the
+        /// member left unwired is plugged.
+        #[test]
+        fn a_wire_into_a_member_composes_its_input() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(TAKES_PAIR_ID, "takes pair"),
+                ],
+                connections: vec![connection(0, "n", 1, "pair.a")],
+                root: UiNodeIndex(1),
+            };
+            let (_, calls) = calls(&ui_graph).unwrap();
+            let (five, _) = calls["five"];
+            assert_eq!(arguments(&calls["takes pair"].1)[0], output_of(five, 0));
+        }
+
+        /// A member split again is composed alike, at any depth: its own
+        /// rest supplies its members left unwired.
+        #[test]
+        fn a_member_split_again_is_composed_from_its_own_members() {
+            let mut takes_nested = ui_node(TAKES_NESTED_ID, "takes nested");
+            takes_nested.split_inputs.insert(path("nested"));
+            takes_nested.split_inputs.insert(path("nested.pair"));
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(PAIR_ID, "pair"),
+                    takes_nested,
+                ],
+                connections: vec![
+                    connection(0, "n", 2, "nested.pair.a"),
+                    connection(1, "pair", 2, "nested.pair"),
+                    connection(0, "n", 2, "nested.c"),
+                ],
+                root: UiNodeIndex(2),
+            };
+            let (_, calls) = calls(&ui_graph).unwrap();
+            let (five, _) = calls["five"];
+            let (pair, _) = calls["pair"];
+            assert_eq!(
+                arguments(&calls["takes nested"].1),
+                [output_of(five, 0), output_of(pair, 1), output_of(five, 0)]
+            );
+        }
+
+        /// A split kept from before the scene lost the input, or made it
+        /// simple, splits nothing: the node still compiles.
+        #[test]
+        fn a_split_of_an_input_the_scene_no_longer_has_is_ignored() {
+            let mut takes_number = ui_node(TAKES_NUMBER_ID, "takes number");
+            takes_number.split_inputs.insert(path("gone"));
+            takes_number.split_inputs.insert(path("x"));
+            let ui_graph = UiGraph {
+                nodes: vec![takes_number],
+                connections: Vec::new(),
+                root: UiNodeIndex(0),
+            };
+            calls(&ui_graph).unwrap();
+        }
+
+        /// A wire into a member the input does not have is the user's to
+        /// fix, as one into an input the node does not have is.
+        #[test]
+        fn a_wire_into_a_missing_member_is_an_error() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(TAKES_PAIR_ID, "takes pair"),
+                ],
+                connections: vec![connection(0, "n", 1, "pair.c")],
+                root: UiNodeIndex(1),
+            };
+            assert!(calls(&ui_graph).is_err());
+        }
     }
 }

@@ -79,7 +79,7 @@ fn nodes_paste_into_another_project() {
         editor
             .document()
             .nodes()
-            .all(|(_, node)| node.payload.input_pins().next().is_some()
+            .all(|(_, node)| node.payload.input_slots().next().is_some()
                 || node.payload.image_output().is_some())
     );
 }

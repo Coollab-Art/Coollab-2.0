@@ -5,7 +5,9 @@
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
 //! node fresh ids, so the same ones can be added twice.
 
-use super::{Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PortableScene, SceneId};
+use super::{
+    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PortableScene, SceneId, SplitPin,
+};
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
 use persistence::Migration;
@@ -59,6 +61,8 @@ pub struct PortableNode {
     pub authored: AuthoredNode,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
+    #[serde(default)]
+    pub split_pins: BTreeSet<SplitPin>,
 }
 
 impl SceneFile {
@@ -93,6 +97,7 @@ impl PortableNodes {
                     authored: node.payload.authored.clone(),
                     pos: node.pos,
                     pin_values: node.payload.pin_values.clone(),
+                    split_pins: node.payload.split_pins.clone(),
                 })
             })
             .collect();

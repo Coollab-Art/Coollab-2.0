@@ -1,0 +1,202 @@
+//! Split pins: a Bundle pin drawn with its members' pins under it, which
+//! wires address one by one. Splitting and recomposing are commands, so they
+//! undo, and an agent sends them as the user's right-click does.
+
+use super::{click_at, click_label, on_screen, place, redo, undo, wires};
+use crate::command::commands::graph::{Connect, RecomposePin, SplitPin};
+use crate::command::commands::{canvas, table};
+use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::test_support::input;
+use crate::document::{NodeId, SceneId, output_id};
+use crate::project::PlaceAt;
+use crate::test_harness::TestEditor;
+use egui::{PointerButton, Pos2};
+use egui_noodle::OutPin;
+use serde_json::json;
+use slots::{Side, SlotPath};
+
+/// A new table's node, placed and previewed: it outputs `table`, a Bundle of
+/// the columns `x` and `y`.
+fn table_node(editor: &mut TestEditor) -> NodeId {
+    let scene = editor.shown_scene();
+    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+        .run_command(table::New {
+            place_at: Some(PlaceAt {
+                scene,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap()
+    else {
+        panic!("a new table answers its scene");
+    };
+    let table: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let [node] = editor.document().nodes_placing(&[table])[..] else {
+        panic!("a new table is placed once");
+    };
+    node
+}
+
+fn output_paths(editor: &TestEditor, node: NodeId) -> Vec<String> {
+    editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .output_pins()
+        .into_iter()
+        .map(|pin| pin.path.to_string())
+        .collect()
+}
+
+fn path(text: &str) -> SlotPath {
+    SlotPath::parse(text).unwrap()
+}
+
+#[test]
+fn a_split_output_draws_its_members_under_it_and_undo_folds_it_back() {
+    let mut editor = TestEditor::new();
+    let node = table_node(&mut editor);
+    assert_eq!(output_paths(&editor, node), ["table"]);
+
+    editor
+        .run_command_from_json(
+            "graph.split_pin",
+            json!({"node": node, "side": "output", "pin": "table"}),
+        )
+        .unwrap();
+    assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
+
+    undo(&mut editor);
+    assert_eq!(output_paths(&editor, node), ["table"]);
+    redo(&mut editor);
+    assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
+}
+
+/// Recomposing takes the members' wires with it, in the same undo entry.
+#[test]
+fn recomposing_removes_the_wires_of_its_members() {
+    let mut editor = TestEditor::new();
+    let node = table_node(&mut editor);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    // The table back in the preview: a column wired into an image would
+    // not compile.
+    editor
+        .run_command(canvas::Select {
+            nodes: [node].into(),
+        })
+        .unwrap();
+    editor
+        .run_command(SplitPin {
+            node,
+            side: Side::Output,
+            pin: path("table"),
+        })
+        .unwrap();
+    let column = OutPin {
+        node,
+        output: output_id("table.x"),
+    };
+    editor
+        .run_command(Connect {
+            from: column,
+            to: input(post, "input_image"),
+        })
+        .unwrap();
+    assert_eq!(wires(&editor).len(), 1);
+
+    editor
+        .run_command(RecomposePin {
+            node,
+            side: Side::Output,
+            pin: path("table"),
+        })
+        .unwrap();
+    assert!(wires(&editor).is_empty());
+    assert_eq!(output_paths(&editor, node), ["table"]);
+
+    undo(&mut editor);
+    assert_eq!(wires(&editor).len(), 1);
+    assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
+}
+
+/// Only a Bundle has members to split into, and a member pin exists only
+/// once its Bundle is split.
+#[test]
+fn only_a_drawn_bundle_pin_splits() {
+    let mut editor = TestEditor::new();
+    let node = table_node(&mut editor);
+    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
+    let split = |editor: &mut TestEditor, node, side, pin: &str| {
+        editor
+            .run_command(SplitPin {
+                node,
+                side,
+                pin: path(pin),
+            })
+            .unwrap()
+    };
+    assert!(matches!(
+        split(&mut editor, post, Side::Input, "input_image"),
+        CommandCompletion::Unavailable { .. }
+    ));
+    assert!(matches!(
+        split(&mut editor, node, Side::Output, "table.x"),
+        CommandCompletion::Unavailable { .. }
+    ));
+}
+
+/// Copied and pasted, a node keeps its split pins.
+#[test]
+fn a_pasted_node_keeps_its_split_pins() {
+    let mut editor = TestEditor::new();
+    let node = table_node(&mut editor);
+    editor
+        .run_command(SplitPin {
+            node,
+            side: Side::Output,
+            pin: path("table"),
+        })
+        .unwrap();
+    editor.paste_copy_of([node].into(), Pos2::new(0.0, 300.0));
+
+    let pasted = editor
+        .document()
+        .graph()
+        .nodes()
+        .map(|(id, _)| id)
+        .find(|id| *id != node)
+        .unwrap();
+    assert_eq!(
+        output_paths(&editor, pasted),
+        ["table", "table.x", "table.y"]
+    );
+}
+
+/// Right-clicking a Bundle pin offers to split it, and once split, to
+/// recompose it from any of its members' pins.
+#[test]
+fn a_right_click_on_a_pin_splits_and_recomposes_it() {
+    let mut editor = TestEditor::new();
+    let node = table_node(&mut editor);
+    let output_on_screen = |editor: &TestEditor, path: &str| {
+        let pin = editor.node_graph().canvas.layout().nodes[&node]
+            .outputs
+            .iter()
+            .find(|pin| pin.id == output_id(path))
+            .unwrap()
+            .rect
+            .center();
+        on_screen(editor, pin)
+    };
+
+    let table = output_on_screen(&editor, "table");
+    click_at(&mut editor, table, PointerButton::Secondary);
+    click_label(&mut editor, "Split into members");
+    assert_eq!(output_paths(&editor, node), ["table", "table.x", "table.y"]);
+
+    let column = output_on_screen(&editor, "table.y");
+    click_at(&mut editor, column, PointerButton::Secondary);
+    click_label(&mut editor, "Recompose table");
+    assert_eq!(output_paths(&editor, node), ["table"]);
+}

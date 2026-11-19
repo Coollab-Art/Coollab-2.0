@@ -43,6 +43,7 @@ Dragged nodes snap so that one of their edges lines up with the same edge of a n
 | Drag from a pin and release on empty canvas | Ask the application for a node to complete the wire |
 | Drag from an input that is already wired | Start a new wire; landing it on a single-wire input replaces the old wire, dropping it on empty canvas asks for a node as above |
 | Right-click a wire | Remove it |
+| Right-click a pin | Ask the application for its menu for that pin |
 
 A wire never connects a node to itself. Whether two pins are compatible beyond that is the application's decision.
 
