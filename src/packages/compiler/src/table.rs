@@ -262,13 +262,15 @@ mod tests {
     }
 
     /// The load and both of its cases (the file's rows, no row while no
-    /// file is picked) wire up: one output per column.
+    /// file is picked) wire up: one output per column, a column of texts
+    /// among them.
     #[test]
     fn a_table_loaded_from_a_csv_codegens_to_one_output_per_column() {
         let table = Bundle::table(
             vec![
                 column("weight", TypeKind::Number),
                 column("count", TypeKind::Integer),
+                column("word", TypeKind::Text),
             ],
             vec![],
         )
@@ -281,13 +283,7 @@ mod tests {
         graph.set_output(load);
 
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
-        assert_eq!(function.outputs.len(), 2);
-    }
-
-    #[test]
-    fn a_text_column_is_refused() {
-        let table = Bundle::table(vec![column("word", TypeKind::Text)], vec![]).unwrap();
-        assert!(DtnLoadCsv::new(table).is_err());
+        assert_eq!(function.outputs.len(), 3);
     }
 
     #[test]

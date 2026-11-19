@@ -33,7 +33,8 @@ pub enum BindingResource {
         access: BindingAccess,
     },
     /// A column, bound as an array of `element`, the encoding the shader
-    /// declares: a buffer in another one is refused. Never
+    /// declares: a buffer in another one is bound converted
+    /// (`BufferData::to_gpu_buffer`). Never
     /// `Write(Overwrite)`: WGSL has no write-only storage buffer.
     StorageBuffer {
         buffer: InputPin<DtyAnyBuffer>,
@@ -91,6 +92,26 @@ impl Binding {
         }
     }
 
+    /// What a pass reading or writing it is doing, which a warning or an
+    /// error says.
+    pub(crate) fn binding_doing(&self) -> String {
+        let resource = match &self.resource {
+            BindingResource::UniformBuffer(_) => "uniform buffer",
+            BindingResource::Texture(_) | BindingResource::DepthTexture(_) => "texture",
+            BindingResource::Sampler(_) => "sampler",
+            BindingResource::StorageTexture { .. } => "storage texture",
+            BindingResource::StorageBuffer { .. } => "storage buffer",
+        };
+        let verb = match self.access() {
+            BindingAccess::Read => "binding",
+            BindingAccess::Write(_) => "writing",
+        };
+        format!(
+            "{verb} the {resource} at group {}, binding {}",
+            self.location.group_index, self.location.binding_index
+        )
+    }
+
     /// A binding the shader only reads, held as its pooled allocation: a bind
     /// group, like a view, does not keep an allocation out of reuse, so the
     /// pass holds it until it has recorded its commands.
@@ -114,12 +135,7 @@ impl Binding {
                     usage: wgpu::TextureUsages::STORAGE_BINDING,
                     format: *format,
                 };
-                warn_if_narrowing(ctx, &image, *format, || {
-                    format!(
-                        "binding the storage texture at group {}, binding {}",
-                        self.location.group_index, self.location.binding_index
-                    )
-                })?;
+                warn_if_narrowing(ctx, &image, *format, || self.binding_doing())?;
                 BoundResource::storage(image.bindable_texture(required, &mut ctx.frame_context())?)
             }
             BindingResource::StorageBuffer {
@@ -127,9 +143,10 @@ impl Binding {
                 element,
                 access: BindingAccess::Read,
             } => {
-                let buffer = ctx.resolve(buffer)?;
-                verify_element(&buffer, element)?;
-                let (buffer, size_in_bytes) = buffer.to_gpu_buffer(&mut ctx.frame_context())?;
+                let (buffer, size_in_bytes) = ctx
+                    .resolve(buffer)?
+                    .to_gpu_buffer(*element, &mut ctx.frame_context())
+                    .with_context(|| self.binding_doing())?;
                 BoundResource::StorageBuffer {
                     buffer,
                     size_in_bytes,
@@ -149,20 +166,6 @@ impl Binding {
             }
         })
     }
-}
-
-/// Refuses `buffer` where a shader declares an array of `element`: its bytes
-/// would be read as another type.
-// TODO(Slots) convert a buffer to the encoding its reader accepts, as
-// `insert_conversions` does an image's.
-pub(crate) fn verify_element(buffer: &BufferData, element: &Encoding) -> Result<()> {
-    if buffer.encoding() != *element {
-        return Err(unsupported_error!(
-            "binding a buffer of {:?} where the shader declares an array of {element:?}: we do not convert buffers yet",
-            buffer.encoding()
-        ));
-    }
-    Ok(())
 }
 
 /// A resource a pass binds, resolved.

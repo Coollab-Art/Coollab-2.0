@@ -1,3 +1,4 @@
+use crate::gpu::cache_store::KeyAsked;
 use crate::prelude::*;
 use std::future::Future;
 use std::pin::Pin;
@@ -6,9 +7,11 @@ use std::task::{Context, Poll, Waker};
 
 /// A readback not yet on the CPU: a `T` decoded from the bytes the GPU
 /// copied, then kept in the store under its key - as the `Data` its `twin`
-/// makes of it - for the next readback of that key. A future, so a task
-/// awaits it without holding a thread; `wait_and_read` blocks for a caller
-/// outside any lane. See `63-NDI Output.md`.
+/// makes of it - for the next readback of that key, when that key was asked
+/// for in an earlier step too, as an upload is (`FrameContext::keep_twin`):
+/// what is read back once (an export's frames) is never read again. A
+/// future, so a task awaits it without holding a thread; `wait_and_read`
+/// blocks for a caller outside any lane. See `63-NDI Output.md`.
 pub struct PendingReadback<T>(ReadbackState<T>);
 
 /// Turns the mapped bytes into what was read back.
@@ -24,6 +27,8 @@ enum ReadbackState<T> {
         twin: fn(&T) -> Data,
         store: CacheStore,
         key: Key,
+        /// Kept in `store` only when asked for `Again`.
+        asked: KeyAsked,
     },
 }
 
@@ -33,13 +38,15 @@ impl<T> PendingReadback<T> {
     }
 
     /// `decode` of what `read` maps, kept in `store` under `key` as its
-    /// `twin` once read.
+    /// `twin` once read when `key` was `asked` for `Again`
+    /// (`FrameContext::find_twin_and_record_ask`).
     pub(crate) fn in_flight(
         read: ReadbackMapping,
         decode: impl FnOnce(&[u8]) -> Result<T> + Send + Sync + 'static,
         twin: fn(&T) -> Data,
         store: CacheStore,
         key: Key,
+        asked: KeyAsked,
     ) -> Self {
         Self(ReadbackState::InFlight {
             read,
@@ -47,6 +54,7 @@ impl<T> PendingReadback<T> {
             twin,
             store,
             key,
+            asked,
         })
     }
 
@@ -72,12 +80,16 @@ impl<T> PendingReadback<T> {
                 twin,
                 store,
                 key,
+                asked,
             } => {
                 let read_back = read.read(decode)?;
-                store.publish(
-                    Arc::new(KeyedOutputs::single(key, twin(&read_back))),
-                    Retention::UntilIdle,
-                );
+                match asked {
+                    KeyAsked::Again => store.publish(
+                        Arc::new(KeyedOutputs::single(key, twin(&read_back))),
+                        Retention::UntilIdle,
+                    ),
+                    KeyAsked::FirstTime => {}
+                }
                 Ok(read_back)
             }
         }

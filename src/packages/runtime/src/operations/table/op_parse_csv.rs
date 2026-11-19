@@ -96,6 +96,7 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
 enum ParsedCells {
     Numbers(Vec<f64>),
     Integers(Vec<i64>),
+    Texts(TextColumnBuilder),
 }
 
 impl ParsedCells {
@@ -104,6 +105,7 @@ impl ParsedCells {
         match encoding {
             Encoding::Number(FloatWidth::F64) => Ok(ParsedCells::Numbers(Vec::new())),
             Encoding::Integer(IntWidth::I64) => Ok(ParsedCells::Integers(Vec::new())),
+            Encoding::Text => Ok(ParsedCells::Texts(TextColumnBuilder::new())),
             encoding => Err(internal_error!(
                 "a CSV column stored as {encoding:?}, which `csv_cell_encoding` never gives"
             )),
@@ -122,6 +124,7 @@ impl ParsedCells {
                     .with_context(|| format!("`{cell}` is not a whole number"))
                     .fix("write a whole number in that cell")?,
             ),
+            ParsedCells::Texts(texts) => texts.push(cell),
         }
         Ok(())
     }
@@ -130,6 +133,7 @@ impl ParsedCells {
         match self {
             ParsedCells::Numbers(numbers) => BufferData::from_cpu(key, numbers),
             ParsedCells::Integers(integers) => BufferData::from_cpu(key, integers),
+            ParsedCells::Texts(texts) => BufferData::from_texts(key, texts.build()),
         }
     }
 }
@@ -229,9 +233,13 @@ mod tests {
         assert!(parse("weight\n1\n", &[column("count", TypeKind::Integer)]).is_err());
     }
 
+    /// A text cell is read as it is, trimmed as every cell is, a number in
+    /// it included.
     #[test]
-    fn a_text_column_is_not_supported_yet() {
-        let error = csv_cell_encoding(TypeKind::Text).unwrap_err();
-        assert_eq!(error.kind(), utils::ErrorKind::Unsupported);
+    fn a_text_column_holds_its_cells_as_written() {
+        let csv = "word,weight\n star ,1\n42,2\n,3\n";
+        let columns = parse(csv, &[column("word", TypeKind::Text)]).unwrap();
+        let words: Vec<&str> = columns[0].texts().unwrap().iter().collect();
+        assert_eq!(words, ["star", "42", ""]);
     }
 }

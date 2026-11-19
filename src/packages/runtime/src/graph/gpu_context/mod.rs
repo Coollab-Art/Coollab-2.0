@@ -93,6 +93,18 @@ impl FrameContext<'_> {
         twin.outputs.first().cloned().flatten()
     }
 
+    /// As `find_twin`, also saying whether `key` was asked for in an earlier
+    /// step, recording it as asked for in this one: whether a twin made now,
+    /// kept once the frame is long gone (a readback), is worth keeping.
+    pub(crate) fn find_twin_and_record_ask(&self, key: Key) -> (Option<Data>, KeyAsked) {
+        let (stored, asked) = self.store.get_and_record_ask(key);
+        let twin = self.frame.find_held(key).or(stored);
+        (
+            twin.and_then(|twin| twin.outputs.first().cloned().flatten()),
+            asked,
+        )
+    }
+
     /// Keeps `twin` under `key` for this frame, and in the store once the
     /// frame is submitted when `key` was asked for in an earlier step too:
     /// a twin of data that changes every frame is never asked for again.

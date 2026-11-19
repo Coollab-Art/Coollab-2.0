@@ -58,9 +58,8 @@ pub struct ColumnDeclaration {
     // which a source must be.
 }
 
-/// The kinds a column can be declared as. Only the number ones load yet
-/// (`csv_cell_encoding`): a text column is left out of the Table, with a
-/// warning.
+/// The kinds a column can be declared as, each of which a CSV holds
+/// (`csv_cell_encoding`).
 pub const COLUMN_KINDS: [TypeKind; 3] = [TypeKind::Number, TypeKind::Integer, TypeKind::Text];
 
 impl<Location> TableSource<Location> {
@@ -161,8 +160,9 @@ impl SceneFormat for TableSource<FileOnDisk> {
         })
     }
 
-    /// A column of a kind a CSV can't hold yet (text) is left out, with a
-    /// warning: the others still load.
+    /// A column of a kind a CSV can't hold (none of `COLUMN_KINDS`, from a
+    /// project written by hand) is left out, with a warning: the others still
+    /// load.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let (table, left_out) = self.table()?;
         Ok((
@@ -278,26 +278,35 @@ mod tests {
         assert_eq!(roles, [Some(Role::Element(ElementRole::Color)), None, None]);
     }
 
-    /// A text column can't be held yet: the others still make a Table.
-    #[test]
-    fn a_text_column_is_left_out_with_a_warning() {
-        let source = source(columns("word,weight\nstar,1\n"));
+    fn column_ids(source: &TableSource<FileOnDisk>) -> (Vec<String>, usize) {
         let (interface, warnings) = source.interface().unwrap();
-        assert_eq!(warnings.len(), 1);
         let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
             panic!("a Table is a Bundle");
         };
-        let ids: Vec<&str> = bundle
+        let ids = bundle
             .members()
             .iter()
-            .map(|member| member.id.as_str())
+            .map(|member| member.id.to_string())
             .collect();
-        assert_eq!(ids, ["weight"]);
+        (ids, warnings.len())
     }
 
     #[test]
-    fn a_table_of_text_alone_is_refused() {
-        assert!(source(columns("word\nstar\n")).interface().is_err());
+    fn a_text_column_is_a_column_of_the_table() {
+        let source = source(columns("word,weight\nstar,1\n"));
+        assert_eq!(
+            column_ids(&source),
+            (vec!["word".into(), "weight".into()], 0)
+        );
+    }
+
+    /// A kind no CSV holds, which only a hand-written project can declare:
+    /// the other columns still make a Table.
+    #[test]
+    fn a_column_of_a_kind_no_csv_holds_is_left_out_with_a_warning() {
+        let mut declared = columns("word,weight\nstar,1\n");
+        declared[0].kind = TypeKind::Color;
+        assert_eq!(column_ids(&source(declared)), (vec!["weight".into()], 1));
     }
 
     /// The schema is stored in a project: it must read back as it was.

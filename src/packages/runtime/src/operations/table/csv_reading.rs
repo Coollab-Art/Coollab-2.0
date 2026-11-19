@@ -7,9 +7,7 @@ pub fn csv_cell_encoding(kind: TypeKind) -> Result<Encoding> {
     match kind {
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F64)),
         TypeKind::Integer => Ok(Encoding::Integer(IntWidth::I64)),
-        // TODO(Tables) a column of text: a `BufferData` holds only plain
-        // numbers (`bytemuck::Pod`), and a string has no fixed size.
-        TypeKind::Text => Err(unsupported_error!("a Table column of text")),
+        TypeKind::Text => Ok(Encoding::Text),
         kind => Err(unsupported_error!("a CSV column of {kind:?}")),
     }
 }

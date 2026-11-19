@@ -1,17 +1,24 @@
+mod conversion;
+mod text_column;
+
+pub use text_column::{TextColumn, TextColumnBuilder};
+
 use crate::counters::Counter;
 use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
+use conversion::Component;
 use slots::IntWidth;
 
 /// A `Buffer<T>` of any kind - a Table's column, an audio channel, the
 /// positions a compute pass advances: what identifies its elements, the
 /// encoding each is stored in, and the one representation it was made as - a
-/// native typed array on the CPU, or a GPU buffer. Its other form, when
-/// needed, is a store entry under its key: its upload (`to_gpu_buffer`) or
-/// its readback (`submit_readback`), so both can be alive at once without
-/// syncing, as an `ImageData`'s (`221-ImageData as a Handle.md`). Which kind
-/// it holds is its slot type's, checked at compile time; the encoding is
-/// what reading it checks. Cloning shares the elements.
+/// native typed array or a column of texts on the CPU, or a GPU buffer. Its
+/// other forms, when needed, are store entries under its key: its upload in
+/// the encoding a shader's array declares (`to_gpu_buffer`) or its readback
+/// (`submit_readback`), so they can be alive at once without syncing, as an
+/// `ImageData`'s (`221-ImageData as a Handle.md`). Which kind it holds is its
+/// slot type's, checked at compile time; the encoding is what reading it
+/// checks. Cloning shares the elements.
 #[derive(Clone, Debug)]
 pub struct BufferData {
     /// Two buffers of one key hold the same elements. An op's output takes
@@ -23,7 +30,10 @@ pub struct BufferData {
 
 #[derive(Clone)]
 enum BufferContent {
+    /// Elements of a fixed size, the `BufferElement` its encoding names.
     Cpu(Arc<dyn ElementBytes>),
+    /// Texts, each of its own size.
+    Text(Arc<TextColumn>),
     Gpu {
         /// Padded: only its first `size_in_bytes` are the elements, the
         /// range a pass binds, so `arrayLength` counts the elements.
@@ -39,6 +49,7 @@ impl std::fmt::Debug for BufferContent {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BufferContent::Cpu(elements) => write!(formatter, "Cpu({} elements)", elements.len()),
+            BufferContent::Text(texts) => write!(formatter, "Text({} texts)", texts.len()),
             BufferContent::Gpu { len, .. } => write!(formatter, "Gpu({len} elements)"),
         }
     }
@@ -49,6 +60,12 @@ impl std::fmt::Debug for BufferContent {
 /// encoding.
 pub trait BufferElement: bytemuck::Pod + Send + Sync {
     const ENCODING: Encoding;
+}
+
+/// What an element is made of, for a conversion to read it component by
+/// component.
+trait ElementComponents: BufferElement {
+    type Component: Component;
 }
 
 /// Calls `$body` with `$element` the `BufferElement` type `$encoding` is
@@ -109,29 +126,33 @@ macro_rules! with_element_type {
 }
 
 macro_rules! impl_buffer_element {
-    ($($element:ty => $encoding:expr;)*) => { $(
+    ($($element:ty => $encoding:expr, made_of $component:ty;)*) => { $(
         impl BufferElement for $element {
             const ENCODING: Encoding = $encoding;
+        }
+        impl ElementComponents for $element {
+            type Component = $component;
         }
     )* };
 }
 
 impl_buffer_element! {
-    f32 => Encoding::Number(FloatWidth::F32);
-    f64 => Encoding::Number(FloatWidth::F64);
-    i32 => Encoding::Integer(IntWidth::I32);
-    i64 => Encoding::Integer(IntWidth::I64);
-    u32 => Encoding::Integer(IntWidth::U32);
-    [f32; 2] => Encoding::Vector2(FloatWidth::F32);
-    [f32; 4] => Encoding::Vector4(FloatWidth::F32);
-    [i32; 2] => Encoding::IntVector2(IntWidth::I32);
-    [i32; 4] => Encoding::IntVector4(IntWidth::I32);
-    [u32; 2] => Encoding::IntVector2(IntWidth::U32);
-    [u32; 4] => Encoding::IntVector4(IntWidth::U32);
+    f32 => Encoding::Number(FloatWidth::F32), made_of f32;
+    f64 => Encoding::Number(FloatWidth::F64), made_of f64;
+    i32 => Encoding::Integer(IntWidth::I32), made_of i32;
+    i64 => Encoding::Integer(IntWidth::I64), made_of i64;
+    u32 => Encoding::Integer(IntWidth::U32), made_of u32;
+    [f32; 2] => Encoding::Vector2(FloatWidth::F32), made_of f32;
+    [f32; 4] => Encoding::Vector4(FloatWidth::F32), made_of f32;
+    [i32; 2] => Encoding::IntVector2(IntWidth::I32), made_of i32;
+    [i32; 4] => Encoding::IntVector4(IntWidth::I32), made_of i32;
+    [u32; 2] => Encoding::IntVector2(IntWidth::U32), made_of u32;
+    [u32; 4] => Encoding::IntVector4(IntWidth::U32), made_of u32;
 }
 
 /// What one element stored as `encoding` takes, in a buffer on the CPU and
-/// in a shader's array alike. Errs on an encoding no buffer stores.
+/// in a shader's array alike. Errs on an encoding no buffer stores, a text
+/// among them: each is of its own size.
 pub fn buffer_element_size_in_bytes(encoding: &Encoding) -> Result<u64> {
     with_element_type!(
         encoding,
@@ -180,12 +201,40 @@ fn elements_from_bytes(encoding: &Encoding, bytes: &[u8]) -> Result<Arc<dyn Elem
     )
 }
 
+/// `elements`, stored as `from`, as elements of `to`, of the same kind.
+fn converted_elements(
+    from: &Encoding,
+    elements: &[u8],
+    to: &Encoding,
+) -> Result<Box<dyn ElementBytes>> {
+    let unstored = |encoding: &Encoding| {
+        internal_error!("a buffer of {encoding:?} was made, which no buffer stores")
+    };
+    with_element_type!(
+        from,
+        |Source| with_element_type!(
+            to,
+            |Target| conversion::converted::<Source, Target>(elements),
+            Err(unstored(to))
+        ),
+        Err(unstored(from))
+    )
+}
+
 impl BufferData {
     pub fn from_cpu<T: BufferElement>(key: Key, elements: Vec<T>) -> Self {
         Self {
             key,
             encoding: T::ENCODING,
             content: BufferContent::Cpu(Arc::new(elements)),
+        }
+    }
+
+    pub fn from_texts(key: Key, texts: TextColumn) -> Self {
+        Self {
+            key,
+            encoding: Encoding::Text,
+            content: BufferContent::Text(Arc::new(texts)),
         }
     }
 
@@ -225,6 +274,7 @@ impl BufferData {
     pub fn len(&self) -> usize {
         match &self.content {
             BufferContent::Cpu(elements) => elements.len(),
+            BufferContent::Text(texts) => texts.len(),
             BufferContent::Gpu { len, .. } => *len,
         }
     }
@@ -246,6 +296,12 @@ impl BufferData {
         }
         let elements = match &self.content {
             BufferContent::Cpu(elements) => elements,
+            BufferContent::Text(_) => {
+                return Err(internal_error!(
+                    "a column of texts is read as {:?}",
+                    T::ENCODING
+                ));
+            }
             // TODO(Slots) a CPU op reading a buffer made on the GPU awaits
             // its readback as a job, rather than blocking the pull.
             BufferContent::Gpu { .. } => {
@@ -262,61 +318,106 @@ impl BufferData {
         })
     }
 
-    /// The buffer on the GPU and the size of its elements: its own, or its
-    /// elements uploaded - once for every buffer of its key, kept in the
-    /// store when its key is asked for again in a later step. Errs on an
-    /// empty buffer, which no shader can bind.
-    pub fn to_gpu_buffer(&self, ctx: &mut FrameContext<'_>) -> Result<(PooledBuffer, u64)> {
-        let elements = match &self.content {
-            BufferContent::Gpu {
-                buffer,
-                size_in_bytes,
-                ..
-            } => return Ok((buffer.clone(), *size_in_bytes)),
-            BufferContent::Cpu(elements) => elements,
-        };
-        if let Some(upload) = self.existing_upload(ctx) {
-            return Ok(upload);
+    /// Its texts. Reading another buffer as texts is our bug, as for
+    /// `elements`.
+    pub fn texts(&self) -> Result<&TextColumn> {
+        match &self.content {
+            BufferContent::Text(texts) => Ok(texts),
+            BufferContent::Cpu(_) | BufferContent::Gpu { .. } => Err(internal_error!(
+                "a buffer of {:?} is read as texts",
+                self.encoding
+            )),
         }
-        let buffer = upload_elements(elements.bytes(), ctx)?;
-        let size_in_bytes = elements.bytes().len() as u64;
+    }
+
+    /// The buffer on the GPU holding its elements as `element` - what a
+    /// shader's array declares - and their size: its own when it is there
+    /// in that encoding, otherwise its elements uploaded, or converted on
+    /// the GPU, into `element` - once for every buffer of its key, kept in
+    /// the store when its key is asked for again in a later step. Errs on an
+    /// empty buffer, which no shader can bind, on a column of texts, and on
+    /// an integer `element` cannot hold.
+    pub fn to_gpu_buffer(
+        &self,
+        element: Encoding,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<(PooledBuffer, u64)> {
+        if let BufferContent::Gpu {
+            buffer,
+            size_in_bytes,
+            ..
+        } = &self.content
+            && self.encoding == element
+        {
+            return Ok((buffer.clone(), *size_in_bytes));
+        }
+        let twin_key = self.twin_key(element);
+        if let Some(Data::Buffer(BufferData {
+            content:
+                BufferContent::Gpu {
+                    buffer,
+                    size_in_bytes,
+                    ..
+                },
+            ..
+        })) = ctx.find_twin(twin_key)
+        {
+            return Ok((buffer, size_in_bytes));
+        }
+        let (buffer, size_in_bytes) = match &self.content {
+            BufferContent::Cpu(elements) if self.encoding == element => (
+                upload_elements(elements.bytes(), ctx)?,
+                elements.bytes().len() as u64,
+            ),
+            BufferContent::Cpu(elements) => {
+                let converted = converted_elements(&self.encoding, elements.bytes(), &element)?;
+                (
+                    upload_elements(converted.bytes(), ctx)?,
+                    converted.bytes().len() as u64,
+                )
+            }
+            BufferContent::Gpu { buffer, len, .. } => {
+                conversion::converted_on_gpu(buffer, *len, self.encoding, element, ctx)?
+            }
+            BufferContent::Text(_) => {
+                return Err(internal_error!(
+                    "a column of texts is bound as an array of {element:?}: a shader has no text"
+                ));
+            }
+        };
         ctx.keep_twin(
-            self.upload_key(),
+            twin_key,
             Data::Buffer(BufferData::from_gpu(
                 self.key,
                 buffer.clone(),
                 size_in_bytes,
-                self.encoding,
+                element,
             )?),
         );
         Ok((buffer, size_in_bytes))
     }
 
-    /// The buffer an op writes, under `key`, the op's output key: itself
-    /// when it is on the GPU and the op holds it alone (`GpuContext::take`),
-    /// a copy otherwise. WGSL has no write-only storage buffer, so a write
-    /// always keeps the content. See `225-Ownership and In-Place Writes.md`.
-    pub fn into_writable(self, key: Key, ctx: &mut FrameContext<'_>) -> Result<BufferData> {
-        let (source, size_in_bytes) = match &self.content {
-            BufferContent::Gpu { buffer, .. } if buffer.is_uniquely_held() => {
-                ctx.frame.count(Counter::InPlaceWrites);
-                return Ok(BufferData { key, ..self });
-            }
-            BufferContent::Gpu {
-                buffer,
-                size_in_bytes,
-                ..
-            } => (buffer.clone(), *size_in_bytes),
-            BufferContent::Cpu(elements) => match self.existing_upload(ctx) {
-                Some(upload) => upload,
-                // Uploaded straight into the buffer written, keeping no upload.
-                None => {
-                    let written = upload_elements(elements.bytes(), ctx)?;
-                    let size_in_bytes = elements.bytes().len() as u64;
-                    return BufferData::from_gpu(key, written, size_in_bytes, self.encoding);
-                }
-            },
-        };
+    /// The buffer an op writes as `element`, under `key`, the op's output
+    /// key: itself when it is on the GPU in that encoding and the op holds
+    /// it alone (`GpuContext::take`), otherwise a copy of what
+    /// `to_gpu_buffer` binds - a constant column is uploaded once, and
+    /// copied on the GPU by every write. WGSL has no write-only storage
+    /// buffer, so a write always keeps the content. See
+    /// `225-Ownership and In-Place Writes.md`.
+    pub fn into_writable(
+        self,
+        key: Key,
+        element: Encoding,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<BufferData> {
+        if let BufferContent::Gpu { buffer, .. } = &self.content
+            && self.encoding == element
+            && buffer.is_uniquely_held()
+        {
+            ctx.frame.count(Counter::InPlaceWrites);
+            return Ok(BufferData { key, ..self });
+        }
+        let (source, size_in_bytes) = self.to_gpu_buffer(element, ctx)?;
         if !source.usage().contains(wgpu::BufferUsages::COPY_SRC) {
             return Err(internal_error!(
                 "a buffer is shared but cannot be copied: it lacks COPY_SRC"
@@ -329,7 +430,7 @@ impl BufferData {
         ctx.frame
             .encoder()
             .copy_buffer_to_buffer(&source, 0, &copy, 0, size_in_bytes);
-        BufferData::from_gpu(key, copy, size_in_bytes, self.encoding)
+        BufferData::from_gpu(key, copy, size_in_bytes, element)
     }
 
     /// Itself on the CPU, reading it back when it is on the GPU, which
@@ -343,10 +444,13 @@ impl BufferData {
     /// Itself on the CPU: at once when it is there or an earlier readback of
     /// its key was kept, otherwise the frame recorded so far submitted with
     /// a readback, without waiting for it. What is read back is kept in the
-    /// store under its key, for the next readback of its key.
+    /// store under its key, for the next readback of its key, once its key
+    /// is asked for in a second step (`PendingReadback`).
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingBufferReadback> {
         let (buffer, size_in_bytes) = match &self.content {
-            BufferContent::Cpu(_) => return Ok(PendingBufferReadback::ready(self.clone())),
+            BufferContent::Cpu(_) | BufferContent::Text(_) => {
+                return Ok(PendingBufferReadback::ready(self.clone()));
+            }
             BufferContent::Gpu {
                 buffer,
                 size_in_bytes,
@@ -354,7 +458,8 @@ impl BufferData {
             } => (buffer, *size_in_bytes),
         };
         let readback_key = self.readback_key();
-        if let Some(Data::Buffer(read_before)) = ctx.find_twin(readback_key) {
+        let (read_before, asked) = ctx.find_twin_and_record_ask(readback_key);
+        if let Some(Data::Buffer(read_before)) = read_before {
             return Ok(PendingBufferReadback::ready(read_before));
         }
         if !buffer.usage().contains(wgpu::BufferUsages::COPY_SRC) {
@@ -381,29 +486,14 @@ impl BufferData {
             |buffer| Data::Buffer(buffer.clone()),
             ctx.store.clone(),
             readback_key,
+            asked,
         ))
     }
 
-    /// The upload of its elements, by this frame or an earlier one, and the
-    /// size of its elements.
-    fn existing_upload(&self, ctx: &FrameContext<'_>) -> Option<(PooledBuffer, u64)> {
-        match ctx.find_twin(self.upload_key())? {
-            Data::Buffer(BufferData {
-                content:
-                    BufferContent::Gpu {
-                        buffer,
-                        size_in_bytes,
-                        ..
-                    },
-                ..
-            }) => Some((buffer, size_in_bytes)),
-            _ => None,
-        }
-    }
-
-    /// What the upload of its elements is kept under.
-    fn upload_key(&self) -> Key {
-        Key::of(&(self.key, "gpu"))
+    /// What its elements on the GPU as `element` are kept under: its upload,
+    /// or its conversion.
+    fn twin_key(&self, element: Encoding) -> Key {
+        Key::of(&(self.key, "gpu", element))
     }
 
     /// What the readback of its elements is kept under.
@@ -415,6 +505,7 @@ impl BufferData {
     pub(crate) fn cpu_bytes(&self) -> u64 {
         match &self.content {
             BufferContent::Cpu(elements) => elements.bytes().len() as u64,
+            BufferContent::Text(texts) => texts.bytes_in_ram(),
             BufferContent::Gpu { .. } => 0,
         }
     }
@@ -423,7 +514,7 @@ impl BufferData {
     pub(crate) fn pooled_bytes_held_alone(&self) -> u64 {
         match &self.content {
             BufferContent::Gpu { buffer, .. } => buffer.bytes_held_alone(),
-            BufferContent::Cpu(_) => 0,
+            BufferContent::Cpu(_) | BufferContent::Text(_) => 0,
         }
     }
 
@@ -514,6 +605,8 @@ mod tests {
         BufferData::from_cpu(Key::of(&key), vec![[0.25f32, 0.5], [0.75, 1.0]])
     }
 
+    const VECTOR2: Encoding = Encoding::Vector2(FloatWidth::F32);
+
     /// The upload is the key's, not the buffer's: within a frame, and once
     /// its key is asked for in a second step, in later ones from the store.
     #[test]
@@ -524,7 +617,7 @@ mod tests {
             in_frame(&runtime, &store, pull, |ctx| {
                 columns
                     .iter()
-                    .map(|column| (*column.to_gpu_buffer(ctx).unwrap().0).clone())
+                    .map(|column| (*column.to_gpu_buffer(VECTOR2, ctx).unwrap().0).clone())
                     .collect::<Vec<wgpu::Buffer>>()
             })
         };
@@ -543,18 +636,22 @@ mod tests {
         assert_eq!(uploads(), 3);
     }
 
-    /// A buffer made on the GPU is read back once: the next readback of its
-    /// key, by any buffer of that key, is the store's.
+    /// A readback is kept as an upload is: a key read back in one step alone
+    /// is not kept; asked for again in a later step, it is read back once
+    /// more and kept, and every later readback of its key, by any buffer of
+    /// that key, is the store's.
     #[test]
-    fn a_buffer_is_read_back_once_per_key() {
+    fn a_buffer_read_back_in_a_second_step_is_kept() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let on_the_gpu = in_frame(&runtime, &store, 1, |ctx| {
-            column(1).into_writable(Key::of(&2u8), ctx).unwrap()
+            column(1)
+                .into_writable(Key::of(&2u8), VECTOR2, ctx)
+                .unwrap()
         });
         assert!(on_the_gpu.is_made_on_gpu());
         let readbacks = || store.counters().snapshot().get(Counter::Readbacks);
-        for pull in 2..4 {
+        let read_back = |pull| {
             let read = in_frame(&runtime, &store, pull, |ctx| {
                 on_the_gpu.clone().to_cpu(ctx).unwrap()
             });
@@ -563,8 +660,14 @@ mod tests {
                 [[0.25, 0.5], [0.75, 1.0]]
             );
             assert_eq!(read.key(), on_the_gpu.key());
-        }
-        assert_eq!(readbacks(), 1);
+        };
+        read_back(2);
+        assert!(!store.holds(on_the_gpu.readback_key()));
+        read_back(3);
+        assert_eq!(readbacks(), 2);
+        read_back(4);
+        read_back(5);
+        assert_eq!(readbacks(), 2);
     }
 
     /// A GPU buffer held alone is written in place; a shared one is copied,
@@ -574,16 +677,128 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
-            let alone = column(1).into_writable(Key::of(&2u8), ctx).unwrap();
+            let alone = column(1)
+                .into_writable(Key::of(&2u8), VECTOR2, ctx)
+                .unwrap();
             // The `wgpu::Buffer` alone: a `PooledBuffer` would share it.
-            let buffer = (*alone.to_gpu_buffer(ctx).unwrap().0).clone();
-            let written = alone.into_writable(Key::of(&3u8), ctx).unwrap();
-            assert_eq!(*written.to_gpu_buffer(ctx).unwrap().0, buffer);
+            let buffer = (*alone.to_gpu_buffer(VECTOR2, ctx).unwrap().0).clone();
+            let written = alone.into_writable(Key::of(&3u8), VECTOR2, ctx).unwrap();
+            assert_eq!(*written.to_gpu_buffer(VECTOR2, ctx).unwrap().0, buffer);
             let kept = written.clone();
-            let copy = written.into_writable(Key::of(&4u8), ctx).unwrap();
+            let copy = written.into_writable(Key::of(&4u8), VECTOR2, ctx).unwrap();
             assert_ne!(
-                *copy.to_gpu_buffer(ctx).unwrap().0,
-                *kept.to_gpu_buffer(ctx).unwrap().0
+                *copy.to_gpu_buffer(VECTOR2, ctx).unwrap().0,
+                *kept.to_gpu_buffer(VECTOR2, ctx).unwrap().0
+            );
+        });
+    }
+
+    /// A constant column a pass writes every step is uploaded as any column
+    /// is - kept once asked for in a second step - and copied on the GPU by
+    /// each write, rather than uploaded by each.
+    #[test]
+    fn a_constant_column_written_every_step_is_uploaded_until_kept() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        for pull in 1..5 {
+            in_frame(&runtime, &store, pull, |ctx| {
+                column(1)
+                    .into_writable(Key::of(&(2u8, pull)), VECTOR2, ctx)
+                    .unwrap()
+            });
+        }
+        let snapshot = store.counters().snapshot();
+        assert_eq!(snapshot.get(Counter::Uploads), 2);
+        assert_eq!(snapshot.get(Counter::BufferCopies), 4);
+    }
+
+    /// `column` bound as an array of `element` - written, so it is on the
+    /// GPU - then read back as the shader's array holds it.
+    fn bound_and_read_back<T: BufferElement>(column: &BufferData, element: Encoding) -> Vec<T> {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let written = column
+                .clone()
+                .into_writable(Key::of(&"written"), element, ctx)
+                .unwrap();
+            written
+                .to_cpu(ctx)
+                .unwrap()
+                .elements::<T>()
+                .unwrap()
+                .to_vec()
+        })
+    }
+
+    #[test]
+    fn a_column_is_uploaded_in_the_encoding_its_shader_declares() {
+        let numbers = BufferData::from_cpu(Key::of(&0u8), vec![0.5f64, -1.25e3]);
+        assert_eq!(
+            bound_and_read_back::<f32>(&numbers, Encoding::Number(FloatWidth::F32)),
+            [0.5, -1.25e3]
+        );
+        let integers = BufferData::from_cpu(Key::of(&1u8), vec![3i64, -4]);
+        assert_eq!(
+            bound_and_read_back::<i32>(&integers, Encoding::Integer(IntWidth::I32)),
+            [3, -4]
+        );
+    }
+
+    /// An integer the shader's array cannot hold is what the user wrote: it
+    /// is refused rather than silently changed.
+    #[test]
+    fn an_integer_the_shaders_array_cannot_hold_is_a_user_error() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let integers = BufferData::from_cpu(Key::of(&0u8), vec![1i64, -1]);
+        let error = in_frame(&runtime, &store, 1, |ctx| {
+            integers
+                .to_gpu_buffer(Encoding::Integer(IntWidth::U32), ctx)
+                .unwrap_err()
+        });
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
+    /// The GPU cannot report a value that does not fit: a negative integer
+    /// becomes 0 in an unsigned array.
+    #[test]
+    fn a_gpu_column_is_converted_on_the_gpu() {
+        let signed = BufferData::from_cpu(Key::of(&0u8), vec![[-2i32, 5], [7, -9]]);
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let unsigned = in_frame(&runtime, &store, 1, |ctx| {
+            let on_the_gpu = signed
+                .into_writable(Key::of(&1u8), Encoding::IntVector2(IntWidth::I32), ctx)
+                .unwrap();
+            on_the_gpu
+                .into_writable(Key::of(&2u8), Encoding::IntVector2(IntWidth::U32), ctx)
+                .unwrap()
+                .to_cpu(ctx)
+                .unwrap()
+        });
+        assert_eq!(unsigned.elements::<[u32; 2]>().unwrap(), [[0, 5], [7, 0]]);
+    }
+
+    #[test]
+    fn a_column_of_texts_is_read_as_texts_alone() {
+        let texts: TextColumn = ["star", "wars"].into_iter().collect();
+        let column = BufferData::from_texts(Key::of(&0u8), texts.clone());
+        assert_eq!(column.len(), 2);
+        assert_eq!(*column.texts().unwrap(), texts);
+        assert!(column.elements::<u32>().is_err());
+    }
+
+    #[test]
+    fn a_column_of_texts_is_never_uploaded() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let column = BufferData::from_texts(Key::of(&0u8), ["star"].into_iter().collect());
+        in_frame(&runtime, &store, 1, |ctx| {
+            assert!(
+                column
+                    .to_gpu_buffer(Encoding::Integer(IntWidth::U32), ctx)
+                    .is_err()
             );
         });
     }

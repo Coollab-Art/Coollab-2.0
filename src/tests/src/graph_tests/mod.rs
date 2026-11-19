@@ -15,6 +15,7 @@ mod failing;
 mod math;
 mod renderer_3d;
 mod switcher;
+mod table;
 mod text;
 
 use crate::Result;
@@ -27,9 +28,9 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{DtyImage, DtyImageSize};
+use slots::prelude::*;
 use std::path::{Path, PathBuf};
 use utils::user_error;
-use slots::prelude::*;
 
 /// The graph kind's whole public surface: concatenates each submodule's
 /// hand-registered `tests()` aggregator (no auto-discovery like ISF), then
@@ -43,6 +44,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(math::tests());
     all.extend(renderer_3d::tests());
     all.extend(switcher::tests());
+    all.extend(table::tests());
     all.extend(text::tests());
     verify_all_files_registered(&all)?;
     Ok(all)

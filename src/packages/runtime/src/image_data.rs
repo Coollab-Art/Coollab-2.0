@@ -568,11 +568,13 @@ impl ImageData {
     /// submitted with a readback, without waiting for it - which enables
     /// pipelined readback: submit for frame N, wait for frame N-1. The
     /// pixels read back are kept in the store under its key and the format
-    /// read, for the next readback of its key.
+    /// read, for the next readback of its key, once its key is asked for in
+    /// a second step (`PendingReadback`).
     pub fn submit_readback(&self, ctx: &mut FrameContext<'_>) -> Result<PendingImageReadback> {
         let size = self.size()?;
         let readback_key = self.readback_key();
-        if let Some(Data::Bytes(BytesData(pixels))) = ctx.find_twin(readback_key) {
+        let (read_before, asked) = ctx.find_twin_and_record_ask(readback_key);
+        if let Some(Data::Bytes(BytesData(pixels))) = read_before {
             return Ok(PendingImageReadback::ready(ReadbackData { pixels, size }));
         }
         let gpu_texture = self.to_gpu_texture(ctx)?; // TODO(Image) we can probably query a specific format, and then the readback would expect that specific format and not need to convert (but might still need to copy to a texture that has COPY_SRC flag, or we always add COPY_SRC to all textures if it doesn't have much of a cost (though we are trading runtime perf for speed of export which might not be a smart tradeoff))
@@ -587,6 +589,7 @@ impl ImageData {
             |read_back| Data::Bytes(BytesData(read_back.pixels.clone())),
             ctx.store.clone(),
             readback_key,
+            asked,
         ))
     }
 
@@ -601,8 +604,10 @@ pub type PendingImageReadback = PendingReadback<ReadbackData>;
 
 /// Raw RGBA8 pixel data downloaded from the GPU.
 pub struct ReadbackData {
-    /// Shared with the store's entry, which keeps them for the next
-    /// readback of their key.
+    /// Shared with the store's entry, when it keeps them for the next
+    /// readback of their key. A `Vec` rather than a slice: an image takes
+    /// its pixels as one, without a copy while nothing else holds them -
+    /// the common case, a key read back once not being kept.
     pub pixels: Arc<Vec<u8>>,
     pub size: ImageSize,
 }
@@ -1027,20 +1032,29 @@ mod tests {
         });
     }
 
-    /// An image made on the GPU is read back once: the next readback of its
-    /// key is the store's.
+    /// A readback is kept as an upload is: a key read back in one step alone
+    /// is not kept; asked for again in a later step, it is read back once
+    /// more and kept, and every later readback of its key is the store's.
     #[test]
-    fn an_image_is_read_back_once_per_key() {
+    fn an_image_read_back_in_a_second_step_is_kept() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         let image = in_frame(&runtime, &store, 1, storage_image);
-        for pull in 2..4 {
+        let readbacks = || store.counters().snapshot().get(Counter::Readbacks);
+        let read_back = |pull| {
             let pixels = in_frame(&runtime, &store, pull, |ctx| {
                 image.to_cpu_image_rgba8(ctx).unwrap()
             });
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
-        }
-        assert_eq!(store.counters().snapshot().get(Counter::Readbacks), 1);
+        };
+        read_back(2);
+        assert!(!store.holds(image.readback_key()));
+        read_back(3);
+        assert_eq!(readbacks(), 2);
+        assert!(store.holds(image.readback_key()));
+        read_back(4);
+        read_back(5);
+        assert_eq!(readbacks(), 2);
     }
 
     /// A CPU image made writable while its upload exists is copied from that

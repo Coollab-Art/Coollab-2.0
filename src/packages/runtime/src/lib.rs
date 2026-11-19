@@ -46,7 +46,8 @@ mod wall_clock;
 pub use audio::AudioDeviceInfo;
 pub use blackboard::seeded_blackboard;
 pub use buffer_data::{
-    BufferData, BufferElement, PendingBufferReadback, buffer_element_size_in_bytes,
+    BufferData, BufferElement, PendingBufferReadback, TextColumn, TextColumnBuilder,
+    buffer_element_size_in_bytes,
 };
 pub use clock::Clock;
 pub use counters::{Counter, CounterSnapshot};

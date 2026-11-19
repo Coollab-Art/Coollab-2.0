@@ -217,6 +217,8 @@ fn binding_resource(
                     "a storage buffer cannot be overwritten: WGSL has no write-only storage buffer, so its content may be read"
                 ));
             }
+            // The kind is checked above; a column of it in any encoding the
+            // runtime binds converted to `element` (`BufferData::to_gpu_buffer`).
             BindingResource::StorageBuffer {
                 buffer: InputPin::new(from),
                 element: slot
