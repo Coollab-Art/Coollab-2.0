@@ -98,8 +98,9 @@ fn main(
     in: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> @location(0) vec4<f32> {
-    // The colour textures arrive in linear light, which the compiler converts
-    // them to (`material_texture_reads`).
+    // Each texture arrives as its pass declares it (`material_texture_reads`),
+    // the compiler converting it: the colours in linear light, the normal map
+    // unmapped into tangent-space directions.
     let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
@@ -127,7 +128,7 @@ fn main(
     }
     
     let tbn = mat3x3<f32>(t, b, n);
-    let mapped_normal = normalize(tbn * (nm_tex.xyz * 2.0 - 1.0));
+    let mapped_normal = normalize(tbn * nm_tex.xyz);
 
     let raw_albedo = material.base_color.rgb * bc_tex.rgb;
     let metallic = material.metallic * mr_tex.b;

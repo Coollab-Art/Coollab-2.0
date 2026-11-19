@@ -4,14 +4,18 @@
 //! result, then the three G-buffer targets that produced it - so a pass writing
 //! the wrong target, or a sampler bound to the wrong one, shows up as the
 //! *contents* of a panel rather than as a uniformly broken image.
+//!
+//! The normal target holds directions mapped into 8 bits, which the lighting
+//! pass reads as floats: the compiler unmaps them, not the shader. Being no
+//! colour, the normals are seen through a view mapping them into [0, 1].
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     DtnConstantSampler, DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
     DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
-use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -20,8 +24,8 @@ use runtime::operations::prelude::{
     DtyImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{Accepts, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, NormalizedWidth};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -38,11 +42,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(depth_image)
     };
 
+    let normal_view = normal_view(&mut graph, render_size, &gbuffer_pass)?;
+
     let side_by_side = {
         let mut side_by_side = DtnSideBySide::new();
         side_by_side.add_image(lighting_pass);
         side_by_side.add_image(gbuffer_pass.output_pin_named("albedo")?)?;
-        side_by_side.add_image(gbuffer_pass.output_pin_named("normal")?)?;
+        side_by_side.add_image(normal_view);
         side_by_side.add_image(depth_image);
         graph.add_node(side_by_side)
     };
@@ -59,16 +65,17 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
         graph.add_node(attachment)
     };
 
-    let make_transparent_color_attachment = |graph: &mut DataGraph| {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+    let make_transparent_color_attachment = |graph: &mut DataGraph, encoding| {
+        let mut attachment = DtnInitialColorAttachment::new(encoding);
         attachment.size.connect(render_size);
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
         graph.add_node(attachment)
     };
-    let albedo_color_attachment = make_transparent_color_attachment(graph);
-    let normal_color_attachment = make_transparent_color_attachment(graph);
+    let albedo_color_attachment =
+        make_transparent_color_attachment(graph, Encoding::SRGB_U8_STRAIGHT);
+    let normal_color_attachment = make_transparent_color_attachment(graph, MAPPED_NORMALS);
 
     let mut pass = DtnMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
@@ -115,7 +122,13 @@ fn lighting_pass(
     let mut pass = DtnFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
-        TextureReads::All(TextureRead::Data),
+        TextureReads::ByName(vec![
+            (
+                "t_albedo".to_owned(),
+                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+            ),
+            ("t_normal".to_owned(), Accepts::only(FLOAT_NORMALS)),
+        ]),
     )?;
     pass.label = Some("Lighting Pass".into());
     let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
@@ -129,6 +142,38 @@ fn lighting_pass(
     pass.input_pin("t_normal")?
         .connect(gbuffer_pass.output_pin_named("normal")?)?;
     pass.input_pin("s_gbuffer")?.connect(sampler)?;
+    Ok(graph.add_node(pass))
+}
+
+/// The normal target as a colour where the albedo says a surface was drawn,
+/// transparent elsewhere.
+fn normal_view(
+    graph: &mut DataGraph,
+    render_size: OutputPin<DtyImageSize>,
+    gbuffer_pass: &OutputPins,
+) -> Result<OutputPin<DtyImage>> {
+    let mut pass = DtnFullscreenPass::new(
+        include_str!("./normal_view_fragment.wgsl"),
+        wgpu::TextureFormat::Rgba8Unorm,
+        TextureReads::ByName(vec![
+            (
+                "t_albedo".to_owned(),
+                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+            ),
+            ("t_normal".to_owned(), Accepts::only(FLOAT_NORMALS)),
+        ]),
+    )?;
+    pass.label = Some("Normal View".into());
+    let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+    attachment.size.connect(render_size);
+    attachment
+        .clear_color
+        .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+    pass.color_attachment.connect(graph.add_node(attachment));
+    pass.input_pin("t_albedo")?
+        .connect(gbuffer_pass.output_pin_named("albedo")?)?;
+    pass.input_pin("t_normal")?
+        .connect(gbuffer_pass.output_pin_named("normal")?)?;
     Ok(graph.add_node(pass))
 }
 
@@ -180,3 +225,13 @@ fn cube_mesh() -> (Vec<f32>, Vec<u32>) {
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// What the G-buffer pass writes its normals as: mapped into 8 bits.
+const MAPPED_NORMALS: Encoding = Encoding::Direction3D {
+    storage: DirectionStorage::Mapped(NormalizedWidth::U8),
+    space: CoordinateSpace::World,
+};
+/// What the passes reading them accept: directions as they are.
+const FLOAT_NORMALS: Encoding = Encoding::Direction3D {
+    storage: DirectionStorage::Float(FloatWidth::F16),
+    space: CoordinateSpace::World,
+};

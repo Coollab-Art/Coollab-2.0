@@ -1,29 +1,36 @@
 use crate::prelude::*;
+use slots::prelude::ImageEncodingValue;
 
-/// The image with its mip chain, for a pass that reads it above level 0: no
-/// other texture has one. See `240-Mipmaps Where Read.md`.
+/// The image in the `target` encoding with its mip chain, for a pass that
+/// reads it above level 0: no other texture has one. Level 0 is converted
+/// into `target`, and each smaller level filtered as its type wants, then
+/// stored in `target` (`ImageData::mipmapped`).
+/// See `240-Mipmaps Where Read.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
-    pub filtering: MipFiltering,
-}
-
-/// How each level of a mip chain is filtered from the one above.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum MipFiltering {
-    /// A colour: in linear premultiplied light, averaging what its pixels
-    /// emit, then stored in the image's encoding.
-    LinearLight,
-    /// The numbers as they are stored: data, a normal map.
-    AsStored,
+    pub target: InputPin<DtyImageEncoding>,
+    /// What else its reader accepts: an image already in one of them keeps
+    /// its own encoding, its chain built in it.
+    pub also_accepted: Vec<Encoding>,
 }
 
 impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
+        let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
+        let target = if self
+            .also_accepted
+            .iter()
+            .any(|accepted| image.encoding().holds_as(accepted))
+        {
+            *image.encoding()
+        } else {
+            target
+        };
         let key = ctx.output_key(0);
-        let mipmapped = image.mipmapped(key, self.filtering, &mut ctx.frame_context())?;
+        let mipmapped = image.mipmapped(key, &target, &mut ctx.frame_context())?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
     }
 }

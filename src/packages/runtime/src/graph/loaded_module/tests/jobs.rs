@@ -325,6 +325,7 @@ fn decoding_a_matched_file() -> Arc<Module> {
             Operation::DecodeImage(OpDecodeImage {
                 label: None,
                 data: InputPin::new(output_of(1)),
+                pixels: FilePixels::Color,
             }),
         ],
         constants: pool.constants,

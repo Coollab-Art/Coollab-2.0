@@ -2,6 +2,8 @@
 @group(0) @binding(1) var s_world_position: sampler;
 @group(0) @binding(2) var t_normal: texture_2d<f32>;
 @group(0) @binding(3) var s_normal: sampler;
+// Above 0 wherever a surface was drawn: the G-buffer's coverage.
+@group(0) @binding(5) var t_occlusion: texture_2d<f32>;
 
 struct SsaoUniforms {
     view_proj: mat4x4<f32>,
@@ -18,17 +20,15 @@ struct SsaoUniforms {
 // {SSAO_NOISE}
 
 @fragment
-fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let normal_roughness = textureSample(t_normal, s_normal, uv);
-    let normal = normal_roughness.xyz;
+fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @location(0) f32 {
+    let normal = textureSample(t_normal, s_normal, uv).xyz;
 
     // Background check
     if (length(normal) < 0.1) {
-        return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+        return 1.0;
     }
 
-    let world_pos_sample = textureSample(t_world_position, s_world_position, uv);
-    let world_pos = world_pos_sample.xyz;
+    let world_pos = textureSample(t_world_position, s_world_position, uv).xyz;
 
     // 4x4 Tiling noise rotation vector
     let noise_x = u32(pos.x) % 4u;
@@ -52,8 +52,9 @@ fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @locat
         let sample_uv = vec2<f32>(offset.x * 0.5 + 0.5, 0.5 - offset.y * 0.5);
 
         let sampled_wp = textureSample(t_world_position, s_world_position, sample_uv);
+        let sampled_coverage = textureSample(t_occlusion, s_world_position, sample_uv).r;
         
-        if (sampled_wp.w > 0.0) {
+        if (sampled_coverage > 0.0) {
             let sample_dist = length(sample_pos - uniforms.eye_pos);
             let geom_dist = length(sampled_wp.xyz - uniforms.eye_pos);
             
@@ -70,5 +71,5 @@ fn main(@location(0) uv: vec2<f32>, @builtin(position) pos: vec4<f32>) -> @locat
     // Clamp to [0, 1]
     occlusion = clamp(occlusion, 0.0, 1.0);
     
-    return vec4<f32>(occlusion, occlusion, occlusion, 1.0);
+    return occlusion;
 }

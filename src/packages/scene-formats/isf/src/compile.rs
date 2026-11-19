@@ -13,7 +13,6 @@ use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields,
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
 use compiler::data_graph::DataGraph;
-use compiler::gpu_helpers::TextureRead;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -25,8 +24,8 @@ use glsl_utils::{
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use scene_format::FileOnDisk;
-use slots::InheritedRole;
 use slots::prelude::ColorValue;
+use slots::{Accepts, InheritedRole};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::num::NonZeroUsize;
 use tasks::TaskContext;
@@ -189,12 +188,12 @@ impl NamedBuffer {
 /// A shared-group texture binding: the name it binds under in the shader and the
 /// DataNode producing the image (a `DtnParameterDyn` for an ISF INPUT, a `LoadImage` for
 /// an IMPORTED image, a `ColumnsToImage` for audio). `create_pass_nodes`
-/// turns each into a render-pass input pin + `Connection`, which reads it as
-/// `read` says.
+/// turns each into a render-pass input pin + `Connection`, which converts it to
+/// what `accepts` lists.
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<DtyImage>,
-    pub read: TextureRead,
+    pub accepts: Accepts,
 }
 
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {

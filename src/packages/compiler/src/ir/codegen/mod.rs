@@ -33,14 +33,12 @@ use utils::{Error, OptionExt, Result, internal_error};
 
 /// Codegens an expanded root graph into a module whose entry it is - its
 /// outputs are the entry's, in order - and what compiled degraded. Its
-/// conversions are already in (`insert_conversions`, which `compile_unit`
-/// runs first); its images read above level 0 get their mip chains here
-/// (`place_mip_chains`). Every callee the graph holds starts compiling, each
-/// in a child task of `task`, before any is awaited; the graph is lowered
-/// once they all have, linking each.
+/// conversions and mip chains are already in (`insert_conversions`, which
+/// `compile_unit` runs first). Every callee the graph holds starts
+/// compiling, each in a child task of `task`, before any is awaited; the
+/// graph is lowered once they all have, linking each.
 #[tracing::instrument(skip_all)]
-pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
-    place_mip_chains(&mut root)?;
+pub async fn codegen(root: IrGraph, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
     let root = &root;
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {

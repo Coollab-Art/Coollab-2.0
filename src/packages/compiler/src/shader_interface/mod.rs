@@ -18,6 +18,6 @@ pub use bind_group_layouts::BindGroupLayouts;
 pub(crate) use color_outputs::ColorOutputs;
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};
 pub use reflect::*;
+pub use texture_reads::TextureReads;
 pub(crate) use texture_reads::is_sampled_texture;
-pub use texture_reads::{TextureRead, TextureReads};
 pub(crate) use vertex_attributes::VertexAttributes;

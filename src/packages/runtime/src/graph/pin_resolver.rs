@@ -82,16 +82,18 @@ impl<'a> PinResolver<'a> {
             .with_internal_context(|| format!("no argument for the parameter {parameter}"))
     }
 
-    /// The key of what feeds a pin this pull: the producing op's, or that of
-    /// the value entering, which is its value's - a constant and a variable
-    /// holding the same value key the same, which is what lets a cache serve
-    /// both.
+    /// The key of what feeds a pin this pull: the producing op's output's -
+    /// two outputs of one op are keyed apart, so two ops configured alike
+    /// reading one each are too - or that of the value entering, which is
+    /// its value's - a constant and a variable holding the same value key
+    /// the same, which is what lets a cache serve both.
     pub fn input_key(&self, from: Operand) -> Result<Key> {
         match from {
-            Operand::Op { op, .. } => self
+            Operand::Op { op, output } => self
                 .ops
                 .get(op.0)
                 .and_then(|pulled| pulled.status.key())
+                .map(|key| key.of_output(output))
                 .with_internal_context(|| {
                     format!("operation {op:?} has no key (operand order invariant violated)")
                 }),

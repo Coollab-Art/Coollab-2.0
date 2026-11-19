@@ -11,6 +11,8 @@ use runtime::operations::prelude::*;
 pub struct DtnDecodeImage {
     pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
+    /// What the file's pixels are: a colour unless its reader knows better.
+    pub pixels: FilePixels,
 }
 
 impl DtnDecodeImage {

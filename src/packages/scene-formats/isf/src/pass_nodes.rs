@@ -11,7 +11,7 @@ use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{
-    DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY, TextureRead, TextureReads,
+    DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY, TextureReads,
 };
 use compiler::image::flat_color_image;
 use compiler::ir::*;
@@ -289,7 +289,7 @@ impl IsfExpansion<'_> {
                 bindings.extend(layouts.resolve_group_bindings(
                     PER_PASS_BIND_GROUP,
                     entries,
-                    &TextureReads::All(TextureRead::Color(image_accepts())),
+                    &TextureReads::All(image_accepts()),
                 )?);
             }
 
@@ -364,7 +364,7 @@ fn add_shared_bindings(
             entry.producer.into_output_pin(),
         ));
         entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
-        reads.push((texture_binding_name(&entry.name), entry.read.clone()));
+        reads.push((texture_binding_name(&entry.name), entry.accepts.clone()));
     }
     layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &TextureReads::ByName(reads))
 }

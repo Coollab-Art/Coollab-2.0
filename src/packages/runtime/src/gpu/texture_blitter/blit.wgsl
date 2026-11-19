@@ -11,7 +11,7 @@ struct BlitParams {
     rect: vec4<f32>,
     // 0 = nearest, 1 = linear.
     filter_mode: u32,
-    // `ColorConversion::flags`: what is done to each texel, and after filtering.
+    // `TexelConversion::flags`: what is done to each texel, and after filtering.
     conversion: u32,
 }
 
@@ -85,4 +85,4 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return after_filtering(blit_color(position.xy), params.conversion);
 }
 
-// `color_conversion.wgsl` follows, appended by `TextureBlitter::new`.
+// `texel_conversion.wgsl` follows, appended by `TextureBlitter::new`.

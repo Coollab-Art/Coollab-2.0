@@ -136,7 +136,7 @@ impl Output for WindowOutput {
             load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
             // The frame is already in `output_encoding`.
-            conversion: ColorConversion::default(),
+            conversion: TexelConversion::default(),
         };
         ctx.gpu
             .queue

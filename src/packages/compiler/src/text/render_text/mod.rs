@@ -1,7 +1,6 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY, TextureRead,
-    TextureReads,
+    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
 };
 use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
@@ -82,10 +81,7 @@ impl TypedDataNode for DtnRenderText {
                 include_str!("./vertex.wgsl"),
                 include_str!("./fragment.wgsl"),
                 // Filtered and tinted as light: the compiler converts it.
-                TextureReads::ByName(vec![(
-                    "t_atlas".to_owned(),
-                    TextureRead::Color(Accepts::only(COLOR_ENCODING)),
-                )]),
+                TextureReads::ByName(vec![("t_atlas".to_owned(), Accepts::only(COLOR_ENCODING))]),
             )?;
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
             pass.add_color_target(

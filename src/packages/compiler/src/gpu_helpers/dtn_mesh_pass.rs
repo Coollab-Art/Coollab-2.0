@@ -485,12 +485,19 @@ fn verify_vertex_buffers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gpu_helpers::{DtnInitialColorAttachment, TextureRead};
+    use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
+    use slots::Accepts;
     use slots::Encoding;
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
+
+    /// What the shaders under test read of the images fed to them: their raw
+    /// sRGB.
+    fn srgb() -> Accepts {
+        Accepts::only(Encoding::SRGB_U8_STRAIGHT)
+    }
 
     const VERTEX: &str = r"
 struct VertexInput {
@@ -564,8 +571,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
     /// deliberately *not* pins - they carry CPU data, fed by `add_vertex_buffer`.
     #[test]
     fn reflects_both_stages_into_typed_pins() {
-        let pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -599,7 +605,7 @@ fn main() -> @location(0) vec4f {
     return textureSample(depth_stencil_attachment, s, vec2f(0.0));
 }
 ",
-                TextureReads::All(TextureRead::Data),
+                TextureReads::All(srgb()),
             )
             .is_err()
         );
@@ -607,8 +613,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn feeding_an_undeclared_attribute_errs() {
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         assert!(
             pass.add_vertex_buffer(
                 &["tangent"],
@@ -621,8 +626,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn an_attribute_fed_twice_errs() {
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_vertex_buffer(
             &["position"],
             wgpu::VertexStepMode::Vertex,
@@ -657,12 +661,8 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn a_pass_with_no_per_vertex_buffer_errs() {
-        let mut pass = DtnMeshPass::new(
-            INSTANCED_VERTEX,
-            BARE_FRAGMENT,
-            TextureReads::All(TextureRead::Data),
-        )
-        .unwrap();
+        let mut pass =
+            DtnMeshPass::new(INSTANCED_VERTEX, BARE_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_vertex_buffer(
             &["offset"],
             wgpu::VertexStepMode::Instance,
@@ -676,8 +676,7 @@ fn main() -> @location(0) vec4f {
 
     #[test]
     fn a_pass_rendering_into_nothing_errs() {
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_vertex_buffer(
             &["position"],
             wgpu::VertexStepMode::Vertex,
@@ -751,7 +750,7 @@ fn main() -> @location(0) vec4f {
         @fragment
         fn main() {}
         ",
-            TextureReads::All(TextureRead::Data),
+            TextureReads::All(srgb()),
         )
         .unwrap();
         pass.add_vertex_buffer(
@@ -789,12 +788,8 @@ fn main() -> GBuffer {
 ";
 
     fn mrt_pass() -> DtnMeshPass {
-        let mut pass = DtnMeshPass::new(
-            PACKED_VERTEX,
-            MRT_FRAGMENT,
-            TextureReads::All(TextureRead::Data),
-        )
-        .unwrap();
+        let mut pass =
+            DtnMeshPass::new(PACKED_VERTEX, MRT_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_vertex_buffer(
             &["position", "uv", "normal"],
             wgpu::VertexStepMode::Vertex,
@@ -897,12 +892,8 @@ fn main() -> GBuffer {
     /// the caller's label is free - and names the output pin.
     #[test]
     fn an_unnamed_single_output_takes_the_callers_label() {
-        let mut pass = DtnMeshPass::new(
-            PACKED_VERTEX,
-            BARE_FRAGMENT,
-            TextureReads::All(TextureRead::Data),
-        )
-        .unwrap();
+        let mut pass =
+            DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_color_target(
             "whatever",
             wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -952,8 +943,7 @@ fn main() -> GBuffer {
         };
 
         let mesh_pass = {
-            let mut pass =
-                DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+            let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
             pass.add_color_target(
                 "out",
                 wgpu::TextureFormat::Rgba8Unorm.into(),
@@ -1000,8 +990,7 @@ fn main() -> GBuffer {
     #[test]
     fn feeding_an_undeclared_attribute_errs_at_the_baked_call() {
         let mut graph = IrGraph::new();
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         assert!(
             pass.add_baked_vertex_buffer(
                 &mut graph,
@@ -1020,8 +1009,7 @@ fn main() -> GBuffer {
     #[test]
     fn baked_data_the_attributes_do_not_divide_errs() {
         let mut graph = IrGraph::new();
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         assert!(
             pass.add_baked_vertex_buffer(
                 &mut graph,
@@ -1039,12 +1027,8 @@ fn main() -> GBuffer {
     #[test]
     fn a_baked_buffer_carries_its_reflected_element_count() {
         let mut graph = IrGraph::new();
-        let mut pass = DtnMeshPass::new(
-            PACKED_VERTEX,
-            BARE_FRAGMENT,
-            TextureReads::All(TextureRead::Data),
-        )
-        .unwrap();
+        let mut pass =
+            DtnMeshPass::new(PACKED_VERTEX, BARE_FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_baked_vertex_buffer(
             &mut graph,
             &["position", "uv"],
@@ -1087,8 +1071,7 @@ fn main() -> GBuffer {
 
     /// A pass with `position` fed but `uv` still missing.
     fn drawable_pass() -> DtnMeshPass {
-        let mut pass =
-            DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(TextureRead::Data)).unwrap();
+        let mut pass = DtnMeshPass::new(VERTEX, FRAGMENT, TextureReads::All(srgb())).unwrap();
         pass.add_vertex_buffer(
             &["position"],
             wgpu::VertexStepMode::Vertex,

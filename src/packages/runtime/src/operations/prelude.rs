@@ -16,8 +16,8 @@ pub use crate::operations::gpu::{
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
-    MipFiltering, OpConvertImage, OpDecodeImage, OpFlatColorImage, OpImageSize, OpMipmapped,
-    OpResizeImage,
+    FileDepth, FilePixels, OpConvertImage, OpDecodeImage, OpFlatColorImage, OpFlatImage,
+    OpImageSize, OpMipmapped, OpResizeImage,
 };
 pub use crate::operations::input_pin::InputPins;
 pub use crate::operations::interpolation_filter::*;

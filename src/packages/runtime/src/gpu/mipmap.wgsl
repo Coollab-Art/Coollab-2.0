@@ -3,8 +3,9 @@
 // sampler, whose vendor-specific fraction quantization would make mip contents
 // differ across platforms. The render target is the destination mip level, the
 // bound texture is a single-mip view of the level above it.
-// Each level is filtered as `CONVERSION` says (`ColorConversion::flags`): a
-// colour in linear premultiplied light. See
+// Each level is filtered as `CONVERSION` says (`TexelConversion::flags`), as
+// its type wants: a colour in linear premultiplied light, a direction
+// averaged then renormalised. See
 // `132-Texture Sampling and VVISF Parity.md`.
 
 override CONVERSION: u32 = 0u;
@@ -42,4 +43,4 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return after_filtering(mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y), CONVERSION);
 }
 
-// `color_conversion.wgsl` follows, appended by `MipmapPipeline::new`.
+// `texel_conversion.wgsl` follows, appended by `MipmapPipeline::new`.

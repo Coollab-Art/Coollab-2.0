@@ -11,6 +11,7 @@ use crate::image_data::ImageData;
 use crate::operations::default_font_system;
 use crate::operations::prelude::DataType;
 use crate::operations::prelude::OperationKind;
+use slots::Encoding;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -259,6 +260,9 @@ impl EvaluationMode for Await {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Placeholder {
     TransparentImage,
+    /// One pixel storing zeros, in an encoding of a kind that is not a
+    /// colour: what a decoder of normal maps shows meanwhile.
+    BlankImage(Encoding),
     DefaultFont,
 }
 
@@ -282,7 +286,7 @@ impl Placeholder {
     /// module that may need it is loaded.
     pub(crate) fn build_ahead(self) {
         match self {
-            Placeholder::TransparentImage => {}
+            Placeholder::TransparentImage | Placeholder::BlankImage(_) => {}
             Placeholder::DefaultFont => {
                 default_font_system();
             }
@@ -297,6 +301,11 @@ impl Placeholder {
                 0.,
                 0.,
                 0.,
+                ImageSize::ONE_PIXEL,
+            ))],
+            Placeholder::BlankImage(encoding) => vec![Data::Image(ImageData::blank(
+                self.key().of_output(0),
+                encoding,
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],

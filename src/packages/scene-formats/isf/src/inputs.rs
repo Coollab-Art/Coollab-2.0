@@ -6,7 +6,6 @@ use super::interface::{image_accepts, value_encoding};
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
 use compiler::data_graph::DataGraph;
-use compiler::gpu_helpers::TextureRead;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -16,7 +15,7 @@ use glsl_utils::logical_override;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
-use slots::{ChannelRole, Encoding, IntWidth};
+use slots::{Accepts, ChannelRole, Encoding, FloatWidth, IntWidth};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -66,7 +65,7 @@ pub(super) fn add_isf_image_inputs(
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
                 producer: producer.try_typed::<DtyImage>()?,
-                read: TextureRead::Color(image_accepts()),
+                accepts: image_accepts(),
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
         }
@@ -175,7 +174,7 @@ fn add_image_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node,
-        read: TextureRead::Color(image_accepts()),
+        accepts: image_accepts(),
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
@@ -241,7 +240,7 @@ fn add_audio_node(
         name: name.to_owned(),
         producer: graph.add_node(to_image),
         // An audio spectrum or waveform is numbers, not a colour.
-        read: TextureRead::Data,
+        accepts: Accepts::only(Encoding::Number(FloatWidth::F32)),
     });
     let range = match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => AudioRange::ZeroToOne,

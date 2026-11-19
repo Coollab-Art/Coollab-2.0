@@ -4,14 +4,15 @@
 @group(0) @binding(3) var s_world_position: sampler;
 @group(0) @binding(4) var t_normal: texture_2d<f32>;
 @group(0) @binding(5) var s_normal: sampler;
+// Above 0 wherever a surface was drawn: the G-buffer's coverage.
+@group(0) @binding(6) var t_occlusion: texture_2d<f32>;
 
 @fragment
-fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
-    let center_wp = textureSample(t_world_position, s_world_position, uv);
-    if (center_wp.w == 0.0) {
-        return vec4<f32>(1.0, 1.0, 1.0, 1.0);
+fn main(@location(0) uv: vec2<f32>) -> @location(0) f32 {
+    if (textureSample(t_occlusion, s_world_position, uv).r == 0.0) {
+        return 1.0;
     }
-    let center_pos = center_wp.xyz;
+    let center_pos = textureSample(t_world_position, s_world_position, uv).xyz;
     let center_normal = textureSample(t_normal, s_normal, uv).xyz;
 
     let tex_size = vec2<f32>(textureDimensions(t_ao));
@@ -25,11 +26,10 @@ fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
             let offset = vec2<f32>(f32(x), f32(y)) * texel_size;
             let sample_uv = uv + offset;
             
-            let sample_wp = textureSample(t_world_position, s_world_position, sample_uv);
-            if (sample_wp.w == 0.0) {
+            if (textureSample(t_occlusion, s_world_position, sample_uv).r == 0.0) {
                 continue;
             }
-            let sample_pos = sample_wp.xyz;
+            let sample_pos = textureSample(t_world_position, s_world_position, sample_uv).xyz;
             let sample_normal = textureSample(t_normal, s_normal, sample_uv).xyz;
             
             let ao = textureSample(t_ao, s_ao, sample_uv).r;
@@ -59,5 +59,5 @@ fn main(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
         result = textureSample(t_ao, s_ao, uv).r;
     }
     
-    return vec4<f32>(result, result, result, 1.0);
+    return result;
 }

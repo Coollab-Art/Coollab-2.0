@@ -74,7 +74,7 @@ impl FrameContext<'_> {
     pub fn generate_mipmaps(
         &mut self,
         texture: &PooledTexture,
-        conversion: ColorConversion,
+        conversion: TexelConversion,
     ) -> Result<()> {
         if !texture.has_mip_chain() {
             return Ok(());

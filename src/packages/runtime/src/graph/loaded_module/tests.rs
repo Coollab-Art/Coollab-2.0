@@ -4,8 +4,9 @@ use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpCall, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile, OpMatchOption,
-    OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration, StateId,
+    OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
+    OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration,
+    StateId,
 };
 use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
@@ -349,6 +350,7 @@ fn load_image(
             operations: vec![Operation::DecodeImage(OpDecodeImage {
                 label: None,
                 data: InputPin::new(Operand::Parameter(0)),
+                pixels: FilePixels::Color,
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
@@ -554,6 +556,68 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let runtime = Runtime::new_headless().unwrap();
     let loaded = loaded_module_of(&runtime, function).unwrap();
     assert_eq!(loaded.entry_analysis().publishes, [false, false, true]);
+}
+
+/// Two ops configured alike, each reading another output of one op, are
+/// keyed apart: one never serves the other's output from the store - the
+/// width and the height of a size stay two numbers.
+#[test]
+fn two_outputs_of_one_op_key_their_readers_apart() {
+    let mut pool = Pool::default();
+    let four_by_two = constant(
+        &mut pool,
+        Value::ImageSize(ImageSizeValue(ImageSize::new(4, 2).unwrap())),
+    );
+    let as_number = |output| {
+        Operation::Convert(OpConvert {
+            label: None,
+            input: UntypedInputPin {
+                from: Operand::Op {
+                    op: OpIndex(0),
+                    output,
+                },
+            },
+            to: DataType::NUMBER,
+        })
+    };
+    let function = Function {
+        operations: vec![
+            Operation::SplitImageSize(OpSplitImageSize {
+                label: None,
+                size: InputPin::new(four_by_two),
+            }),
+            as_number(0),
+            as_number(1),
+        ],
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
+        outputs: vec![
+            FunctionOutput::untyped(output_of(1)),
+            FunctionOutput::untyped(output_of(2)),
+        ],
+        variables: vec![],
+        states: BTreeMap::new(),
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut blackboard = Blackboard::default();
+    for _ in 0..3 {
+        let mut simulation = runtime.instantiate(module_of(function.clone())).unwrap();
+        step(&mut runtime, &mut simulation, &mut blackboard);
+        let outputs = runtime
+            .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap();
+        let numbers: Vec<f64> = outputs
+            .iter()
+            .map(|output| match output {
+                Data::Value(Value::Number(NumberValue(number))) => *number,
+                other => panic!("a number, not {other:?}"),
+            })
+            .collect();
+        assert_eq!(numbers, [4.0, 2.0]);
+    }
 }
 
 /// The store is the runtime's: a second simulation of the same module finds

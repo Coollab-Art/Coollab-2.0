@@ -329,7 +329,7 @@ impl CacheStore {
         &self,
         gpu: &GpuDevice,
         format: wgpu::TextureFormat,
-        conversion: ColorConversion,
+        conversion: TexelConversion,
     ) -> Result<Arc<MipmapPipeline>> {
         self.memo(Key::of(&(format, conversion)), || {
             gpu.catch_errors("create the mipmap pipeline", || {

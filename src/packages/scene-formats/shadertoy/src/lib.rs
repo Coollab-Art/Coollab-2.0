@@ -26,9 +26,7 @@ use std::sync::Arc;
 use tasks::TaskContext;
 use utils::Result;
 
-use compiler::gpu_helpers::{
-    DtnFullscreenPass, DtnInitialColorAttachment, TextureRead, TextureReads,
-};
+use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment, TextureReads};
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, unshadowed_variables_read,
@@ -264,7 +262,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
     // TODO(Shadertoy) debug option to print the graph and surface the output
 
     // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
-    let texture_reads = TextureReads::All(TextureRead::Color(Accepts::Color(ColorAccepts {
+    let texture_reads = TextureReads::All(Accepts::Color(ColorAccepts {
         spaces: Part::List(vec![ColorSpace::Srgb]),
         alphas: Part::List(vec![AlphaEncoding::Straight]),
         widths: Part::List(vec![
@@ -273,7 +271,7 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
             NormalizedWidth::F16,
             NormalizedWidth::F32,
         ]),
-    })));
+    }));
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT, texture_reads)?;

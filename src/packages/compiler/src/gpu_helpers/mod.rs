@@ -22,4 +22,4 @@ pub use dtn_initial_color_attachment::*;
 pub use dtn_initial_depth_stencil_attachment::*;
 pub use dtn_mesh_pass::*;
 
-pub use crate::shader_interface::{TextureRead, TextureReads};
+pub use crate::shader_interface::TextureReads;

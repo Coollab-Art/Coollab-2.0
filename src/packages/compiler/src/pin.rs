@@ -256,7 +256,7 @@ pub struct InputPin<K: PinKind> {
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another; a part listed
     /// nowhere takes whatever arrives. A texture a pass samples always lists
-    /// one, unless its pass declares it data (`TextureReads`).
+    /// what its pass declares (`TextureReads`).
     // TODO(Slots) every other image input declares it too.
     pub accepts: Vec<(MemberPath, Accepts)>,
     stored: K::Stored,

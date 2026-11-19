@@ -3,57 +3,64 @@ use crate::gpu::frame_encoder::padded_bytes_per_row;
 use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 use image::GenericImageView;
+use slots::prelude::Value;
 
-/// The texture format an image of `encoding` is uploaded in: an sRGB colour
-/// stays raw in unorm bytes, never in an `*Srgb` format that sampling would
-/// decode: a reader wanting linear light gets a conversion
-/// (`59-Surface Color Space Handling.md`).
+/// The texture format an image of `encoding` is stored in, which its type
+/// picks the channels of: four for a colour, a direction, a position or a
+/// `Vector4`, one for a number. An sRGB colour stays raw in unorm bytes,
+/// never in an `*Srgb` format that sampling would decode: a reader wanting
+/// linear light gets a conversion (`59-Surface Color Space Handling.md`).
+/// Errs for an encoding no texture stores: a width no format has, a kind no
+/// image holds.
 pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
-    use slots::{DepthWidth, FloatWidth, NormalizedWidth};
+    use slots::{DepthWidth, DirectionStorage, FloatWidth, NormalizedWidth};
     use wgpu::TextureFormat;
-    Ok(match encoding {
+    let four_channels = |width: NormalizedWidth| match width {
+        NormalizedWidth::U8 => Some(TextureFormat::Rgba8Unorm),
+        NormalizedWidth::U16 => Some(TextureFormat::Rgba16Unorm),
+        NormalizedWidth::F16 => Some(TextureFormat::Rgba16Float),
+        NormalizedWidth::F32 => Some(TextureFormat::Rgba32Float),
+        NormalizedWidth::F64 => None,
+    };
+    let four_floats = |width: FloatWidth| match width {
+        FloatWidth::F16 => Some(TextureFormat::Rgba16Float),
+        FloatWidth::F32 => Some(TextureFormat::Rgba32Float),
+        FloatWidth::F64 => None,
+    };
+    let format = match encoding {
+        // A linear colour in 8 bits would band: `Encoding::color` refuses it.
         Encoding::SdrColor {
             width: NormalizedWidth::U8,
-            space: ColorSpace::Srgb,
+            space: ColorSpace::LinearSrgb,
             ..
-        } => TextureFormat::Rgba8Unorm,
-        Encoding::SdrColor {
-            width: NormalizedWidth::U16,
-            ..
-        } => TextureFormat::Rgba16Unorm,
-        Encoding::SdrColor {
-            width: NormalizedWidth::F16,
-            ..
+        } => None,
+        Encoding::SdrColor { width, .. } => four_channels(*width),
+        Encoding::Color { width, .. } | Encoding::Vector4(width) => four_floats(*width),
+        Encoding::Direction3D { storage, .. } => match storage {
+            DirectionStorage::Mapped(width) => four_channels(*width),
+            DirectionStorage::Float(width) => four_floats(*width),
+        },
+        Encoding::Position3D { width, .. } => four_floats(*width),
+        Encoding::Normalized(NormalizedWidth::U8) => Some(TextureFormat::R8Unorm),
+        Encoding::Normalized(NormalizedWidth::U16) => Some(TextureFormat::R16Unorm),
+        Encoding::Normalized(NormalizedWidth::F16) | Encoding::Number(FloatWidth::F16) => {
+            Some(TextureFormat::R16Float)
         }
-        | Encoding::Color {
-            width: FloatWidth::F16,
-            ..
-        } => TextureFormat::Rgba16Float,
-        Encoding::SdrColor {
-            width: NormalizedWidth::F32,
-            ..
-        }
-        | Encoding::Color {
-            width: FloatWidth::F32,
-            ..
-        } => TextureFormat::Rgba32Float,
-        Encoding::Normalized(NormalizedWidth::U8) => TextureFormat::R8Unorm,
         Encoding::Normalized(NormalizedWidth::F32) | Encoding::Number(FloatWidth::F32) => {
-            TextureFormat::R32Float
+            Some(TextureFormat::R32Float)
         }
-        Encoding::Depth(DepthWidth::U16) => TextureFormat::Depth16Unorm,
-        Encoding::Depth(DepthWidth::F32) => TextureFormat::Depth32Float,
-        encoding => {
-            return Err(unsupported_error!(
-                "an image whose pixels are stored as {encoding:?}"
-            ));
-        }
-    })
+        Encoding::Depth(DepthWidth::U16) => Some(TextureFormat::Depth16Unorm),
+        Encoding::Depth(DepthWidth::F32) => Some(TextureFormat::Depth32Float),
+        _ => None,
+    };
+    format.ok_or_else(|| unsupported_error!("an image whose pixels are stored as {encoding:?}"))
 }
 
 /// What a texture of `format` holds when its maker declares no more: a
-/// storage texture reflected from a shader, a GBuffer target. A colour is
-/// taken as the display values a shader writes, sRGB with straight alpha.
+/// storage texture reflected from a shader, an ISF pass's target. A
+/// four-channel format is taken as a colour, the display values a shader
+/// writes - sRGB with straight alpha - and a one-channel one as numbers: a
+/// maker writing anything else (a direction, a position) declares it.
 pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
     use wgpu::TextureFormat;
     let srgb = |width| Encoding::Color {
@@ -66,6 +73,7 @@ pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
         TextureFormat::Rgba16Float => srgb(FloatWidth::F16),
         TextureFormat::Rgba32Float => srgb(FloatWidth::F32),
         TextureFormat::R8Unorm => Encoding::Normalized(NormalizedWidth::U8),
+        TextureFormat::R16Float => Encoding::Number(FloatWidth::F16),
         TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
         TextureFormat::Depth16Unorm => Encoding::Depth(DepthWidth::U16),
         TextureFormat::Depth32Float | TextureFormat::Depth32FloatStencil8 => {
@@ -179,6 +187,31 @@ impl ImageData {
         )
     }
 
+    /// A `size`-sized image of one `value`, stored in `encoding`, of its
+    /// kind: a constant texture of a direction or of numbers (a flat normal
+    /// map points straight out of its surface). A colour's is `flat_color`.
+    pub fn flat(key: Key, value: &Value, encoding: Encoding, size: ImageSize) -> Result<Self> {
+        let texel = stored_texel(value, &encoding)?;
+        Ok(Self::from_cpu(
+            key,
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+                image::Rgba32FImage::from_pixel(size.width(), size.height(), image::Rgba(texel)),
+            ))),
+            encoding,
+        ))
+    }
+
+    /// A `size`-sized image in `encoding` whose every texel stores zeros.
+    pub fn blank(key: Key, encoding: Encoding, size: ImageSize) -> Self {
+        Self::from_cpu(
+            key,
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+                image::Rgba32FImage::new(size.width(), size.height()),
+            ))),
+            encoding,
+        )
+    }
+
     pub fn from_gpu(key: Key, texture: PooledTexture, encoding: Encoding) -> Self {
         Self {
             key,
@@ -220,10 +253,10 @@ impl ImageData {
 
     /// The image at `target_size`, placed and filtered as `settings` say, in
     /// `target`'s encoding, under `key`: only converted when already at that
-    /// size (`converted_to`); otherwise decoded, filtered in linear
-    /// premultiplied light and encoded in one blit, on the GPU, uploading a
-    /// CPU image first - straight into its mip chain when a linear filter
-    /// shrinks it.
+    /// size (`converted_to`); otherwise decoded, filtered as its type wants -
+    /// a colour in linear premultiplied light - and encoded in one blit, on
+    /// the GPU, uploading a CPU image first - straight into its mip chain
+    /// when a linear filter shrinks it.
     pub fn resampled(
         &self,
         target_size: ImageSize,
@@ -236,7 +269,7 @@ impl ImageData {
         if source_size == target_size {
             return self.converted_to(target, key, ctx);
         }
-        let conversion = ColorConversion::filtering_linear_light(&self.encoding, target)?;
+        let conversion = TexelConversion::filtering(&self.encoding, target)?;
         let format = texture_format_of(target)?;
         ctx.frame.count(Counter::Resizes);
         let destination_rect = settings
@@ -248,12 +281,8 @@ impl ImageData {
             || target_size.height() < source_size.height();
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         let source = if shrinks && settings.filter == InterpolationFilter::Linear {
-            self.mipmapped(
-                Key::of(&("mipmapped", self.key)),
-                MipFiltering::LinearLight,
-                ctx,
-            )?
-            .to_gpu_texture(ctx)?
+            self.mipmapped(Key::of(&("mipmapped", self.key)), &self.encoding, ctx)?
+                .to_gpu_texture(ctx)?
         } else {
             self.to_gpu_texture(ctx)?
         };
@@ -358,53 +387,62 @@ impl ImageData {
         copied(&texture, required, ctx)
     }
 
-    /// The image with its whole mip chain under `key`, or itself unchanged
-    /// when it has one already or its format can't be rendered into (the
-    /// levels are made by rendering `vec4f`). For a reader that samples above
-    /// level 0: no other texture has levels (`240-Mipmaps Where Read.md`).
-    /// Each level is filtered from the one above as `filtering` says, and
-    /// stored in its encoding.
+    /// The image in `target`'s encoding with its whole mip chain, under
+    /// `key`, for a reader that samples above level 0: no other texture has
+    /// levels (`240-Mipmaps Where Read.md`). Level 0 is converted into
+    /// `target` on its way into the chain, and each smaller level filtered
+    /// from the one above as the type wants (`TexelConversion::filtering`) - a
+    /// colour in linear premultiplied light, a direction averaged then
+    /// renormalised, plain numbers averaged - then stored in `target`, in one
+    /// pass per level. Only converted when `target`'s format can't be
+    /// rendered into (the levels are made by rendering `vec4f`); itself when
+    /// it already has its chain in `target`.
     pub fn mipmapped(
         &self,
         key: Key,
-        filtering: MipFiltering,
+        target: &Encoding,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        let unchanged = || ImageData {
-            key,
-            ..self.clone()
-        };
-        let features = ctx.gpu.device.features();
+        let format = texture_format_of(target)?;
+        if !renders_as_float(format, ctx.gpu.device.features()) {
+            return Ok(ImageData {
+                key,
+                ..self.converted_to(target, key, ctx)?
+            });
+        }
+        let is_in_target = self.encoding.holds_as(target);
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
-            ImageContent::Cpu(cpu) if self.existing_upload(ctx).is_none() => {
-                let format = texture_format_of(&self.encoding)?;
-                if !renders_as_float(format, features) {
-                    return Ok(unchanged());
-                }
+            ImageContent::Cpu(cpu) if is_in_target && self.existing_upload(ctx).is_none() => {
                 upload_cpu_pixels(ctx, cpu, format, mipmapped_spec)?
             }
             _ => {
                 let source = self.to_gpu_texture(ctx)?;
-                if source.has_mip_chain() || !renders_as_float(source.format(), features) {
-                    return Ok(unchanged());
+                if is_in_target && source.has_mip_chain() {
+                    return Ok(ImageData {
+                        key,
+                        ..self.clone()
+                    });
                 }
-                let destination =
-                    ctx.acquire_texture(&mipmapped_spec(source.spec().size, source.format()))?;
-                copy_level_zero(&source, &destination, ctx)?;
+                let size = source.spec().size;
+                let destination = ctx.acquire_texture(&mipmapped_spec(size, format))?;
+                if is_in_target {
+                    copy_level_zero(&source, &destination, ctx)?;
+                } else {
+                    ctx.blit(
+                        source.base_level_view(),
+                        &destination,
+                        BlitSettings {
+                            conversion: TexelConversion::between(&self.encoding, target)?,
+                            ..BlitSettings::exact_copy(size)
+                        },
+                    )?;
+                }
                 destination
             }
         };
-        ctx.generate_mipmaps(
-            &destination,
-            match filtering {
-                MipFiltering::LinearLight => {
-                    ColorConversion::filtering_linear_light(&self.encoding, &self.encoding)?
-                }
-                MipFiltering::AsStored => ColorConversion::default(),
-            },
-        )?;
-        Ok(ImageData::from_gpu(key, destination, self.encoding))
+        ctx.generate_mipmaps(&destination, TexelConversion::filtering(target, target)?)?;
+        Ok(ImageData::from_gpu(key, destination, *target))
     }
 
     /// The image in `target`'s encoding, under `key`: itself when its own
@@ -419,7 +457,7 @@ impl ImageData {
         if self.encoding.holds_as(target) {
             return Ok(self.clone());
         }
-        let conversion = ColorConversion::between(&self.encoding, target)?;
+        let conversion = TexelConversion::between(&self.encoding, target)?;
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,
@@ -868,6 +906,39 @@ fn upload_cpu_pixels(
     Ok(texture)
 }
 
+/// The four channels a texel of `encoding` holding `value` stores, before
+/// its format narrows them: a direction mapped into [0, 1] where its storage
+/// is, a number in the first channel.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a texel holds f32 at most: its format narrows it further"
+)]
+fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4]> {
+    use slots::DirectionStorage;
+    use slots::prelude::{Direction3DValue, NormalizedValue, NumberValue, Vector4Value};
+    Ok(match (value, encoding) {
+        (
+            Value::Direction3D(Direction3DValue(direction)),
+            Encoding::Direction3D { storage, .. },
+        ) => {
+            let direction = direction.as_vec3();
+            let stored = match storage {
+                DirectionStorage::Float(_) => direction,
+                DirectionStorage::Mapped(_) => direction * 0.5 + 0.5,
+            };
+            [stored.x, stored.y, stored.z, 1.]
+        }
+        (Value::Normalized(NormalizedValue(number)), Encoding::Normalized(_))
+        | (Value::Number(NumberValue(number)), Encoding::Number(_)) => [*number as f32, 0., 0., 1.],
+        (Value::Vector4(Vector4Value(vector)), Encoding::Vector4(_)) => vector.as_vec4().to_array(),
+        (value, encoding) => {
+            return Err(unsupported_error!(
+                "a flat image of {value:?} stored as {encoding:?}"
+            ));
+        }
+    })
+}
+
 /// Uploads `cpu` into mip 0 of `texture`, a `format` texture of its size.
 fn write_cpu_pixels(
     ctx: &mut FrameContext<'_>,
@@ -912,6 +983,41 @@ fn write_cpu_pixels(
             }
             _ => write(bytemuck::cast_slice(image.to_rgba32f().as_raw()), 16),
         },
+        // A one-channel texture keeps the image's first channel: what an
+        // occlusion map stores in its red.
+        wgpu::TextureFormat::R8Unorm => match image {
+            image::DynamicImage::ImageLuma8(luma) => write(luma.as_raw(), 1),
+            _ => {
+                let reds: Vec<u8> = image
+                    .to_rgba8()
+                    .as_raw()
+                    .iter()
+                    .step_by(4)
+                    .copied()
+                    .collect();
+                write(&reds, 1)
+            }
+        },
+        wgpu::TextureFormat::R16Float => {
+            let reds: Vec<half::f16> = image
+                .to_rgba32f()
+                .as_raw()
+                .iter()
+                .step_by(4)
+                .map(|&value| half::f16::from_f32(value))
+                .collect();
+            write(bytemuck::cast_slice(&reds), 2)
+        }
+        wgpu::TextureFormat::R32Float => {
+            let reds: Vec<f32> = image
+                .to_rgba32f()
+                .as_raw()
+                .iter()
+                .step_by(4)
+                .copied()
+                .collect();
+            write(bytemuck::cast_slice(&reds), 4)
+        }
         _ => Err(unsupported_error!(
             "the texture format {format:?} cannot be converted from the CPU to the GPU yet"
         )),
@@ -977,6 +1083,7 @@ mod tests {
     use crate::Runtime;
     use crate::gpu::cache_store::texture_bytes;
     use crate::graph::in_frame;
+    use slots::DirectionStorage;
     use std::future::Future;
     use std::pin::Pin;
     use std::task::Context;
@@ -1220,7 +1327,7 @@ mod tests {
         in_frame(&runtime, &store, 1, |ctx| {
             let image = red(1);
             let mipmapped = image
-                .mipmapped(Key::of(&2u8), MipFiltering::LinearLight, ctx)
+                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
@@ -1230,14 +1337,14 @@ mod tests {
             let pixels = mipmapped.to_cpu_image_rgba8(ctx).unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
             let again = mipmapped
-                .mipmapped(Key::of(&3u8), MipFiltering::LinearLight, ctx)
+                .mipmapped(Key::of(&3u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
                 .unwrap();
             assert_eq!(*again.to_gpu_texture(ctx).unwrap(), *texture);
 
             // Already on the GPU, its pixels are copied into the chain.
             let on_the_gpu = storage_image(ctx);
             let mipmapped = on_the_gpu
-                .mipmapped(Key::of(&4u8), MipFiltering::LinearLight, ctx)
+                .mipmapped(Key::of(&4u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
@@ -1249,6 +1356,137 @@ mod tests {
         });
     }
 
+    /// A normal map stored mapped into 8 bits is unmapped and renormalised
+    /// into floats: +x stays +x, and (1, 1, 0) comes out of unit length
+    /// (0.707 each, read back as 180) rather than as it is stored (255).
+    #[test]
+    fn a_normal_map_is_converted_from_its_mapped_storage() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let pixels =
+            image::RgbaImage::from_vec(2, 1, vec![255, 128, 128, 255, 255, 255, 128, 255]).unwrap();
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
+            tangent_directions(DirectionStorage::Mapped(NormalizedWidth::U8)),
+        );
+        in_frame(&runtime, &store, 1, |ctx| {
+            let converted = image
+                .converted_to(
+                    &tangent_directions(DirectionStorage::Float(FloatWidth::F16)),
+                    Key::of(&2u8),
+                    ctx,
+                )
+                .unwrap();
+            let bytes = converted.to_cpu_image_rgba8(ctx).unwrap();
+            let [x, y, z, _] = bytes.get_pixel(0, 0).0;
+            assert_eq!(x, 255);
+            assert!(y <= 2 && z <= 2, "{y} {z}");
+            let [x, y, _, _] = bytes.get_pixel(1, 0).0;
+            assert!(x.abs_diff(180) <= 2 && y.abs_diff(180) <= 2, "{x} {y}");
+        });
+    }
+
+    /// A level of directions averages them, then renormalises: +x and +y
+    /// give (0.707, 0.707, 0), stored mapped as 218, not their plain mean
+    /// (191).
+    #[test]
+    fn a_mip_level_of_directions_is_renormalised() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let mapped = tangent_directions(DirectionStorage::Mapped(NormalizedWidth::U8));
+        let pixels =
+            image::RgbaImage::from_vec(2, 1, vec![255, 128, 128, 255, 128, 255, 128, 255]).unwrap();
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
+            mapped,
+        );
+        in_frame(&runtime, &store, 1, |ctx| {
+            let mipmapped = image.mipmapped(Key::of(&2u8), &mapped, ctx).unwrap();
+            let [x, y, z, _] = level_one_pixel(&mipmapped, ctx);
+            assert!(x.abs_diff(218) <= 2 && y.abs_diff(218) <= 2, "{x} {y}");
+            assert!(z.abs_diff(128) <= 1, "{z}");
+        });
+    }
+
+    /// A level of colours averages the light its pixels emit: black and
+    /// white give linear 0.5, sRGB 188, not their sRGB mean (128).
+    #[test]
+    fn a_mip_level_of_colours_is_filtered_in_linear_light() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let pixels =
+            image::RgbaImage::from_vec(2, 1, vec![0, 0, 0, 255, 255, 255, 255, 255]).unwrap();
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
+            Encoding::SRGB_U8_STRAIGHT,
+        );
+        in_frame(&runtime, &store, 1, |ctx| {
+            let mipmapped = image
+                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
+                .unwrap();
+            let [red, _, _, alpha] = level_one_pixel(&mipmapped, ctx);
+            assert!(red.abs_diff(188) <= 2, "{red}");
+            assert_eq!(alpha, 255);
+        });
+    }
+
+    /// An image mipmapped into another encoding converts its level 0 on the
+    /// way: one chain, in the encoding its reader accepts.
+    #[test]
+    fn a_mipmapped_image_is_in_its_target_encoding() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let linear = Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        in_frame(&runtime, &store, 1, |ctx| {
+            let mipmapped = red(1).mipmapped(Key::of(&2u8), &linear, ctx).unwrap();
+            assert_eq!(mipmapped.encoding(), &linear);
+            let texture = mipmapped.to_gpu_texture(ctx).unwrap();
+            assert_eq!(texture.format(), wgpu::TextureFormat::Rgba16Float);
+            assert!(texture.has_mip_chain());
+        });
+    }
+
+    fn tangent_directions(storage: DirectionStorage) -> Encoding {
+        Encoding::Direction3D {
+            storage,
+            space: slots::CoordinateSpace::Tangent,
+        }
+    }
+
+    /// The one pixel of level 1 of a 2x1 mipmapped image, as stored, read
+    /// back as RGBA8.
+    fn level_one_pixel(mipmapped: &ImageData, ctx: &mut FrameContext<'_>) -> [u8; 4] {
+        let texture = mipmapped.to_gpu_texture(ctx).unwrap();
+        let copy = ctx
+            .acquire_texture(&TextureSpec {
+                size: ImageSize::ONE_PIXEL,
+                format: texture.format(),
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                mip_level_count: 1,
+            })
+            .unwrap();
+        ctx.blit(
+            texture.higher_level_views().first().unwrap(),
+            &copy,
+            BlitSettings::exact_copy(ImageSize::ONE_PIXEL),
+        )
+        .unwrap();
+        ImageData::from_gpu(Key::of(&"level one"), copy, *mipmapped.encoding())
+            .to_cpu_image_rgba8(ctx)
+            .unwrap()
+            .get_pixel(0, 0)
+            .0
+    }
+
     /// Writing only level 0 would leave the levels below stale: a mipmapped
     /// image held alone is still copied to be written.
     #[test]
@@ -1257,7 +1495,7 @@ mod tests {
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let mipmapped = red(1)
-                .mipmapped(Key::of(&2u8), MipFiltering::LinearLight, ctx)
+                .mipmapped(Key::of(&2u8), &Encoding::SRGB_U8_STRAIGHT, ctx)
                 .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             let written = mipmapped

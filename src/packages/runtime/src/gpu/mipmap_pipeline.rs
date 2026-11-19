@@ -1,5 +1,5 @@
 use crate::gpu::cache_store::PooledTexture;
-use crate::gpu::texture_blitter::ColorConversion;
+use crate::gpu::texture_blitter::TexelConversion;
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
@@ -29,7 +29,7 @@ pub struct MipmapPipeline {
 }
 
 impl MipmapPipeline {
-    pub fn new(device: &Device, format: TextureFormat, conversion: ColorConversion) -> Self {
+    pub fn new(device: &Device, format: TextureFormat, conversion: TexelConversion) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("MipmapPipeline::bind_group_layout"),
             entries: &[BindGroupLayoutEntry {
@@ -57,7 +57,7 @@ impl MipmapPipeline {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("mipmap.wgsl"),
-                    include_str!("color_conversion.wgsl")
+                    include_str!("texel_conversion.wgsl")
                 )
                 .into(),
             ),

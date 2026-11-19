@@ -59,6 +59,7 @@ pub enum IrNode {
     RenderPipeline(Box<DtnRenderPipeline>),
     ComputePipeline(Box<DtnComputePipeline>),
     FlatColorImage(DtnFlatColorImage),
+    FlatImage(DtnFlatImage),
     UninitializedDepth(DtnUninitializedDepth),
     UninitializedImage(DtnUninitializedImage),
     ZeroedBuffer(DtnZeroedBuffer),
@@ -139,6 +140,7 @@ macro_rules! with_node {
             IrNode::RenderPipeline($node) => $body,
             IrNode::ComputePipeline($node) => $body,
             IrNode::FlatColorImage($node) => $body,
+            IrNode::FlatImage($node) => $body,
             IrNode::UninitializedDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,
             IrNode::ZeroedBuffer($node) => $body,
@@ -217,6 +219,7 @@ impl IrNode {
             | IrNode::RenderPipeline(_)
             | IrNode::ComputePipeline(_)
             | IrNode::FlatColorImage(_)
+            | IrNode::FlatImage(_)
             | IrNode::UninitializedDepth(_)
             | IrNode::UninitializedImage(_)
             | IrNode::ZeroedBuffer(_)

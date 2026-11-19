@@ -3,8 +3,8 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
-use utils::{ImageSize, Rect, Result, internal_error};
+use slots::{AlphaEncoding, ColorSpace, DirectionStorage, Encoding, FloatWidth, NormalizedWidth};
+use utils::{ImageSize, Rect, Result, internal_error, unsupported_error};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, Buffer, BufferBindingType, ColorTargetState, ColorWrites,
@@ -25,72 +25,131 @@ pub struct BlitSettings {
     pub load: LoadOp<wgpu::Color>,
     /// How to interpolate between source texels.
     pub filter: FilterMode,
-    /// What the colours go through.
-    pub conversion: ColorConversion,
+    /// What the texels go through.
+    pub conversion: TexelConversion,
 }
 
-/// What a blit, or a mip level's generation, does to colours: `per_texel`
-/// to each texel it reads, then `after_filtering` to the colour it filters
-/// from them. See `254-Encodings as Contracts.md`.
+/// What a blit, or a mip level's generation, does to texels: `per_texel`
+/// to each texel it reads, then `after_filtering` to the value it filters
+/// from them. A texel is a colour, a direction or plain numbers, each
+/// filtered as its type wants. See `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct ColorConversion {
-    pub per_texel: ColorSteps,
-    pub after_filtering: ColorSteps,
+pub struct TexelConversion {
+    pub per_texel: TexelSteps,
+    pub after_filtering: TexelSteps,
 }
 
-/// Where colours are filtered: averaging what pixels emit, without the
-/// colour of transparent ones bleeding in. Its width is the formats'.
-const FILTERED_IN: Encoding = Encoding::SdrColor {
-    width: NormalizedWidth::F32,
-    space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Premultiplied,
-};
-
-impl ColorConversion {
-    /// From a colour encoded as `from` to one encoded as `to`, each texel
+impl TexelConversion {
+    /// From texels encoded as `from` to texels encoded as `to`, each
     /// converted on its own: what a copy of the same size needs.
     pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
         Ok(Self {
-            per_texel: ColorSteps::between(from, to)?,
-            after_filtering: ColorSteps::default(),
+            per_texel: TexelSteps::between(from, to)?,
+            after_filtering: TexelSteps::default(),
         })
     }
 
-    /// From a colour encoded as `from` to one encoded as `to`, filtered in
-    /// linear premultiplied light between the two: what a resampling needs.
-    /// What is not a colour on either side is filtered as it is stored.
-    pub fn filtering_linear_light(from: &Encoding, to: &Encoding) -> Result<Self> {
-        if from.color_space().is_none() && to.color_space().is_none() {
-            return Ok(Self::default());
-        }
+    /// From texels encoded as `from` to texels encoded as `to`, filtered in
+    /// between as their type wants (`filtered_in`): what a resampling and a
+    /// mip level need.
+    pub fn filtering(from: &Encoding, to: &Encoding) -> Result<Self> {
+        let filtered_in = filtered_in(to);
         Ok(Self {
-            per_texel: ColorSteps::between(from, &FILTERED_IN)?,
-            after_filtering: ColorSteps::between(&FILTERED_IN, to)?,
+            per_texel: TexelSteps::between(from, &filtered_in)?,
+            after_filtering: TexelSteps::between(&filtered_in, to)?,
         })
     }
 
-    /// `per_texel`'s flags in the low four bits, `after_filtering`'s in the
-    /// next four, as the shaders read them (`color_conversion.wgsl`).
+    /// `per_texel`'s flags in the low eight bits, `after_filtering`'s in the
+    /// next eight, as the shaders read them (`texel_conversion.wgsl`).
     pub(crate) fn flags(self) -> u32 {
-        self.per_texel.flags() | self.after_filtering.flags() << 4
+        self.per_texel.flags() | self.after_filtering.flags() << 8
     }
 }
 
-/// What is done to a colour, in this order: unpremultiply, decode sRGB to
-/// linear, encode linear to sRGB, premultiply.
+/// Where texels to be encoded as `to` are filtered, which follows their type:
+/// a colour in linear premultiplied light, averaging what its pixels emit
+/// without the colour of transparent ones bleeding in; a direction unmapped,
+/// to be renormalised once averaged (`TexelSteps::between`); plain numbers as
+/// they are. Its width is the formats'.
+fn filtered_in(to: &Encoding) -> Encoding {
+    match to {
+        Encoding::SdrColor { .. } | Encoding::Color { .. } => Encoding::SdrColor {
+            width: NormalizedWidth::F32,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        },
+        Encoding::Direction3D { space, .. } => Encoding::Direction3D {
+            storage: DirectionStorage::Float(FloatWidth::F32),
+            space: *space,
+        },
+        other => *other,
+    }
+}
+
+/// What is done to a texel, in this order: unpremultiply, decode sRGB to
+/// linear, unmap a direction out of [0, 1], normalise it, encode linear to
+/// sRGB, map a direction into [0, 1], premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub struct ColorSteps {
+pub struct TexelSteps {
     pub unpremultiply: bool,
     pub decode_srgb: bool,
+    pub unmap_direction: bool,
+    pub normalize: bool,
     pub encode_srgb: bool,
+    pub map_direction: bool,
     pub premultiply: bool,
 }
 
-impl ColorSteps {
-    /// From a colour encoded as `from` to one encoded as `to`: their spaces
-    /// and alphas, their widths left to the formats. Errs for what is not a
-    /// colour.
+impl TexelSteps {
+    /// From a texel encoded as `from` to one encoded as `to`, their widths
+    /// left to the formats: a colour's space and alpha, a direction's
+    /// mapping - renormalised on the way, since a quantised or an averaged
+    /// one is no longer of unit length. Errs between two kinds, and where
+    /// another part differs (a direction's space).
     pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
+        match (from, to) {
+            (
+                Encoding::SdrColor { .. } | Encoding::Color { .. },
+                Encoding::SdrColor { .. } | Encoding::Color { .. },
+            ) => Self::between_colors(from, to),
+            (
+                Encoding::Direction3D {
+                    storage: from_storage,
+                    space: from_space,
+                },
+                Encoding::Direction3D {
+                    storage: to_storage,
+                    space: to_space,
+                },
+            ) => {
+                if from_space != to_space {
+                    return Err(unsupported_error!(
+                        "converting directions from {from_space:?} space to {to_space:?} space"
+                    ));
+                }
+                let is_mapped =
+                    |storage: &DirectionStorage| matches!(storage, DirectionStorage::Mapped(_));
+                Ok(Self {
+                    unmap_direction: is_mapped(from_storage),
+                    normalize: true,
+                    map_direction: is_mapped(to_storage),
+                    ..Self::default()
+                })
+            }
+            _ if from.differs_only_in_width(to) => Ok(Self::default()),
+            _ if from.kind() == to.kind() => Err(unsupported_error!(
+                "converting an image from {from:?} to {to:?}"
+            )),
+            _ => Err(internal_error!(
+                "an image of {:?} read as {:?}: no conversion turns one kind into another",
+                from.kind(),
+                to.kind()
+            )),
+        }
+    }
+
+    fn between_colors(from: &Encoding, to: &Encoding) -> Result<Self> {
         let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
             (Some(space), Some(alpha)) => Ok((space, alpha)),
             _ => Err(internal_error!("{encoding:?} is not a colour to convert")),
@@ -106,14 +165,18 @@ impl ColorSteps {
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
             premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
+            ..Self::default()
         })
     }
 
     fn flags(self) -> u32 {
         u32::from(self.unpremultiply)
             | u32::from(self.decode_srgb) << 1
-            | u32::from(self.encode_srgb) << 2
-            | u32::from(self.premultiply) << 3
+            | u32::from(self.unmap_direction) << 2
+            | u32::from(self.normalize) << 3
+            | u32::from(self.encode_srgb) << 4
+            | u32::from(self.map_direction) << 5
+            | u32::from(self.premultiply) << 6
     }
 }
 
@@ -125,7 +188,7 @@ impl BlitSettings {
             destination_rect: Rect::from_size(size),
             load: LoadOp::Load,
             filter: FilterMode::Nearest,
-            conversion: ColorConversion::default(),
+            conversion: TexelConversion::default(),
         }
     }
 
@@ -212,7 +275,7 @@ impl TextureBlitter {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("blit.wgsl"),
-                    include_str!("../color_conversion.wgsl")
+                    include_str!("../texel_conversion.wgsl")
                 )
                 .into(),
             ),
@@ -305,5 +368,53 @@ impl TextureBlitter {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
         pass.draw(0..3, 0..1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slots::CoordinateSpace;
+
+    fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
+        Encoding::Direction3D { storage, space }
+    }
+
+    /// A direction is unmapped out of its 8 bits before it is filtered, and
+    /// renormalised then mapped back after.
+    #[test]
+    fn a_mapped_direction_is_filtered_unmapped() {
+        let mapped = directions(
+            DirectionStorage::Mapped(NormalizedWidth::U8),
+            CoordinateSpace::Tangent,
+        );
+        let conversion = TexelConversion::filtering(&mapped, &mapped).unwrap();
+        assert!(conversion.per_texel.unmap_direction);
+        assert!(conversion.after_filtering.normalize);
+        assert!(conversion.after_filtering.map_direction);
+    }
+
+    /// No conversion turns a direction into a colour, nor one space into
+    /// another: that takes more than the texel (a tangent frame).
+    #[test]
+    fn what_no_texel_step_can_do_is_refused() {
+        let tangent = directions(
+            DirectionStorage::Float(FloatWidth::F16),
+            CoordinateSpace::Tangent,
+        );
+        let world = directions(
+            DirectionStorage::Float(FloatWidth::F16),
+            CoordinateSpace::World,
+        );
+        assert!(TexelSteps::between(&tangent, &world).is_err());
+        assert!(TexelSteps::between(&tangent, &Encoding::SRGB_U8_STRAIGHT).is_err());
+        assert_eq!(
+            TexelSteps::between(
+                &Encoding::Normalized(NormalizedWidth::U8),
+                &Encoding::Normalized(NormalizedWidth::F16)
+            )
+            .unwrap(),
+            TexelSteps::default()
+        );
     }
 }

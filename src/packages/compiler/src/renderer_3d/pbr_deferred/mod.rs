@@ -1,12 +1,12 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureRead, TextureReads,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{
     DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
-    DtnFlatColorImage, IrGraph, default_depth_stencil_state,
+    DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
@@ -14,34 +14,58 @@ use crate::pin::{
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
-use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImage, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3,
-    MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
-use slots::InheritedRole;
+use runtime::texture_format_of;
 use slots::prelude::{
-    ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
+    ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue, NumberValue,
+    PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, BoolWidth, ColorAccepts, ColorSpace, Encoding, FloatWidth,
-    NormalizedWidth, Part,
+    Accepts, AlphaEncoding, BoolWidth, ColorAccepts, ColorSpace, CoordinateSpace, DirectionStorage,
+    Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
 };
 use utils::OptionExt;
 use utils::Result;
 
-/// The G-buffer's three targets.
-const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-const COMPOSITE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// The lit image the composite writes: linear light, in `COMPOSITE_FORMAT`.
+/// The surface's colour, linear: 8 bits would band it.
+const ALBEDO_ENCODING: Encoding = Encoding::SdrColor {
+    width: NormalizedWidth::F16,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
+const METALLIC_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
+/// The surface normal, in the scene's frame, stored as it is.
+const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
+    storage: DirectionStorage::Float(FloatWidth::F16),
+    space: CoordinateSpace::World,
+};
+const ROUGHNESS_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
+/// The lit image the composite writes: linear light.
 const COMPOSITE_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F16,
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
-const WORLD_POSITION_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
+const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
+    width: FloatWidth::F32,
+    unit: LengthUnit::Meters,
+    space: CoordinateSpace::World,
+};
+/// The material's baked occlusion; above 0 wherever a surface was drawn, so
+/// the SSAO passes read it as coverage too.
+const OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
+/// What the SSAO passes compute: how much ambient light reaches a pixel.
+const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
+/// What the image-based lighting precomputes from the environment.
+const IBL_ENCODING: Encoding = Encoding::Color {
+    width: FloatWidth::F16,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 /// What the pre-`DtnSampler` `TextureSampling::Trilinear` used for model
@@ -59,8 +83,8 @@ struct IblResources {
     brdf_lut_sampler: OutputPin<DtySampler>,
 }
 
-/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing albedo / normal
-/// / composite plus depth, followed by SSAO compute and blur passes, then a single
+/// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing its targets
+/// (`TARGETS`) plus depth, followed by SSAO compute and blur passes, then a single
 /// `DtnFullscreenPass` accumulating light into the composite target. Outputs the lit image.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
@@ -127,13 +151,15 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let irradiance_image = {
             let mut pass = DtnAllInOneComputePass::new(
                 include_str!("./irradiance_compute.wgsl"),
-                TextureReads::All(TextureRead::Data),
+                TextureReads::All(linear_light()),
             )?;
             pass.label = Some("IBL Irradiance Compute".into());
             let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
             )?)));
             pass.output_size()?.connect(irr_size);
+            pass.input_pin("output_irradiance")?
+                .connect(ibl_target(graph, irr_size)?)?;
             let count_x = graph.add_node(DtnConstant::new(IntegerValue(64)));
             let count_y = graph.add_node(DtnConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
@@ -167,9 +193,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
             let mut pass =
-                DtnAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(TextureRead::Data))?;
+                DtnAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(linear_light()))?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size()?.connect(prefilter_size);
+            pass.input_pin("output_prefiltered")?
+                .connect(ibl_target(graph, prefilter_size)?)?;
             pass.invocation_count_x.connect(pf_count_x);
             pass.set_invocation_count_y(pf_count_y);
             pass.input_pin("t_environment")?.connect(env_image)?;
@@ -199,6 +227,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 include_bytes!("./brdf_lut.png").to_vec(),
             )));
             let mut decode = DtnDecodeImage::new();
+            // Two numbers per texel, a scale and a bias, in its red and green.
+            decode.pixels = FilePixels::Vector4;
             decode.data.connect(bytes);
             graph.add_node(decode)
         };
@@ -236,7 +266,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let mut pass_template = DtnMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
-            material_texture_reads(&[]),
+            material_texture_reads(Vec::new()),
         )?;
         pass_template.primitive_state = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -261,13 +291,17 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             match &previous_pass {
                 // Subsequent passes load the previous pass's targets.
                 Some(previous) => {
-                    for (target, format, _) in TARGETS {
+                    for (target, encoding) in TARGETS {
                         let attachment = {
                             let mut color = DtnColorAttachment::new();
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        pass.add_color_target(target, format.into(), attachment)?;
+                        pass.add_color_target(
+                            target,
+                            texture_format_of(&encoding)?.into(),
+                            attachment,
+                        )?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnDepthStencilAttachment::new();
@@ -278,12 +312,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 }
                 // The first pass clears them.
                 None => {
-                    for (target, format, encoding) in TARGETS {
+                    for (target, encoding) in TARGETS {
                         let attachment = {
-                            let encoding = match encoding {
-                                Some(encoding) => encoding,
-                                None => encoding_of_format(format)?,
-                            };
                             let mut attachment = DtnInitialColorAttachment::new(encoding);
                             attachment.size.connect(render_size);
                             attachment
@@ -291,7 +321,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                                 .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
                             graph.add_node(attachment)?
                         };
-                        pass.add_color_target(target, format.into(), attachment)?;
+                        pass.add_color_target(
+                            target,
+                            texture_format_of(&encoding)?.into(),
+                            attachment,
+                        )?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
@@ -382,8 +416,12 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .replace("// {SSAO_NOISE}", &noise_str);
         let mut ssao_pass = DtnFullscreenPass::new(
             &ssao_frag,
-            wgpu::TextureFormat::R8Unorm,
-            TextureReads::All(TextureRead::Data),
+            texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
+            TextureReads::ByName(vec![
+                ("t_world_position".to_owned(), world_positions()),
+                ("t_normal".to_owned(), directions(CoordinateSpace::World)),
+                ("t_occlusion".to_owned(), numbers_in_zero_one()),
+            ]),
         )?;
         ssao_pass.label = Some("SSAO Compute".into());
         ssao_pass
@@ -399,7 +437,10 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             )))?;
         ssao_pass
             .input_pin("t_normal")?
-            .connect(gbuffer.output_pin_named("normal_roughness")?)?;
+            .connect(gbuffer.output_pin_named("normal")?)?;
+        ssao_pass
+            .input_pin("t_occlusion")?
+            .connect(gbuffer.output_pin_named("occlusion")?)?;
         ssao_pass
             .input_pin("s_normal")?
             .connect(graph.add_node(DtnConstantSampler::new(
@@ -419,8 +460,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial =
-                DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
+            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING);
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -432,8 +472,13 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         let mut blur_pass = DtnFullscreenPass::new(
             include_str!("./ssao_blur_fragment.wgsl"),
-            wgpu::TextureFormat::R8Unorm,
-            TextureReads::All(TextureRead::Data),
+            texture_format_of(&AMBIENT_OCCLUSION_ENCODING)?,
+            TextureReads::ByName(vec![
+                ("t_ao".to_owned(), numbers_in_zero_one()),
+                ("t_world_position".to_owned(), world_positions()),
+                ("t_normal".to_owned(), directions(CoordinateSpace::World)),
+                ("t_occlusion".to_owned(), numbers_in_zero_one()),
+            ]),
         )?;
         blur_pass.label = Some("SSAO Blur".into());
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
@@ -458,7 +503,10 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             )))?;
         blur_pass
             .input_pin("t_normal")?
-            .connect(gbuffer.output_pin_named("normal_roughness")?)?;
+            .connect(gbuffer.output_pin_named("normal")?)?;
+        blur_pass
+            .input_pin("t_occlusion")?
+            .connect(gbuffer.output_pin_named("occlusion")?)?;
         blur_pass
             .input_pin("s_normal")?
             .connect(graph.add_node(DtnConstantSampler::new(
@@ -468,8 +516,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial =
-                DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
+            let mut initial = DtnInitialColorAttachment::new(AMBIENT_OCCLUSION_ENCODING);
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -502,17 +549,24 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let mut forward_template = DtnMeshPass::new(
                 include_str!("./gbuffer_vertex.wgsl"),
                 &combined_frag,
-                material_texture_reads(&[
-                    "t_irradiance",
-                    "t_prefiltered_0",
-                    "t_prefiltered_1",
-                    "t_prefiltered_2",
-                    "t_prefiltered_3",
-                    "t_prefiltered_4",
-                    "t_brdf_lut",
-                    "t_ao",
-                    "t_opaque_background",
-                ]),
+                material_texture_reads(
+                    [
+                        "t_irradiance",
+                        "t_prefiltered_0",
+                        "t_prefiltered_1",
+                        "t_prefiltered_2",
+                        "t_prefiltered_3",
+                        "t_prefiltered_4",
+                        "t_opaque_background",
+                    ]
+                    .into_iter()
+                    .map(|name| (name.to_owned(), linear_light()))
+                    .chain([
+                        ("t_brdf_lut".to_owned(), vectors()),
+                        ("t_ao".to_owned(), numbers_in_zero_one()),
+                    ])
+                    .collect(),
+                ),
             )?;
             forward_template.primitive_state = wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
@@ -546,7 +600,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     graph.add_node(color)
                 };
 
-                let mut color_state = wgpu::ColorTargetState::from(COMPOSITE_FORMAT);
+                let mut color_state =
+                    wgpu::ColorTargetState::from(texture_format_of(&COMPOSITE_ENCODING)?);
                 color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
                 pass.add_color_target("composite", color_state, attachment)?;
 
@@ -681,13 +736,18 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
     }
 }
 
-/// The G-buffer's color targets, and what each holds: `None` for data, taken
-/// as what its format holds (`encoding_of_format`).
-const TARGETS: [(&str, wgpu::TextureFormat, Option<Encoding>); 4] = [
-    ("albedo_metallic", ALBEDO_FORMAT, None),
-    ("normal_roughness", NORMAL_FORMAT, None),
-    ("composite", COMPOSITE_FORMAT, Some(COMPOSITE_ENCODING)),
-    ("world_position", WORLD_POSITION_FORMAT, None),
+/// The G-buffer's color targets, and what each holds: one per thing, each of
+/// its own type, none packed into another's channels - packing them is a
+/// layout the compiler would choose, which waits for Bundles to have one
+/// (`255-Bundles Erased at Codegen.md`).
+const TARGETS: [(&str, Encoding); 7] = [
+    ("albedo", ALBEDO_ENCODING),
+    ("metallic", METALLIC_ENCODING),
+    ("normal", NORMAL_ENCODING),
+    ("roughness", ROUGHNESS_ENCODING),
+    ("composite", COMPOSITE_ENCODING),
+    ("world_position", WORLD_POSITION_ENCODING),
+    ("occlusion", OCCLUSION_ENCODING),
 ];
 
 /// The WGSL for one uniform-backed light per active light, and the calls
@@ -747,8 +807,8 @@ fn skybox_pass(
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass = DtnFullscreenPass::new(
         include_str!("./skybox_fragment.wgsl"),
-        COMPOSITE_FORMAT,
-        TextureReads::All(TextureRead::Data),
+        texture_format_of(&COMPOSITE_ENCODING)?,
+        TextureReads::All(linear_light()),
     )?;
     pass.label = Some("Skybox".into());
     pass.input_pin("t_lit")?.connect(lit_image)?;
@@ -779,8 +839,8 @@ fn tonemapping_pass(
 ) -> Result<OutputPin<DtyImage>> {
     let mut pass = DtnFullscreenPass::new(
         include_str!("./tonemap_fragment.wgsl"),
-        COMPOSITE_FORMAT,
-        TextureReads::All(TextureRead::Data),
+        texture_format_of(&COMPOSITE_ENCODING)?,
+        TextureReads::All(linear_light()),
     )?;
     pass.label = Some("Tonemapping".into());
     pass.input_pin("t_linear")?.connect(linear_image)?;
@@ -820,8 +880,23 @@ fn lighting_pass(
 
     let mut pass = DtnFullscreenPass::new(
         &shader_source,
-        COMPOSITE_FORMAT,
-        TextureReads::All(TextureRead::Data),
+        texture_format_of(&COMPOSITE_ENCODING)?,
+        TextureReads::ByName(vec![
+            ("t_albedo".to_owned(), linear_light()),
+            ("t_metallic".to_owned(), numbers_in_zero_one()),
+            ("t_normal".to_owned(), directions(CoordinateSpace::World)),
+            ("t_roughness".to_owned(), numbers_in_zero_one()),
+            ("t_world_position".to_owned(), world_positions()),
+            ("t_occlusion".to_owned(), numbers_in_zero_one()),
+            ("t_ao".to_owned(), numbers_in_zero_one()),
+            ("t_irradiance".to_owned(), linear_light()),
+            ("t_prefiltered_0".to_owned(), linear_light()),
+            ("t_prefiltered_1".to_owned(), linear_light()),
+            ("t_prefiltered_2".to_owned(), linear_light()),
+            ("t_prefiltered_3".to_owned(), linear_light()),
+            ("t_prefiltered_4".to_owned(), linear_light()),
+            ("t_brdf_lut".to_owned(), vectors()),
+        ]),
     )?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
@@ -836,12 +911,17 @@ fn lighting_pass(
             operation: wgpu::BlendOperation::Add,
         },
     });
-    pass.input_pin("t_albedo")?
-        .connect(gbuffer.output_pin_named("albedo_metallic")?)?;
-    pass.input_pin("t_normal")?
-        .connect(gbuffer.output_pin_named("normal_roughness")?)?;
-    pass.input_pin("t_world_position")?
-        .connect(gbuffer.output_pin_named("world_position")?)?;
+    for target in [
+        "albedo",
+        "metallic",
+        "normal",
+        "roughness",
+        "world_position",
+        "occlusion",
+    ] {
+        pass.input_pin(&format!("t_{target}"))?
+            .connect(gbuffer.output_pin_named(target)?)?;
+    }
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
 
     // AO
@@ -998,23 +1078,32 @@ fn connect_material(
             )))),
         )?;
 
-    const WHITE: ColorValue = ColorValue::new(1.0, 1.0, 1.0, 1.0);
-    // A flat normal map points straight out of the surface: (0, 0, 1) encoded.
-    const FLAT_NORMAL: ColorValue = ColorValue::new(0.5, 0.5, 1.0, 1.0);
-    for (name, texture, fallback) in [
-        ("base_color", &material.base_color_texture, WHITE),
+    for (name, texture, pixels) in [
+        (
+            "base_color",
+            &material.base_color_texture,
+            FilePixels::Color,
+        ),
         (
             "metallic_roughness",
             &material.metallic_roughness_texture,
-            WHITE,
+            FilePixels::Vector4,
         ),
-        ("normal", &material.normal_texture, FLAT_NORMAL),
-        ("emissive", &material.emissive_texture, WHITE),
-        ("occlusion", &material.occlusion_texture, WHITE),
+        (
+            "normal",
+            &material.normal_texture,
+            FilePixels::MappedDirections(CoordinateSpace::Tangent),
+        ),
+        ("emissive", &material.emissive_texture, FilePixels::Color),
+        (
+            "occlusion",
+            &material.occlusion_texture,
+            FilePixels::Normalized,
+        ),
     ] {
         let (image, sampler) = match texture {
             Some(texture) => (
-                texture_images.image_of(graph, texture)?,
+                texture_images.image_of(graph, texture, pixels)?,
                 // A model texture is minified across a whole mesh, so it wants
                 // the mip chain and anisotropy at grazing angles.
                 graph.add_node(DtnConstantSampler::new(
@@ -1029,7 +1118,7 @@ fn connect_material(
                 )),
             ),
             None => (
-                flat_fallback_image(graph, render_size, fallback),
+                flat_fallback_image(graph, render_size, pixels)?,
                 // A flat fallback is one colour - filtering it is pointless.
                 graph.add_node(DtnConstantSampler::new(
                     SamplerFilter::Nearest,
@@ -1046,12 +1135,14 @@ fn connect_material(
     Ok(())
 }
 
-/// One image DataNode per texture of the scene, shared by every mesh and pass
-/// sampling it: each DataNode is a decode of its own, and a mip chain of its own
-/// (`place_mip_chains` gives one per image DataNode).
+/// One image DataNode per texture of the scene and what its pixels are,
+/// shared by every mesh and pass sampling it: each DataNode is a decode of its
+/// own, and a mip chain of its own (`place_mip_chains` gives one per image
+/// DataNode). A file read as two things - glTF packs occlusion into the
+/// metallic-roughness map's red - is decoded once per reading.
 #[derive(Default)]
 struct TextureImages {
-    images: Vec<(TextureSource, OutputPin<DtyImage>)>,
+    images: Vec<(TextureSource, FilePixels, OutputPin<DtyImage>)>,
 }
 
 impl TextureImages {
@@ -1059,55 +1150,106 @@ impl TextureImages {
         &mut self,
         graph: &mut IrGraph,
         texture: &TextureInfo,
+        pixels: FilePixels,
     ) -> Result<OutputPin<DtyImage>> {
         // The model parser shares one embedded texture's bytes, which `Arc`'s
         // `==` finds by pointer before comparing them.
-        if let Some((_, image)) = self
+        if let Some((_, _, image)) = self
             .images
             .iter()
-            .find(|(source, _)| *source == texture.source)
+            .find(|(source, read_as, _)| *source == texture.source && *read_as == pixels)
         {
             return Ok(*image);
         }
-        let image = texture_image(graph, texture)?;
-        self.images.push((texture.source.clone(), image));
+        let image = texture_image(graph, texture, pixels)?;
+        self.images.push((texture.source.clone(), pixels, image));
         Ok(image)
     }
 }
 
-/// What a pass drawing a material reads of its textures, and of the `others`
-/// it samples: the base and emissive colours in linear light, the rest as
-/// data.
-// TODO(Color) the IBL maps, the composite and the background are colours too:
-// declared as such, an LDR environment would be decoded rather than read as
-// linear.
-fn material_texture_reads(others: &[&str]) -> TextureReads {
-    let linear = TextureRead::Color(Accepts::Color(ColorAccepts {
-        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-        alphas: Part::List(vec![AlphaEncoding::Straight]),
-        widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
-    }));
-    let data = ["t_metallic_roughness", "t_normal", "t_occlusion"]
-        .iter()
-        .chain(others)
-        .map(|name| ((*name).to_owned(), TextureRead::Data));
+/// What a pass drawing a material accepts of its textures, and of the
+/// `others` it samples: the base and emissive colours in linear light, the
+/// normal map as tangent-space directions, the occlusion as a number, and
+/// the metallic-roughness map as the four numbers glTF packs in it.
+fn material_texture_reads(others: Vec<(String, Accepts)>) -> TextureReads {
     TextureReads::ByName(
         [
-            ("t_base_color".to_owned(), linear.clone()),
-            ("t_emissive".to_owned(), linear),
+            ("t_base_color".to_owned(), linear_light()),
+            ("t_emissive".to_owned(), linear_light()),
+            ("t_metallic_roughness".to_owned(), vectors()),
+            ("t_normal".to_owned(), directions(CoordinateSpace::Tangent)),
+            ("t_occlusion".to_owned(), numbers_in_zero_one()),
         ]
         .into_iter()
-        .chain(data)
+        .chain(others)
         .collect(),
     )
 }
 
+/// A colour in linear light, as light is lit and filtered: what the IBL
+/// maps, the composite and the material colours are read as.
+fn linear_light() -> Accepts {
+    Accepts::Color(ColorAccepts {
+        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+        alphas: Part::List(vec![AlphaEncoding::Straight]),
+        widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+    })
+}
+
+/// Directions in `space`, as floats: a normal mapped into 8 bits is
+/// unmapped by the compiler, not by the shader.
+fn directions(space: CoordinateSpace) -> Accepts {
+    Accepts::List(
+        [FloatWidth::F16, FloatWidth::F32]
+            .into_iter()
+            .map(|width| Encoding::Direction3D {
+                storage: DirectionStorage::Float(width),
+                space,
+            })
+            .collect(),
+    )
+}
+
+/// A number in [0, 1] of any width: an occlusion, a metalness, a roughness.
+fn numbers_in_zero_one() -> Accepts {
+    Accepts::List(vec![
+        Encoding::Normalized(NormalizedWidth::U8),
+        Encoding::Normalized(NormalizedWidth::F16),
+        Encoding::Normalized(NormalizedWidth::F32),
+    ])
+}
+
+/// Four numbers per texel, nothing naming them apart (`FilePixels::Vector4`).
+fn vectors() -> Accepts {
+    Accepts::List(vec![
+        Encoding::Vector4(FloatWidth::F16),
+        Encoding::Vector4(FloatWidth::F32),
+    ])
+}
+
+fn world_positions() -> Accepts {
+    Accepts::only(WORLD_POSITION_ENCODING)
+}
+
+/// A fresh target of `size` for an IBL pass to write: its storage texture
+/// says no more than its format, so the colour it holds is declared here.
+fn ibl_target(graph: &mut IrGraph, size: OutputPin<DtyImageSize>) -> Result<OutputPin<DtyImage>> {
+    let mut target = DtnUninitializedImage::new(IBL_ENCODING)?;
+    target.size.connect(size);
+    Ok(graph.add_node(target))
+}
+
 /// Only the *bytes* differ between an external and an embedded texture; both go
 /// through the same decode.
-fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> Result<OutputPin<DtyImage>> {
+fn texture_image(
+    graph: &mut IrGraph,
+    texture: &TextureInfo,
+    pixels: FilePixels,
+) -> Result<OutputPin<DtyImage>> {
     match &texture.source {
         TextureSource::File(path) => {
             let mut image = DtnLoadImage::new();
+            image.pixels = pixels;
             image
                 .path
                 .connect(graph.add_node(DtnConstant::new(PathValue::new(path))));
@@ -1115,6 +1257,7 @@ fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> Result<OutputPin
         }
         TextureSource::InMemory(bytes) => {
             let mut decode = DtnDecodeImage::new();
+            decode.pixels = pixels;
             decode
                 .data
                 .connect(graph.add_node(DtnEmbeddedFile::new(bytes.clone())));
@@ -1123,15 +1266,48 @@ fn texture_image(graph: &mut IrGraph, texture: &TextureInfo) -> Result<OutputPin
     }
 }
 
+/// What a material without a texture of `pixels` reads in its place, as
+/// glTF says: white for a colour or a map of numbers (each factor kept as
+/// it is), a normal pointing straight out of the surface.
 fn flat_fallback_image(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
-    color: ColorValue,
-) -> OutputPin<DtyImage> {
-    let mut flat = DtnFlatColorImage::new();
-    flat.color.connect(graph.add_node(DtnConstant::new(color)));
+    pixels: FilePixels,
+) -> Result<OutputPin<DtyImage>> {
+    let (encoding, value) = match pixels {
+        FilePixels::Color => {
+            let mut flat = DtnFlatColorImage::new();
+            flat.color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
+            flat.size.connect(render_size);
+            return Ok(graph.add_node(flat));
+        }
+        FilePixels::MappedDirections(space) => (
+            Encoding::Direction3D {
+                storage: DirectionStorage::Float(FloatWidth::F16),
+                space,
+            },
+            graph
+                .add_node(DtnConstant::new(Direction3DValue(glam::DVec3::Z)))
+                .into_output_pin(),
+        ),
+        FilePixels::Normalized => (
+            Encoding::Normalized(NormalizedWidth::U8),
+            graph
+                .add_node(DtnConstant::new(NormalizedValue(1.0)))
+                .into_output_pin(),
+        ),
+        FilePixels::Vector4 => (
+            Encoding::Vector4(FloatWidth::F16),
+            graph
+                .add_node(DtnConstant::new(Vector4Value(glam::DVec4::ONE)))
+                .into_output_pin(),
+        ),
+    };
+    let mut flat = DtnFlatImage::new(encoding)?;
+    flat.value.connect(value)?;
     flat.size.connect(render_size);
-    graph.add_node(flat)
+    Ok(graph.add_node(flat))
 }
 
 /// Model data is f32 (that is what the importer produces), while the value

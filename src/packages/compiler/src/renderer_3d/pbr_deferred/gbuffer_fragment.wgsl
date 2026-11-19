@@ -35,11 +35,18 @@ struct MaterialUniforms {
 @group(0) @binding(11) var t_occlusion: texture_2d<f32>;
 @group(0) @binding(12) var s_occlusion: sampler;
 
+// One target per thing the G-buffer holds, each of its own type: none is
+// packed into another's channels (`TARGETS`).
 struct GBufferOutput {
-    @location(0) albedo_metallic: vec4<f32>,
-    @location(1) normal_roughness: vec4<f32>,
-    @location(2) composite: vec4<f32>, // Emissive writes directly to final
-    @location(3) world_position: vec4<f32>,
+    @location(0) albedo: vec4<f32>,
+    @location(1) metallic: f32,
+    @location(2) normal: vec4<f32>,
+    @location(3) roughness: f32,
+    @location(4) composite: vec4<f32>, // Emissive writes directly to final
+    @location(5) world_position: vec4<f32>,
+    // Above 0 wherever a surface was drawn, which the SSAO passes read as
+    // coverage: the target is cleared to 0.
+    @location(6) occlusion: f32,
 };
 
 @fragment
@@ -48,9 +55,10 @@ fn main(
     @builtin(front_facing) is_front: bool,
 ) -> GBufferOutput {
     var out: GBufferOutput;
-    
-    // The colour textures arrive in linear light, which the compiler converts
-    // them to (`material_texture_reads`).
+
+    // Each texture arrives as its pass declares it (`material_texture_reads`),
+    // the compiler converting it: the colours in linear light, the normal map
+    // unmapped into tangent-space directions.
     let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
@@ -61,42 +69,47 @@ fn main(
     if is_masked && albedo_alpha < material.alpha_cutoff {
         discard;
     }
-    
+
     // Tangent space normal mapping
     var t = normalize(in.tangent);
     var b = normalize(in.bitangent);
     var n = normalize(in.normal);
-    
+
     // Invert normals for back-facing fragments (double-sided lighting)
     if !is_front {
         t = -t;
         b = -b;
         n = -n;
     }
-    
+
     let tbn = mat3x3<f32>(t, b, n);
-    let mapped_normal = normalize(tbn * (nm_tex.xyz * 2.0 - 1.0));
+    let mapped_normal = normalize(tbn * nm_tex.xyz);
 
     let is_unlit = (material.flags & 1u) != 0u;
 
+    // The world position's fourth channel holds nothing.
+    out.world_position = vec4<f32>(in.world_position.xyz, 1.0);
     if is_unlit {
-        out.albedo_metallic = vec4<f32>(0.0);
-        out.normal_roughness = vec4<f32>(0.0);
-        
+        out.albedo = vec4<f32>(0.0);
+        out.metallic = 0.0;
+        out.normal = vec4<f32>(0.0);
+        out.roughness = 0.0;
+
         // Linear, like the lit composite: the root encodes it.
         let linear_color = material.base_color.rgb * bc_tex.rgb;
         out.composite = vec4<f32>(linear_color, 1.0);
-        out.world_position = vec4<f32>(in.world_position.xyz, 1.0);
+        out.occlusion = 1.0;
     } else {
-        out.albedo_metallic = vec4<f32>(material.base_color.rgb * bc_tex.rgb, material.metallic * mr_tex.b);
-        out.normal_roughness = vec4<f32>(mapped_normal, material.roughness * mr_tex.g);
+        out.albedo = vec4<f32>(material.base_color.rgb * bc_tex.rgb, 1.0);
+        out.metallic = material.metallic * mr_tex.b;
+        out.normal = vec4<f32>(mapped_normal, 0.0);
+        out.roughness = material.roughness * mr_tex.g;
         out.composite = vec4<f32>(material.emissive.rgb * em_tex.rgb, 1.0);
-        
+
         let occ_val = textureSample(t_occlusion, s_occlusion, in.uv).r;
         let baked_occ = mix(1.0, occ_val, material.occlusion_strength);
-        let safe_occ = max(baked_occ, 0.01);
-        out.world_position = vec4<f32>(in.world_position.xyz, safe_occ);
+        out.occlusion = max(baked_occ, 0.01);
     }
-    
+
     return out;
 }

@@ -128,8 +128,8 @@ impl ShaderInterface {
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass DataNode's own pins) - which
-    /// would make `input_pin` lookups ambiguous, or on a read declared in
-    /// `texture_reads` for no texture the shader samples.
+    /// would make `input_pin` lookups ambiguous, or on what `texture_reads`
+    /// declares for a texture the shader does not sample.
     pub(crate) fn reflect(
         stages: &[(&naga::Module, wgpu::ShaderStages)],
         reserved_pin_names: &[&str],

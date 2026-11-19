@@ -1,8 +1,11 @@
 //! The pass making every input's declaration a contract the compiler
 //! satisfies: where what arrives at an input is not what it declares, it
 //! inserts an explicit conversion IrNode before it, one per producer and
-//! target, shared by every input needing it. A colour arriving in an encoding
-//! the input does not accept is converted to the input's best accepted one; a
+//! target, shared by every input needing it. An image arriving in an encoding
+//! the input does not accept - a colour in another space, a direction mapped
+//! into 8 bits where floats are read - is converted to the input's best
+//! accepted one; one a pass reads above level 0 gets a mip chain built in
+//! that encoding instead, which converts it too (`place_mip_chains`); a
 //! value arriving at a uniform field of another kind than the field stores (a
 //! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
@@ -16,6 +19,7 @@ use crate::convert::convert_to;
 use crate::data_graph::DataNode;
 use crate::ir::{
     DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec,
+    place_mip_chains,
 };
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction,
@@ -24,17 +28,20 @@ use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, Encoding, EncodingConversion, MemberPath, Produces, Shape, SimpleType, SlotType,
-    TypeKind,
+    Accepts, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape, SimpleType,
+    SlotType, TypeKind,
 };
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
-/// Inserts the conversions `graph` needs: one before each input receiving a
-/// colour image in an encoding it does not accept, then one before each
-/// uniform field taking another kind than it stores, each shared by every
-/// input needing the same conversion of the same producer.
+/// Inserts the conversions `graph` needs: a mip chain in the encoding they
+/// accept for the images passes read above level 0, then one conversion
+/// before each other input receiving an image in an encoding it does not
+/// accept, then one before each uniform field taking another kind than it
+/// stores, each shared by every input needing the same conversion of the
+/// same producer.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
+    place_mip_chains(graph)?;
     convert_encodings(graph)?;
     convert_uniform_fields(graph)
 }
@@ -374,10 +381,11 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
 }
 
 /// The encoding to convert to, and those passed through as they are, for an
-/// input of `simple` accepting `accepts`, named `name`, when it reads a
-/// colour image in an encoding it does not accept, the one of what feeds it
-/// being `produced_encoding`. A colour value carries no encoding at runtime,
-/// so one arriving in another space or alpha is refused.
+/// input of `simple` accepting `accepts`, named `name`, when it reads an
+/// image in an encoding it does not accept (`image_conversion`), the one of
+/// what feeds it being `produced_encoding`. A colour value carries no
+/// encoding at runtime, so one arriving in another space or alpha is
+/// refused.
 fn leaf_conversion(
     simple: &SimpleType,
     accepts: &Accepts,
@@ -385,54 +393,88 @@ fn leaf_conversion(
     produced_encoding: impl FnOnce() -> Result<Option<Encoding>>,
 ) -> Result<Option<(Encoding, Vec<Encoding>)>> {
     let kind = simple.kind();
-    if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
+    if simple.shape() == Shape::Image {
+        return image_conversion(kind, accepts, name, produced_encoding()?.as_ref());
+    }
+    if !is_color(kind) {
         return Ok(None);
     }
-    if simple.shape() != Shape::Image {
-        return match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
-            // A value's width narrows at a uniform's write, nowhere else.
-            EncodingConversion::To(target)
-                if !ColorValue::ENCODING.has_same_space_and_alpha(&target) =>
-            {
-                Err(unsupported_error!(
-                    "converting a colour value from {:?} to {target:?}",
-                    ColorValue::ENCODING
-                ))
-            }
-            EncodingConversion::Accepted | EncodingConversion::To(_) => Ok(None),
-            EncodingConversion::AtRuntime => Err(unsupported_error!(
-                "a colour value whose encoding is another input's"
-            )),
-        };
+    match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
+        // A value's width narrows at a uniform's write, nowhere else.
+        EncodingConversion::To(target)
+            if !ColorValue::ENCODING.has_same_space_and_alpha(&target) =>
+        {
+            Err(unsupported_error!(
+                "converting a colour value from {:?} to {target:?}",
+                ColorValue::ENCODING
+            ))
+        }
+        EncodingConversion::Accepted | EncodingConversion::To(_) => Ok(None),
+        EncodingConversion::AtRuntime => Err(unsupported_error!(
+            "a colour value whose encoding is another input's"
+        )),
+    }
+}
+
+/// The encoding to convert to, and those passed through as they are, for an
+/// image input named `name` accepting `accepts` when what arrives - an image
+/// of `produced_kind` in `produced`, `None` when known only at runtime - is
+/// not accepted; `None` when it is. The input reads images of its accepted
+/// encodings' kind (a colour of what arrives' range for one accepted part
+/// by part): an image of another kind is our wiring bug.
+pub(crate) fn image_conversion(
+    produced_kind: &TypeKind,
+    accepts: &Accepts,
+    name: &str,
+    produced: Option<&Encoding>,
+) -> Result<Option<(Encoding, Vec<Encoding>)>> {
+    let kind = match accepts {
+        Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
+        Accepts::Color(_) if is_color(produced_kind) => *produced_kind,
+        Accepts::Color(_) => TypeKind::Color,
+    };
+    if let Some(produced) = produced
+        && produced.kind() != kind
+        && !(is_color(&produced.kind()) && is_color(&kind))
+    {
+        return Err(internal_error!(
+            "the input `{name}` reads images of {kind:?}, but receives one of {:?}",
+            produced.kind()
+        ));
     }
     // TODO(Slots) read what each producer's output spec declares
     // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
     // wires, instead of knowing a few IrNode kinds: a pass, a resize and a
     // conversion know theirs too, and are checked at runtime until then.
-    Ok(Some(
-        match accepts.conversion(kind, produced_encoding()?.as_ref()) {
-            EncodingConversion::Accepted => return Ok(None),
-            EncodingConversion::To(target) => (target, Vec::new()),
-            EncodingConversion::AtRuntime => match accepts.listed(kind) {
-                Some(listed) => {
-                    let (&best, others) = listed.split_first().with_internal_context(|| {
-                        format!("the input `{name}` accepts no {kind:?} encoding")
-                    })?;
-                    (best, others.to_vec())
-                }
-                None => {
-                    return Err(unsupported_error!(
-                        "an input whose encoding is another input's"
-                    ));
-                }
-            },
+    Ok(Some(match accepts.conversion(&kind, produced) {
+        EncodingConversion::Accepted => return Ok(None),
+        EncodingConversion::To(target) => (target, Vec::new()),
+        EncodingConversion::AtRuntime => match accepts.listed(&kind) {
+            Some(listed) => {
+                let (&best, others) = listed.split_first().with_internal_context(|| {
+                    format!("the input `{name}` accepts no {kind:?} encoding")
+                })?;
+                (best, others.to_vec())
+            }
+            None => {
+                return Err(unsupported_error!(
+                    "an input whose encoding is another input's"
+                ));
+            }
         },
-    ))
+    }))
+}
+
+fn is_color(kind: &TypeKind) -> bool {
+    matches!(kind, TypeKind::SdrColor | TypeKind::Color)
 }
 
 /// The encoding what `from` produces is in, when the compiler knows it;
 /// `None` when only the data says, at runtime.
-fn produced_encoding(graph: &IrGraph, from: OutputPinAddress) -> Result<Option<Encoding>> {
+pub(crate) fn produced_encoding(
+    graph: &IrGraph,
+    from: OutputPinAddress,
+) -> Result<Option<Encoding>> {
     produced_encoding_at(graph, from, &MemberPath::root())
 }
 
@@ -452,6 +494,8 @@ fn produced_encoding_at(
     Ok(match node {
         IrNode::UninitializedImage(image) if path.is_root() => Some(image.encoding),
         IrNode::FlatColorImage(_) if path.is_root() => Some(Encoding::SRGB_U8_STRAIGHT),
+        IrNode::FlatImage(image) if path.is_root() => Some(image.encoding),
+        IrNode::ColumnsToImage(_) if path.is_root() => Some(Encoding::Number(FloatWidth::F32)),
         IrNode::Call(_) => output_spec(&graph.nodes, from)?
             .produces
             .into_iter()

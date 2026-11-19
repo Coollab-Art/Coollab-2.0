@@ -14,10 +14,10 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment, NO_ANISOTROPY,
 };
-use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
@@ -119,9 +119,7 @@ fn crossfade() -> Result<DataGraph> {
     let mut pass = DtnFullscreenPass::new(
         include_str!("./crossfade.wgsl"),
         FORMAT,
-        TextureReads::All(TextureRead::Color(Accepts::only(
-            Encoding::SRGB_U8_STRAIGHT,
-        ))),
+        TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
     )?;
     pass.label = Some("Crossfade".into());
     pass.color_attachment.connect(attachment);

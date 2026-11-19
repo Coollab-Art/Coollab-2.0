@@ -1,6 +1,9 @@
 @group(0) @binding(0) var t_albedo: texture_2d<f32>;
 @group(0) @binding(1) var t_normal: texture_2d<f32>;
 @group(0) @binding(2) var t_world_position: texture_2d<f32>;
+@group(0) @binding(17) var t_metallic: texture_2d<f32>;
+@group(0) @binding(18) var t_roughness: texture_2d<f32>;
+@group(0) @binding(19) var t_occlusion: texture_2d<f32>;
 
 struct Camera {
     eye_pos: vec3<f32>,
@@ -65,21 +68,18 @@ fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
 @fragment
 fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let tc = vec2<i32>(coord.xy);
-    let albedo_met = textureLoad(t_albedo, tc, 0);
-    let normal_rough = textureLoad(t_normal, tc, 0);
-    let world_pos_tex = textureLoad(t_world_position, tc, 0);
-
-    let albedo = albedo_met.rgb;
-    let metallic = albedo_met.a;
-    let n = normalize(normal_rough.rgb);
-    let roughness = max(normal_rough.a, 0.04);
-    let world_pos = world_pos_tex.xyz;
+    let albedo = textureLoad(t_albedo, tc, 0).rgb;
+    let metallic = textureLoad(t_metallic, tc, 0).r;
+    let normal = textureLoad(t_normal, tc, 0).xyz;
+    let roughness = max(textureLoad(t_roughness, tc, 0).r, 0.04);
+    let world_pos = textureLoad(t_world_position, tc, 0).xyz;
     
     // Background / empty space
-    if (length(normal_rough.rgb) < 0.1) {
+    if (length(normal) < 0.1) {
         return vec4<f32>(0.0, 0.0, 0.0, 0.0);
     }
 
+    let n = normalize(normal);
     let V = normalize(camera.eye_pos - world_pos);
     let NdotV = max(dot(n, V), 0.0);
 
@@ -104,7 +104,7 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let env_brdf = textureSampleLevel(t_brdf_lut, s_brdf_lut, vec2<f32>(NdotV, roughness), 0.0).rg;
     let specular_ibl = prefiltered_color * (F0 * env_brdf.x + env_brdf.y);
     
-    let baked_ao = world_pos_tex.w;
+    let baked_ao = textureLoad(t_occlusion, tc, 0).r;
     let ssao_val = textureLoad(t_ao, tc, 0).r;
     let ao_val = baked_ao * ssao_val;
     

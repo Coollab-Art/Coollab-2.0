@@ -173,6 +173,21 @@ impl Lower for DtnUninitializedImage {
     }
 }
 
+impl Lower for DtnFlatImage {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpFlatImage {
+            label: self.label.clone(),
+            value: codegen.lower_untyped_pin(&self.value)?,
+            size: codegen.lower_pin(&self.size)?,
+            encoding: self.encoding,
+        };
+        Ok(codegen.add_operation(Operation::FlatImage(operation)))
+    }
+}
+
 impl Lower for DtnMathExpression {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

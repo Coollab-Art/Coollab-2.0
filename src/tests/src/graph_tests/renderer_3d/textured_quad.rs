@@ -5,8 +5,8 @@
 use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
-use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},
@@ -53,9 +53,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut pass = DtnMeshPass::new(
             VERTEX_WGSL,
             FRAGMENT_WGSL,
-            TextureReads::All(TextureRead::Color(Accepts::only(
-                Encoding::SRGB_U8_STRAIGHT,
-            ))),
+            TextureReads::All(Accepts::only(Encoding::SRGB_U8_STRAIGHT)),
         )?;
         pass.add_color_target(
             "color",

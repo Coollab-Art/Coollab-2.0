@@ -1,76 +1,127 @@
-//! Where a unit's images need a mip chain. See `240-Mipmaps Where Read.md`.
+//! Where a unit's images need a mip chain, and in which encoding. See
+//! `240-Mipmaps Where Read.md`.
 
-use crate::ir::{BindingSlot, DtnMipmapped, IrGraph, IrNode, TextureSampling};
-use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
-use runtime::operations::prelude::{MipFiltering, MipmapMode};
-use slots::prelude::{EnumValueBridge, Value};
-use utils::Result;
+use crate::encodings::{image_conversion, produced_encoding};
+use crate::ir::{
+    BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
+};
+use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress};
+use runtime::operations::prelude::MipmapMode;
+use slots::Encoding;
+use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
+use utils::{OptionExt, Result, internal_error};
 
 /// Gives one `DtnMipmapped` to each image that some pass reads above level
-/// 0, and binds it in the image's place wherever a pass samples that image -
-/// at level 0 too, so both read one texture rather than the image beside its
-/// mipmapped copy. A pass reading the image as a colour gets levels filtered
-/// in linear light, one reading it as data levels filtered as stored
-/// (`mip_filtering`).
+/// 0 in an encoding, its chain built in that encoding - the pass's
+/// conversion of that image, then, none other inserted before it - and
+/// binds it in the image's place wherever a pass samples that image in that
+/// encoding, at level 0 too, so both read one texture rather than the image
+/// beside its mipmapped copy. Runs before the other conversions
+/// (`insert_conversions`), which then leave the bindings it rewired alone.
 pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
-    let mut mipmapped_of: Vec<((OutputPinAddress, MipFiltering), OutputPinAddress)> = Vec::new();
-    for (image, filtering) in images_read_above_level_zero(graph) {
-        let read = (image.address, filtering);
+    let mut mipmapped_of: Vec<(MipRead, OutputPinAddress)> = Vec::new();
+    for read in reads_above_level_zero(graph)? {
         if mipmapped_of.iter().any(|(of, _)| *of == read) {
             continue;
         }
-        let mut mipmapped = DtnMipmapped::new(filtering);
-        mipmapped.image.connect(image)?;
-        mipmapped_of.push((read, graph.add_node(mipmapped).into_output_pin().address));
+        let mut mipmapped = DtnMipmapped::new();
+        mipmapped.image.connect(OutputPin::new_typed(
+            read.image,
+            output_spec(&graph.nodes, read.image)?.data_type,
+        ))?;
+        mipmapped
+            .target
+            .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.target))));
+        mipmapped.also_accepted = read.also_accepted.clone();
+        let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
+        mipmapped_of.push((read, mipmapped));
     }
-    for node in &mut graph.nodes {
-        let bindings = match node {
-            IrNode::RenderPass(pass) => &mut pass.bindings,
-            IrNode::ComputePass(pass) => &mut pass.bindings,
-            _ => continue,
-        };
-        for slot in bindings {
+    let mut rewires = Vec::new();
+    for (node_index, node) in graph.nodes.iter().enumerate() {
+        for (slot_index, slot) in bindings_of(node).iter().enumerate() {
             if slot.sampling == TextureSampling::Ignored {
                 continue;
             }
-            let filtering = mip_filtering(slot);
-            if let Some(image) = slot.resource.from
-                && let Some((_, mipmapped)) = mipmapped_of
-                    .iter()
-                    .find(|(of, _)| *of == (image, filtering))
-            {
-                slot.resource.from = Some(*mipmapped);
+            let Some(read) = mip_read(graph, slot)? else {
+                continue;
+            };
+            if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
+                rewires.push((node_index, slot_index, *mipmapped));
             }
         }
+    }
+    for (node_index, slot_index, mipmapped) in rewires {
+        let node = graph
+            .nodes
+            .get_mut(node_index)
+            .internal_context("a node index out of the graph")?;
+        let slot = bindings_of_mut(node)
+            .and_then(|bindings| bindings.get_mut(slot_index))
+            .internal_context("a binding out of its pass")?;
+        slot.resource.from = Some(mipmapped);
+        // The chain is in what it accepts: nothing is left to convert.
+        slot.resource.accepts.clear();
     }
     Ok(())
 }
 
-/// How the levels of what `slot` binds are filtered: as a colour when the
-/// pass declares what it accepts there, as stored for data
-/// (`TextureRead::Data`).
-fn mip_filtering(slot: &BindingSlot) -> MipFiltering {
-    if slot.resource.accepts.is_empty() {
-        MipFiltering::AsStored
-    } else {
-        MipFiltering::LinearLight
-    }
+/// An image a pass reads, and the encoding it reads it in: its own when the
+/// pass accepts it, otherwise the best accepted, the others passed through
+/// as they are when the image's own is known only at runtime.
+#[derive(Clone, PartialEq, Eq)]
+struct MipRead {
+    image: OutputPinAddress,
+    target: Encoding,
+    also_accepted: Vec<Encoding>,
 }
 
-/// The images the passes read above level 0, in the order they bind them,
-/// each with how its levels are filtered.
-fn images_read_above_level_zero(
-    graph: &IrGraph,
-) -> Vec<(OutputPin<TypedAtConstruction>, MipFiltering)> {
-    let mut images = Vec::new();
-    for node in &graph.nodes {
-        let bindings = match node {
-            IrNode::RenderPass(pass) => pass.bindings.as_slice(),
-            IrNode::ComputePass(pass) => pass.bindings.as_slice(),
-            _ => continue,
+/// How `slot`'s pass reads what it binds there; `None` for a binding
+/// declaring nothing it accepts (no sampled texture), or unplugged.
+fn mip_read(graph: &IrGraph, slot: &BindingSlot) -> Result<Option<MipRead>> {
+    let (Some(image), Some(accepts)) = (
+        slot.resource.from,
+        slot.resource
+            .accepts
+            .iter()
+            .find_map(|(path, accepts)| path.is_root().then_some(accepts)),
+    ) else {
+        return Ok(None);
+    };
+    let data_type = slot.resource.data_type();
+    let produced_kind = data_type
+        .as_slot()
+        .and_then(|slot_type| slot_type.as_simple())
+        .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
+        .kind();
+    let produced = produced_encoding(graph, image)?;
+    let (target, also_accepted) =
+        match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())? {
+            Some(conversion) => conversion,
+            None => (
+                produced.with_internal_context(|| {
+                    format!(
+                        "the texture `{}` accepts an image of unknown encoding",
+                        slot.name
+                    )
+                })?,
+                Vec::new(),
+            ),
         };
+    Ok(Some(MipRead {
+        image,
+        target,
+        also_accepted,
+    }))
+}
+
+/// How the images the passes read above level 0 are read, in the order the
+/// passes bind them.
+fn reads_above_level_zero(graph: &IrGraph) -> Result<Vec<MipRead>> {
+    let mut reads = Vec::new();
+    for node in &graph.nodes {
+        let bindings = bindings_of(node);
         let sampler_of = |name: &str| {
             bindings
                 .iter()
@@ -91,12 +142,40 @@ fn images_read_above_level_zero(
                     })
                 }
             };
-            if reads_levels && let Some(image) = slot.resource.producer() {
-                images.push((image, mip_filtering(slot)));
+            if !reads_levels {
+                continue;
+            }
+            match mip_read(graph, slot)? {
+                Some(read) => reads.push(read),
+                // Every sampled texture declares what it accepts
+                // (`TextureReads`).
+                None if slot.resource.from.is_some() => {
+                    return Err(internal_error!(
+                        "the texture `{}` is read above level 0, but its pass declares nothing it accepts there",
+                        slot.name
+                    ));
+                }
+                None => {}
             }
         }
     }
-    images
+    Ok(reads)
+}
+
+fn bindings_of(node: &IrNode) -> &[BindingSlot] {
+    match node {
+        IrNode::RenderPass(pass) => &pass.bindings,
+        IrNode::ComputePass(pass) => &pass.bindings,
+        _ => &[],
+    }
+}
+
+fn bindings_of_mut(node: &mut IrNode) -> Option<&mut Vec<BindingSlot>> {
+    match node {
+        IrNode::RenderPass(pass) => Some(&mut pass.bindings),
+        IrNode::ComputePass(pass) => Some(&mut pass.bindings),
+        _ => None,
+    }
 }
 
 /// The mode of the sampler `sampler_pin` points at, when a constant sets it.
