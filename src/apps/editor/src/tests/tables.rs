@@ -23,7 +23,7 @@ use std::collections::BTreeSet;
 use utils::AlreadyExists;
 
 /// Makes a table, its UiNode placed and selected, and answers its scene.
-fn new_table(editor: &mut TestEditor) -> SceneId {
+pub(super) fn new_table(editor: &mut TestEditor) -> SceneId {
     let scene = editor.shown_scene();
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
         .run_command(table::New {
@@ -39,7 +39,7 @@ fn new_table(editor: &mut TestEditor) -> SceneId {
     serde_json::from_value(answer["scene"].clone()).unwrap()
 }
 
-fn authored(editor: &TestEditor, scene: SceneId) -> AuthoredTable {
+pub(super) fn authored(editor: &TestEditor, scene: SceneId) -> AuthoredTable {
     editor
         .document()
         .scene(scene)
@@ -50,7 +50,7 @@ fn authored(editor: &TestEditor, scene: SceneId) -> AuthoredTable {
 }
 
 /// The cell of `row` in the column whose pin is `column`.
-fn cell(editor: &TestEditor, scene: SceneId, row: usize, column: &str) -> String {
+pub(super) fn cell(editor: &TestEditor, scene: SceneId, row: usize, column: &str) -> String {
     let table = authored(editor, scene);
     let column = table.column(&id(column)).unwrap();
     AuthoredTable::cell(&table.rows[row], column).to_owned()
@@ -480,7 +480,7 @@ fn argument_less_commands_are_unavailable_with_no_table_shown() {
 }
 
 /// The UiNode placing `scene`.
-fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
+pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
     editor
         .document()
         .graph()

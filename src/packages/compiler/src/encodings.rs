@@ -843,6 +843,7 @@ mod tests {
                 SimpleType::IMAGE,
                 Produces::AtRuntime,
             ))],
+            functions: Vec::new(),
         };
 
         let mut graph = IrGraph::new();
@@ -942,6 +943,7 @@ mod tests {
                 SimpleType::IMAGE,
                 Produces::SameAs(SlotId::new("image").unwrap()),
             ))],
+            functions: Vec::new(),
         };
         let callee = {
             let mut graph = DataGraph::new();
@@ -999,6 +1001,7 @@ mod tests {
                 SimpleType::IMAGE,
                 Produces::SameAs(SlotId::new("first").unwrap()),
             ))],
+            functions: Vec::new(),
         };
         let callee = {
             let mut graph = DataGraph::new();
@@ -1080,6 +1083,7 @@ mod tests {
                 SimpleType::single(TypeKind::Number).optional(),
                 Produces::Fixed(Encoding::Number(FloatWidth::F32)),
             ))],
+            functions: Vec::new(),
         };
 
         let mut graph = IrGraph::new();

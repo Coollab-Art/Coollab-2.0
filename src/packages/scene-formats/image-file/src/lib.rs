@@ -2,6 +2,7 @@
 //! it looks like any generator, which is the point - a scene is anything with
 //! an interface (`208-Project Assets.md`).
 
+use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
@@ -9,7 +10,7 @@ use runtime::operations::is_image_file;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
-use slots::{BoundTypes, Interface, Produces, SimpleType};
+use slots::{Interface, Produces, SimpleType};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
@@ -66,7 +67,7 @@ impl SceneFormat for ImageSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
-        _: &BoundTypes,
+        _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let mut graph = DataGraph::new();

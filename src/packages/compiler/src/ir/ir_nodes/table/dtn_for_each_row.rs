@@ -240,6 +240,7 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x"), number_input("y")],
             outputs: vec![output("x", number.clone()), output("y", number)],
+            functions: Vec::new(),
         };
         (interface, Box::new(body))
     }
@@ -341,6 +342,7 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x")],
             outputs: vec![output("image", SimpleType::IMAGE)],
+            functions: Vec::new(),
         };
         let per_row = BTreeMap::from([("x".to_owned(), table())]);
         let made = DtnForEachRow::new(call(&interface, Box::new(DataGraph::new())), &per_row);
@@ -366,6 +368,7 @@ mod tests {
         let interface = Interface {
             inputs: vec![number_input("x")],
             outputs: vec![output("width", SimpleType::single(TypeKind::Integer))],
+            functions: Vec::new(),
         };
         let mut graph = DataGraph::new();
         let rows = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(table())));

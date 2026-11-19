@@ -11,6 +11,7 @@ use crate::preview::{Busy, PreviewTexture, show_preview};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
+use coollab_scenes::SceneLibrary;
 
 pub enum Tab {
     Preview,
@@ -23,6 +24,8 @@ pub enum Tab {
 pub struct TabViewerImpl<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub document: &'a Document,
+    /// What a function slot's dropdown lists, with the project's scenes.
+    pub library: &'a SceneLibrary,
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
     pub commands: &'a mut CommandQueue,
@@ -68,6 +71,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.node_graph.show(
                     ui,
                     self.document,
+                    self.library,
                     self.origins,
                     self.commands,
                     self.errors,

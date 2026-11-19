@@ -53,6 +53,7 @@ impl Command for InsertNodeIntoWire {
             let no_updates = BTreeMap::new();
             let mut content = GraphContent::new(
                 ctx.document,
+                ctx.library,
                 &no_updates,
                 &mut scratch,
                 Default::default(),

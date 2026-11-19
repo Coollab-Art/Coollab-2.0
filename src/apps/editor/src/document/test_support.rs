@@ -183,9 +183,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
 
 /// A UiNode running the document's copy of `name`, as a command would place.
 pub fn scene_authored(document: &mut Document, name: &str) -> AuthoredNode {
-    AuthoredNode::Scene(SceneNode {
-        scene: copy(document, name),
-    })
+    AuthoredNode::Scene(SceneNode::new(copy(document, name)))
 }
 
 /// Every fixture below is an ISF, and an ISF names its output "image".

@@ -241,9 +241,7 @@ fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNo
     placing
         .interface(ctx)
         .with_context(|| format!("{} is gone", placing.name()))?;
-    Ok(AuthoredNode::Scene(SceneNode {
-        scene: placing.scene(ctx)?,
-    }))
+    Ok(AuthoredNode::Scene(SceneNode::new(placing.scene(ctx)?)))
 }
 
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin

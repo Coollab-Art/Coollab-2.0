@@ -68,7 +68,7 @@ impl Command for New {
             ctx.apply(Edit::AddNode {
                 id,
                 scene: place_at.scene,
-                authored: AuthoredNode::Scene(SceneNode { scene }),
+                authored: AuthoredNode::Scene(SceneNode::new(scene)),
                 pos: place_at.at,
             })?;
             ctx.node_graph.show_scene(place_at.scene);

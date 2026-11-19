@@ -4,6 +4,10 @@ name = "coollab-formats"
 license = "GPL-3.0-or-later"
 publish = false
 
+[features]
+# The built-in scenes the editor's tests place (`built_in::test_scenes`).
+test-support = []
+
 [dependencies]
 # Internal
 compiler = {path = "../../compiler"}

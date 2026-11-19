@@ -1,14 +1,17 @@
-//! How Coollab's UiNodes look on the canvas: which pins they have, and their
-//! title.
+//! How Coollab's UiNodes look on the canvas: which pins they have, their
+//! title, and a dropdown per function slot picking the scene it calls.
 //!
 //! A UiNode's pins are read off the UiNode itself - the interface the payload
 //! carries, taken from the same `CallableScene` the compiler places. There is
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
+use crate::command::commands::Placing;
+use crate::command::commands::graph::scenes_fitting;
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
 use crate::preview_profile::PreviewProfile;
+use coollab_scenes::SceneLibrary;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec, Wire, WireLine,
@@ -24,6 +27,8 @@ use utils::{DurationSummary, in_milliseconds};
 /// type rather than asked for.
 pub struct GraphContent<'a> {
     document: &'a Document,
+    /// What a function slot's dropdown lists, with the project's scenes.
+    library: &'a SceneLibrary,
     /// The scenes whose origin holds a newer version, for the Update button.
     outdated: &'a BTreeMap<SceneId, NewVersion>,
     commands: &'a mut CommandQueue,
@@ -46,6 +51,7 @@ pub struct PerformanceBadges<'a> {
 impl<'a> GraphContent<'a> {
     pub fn new(
         document: &'a Document,
+        library: &'a SceneLibrary,
         outdated: &'a BTreeMap<SceneId, NewVersion>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
@@ -54,6 +60,7 @@ impl<'a> GraphContent<'a> {
     ) -> Self {
         Self {
             document,
+            library,
             outdated,
             commands,
             node_errors,
@@ -116,14 +123,21 @@ impl NodeContent for GraphContent<'_> {
                     .sense(egui::Sense::click()),
             );
             if !scenes.is_empty() {
+                // One per scene it runs: the one it places, then those picked
+                // for its function slots, each named once there are several.
+                let named = scenes.len() > 1;
                 title.context_menu(|ui| {
                     for scene in scenes {
-                        let mut follows = self
-                            .document
-                            .scene(scene)
-                            .is_some_and(SceneInProject::follows_origin);
+                        let in_project = self.document.scene(scene);
+                        let mut follows = in_project.is_some_and(SceneInProject::follows_origin);
+                        let label = match (named, in_project) {
+                            (true, Some(in_project)) => {
+                                format!("Follow what {} came from", in_project.name())
+                            }
+                            (true, None) | (false, _) => "Follow what it came from".to_owned(),
+                        };
                         if ui
-                            .checkbox(&mut follows, "Follow what it came from")
+                            .checkbox(&mut follows, label)
                             .on_hover_text(
                                 "Take each newer version of its file or library entry at once",
                             )
@@ -167,6 +181,46 @@ impl NodeContent for GraphContent<'_> {
                 Stroke::new(3.0, ui.visuals().warn_fg_color),
                 StrokeKind::Outside,
             );
+        }
+    }
+
+    /// A dropdown per function slot of its scene, listing the scenes that
+    /// fit it: picking one issues `graph.pick_scene`. Built here until the
+    /// Inspector shows a UiNode's inputs.
+    fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
+        for slot in node.function_slots() {
+            let picked = node.picks().get(&slot.id).copied();
+            let shown = match picked {
+                None => "(none)".to_owned(),
+                Some(scene) => self
+                    .document
+                    .scene(scene)
+                    .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
+            };
+            ui.horizontal(|ui| {
+                ui.add(egui::Label::new(slot.label()).selectable(false));
+                egui::ComboBox::from_id_salt((id, slot.id.as_str()))
+                    .selected_text(shown)
+                    .show_ui(ui, |ui| {
+                        let fitting = scenes_fitting(self.document, self.library, node, slot);
+                        if fitting.is_empty() {
+                            ui.add(egui::Label::new("No scene fits").selectable(false));
+                        }
+                        for (name, placing) in fitting {
+                            let is_picked = matches!(
+                                placing,
+                                Placing::Scene(placed) if Some(placed) == picked
+                            );
+                            if ui.selectable_label(is_picked, name).clicked() {
+                                self.commands.push(commands::graph::PickScene {
+                                    node: id,
+                                    slot: slot.id.to_string(),
+                                    scene: placing,
+                                });
+                            }
+                        }
+                    });
+            });
         }
     }
 

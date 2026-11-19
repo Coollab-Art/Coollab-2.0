@@ -21,6 +21,7 @@ use crate::document::{Document, GraphNode, NodeId, Pin, SceneId};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
+use coollab_scenes::SceneLibrary;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
@@ -128,10 +129,15 @@ impl NodeGraphState {
     /// Draws the canvas and turns what the user did into commands. The menu
     /// the commands may open is drawn by the app, outside the dock, so it can
     /// be centred on screen.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "independent handles into the app, not a configuration to bundle"
+    )]
     pub fn show(
         &mut self,
         ui: &mut Ui,
         document: &Document,
+        library: &SceneLibrary,
         origins: &Origins,
         commands: &mut CommandQueue,
         errors: &Errors,
@@ -157,6 +163,7 @@ impl NodeGraphState {
             graph,
             &mut GraphContent::new(
                 document,
+                library,
                 &origins.updates,
                 commands,
                 errors.node_errors(),

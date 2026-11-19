@@ -2,7 +2,7 @@ use crate::IsfSource;
 use compiler::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
-use compiler::{Callee, RoleProducers, connect_role_inputs};
+use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
@@ -105,7 +105,7 @@ void main() {{
             let isf = isf.clone();
             Box::pin(async move {
                 let (graph, warnings) = isf
-                    .build_graph("side_by_side", &BoundTypes::default(), task)
+                    .build_graph("side_by_side", &BoundSlots::default(), task)
                     .await?;
                 let graph: Box<dyn ErasedDataNode> = Box::new(graph);
                 Ok((graph, warnings))

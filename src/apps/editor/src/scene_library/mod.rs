@@ -327,12 +327,12 @@ void main() { gl_FragColor = vec4(1.0); }
             .run_and_wait("compile every shipped node", |task| async move {
                 let mut failures = Vec::new();
                 for (entry, scene) in placed {
-                    // Only what is wired into it binds a generic scene: the
-                    // built-in ones' own tests place them on a Table.
-                    if scenes
-                        .interface(scene)
-                        .is_some_and(|interface| interface.is_generic())
-                    {
+                    // Only what is wired into it binds a generic scene, and
+                    // only a pick a function slot: the built-in ones' own
+                    // tests place them on a Table, their functions picked.
+                    if scenes.interface(scene).is_some_and(|interface| {
+                        interface.is_generic() || !interface.functions.is_empty()
+                    }) {
                         continue;
                     }
                     let ui_graph = UiGraph {
@@ -342,6 +342,7 @@ void main() { gl_FragColor = vec4(1.0); }
                             scene,
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
+                            picks: Default::default(),
                         }],
                         connections: vec![],
                         root: UiNodeIndex(0),

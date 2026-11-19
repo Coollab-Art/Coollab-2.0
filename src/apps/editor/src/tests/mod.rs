@@ -16,6 +16,7 @@ mod import;
 mod keymap;
 mod library_copies;
 mod palette;
+mod picked_scenes;
 mod pin_values;
 mod preview;
 mod profiler;

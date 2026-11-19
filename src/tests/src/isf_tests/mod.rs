@@ -9,12 +9,14 @@ use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
+use compiler::{
+    BoundSlots, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables,
+};
 use isf::IsfSource;
 use runtime::operations::UpdateRate;
 use scene_format::{CallableScene, SceneId};
 use slots::prelude::PathValue;
-use slots::{ArchetypePart, BoundTypes, Role};
+use slots::{ArchetypePart, Role};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
 
@@ -63,7 +65,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let scene = CallableScene::from_source(SceneId::from_raw(0), &file_name, 0, isf);
     // Labelled after the file, which names the variables of its unwired pins.
     let (mut node, _) = scene
-        .place(isf_stem, &BoundTypes::default(), UpdateRate::EveryFrame)
+        .place(isf_stem, &BoundSlots::default(), UpdateRate::EveryFrame)
         .context("Loading failed")?;
 
     let interface = scene.interface()?;

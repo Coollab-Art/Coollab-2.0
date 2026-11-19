@@ -24,6 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             SlotId::new("images")?,
             images,
         ))],
+        functions: Vec::new(),
     };
     let mut graph = DataGraph::new();
     let call = graph.add_node(DtnCall::new(

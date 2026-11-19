@@ -1,15 +1,21 @@
-//! Scenes defined in Rust, each a DataNode of `compiler` built against the
-//! types its placement binds (Keep the first rows works on any Table): the
+//! Scenes defined in Rust, each a DataNode of `compiler` built against what
+//! its placement binds (Keep the first rows works on any Table; a scene with
+//! a function slot calls the scene picked for it): the
 //! *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
 //! is a scene that does not load, shown on the UiNodes placing it.
+//!
+//! The `test-support` feature adds the scenes tests place, here and in the
+//! editor: a scene calling a function picked for it on each row of a Table,
+//! and the functions to pick.
 
+use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::table::DtnKeepFirstRows;
 use scene_format::SceneFormat;
 use serde::{Deserialize, Serialize};
-use slots::{BoundTypes, Interface, Role, SlotId, SlotType};
+use slots::{Bundle, Interface, Role, SlotId, SlotType};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error, user_error};
@@ -21,7 +27,7 @@ pub struct BuiltInSource {
 }
 
 /// A scene this build defines in Rust: what the library lists it as, its
-/// interface, and the DataNode it is for a set of bound types.
+/// interface, and the DataNode it is for what a placement binds.
 pub struct BuiltInScene {
     /// What a project names it by: never changed once released, or the
     /// projects naming it no longer find it.
@@ -33,18 +39,29 @@ pub struct BuiltInScene {
     pub category: &'static str,
     interface: fn() -> Result<Interface>,
     /// Its input pins are named as the interface's inputs, its outputs in
-    /// the interface's order.
-    data_node: fn(&BoundTypes) -> Result<Box<dyn ErasedDataNode>>,
+    /// the interface's order; each function picked for it, it calls.
+    data_node: fn(&BoundSlots) -> Result<Box<dyn ErasedDataNode>>,
 }
 
-const BUILT_IN_SCENES: &[BuiltInScene] = &[BuiltInScene {
+const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     id: "table.keep_first_rows",
     label: "Keep the first rows",
     tab: "Table",
     category: "Rows",
     interface: DtnKeepFirstRows::interface,
     data_node: keep_first_rows,
-}];
+};
+
+#[cfg(not(any(test, feature = "test-support")))]
+const BUILT_IN_SCENES: &[BuiltInScene] = &[KEEP_FIRST_ROWS];
+
+#[cfg(any(test, feature = "test-support"))]
+const BUILT_IN_SCENES: &[BuiltInScene] = &[
+    KEEP_FIRST_ROWS,
+    test_scenes::ON_EACH_ROW,
+    test_scenes::DOUBLE_X,
+    test_scenes::DOUBLE_Z,
+];
 
 pub fn built_in_scenes() -> &'static [BuiltInScene] {
     BUILT_IN_SCENES
@@ -98,14 +115,14 @@ impl SceneFormat for BuiltInSource {
     async fn build_graph(
         &self,
         scene_name: &str,
-        bound_types: &BoundTypes,
+        bound: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let scene = self.scene()?;
         let interface = scene.interface()?;
         let mut graph = DataGraph::new();
-        let (parameters, _) = graph.declare_parameters(&interface.inputs, bound_types)?;
-        let mut node = (scene.data_node)(bound_types)?;
+        let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+        let mut node = (scene.data_node)(bound)?;
         node.set_label(scene_name.to_owned());
         // An input playing an inherited role is no parameter: the DataNode
         // asks its graph for that role itself.
@@ -126,14 +143,121 @@ impl SceneFormat for BuiltInSource {
 }
 
 /// `DtnKeepFirstRows`, for the Table its input `table` is bound to.
-fn keep_first_rows(bound_types: &BoundTypes) -> Result<Box<dyn ErasedDataNode>> {
+fn keep_first_rows(bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
+    Ok(Box::new(DtnKeepFirstRows::new(bound_table(bound)?)?))
+}
+
+/// The Table the generic input `table` is bound to.
+fn bound_table(bound: &BoundSlots) -> Result<Bundle> {
     let table = SlotId::new("table")?;
-    let Some(SlotType::Bundle { bundle, .. }) = bound_types.type_of(&table) else {
-        return Err(internal_error!(
-            "the first rows are bound to no Table: {bound_types:?}"
-        ));
+    match bound.types.type_of(&table) {
+        Some(SlotType::Bundle { bundle, .. }) => Ok(bundle.clone()),
+        Some(SlotType::Simple(_)) | None => Err(internal_error!(
+            "`table` is bound to no Table: {:?}",
+            bound.types
+        )),
+    }
+}
+
+/// The scenes tests place: Call on each row, its function
+/// picked among those reading a row's members and giving one number, and
+/// two such functions - one fitting a Table of `x`, one not.
+#[cfg(any(test, feature = "test-support"))]
+mod test_scenes {
+    use super::{BuiltInScene, bound_table};
+    use compiler::BoundSlots;
+    use compiler::data_graph::ErasedDataNode;
+    use compiler::ir::DtnMathExpression;
+    use compiler::table::DtnCallOnEachRow;
+    use slots::{
+        Accepts, BundleContract, Encoding, FloatWidth, FunctionConstraint, FunctionSlot, InputSlot,
+        InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Shape, SimpleType,
+        SlotId, TypeKind,
     };
-    Ok(Box::new(DtnKeepFirstRows::new(bundle.clone())?))
+    use utils::Result;
+
+    pub const ON_EACH_ROW: BuiltInScene = BuiltInScene {
+        id: "test.on_each_row",
+        label: "Call on each row",
+        tab: "Test",
+        category: "Rows",
+        interface: on_each_row_interface,
+        data_node: on_each_row,
+    };
+
+    pub const DOUBLE_X: BuiltInScene = BuiltInScene {
+        id: "test.double_x",
+        label: "Double x",
+        tab: "Test",
+        category: "Functions",
+        interface: || doubling_interface("x"),
+        data_node: |_| Ok(Box::new(DtnMathExpression::new("{x} * 2.0"))),
+    };
+
+    pub const DOUBLE_Z: BuiltInScene = BuiltInScene {
+        id: "test.double_z",
+        label: "Double z",
+        tab: "Test",
+        category: "Functions",
+        interface: || doubling_interface("z"),
+        data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
+    };
+
+    fn number() -> SimpleType {
+        SimpleType::single(TypeKind::Number)
+    }
+
+    /// Any Table, a function giving a number called on each of its rows, and
+    /// the numbers it gave out, a column.
+    fn on_each_row_interface() -> Result<Interface> {
+        let table = InputSlotContract::bundle(
+            SlotId::new("table")?,
+            BundleContract::new(Vec::new(), true)?,
+        )
+        .generic();
+        let values = OutputSlotContract::new(
+            SlotId::new("values")?,
+            number().in_shape(Shape::Buffer),
+            Produces::Fixed(Encoding::Number(FloatWidth::F64)),
+        );
+        let function = FunctionSlot::new(
+            SlotId::new("function")?,
+            FunctionConstraint::OnRow {
+                table: table.id.clone(),
+                gives: vec![number()],
+            },
+        );
+        Ok(Interface {
+            inputs: vec![InputSlot::new(table)],
+            outputs: vec![OutputSlot::new(values)],
+            functions: vec![function],
+        })
+    }
+
+    fn on_each_row(bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
+        let function = bound.function(&SlotId::new("function")?)?;
+        Ok(Box::new(DtnCallOnEachRow::new(
+            bound_table(bound)?,
+            function,
+        )?))
+    }
+
+    /// The number `input` in, twice it out.
+    fn doubling_interface(input: &str) -> Result<Interface> {
+        Ok(Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::new(
+                SlotId::new(input)?,
+                number(),
+                Accepts::only(Encoding::Number(FloatWidth::F64)),
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("twice")?,
+                number(),
+                Produces::AtRuntime,
+            ))],
+            functions: Vec::new(),
+        })
+    }
 }
 
 #[cfg(test)]
@@ -187,11 +311,13 @@ mod tests {
             load.path.connect(path);
             graph.add_node(load)
         };
-        let bound_types = interface
-            .bind(|_| table.data_type().as_slot().cloned())
-            .unwrap();
+        let bound = BoundSlots::of_types(
+            interface
+                .bind(|_| table.data_type().as_slot().cloned())
+                .unwrap(),
+        );
         let (mut call, _) = scene
-            .place("first rows", &bound_types, UpdateRate::EveryFrame)
+            .place("first rows", &bound, UpdateRate::EveryFrame)
             .unwrap();
         call.input_pin("table").unwrap().connect(table).unwrap();
         let count = graph.add_node(DtnConstant::new(IntegerValue(2)));

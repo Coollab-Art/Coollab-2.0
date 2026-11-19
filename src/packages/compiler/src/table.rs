@@ -1,22 +1,27 @@
 //! Composites over Tables: loading one from a CSV, running work on each of
-//! a Table's columns, and keeping a Table's first rows, built against
-//! whatever Table it is placed on. A Table's schema is static per compilation, so what
+//! a Table's columns, keeping a Table's first rows and calling a picked
+//! function on each row, built against whatever Table it is placed on. A
+//! Table's schema is static per compilation, so what
 //! runs per column is unrolled when expanding: one copy of the work per
 //! column, each its own DataNodes.
 
+use crate::BoundFunction;
 use crate::data_graph::{DataGraph, DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{
-    DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnKeepFirstElements, DtnLoadFile, DtnParseCsv,
-    IrGraph,
+    DtnBundle, DtnBundleMember, DtnCall, DtnEmbeddedFile, DtnForEachRow, DtnKeepFirstElements,
+    DtnLoadFile, DtnParseCsv, IrGraph,
 };
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
-use runtime::operations::csv_column_ids;
+use crate::pin::{
+    InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction, same_as_pin,
+};
 use runtime::operations::prelude::{DataType, DtyInteger, DtyPath};
+use runtime::operations::{UpdateRate, csv_column_ids};
 use slots::prelude::{IntegerMetadata, ValueMetadata};
 use slots::{
-    Accepts, Bundle, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Interface,
-    Member, OutputSlot, OutputSlotContract, SimpleType, SlotId, SlotType, TypeKind,
+    Accepts, BoundTypes, Bundle, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth,
+    Interface, Member, MemberPath, OutputSlot, OutputSlotContract, Produces, Role, SimpleType,
+    SlotId, SlotType, TypeKind,
 };
 use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -273,6 +278,7 @@ impl DtnKeepFirstRows {
         Ok(Interface {
             inputs: vec![InputSlot::new(any_table), count],
             outputs: vec![OutputSlot::new(kept)],
+            functions: Vec::new(),
         })
     }
 
@@ -323,6 +329,112 @@ impl TypedDataNode for DtnKeepFirstRows {
             kept.input_pin(member.id.as_str())?.connect(kept_member)?;
         }
         Ok(graph.add_node(kept))
+    }
+}
+
+/// Calls a function - a scene picked for a function slot - on each row of a
+/// Table, built against the Table it is placed on: each input of the
+/// function reads the member of the row standing for it, as the implicit map
+/// finds one (`SlotType::row_source_for`), and each of its outputs is
+/// gathered into a column, its outputs in the function's order. What a
+/// Filter tells the rows it keeps with.
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
+pub struct DtnCallOnEachRow {
+    pub label: Option<String>,
+    pub table: InputPin<TypedAtConstruction>,
+    /// The call made per row, its arguments reading the row not connected
+    /// yet.
+    rows: DtnForEachRow,
+    /// The names of its arguments reading the row: every input of the
+    /// function but those playing an inherited role, which its caller fills.
+    reading_rows: Vec<String>,
+}
+
+impl DtnCallOnEachRow {
+    /// `function` called on each row of `table`. A user error when the
+    /// function takes what no member of a row stands for, or gives what a
+    /// column cannot hold (`DtnForEachRow::new`).
+    pub fn new(table: Bundle, function: &BoundFunction) -> Result<Self> {
+        let table_type = SlotType::bundle(table);
+        let call = DtnCall::new(
+            "on each row",
+            &function.interface,
+            &BoundTypes::default(),
+            function.callee().clone(),
+            UpdateRate::EveryFrame,
+        )?;
+        let reading_rows: Vec<String> = function
+            .interface
+            .inputs
+            .iter()
+            .filter(|input| !input.contract.role.as_ref().is_some_and(Role::is_inherited))
+            .map(|input| input.contract.id.to_string())
+            .collect();
+        let per_row = reading_rows
+            .iter()
+            .map(|name| (name.clone(), table_type.clone()))
+            .collect();
+        Ok(Self {
+            label: None,
+            table: InputPin::new_typed("table", DataType::Slot(table_type)),
+            rows: DtnForEachRow::new(call, &per_row)?,
+            reading_rows,
+        })
+    }
+
+    /// The columns it gathers, one per output of its function, in order.
+    fn columns(&self) -> Result<Bundle> {
+        match self.rows.data_type() {
+            DataType::Slot(SlotType::Bundle { bundle, .. }) => Ok(bundle),
+            other => Err(internal_error!("a call on each row gathers a {other}")),
+        }
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]`
+    // generates: each column made on the CPU, in its fixed encoding.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        let Ok(columns) = self.columns() else {
+            return Vec::new();
+        };
+        columns
+            .members()
+            .iter()
+            .zip(self.rows.columns())
+            .map(|(member, encoding)| {
+                OutputPinSpec::new(member.id.as_str(), DataType::Slot(member.slot_type.clone()))
+                    .with_produces(vec![(MemberPath::root(), Produces::Fixed(*encoding))])
+            })
+            .collect()
+    }
+}
+
+impl TypedDataNode for DtnCallOnEachRow {
+    type Outputs = Result<OutputPins>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let table = self.table.require_producer()?;
+        let columns = self.columns()?;
+        let mut rows = self.rows;
+        if let Some(label) = self.label {
+            rows.label = label;
+        }
+        for name in &self.reading_rows {
+            rows.input_pin(name)?.connect(table.clone())?;
+        }
+        let gathered = graph.add_node(rows);
+        let outputs = columns
+            .members()
+            .iter()
+            .map(|member| {
+                let column = {
+                    let mut column = DtnBundleMember::new(columns.clone(), &member.id)?;
+                    column.bundle.connect(gathered.clone())?;
+                    graph.add_node(column)
+                };
+                Ok((member.id.to_string(), column))
+            })
+            .collect::<Result<_>>()?;
+        Ok(OutputPins::new(outputs))
     }
 }
 
@@ -473,5 +585,81 @@ mod tests {
         let mut graph = IrGraph::new();
         let values = graph.add_node(DtnParameterDyn::new(0, values));
         assert!(DtnForEachColumn::new(values, DtnFft::new(16)).is_err());
+    }
+
+    /// A function taking the number `x` and giving it doubled, `twice`.
+    fn doubling_x() -> BoundFunction {
+        let number = SimpleType::single(TypeKind::Number);
+        let interface = Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::new(
+                SlotId::new("x").unwrap(),
+                number.clone(),
+                Accepts::only(Encoding::Number(slots::FloatWidth::F64)),
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("twice").unwrap(),
+                number,
+                Produces::AtRuntime,
+            ))],
+            functions: Vec::new(),
+        };
+        let callee = crate::Callee::new("doubling x", Some("doubling x".to_owned()), |_| {
+            let mut body = DataGraph::new();
+            let x = body.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+            let twice = {
+                let mut twice = crate::ir::DtnMathExpression::new("{x} * 2.0");
+                twice.input_pin("x").unwrap().connect(x).unwrap();
+                body.add_node(twice)
+            };
+            body.add_output("twice", twice);
+            let body: Box<dyn ErasedDataNode> = Box::new(body);
+            Box::pin(async move { Ok((body, Vec::new())) })
+        });
+        BoundFunction::new(Arc::new(interface), callee).unwrap()
+    }
+
+    /// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
+    fn x_and_y(graph: &mut DataGraph) -> (Bundle, OutputPin<TypedAtConstruction>) {
+        let table = Bundle::table(
+            vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
+            vec![],
+        )
+        .unwrap();
+        let table_type = DataType::Slot(SlotType::bundle(table.clone()));
+        let parameter = graph.add_node(DtnParameterDyn::new(0, table_type));
+        (table, parameter)
+    }
+
+    /// The function reads the member of its input's id, once per row, and
+    /// its output is a column of what it gave.
+    #[test]
+    fn a_function_called_on_each_row_gives_a_column_per_output() {
+        let mut graph = DataGraph::new();
+        let (table, rows) = x_and_y(&mut graph);
+        let mut called = DtnCallOnEachRow::new(table, &doubling_x()).unwrap();
+        called.table.connect(rows).unwrap();
+        let specs = called.output_pin_specs();
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].name, "twice");
+        assert_eq!(specs[0].data_type, DataType::NUMBER_BUFFER);
+        let twice = graph.add_node(called).output_pin().unwrap();
+        graph.set_output(twice);
+
+        let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
+        let calls_per_row = module
+            .entry_function()
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ForEachRow(_)))
+            .count();
+        assert_eq!(calls_per_row, 1);
+    }
+
+    /// A row with no member for what the function takes cannot call it.
+    #[test]
+    fn a_function_reading_a_member_the_rows_lack_is_refused() {
+        let table = Bundle::table(vec![column("y", TypeKind::Number)], vec![]).unwrap();
+        let refused = DtnCallOnEachRow::new(table, &doubling_x());
+        assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }
 }

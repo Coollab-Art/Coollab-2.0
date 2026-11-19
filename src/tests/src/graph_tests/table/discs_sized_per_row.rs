@@ -136,6 +136,7 @@ fn disc_interface() -> Result<Interface> {
             output("center", TypeKind::Vector2)?,
             output("radius", TypeKind::Number)?,
         ],
+        functions: Vec::new(),
     })
 }
 

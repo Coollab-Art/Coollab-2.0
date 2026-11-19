@@ -702,7 +702,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            authored: AuthoredNode::Scene(SceneNode { scene: image }),
+            authored: AuthoredNode::Scene(SceneNode::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

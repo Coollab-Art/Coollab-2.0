@@ -2,10 +2,11 @@
 //! formats, the library and a project share: a scene's id, a file a scene
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
 //! ([`CallableScene`]), compiled once to a `Module` of its own that every
-//! placement calls - once per set of types its generic inputs are bound to
-//! (`slots::BoundTypes`). A format - an ISF, an image file, a DataNode built
-//! in, Coollab's own graph one day - is the implementation detail behind a
-//! scene, which the user sees as a black box with inputs and outputs. A format hands out its scene's graph;
+//! placement calls - once per [`BoundSlots`]: the types its generic inputs
+//! are bound to, the scenes picked for its function slots. A format - an
+//! ISF, an image file, a DataNode built in, Coollab's own graph one day - is
+//! the implementation detail behind a scene, which the user sees as a black
+//! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
 //! every unit. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
@@ -16,10 +17,11 @@ mod scene_id;
 pub use callable::{CallableScene, CallableScenes};
 pub use scene_id::SceneId;
 
+use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use slots::{BoundTypes, Interface};
+use slots::Interface;
 use std::path::{Path, PathBuf};
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
@@ -51,9 +53,9 @@ pub trait SceneFormat:
 
     /// `self` as a graph of its own, which the compiler compiles to a module
     /// whose entry takes and returns what [`Self::interface`] says, its
-    /// generic inputs bound to `bound_types` (empty for a scene with none):
-    /// one parameter per input, in order (`DataGraph::declare_parameters`).
-    /// It
+    /// generic slots bound as `bound` says (empty for a scene with none): one
+    /// parameter per input, in order (`DataGraph::declare_parameters`), and
+    /// a call of each function picked. It
     /// may be slow (an ISF compiles its shaders, to reflect what they bind),
     /// so it runs in `task`, on the Cpu lane, and may split its work into
     /// slices (an ISF's passes). Also what built degraded (an ISF pass
@@ -63,7 +65,7 @@ pub trait SceneFormat:
     fn build_graph(
         &self,
         scene_name: &str,
-        bound_types: &BoundTypes,
+        bound: &BoundSlots,
         task: &TaskContext,
     ) -> impl Future<Output = Result<(DataGraph, Vec<Error>)>> + Send;
 }

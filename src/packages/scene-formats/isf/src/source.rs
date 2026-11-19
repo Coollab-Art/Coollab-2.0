@@ -5,10 +5,11 @@
 use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
+use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::{BoundTypes, Interface};
+use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::Path;
 use tasks::TaskContext;
@@ -144,7 +145,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
-        bound_types: &BoundTypes,
+        bound: &BoundSlots,
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
@@ -154,7 +155,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
-        let (inputs, roles) = graph.declare_parameters(&interface.inputs, bound_types)?;
+        let (inputs, roles) = graph.declare_parameters(&interface.inputs, &bound.types)?;
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
@@ -192,7 +193,7 @@ mod tests {
         let isf = isf.clone();
         let compiled = tasks.run_and_wait("compile", |task| async move {
             let (graph, mut warnings) = isf
-                .build_graph("a.fs", &BoundTypes::default(), &task)
+                .build_graph("a.fs", &BoundSlots::default(), &task)
                 .await?;
             let (module, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
             warnings.extend(compile_warnings);

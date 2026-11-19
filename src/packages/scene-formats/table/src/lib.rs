@@ -16,6 +16,7 @@ mod proposal;
 pub use authored::{AuthoredTable, Column, Row, RowId};
 pub use cells::CsvCells;
 
+use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
@@ -26,8 +27,8 @@ use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    ArchetypePart, BoundTypes, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces,
-    Role, Shape, SimpleType, SlotId, SlotType, TypeKind,
+    ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
+    Shape, SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -235,6 +236,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
             Interface {
                 inputs: Vec::new(),
                 outputs: vec![OutputSlot::new(table)],
+                functions: Vec::new(),
             },
             left_out,
         ))
@@ -245,7 +247,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
-        _: &BoundTypes,
+        _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let (table, kept, _) = self.table()?;

@@ -78,6 +78,7 @@ pub(crate) fn interface_of(
     let interface = Interface {
         inputs: input_slots,
         outputs: vec![OutputSlot::new(output)],
+        functions: Vec::new(),
     };
     interface.signature().verify()?;
     Ok((interface, isf_names))

@@ -1,6 +1,7 @@
 //! Coollab's own scene formats: the node graph the user authors on the canvas
 //! (`ui_graph`), the scenes defined in Rust (`built_in`: a DataNode of
-//! `compiler` built against the types its placement binds), one day the
+//! `compiler` built against what its placement binds - its generic inputs'
+//! types, the scenes picked for its function slots), one day the
 //! layer stack, the timeline, the mixer. Each turns what the user authored,
 //! or what the build defines, into the `compiler::data_graph::DataGraph` that
 //! `compiler` compiles. Everything here is Coollab-specific by definition;

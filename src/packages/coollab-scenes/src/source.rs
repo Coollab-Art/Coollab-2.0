@@ -4,13 +4,14 @@
 //! project copies (`208-Project Assets.md`, `214-Scene Formats.md`). A
 //! built-in scene reads no file: its source is its id.
 
+use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use coollab_formats::BuiltInSource;
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::{BoundTypes, Interface};
+use slots::Interface;
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
@@ -146,16 +147,14 @@ impl SceneFormat for FormatSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
-        bound_types: &BoundTypes,
+        bound: &BoundSlots,
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         match self {
-            FormatSource::Isf(isf) => isf.build_graph(scene_name, bound_types, task).await,
-            FormatSource::Image(image) => image.build_graph(scene_name, bound_types, task).await,
-            FormatSource::Table(table) => table.build_graph(scene_name, bound_types, task).await,
-            FormatSource::BuiltIn(built_in) => {
-                built_in.build_graph(scene_name, bound_types, task).await
-            }
+            FormatSource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
+            FormatSource::Image(image) => image.build_graph(scene_name, bound, task).await,
+            FormatSource::Table(table) => table.build_graph(scene_name, bound, task).await,
+            FormatSource::BuiltIn(built_in) => built_in.build_graph(scene_name, bound, task).await,
         }
     }
 }

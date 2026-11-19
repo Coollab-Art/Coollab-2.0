@@ -271,6 +271,7 @@ mod tests {
         Interface {
             inputs: vec![InputSlot::new(table)],
             outputs: vec![OutputSlot::new(sorted)],
+            functions: Vec::new(),
         }
     }
 

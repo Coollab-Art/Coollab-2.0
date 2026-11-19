@@ -12,8 +12,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
 use slots::{
-    ArchetypePart, BoundTypes, InputSlot, Interface, OutputContent, OutputSlot, Role, Shape, Side,
-    SlotId, SlotPath, SlotType,
+    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputContent, OutputSlot, Role,
+    Shape, Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -70,10 +70,13 @@ pub enum AuthoredNode {
 }
 
 impl AuthoredNode {
-    /// The project's scenes it runs.
+    /// The project's scenes it runs: the one it places, and those picked
+    /// for its function slots.
     pub fn scenes(&self) -> Vec<SceneId> {
         match self {
-            AuthoredNode::Scene(node) => vec![node.scene],
+            AuthoredNode::Scene(node) => std::iter::once(node.scene)
+                .chain(node.picks.values().copied())
+                .collect(),
         }
     }
 
@@ -81,7 +84,12 @@ impl AuthoredNode {
     /// moving it to another project does, where the scenes have other ids.
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
         match &mut self {
-            AuthoredNode::Scene(node) => node.scene = rename(node.scene),
+            AuthoredNode::Scene(node) => {
+                node.scene = rename(node.scene);
+                for picked in node.picks.values_mut() {
+                    *picked = rename(*picked);
+                }
+            }
         }
         self
     }
@@ -90,6 +98,22 @@ impl AuthoredNode {
 #[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SceneNode {
     pub scene: SceneId,
+    /// The scene picked for each function slot of its scene
+    /// (`slots::FunctionSlot`), which it calls: authored, so picking
+    /// another recompiles. One its scene no longer declares stays, like a
+    /// wire into a missing input.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub picks: BTreeMap<SlotId, SceneId>,
+}
+
+impl SceneNode {
+    /// Placing `scene`, no scene picked yet.
+    pub fn new(scene: SceneId) -> Self {
+        Self {
+            scene,
+            picks: BTreeMap::new(),
+        }
+    }
 }
 
 /// Which pin of a UiNode: its side and its path. In `GraphNode::split_pins`,
@@ -256,6 +280,27 @@ impl GraphNode {
         match &self.authored {
             AuthoredNode::Scene(node) => node.scene,
         }
+    }
+
+    /// The scene picked for each function slot of its scene.
+    pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
+        match &self.authored {
+            AuthoredNode::Scene(node) => &node.picks,
+        }
+    }
+
+    /// The function slots of its scene, each taking a scene picked for it;
+    /// none while its interface is unknown.
+    pub fn function_slots(&self) -> impl Iterator<Item = &FunctionSlot> {
+        self.interface
+            .iter()
+            .flat_map(|interface| interface.functions.iter())
+    }
+
+    /// The types its scene's generic inputs are bound to: what a scene
+    /// picked for a function slot is checked against.
+    pub fn bound_types(&self) -> &BoundTypes {
+        &self.bound_types
     }
 
     /// Its scene's input with this id - see [`input_id`].

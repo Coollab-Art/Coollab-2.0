@@ -340,6 +340,7 @@ impl EditorState {
         let mut viewer = TabViewerImpl {
             node_graph,
             document,
+            library: scene_library,
             commands,
             preview_texture,
             preview_size,

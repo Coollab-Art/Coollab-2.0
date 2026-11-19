@@ -1,7 +1,7 @@
 use crate::prelude::ValueMetadata;
 use crate::{
-    Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Produces, Role,
-    Signature, SimpleType, SlotId,
+    Accepts, ArchetypePart, FunctionSlot, InheritedRole, InputSlotContract, OutputSlotContract,
+    Produces, Role, Signature, SimpleType, SlotId,
 };
 use utils::Result;
 
@@ -30,6 +30,9 @@ pub struct OutputSlot {
 pub struct Interface {
     pub inputs: Vec<InputSlot>,
     pub outputs: Vec<OutputSlot>,
+    /// The functions it calls, each a scene picked when it is placed: no
+    /// data it receives, so no pin and no parameter.
+    pub functions: Vec<FunctionSlot>,
 }
 
 impl InputSlot {
@@ -82,6 +85,7 @@ impl Interface {
         Ok(Self {
             inputs: Vec::new(),
             outputs: vec![OutputSlot::new(output)],
+            functions: Vec::new(),
         })
     }
 

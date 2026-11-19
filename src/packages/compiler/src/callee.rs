@@ -161,6 +161,11 @@ impl Callee {
             .map_err(Error::clone)
     }
 
+    /// What its compile is shared under, if it is shared.
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
     /// Whether the two are clones of one callee, sharing one compile.
     pub fn is_same(&self, other: &Callee) -> bool {
         Arc::ptr_eq(&self.compiled, &other.compiled)

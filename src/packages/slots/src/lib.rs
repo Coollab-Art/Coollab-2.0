@@ -3,7 +3,8 @@
 //! [`Signature`] - and the values that travel through them. A scene declares
 //! its interface; a DataNode's pins still carry a `ValueMetadata` until they
 //! switch to slots. An interface may be generic, an input bound to the type
-//! wired into it when placed, an output the same as it ([`BoundTypes`]). See
+//! wired into it when placed, an output the same as it ([`BoundTypes`]), and
+//! may call a function, a scene picked when placed ([`FunctionSlot`]). See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
@@ -14,6 +15,7 @@ mod bound_types;
 mod contract_encodings;
 mod domain;
 mod encoding;
+mod function_slot;
 mod interface;
 mod plug;
 pub mod prelude;
@@ -67,6 +69,7 @@ pub use bound_types::*;
 pub use contract_encodings::*;
 pub use domain::*;
 pub use encoding::*;
+pub use function_slot::*;
 pub use interface::*;
 pub use plug::*;
 pub use role::*;

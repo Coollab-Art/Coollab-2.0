@@ -41,11 +41,14 @@
 //!   expand away too.
 //! - `table` - composites over a Table's columns (`DtnForEachColumn`,
 //!   `DtnKeepFirstRows`), unrolled per column as they expand, each built
-//!   against the Table it is given, whatever its columns.
+//!   against the Table it is given, whatever its columns, and
+//!   `DtnCallOnEachRow`, a function picked for a function slot called per
+//!   row.
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
 //! its graph, a `DataGraph`, which compiles to a `Module` of its own, once -
-//! once per set of types its generic inputs are bound to - and a `DtnCall`
+//! once per [`BoundSlots`]: the types its generic inputs are bound to, the
+//! scenes picked for its function slots - and a `DtnCall`
 //! placing it links that module in, each call keeping its own state; a
 //! `DtnForEachRow` calls it once per row of a Table, each row keeping its
 //! own. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
@@ -64,6 +67,7 @@
 // resolve here too, not only in the crates that depend on us.
 extern crate self as compiler;
 
+mod bound_slots;
 mod callee;
 mod compile;
 mod convert;
@@ -87,6 +91,7 @@ pub mod shader_interface;
 pub mod table;
 pub mod text;
 
+pub use bound_slots::{BoundFunction, BoundSlots};
 pub use callee::{BuildFuture, Callee, Compiled};
 pub use compile::{compile_root, compile_unit, expand};
 pub use convert::convert_to_if_needed;

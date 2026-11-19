@@ -1,0 +1,220 @@
+//! Scenes picked for a function slot: the dropdown lists the scenes that fit
+//! it, a pick is an authored edit that recompiles and is saved with the
+//! project, and a picked scene gone is an error on the UiNode. Placed on
+//! the test built-ins: Call on each row, its function picked, and Double x
+//! and Double z to pick.
+
+use super::tables::{authored, cell, new_table, node_placing};
+use crate::command::CommandCompletion;
+use crate::command::commands::Placing;
+use crate::command::commands::graph::{AddNode, Connect, PickScene, scenes_fitting};
+use crate::command::commands::{canvas, scene};
+use crate::document::test_support::input;
+use crate::document::{NodeId, SceneId, output_id};
+use crate::test_harness::TestEditor;
+use coollab_formats::built_in_scenes;
+use coollab_scenes::SceneInLibraryId;
+use egui::Pos2;
+use runtime::Data;
+use runtime::operations::AuthoredId;
+use slots::prelude::{NumberValue, Value};
+use utils::ErrorKind;
+
+/// Where the library lists the built-in scene `id`.
+fn built_in(id: &str) -> SceneInLibraryId {
+    let scene = built_in_scenes()
+        .iter()
+        .find(|scene| scene.id == id)
+        .unwrap();
+    SceneInLibraryId::built_in(scene)
+}
+
+/// Places Call on each row, built in, and answers it; with `wired`, after a
+/// new table wired into it, selected, and answers the table's scene too.
+fn on_each_row(editor: &mut TestEditor, wired: bool) -> (NodeId, Option<SceneId>) {
+    let table = wired.then(|| new_table(editor));
+    let on_each_row = editor.node(AddNode {
+        placing: built_in("test.on_each_row").into(),
+        scene: editor.shown_scene(),
+        pos: Pos2::new(300.0, 0.0),
+    });
+    editor.settle();
+    // Previewed once placed: nothing is wired into it, nor picked for it.
+    while let Some(error) = editor.take_error() {
+        assert_eq!(error.kind(), ErrorKind::User);
+    }
+    if let Some(table) = table {
+        let table_output = editor.document().interface(table).unwrap().outputs[0]
+            .contract
+            .id
+            .clone();
+        editor
+            .run_command(Connect {
+                from: egui_noodle::OutPin {
+                    node: node_placing(editor, table),
+                    output: output_id(table_output.as_str()),
+                },
+                to: input(on_each_row, "table"),
+            })
+            .unwrap();
+        editor
+            .run_command(canvas::Select {
+                nodes: [on_each_row].into(),
+            })
+            .unwrap();
+        editor.settle();
+    }
+    (on_each_row, table)
+}
+
+/// What the dropdown of the function slot of `node` lists, by name.
+fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
+    let node = editor.document().node(node).unwrap();
+    let slot = node.payload.function_slots().next().unwrap();
+    scenes_fitting(
+        editor.document(),
+        editor.scene_library(),
+        &node.payload,
+        slot,
+    )
+    .into_iter()
+    .map(|(name, _)| name)
+    .collect()
+}
+
+/// Picks `scene` for the function of `node`: what the command answered.
+fn pick(editor: &mut TestEditor, node: NodeId, scene: Placing) -> CommandCompletion {
+    let completion = editor
+        .run_command(PickScene {
+            node,
+            slot: "function".to_owned(),
+            scene,
+        })
+        .unwrap();
+    editor.settle();
+    completion
+}
+
+/// The numbers the preview's output column holds.
+fn preview_values(editor: &mut TestEditor) -> Vec<f64> {
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let [Data::Buffer(column)] = &outputs[..] else {
+        panic!("the preview outputs one column, not {outputs:?}");
+    };
+    (0..column.len())
+        .map(|row| match column.element_value(row).unwrap() {
+            Value::Number(NumberValue(number)) => number,
+            other => panic!("a column of numbers holds {other:?}"),
+        })
+        .collect()
+}
+
+/// The project's copy of the scene picked for `node`'s function.
+fn picked(editor: &TestEditor, node: NodeId) -> SceneId {
+    *editor
+        .document()
+        .node(node)
+        .unwrap()
+        .payload
+        .picks()
+        .values()
+        .next()
+        .unwrap()
+}
+
+/// The dropdown lists the scenes reading what a row of the Table wired in
+/// has and giving a number: of a Table of `x`, Double x, never Double z,
+/// nor a scene giving an image or a Table. Before a Table is wired, any
+/// scene reading single values.
+#[test]
+fn the_dropdown_lists_only_the_scenes_fitting_the_slot() {
+    let mut editor = TestEditor::new();
+    let (unwired, _) = on_each_row(&mut editor, false);
+    assert_eq!(listed(&editor, unwired), ["Double x", "Double z"]);
+    // Test editors run one at a time.
+    drop(editor);
+
+    let mut editor = TestEditor::new();
+    let (on_each_row, _) = on_each_row(&mut editor, true);
+    // Nothing picked yet: the compile says so.
+    assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
+    assert_eq!(listed(&editor, on_each_row), ["Double x"]);
+    // A scene that does not fit is refused, whoever asks.
+    let refused = pick(&mut editor, on_each_row, built_in("test.double_z").into());
+    assert!(matches!(refused, CommandCompletion::Unavailable { .. }));
+}
+
+/// Picking a scene recompiles the UiNode, which calls it on each row; the
+/// copy the pick made is what the dropdown lists from then on.
+#[test]
+fn a_picked_scene_is_called_on_each_row() {
+    let mut editor = TestEditor::new();
+    let (on_each_row, table) = on_each_row(&mut editor, true);
+    let table = table.unwrap();
+    // Nothing picked yet: the compile says so, on the UiNode.
+    let error = editor.take_error().unwrap();
+    assert_eq!(error.kind(), ErrorKind::User);
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.authored_id()));
+
+    let compiles = editor.compiles_ended();
+    pick(&mut editor, on_each_row, built_in("test.double_x").into());
+    assert!(editor.compiles_ended() > compiles);
+    let rows = authored(&editor, table).rows.len();
+    let doubled: Vec<f64> = (0..rows)
+        .map(|row| 2.0 * cell(&editor, table, row, "x").parse::<f64>().unwrap())
+        .collect();
+    assert_eq!(preview_values(&mut editor), doubled);
+
+    let copy = picked(&editor, on_each_row);
+    let node = editor.document().node(on_each_row).unwrap();
+    let slot = node.payload.function_slots().next().unwrap();
+    let fitting = scenes_fitting(
+        editor.document(),
+        editor.scene_library(),
+        &node.payload,
+        slot,
+    );
+    assert_eq!(fitting.len(), 1);
+    assert_eq!(fitting[0].1, Placing::Scene(copy));
+}
+
+/// A picked scene deleted leaves an error on the UiNode, which the user
+/// fixes by picking another.
+#[test]
+fn a_picked_scene_gone_is_an_error_on_its_node() {
+    let mut editor = TestEditor::new();
+    let (on_each_row, _) = on_each_row(&mut editor, true);
+    editor.take_error();
+    pick(&mut editor, on_each_row, built_in("test.double_x").into());
+    editor
+        .run_command(scene::Delete {
+            scene: picked(&editor, on_each_row),
+        })
+        .unwrap();
+    editor.settle();
+    let error = editor.take_error().unwrap();
+    assert_eq!(error.kind(), ErrorKind::User);
+    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.authored_id()));
+}
+
+/// A pick is saved with the project: it is there again after a restart,
+/// still called.
+#[test]
+fn a_pick_is_there_again_after_a_restart() {
+    let mut editor = TestEditor::new();
+    let (on_each_row, _) = on_each_row(&mut editor, true);
+    editor.take_error();
+    pick(&mut editor, on_each_row, built_in("test.double_x").into());
+    let values = preview_values(&mut editor);
+    let copy = picked(&editor, on_each_row);
+
+    let mut editor = editor.restart();
+    assert_eq!(picked(&editor, on_each_row), copy);
+    editor
+        .run_command(canvas::Select {
+            nodes: [on_each_row].into(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(preview_values(&mut editor), values);
+}

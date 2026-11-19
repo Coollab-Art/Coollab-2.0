@@ -17,7 +17,9 @@
 //! A scene with generic inputs is bound, as its UiNode is placed, to the
 //! types of what is wired into them (`Interface::bind`): its producers are
 //! placed first, so each is already bound, and a chain of UiNodes keeping
-//! "the same Table" carries its exact type through.
+//! "the same Table" carries its exact type through. A scene calling a
+//! function is bound to the scene the user picked for each of its function
+//! slots (`slots::FunctionSlot`), which must fit it, at the types bound.
 //!
 //! A Table, or one of its columns, wired into an input taking one value
 //! applies the UiNode to every row (an implicit map, `DtnForEachRow`): that
@@ -31,11 +33,14 @@ use compiler::data_graph::{DataGraph, DataNode, DynOutputNode};
 use compiler::image::flat_color_image;
 use compiler::ir::{DtnBundle, DtnBundleMember, DtnCall, DtnForEachRow};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
-use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
+use compiler::{
+    BoundFunction, BoundSlots, plug_unwired_image_inputs_with,
+    plug_unwired_value_inputs_with_variables,
+};
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
-use slots::{Bundle, Member, Role, SlotId, SlotPath, SlotType};
+use slots::{BoundTypes, Bundle, Interface, Member, Role, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -62,6 +67,9 @@ pub struct UiNode {
     /// rest wired is plugged as an unwired input is. One its scene no longer
     /// declares, or no longer as a Bundle, is read as not split.
     pub split_inputs: BTreeSet<SlotPath>,
+    /// The scene picked for each of its scene's function slots, which it
+    /// calls. One its scene no longer declares is ignored.
+    pub picks: BTreeMap<SlotId, SceneId>,
 }
 
 /// A wire, from an output of a UiNode, or a member of one, to an input of
@@ -143,12 +151,16 @@ fn add_node(
     let wired = wired_producers(ui_graph, graph, producers, index)?;
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
-    let bound_types = scene.interface()?.bind(|input| {
+    let interface = scene.interface()?;
+    let bound_types = interface.bind(|input| {
         let producer = wired.get(&SlotPath::of_slot(input.clone()))?;
         producer.data_type().as_slot().cloned()
     })?;
-    let (mut node, warnings) =
-        scene.place(&ui_node.instance_label, &bound_types, ui_node.update_rate)?;
+    let bound = BoundSlots {
+        functions: picked_functions(scenes, &ui_node.picks, interface, &bound_types)?,
+        types: bound_types,
+    };
+    let (mut node, warnings) = scene.place(&ui_node.instance_label, &bound, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
 
     // A wire into a member composes every Bundle above it, split or not.
@@ -189,6 +201,42 @@ fn add_node(
     };
     producers.insert(index, outputs);
     Ok(warnings)
+}
+
+/// The scene `picks` names for each function slot of `interface`, at a
+/// placement binding its generic inputs `bound_types`. A user error on a
+/// slot with no scene picked, or one gone, or that does not load or fit the
+/// slot.
+fn picked_functions(
+    scenes: &CallableScenes,
+    picks: &BTreeMap<SlotId, SceneId>,
+    interface: &Interface,
+    bound_types: &BoundTypes,
+) -> Result<BTreeMap<SlotId, BoundFunction>> {
+    let mut functions = BTreeMap::new();
+    for slot in &interface.functions {
+        let Some(&picked) = picks.get(&slot.id) else {
+            return Err(user_error!("no scene is picked for '{}'", slot.label())
+                .fix("pick one in its dropdown"));
+        };
+        let Some(name) = scenes.name(picked) else {
+            return Err(
+                user_error!("the scene picked for '{}' is gone", slot.label())
+                    .fix("pick another one in its dropdown"),
+            );
+        };
+        let picked_as = || format!("'{name}', picked for '{}'", slot.label());
+        let scene = scenes.get(picked)?;
+        let picked_interface = scene.interface().with_context(picked_as)?;
+        slot.constraint
+            .verify_fit(picked_interface, bound_types)
+            .with_context(|| format!("{} does not fit it", picked_as()))
+            .fix("pick another scene in its dropdown")?;
+        let callee = scene.callee(&BoundSlots::default());
+        let function = BoundFunction::new(picked_interface.clone(), callee)?;
+        functions.insert(slot.id.clone(), function);
+    }
+    Ok(functions)
 }
 
 /// The inputs of `call` that read rows of the Table, or column, `wired`
@@ -523,7 +571,6 @@ mod tests {
     use isf::IsfSource;
     use runtime::operations::Module;
     use scene_format::CallableScene;
-    use slots::BoundTypes;
     use std::path::Path;
     use std::sync::Arc;
     use tasks::{Config, Tasks};
@@ -631,6 +678,7 @@ void main() {
             scene,
             update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
+            picks: BTreeMap::new(),
         }
     }
 
@@ -813,7 +861,7 @@ void main() {
         let module = || {
             let scene = scenes.get(GENERATOR_ID).unwrap();
             scene
-                .callee(&BoundTypes::default())
+                .callee(&BoundSlots::default())
                 .compiled()
                 .unwrap()
                 .module
@@ -951,6 +999,9 @@ void main() {
         const ROWS_ID: SceneId = SceneId::from_raw(15);
         const FIRST_ROWS_ID: SceneId = SceneId::from_raw(16);
         const TAKES_NUMBER_AND_FACTOR_ID: SceneId = SceneId::from_raw(17);
+        const ON_EACH_ROW_ID: SceneId = SceneId::from_raw(18);
+        const DOUBLE_X_ID: SceneId = SceneId::from_raw(19);
+        const DOUBLE_Z_ID: SceneId = SceneId::from_raw(20);
 
         impl SceneFormat for NumberScene {
             fn recognizes(_: &Path) -> bool {
@@ -966,14 +1017,17 @@ void main() {
                     NumberScene::Pair => Interface {
                         inputs: Vec::new(),
                         outputs: vec![pair_output()],
+                        functions: Vec::new(),
                     },
                     NumberScene::Five => Interface {
                         inputs: Vec::new(),
                         outputs: vec![OutputSlot::new(number_output("n"))],
+                        functions: Vec::new(),
                     },
                     NumberScene::TakesNumber => Interface {
                         inputs: vec![InputSlot::new(number_input("x"))],
                         outputs: vec![OutputSlot::new(number_output("out"))],
+                        functions: Vec::new(),
                     },
                     NumberScene::TakesNumberAndFactor => Interface {
                         inputs: vec![
@@ -981,10 +1035,12 @@ void main() {
                             InputSlot::new(number_input("factor")),
                         ],
                         outputs: vec![OutputSlot::new(number_output("out"))],
+                        functions: Vec::new(),
                     },
                     NumberScene::TakesPair => Interface {
                         inputs: vec![InputSlot::new(pair_input())],
                         outputs: vec![pair_output()],
+                        functions: Vec::new(),
                     },
                     NumberScene::TakesNested => Interface {
                         inputs: vec![InputSlot::new(InputSlotContract::bundle(
@@ -993,6 +1049,7 @@ void main() {
                                 .unwrap(),
                         ))],
                         outputs: vec![OutputSlot::new(number_output("out"))],
+                        functions: Vec::new(),
                     },
                     NumberScene::Rows => Interface {
                         inputs: Vec::new(),
@@ -1007,6 +1064,7 @@ void main() {
                             )
                             .unwrap(),
                         ))],
+                        functions: Vec::new(),
                     },
                 };
                 Ok((interface, Vec::new()))
@@ -1015,7 +1073,7 @@ void main() {
             async fn build_graph(
                 &self,
                 _: &str,
-                _: &BoundTypes,
+                _: &BoundSlots,
                 _: &TaskContext,
             ) -> Result<(DataGraph, Vec<Error>)> {
                 let mut graph = DataGraph::new();
@@ -1165,7 +1223,62 @@ void main() {
                 0,
                 first_rows,
             ));
+            // Calls a function picked for it, giving a number, on each row
+            // of any Table; and two such functions, of the number `x` and
+            // of the number `z`.
+            for (id, name, built_in) in [
+                (ON_EACH_ROW_ID, "on each row", "test.on_each_row"),
+                (DOUBLE_X_ID, "double x", "test.double_x"),
+                (DOUBLE_Z_ID, "double z", "test.double_z"),
+            ] {
+                let source = BuiltInSource {
+                    id: built_in.to_owned(),
+                };
+                scenes.insert(CallableScene::from_source(id, name, 0, source));
+            }
             scenes
+        }
+
+        /// Rows of a number `x` and an integer `n` into Call on each row,
+        /// `picked` for its function.
+        fn rows_on_each_row(picked: Option<SceneId>) -> UiGraph {
+            let mut on_each_row = ui_node(ON_EACH_ROW_ID, "on each row");
+            on_each_row
+                .picks
+                .extend(picked.map(|picked| (id("function"), picked)));
+            UiGraph {
+                nodes: vec![ui_node(ROWS_ID, "rows"), on_each_row],
+                connections: vec![connection(0, "rows", 1, "table")],
+                root: UiNodeIndex(1),
+            }
+        }
+
+        /// The scene picked for a function slot is called: it compiles with
+        /// the graph, whichever fitting scene is picked.
+        #[test]
+        fn the_scene_picked_for_a_function_slot_is_called() {
+            for picked in [DOUBLE_X_ID, TAKES_NUMBER_ID] {
+                let scenes = number_scenes();
+                compile_against(&rows_on_each_row(Some(picked)), &scenes).unwrap();
+                let callee = scenes.get(picked).unwrap().callee(&BoundSlots::default());
+                assert!(callee.compiled().is_ok(), "{picked}");
+            }
+        }
+
+        /// No scene picked, one gone, or one that does not fit the slot is
+        /// the user's to fix, on the UiNode.
+        #[test]
+        fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
+            for picked in [None, Some(MISSING_ID), Some(DOUBLE_Z_ID), Some(PAIR_ID)] {
+                let ui_graph = rows_on_each_row(picked);
+                let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+                assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
+                assert_eq!(
+                    error.find::<AuthoredId>(),
+                    Some(&ui_graph.nodes[1].authored_id),
+                    "{picked:?}"
+                );
+            }
         }
 
         /// Each call of an entry function, by the label of the UiNode placing it.

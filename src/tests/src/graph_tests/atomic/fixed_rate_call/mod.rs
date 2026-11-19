@@ -45,6 +45,7 @@ fn interface() -> Result<Interface> {
             slots::SimpleType::IMAGE,
             Produces::AtRuntime,
         ))],
+        functions: Vec::new(),
     })
 }
 

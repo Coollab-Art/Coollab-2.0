@@ -1,10 +1,10 @@
 use crate::{SceneFormat, SceneId};
-use compiler::Callee;
 use compiler::data_graph::ErasedDataNode;
 use compiler::ir::DtnCall;
+use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use runtime::operations::UpdateRate;
-use slots::{BoundTypes, Interface};
+use slots::Interface;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
@@ -12,14 +12,15 @@ use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result};
 
 /// A scene ready to be placed in a graph: its interface, and its
-/// [`Callee`]s, one per set of types its generic inputs are bound to (one
-/// for a scene with none), each compiled once, in a task of its own, by the
+/// [`Callee`]s, one per [`BoundSlots`] - the types its generic inputs are
+/// bound to, the scenes picked for its function slots; one for a scene with
+/// neither - each compiled once, in a task of its own, by the
 /// first compile of a graph placing it so, and shared by every such
 /// placement and every compile while it lives. A clone shares the interface
 /// and the compiles.
 ///
-/// A compile depends only on what the scene was made from and the types it
-/// is bound to, so its result, an error included, is cached with it: its
+/// A compile depends only on what the scene was made from and what it is
+/// bound to, so its result, an error included, is cached with it: its
 /// holder makes a new one when the source changes ([`Self::source_hash`]).
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
@@ -32,17 +33,17 @@ pub struct CallableScene {
     /// (an ISF of an unsupported version read as V2).
     interface_warnings: Vec<Error>,
     source_hash: u64,
-    /// By the types they are compiled for, each made on the first placement
-    /// binding them. Keyed by the scene's id, source hash and bound types,
+    /// By what they are compiled for, each made on the first placement
+    /// binding it. Keyed by the scene's id, source hash and bound slots,
     /// so two scenes of the same content share one compile in flight. See
     /// `230-Scene Compiles as Tasks.md`.
-    callees: Arc<Mutex<HashMap<BoundTypes, Callee>>>,
+    callees: Arc<Mutex<HashMap<BoundSlots, Callee>>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
 }
 
-/// Makes the callee compiling a scene for a set of bound types.
-type NewCallee = dyn Fn(&BoundTypes) -> Callee + Send + Sync;
+/// Makes the callee compiling a scene for what a placement binds.
+type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
 
 impl CallableScene {
     /// The scene `id` of `source`, named `name`, which also labels what it
@@ -62,12 +63,13 @@ impl CallableScene {
         };
         let scene_name: Arc<str> = name.as_str().into();
         let source = Arc::new(source);
-        let new_callee = move |bound_types: &BoundTypes| {
+        let new_callee = move |bound: &BoundSlots| {
             let (source, scene_name) = (source.clone(), scene_name.clone());
-            let bound = Arc::new(bound_types.clone());
+            let key = compile_key(id, source_hash, bound);
+            let bound = Arc::new(bound.clone());
             Callee::new(
                 format!("the scene '{scene_name}'"),
-                Some(compile_key(id, source_hash, bound_types)),
+                Some(key),
                 move |task| {
                     let (source, scene_name, bound) =
                         (source.clone(), scene_name.clone(), bound.clone());
@@ -102,11 +104,11 @@ impl CallableScene {
         let name = name.into();
         let compile_error = error.clone();
         let scene_name = name.clone();
-        let new_callee = move |bound_types: &BoundTypes| {
+        let new_callee = move |bound: &BoundSlots| {
             let compile_error = compile_error.clone();
             Callee::new(
                 format!("the scene '{scene_name}'"),
-                Some(compile_key(id, source_hash, bound_types)),
+                Some(compile_key(id, source_hash, bound)),
                 move |_| {
                     let compile_error = compile_error.clone();
                     Box::pin(async move { Err(compile_error) })
@@ -144,46 +146,47 @@ impl CallableScene {
         self.interface.as_ref().map_err(Error::clone)
     }
 
-    /// Its compile for `bound_types`, which every UiNode placing it so
-    /// shares.
-    pub fn callee(&self, bound_types: &BoundTypes) -> Callee {
+    /// Its compile for `bound`, which every UiNode placing it so shares.
+    pub fn callee(&self, bound: &BoundSlots) -> Callee {
         utils::lock(&self.callees)
-            .entry(bound_types.clone())
-            .or_insert_with(|| (self.new_callee)(bound_types))
+            .entry(bound.clone())
+            .or_insert_with(|| (self.new_callee)(bound))
             .clone()
     }
 
-    /// A `DtnCall` placing it, labelled `label`, its generic inputs bound to
-    /// `bound_types` (`Interface::bind`): it compiles with the graph holding
-    /// the call, once for those types. Also what its interface loaded
+    /// A `DtnCall` placing it, labelled `label`, its generic slots bound as
+    /// `bound` says (`Interface::bind`, a scene picked per function slot):
+    /// it compiles with the graph holding the call, once for those. Also
+    /// what its interface loaded
     /// differently from what its source asked for, for the app to show on
     /// the UiNode; what it compiled degraded comes from the compile.
     pub fn place(
         &self,
         label: impl Into<String>,
-        bound_types: &BoundTypes,
+        bound: &BoundSlots,
         update_rate: UpdateRate,
     ) -> Result<(DtnCall, Vec<Error>)> {
         let call = DtnCall::new(
             label,
             self.interface()?,
-            bound_types,
-            self.callee(bound_types),
+            &bound.types,
+            self.callee(bound),
             update_rate,
         )?;
         Ok((call, self.interface_warnings.clone()))
     }
 }
 
-/// What a scene's compile is shared under: its content, and the types it is
-/// compiled for. Within a session only: the hash of the bound types is
-/// `DefaultHasher`'s.
-fn compile_key(id: SceneId, source_hash: u64, bound_types: &BoundTypes) -> String {
-    if bound_types.is_empty() {
+/// What a scene's compile is shared under: its content, and what it is
+/// compiled for - the types it is bound to, and the compile of each
+/// function picked for it. Within a session only: the hash of what is
+/// bound is `DefaultHasher`'s.
+fn compile_key(id: SceneId, source_hash: u64, bound: &BoundSlots) -> String {
+    if bound.is_empty() {
         return format!("compile_scene/{id}/{source_hash}");
     }
     let mut hasher = DefaultHasher::new();
-    bound_types.hash(&mut hasher);
+    bound.hash(&mut hasher);
     format!("compile_scene/{id}/{source_hash}/{:x}", hasher.finish())
 }
 
@@ -301,6 +304,7 @@ mod tests {
                     SimpleType::single(TypeKind::Number),
                     Produces::AtRuntime,
                 ))],
+                functions: Vec::new(),
             };
             Ok((interface, Vec::new()))
         }
@@ -308,7 +312,7 @@ mod tests {
         async fn build_graph(
             &self,
             _: &str,
-            bound_types: &BoundTypes,
+            bound: &BoundSlots,
             _: &TaskContext,
         ) -> Result<(DataGraph, Vec<Error>)> {
             self.compiles.fetch_add(1, Ordering::Relaxed);
@@ -319,7 +323,7 @@ mod tests {
                 return Ok((graph, Vec::new()));
             }
             let interface = self.interface()?.0;
-            let (parameters, _) = graph.declare_parameters(&interface.inputs, bound_types)?;
+            let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
             let [table, count] = &parameters[..] else {
                 panic!("the first rows take a Table and a count");
             };
@@ -350,13 +354,13 @@ mod tests {
         let mut graph = DataGraph::new();
         let first = graph.add_node(
             first
-                .place("first", &BoundTypes::default(), UpdateRate::EveryFrame)
+                .place("first", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
                 .0,
         );
         graph.add_node(
             second
-                .place("second", &BoundTypes::default(), UpdateRate::EveryFrame)
+                .place("second", &BoundSlots::default(), UpdateRate::EveryFrame)
                 .unwrap()
                 .0,
         );
@@ -376,8 +380,8 @@ mod tests {
         let second = CallableScene::from_source(ID, "a", 7, source.clone());
         compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
-        assert!(first.callee(&BoundTypes::default()).compiled().is_ok());
-        assert!(second.callee(&BoundTypes::default()).compiled().is_ok());
+        assert!(first.callee(&BoundSlots::default()).compiled().is_ok());
+        assert!(second.callee(&BoundSlots::default()).compiled().is_ok());
     }
 
     /// A Table of `columns` numbers, loaded from a CSV.
@@ -419,20 +423,22 @@ mod tests {
         ];
         let mut placed = Vec::new();
         for (index, table) in tables.into_iter().enumerate() {
-            let bound_types = interface
-                .bind(|_| table.data_type().as_slot().cloned())
-                .unwrap();
+            let bound = BoundSlots::of_types(
+                interface
+                    .bind(|_| table.data_type().as_slot().cloned())
+                    .unwrap(),
+            );
             let (mut call, _) = scene
                 .place(
                     format!("first rows {index}"),
-                    &bound_types,
+                    &bound,
                     UpdateRate::EveryFrame,
                 )
                 .unwrap();
             call.input_pin("table").unwrap().connect(table).unwrap();
             let count = graph.add_node(DtnConstant::new(IntegerValue(1)));
             call.input_pin("count").unwrap().connect(count).unwrap();
-            placed.push(bound_types);
+            placed.push(bound);
             let call = graph.add_node(call);
             graph.set_output(call.output_pin().unwrap());
         }
@@ -451,8 +457,8 @@ mod tests {
             .unwrap();
         tasks.shutdown();
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
-        for bound_types in &placed {
-            assert!(scene.callee(bound_types).compiled().is_ok());
+        for bound in &placed {
+            assert!(scene.callee(bound).compiled().is_ok());
         }
     }
 

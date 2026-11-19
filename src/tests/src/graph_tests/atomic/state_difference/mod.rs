@@ -7,6 +7,7 @@
 //! yet, differenced against the transparent initial value) shows the whole disk.
 
 use crate::Result;
+use compiler::BoundSlots;
 use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -15,7 +16,6 @@ use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DtyImage, StateId};
 use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
-use slots::BoundTypes;
 use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -81,7 +81,7 @@ void main() {
             },
         );
         let (mut difference, _) =
-            scene.place("difference", &BoundTypes::default(), UpdateRate::EveryFrame)?;
+            scene.place("difference", &BoundSlots::default(), UpdateRate::EveryFrame)?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference).output_pin()?

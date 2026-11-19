@@ -1,0 +1,368 @@
+//! An input taking a function: a scene the scene declaring it calls - a
+//! Filter its predicate on each row, a Switcher its transition. Functions
+//! are not values on wires yet, so one is picked among the scenes whose
+//! interface fits the slot's [`FunctionConstraint`], when the UiNode is
+//! placed: the pick is bound as a generic input's type is
+//! ([`BoundTypes`]), a compiled scene is compiled once per pick, and
+//! picking another recompiles. A wire carrying a function will feed the
+//! same slot.
+
+use crate::{Archetype, BoundTypes, Interface, Member, Role, Shape, SimpleType, SlotId, SlotType};
+use utils::{Result, ResultExt, user_error};
+
+/// An input taking a function, which a scene picked for it is
+/// ([`FunctionConstraint::verify_fit`]).
+#[derive(Clone, PartialEq, Debug)]
+pub struct FunctionSlot {
+    pub id: SlotId,
+    pub constraint: FunctionConstraint,
+    pub label: Option<String>,
+    pub description: Option<String>,
+}
+
+/// What a function picked for a [`FunctionSlot`] takes and gives.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum FunctionConstraint {
+    /// Called on each row of the Table the generic input `table` is bound
+    /// to: it takes some of the row's members, each found as the implicit
+    /// map finds a column (`SlotType::row_source_for`: by its role, else by
+    /// its id, one value of the type the column holds), and gives exactly
+    /// `gives`, in order - a Filter's predicate gives one Bool.
+    OnRow {
+        table: SlotId,
+        gives: Vec<SimpleType>,
+    },
+    /// Plays every part of `archetype`: a Switcher's transition.
+    Archetype(Archetype),
+}
+
+impl FunctionSlot {
+    pub fn new(id: SlotId, constraint: FunctionConstraint) -> Self {
+        Self {
+            id,
+            constraint,
+            label: None,
+            description: None,
+        }
+    }
+
+    /// Falls back to the id.
+    pub fn label(&self) -> &str {
+        self.label.as_deref().unwrap_or(self.id.as_str())
+    }
+}
+
+impl FunctionConstraint {
+    /// Errs, as the user's, when `candidate`, the interface of a scene picked
+    /// for a slot of this constraint, does not fit it, at a placement binding
+    /// the slot's scene `bound_types`. A Table not bound yet leaves its row
+    /// unknown: any input taking one value may read one of its members.
+    /// Inputs playing an inherited role are no row's: their caller fills
+    /// them.
+    pub fn verify_fit(&self, candidate: &Interface, bound_types: &BoundTypes) -> Result<()> {
+        if candidate.is_generic() || !candidate.functions.is_empty() {
+            return Err(user_error!(
+                "it takes any type, or a function, which a picked scene cannot yet"
+            ));
+        }
+        match self {
+            FunctionConstraint::OnRow { table, gives } => {
+                verify_gives(candidate, gives)?;
+                let row = bound_types.type_of(table);
+                for input in &candidate.inputs {
+                    let contract = &input.contract;
+                    if contract.role.as_ref().is_some_and(Role::is_inherited) {
+                        continue;
+                    }
+                    let member = Member {
+                        id: contract.id.clone(),
+                        slot_type: contract.slot_type(),
+                        role: contract.role.clone(),
+                    };
+                    verify_reads_a_row(&member, row)
+                        .with_context(|| format!("its input '{}'", contract.id))?;
+                }
+                Ok(())
+            }
+            FunctionConstraint::Archetype(archetype) => {
+                match candidate.signature().archetype() == Some(*archetype) {
+                    true => Ok(()),
+                    false => Err(user_error!("it is no {archetype:?}").fix(format!(
+                        "pick a scene playing every part of a {archetype:?}"
+                    ))),
+                }
+            }
+        }
+    }
+}
+
+/// `candidate` gives exactly `gives`, in order, each a subtype of the one
+/// wanted.
+fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<()> {
+    if candidate.outputs.len() != gives.len() {
+        return Err(user_error!(
+            "it gives {} outputs, where {} are wanted",
+            candidate.outputs.len(),
+            gives.len()
+        ));
+    }
+    for (output, wanted) in candidate.outputs.iter().zip(gives) {
+        let given = output.contract.slot_type();
+        let wanted = SlotType::Simple(wanted.clone());
+        if !given.is_subtype_of(&wanted) {
+            return Err(user_error!(
+                "its output '{}' is a {given}, where a {wanted} is wanted",
+                output.contract.id
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `member` reads one value of each row of `row`, a Table, or, while `row`
+/// is unknown, takes one value.
+fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
+    let reads = match row {
+        Some(table) => table.row_source_for(member)?.is_some(),
+        None => member
+            .slot_type
+            .as_simple()
+            .is_some_and(|simple| simple.shape() == Shape::Single),
+    };
+    match reads {
+        true => Ok(()),
+        false => Err(user_error!(
+            "it takes a {}, which is not one value of a row",
+            member.slot_type
+        )),
+    }
+}
+
+impl Interface {
+    /// Its function slot `id`.
+    pub fn function(&self, id: &SlotId) -> Option<&FunctionSlot> {
+        self.functions.iter().find(|function| &function.id == id)
+    }
+
+    /// Errors on the first slot that breaks a rule a declaration must
+    /// follow: its [`Signature`](crate::Signature)'s, then a function slot
+    /// sharing an id with another slot, or called on the rows of what is no
+    /// generic input.
+    pub fn verify(&self) -> Result<()> {
+        self.signature().verify()?;
+        let mut ids: Vec<&SlotId> = self
+            .inputs
+            .iter()
+            .map(|input| &input.contract.id)
+            .chain(self.outputs.iter().map(|output| &output.contract.id))
+            .collect();
+        for function in &self.functions {
+            if ids.contains(&&function.id) {
+                return Err(user_error!("two slots have the id `{}`", function.id)
+                    .fix("rename one of them"));
+            }
+            ids.push(&function.id);
+            match &function.constraint {
+                FunctionConstraint::OnRow { table, .. } => {
+                    if !self
+                        .input(table.as_str())
+                        .is_some_and(|input| input.contract.generic)
+                    {
+                        return Err(user_error!(
+                            "the function `{}` is called on the rows of `{table}`, which is no generic input",
+                            function.id
+                        ));
+                    }
+                }
+                FunctionConstraint::Archetype(_) => {}
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        Accepts, ArchetypePart, Bundle, BundleContract, Encoding, FloatWidth, InputSlot,
+        InputSlotContract, OutputSlot, OutputSlotContract, Produces, TypeKind,
+    };
+
+    fn id(text: &str) -> SlotId {
+        SlotId::new(text).unwrap()
+    }
+
+    fn input(name: &str, kind: TypeKind) -> InputSlot {
+        InputSlot::new(InputSlotContract::new(
+            id(name),
+            SimpleType::single(kind),
+            Accepts::only(Encoding::Number(FloatWidth::F64)),
+        ))
+    }
+
+    fn output(name: &str, simple: SimpleType) -> OutputSlot {
+        OutputSlot::new(OutputSlotContract::new(
+            id(name),
+            simple,
+            Produces::AtRuntime,
+        ))
+    }
+
+    /// Takes `inputs`, numbers, and gives one Bool.
+    fn predicate(inputs: &[&str]) -> Interface {
+        Interface {
+            inputs: inputs
+                .iter()
+                .map(|name| input(name, TypeKind::Number))
+                .collect(),
+            outputs: vec![output("passes", SimpleType::single(TypeKind::Bool))],
+            functions: Vec::new(),
+        }
+    }
+
+    /// A Filter's predicate: one Bool from a row of `table`.
+    fn on_row() -> FunctionConstraint {
+        FunctionConstraint::OnRow {
+            table: id("table"),
+            gives: vec![SimpleType::single(TypeKind::Bool)],
+        }
+    }
+
+    /// `table` bound to a Table of the numbers `size` and `weight`.
+    fn bound_to_sizes_and_weights() -> BoundTypes {
+        let column = |name: &str| Member {
+            id: id(name),
+            slot_type: SlotType::column_of(TypeKind::Number),
+            role: None,
+        };
+        let table = SlotType::bundle(
+            Bundle::table(vec![column("size"), column("weight")], vec![]).unwrap(),
+        );
+        let filter = filter();
+        filter.bind(|_| Some(table.clone())).unwrap()
+    }
+
+    /// A Filter: any Table, its predicate on each row.
+    fn filter() -> Interface {
+        let any_table =
+            InputSlotContract::bundle(id("table"), BundleContract::new(Vec::new(), true).unwrap())
+                .generic();
+        let kept = OutputSlotContract::same_as(id("kept"), &any_table);
+        Interface {
+            inputs: vec![InputSlot::new(any_table)],
+            outputs: vec![OutputSlot::new(kept)],
+            functions: vec![FunctionSlot::new(id("predicate"), on_row())],
+        }
+    }
+
+    #[test]
+    fn a_function_reading_some_members_of_the_row_fits() {
+        let bound_types = bound_to_sizes_and_weights();
+        on_row()
+            .verify_fit(&predicate(&["weight"]), &bound_types)
+            .unwrap();
+        on_row()
+            .verify_fit(&predicate(&["size", "weight"]), &bound_types)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_function_reading_a_member_the_row_lacks_does_not_fit() {
+        let bound_types = bound_to_sizes_and_weights();
+        let missing = on_row().verify_fit(&predicate(&["size", "colour"]), &bound_types);
+        assert_eq!(missing.unwrap_err().kind(), utils::ErrorKind::User);
+        // A member of the right name but of another type does not either.
+        let mut text = predicate(&[]);
+        text.inputs.push(input("size", TypeKind::Text));
+        assert!(on_row().verify_fit(&text, &bound_types).is_err());
+    }
+
+    #[test]
+    fn a_function_giving_another_type_does_not_fit() {
+        let bound_types = bound_to_sizes_and_weights();
+        let mut number = predicate(&["size"]);
+        number.outputs = vec![output("passes", SimpleType::single(TypeKind::Number))];
+        assert!(on_row().verify_fit(&number, &bound_types).is_err());
+        let mut two = predicate(&["size"]);
+        two.outputs
+            .push(output("also", SimpleType::single(TypeKind::Bool)));
+        assert!(on_row().verify_fit(&two, &bound_types).is_err());
+    }
+
+    /// Before a Table is wired, its row is unknown: any function reading
+    /// single values fits, one taking a whole image does not.
+    #[test]
+    fn an_unbound_row_takes_any_single_value() {
+        let unbound = BoundTypes::default();
+        on_row()
+            .verify_fit(&predicate(&["anything"]), &unbound)
+            .unwrap();
+        let mut image = predicate(&[]);
+        image.inputs.push(InputSlot::new(InputSlotContract::new(
+            id("image"),
+            SimpleType::IMAGE,
+            Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+        )));
+        assert!(on_row().verify_fit(&image, &unbound).is_err());
+    }
+
+    #[test]
+    fn a_transition_fits_only_a_transition() {
+        let part = |slot: InputSlot, part: ArchetypePart| InputSlot {
+            contract: slot.contract.with_role(Role::Archetype(part)),
+            ..slot
+        };
+        let image_input = |name: &str| {
+            InputSlot::new(InputSlotContract::new(
+                id(name),
+                SimpleType::IMAGE,
+                Accepts::only(Encoding::SRGB_U8_STRAIGHT),
+            ))
+        };
+        let modifier = Interface {
+            inputs: vec![part(image_input("from"), ArchetypePart::ModifierInput)],
+            outputs: vec![OutputSlot::new(
+                OutputSlotContract::new(id("image"), SimpleType::IMAGE, Produces::AtRuntime)
+                    .with_role(Role::Archetype(ArchetypePart::ModifierOutput)),
+            )],
+            functions: Vec::new(),
+        };
+        let transition = Interface {
+            inputs: vec![
+                part(image_input("from"), ArchetypePart::TransitionFrom),
+                part(image_input("to"), ArchetypePart::TransitionTo),
+                part(
+                    input("progress", TypeKind::Number),
+                    ArchetypePart::TransitionProgress,
+                ),
+            ],
+            outputs: vec![OutputSlot::new(
+                OutputSlotContract::new(id("image"), SimpleType::IMAGE, Produces::AtRuntime)
+                    .with_role(Role::Archetype(ArchetypePart::TransitionOutput)),
+            )],
+            functions: Vec::new(),
+        };
+        let constraint = FunctionConstraint::Archetype(Archetype::Transition);
+        let unbound = BoundTypes::default();
+        constraint.verify_fit(&transition, &unbound).unwrap();
+        assert!(constraint.verify_fit(&modifier, &unbound).is_err());
+    }
+
+    #[test]
+    fn a_function_slot_is_called_on_the_rows_of_a_generic_input() {
+        filter().verify().unwrap();
+        let mut not_generic = filter();
+        not_generic.functions = vec![FunctionSlot::new(
+            id("predicate"),
+            FunctionConstraint::OnRow {
+                table: id("kept"),
+                gives: Vec::new(),
+            },
+        )];
+        assert!(not_generic.verify().is_err());
+        let mut same_id = filter();
+        same_id.functions = vec![FunctionSlot::new(id("table"), on_row())];
+        assert!(same_id.verify().is_err());
+    }
+}

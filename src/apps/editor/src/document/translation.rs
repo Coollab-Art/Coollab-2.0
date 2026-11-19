@@ -88,6 +88,7 @@ impl Document {
                     .filter(|pin| pin.side == Side::Input)
                     .map(|pin| pin.path.clone())
                     .collect(),
+                picks: node.payload.picks().clone(),
             })
             .collect();
 

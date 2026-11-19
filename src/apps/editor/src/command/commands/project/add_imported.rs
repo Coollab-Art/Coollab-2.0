@@ -40,7 +40,7 @@ impl Command for AddImported {
                 ctx.apply(Edit::AddNode {
                     id,
                     scene: place_at.scene,
-                    authored: AuthoredNode::Scene(SceneNode { scene: *scene }),
+                    authored: AuthoredNode::Scene(SceneNode::new(*scene)),
                     pos: place_at.at + egui::vec2(index as f32 * SPACING, 0.0),
                 })?;
                 nodes.push(id);
