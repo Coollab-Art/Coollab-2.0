@@ -36,9 +36,10 @@ use crate::document::{AssetId, Document, SceneId};
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::FileSource;
+use runtime::operations::csv_cell_encoding;
 use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
-use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, TableRows, TableSource};
+use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, TableRows, TableSource, column_type};
 use utils::{Result, ResultExt, user_error};
 
 /// The authored table at `scene`.
@@ -132,15 +133,19 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
     }
 }
 
-/// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]).
-fn require_column_kind(kind: TypeKind) -> Availability {
-    match COLUMN_KINDS.contains(&kind) {
-        true => Availability::Available,
-        false => Availability::Unavailable {
+/// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]),
+/// with alpha `with_alpha`.
+fn require_column_type(kind: TypeKind, with_alpha: bool) -> Availability {
+    if !COLUMN_KINDS.contains(&kind) {
+        return Availability::Unavailable {
             reason: format!(
                 "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"
             ),
-        },
+        };
+    }
+    match csv_cell_encoding(&column_type(kind, with_alpha)) {
+        Ok(_) => Availability::Available,
+        Err(error) => Availability::from(&error),
     }
 }
 

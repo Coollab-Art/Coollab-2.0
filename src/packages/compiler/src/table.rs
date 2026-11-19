@@ -7,8 +7,9 @@ use crate::data_graph::{DataGraph, DataNode, DynOutputNode, ErasedDataNode, Type
 use crate::ir::{DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnLoadFile, DtnParseCsv, IrGraph};
 use crate::load_file::load_and_decode_dyn;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use runtime::operations::csv_column_ids;
 use runtime::operations::prelude::{DataType, DtyPath};
-use slots::{Bundle, Member, SlotType};
+use slots::{Bundle, Member, SlotId, SlotType};
 use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -59,10 +60,13 @@ impl TypedDataNode for DtnLoadCsv {
         parse.label = self.label.clone();
         let no_row = {
             let mut header = parse
-                .table()
-                .members()
+                .schema()
                 .iter()
-                .map(|member| member.id.as_str())
+                .map(|column| csv_column_ids(&column.id, &column.encoding))
+                .collect::<Result<Vec<_>>>()?
+                .concat()
+                .iter()
+                .map(SlotId::as_str)
                 .collect::<Vec<_>>()
                 .join(",");
             header.push('\n');

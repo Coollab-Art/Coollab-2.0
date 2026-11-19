@@ -61,6 +61,7 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                 scene,
                 name: "column".to_owned(),
                 kind: TypeKind::Number,
+                with_alpha: false,
             });
         }
         if ui.button("Export as CSV...").clicked() {
@@ -127,6 +128,8 @@ fn show_header(
         column: slot_id.clone(),
         name,
         kind,
+        // Only a colour has alpha: retyped, a column drops it.
+        with_alpha: column.with_alpha && kind == TypeKind::SdrColor,
         role,
     };
     ui.menu_button(&column.name, |ui| {

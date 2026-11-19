@@ -13,7 +13,7 @@ use crate::test_harness::TestEditor;
 use ::table::{AuthoredTable, CsvCells};
 use coollab_scenes::FileSource;
 use egui::Pos2;
-use slots::{SlotId, SlotType, TypeKind};
+use slots::{ElementRole, Role, SlotId, SlotType, TypeKind};
 use utils::AlreadyExists;
 
 /// Makes a table, its UiNode placed and selected, and answers its scene.
@@ -70,6 +70,12 @@ fn id(id: &str) -> SlotId {
 
 /// Imports a CSV of `text` and answers its scene.
 fn import_csv(editor: &mut TestEditor, text: &str) -> SceneId {
+    import_csv_placed(editor, text, None)
+}
+
+/// Imports a CSV of `text`, a UiNode placed for it at `place_at`, and
+/// answers its scene.
+fn import_csv_placed(editor: &mut TestEditor, text: &str, place_at: Option<PlaceAt>) -> SceneId {
     let picked = tempfile::tempdir().unwrap();
     let path = picked.path().join("words.csv");
     std::fs::write(&path, text).unwrap();
@@ -77,7 +83,7 @@ fn import_csv(editor: &mut TestEditor, text: &str) -> SceneId {
         .run_command(project::Import {
             paths: vec![path],
             large_files: None,
-            place_at: None,
+            place_at,
         })
         .unwrap();
     editor.settle();
@@ -170,6 +176,7 @@ fn a_column_added_changes_the_schema() {
             scene,
             name: "Size".to_owned(),
             kind: TypeKind::Integer,
+            with_alpha: false,
         })
         .unwrap();
     editor.settle();
@@ -182,6 +189,7 @@ fn a_column_added_changes_the_schema() {
             column: id("size"),
             name: "count".to_owned(),
             kind: TypeKind::Number,
+            with_alpha: false,
             role: None,
         })
         .unwrap();
@@ -210,6 +218,7 @@ fn a_name_two_columns_share_is_told_apart_when_read() {
             scene,
             name: "x".to_owned(),
             kind: TypeKind::Number,
+            with_alpha: false,
         })
         .unwrap();
     assert_eq!(interface_columns(&editor, scene), ["x", "y", "x_2"]);
@@ -322,6 +331,56 @@ fn a_table_is_exported_as_a_csv() {
     editor.settle();
     let exported = CsvCells::parse(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(exported.cell(0, &id("weight")), Some("4"));
+}
+
+/// `position x`, `position y` are one column of vectors, playing the
+/// position role, read from the file as from the document; exported, they
+/// are two columns again.
+#[test]
+fn components_merge_into_one_column_read_from_the_file_or_the_document() {
+    const CSV: &str = "name,position x,position y\nstar,1,2.5\nmoon,-3,4\n";
+    let mut editor = TestEditor::new();
+    let place_at = PlaceAt {
+        scene: editor.shown_scene(),
+        at: Pos2::ZERO,
+    };
+    let scene = import_csv_placed(&mut editor, CSV, Some(place_at));
+    let compiles = editor.compiles_ended();
+    assert!(compiles > 0, "the preview reads the file");
+    let position = |editor: &TestEditor| {
+        let interface = editor.document().interface(scene).unwrap();
+        let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
+            panic!("a Table is a Bundle");
+        };
+        let member = bundle
+            .members()
+            .iter()
+            .find(|member| member.id == id("position"))
+            .unwrap()
+            .clone();
+        (member.slot_type, member.role)
+    };
+    let merged = (
+        SlotType::Simple(::table::column_type(TypeKind::Vector2, false)),
+        Some(Role::Element(ElementRole::Position)),
+    );
+    assert_eq!(position(&editor), merged);
+
+    editor.run_command(table::MakeEditable { scene }).unwrap();
+    editor.settle();
+    assert_eq!(position(&editor), merged);
+    assert_eq!(cell(&editor, scene, 1, "position"), "-3 4");
+
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("export.csv");
+    editor
+        .run_command(table::ExportCsv {
+            scene,
+            path: path.clone(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), CSV);
 }
 
 /// The project holds the table's cells: they are there again after a

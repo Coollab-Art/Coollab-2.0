@@ -39,13 +39,13 @@ impl DtnReadTable {
             .iter()
             .zip(columns)
             .map(|(member, (id, name))| {
-                let kind = member.slot_type.column_kind().with_internal_context(|| {
+                let column = member.slot_type.column_type().with_internal_context(|| {
                     format!("`{}`, a member of a Table, is not a column", member.id)
                 })?;
                 Ok(TableColumn {
                     id: *id,
                     name: name.clone(),
-                    encoding: csv_cell_encoding(kind)
+                    encoding: csv_cell_encoding(column)
                         .with_context(|| format!("in the column `{}`", member.id))?,
                 })
             })

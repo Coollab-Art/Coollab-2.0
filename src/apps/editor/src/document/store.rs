@@ -7,7 +7,7 @@
 //! keyed by `PinAddress::key`. A scene read from a file
 //! holds its source, with its files located at assets, as one value, which
 //! an update replaces whole. An authored table holds a map of its columns
-//! keyed by id - each a map of its name, kind, role and rank - with a movable
+//! keyed by id - each a map of its name, kind, alpha, role and rank - with a movable
 //! list of their ids for their order, and a map of its rows keyed by id -
 //! each a map of its cells keyed by column id, as text - with a movable list
 //! for their order: a cell edit sets one key, so two people editing one
@@ -73,6 +73,7 @@ const COLUMN_ORDER: &str = "column_order";
 const ROWS: &str = "rows";
 const ROW_ORDER: &str = "row_order";
 const ROLE: &str = "role";
+const WITH_ALPHA: &str = "with_alpha";
 
 /// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
@@ -165,6 +166,8 @@ pub(super) struct ColumnFields {
     name: String,
     kind: TypeKind,
     #[serde(default)]
+    with_alpha: bool,
+    #[serde(default)]
     role: Option<Role>,
     #[serde(default)]
     created: u64,
@@ -175,6 +178,7 @@ impl ColumnFields {
         Self {
             name: column.name.clone(),
             kind: column.kind,
+            with_alpha: column.with_alpha,
             role: column.role.clone(),
             created: column.created,
         }
@@ -360,8 +364,8 @@ pub(super) fn add_column(doc: &LoroDoc, scene: SceneId, column: &Column, at: usi
     insert_column(&columns, &order, column, at)
 }
 
-/// The name, kind and role of `column`, each its own field, so two people
-/// changing two of them both keep theirs.
+/// The name, kind, alpha and role of `column`, each its own field, so two
+/// people changing two of them both keep theirs.
 pub(super) fn set_column(doc: &LoroDoc, scene: SceneId, column: &Column) -> Result<()> {
     let (columns, _) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
@@ -370,6 +374,8 @@ pub(super) fn set_column(doc: &LoroDoc, scene: SceneId, column: &Column) -> Resu
     map.insert(NAME, column.name.as_str())
         .internal_context(context)?;
     map.insert(KIND, to_loro(&column.kind)?)
+        .internal_context(context)?;
+    map.insert(WITH_ALPHA, column.with_alpha)
         .internal_context(context)?;
     map.insert(ROLE, to_loro(&column.role)?)
         .internal_context(context)
@@ -492,6 +498,7 @@ fn authored_table(
                     id: key.parse()?,
                     name: fields.name,
                     kind: fields.kind,
+                    with_alpha: fields.with_alpha,
                     role: fields.role,
                     created: fields.created,
                 })

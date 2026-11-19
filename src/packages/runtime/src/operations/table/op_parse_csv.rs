@@ -1,4 +1,4 @@
-use super::csv_reading::CsvRows;
+use super::csv_reading::{CsvRows, csv_column_ids};
 use super::parsed_cells::ParsedCells;
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
@@ -6,8 +6,10 @@ use slots::SlotId;
 
 /// Parses a CSV file's bytes into a Table: one column per column of
 /// `schema`, in its order, each read from the CSV column whose header
-/// gives its id ([`CsvRows`]), so the file's columns may come in any
-/// order and the ones no column reads are left out. The schema is fixed
+/// gives its id ([`CsvRows`]) - a vector's or a colour's from one CSV
+/// column per component ([`super::csv_column_ids`]) - so the file's
+/// columns may come in any order and the ones no column reads are left
+/// out. The schema is fixed
 /// when compiling; a changed file is read again by its version, with no
 /// recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
@@ -68,41 +70,53 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
     let mut columns = schema
         .iter()
         .map(|column| {
-            let csv_position = header_ids
-                .iter()
-                .position(|id| *id == column.id)
-                .with_context(|| format!("the CSV has no column `{}`", column.id))
-                .fix(format!("add a column whose header is `{}`", column.id))?;
-            Ok((csv_position, column, ParsedCells::of(column.encoding)?))
+            let csv_positions = csv_column_ids(&column.id, &column.encoding)?
+                .into_iter()
+                .map(|csv_id| {
+                    header_ids
+                        .iter()
+                        .position(|id| *id == csv_id)
+                        .with_context(|| format!("the CSV has no column `{csv_id}`"))
+                        .fix(format!("add a column whose header is `{csv_id}`"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            Ok((csv_positions, column, ParsedCells::of(column.encoding)?))
         })
         .collect::<Result<Vec<_>>>()?;
     while let Some((row, record)) = csv.next_row()? {
-        for (csv_position, column, cells) in &mut columns {
-            let cell = record.get(*csv_position).with_internal_context(|| {
-                format!("row {row} has no cell in the column `{}`", column.id)
+        for (csv_positions, column, cells) in &mut columns {
+            // A cell has 4 components at most: no allocation per cell.
+            let mut parts = [""; 4];
+            for (part, &csv_position) in parts.iter_mut().zip(csv_positions.iter()) {
+                *part = record.get(csv_position).with_internal_context(|| {
+                    format!("row {row} has no cell in the column `{}`", column.id)
+                })?;
+            }
+            let parts = parts.get(..csv_positions.len()).with_internal_context(|| {
+                format!("the column `{}` has more than 4 components", column.id)
             })?;
             cells
-                .push(cell)
+                .push_components(parts)
                 .with_context(|| format!("row {row}, column `{}`", column.id))?;
         }
     }
-    Ok(columns
+    columns
         .into_iter()
         .zip(keys)
         .map(|((_, _, cells), key)| cells.into_buffer(key))
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::csv_cell_encoding;
     use super::*;
-    use slots::TypeKind;
+    use slots::{SimpleType, TypeKind};
 
     fn column(id: &str, kind: TypeKind) -> CsvColumn {
         CsvColumn {
             id: SlotId::new(id).unwrap(),
-            encoding: csv_cell_encoding(kind).unwrap(),
+            encoding: csv_cell_encoding(&SimpleType::single(kind)).unwrap(),
         }
     }
 
@@ -196,5 +210,50 @@ mod tests {
         let columns = parse(csv, &[column("word", TypeKind::Text)]).unwrap();
         let words: Vec<&str> = columns[0].texts().unwrap().iter().collect();
         assert_eq!(words, ["star", "42", ""]);
+    }
+
+    /// Whatever the components' order in the file, or how their headers
+    /// spell them.
+    #[test]
+    fn a_vector_column_is_read_from_a_column_per_component() {
+        let csv = "Position.Y,name,position x\n2,star,1\n-4,moon,3.5\n";
+        let columns = parse(csv, &[column("position", TypeKind::Vector2)]).unwrap();
+        assert_eq!(
+            columns[0].elements::<[f64; 2]>().unwrap(),
+            [[1.0, 2.0], [3.5, -4.0]]
+        );
+    }
+
+    #[test]
+    fn a_colour_column_holds_its_alpha_only_when_declared_with_it() {
+        let csv = "color r,color g,color b,color a\n1,0.5,0,0.25\n";
+        let opaque = column("color", TypeKind::SdrColor);
+        let straight = CsvColumn {
+            encoding: csv_cell_encoding(&SimpleType::single(TypeKind::SdrColor).with_alpha())
+                .unwrap(),
+            ..opaque.clone()
+        };
+        let columns = parse(csv, &[opaque, straight]).unwrap();
+        assert_eq!(
+            columns[0].elements::<OpaqueSrgbF64>().unwrap(),
+            [OpaqueSrgbF64([1.0, 0.5, 0.0])]
+        );
+        assert_eq!(
+            columns[1].elements::<StraightSrgbF64>().unwrap(),
+            [StraightSrgbF64([1.0, 0.5, 0.0, 0.25])]
+        );
+    }
+
+    #[test]
+    fn a_colour_component_outside_0_to_1_is_a_user_error() {
+        let error =
+            parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::SdrColor)]).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
+    #[test]
+    fn a_vector_missing_a_component_column_is_an_error() {
+        let csv = "position x,position y\n1,2\n";
+        assert!(parse(csv, &[column("position", TypeKind::Vector3)]).is_err());
     }
 }

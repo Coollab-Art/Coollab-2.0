@@ -695,6 +695,7 @@ mod tests {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind: slots::TypeKind::Number,
+            with_alpha: false,
             role: None,
             created,
         }

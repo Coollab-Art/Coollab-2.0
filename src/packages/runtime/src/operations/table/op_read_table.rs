@@ -94,9 +94,9 @@ fn read_table(
                         })?;
                     }
                 }
-                None => parsed.push_initial(cells.row_count),
+                None => parsed.push_initial(cells.row_count)?,
             }
-            Ok(parsed.into_buffer(key))
+            parsed.into_buffer(key)
         })
         .collect()
 }
@@ -105,7 +105,7 @@ fn read_table(
 mod tests {
     use super::super::csv_cell_encoding;
     use super::*;
-    use slots::TypeKind;
+    use slots::{SimpleType, TypeKind};
 
     const WEIGHT: ColumnId = ColumnId::from_raw(1);
     const WORD: ColumnId = ColumnId::from_raw(2);
@@ -114,7 +114,7 @@ mod tests {
         TableColumn {
             id,
             name: id.to_string(),
-            encoding: csv_cell_encoding(kind).unwrap(),
+            encoding: csv_cell_encoding(&SimpleType::single(kind)).unwrap(),
         }
     }
 
@@ -163,5 +163,39 @@ mod tests {
         let cells = cells(&[(WEIGHT, &["1", "many"])]);
         let error = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
+    /// A vector's components are written in one cell, separated by spaces.
+    #[test]
+    fn a_vector_cell_holds_its_components_separated_by_spaces() {
+        let cells = cells(&[(WEIGHT, &[" 0.5  -1 ", "2 3"])]);
+        let columns = read(&cells, &[column(WEIGHT, TypeKind::Vector2)]).unwrap();
+        assert_eq!(
+            columns[0].elements::<[f64; 2]>().unwrap(),
+            [[0.5, -1.0], [2.0, 3.0]]
+        );
+    }
+
+    #[test]
+    fn a_vector_cell_of_too_few_components_is_a_user_error() {
+        let cells = cells(&[(WEIGHT, &["1 2"])]);
+        let error = read(&cells, &[column(WEIGHT, TypeKind::Vector3)]).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
+    /// Nobody wrote it: opaque black, not transparent.
+    #[test]
+    fn a_colour_nobody_wrote_has_an_alpha_of_1() {
+        let cells = cells(&[(WORD, &["star"])]);
+        let straight = TableColumn {
+            encoding: csv_cell_encoding(&SimpleType::single(TypeKind::SdrColor).with_alpha())
+                .unwrap(),
+            ..column(WEIGHT, TypeKind::SdrColor)
+        };
+        let columns = read(&cells, &[straight]).unwrap();
+        assert_eq!(
+            columns[0].elements::<StraightSrgbF64>().unwrap(),
+            [StraightSrgbF64([0.0, 0.0, 0.0, 1.0])]
+        );
     }
 }

@@ -165,12 +165,10 @@ impl SlotType {
             .map(SimpleType::kind)
     }
 
-    /// The kind of a column (a buffer), wrapped or not; `None` for any
-    /// other type.
-    pub fn column_kind(&self) -> Option<TypeKind> {
+    /// The type of a column (a buffer); `None` for any other type.
+    pub fn column_type(&self) -> Option<&SimpleType> {
         self.as_simple()
             .filter(|simple| simple.shape() == Shape::Buffer)
-            .map(|simple| *simple.kind())
     }
 
     /// Of any kind, wrapped or not.
@@ -811,7 +809,7 @@ impl Bundle {
     pub fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<Self> {
         if let Some(column) = columns
             .iter()
-            .find(|column| column.slot_type.column_kind().is_none())
+            .find(|column| column.slot_type.column_type().is_none())
         {
             return Err(user_error!(
                 "the column `{}` of a Table is not a buffer",
@@ -846,7 +844,7 @@ impl Bundle {
     pub fn columns(&self) -> impl Iterator<Item = &Member> {
         self.members
             .iter()
-            .filter(|member| member.slot_type.column_kind().is_some())
+            .filter(|member| member.slot_type.column_type().is_some())
     }
 
     /// Where the leaves of the member `id` sit among the Bundle's own

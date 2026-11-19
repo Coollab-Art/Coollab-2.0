@@ -27,10 +27,6 @@ impl DtnParseCsv {
         Ok(dtn_parse_csv_with_pins!({ label: None, table, schema }))
     }
 
-    pub(crate) fn table(&self) -> &Bundle {
-        &self.table
-    }
-
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![OutputPinSpec::new("output", self.data_type())]
@@ -46,7 +42,7 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
         .members()
         .iter()
         .map(|member| {
-            let kind = member.slot_type.column_kind().with_internal_context(|| {
+            let column = member.slot_type.column_type().with_internal_context(|| {
                 format!(
                     "`{}`, a member of a Table read from a CSV, is not a column",
                     member.id
@@ -54,7 +50,7 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
             })?;
             Ok(CsvColumn {
                 id: member.id.clone(),
-                encoding: csv_cell_encoding(kind)
+                encoding: csv_cell_encoding(column)
                     .with_context(|| format!("in the column `{}`", member.id))?,
             })
         })

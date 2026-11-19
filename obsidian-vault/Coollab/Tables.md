@@ -2,8 +2,7 @@ Tables as scenes, columns as keyed data: built in `256-Tables as Scenes.md`; an 
 
 ## Decided with the user, not built (to plan with the planner)
 
-- **A cell holds its column's type exactly** (vectors, colours), not the text it holds today, a vector cell `[0.5, 0.25]`. CSV stays import and export only; large data (a book's words) comes from linked or imported files parsed at load.
-- **A CSV import applies one rule, never proposes a schema to confirm**: the user fixes it later in the table view (that UI is not a priority). Headers `position x`, `position y`, `position z` merge into one vector column; also `position.x` / `position_x`, and `color r/g/b/a`. Two parts give a `Vector2`, or a `Position2D` when the stem plays the position role; three a `Vector3` / `Position3D`; `r/g/b(/a)` an `SdrColor`.
+- **A cell holds its column's type exactly** (vectors, colours), not the text it holds today (a vector's components separated by spaces, `0.5 0.25`). CSV stays import and export only; large data (a book's words) comes from linked or imported files parsed at load.
 
 ## Open
 
@@ -11,5 +10,7 @@ Tables as scenes, columns as keyed data: built in `256-Tables as Scenes.md`; an 
 - A split output keeps its own pin above its members (the plan said the members replace it), and recomposing deletes the members' wires rather than hiding them: the user decides.
 - No value can be typed on a member pin: an unwired value member stays at its default (`TODO(Slots)` in `ui_graph`'s `compose`), since a member has no editing spec. A table column has none either (`TODO(Tables)`: `ValueMetadata` is neither `Eq` nor `Hash`, which a scene source must be).
 - One pin per output on a scene node, so a scene with several outputs can be placed (the root still needs one output).
-- The plan's snapshot test of a table's position column feeding a draw waits for a vector column a CSV can express (the import rule above).
+- The plan's snapshot test of a table's position column feeding a draw: a CSV now expresses a vector column (`position x`, `position y` merge, the `table` crate's `proposal.rs`), a `Vector2` of 64-bit floats converting to `vec2<f32>` on upload; a `Vector3` waits for a padded element type (`TODO(Slots)` in `buffer_data`).
+- A merged `position` column is a `Vector2` / `Vector3` playing the position role, not the `Position2D` / `Position3D` once decided: a `Position*` encoding carries a unit (pixels or meters) a CSV does not say, and its buffers would need element types of their own. Keep it, or pick a unit?
+- Only a command's `with_alpha` (`table.add_column`, `table.set_column`) gives a colour column alpha, besides an import's `a`: the Table tab has no control for it.
 - Friction: the editor's command module `commands::table` and the scene-format crate `table` share a name, so callers alias the module (`table_commands`) or write `::table::`. Rename one (the crate `table_format`?) when it bites again.

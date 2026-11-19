@@ -1,4 +1,4 @@
-use super::{new_id, require_column_kind, require_table, table_of};
+use super::{new_id, require_column_type, require_table, table_of};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -20,9 +20,14 @@ pub struct AddColumn {
     pub scene: SceneId,
     /// What the user calls it: `"Word weight"`.
     pub name: String,
-    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"` or `"Text"`.
+    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
+    /// `"Vector2"`, `"Vector3"`, `"Vector4"` or `"SdrColor"`. A vector's or
+    /// a colour's cell holds its components separated by spaces (`0.5 1`).
     #[schemars(with = "String")]
     pub kind: TypeKind,
+    /// An `"SdrColor"`'s: its alpha after its red, green and blue.
+    #[serde(default)]
+    pub with_alpha: bool,
 }
 
 impl Command for AddColumn {
@@ -32,6 +37,7 @@ impl Command for AddColumn {
             id: ColumnId::from_raw(new_id()?),
             name: self.name,
             kind: self.kind,
+            with_alpha: self.with_alpha,
             role: None,
             created: table.next_created(),
         };
@@ -45,7 +51,7 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_column_kind(self.kind) {
+        match require_column_type(self.kind, self.with_alpha) {
             Availability::Available => require_table(ctx, self.scene),
             unavailable => unavailable,
         }

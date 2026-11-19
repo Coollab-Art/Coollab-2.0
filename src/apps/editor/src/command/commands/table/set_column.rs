@@ -1,4 +1,4 @@
-use super::{column_of, require_column, require_column_kind};
+use super::{column_of, require_column, require_column_type};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -23,9 +23,14 @@ pub struct SetColumn {
     pub column: SlotId,
     /// What the user calls it from now on: its name again keeps it.
     pub name: String,
-    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"` or `"Text"`.
+    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
+    /// `"Vector2"`, `"Vector3"`, `"Vector4"` or `"SdrColor"`. A vector's or
+    /// a colour's cell holds its components separated by spaces (`0.5 1`).
     #[schemars(with = "String")]
     pub kind: TypeKind,
+    /// An `"SdrColor"`'s: its alpha after its red, green and blue.
+    #[serde(default)]
+    pub with_alpha: bool,
     /// The part it plays in each row - `{"Element": "Position"}` - or none.
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Value>")]
@@ -37,6 +42,7 @@ impl Command for SetColumn {
         let column = Column {
             name: self.name,
             kind: self.kind,
+            with_alpha: self.with_alpha,
             role: self.role,
             ..column_of(ctx.document, self.scene, &self.column)?.clone()
         };
@@ -48,7 +54,7 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_column_kind(self.kind) {
+        match require_column_type(self.kind, self.with_alpha) {
             Availability::Available => require_column(ctx, self.scene, &self.column),
             unavailable => unavailable,
         }

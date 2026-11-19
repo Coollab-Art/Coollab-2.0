@@ -1,0 +1,351 @@
+//! The columns a CSV proposes, all editable once stored. One rule, with no
+//! schema to confirm: ids from the headers, Number where every cell is a
+//! number and Text otherwise, and the headers of a vector's or a colour's
+//! components merged into one column.
+
+use crate::ColumnDeclaration;
+use runtime::operations::{CsvRows, csv_cell_encoding, csv_column_ids, parse_float_cell};
+use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
+use strum::IntoEnumIterator;
+use utils::Result;
+
+/// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
+/// Headers `<stem><separator><component>` - `position x`, `Position.Y`,
+/// `position_z`, `positionW`, any case - merge into one column `<stem>`
+/// when its components are complete and every cell of theirs reads as
+/// one: `x y` a Vector2, `x y z` a Vector3, `x y z w` a Vector4, `r g b`
+/// an SdrColor, `r g b a` one with alpha. A header naming an element role
+/// (`position`, `color`, `colour`), merged or not, plays it.
+pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
+    let mut csv = CsvRows::read(bytes)?;
+    let headers: Vec<String> = csv.header().iter().map(str::to_owned).collect();
+    let ids = SlotId::normalized_distinct(headers.iter().map(String::as_str), &[]);
+    let mut merges = merges_of(&headers, &ids)?;
+    let number = Encoding::Number(FloatWidth::F64);
+    let mut is_numeric = vec![true; headers.len()];
+    let mut floats = Vec::new();
+    while let Some((_, record)) = csv.next_row()? {
+        for (cell, is_numeric) in record.iter().zip(&mut is_numeric) {
+            floats.clear();
+            *is_numeric &= parse_float_cell(&number, &[cell], &mut floats).is_ok();
+        }
+        merges.retain(|merge| {
+            let parts: Vec<&str> = merge
+                .positions
+                .iter()
+                .map(|&position| record.get(position).unwrap_or(""))
+                .collect();
+            floats.clear();
+            parse_float_cell(&merge.encoding, &parts, &mut floats).is_ok()
+        });
+    }
+    let mut columns = Vec::new();
+    for (position, (header, id)) in headers.iter().zip(ids).enumerate() {
+        let merge = merges
+            .iter()
+            .find(|merge| merge.positions.contains(&position));
+        match merge {
+            Some(merge) if merge.positions.iter().min() == Some(&position) => {
+                columns.push(declaration(
+                    merge.stem.clone(),
+                    &merge.label,
+                    &merge.encoding,
+                ));
+            }
+            // Declared where its merge's first CSV column is.
+            Some(_) => {}
+            None => {
+                let kind = match is_numeric.get(position) {
+                    Some(true) => TypeKind::Number,
+                    Some(false) | None => TypeKind::Text,
+                };
+                columns.push(ColumnDeclaration {
+                    role: element_role_named(&id),
+                    label: (header != id.as_str()).then(|| header.clone()),
+                    ..ColumnDeclaration::new(id, kind)
+                });
+            }
+        }
+    }
+    Ok(columns)
+}
+
+/// CSV columns that merge into one, if every cell of theirs reads as one.
+struct Merge {
+    stem: SlotId,
+    /// The stem as its headers write it.
+    label: String,
+    encoding: Encoding,
+    /// Of its components' CSV columns, in its components' order.
+    positions: Vec<usize>,
+}
+
+/// What a merge can make, tried in this order for each stem: the longest
+/// set of components first, and a stem merges once.
+fn merged_types() -> [SimpleType; 5] {
+    [
+        SimpleType::single(TypeKind::Vector4),
+        SimpleType::single(TypeKind::Vector3),
+        SimpleType::single(TypeKind::Vector2),
+        SimpleType::single(TypeKind::SdrColor).with_alpha(),
+        SimpleType::single(TypeKind::SdrColor),
+    ]
+}
+
+/// The merges the header allows, before reading the cells: for each stem a
+/// header id ends in a component after (`position` of `position_x`), the
+/// first of [`merged_types`] whose every component's id is a header's -
+/// under a stem no other header has as its id, which would collide.
+fn merges_of(headers: &[String], ids: &[SlotId]) -> Result<Vec<Merge>> {
+    let mut stems: Vec<&str> = Vec::new();
+    for id in ids {
+        if let Some((stem, component)) = id.as_str().rsplit_once('_')
+            && matches!(component, "x" | "y" | "z" | "w" | "r" | "g" | "b" | "a")
+            && !stems.contains(&stem)
+        {
+            stems.push(stem);
+        }
+    }
+    let mut merges = Vec::new();
+    for stem in stems {
+        let Ok(stem) = SlotId::new(stem) else {
+            continue;
+        };
+        if ids.contains(&stem) {
+            continue;
+        }
+        for merged_type in merged_types() {
+            let encoding = csv_cell_encoding(&merged_type)?;
+            let positions: Option<Vec<usize>> = csv_column_ids(&stem, &encoding)?
+                .iter()
+                .map(|component| ids.iter().position(|id| id == component))
+                .collect();
+            if let Some(positions) = positions
+                && let Some(first) = positions.first().and_then(|&first| headers.get(first))
+            {
+                merges.push(Merge {
+                    label: stem_of(first).to_owned(),
+                    stem,
+                    encoding,
+                    positions,
+                });
+                break;
+            }
+        }
+    }
+    Ok(merges)
+}
+
+/// `header` without its component and the separator before it: `Position`
+/// of `Position.X`.
+fn stem_of(header: &str) -> &str {
+    let is_separator = |character: char| !character.is_ascii_alphanumeric();
+    let header = header.trim_end_matches(is_separator);
+    let component_start = header
+        .char_indices()
+        .next_back()
+        .map_or(0, |(start, _)| start);
+    header[..component_start].trim_end_matches(is_separator)
+}
+
+/// A column `id` of `encoding`, labelled `label` when it is not `id`.
+fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaration {
+    ColumnDeclaration {
+        with_alpha: encoding.has_alpha(),
+        role: element_role_named(&id),
+        label: (label != id.as_str()).then(|| label.to_owned()),
+        ..ColumnDeclaration::new(id, encoding.kind())
+    }
+}
+
+/// The element role whose name `id` is, British spellings included.
+fn element_role_named(id: &SlotId) -> Option<Role> {
+    let id = match id.as_str() {
+        "colour" => "color",
+        id => id,
+    };
+    ElementRole::iter()
+        .find(|role| role.slot_id().as_str() == id)
+        .map(Role::Element)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn columns(csv: &str) -> Vec<ColumnDeclaration> {
+        propose_columns(csv.as_bytes()).unwrap()
+    }
+
+    /// Each column's id, kind and alpha.
+    fn shapes(csv: &str) -> Vec<(String, TypeKind, bool)> {
+        columns(csv)
+            .into_iter()
+            .map(|column| (column.id.to_string(), column.kind, column.with_alpha))
+            .collect()
+    }
+
+    fn shape(id: &str, kind: TypeKind) -> (String, TypeKind, bool) {
+        (id.to_owned(), kind, false)
+    }
+
+    #[test]
+    fn ids_come_from_the_headers_kept_apart_when_they_collide() {
+        let ids: Vec<String> = columns("Word Weight,word_weight,  Count \n1,2,3\n")
+            .into_iter()
+            .map(|column| column.id.to_string())
+            .collect();
+        assert_eq!(ids, ["word_weight", "word_weight_2", "count"]);
+    }
+
+    /// The header stays the column's label, so the user still sees it.
+    #[test]
+    fn a_header_that_is_not_an_id_becomes_the_label() {
+        let columns = columns("Word Weight,count\n1,2\n");
+        assert_eq!(columns[0].label.as_deref(), Some("Word Weight"));
+        assert_eq!(columns[1].label, None);
+    }
+
+    #[test]
+    fn a_column_is_a_number_only_when_every_cell_is_one() {
+        let kinds: Vec<TypeKind> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
+            .into_iter()
+            .map(|column| column.kind)
+            .collect();
+        assert_eq!(kinds, [TypeKind::Text, TypeKind::Number, TypeKind::Text]);
+    }
+
+    #[test]
+    fn a_header_naming_an_element_role_plays_it() {
+        let roles: Vec<Option<Role>> = columns("Color,ID,weight,colour\n1,2,3,4\n")
+            .into_iter()
+            .map(|column| column.role)
+            .collect();
+        let color = Some(Role::Element(ElementRole::Color));
+        assert_eq!(roles, [color.clone(), None, None, color]);
+    }
+
+    #[test]
+    fn a_complete_set_of_components_merges_into_a_vector() {
+        assert_eq!(
+            shapes("p x,p y,q x,q y,q z,s x,s y,s z,s w\n1,2,3,4,5,6,7,8,9\n"),
+            [
+                shape("p", TypeKind::Vector2),
+                shape("q", TypeKind::Vector3),
+                shape("s", TypeKind::Vector4)
+            ]
+        );
+    }
+
+    #[test]
+    fn any_separator_and_case_merges() {
+        assert_eq!(
+            shapes("a.x,a.y,B_X,B_Y,cX,cY\n1,2,3,4,5,6\n"),
+            [
+                shape("a", TypeKind::Vector2),
+                shape("b", TypeKind::Vector2),
+                shape("c", TypeKind::Vector2)
+            ]
+        );
+    }
+
+    /// Its stem as written stays its label.
+    #[test]
+    fn a_merged_column_is_named_by_its_stem() {
+        let columns = columns("Target Position.X,Target Position.Y\n1,2\n");
+        assert_eq!(columns[0].id.as_str(), "target_position");
+        assert_eq!(columns[0].label.as_deref(), Some("Target Position"));
+    }
+
+    /// Wherever its components are, it sits where its first one was.
+    #[test]
+    fn components_merge_wherever_they_are() {
+        assert_eq!(
+            shapes("p y,name,p x\n1,star,2\n"),
+            [shape("p", TypeKind::Vector2), shape("name", TypeKind::Text)]
+        );
+    }
+
+    #[test]
+    fn an_incomplete_set_does_not_merge() {
+        assert_eq!(
+            shapes("p x,q x,q z\n1,2,3\n"),
+            [
+                shape("p_x", TypeKind::Number),
+                shape("q_x", TypeKind::Number),
+                shape("q_z", TypeKind::Number)
+            ]
+        );
+    }
+
+    #[test]
+    fn components_without_a_stem_do_not_merge() {
+        assert_eq!(
+            shapes("x,y\n1,2\n"),
+            [shape("x", TypeKind::Number), shape("y", TypeKind::Number)]
+        );
+    }
+
+    #[test]
+    fn components_whose_cells_are_not_all_numbers_do_not_merge() {
+        assert_eq!(
+            shapes("p x,p y\n1,2\n3,n/a\n"),
+            [shape("p_x", TypeKind::Number), shape("p_y", TypeKind::Text)]
+        );
+    }
+
+    /// The column would collide with the header's own.
+    #[test]
+    fn a_stem_another_header_is_named_does_not_merge() {
+        assert_eq!(
+            shapes("p,p x,p y\n1,2,3\n"),
+            [
+                shape("p", TypeKind::Number),
+                shape("p_x", TypeKind::Number),
+                shape("p_y", TypeKind::Number)
+            ]
+        );
+    }
+
+    #[test]
+    fn red_green_blue_merge_into_a_colour_with_alpha_when_it_has_one() {
+        assert_eq!(
+            shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
+            [
+                shape("tint", TypeKind::SdrColor),
+                ("c".to_owned(), TypeKind::SdrColor, true)
+            ]
+        );
+    }
+
+    /// What a colour reads: a CSV's 0-255 colours stay numbers.
+    #[test]
+    fn red_green_blue_outside_0_to_1_do_not_merge() {
+        assert_eq!(
+            shapes("c r,c g,c b\n255,0,0\n"),
+            [
+                shape("c_r", TypeKind::Number),
+                shape("c_g", TypeKind::Number),
+                shape("c_b", TypeKind::Number)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_merged_column_plays_the_role_its_stem_names_only() {
+        let roles: Vec<Option<Role>> = columns(
+            "position x,position y,colour r,colour g,colour b,offset x,offset y\n0,0,0,0,0,0,0\n",
+        )
+        .into_iter()
+        .map(|column| column.role)
+        .collect();
+        assert_eq!(
+            roles,
+            [
+                Some(Role::Element(ElementRole::Position)),
+                Some(Role::Element(ElementRole::Color)),
+                None
+            ]
+        );
+    }
+}

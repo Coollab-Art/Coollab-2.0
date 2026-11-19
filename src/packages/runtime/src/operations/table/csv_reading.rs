@@ -1,14 +1,143 @@
 use crate::prelude::*;
-use slots::{IntWidth, TypeKind};
+use slots::{IntWidth, SimpleType, SlotId, TypeKind};
+use std::ops::RangeInclusive;
 
-/// How a parsed cell of a CSV column of `kind` is stored. Errs on a kind a
-/// CSV column can't hold yet.
-pub fn csv_cell_encoding(kind: TypeKind) -> Result<Encoding> {
-    match kind {
-        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F64)),
-        TypeKind::Integer => Ok(Encoding::Integer(IntWidth::I64)),
-        TypeKind::Text => Ok(Encoding::Text),
-        kind => Err(unsupported_error!("a CSV column of {kind:?}")),
+/// How a parsed cell of a Table's column of type `column` is stored, its
+/// shape aside. Errs on a type a column can't hold yet.
+pub fn csv_cell_encoding(column: &SimpleType) -> Result<Encoding> {
+    let with_alpha = column.wrappers().with_alpha;
+    let encoding = match column.kind() {
+        TypeKind::Number => Encoding::Number(FloatWidth::F64),
+        TypeKind::Integer => Encoding::Integer(IntWidth::I64),
+        TypeKind::Text => Encoding::Text,
+        TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
+        TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
+        TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
+        // What a CSV's colours usually are, as a picker shows them.
+        TypeKind::SdrColor => {
+            return Ok(Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: match with_alpha {
+                    true => AlphaEncoding::Straight,
+                    false => AlphaEncoding::Opaque,
+                },
+            });
+        }
+        kind => return Err(unsupported_error!("a Table's column of {kind:?}")),
+    };
+    match with_alpha {
+        true => Err(unsupported_error!(
+            "a Table's column of {:?} with alpha",
+            column.kind()
+        )),
+        false => Ok(encoding),
+    }
+}
+
+/// The names of the components a cell stored as `encoding` holds, each
+/// read from a CSV column of its own (`position x`, `position y`); `None`
+/// for a cell of one value, read from one CSV column.
+pub fn csv_components(encoding: &Encoding) -> Option<&'static [&'static str]> {
+    match encoding {
+        Encoding::Vector2(_) => Some(&["x", "y"]),
+        Encoding::Vector3(_) => Some(&["x", "y", "z"]),
+        Encoding::Vector4(_) => Some(&["x", "y", "z", "w"]),
+        Encoding::SdrColor { alpha, .. } => match alpha.has_alpha() {
+            true => Some(&["r", "g", "b", "a"]),
+            false => Some(&["r", "g", "b"]),
+        },
+        _ => None,
+    }
+}
+
+/// The ids of the CSV columns a Table's column `id` stored as `encoding`
+/// reads: its own, or one per component, `<id>_<component>`
+/// ([`csv_components`]) - what a header `position x`, `Position.X` or
+/// `position_x` normalizes to.
+pub fn csv_column_ids(id: &SlotId, encoding: &Encoding) -> Result<Vec<SlotId>> {
+    match csv_components(encoding) {
+        Some(components) => components
+            .iter()
+            .map(|component| SlotId::new(format!("{id}_{component}")))
+            .collect(),
+        None => Ok(vec![id.clone()]),
+    }
+}
+
+/// What a cell stored as `encoding` that nobody wrote holds, as text: 0
+/// for each number but a colour's alpha, 1, and no text otherwise.
+pub fn initial_cell_text(encoding: &Encoding) -> &'static str {
+    match encoding {
+        Encoding::Number(_) | Encoding::Integer(_) => "0",
+        Encoding::Vector2(_) => "0 0",
+        Encoding::Vector3(_) => "0 0 0",
+        Encoding::Vector4(_) => "0 0 0 0",
+        Encoding::SdrColor { alpha, .. } => match alpha.has_alpha() {
+            true => "0 0 0 1",
+            false => "0 0 0",
+        },
+        _ => "",
+    }
+}
+
+/// The numbers a cell stored as `encoding` holds, `parts` one per component,
+/// appended to `floats`: what reading a CSV, an authored table and proposing
+/// a CSV's columns share, so they agree on what a cell holds. A user error
+/// on a part that is not a number, as many parts as components, or a
+/// colour's component outside [0, 1]; then nothing is appended. Errs on an
+/// encoding holding no float.
+pub fn parse_float_cell(encoding: &Encoding, parts: &[&str], floats: &mut Vec<f64>) -> Result<()> {
+    let (count, range) = float_cell_layout(encoding).with_internal_context(|| {
+        format!("a Table's cell stored as {encoding:?} is read as numbers")
+    })?;
+    if parts.len() != count {
+        return Err(user_error!(
+            "`{}` holds {} numbers, not {count}",
+            parts.join(" "),
+            parts.len()
+        )
+        .fix(format!(
+            "write {count} numbers in that cell, separated by spaces"
+        )));
+    }
+    let start = floats.len();
+    for part in parts {
+        let parsed = part
+            .trim()
+            .parse::<f64>()
+            .with_context(|| format!("`{part}` is not a number"))
+            .fix("write a number in that cell")
+            .and_then(|number| match &range {
+                Some(range) if !range.contains(&number) => Err(user_error!(
+                    "`{part}` is not between {} and {}, as a colour's components are",
+                    range.start(),
+                    range.end()
+                )
+                .fix("write each of the colour's components between 0 and 1")),
+                _ => Ok(number),
+            });
+        match parsed {
+            Ok(number) => floats.push(number),
+            Err(error) => {
+                floats.truncate(start);
+                return Err(error);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How many floats a cell stored as `encoding` holds, and the range each is
+/// in when it has one; `None` for a cell of no float.
+fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusive<f64>>)> {
+    match encoding {
+        Encoding::Number(_) => Some((1, None)),
+        Encoding::Vector2(_) | Encoding::Vector3(_) | Encoding::Vector4(_) => {
+            Some((csv_components(encoding)?.len(), None))
+        }
+        Encoding::SdrColor { .. } => Some((csv_components(encoding)?.len(), Some(0.0..=1.0))),
+        _ => None,
     }
 }
 

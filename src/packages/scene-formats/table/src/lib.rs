@@ -5,28 +5,31 @@
 //! authored in an app ([`AuthoredTable`]), so an edit to its cells is read
 //! again by the table's version with no recompile. A change to the schema
 //! recompiles. [`CsvCells`] is what importing a CSV reads and exporting a
-//! table writes.
+//! table writes. A CSV's columns `position x`, `position y` read as one
+//! column of vectors, `position` (`proposal.rs`), whichever way its rows
+//! are read.
 
 mod authored;
 mod cells;
+mod proposal;
 
-pub use authored::{AuthoredTable, Column, Row, RowId, initial_cell_text};
+pub use authored::{AuthoredTable, Column, Row, RowId};
 pub use cells::CsvCells;
 
 use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
-use runtime::operations::{CsvRows, csv_cell_encoding};
+use proposal::propose_columns;
+use runtime::operations::csv_cell_encoding;
 use runtime::{ColumnId, TableId};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    ArchetypePart, BundleContract, ElementRole, Interface, OutputSlot, OutputSlotContract,
-    Produces, Role, Shape, SimpleType, SlotId, SlotType, TypeKind,
+    ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
+    Shape, SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::path::Path;
-use strum::IntoEnumIterator;
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
@@ -49,8 +52,9 @@ pub struct TableSource<Location> {
 // existed reads as it was written.
 #[serde(untagged)]
 pub enum TableRows<Location> {
-    /// A CSV whose header gives each column its id (`CsvRows`), located as
-    /// its holder locates it.
+    /// A CSV whose header gives each column its id (`CsvRows`) - a vector's
+    /// or a colour's, one per component (`csv_column_ids`) - located as its
+    /// holder locates it.
     Csv(Location),
     /// The table `table` of the tables store (`runtime::AuthoredTables`),
     /// each of `columns` - a column's id, in the order of the source's
@@ -67,6 +71,9 @@ pub enum TableRows<Location> {
 pub struct ColumnDeclaration {
     pub id: SlotId,
     pub kind: TypeKind,
+    /// A colour's: its alpha beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub with_alpha: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
     /// The header or the name it was declared from, when it differs from
@@ -80,7 +87,24 @@ pub struct ColumnDeclaration {
 
 /// The kinds a column can be declared as, each of which a CSV holds
 /// (`csv_cell_encoding`).
-pub const COLUMN_KINDS: [TypeKind; 3] = [TypeKind::Number, TypeKind::Integer, TypeKind::Text];
+pub const COLUMN_KINDS: [TypeKind; 7] = [
+    TypeKind::Number,
+    TypeKind::Integer,
+    TypeKind::Text,
+    TypeKind::Vector2,
+    TypeKind::Vector3,
+    TypeKind::Vector4,
+    TypeKind::SdrColor,
+];
+
+/// A column's type: a buffer of `kind`, its alpha beside it `with_alpha`.
+pub fn column_type(kind: TypeKind, with_alpha: bool) -> SimpleType {
+    let column = SimpleType::shaped(kind, Shape::Buffer);
+    match with_alpha {
+        true => column.with_alpha(),
+        false => column,
+    }
+}
 
 impl<Location> TableSource<Location> {
     /// Whether it declares a column `id`.
@@ -146,18 +170,22 @@ impl ColumnDeclaration {
         Self {
             id,
             kind,
+            with_alpha: false,
             role: None,
             label: None,
         }
     }
 
+    pub fn column_type(&self) -> SimpleType {
+        column_type(self.kind, self.with_alpha)
+    }
+
     /// Errs on a kind a table column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
-        let contract = OutputSlotContract::new(
-            self.id.clone(),
-            SimpleType::shaped(self.kind, Shape::Buffer),
-            Produces::Fixed(csv_cell_encoding(self.kind)?),
-        );
+        let column_type = self.column_type();
+        let encoding = csv_cell_encoding(&column_type)?;
+        let contract =
+            OutputSlotContract::new(self.id.clone(), column_type, Produces::Fixed(encoding));
         Ok(match &self.role {
             Some(role) => contract.with_role(role.clone()),
             None => contract,
@@ -254,38 +282,6 @@ impl SceneFormat for TableSource<FileOnDisk> {
     }
 }
 
-/// The columns a CSV's header proposes, all editable once stored: ids from
-/// the headers ([`CsvRows`]), Number where every cell is a number and
-/// Text otherwise, and the element role whose name a header gives
-/// (`position`, `color`...).
-fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
-    let mut csv = CsvRows::read(bytes)?;
-    let mut is_numeric_column = vec![true; csv.header().len()];
-    while let Some((_, record)) = csv.next_row()? {
-        for (cell, is_numeric) in record.iter().zip(&mut is_numeric_column) {
-            *is_numeric &= cell.parse::<f64>().is_ok();
-        }
-    }
-    let headers = csv.header();
-    Ok(SlotId::normalized_distinct(headers, &[])
-        .into_iter()
-        .zip(headers)
-        .zip(is_numeric_column)
-        .map(|((id, header), is_numeric)| ColumnDeclaration {
-            role: ElementRole::iter()
-                .find(|role| role.slot_id() == id)
-                .map(Role::Element),
-            label: (header != id.as_str()).then(|| header.to_owned()),
-            kind: if is_numeric {
-                TypeKind::Number
-            } else {
-                TypeKind::Text
-            },
-            id,
-        })
-        .collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,41 +300,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ids_come_from_the_headers_kept_apart_when_they_collide() {
-        let ids: Vec<String> = columns("Word Weight,word_weight,  Count \n1,2,3\n")
-            .into_iter()
-            .map(|column| column.id.to_string())
-            .collect();
-        assert_eq!(ids, ["word_weight", "word_weight_2", "count"]);
-    }
-
-    /// The header stays the column's label, so the user still sees it.
-    #[test]
-    fn a_header_that_is_not_an_id_becomes_the_label() {
-        let columns = columns("Word Weight,count\n1,2\n");
-        assert_eq!(columns[0].label.as_deref(), Some("Word Weight"));
-        assert_eq!(columns[1].label, None);
-    }
-
-    #[test]
-    fn a_column_is_a_number_only_when_every_cell_is_one() {
-        let kinds: Vec<TypeKind> = columns("word,weight,mixed\nstar,1.5,2\nwars,-3,n/a\n")
-            .into_iter()
-            .map(|column| column.kind)
-            .collect();
-        assert_eq!(kinds, [TypeKind::Text, TypeKind::Number, TypeKind::Text]);
-    }
-
-    #[test]
-    fn a_header_naming_an_element_role_plays_it() {
-        let roles: Vec<Option<Role>> = columns("Color,ID,weight\n1,2,3\n")
-            .into_iter()
-            .map(|column| column.role)
-            .collect();
-        assert_eq!(roles, [Some(Role::Element(ElementRole::Color)), None, None]);
-    }
-
     fn column_ids(source: &TableSource<FileOnDisk>) -> (Vec<String>, usize) {
         let (interface, warnings) = source.interface().unwrap();
         let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
@@ -350,6 +311,34 @@ mod tests {
             .map(|member| member.id.to_string())
             .collect();
         (ids, warnings.len())
+    }
+
+    /// A linked CSV's components merge as an import's do.
+    #[test]
+    fn merged_components_are_one_member_of_the_table() {
+        let source = source(columns(
+            "position x,position y,c r,c g,c b,c a
+1,2,1,0,0,1
+",
+        ));
+        let (interface, warnings) = source.interface().unwrap();
+        assert!(warnings.is_empty());
+        let SlotType::Bundle { bundle, .. } = interface.outputs[0].contract.slot_type() else {
+            panic!("a Table is a Bundle");
+        };
+        let members = bundle.members();
+        assert_eq!(
+            members[0].slot_type,
+            SlotType::Simple(column_type(TypeKind::Vector2, false))
+        );
+        assert_eq!(
+            members[0].role,
+            Some(Role::Element(slots::ElementRole::Position))
+        );
+        assert_eq!(
+            members[1].slot_type,
+            SlotType::Simple(column_type(TypeKind::SdrColor, true))
+        );
     }
 
     #[test]

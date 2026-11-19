@@ -102,6 +102,35 @@ macro_rules! with_element_type {
                 type $element = [f32; 4];
                 $body
             }
+            // A Table's: on the CPU alone, since a shader has no 64-bit float.
+            Encoding::Vector2(FloatWidth::F64) => {
+                type $element = [f64; 2];
+                $body
+            }
+            Encoding::Vector3(FloatWidth::F64) => {
+                type $element = [f64; 3];
+                $body
+            }
+            Encoding::Vector4(FloatWidth::F64) => {
+                type $element = [f64; 4];
+                $body
+            }
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Opaque,
+            } => {
+                type $element = OpaqueSrgbF64;
+                $body
+            }
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Straight,
+            } => {
+                type $element = StraightSrgbF64;
+                $body
+            }
             Encoding::IntVector2(IntWidth::I32) => {
                 type $element = [i32; 2];
                 $body
@@ -148,7 +177,32 @@ impl_buffer_element! {
     [i32; 4] => Encoding::IntVector4(IntWidth::I32), made_of i32;
     [u32; 2] => Encoding::IntVector2(IntWidth::U32), made_of u32;
     [u32; 4] => Encoding::IntVector4(IntWidth::U32), made_of u32;
+    [f64; 2] => Encoding::Vector2(FloatWidth::F64), made_of f64;
+    [f64; 3] => Encoding::Vector3(FloatWidth::F64), made_of f64;
+    [f64; 4] => Encoding::Vector4(FloatWidth::F64), made_of f64;
+    OpaqueSrgbF64 => Encoding::SdrColor {
+        width: NormalizedWidth::F64,
+        space: ColorSpace::Srgb,
+        alpha: AlphaEncoding::Opaque,
+    }, made_of f64;
+    StraightSrgbF64 => Encoding::SdrColor {
+        width: NormalizedWidth::F64,
+        space: ColorSpace::Srgb,
+        alpha: AlphaEncoding::Straight,
+    }, made_of f64;
 }
+
+/// An sRGB colour without alpha, an element of a Table's column: a type of
+/// its own, since `[f64; 3]` is a `Vector3`'s.
+#[derive(Clone, Copy, PartialEq, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(transparent)]
+pub struct OpaqueSrgbF64(pub [f64; 3]);
+
+/// An sRGB colour, its alpha beside it, an element of a Table's column: a
+/// type of its own, since `[f64; 4]` is a `Vector4`'s.
+#[derive(Clone, Copy, PartialEq, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(transparent)]
+pub struct StraightSrgbF64(pub [f64; 4]);
 
 /// What one element stored as `encoding` takes, in a buffer on the CPU and
 /// in a shader's array alike. Errs on an encoding no buffer stores, a text
@@ -228,6 +282,16 @@ impl BufferData {
             encoding: T::ENCODING,
             content: BufferContent::Cpu(Arc::new(elements)),
         }
+    }
+
+    /// The elements of `encoding` in `bytes`: copied, since bytes are not
+    /// aligned for a wider type.
+    pub fn from_cpu_bytes(key: Key, encoding: Encoding, bytes: &[u8]) -> Result<Self> {
+        Ok(Self {
+            key,
+            encoding,
+            content: BufferContent::Cpu(elements_from_bytes(&encoding, bytes)?),
+        })
     }
 
     pub fn from_texts(key: Key, texts: TextColumn) -> Self {
@@ -599,6 +663,11 @@ mod tests {
         verify::<[i32; 4]>();
         verify::<[u32; 2]>();
         verify::<[u32; 4]>();
+        verify::<[f64; 2]>();
+        verify::<[f64; 3]>();
+        verify::<[f64; 4]>();
+        verify::<OpaqueSrgbF64>();
+        verify::<StraightSrgbF64>();
     }
 
     fn column(key: u8) -> BufferData {

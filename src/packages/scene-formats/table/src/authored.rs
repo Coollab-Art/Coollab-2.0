@@ -3,10 +3,11 @@
 //! one renames a column while the other adds a row. What the editor's
 //! document holds, and the tables store is filled from.
 
-use crate::{ColumnDeclaration, CsvCells, TableRows, TableSource};
+use crate::{ColumnDeclaration, CsvCells, TableRows, TableSource, column_type};
+use runtime::operations::{csv_cell_encoding, csv_components};
 use runtime::{ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
-use slots::{Role, SlotId, TypeKind};
+use slots::{Role, SimpleType, SlotId, TypeKind};
 use std::collections::BTreeMap;
 use utils::Result;
 
@@ -32,6 +33,9 @@ pub struct Column {
     pub name: String,
     #[schemars(with = "String")]
     pub kind: TypeKind,
+    /// A colour's: its alpha beside it.
+    #[serde(default)]
+    pub with_alpha: bool,
     #[schemars(with = "Option<serde_json::Value>")]
     pub role: Option<Role>,
     /// Its rank among the columns made in its table, ties broken by id: which
@@ -42,17 +46,24 @@ pub struct Column {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Row {
     pub id: RowId,
-    /// The cells written, by column, as text: a cell nobody wrote holds its
-    /// column's [`initial_cell_text`], and a cell of a column removed since
-    /// is ignored.
+    /// The cells written, by column, as text - a vector's or a colour's
+    /// components separated by spaces (`0.5 1`): a cell nobody wrote holds
+    /// its column's [`Column::initial_cell_text`], and a cell of a column
+    /// removed since is ignored.
     pub cells: BTreeMap<ColumnId, String>,
 }
 
-/// What a cell nobody wrote holds: a number column's 0, no text otherwise.
-pub fn initial_cell_text(kind: TypeKind) -> &'static str {
-    match kind {
-        TypeKind::Number | TypeKind::Integer => "0",
-        _ => "",
+impl Column {
+    pub fn column_type(&self) -> SimpleType {
+        column_type(self.kind, self.with_alpha)
+    }
+
+    /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
+    /// 1, no text otherwise.
+    pub fn initial_cell_text(&self) -> &'static str {
+        csv_cell_encoding(&self.column_type()).map_or("", |encoding| {
+            runtime::operations::initial_cell_text(&encoding)
+        })
     }
 }
 
@@ -82,6 +93,7 @@ impl AuthoredTable {
             .map(|(column, id)| ColumnDeclaration {
                 label: (column.name != id.as_str()).then(|| column.name.clone()),
                 kind: column.kind,
+                with_alpha: column.with_alpha,
                 role: column.role.clone(),
                 id,
             })
@@ -110,7 +122,7 @@ impl AuthoredTable {
     pub fn cell<'a>(row: &'a Row, column: &Column) -> &'a str {
         row.cells
             .get(&column.id)
-            .map_or(initial_cell_text(column.kind), String::as_str)
+            .map_or(column.initial_cell_text(), String::as_str)
     }
 
     /// What a column made next ranks.
@@ -144,8 +156,9 @@ impl AuthoredTable {
 
     /// The columns `declarations` read from `csv`, under ids `new_id` draws:
     /// each named by its label, or its id, and holding the cells of the CSV
-    /// column its id finds (`CsvCells::column_index`). The CSV's other
-    /// columns are left out.
+    /// column its id finds - a vector's or a colour's, of one CSV column per
+    /// component, joined by spaces (`CsvCells::column_indexes`). The CSV's
+    /// other columns are left out.
     pub fn from_csv(
         csv: &CsvCells,
         declarations: &[ColumnDeclaration],
@@ -161,10 +174,11 @@ impl AuthoredTable {
                     .clone()
                     .unwrap_or_else(|| declaration.id.to_string()),
                 kind: declaration.kind,
+                with_alpha: declaration.with_alpha,
                 role: declaration.role.clone(),
                 created,
             });
-            indexes.push(csv.column_index(&declaration.id));
+            indexes.push(csv.column_indexes(&declaration.id, &declaration.column_type()));
         }
         let rows = csv
             .rows()
@@ -173,7 +187,14 @@ impl AuthoredTable {
                 let cells = columns
                     .iter()
                     .zip(&indexes)
-                    .filter_map(|(column, index)| Some((column.id, texts.get((*index)?)?.clone())))
+                    .filter_map(|(column, indexes)| {
+                        let parts = indexes
+                            .as_ref()?
+                            .iter()
+                            .map(|&index| texts.get(index).map(String::as_str))
+                            .collect::<Option<Vec<_>>>()?;
+                        Some((column.id, parts.join(" ")))
+                    })
                     .collect();
                 Ok(Row {
                     id: RowId::from_raw(new_id()?),
@@ -184,12 +205,30 @@ impl AuthoredTable {
         Ok(Self { columns, rows })
     }
 
-    /// As a CSV, each column headed by its name.
+    /// As a CSV, each column headed by its name, a vector's or a colour's
+    /// as a column per component (`position x`, `position y`), which an
+    /// import merges back.
     pub fn to_csv(&self) -> Result<String> {
+        let components: Vec<Option<&[&str]>> = self
+            .columns
+            .iter()
+            .map(|column| {
+                csv_cell_encoding(&column.column_type())
+                    .ok()
+                    .and_then(|encoding| csv_components(&encoding))
+            })
+            .collect();
         let header = self
             .columns
             .iter()
-            .map(|column| column.name.clone())
+            .zip(&components)
+            .flat_map(|(column, components)| match components {
+                Some(components) => components
+                    .iter()
+                    .map(|component| format!("{} {component}", column.name))
+                    .collect(),
+                None => vec![column.name.clone()],
+            })
             .collect();
         let rows = self
             .rows
@@ -197,7 +236,20 @@ impl AuthoredTable {
             .map(|row| {
                 self.columns
                     .iter()
-                    .map(|column| Self::cell(row, column).to_owned())
+                    .zip(&components)
+                    .flat_map(|(column, components)| {
+                        let text = Self::cell(row, column);
+                        match components {
+                            Some(components) => {
+                                let mut parts = text.split_whitespace();
+                                components
+                                    .iter()
+                                    .map(|_| parts.next().unwrap_or("").to_owned())
+                                    .collect()
+                            }
+                            None => vec![text.to_owned()],
+                        }
+                    })
                     .collect()
             })
             .collect();
@@ -214,6 +266,7 @@ mod tests {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind,
+            with_alpha: false,
             role: None,
             created,
         }
@@ -284,10 +337,8 @@ mod tests {
             .into_iter()
             .zip(["Word Weight", "x", "X"])
             .map(|(id, header)| ColumnDeclaration {
-                id: SlotId::new(id).unwrap(),
-                kind: TypeKind::Number,
-                role: None,
                 label: (header != id).then(|| header.to_owned()),
+                ..ColumnDeclaration::new(SlotId::new(id).unwrap(), TypeKind::Number)
             })
             .collect();
         let mut next = 0;
@@ -307,5 +358,52 @@ mod tests {
             CsvCells::parse(table.to_csv().unwrap().as_bytes()).unwrap(),
             csv
         );
+    }
+
+    fn imported(text: &str) -> AuthoredTable {
+        let csv = CsvCells::parse(text.as_bytes()).unwrap();
+        let declarations = crate::proposal::propose_columns(text.as_bytes()).unwrap();
+        let mut next = 0;
+        AuthoredTable::from_csv(&csv, &declarations, || {
+            next += 1;
+            Ok(next)
+        })
+        .unwrap()
+    }
+
+    /// A vector's components, a CSV column each, are one cell, separated by
+    /// spaces; exported, a CSV column each again, which import as before.
+    #[test]
+    fn a_vector_and_a_colour_round_trip_through_a_csv() {
+        let table = imported(
+            "name,Position X,Position Y,tint r,tint g,tint b,tint a
+star,1,2.5,1,0,0.5,0.25
+",
+        );
+        let position = table.column(&SlotId::new("position").unwrap()).unwrap();
+        assert_eq!(position.name, "Position");
+        assert_eq!(position.kind, TypeKind::Vector2);
+        assert_eq!(
+            position.role,
+            Some(Role::Element(slots::ElementRole::Position))
+        );
+        assert_eq!(AuthoredTable::cell(&table.rows[0], position), "1 2.5");
+        let tint = table.column(&SlotId::new("tint").unwrap()).unwrap();
+        assert!(tint.with_alpha);
+        assert_eq!(AuthoredTable::cell(&table.rows[0], tint), "1 0 0.5 0.25");
+
+        let exported = table.to_csv().unwrap();
+        assert_eq!(imported(&exported), table);
+        assert_eq!(imported(&exported).to_csv().unwrap(), exported);
+    }
+
+    /// Opaque black, not transparent.
+    #[test]
+    fn a_colour_nobody_wrote_has_an_alpha_of_1() {
+        let tint = Column {
+            with_alpha: true,
+            ..column(1, "tint", TypeKind::SdrColor, 0)
+        };
+        assert_eq!(tint.initial_cell_text(), "0 0 0 1");
     }
 }
