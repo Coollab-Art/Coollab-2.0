@@ -16,13 +16,13 @@ Volume is a scalar, not a buffer. We added `FloatNumber` as a new `RuntimeData` 
 
 ### Volume as a separate RuntimeNode wrapped in PerChannel
 
-Follows the same pattern as FFT: `AudioInput -> PerChannel(Volume) -> texture`.
+~~Follows the same pattern as FFT: `AudioInput -> PerChannel(Volume) -> texture`.~~ Follows the same pattern as FFT, run on each column of the audio Table: `AudioInput -> ForEachColumn(Volume) -> ColumnsToImage -> texture` (`255-Bundles Erased at Codegen.md`).
 
-**Why not special-case inside `RtnAudioInput`:** Keeps AudioInput simple (capture + optional downsampling). Volume is a distinct operation. PerChannel handles multi-channel automatically.
+**Why not special-case inside `RtnAudioInput`:** Keeps AudioInput simple (capture + optional downsampling). Volume is a distinct operation. ~~PerChannel handles multi-channel automatically.~~ `DtnForEachColumn` handles multi-channel, unrolled when compiling (`255-Bundles Erased at Codegen.md`).
 
 ### PerChannel accepts both Buffer and FloatNumber from inner nodes
 
-`FloatNumber(value)` is converted to `vec![value]` when collecting per-channel results. This extends PerChannel without breaking existing FFT usage.
+~~`FloatNumber(value)` is converted to `vec![value]` when collecting per-channel results. This extends PerChannel without breaking existing FFT usage.~~ PerChannel is gone (`255-Bundles Erased at Codegen.md`): each channel's volume is a member of a Bundle, and `DtnColumnsToImage` takes a single Number as a row of one.
 
 ### Shader sampling: no centering for volume
 

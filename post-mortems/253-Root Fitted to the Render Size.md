@@ -2,7 +2,7 @@
 
 *2026 November 18*
 
-Every sink (the preview panel, a PNG export, the tests' references) needs an image of the size it asked for, while a producer inside a graph may output its own size: an image file at its native resolution, a video, a fixed-size buffer. `Runtime::render` used to fit whatever the graph output to the render size it was given, with a hard-coded `Fit` + `Linear`, through a cache path of its own (`ImageData::fitted_to_render_size`). Now the root graph a driver renders fits its own image: `compiler::image::fitted_to_render_size` wraps the root in a `DtnResizeImage` (placement `Fit`, filter `Linear`, a compiler constant) targeting the root's `render_size` role parameter, and `Runtime::render` returns the output as it is, asking only the roles the entry reads.
+Every sink (the preview panel, a PNG export, the tests' references) needs an image of the size it asked for, while a producer inside a graph may output its own size: an image file at its native resolution, a video, a fixed-size buffer. `Runtime::render` used to fit whatever the graph output to the render size it was given, with a hard-coded `Fit` + `Linear`, through a cache path of its own (`ImageData::fitted_to_render_size`). Now the root graph a driver renders fits its own image (each image output, since `255-Bundles Erased at Codegen.md`): `compiler::image::fitted_to_render_size` wraps the root in a `DtnResizeImage` (placement `Fit`, filter `Linear`, a compiler constant) targeting the root's `render_size` role parameter, and `Runtime::render` returns the output as it is, asking only the roles the entry reads.
 
 ## Alternatives considered
 

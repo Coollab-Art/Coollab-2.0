@@ -2,7 +2,6 @@ Open follow-ups from `84-Pure Node Inputs.md`. The foundation shipped, then the 
 
 ## Plan 2 territory ([[IrGraph and OpList]])
 
-- `PerChannel`'s inner is still a single `Box<dyn Operation>`. Could evolve to own an inner `RtFunction` with a `GraphInput { slot: 0 }` node + arbitrary processing. Buys "PerChannel of a pipeline" (multi-stage per-channel processing) for free. Defer until a concrete use case asks for it.
 - Cross-subgraph CSE - a lowering pass that detects identical sub-chains across the graph (same op + same inputs + same params) and consolidates them. Standard SSA optimization. Plan 2 compiler pass.
 - Exposed-parameter signature model (main signature vs auxiliary params) and explicit-conversion-between-signature-types: see [[IrGraph and OpList]] design notes.
 

@@ -35,12 +35,13 @@ The ISF spec defines `audio` and `audioFFT` input types for passing audio data t
 We use separate composable nodes instead of a monolithic "AudioTexture" node:
 
 - `RtnAudioInput` -- reads raw audio samples, downsamples to the requested output count
-- `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. Wrapped in `PerChannel` for multi-channel data (see `57-PerChannel Decorator Node.md`).
+- `RtnFFT` -- operates on single-channel `Buffer`, applies Hann window + real FFT, max-downsamples to output count. ~~Wrapped in `PerChannel` for multi-channel data (see `57-PerChannel Decorator Node.md`).~~ Run on each column of the audio Table by `DtnForEachColumn`, unrolled when compiling (`255-Bundles Erased at Codegen.md`).
 - `RtnVolume` -- computes RMS volume of a single-channel `Buffer`, outputs `FloatNumber`. See `61-Volume Node and FloatNumber.md`.
 
 Graph for `"audio"` input with `MAX>1`: `AudioInput` -> binds as texture.
-Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `PerChannel(Volume)` -> binds as texture.
-Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as texture.
+~~Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `PerChannel(Volume)` -> binds as texture.~~
+~~Graph for `"audioFFT"` input: `AudioInput` -> `PerChannel(FFT)` -> binds as texture.~~
+Graph for `"audio"` input with `MAX=1`: `AudioInput` -> `ForEachColumn(Volume)` -> `ColumnsToImage` -> binds as texture; for `"audioFFT"`, `ForEachColumn(FFT)` in its place (`255-Bundles Erased at Codegen.md`).
 
 Each audio input gets its own `AudioInput` node (no sharing at the graph level).
 
@@ -64,7 +65,7 @@ For audioFFT, the `AudioInput` node passes the full input window to the FFT (no 
 
 ## ISF-Specific Transforms in Shader Code, Not Runtime
 
-Raw audio samples (in [-1, 1]) need to be centered around 0.5 and replicated across RGBA for ISF shaders. This is **not** done in the runtime - `MultiChannelBufferData` uploads raw `R32Float` values. Instead, the ISF compiler generates audio-specific sampling functions:
+Raw audio samples (in [-1, 1]) need to be centered around 0.5 and replicated across RGBA for ISF shaders. This is **not** done in the runtime - ~~`MultiChannelBufferData`~~ `OpColumnsToImage` (`255-Bundles Erased at Codegen.md`) uploads raw `R32Float` values. Instead, the ISF compiler generates audio-specific sampling functions:
 
 - **Waveform** (`add_texture_2d_audio_waveform`): reads `.r`, applies `* 0.5 + 0.5`, returns `vec4(v, v, v, 1.0)`
 - **FFT** (`add_texture_2d_audio_fft`): reads `.r`, returns `vec4(v, v, v, 1.0)` (no centering)

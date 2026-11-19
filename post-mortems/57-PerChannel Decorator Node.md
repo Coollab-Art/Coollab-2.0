@@ -2,6 +2,8 @@
 
 *2026 April 5*
 
+*Superseded by [255-Bundles Erased at Codegen.md](255-Bundles%20Erased%20at%20Codegen.md) - describes the old runtime repeat over a `MultiChannelBuffer`; audio is a channel Table iterated by a compile-time for-each-column.*
+
 *Superseded by [85-IrGraph and OpList.md](85-IrGraph%20and%20OpList.md) - the swap-input mechanism described here is built on the old RuntimeNode execution model, replaced by the IrGraph -> OpSequence pipeline.*
 
 ## Context

@@ -53,16 +53,6 @@ Current thinking: runtime-side wins because of the Switcher problem. Compiler-si
 
 - Could extend to ISF INPUT variables ([[Performance]]): if a shader declares an input but never uses it, skip adding it to the UBO. Lower priority - user variables change infrequently. Edge case: an INPUT only used in a WIDTH expression, but then RENDERSIZE likely changes too so we'd re-render anyway.
 
-## Followups from [57-PerChannel Decorator Node](../../post-mortems/57-PerChannel%20Decorator%20Node.md)
-
-### Pure Node Inputs
-
-The swap-input approach is a workaround: nodes read inputs from `ctx.node_outputs[index]` rather than receiving them explicitly. A future refactor could make all Operations receive inputs as `execute(inputs: &[&Data], ctx)`, which would:
-- Make PerChannel trivial (pass channel data directly).
-- Potentially resolve the ExecutionContext/SharedContext split.
-
-RenderPass already declares all its deps in `nodes_we_depend_on()` so this is feasible.
-
 ## Followups from [95-Uniform Buffer Pins and Backend Layout](../../post-mortems/95-Uniform%20Buffer%20Pins%20and%20Backend%20Layout.md)
 
 - **Move shader compilation into the backend**: today the frontend does GLSL -> naga -> WGSL and stores WGSL text in the IR. Cleaner: the `IrGraph` stores shader *source* in some language and the backend owns the compile step (the `ShaderSource::Wgsl` TODO in `pass_nodes.rs` already gestures at this, for naga-version portability so other runtimes aren't forced onto naga). Large orthogonal refactor. Bind-group-layout + UBO-layout reflection now read from the real compiled modules in the frontend (`110-Bind Groups from Shader Reflection.md`) and would move along with the compile step.

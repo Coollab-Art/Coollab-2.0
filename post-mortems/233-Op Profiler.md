@@ -2,7 +2,7 @@
 
 *2026 November 14*
 
-Nothing said what each op of a frame cost, nor whether it ran at all - in the redesigned runtime, "executed or served from the store" is the main fact about a frame. Now an `OpProfiler` passed to `Runtime::step`, `render` or `execute_value` records, for every op of every call, what became of it and its own CPU time, and its passes' GPU time a frame or two later; `Runtime::counter_snapshot()` counts what the runtime did, always; `Runtime::gpu_resource_report()` reads wgpu's own counts. Stage B of the profiling plan; `guidelines/profiling.md` has how to use them.
+Nothing said what each op of a frame cost, nor whether it ran at all - in the redesigned runtime, "executed or served from the store" is the main fact about a frame. Now an `OpProfiler` passed to `Runtime::step` or `render` (~~or `execute_value`~~, gone since `255-Bundles Erased at Codegen.md`) records, for every op of every call, what became of it and its own CPU time, and its passes' GPU time a frame or two later; `Runtime::counter_snapshot()` counts what the runtime did, always; `Runtime::gpu_resource_report()` reads wgpu's own counts. Stage B of the profiling plan; `guidelines/profiling.md` has how to use them.
 
 ## Alternatives considered
 

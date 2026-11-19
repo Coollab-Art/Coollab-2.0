@@ -1,4 +1,4 @@
-A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [[Render Size]], a transition's progress, an effect's primary image), from which a node's role is derived rather than stored. Not designed yet; this note gathers what the rest of the vault and the post-mortems expect of it. The densest earlier material is the "New runtime data model, pin semantic etc" section of `Roadmap Dev.md` and the pin semantic item of [[Editor]].
+A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [[Render Size]], a transition's progress, an effect's primary image), from which a node's role is derived rather than stored. Designed in the Slots plan and built step by step (post-mortems 247 to 255); this note gathers what is still open. The densest earlier material is the "New runtime data model, pin semantic etc" section of `Roadmap Dev.md` and the pin semantic item of [[Editor]].
 
 ## What exists instead today
 
@@ -13,6 +13,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 - What a `Source` is, and the key system finished without special cases: a state read as a `State` source, audio as a `Stepped` one, the switcher's state gone ([[Runtime]]).
 - A node's update rate set in the editor: the node's inspector and a document field, which `UiNode::update_rate` waits for (`TODO(Time)` in `apps/editor/src/document/translation.rs`); a badge ("1 Hz") on a node whose scene steps slower than the preview.
 - Retime: a node turning a clock into a clock, accumulating `frame_delta x speed`.
+- A Bundle pin drawn as one pin (`255-Bundles Erased at Codegen.md`): split it into its members and recompose it from a right-click, as Unreal does with a struct pin, so a member can be wired alone without a member node.
 - Interpolation helpers: a node lerping a scene's last two states by `tick_progress`; reading the role is enough to build it by hand meanwhile.
 - The live tick cap's default (4 per frame, `UpdateRate::fixed_at`) is a guess until measured.
 
