@@ -391,7 +391,7 @@ impl Codegen<'_> {
     }
 
     /// `lower_pin` for an input whose data type the op only knows at run time.
-    fn lower_untyped_pin<K: PinKind>(
+    pub(crate) fn lower_untyped_pin<K: PinKind>(
         &mut self,
         pin: &crate::pin::InputPin<K>,
     ) -> Result<UntypedInputPin> {

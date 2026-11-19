@@ -2,12 +2,15 @@
 //! slots, gathered in an [`Interface`] whose contract half is its
 //! [`Signature`] - and the values that travel through them. A scene declares
 //! its interface; a DataNode's pins still carry a `ValueMetadata` until they
-//! switch to slots. See `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
+//! switch to slots. An interface may be generic, an input bound to the type
+//! wired into it when placed, an output the same as it ([`BoundTypes`]). See
+//! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
 // this crate too, not only in the crates that depend on it.
 extern crate self as slots;
 
+mod bound_types;
 mod contract_encodings;
 mod domain;
 mod encoding;
@@ -59,6 +62,7 @@ mod val_vector3;
 mod val_vector4;
 mod value;
 
+pub use bound_types::*;
 pub use contract_encodings::*;
 pub use domain::*;
 pub use encoding::*;

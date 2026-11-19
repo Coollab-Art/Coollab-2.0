@@ -15,6 +15,7 @@ use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DtyImage, StateId};
 use scene_format::{CallableScene, SceneId};
 use shadertoy::DtnShadertoy;
+use slots::BoundTypes;
 use slots::prelude::*;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
@@ -79,7 +80,8 @@ void main() {
                 files: BTreeMap::new(),
             },
         );
-        let (mut difference, _) = scene.place("difference", UpdateRate::EveryFrame)?;
+        let (mut difference, _) =
+            scene.place("difference", &BoundTypes::default(), UpdateRate::EveryFrame)?;
         difference.input_pin("current")?.connect(moving_disk)?;
         difference.input_pin("previous")?.connect(previous_frame)?;
         graph.add_node(difference).output_pin()?

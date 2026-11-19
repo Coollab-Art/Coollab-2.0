@@ -8,7 +8,7 @@ use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
 use slots::{
-    Accepts, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
+    Accepts, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, IntWidth, Interface, Member, OutputSlot, OutputSlotContract, Produces,
     SimpleType, SlotId, SlotType, TypeKind,
 };
@@ -1577,12 +1577,16 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let (scene, interface) = red_scene();
     let codegen_call = |interface: &Interface| {
         let mut graph = IrGraph::new();
-        let call = graph.add_forwarding(DtnCall::new(
-            "red",
-            interface,
-            scene.clone(),
-            UpdateRate::EveryFrame,
-        ));
+        let call = graph.add_forwarding(
+            DtnCall::new(
+                "red",
+                interface,
+                &BoundTypes::default(),
+                scene.clone(),
+                UpdateRate::EveryFrame,
+            )
+            .unwrap(),
+        );
         graph.set_output(call.output_pin().unwrap());
         codegen_blocking(&graph)
     };
@@ -1610,9 +1614,11 @@ fn a_call_disagreeing_with_its_module_is_refused() {
             )],
             outputs: vec![output_slot("output", DataType::NUMBER)],
         },
+        &BoundTypes::default(),
         reads_a_float,
         UpdateRate::EveryFrame,
-    );
+    )
+    .unwrap();
     call.input_pin("progress")
         .unwrap()
         .connect(graph.add_node(DtnConstant::new(IntegerValue(1))))
@@ -1628,18 +1634,26 @@ fn a_call_disagreeing_with_its_module_is_refused() {
 fn two_calls_of_one_module_link_it_once() {
     let (scene, interface) = red_scene();
     let mut graph = DataGraph::new();
-    let first = graph.add_node(DtnCall::new(
-        "first",
-        &interface,
-        scene.clone(),
-        UpdateRate::EveryFrame,
-    ));
-    graph.add_node(DtnCall::new(
-        "second",
-        &interface,
-        scene,
-        UpdateRate::EveryFrame,
-    ));
+    let first = graph.add_node(
+        DtnCall::new(
+            "first",
+            &interface,
+            &BoundTypes::default(),
+            scene.clone(),
+            UpdateRate::EveryFrame,
+        )
+        .unwrap(),
+    );
+    graph.add_node(
+        DtnCall::new(
+            "second",
+            &interface,
+            &BoundTypes::default(),
+            scene,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap(),
+    );
     graph.set_output(first.output_pin().unwrap());
     let module = compile_blocking(Box::new(graph)).expect("the calls compile");
     assert_eq!(module.functions().count(), 2);
@@ -1679,12 +1693,16 @@ fn a_call_outputs_each_output_of_its_callee() {
         ],
     };
     let mut graph = DataGraph::new();
-    let call = graph.add_node(DtnCall::new(
-        "two outputs",
-        &interface,
-        Callee::compiling("two outputs", two_outputs()),
-        UpdateRate::EveryFrame,
-    ));
+    let call = graph.add_node(
+        DtnCall::new(
+            "two outputs",
+            &interface,
+            &BoundTypes::default(),
+            Callee::compiling("two outputs", two_outputs()),
+            UpdateRate::EveryFrame,
+        )
+        .unwrap(),
+    );
     graph.add_output("integer", call.at(1).unwrap());
     let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
@@ -1703,7 +1721,14 @@ fn a_call_outputs_each_output_of_its_callee() {
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, interface) = red_scene();
     let placed_by_one_node = |label: &str, scene: Callee| {
-        let mut call = DtnCall::new(label, &interface, scene, UpdateRate::EveryFrame);
+        let mut call = DtnCall::new(
+            label,
+            &interface,
+            &BoundTypes::default(),
+            scene,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
         call.placed_by = Some(AuthoredId(1));
         call
     };
@@ -1722,7 +1747,14 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
     let broken = Callee::new("a broken scene", None, |_| {
         Box::pin(async { Err(utils::user_error!("the scene is broken")) })
     });
-    let mut call = DtnCall::new("broken", &interface, broken, UpdateRate::EveryFrame);
+    let mut call = DtnCall::new(
+        "broken",
+        &interface,
+        &BoundTypes::default(),
+        broken,
+        UpdateRate::EveryFrame,
+    )
+    .unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
@@ -1743,7 +1775,14 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
             Ok((graph, vec![utils::user_error!("it built degraded")]))
         })
     });
-    let mut call = DtnCall::new("degraded", &interface, degraded, UpdateRate::EveryFrame);
+    let mut call = DtnCall::new(
+        "degraded",
+        &interface,
+        &BoundTypes::default(),
+        degraded,
+        UpdateRate::EveryFrame,
+    )
+    .unwrap();
     call.placed_by = Some(AuthoredId(7));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
@@ -1916,12 +1955,16 @@ fn a_bundle_output_codegens_to_one_output_per_member() {
 fn reading_one_member_of_a_call_reads_its_output_alone() {
     let (scene, interface) = pair_scene();
     let mut graph = DataGraph::new();
-    let call = graph.add_node(DtnCall::new(
-        "pair",
-        &interface,
-        scene,
-        UpdateRate::EveryFrame,
-    ));
+    let call = graph.add_node(
+        DtnCall::new(
+            "pair",
+            &interface,
+            &BoundTypes::default(),
+            scene,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap(),
+    );
     let b = {
         let mut b = DtnBundleMember::new(number_and_integer(), &slot_id("b")).unwrap();
         b.bundle.connect(call.output_pin().unwrap()).unwrap();
@@ -1977,7 +2020,14 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     let (scene, interface) = reads_b();
     let mut graph = DataGraph::new();
     let pair = add_pair(&mut graph);
-    let mut call = DtnCall::new("reads b", &interface, scene, UpdateRate::EveryFrame);
+    let mut call = DtnCall::new(
+        "reads b",
+        &interface,
+        &BoundTypes::default(),
+        scene,
+        UpdateRate::EveryFrame,
+    )
+    .unwrap();
     call.input_pin("only_b").unwrap().connect(pair).unwrap();
     let only_b = call.input_pin("only_b").unwrap().data_type();
     let call = graph.add_node(call);

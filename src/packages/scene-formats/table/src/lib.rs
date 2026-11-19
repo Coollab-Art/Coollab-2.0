@@ -26,8 +26,8 @@ use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
-    ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
-    Shape, SimpleType, SlotId, SlotType, TypeKind,
+    ArchetypePart, BoundTypes, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces,
+    Role, Shape, SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -245,6 +245,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
+        _: &BoundTypes,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let (table, kept, _) = self.table()?;

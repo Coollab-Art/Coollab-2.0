@@ -3,7 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::Encoding;
+use slots::{Encoding, Produces};
 use utils::Result;
 
 /// A texture whose content is undefined, for a pass to write. Codegen grants
@@ -27,6 +27,10 @@ impl DtnUninitializedImage {
             encoding,
         }))
     }
+
+    fn produces(&self) -> Produces {
+        Produces::Fixed(self.encoding)
+    }
 }
 
-impl_ir_node!(DtnUninitializedImage => DtyImage, UninitializedImage);
+impl_ir_node!(DtnUninitializedImage => DtyImage, UninitializedImage, produces Self::produces);

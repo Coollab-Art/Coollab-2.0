@@ -13,6 +13,11 @@
 //! wired into each of its members, the others taken from what is wired into
 //! the input whole, its *rest*: wiring a member overrides that member of the
 //! rest.
+//!
+//! A scene with generic inputs is bound, as its UiNode is placed, to the
+//! types of what is wired into them (`Interface::bind`): its producers are
+//! placed first, so each is already bound, and a chain of UiNodes keeping
+//! "the same Table" carries its exact type through.
 
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
@@ -125,13 +130,19 @@ fn add_node(
     index: UiNodeIndex,
 ) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
-    let (mut node, warnings) = scenes
-        .get(ui_node.scene)?
-        .place(&ui_node.instance_label, ui_node.update_rate)?;
-    node.placed_by = Some(ui_node.authored_id);
-
+    let scene = scenes.get(ui_node.scene)?;
     // No UiNode name in these errors: `build_data_graph` adds it.
     let wired = wired_producers(ui_graph, graph, producers, index)?;
+    // Each generic input is bound to the type of what is wired into it
+    // whole, an output of a UiNode placed before it, and so already bound.
+    let bound_types = scene.interface()?.bind(|input| {
+        let producer = wired.get(&SlotPath::of_slot(input.clone()))?;
+        producer.data_type().as_slot().cloned()
+    })?;
+    let (mut node, warnings) =
+        scene.place(&ui_node.instance_label, &bound_types, ui_node.update_rate)?;
+    node.placed_by = Some(ui_node.authored_id);
+
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node
         .split_inputs
@@ -438,6 +449,7 @@ mod tests {
     use isf::IsfSource;
     use runtime::operations::Module;
     use scene_format::CallableScene;
+    use slots::BoundTypes;
     use std::path::Path;
     use std::sync::Arc;
     use tasks::{Config, Tasks};
@@ -726,7 +738,12 @@ void main() {
         };
         let module = || {
             let scene = scenes.get(GENERATOR_ID).unwrap();
-            scene.callee().compiled().unwrap().module.clone()
+            scene
+                .callee(&BoundTypes::default())
+                .compiled()
+                .unwrap()
+                .module
+                .clone()
         };
         compile_against(&ui_graph, &scenes).unwrap();
         let first = module();
@@ -815,11 +832,12 @@ void main() {
         use super::*;
         use compiler::data_graph::DataGraph;
         use compiler::ir::{DtnConstant, DtnParameterDyn};
+        use compiler::table::{DtnKeepFirstRows, DtnLoadCsv};
         use runtime::operations::OpCall;
-        use runtime::operations::prelude::DataType;
+        use runtime::operations::prelude::{DataType, DtyInteger};
         use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
         use scene_format::SceneFormat;
-        use slots::prelude::{IntegerValue, NumberValue};
+        use slots::prelude::{IntegerValue, NumberValue, PathValue};
         use slots::{
             Accepts, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract, IntWidth,
             Interface, OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind,
@@ -841,6 +859,12 @@ void main() {
             /// Takes `nested`: a `pair` as `TakesPair` takes it, and a number
             /// `c`, which it outputs as `out`.
             TakesNested,
+            /// Outputs `rows`, a Table of a number column `x` and an integer
+            /// column `n`, loaded from a CSV.
+            Rows,
+            /// Takes any Table, generic, and outputs its first rows: the
+            /// same Table (`DtnKeepFirstRows`).
+            FirstRows,
         }
 
         const PAIR_ID: SceneId = SceneId::from_raw(10);
@@ -848,6 +872,8 @@ void main() {
         const TAKES_NUMBER_ID: SceneId = SceneId::from_raw(12);
         const TAKES_PAIR_ID: SceneId = SceneId::from_raw(13);
         const TAKES_NESTED_ID: SceneId = SceneId::from_raw(14);
+        const ROWS_ID: SceneId = SceneId::from_raw(15);
+        const FIRST_ROWS_ID: SceneId = SceneId::from_raw(16);
 
         impl SceneFormat for NumberScene {
             fn recognizes(_: &Path) -> bool {
@@ -884,6 +910,21 @@ void main() {
                         ))],
                         outputs: vec![OutputSlot::new(number_output("out"))],
                     },
+                    NumberScene::Rows => Interface {
+                        inputs: Vec::new(),
+                        outputs: vec![OutputSlot::new(OutputSlotContract::bundle(
+                            id("rows"),
+                            BundleContract::new(
+                                vec![
+                                    column_output("x", TypeKind::Number),
+                                    column_output("n", TypeKind::Integer),
+                                ],
+                                true,
+                            )
+                            .unwrap(),
+                        ))],
+                    },
+                    NumberScene::FirstRows => DtnKeepFirstRows::interface()?,
                 };
                 Ok((interface, Vec::new()))
             }
@@ -891,6 +932,7 @@ void main() {
             async fn build_graph(
                 &self,
                 _: &str,
+                bound_types: &BoundTypes,
                 _: &TaskContext,
             ) -> Result<(DataGraph, Vec<Error>)> {
                 let mut graph = DataGraph::new();
@@ -934,6 +976,37 @@ void main() {
                         };
                         graph.add_output("out", c);
                     }
+                    NumberScene::Rows => {
+                        let (interface, _) = self.interface()?;
+                        let SlotType::Bundle { bundle, .. } =
+                            interface.outputs[0].contract.slot_type()
+                        else {
+                            unreachable!("a Bundle contract is a Bundle");
+                        };
+                        let path = graph.add_node(DtnConstant::new(PathValue::new("rows.csv")));
+                        let mut rows = DtnLoadCsv::new(bundle)?;
+                        rows.path.connect(path);
+                        let rows = graph.add_node(rows);
+                        graph.add_output("rows", rows);
+                    }
+                    NumberScene::FirstRows => {
+                        let (interface, _) = self.interface()?;
+                        let (parameters, _) =
+                            graph.declare_parameters(&interface.inputs, bound_types)?;
+                        let [table, count] = &parameters[..] else {
+                            unreachable!("the first rows take a Table and a count");
+                        };
+                        let Some(SlotType::Bundle { bundle, .. }) =
+                            table.data_type().as_slot().cloned()
+                        else {
+                            unreachable!("the first rows are bound to a Table");
+                        };
+                        let mut kept = DtnKeepFirstRows::new(bundle)?;
+                        kept.table.connect(table.clone())?;
+                        kept.count.connect(count.clone().try_typed::<DtyInteger>()?);
+                        let kept = graph.add_node(kept);
+                        graph.add_output("kept", kept);
+                    }
                 }
                 Ok((graph, Vec::new()))
             }
@@ -972,6 +1045,14 @@ void main() {
             )
         }
 
+        fn column_output(slot: &str, kind: TypeKind) -> OutputSlotContract {
+            OutputSlotContract::new(
+                id(slot),
+                SimpleType::shaped(kind, slots::Shape::Buffer),
+                Produces::AtRuntime,
+            )
+        }
+
         fn pair_output() -> OutputSlot {
             let integer = OutputSlotContract::new(
                 id("b"),
@@ -999,6 +1080,8 @@ void main() {
                 (TAKES_NUMBER_ID, "takes number", NumberScene::TakesNumber),
                 (TAKES_PAIR_ID, "takes pair", NumberScene::TakesPair),
                 (TAKES_NESTED_ID, "takes nested", NumberScene::TakesNested),
+                (ROWS_ID, "rows", NumberScene::Rows),
+                (FIRST_ROWS_ID, "first rows", NumberScene::FirstRows),
             ] {
                 scenes.insert(CallableScene::from_source(id, name, 0, scene));
             }
@@ -1037,6 +1120,46 @@ void main() {
 
         fn output_of(call: OpIndex, output: usize) -> Operand {
             Operand::Op { op: call, output }
+        }
+
+        /// A generic input is bound to the type wired into it, which an
+        /// output the same as it gives on: through two UiNodes keeping the
+        /// first rows, the Table comes out of the type it went in.
+        #[test]
+        fn a_generic_input_is_bound_through_a_chain_of_ui_nodes() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(FIRST_ROWS_ID, "first"),
+                    ui_node(FIRST_ROWS_ID, "second"),
+                ],
+                connections: vec![
+                    connection(0, "rows", 1, "table"),
+                    connection(1, "kept", 2, "table"),
+                ],
+                root: UiNodeIndex(2),
+            };
+            let scenes = number_scenes();
+            let (graph, _) = build_data_graph(&ui_graph, &scenes).unwrap();
+            let rows_type = scenes.interface(ROWS_ID).unwrap().outputs[0]
+                .contract
+                .slot_type();
+            let [output] = &graph.output_pin_specs()[..] else {
+                panic!("the graph has one output");
+            };
+            assert_eq!(output.data_type, DataType::Slot(rows_type));
+            compile_against(&ui_graph, &scenes).unwrap();
+        }
+
+        /// A generic input wired nothing has no type to be bound to.
+        #[test]
+        fn a_generic_input_wired_nothing_is_an_error() {
+            let ui_graph = UiGraph {
+                nodes: vec![ui_node(FIRST_ROWS_ID, "first")],
+                connections: vec![],
+                root: UiNodeIndex(0),
+            };
+            assert!(build_data_graph(&ui_graph, &number_scenes()).is_err());
         }
 
         /// A wire from the member `a` of a split output reads that member's

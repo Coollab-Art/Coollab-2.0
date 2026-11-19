@@ -43,6 +43,17 @@ impl TextColumn {
         (0..self.len()).filter_map(|index| self.get(index))
     }
 
+    /// Its first `count` texts, all of them when it has fewer.
+    pub fn first(&self, count: usize) -> TextColumn {
+        let ends: Vec<usize> = self.ends.iter().copied().take(count).collect();
+        let end = ends.last().copied().unwrap_or(0);
+        TextColumn {
+            // Every end is a char boundary: the builder pushes whole `str`s.
+            text: self.text.get(..end).unwrap_or_default().to_owned(),
+            ends,
+        }
+    }
+
     /// What it takes in RAM.
     pub(crate) fn bytes_in_ram(&self) -> u64 {
         (self.text.len() + self.ends.len() * size_of::<usize>()) as u64

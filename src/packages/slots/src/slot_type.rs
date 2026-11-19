@@ -410,6 +410,9 @@ pub(crate) enum Split<'a, Tree: SlotTree> {
         members: &'a [Tree::Member],
         optional: bool,
     },
+    /// What a generic input received (`OutputContent::SameAs`): its parts
+    /// are known once a placement binds it, so the tree declares none.
+    Unbound,
 }
 
 impl SlotTree for SlotType {
@@ -455,6 +458,7 @@ fn walk_leaves<'a, Tree: SlotTree>(
                 ids.pop();
             }
         }
+        Split::Unbound => {}
     }
 }
 
@@ -764,10 +768,13 @@ impl Bundle {
     /// `shared_extent`: the shaped members share one extent (one length, one
     /// size), as a Table's columns or a material map's images do, so they
     /// share one shape; its single members apply to the whole Bundle. Errors
-    /// on no member, two with one id, two playing one archetype part, or
-    /// shaped members of several shapes sharing an extent.
+    /// on no member - but for a Table of none sharing an extent, which every
+    /// Table is a subtype of: a generic input's bound
+    /// (`InputSlotContract::generic`) - two with one id, two playing one
+    /// archetype part, or shaped members of several shapes sharing an
+    /// extent.
     pub fn new(members: Vec<Member>, shared_extent: bool) -> Result<Self> {
-        if members.is_empty() {
+        if members.is_empty() && !shared_extent {
             return Err(user_error!("a Bundle has no member"));
         }
         if let Some(duplicate) = first_duplicate(members.iter().map(|member| &member.id)) {
@@ -1028,6 +1035,26 @@ mod tests {
 
     fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<SlotType> {
         Bundle::table(columns, table_wide).map(SlotType::bundle)
+    }
+
+    /// A Table of no column is what "any Table" is: every Table is a subtype
+    /// of it, and nothing else is.
+    #[test]
+    fn every_table_is_a_subtype_of_the_empty_table() {
+        let any_table = table(vec![], vec![]).unwrap();
+        let positions = table(
+            vec![member(
+                "position",
+                SlotType::column_of(TypeKind::Vector2),
+                position(),
+            )],
+            vec![],
+        )
+        .unwrap();
+        assert!(positions.is_subtype_of(&any_table));
+        let unshared = SlotType::bundle(Bundle::new(vec![depth_member("depth")], false).unwrap());
+        assert!(!unshared.is_subtype_of(&any_table));
+        assert!(!SlotType::single(TypeKind::Number).is_subtype_of(&any_table));
     }
 
     #[test]

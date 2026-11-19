@@ -4,7 +4,8 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyEvent, DtyTimePoint};
 use runtime::operations::{AuthoredId, TickRate, UpdateRate};
-use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
+use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
+use utils::Result;
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
 /// one input pin per input slot of its callee and one output per output
@@ -25,6 +26,10 @@ pub struct DtnCall {
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.
     outputs: Vec<OutputPinSpec>,
+    /// Each argument sharing its encoding with an earlier one
+    /// (`SimpleInput::same_encoding_as`), and that one, by pin name: the
+    /// compiler converts it to what that one receives.
+    shared_encodings: Vec<(String, String)>,
     /// `Some` at a fixed rate, with the two clock pins below: the caller's
     /// clock its ticks are scheduled on, which the graph it is added to
     /// forwards.
@@ -37,25 +42,47 @@ pub struct DtnCall {
 
 impl DtnCall {
     /// A call of `callee`, whose entry function takes and returns what
-    /// `interface` declares, one input pin per input and one output per
-    /// output, each named after its slot, stepping it at `update_rate`.
+    /// `interface` declares, its generic slots bound as `bound_types` says (the
+    /// callee compiled for those types), one input pin per input and one
+    /// output per output, each named after its slot, stepping it at
+    /// `update_rate`.
     pub fn new(
         label: impl Into<String>,
         interface: &Interface,
+        bound_types: &BoundTypes,
         callee: Callee,
         update_rate: UpdateRate,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        let arguments = interface
+            .inputs
+            .iter()
+            .map(|slot| argument_pin(slot, bound_types))
+            .collect::<Result<_>>()?;
+        let outputs = interface
+            .outputs
+            .iter()
+            .map(|slot| output_spec(slot, bound_types))
+            .collect::<Result<_>>()?;
+        let shared_encodings = interface
+            .inputs
+            .iter()
+            .filter_map(|slot| {
+                let leader = slot.contract.simple()?.same_encoding_as.as_ref()?;
+                Some((slot.contract.id.to_string(), leader.to_string()))
+            })
+            .collect();
+        Ok(Self {
             label: label.into(),
             placed_by: None,
             callee,
-            arguments: interface.inputs.iter().map(argument_pin).collect(),
-            outputs: interface.outputs.iter().map(output_spec).collect(),
+            arguments,
+            outputs,
+            shared_encodings,
             tick_rate: None,
             rate_current_time: None,
             rate_time_jump: None,
         }
-        .with_update_rate(update_rate)
+        .with_update_rate(update_rate))
     }
 
     fn with_update_rate(self, update_rate: UpdateRate) -> Self {
@@ -90,6 +117,14 @@ impl DtnCall {
         &self.arguments
     }
 
+    /// The argument named `argument` shares the encoding of the one this
+    /// names, an earlier one.
+    pub(crate) fn shares_encoding_with(&self, argument: &str) -> Option<&str> {
+        self.shared_encodings
+            .iter()
+            .find_map(|(follower, leader)| (follower == argument).then_some(leader.as_str()))
+    }
+
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs.clone()
@@ -113,26 +148,30 @@ fn clock_pin<T: StaticPinKind>(name: &str, role: ClockRole) -> InputPin<T> {
     InputPin::new(name).with_role(Role::Inherited(InheritedRole::Clock(role)))
 }
 
-/// The output a call gives for `slot`, and what each of its parts produces.
-fn output_spec(slot: &OutputSlot) -> OutputPinSpec {
-    OutputPinSpec::new(
+/// The output a call gives for `slot`, and what each of its parts produces,
+/// at a placement binding its generic slots `bound_types`.
+fn output_spec(slot: &OutputSlot, bound_types: &BoundTypes) -> Result<OutputPinSpec> {
+    Ok(OutputPinSpec::new(
         slot.contract.id.as_str(),
-        DataType::Slot(slot.contract.slot_type()),
+        DataType::Slot(slot.contract.bound_type(bound_types)?),
     )
-    .with_produces(slot.contract.leaf_produces())
+    .with_produces(slot.contract.bound_leaf_produces(bound_types)?))
 }
 
-fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
+fn argument_pin(
+    slot: &InputSlot,
+    bound_types: &BoundTypes,
+) -> Result<InputPin<TypedAtConstruction>> {
     let mut pin = InputPin::new_typed(
         slot.contract.id.as_str(),
-        DataType::Slot(slot.contract.slot_type()),
+        DataType::Slot(slot.contract.bound_type(bound_types)?),
     );
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
-    pin.accepts = slot.contract.leaf_accepts();
+    pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
     if let Some(editing) = &slot.editing_spec {
         pin.metadata = Some(editing.clone());
     }
-    pin
+    Ok(pin)
 }

@@ -1,7 +1,8 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
+use slots::Produces;
 
 /// A color attachment that binds an image and an optional clear color (no clear
 /// color -> the pass loads/preserves the incoming image).
@@ -18,6 +19,11 @@ impl DtnColorAttachment {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The pass renders into its image, in its encoding.
+    fn produces(&self) -> Produces {
+        same_as_pin(&self.image.name)
+    }
 }
 
-impl_ir_node!(DtnColorAttachment => DtyColorAttachment, ColorAttachment);
+impl_ir_node!(DtnColorAttachment => DtyColorAttachment, ColorAttachment, produces Self::produces);

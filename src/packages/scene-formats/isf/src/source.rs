@@ -8,7 +8,7 @@ use crate::parse_isf;
 use compiler::data_graph::DataGraph;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{BoundTypes, Interface};
 use std::collections::BTreeMap;
 use std::path::Path;
 use tasks::TaskContext;
@@ -144,6 +144,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
+        bound_types: &BoundTypes,
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
@@ -153,7 +154,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
-        let (inputs, roles) = graph.declare_parameters(&interface.inputs)?;
+        let (inputs, roles) = graph.declare_parameters(&interface.inputs, bound_types)?;
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
@@ -190,7 +191,9 @@ mod tests {
         })?;
         let isf = isf.clone();
         let compiled = tasks.run_and_wait("compile", |task| async move {
-            let (graph, mut warnings) = isf.build_graph("a.fs", &task).await?;
+            let (graph, mut warnings) = isf
+                .build_graph("a.fs", &BoundTypes::default(), &task)
+                .await?;
             let (module, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
             warnings.extend(compile_warnings);
             Ok((module, warnings))
@@ -268,6 +271,34 @@ void main() {
     }
 }"#;
         assert!(compile_warnings(CHAIN).is_empty());
+    }
+
+    /// What a pass renders is in the encoding of its attachment, which the
+    /// compiler reads along the wires: a pass reading another's buffer, or a
+    /// buffer no pass wrote yet, gets no conversion, not even one checked at
+    /// runtime.
+    #[test]
+    fn a_pass_reading_another_pass_buffer_is_not_converted() {
+        const CHAIN: &str = r#"/*{ "PASSES": [{ "TARGET": "first" }, { "TARGET": "second" }, {}] }*/
+void main() {
+    if (PASSINDEX == 0) {
+        gl_FragColor = vec4(1.);
+    } else if (PASSINDEX == 1) {
+        gl_FragColor = IMG_THIS_PIXEL(first);
+    } else {
+        gl_FragColor = IMG_THIS_PIXEL(second);
+    }
+}"#;
+        let folder = tempfile::tempdir().unwrap();
+        let isf = IsfSource::read_beside(folder.path(), "a.fs", CHAIN).unwrap();
+        let (module, _) = compile(&isf).unwrap();
+        assert!(
+            !module
+                .entry_function()
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)))
+        );
     }
 
     /// An IMPORTED image's encoding is known only once its file is decoded

@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, Member, Role, SlotType};
+use slots::{Bundle, Encoding, FloatWidth, Member, Produces, Role, SlotType};
 use utils::{Result, ResultExt, internal_error, user_error};
 
 /// Uploads the channel columns of a Bundle (an audio Table, or what was
@@ -63,4 +63,10 @@ fn is_number_row(member: &Member) -> bool {
         && !member.slot_type.is_optional()
 }
 
-impl_ir_node!(DtnColumnsToImage => DtyImage, ColumnsToImage);
+impl DtnColumnsToImage {
+    fn produces(&self) -> Produces {
+        Produces::Fixed(Encoding::Number(FloatWidth::F32))
+    }
+}
+
+impl_ir_node!(DtnColumnsToImage => DtyImage, ColumnsToImage, produces Self::produces);

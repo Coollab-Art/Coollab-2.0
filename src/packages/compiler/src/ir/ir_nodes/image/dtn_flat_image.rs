@@ -3,7 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Shape, SimpleType, SlotType};
+use slots::{Encoding, Produces, Shape, SimpleType, SlotType};
 use utils::Result;
 
 /// A `size`-sized image of one `value`, stored in `encoding`, which is of the
@@ -35,9 +35,13 @@ impl DtnFlatImage {
             encoding,
         })
     }
+
+    fn produces(&self) -> Produces {
+        Produces::Fixed(self.encoding)
+    }
 }
 
 // TODO(Slots) an `Image` of the encoding's kind, once the IR's image pins
 // carry their element's kind: until then every image is a `DtyImage`, and
 // what reads it checks the kind against the encoding its data carries.
-impl_ir_node!(DtnFlatImage => DtyImage, FlatImage);
+impl_ir_node!(DtnFlatImage => DtyImage, FlatImage, produces Self::produces);

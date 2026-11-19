@@ -14,8 +14,8 @@ use runtime::operations::{TickRate, UpdateRate};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
-    ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, Produces,
-    SlotId,
+    BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract,
+    Produces, SlotId,
 };
 use std::num::NonZeroUsize;
 
@@ -24,9 +24,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let call = graph.add_node(DtnCall::new(
         "ticking",
         &interface()?,
+        &BoundTypes::default(),
         Callee::compiling("a ticking scene", scene()),
         UpdateRate::Fixed(TickRate::at(10.0)?),
-    ));
+    )?);
     graph.set_output(call.output_pin()?);
     Ok(Box::new(graph))
 }

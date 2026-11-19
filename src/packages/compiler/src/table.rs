@@ -1,15 +1,23 @@
-//! Composites over Tables: loading one from a CSV, and running work on each
-//! of a Table's columns. A Table's schema is static per compilation, so what
+//! Composites over Tables: loading one from a CSV, running work on each of
+//! a Table's columns, and keeping a Table's first rows, built against
+//! whatever Table it is placed on. A Table's schema is static per compilation, so what
 //! runs per column is unrolled when expanding: one copy of the work per
 //! column, each its own DataNodes.
 
 use crate::data_graph::{DataGraph, DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
-use crate::ir::{DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnLoadFile, DtnParseCsv, IrGraph};
+use crate::ir::{
+    DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnKeepFirstElements, DtnLoadFile, DtnParseCsv,
+    IrGraph,
+};
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, same_as_pin};
 use runtime::operations::csv_column_ids;
-use runtime::operations::prelude::{DataType, DtyPath};
-use slots::{Bundle, Member, SlotId, SlotType};
+use runtime::operations::prelude::{DataType, DtyInteger, DtyPath};
+use slots::prelude::{IntegerMetadata, ValueMetadata};
+use slots::{
+    Accepts, Bundle, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Interface,
+    Member, OutputSlot, OutputSlotContract, SimpleType, SlotId, SlotType, TypeKind,
+};
 use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
@@ -209,6 +217,115 @@ impl TypedDataNode for DtnForEachColumn {
     }
 }
 
+/// Keeps the first `count` rows of a Table, whatever its columns: built
+/// against the Table it is placed on, a generic input bound to the type of
+/// what is wired into it ([`Self::interface`]), it keeps the first elements
+/// of each column (`DtnKeepFirstElements`), carries the table-wide members
+/// through as they are, and rebuilds the Table of the same type
+/// (`DtnBundle`).
+#[derive(Debug, Clone, DataNode)]
+#[data_node(no_default)]
+pub struct DtnKeepFirstRows {
+    pub label: Option<String>,
+    pub table: InputPin<TypedAtConstruction>,
+    pub count: InputPin<DtyInteger>,
+    /// The Table it is built against.
+    table_bundle: Bundle,
+}
+
+impl DtnKeepFirstRows {
+    /// Built against `table`, the type it is placed on. Errs on a Bundle
+    /// that is no Table.
+    pub fn new(table: Bundle) -> Result<Self> {
+        if !table.has_shared_extent() {
+            return Err(internal_error!(
+                "the first rows of a Bundle whose members share no length"
+            ));
+        }
+        Ok(Self {
+            label: None,
+            table: InputPin::new_typed("table", DataType::Slot(SlotType::bundle(table.clone()))),
+            count: InputPin::new("count"),
+            table_bundle: table,
+        })
+    }
+
+    /// What it takes and gives as a scene: any Table, generic, and how many
+    /// of its rows to keep; the same Table out.
+    pub fn interface() -> Result<Interface> {
+        let any_table = InputSlotContract::bundle(
+            SlotId::new("table")?,
+            BundleContract::new(Vec::new(), true)?,
+        )
+        .generic();
+        let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &any_table);
+        let mut count = InputSlot::new(InputSlotContract::new(
+            SlotId::new("count")?,
+            SimpleType::single(TypeKind::Integer),
+            Accepts::only(Encoding::Integer(IntWidth::I64)),
+        ));
+        count.editing_spec = Some(ValueMetadata::Integer(IntegerMetadata {
+            default: 10,
+            min: Some(0),
+            max: None,
+            steps: None,
+        }));
+        Ok(Interface {
+            inputs: vec![InputSlot::new(any_table), count],
+            outputs: vec![OutputSlot::new(kept)],
+        })
+    }
+
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
+        let produces = SlotType::bundle(self.table_bundle.clone())
+            .leaves()
+            .into_iter()
+            .map(|(path, _)| (path, same_as_pin(&self.table.name)))
+            .collect();
+        vec![OutputPinSpec::new("kept", self.data_type()).with_produces(produces)]
+    }
+}
+
+impl DynOutputNode for DtnKeepFirstRows {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::bundle(self.table_bundle.clone()))
+    }
+}
+
+impl TypedDataNode for DtnKeepFirstRows {
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        let table = self.table.require_producer()?;
+        let count = self.count.require_producer()?;
+        let mut kept = DtnBundle::new(self.table_bundle.clone());
+        kept.label = self.label.clone();
+        for member in self.table_bundle.members() {
+            let value = {
+                let mut value = DtnBundleMember::new(self.table_bundle.clone(), &member.id)?;
+                value.bundle.connect(table.clone())?;
+                graph.add_node(value)
+            };
+            let kept_member = match member.slot_type.column_type() {
+                Some(_) => {
+                    let mut first =
+                        DtnKeepFirstElements::new(DataType::Slot(member.slot_type.clone()))?;
+                    first.label = self
+                        .label
+                        .as_ref()
+                        .map(|label| format!("{label} ({})", member.id));
+                    first.buffer.connect(value)?;
+                    first.count.connect(count);
+                    graph.add_node(first)
+                }
+                None => value,
+            };
+            kept.input_pin(member.id.as_str())?.connect(kept_member)?;
+        }
+        Ok(graph.add_node(kept))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +405,52 @@ mod tests {
 
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         assert_eq!(function.outputs.len(), 3);
+    }
+
+    /// Built against the Table it is placed on: each column is cut, a
+    /// table-wide value passes through, and what comes out is a Table of
+    /// the same type, one part per member.
+    #[test]
+    fn the_first_rows_of_any_table_cut_each_column_and_keep_its_values() {
+        let rate = Member {
+            id: SlotId::new("rate").unwrap(),
+            slot_type: SlotType::single(TypeKind::Number),
+            role: None,
+        };
+        let table = Bundle::table(
+            vec![
+                column("weight", TypeKind::Number),
+                column("word", TypeKind::Text),
+            ],
+            vec![rate],
+        )
+        .unwrap();
+        let table_type = DataType::Slot(SlotType::bundle(table.clone()));
+        let mut graph = IrGraph::new();
+        let produced = graph.add_node(DtnParameterDyn::new(0, table_type.clone()));
+        let mut kept = DtnKeepFirstRows::new(table).unwrap();
+        kept.table.connect(produced).unwrap();
+        kept.count
+            .connect(graph.add_node(DtnConstant::new(slots::prelude::IntegerValue(2))));
+        let kept = graph.add_node(kept).unwrap();
+        assert_eq!(kept.data_type(), table_type);
+        graph.set_output(kept);
+
+        let function = codegen_blocking(&graph).unwrap().entry_function().clone();
+        let cuts = function
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::KeepFirstElements(_)))
+            .count();
+        assert_eq!(cuts, 2, "one per column");
+        assert_eq!(function.outputs.len(), 3);
+    }
+
+    #[test]
+    fn the_interface_of_the_first_rows_is_generic() {
+        let interface = DtnKeepFirstRows::interface().unwrap();
+        interface.signature().verify().unwrap();
+        assert!(interface.is_generic());
     }
 
     #[test]

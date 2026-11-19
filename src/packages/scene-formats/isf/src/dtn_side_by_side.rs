@@ -6,7 +6,7 @@ use compiler::{Callee, RoleProducers, connect_role_inputs};
 use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
-use slots::InheritedRole;
+use slots::{BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
 use utils::{Error, Result};
 
@@ -104,13 +104,21 @@ void main() {{
         let callee = Callee::new("the side-by-side shader", None, move |task| {
             let isf = isf.clone();
             Box::pin(async move {
-                let (graph, warnings) = isf.build_graph("side_by_side", task).await?;
+                let (graph, warnings) = isf
+                    .build_graph("side_by_side", &BoundTypes::default(), task)
+                    .await?;
                 let graph: Box<dyn ErasedDataNode> = Box::new(graph);
                 Ok((graph, warnings))
             })
         });
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
-        let mut call = DtnCall::new(label, &interface, callee, UpdateRate::EveryFrame);
+        let mut call = DtnCall::new(
+            label,
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )?;
         for image in &self.images {
             call.input_pin(&image.name)?
                 .connect(image.require_producer()?)?;

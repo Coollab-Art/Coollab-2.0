@@ -12,6 +12,7 @@ slots = {path = "../slots"}
 tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 # External
+derivative = {workspace = true}
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}
 

@@ -1,8 +1,8 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, OutputPin};
+use crate::pin::{InputPin, OutputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, Encoding};
+use slots::{AlphaRemoval, Encoding, Produces};
 
 /// `image` in the `target` encoding, passed through when it already is: what
 /// the compiler inserts before a reader that accepts another
@@ -42,4 +42,14 @@ impl DtnConvertImage {
     }
 }
 
-impl_ir_node!(boxed DtnConvertImage => DtyImage, ConvertImage);
+impl DtnConvertImage {
+    /// Its target, unless what arrives may pass through as another.
+    fn produces(&self) -> Produces {
+        match self.also_accepted.is_empty() {
+            true => named_by_pin(&self.target.name),
+            false => Produces::AtRuntime,
+        }
+    }
+}
+
+impl_ir_node!(boxed DtnConvertImage => DtyImage, ConvertImage, produces Self::produces);

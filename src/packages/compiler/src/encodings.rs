@@ -26,10 +26,10 @@ use crate::pin::{
 };
 use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
-use slots::prelude::{ColorValue, ImageEncodingValue};
+use slots::prelude::{ColorValue, ImageEncodingValue, Value};
 use slots::{
-    Accepts, AlphaRemoval, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape,
-    SimpleType, SlotType, TypeKind,
+    Accepts, AlphaRemoval, Encoding, EncodingConversion, MemberPath, ProducerInputs, Shape,
+    SimpleType, SlotId, SlotType, TypeKind, resolve_produced,
 };
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
@@ -60,8 +60,25 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
                 .nodes
                 .get(consumer)
                 .internal_context("a node index out of the graph")?;
-            for (pin_index, pin) in node.input_pins().iter().enumerate() {
-                if let Some(rewire) = conversion_needed(graph, *pin)? {
+            let pins = node.input_pins();
+            for (pin_index, pin) in pins.iter().enumerate() {
+                let shared_with = match node {
+                    IrNode::Call(call) => call.shares_encoding_with(pin.name()),
+                    _ => None,
+                };
+                let rewire = match shared_with {
+                    Some(leader) => {
+                        let leader = pins
+                            .iter()
+                            .find(|other| other.name() == leader)
+                            .with_internal_context(|| {
+                                format!("`{}` shares the encoding of `{leader}`, which it has no pin for", pin.name())
+                            })?;
+                        shared_conversion(graph, *pin, *leader)?
+                    }
+                    None => conversion_needed(graph, *pin)?,
+                };
+                if let Some(rewire) = rewire {
                     rewires.push((pin_index, rewire));
                 }
             }
@@ -389,6 +406,68 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
     Ok(conversion.map(|conversion| Rewire { from, conversion }))
 }
 
+/// The conversion `pin`, which shares its encoding with `leader`
+/// (`SimpleInput::same_encoding_as`), needs: to what `leader` receives once
+/// converted, so the two agree - a blend's two layers. Only an image's
+/// encoding can disagree; what `leader` receives must be known when
+/// compiling, and accepted by `pin`.
+fn shared_conversion(
+    graph: &IrGraph,
+    pin: &dyn InputPinView,
+    leader: &dyn InputPinView,
+) -> Result<Option<Rewire>> {
+    let is_image = |pin: &dyn InputPinView| {
+        pin.data_type()
+            .as_slot()
+            .and_then(SlotType::as_simple)
+            .is_some_and(|simple| simple.shape() == Shape::Image)
+    };
+    if !is_image(pin) || !is_image(leader) {
+        return conversion_needed(graph, pin);
+    }
+    let (Some(from), Some(leader_from)) = (pin.from(), leader.from()) else {
+        return Ok(None);
+    };
+    let agreed = match conversion_needed(graph, leader)? {
+        Some(Rewire { conversion, .. }) if conversion.also_accepted.is_empty() => {
+            Some(conversion.target)
+        }
+        Some(_) => None,
+        None => produced_encoding(graph, leader_from)?,
+    };
+    let Some(agreed) = agreed else {
+        return Err(unsupported_error!(
+            "agreeing `{}` on the encoding of `{}`, known only at runtime",
+            pin.name(),
+            leader.name()
+        ));
+    };
+    let accepts = pin
+        .accepts()
+        .iter()
+        .find_map(|(path, accepts)| path.is_root().then_some(accepts))
+        .with_internal_context(|| format!("the image `{}` accepts nothing", pin.name()))?;
+    if accepts.conversion(&agreed.kind(), Some(&agreed)) != EncodingConversion::Accepted {
+        return Err(internal_error!(
+            "`{}` shares the encoding of `{}`, {agreed:?}, which it does not accept",
+            pin.name(),
+            leader.name()
+        ));
+    }
+    let produced = produced_encoding(graph, from)?;
+    if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
+        return Ok(None);
+    }
+    Ok(Some(Rewire {
+        from,
+        conversion: ImageConversion {
+            target: agreed,
+            also_accepted: Vec::new(),
+            alpha_removal: accepts.alpha_removal(),
+        },
+    }))
+}
+
 /// The conversion an input of `simple` accepting `accepts`, named `name`,
 /// needs when it reads an image in an encoding it does not accept
 /// (`image_conversion`), the one of what feeds it being
@@ -445,10 +524,14 @@ pub(crate) fn image_conversion(
     name: &str,
     produced: Option<&Encoding>,
 ) -> Result<Option<ImageConversion>> {
-    let kind = match accepts {
-        Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
-        Accepts::Color(_) if is_color(produced_kind) => *produced_kind,
-        Accepts::Color(_) => TypeKind::Color,
+    // A colour accepted part by part is read in the range of what arrives:
+    // an SDR colour, which 8 bits hold, where one arrives, though every IR
+    // image pin is typed a colour of any range (`DtyImage`).
+    let kind = match (accepts, produced) {
+        (Accepts::List(listed), _) => listed.first().map_or(*produced_kind, Encoding::kind),
+        (Accepts::Color(_), Some(produced)) if is_color(&produced.kind()) => produced.kind(),
+        (Accepts::Color(_), _) if is_color(produced_kind) => *produced_kind,
+        (Accepts::Color(_), _) => TypeKind::Color,
     };
     if let Some(produced) = produced
         && produced.kind() != kind
@@ -459,10 +542,6 @@ pub(crate) fn image_conversion(
             produced.kind()
         ));
     }
-    // TODO(Slots) read what each producer's output spec declares
-    // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
-    // wires, instead of knowing a few IrNode kinds: a pass, a resize and a
-    // conversion know theirs too, and are checked at runtime until then.
     let (target, also_accepted) = match accepts.conversion(&kind, produced) {
         EncodingConversion::Accepted => return Ok(None),
         EncodingConversion::To(target) => (target, Vec::new()),
@@ -471,7 +550,13 @@ pub(crate) fn image_conversion(
                 let (&best, others) = listed.split_first().with_internal_context(|| {
                     format!("the input `{name}` accepts no {kind:?} encoding")
                 })?;
-                (best, others.to_vec())
+                let mut also_accepted = others.to_vec();
+                // What arrives may be an SDR colour, which passes in an
+                // encoding of its own range, 8 bits included.
+                if let (Accepts::Color(_), TypeKind::Color) = (accepts, kind) {
+                    also_accepted.extend(accepts.listed(&TypeKind::SdrColor).unwrap_or_default());
+                }
+                (best, also_accepted)
             }
             None => {
                 return Err(unsupported_error!(
@@ -513,29 +598,13 @@ fn produced_encoding_at(
         .nodes
         .get(index)
         .internal_context("a pin wired to a node out of the graph")?;
-    Ok(match node {
-        IrNode::UninitializedImage(image) if path.is_root() => Some(image.encoding),
-        IrNode::FlatColorImage(_) if path.is_root() => Some(Encoding::SRGB_U8_STRAIGHT),
-        IrNode::FlatImage(image) if path.is_root() => Some(image.encoding),
-        IrNode::ColumnsToImage(_) if path.is_root() => Some(Encoding::Number(FloatWidth::F32)),
-        IrNode::Call(_) => output_spec(&graph.nodes, from)?
-            .produces
-            .into_iter()
-            .find_map(|(at, produces)| match produces {
-                Produces::Fixed(encoding) if at == *path => Some(encoding),
-                _ => None,
-            }),
+    match node {
         IrNode::BundleMember(member) => {
             let Some(bundle) = member.bundle.from else {
                 return Ok(None);
             };
             let in_bundle = MemberPath::root().then(&member.member().id).joined(path);
-            return produced_encoding_read_as(
-                graph,
-                bundle,
-                &member.bundle.data_type(),
-                &in_bundle,
-            );
+            produced_encoding_read_as(graph, bundle, &member.bundle.data_type(), &in_bundle)
         }
         IrNode::Bundle(bundle) => {
             let filled_by = path.split_first().and_then(|(first, rest)| {
@@ -548,12 +617,86 @@ fn produced_encoding_at(
             let Some((from, wanted, rest)) = filled_by else {
                 return Ok(None);
             };
-            return produced_encoding_read_as(graph, from, &wanted, &rest);
+            produced_encoding_read_as(graph, from, &wanted, &rest)
         }
-        // What every other IrNode makes is known from its data alone: a file
-        // decoded, a pass rendering into what its attachment holds.
-        _ => None,
-    })
+        // Every other IrNode declares what it produces on its output
+        // (`OutputPinSpec::produces`), followed along the wires into it; a
+        // part declared nowhere is known from its data alone (a file
+        // decoded).
+        node => {
+            let spec = output_spec(&graph.nodes, from)?;
+            let Some(produces) = spec
+                .produces
+                .iter()
+                .find_map(|(at, produces)| (at == path).then_some(produces))
+            else {
+                return Ok(None);
+            };
+            let kind = spec
+                .data_type
+                .as_slot()
+                .and_then(|slot_type| slot_type.member_type(path))
+                .and_then(|member| member.as_simple().map(|simple| *simple.kind()));
+            resolve_produced(
+                produces,
+                kind.as_ref(),
+                path,
+                &mut WiredInputs { graph, node },
+            )
+        }
+    }
+}
+
+/// The input pins of `node`, an IrNode of `graph`, as what is wired into
+/// them makes them: what [`resolve_produced`] reads of the producer it
+/// resolves.
+struct WiredInputs<'a> {
+    graph: &'a IrGraph,
+    node: &'a IrNode,
+}
+
+impl WiredInputs<'_> {
+    /// Its pin `input`'s producer; `None` when unplugged, which codegen
+    /// refuses.
+    fn producer(&self, input: &SlotId) -> Result<Option<(OutputPinAddress, DataType)>> {
+        let pins = self.node.input_pins();
+        let pin = pins
+            .iter()
+            .find(|pin| pin.name() == input.as_str())
+            .with_internal_context(|| {
+                format!("an output produced as its input `{input}`, which it has no pin for")
+            })?;
+        Ok(pin.from().map(|from| (from, pin.data_type())))
+    }
+}
+
+impl ProducerInputs for WiredInputs<'_> {
+    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Encoding>> {
+        match self.producer(input)? {
+            Some((from, wanted)) => produced_encoding_read_as(self.graph, from, &wanted, path),
+            None => Ok(None),
+        }
+    }
+
+    /// Known when a constant feeds it.
+    fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>> {
+        let Some((from, _)) = self.producer(input)? else {
+            return Ok(None);
+        };
+        let NodeIndex(index) = from.node;
+        Ok(match self.graph.nodes.get(index) {
+            Some(IrNode::Constant(constant)) => match &constant.value {
+                Value::ImageEncoding(ImageEncodingValue(encoding)) => Some(*encoding),
+                value => {
+                    return Err(internal_error!(
+                        "an encoding is read from a constant {value:?}"
+                    ));
+                }
+            },
+            Some(_) => None,
+            None => return Err(internal_error!("a pin wired to a node out of the graph")),
+        })
+    }
 }
 
 /// `produced_encoding_at` of the leaf at `path` of `wanted`, what a pin
@@ -601,10 +744,13 @@ mod tests {
     use crate::test_utils::codegen_blocking;
     use runtime::operations::UpdateRate;
     use runtime::operations::prelude::Operand;
-    use runtime::operations::prelude::{DataType, InterpolationFilter, Operation, ResizePlacement};
+    use runtime::operations::prelude::{
+        DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,
+    };
     use slots::{
-        AlphaEncoding, BundleContract, ColorSpace, FloatWidth, InputSlot, InputSlotContract,
-        Interface, NormalizedWidth, OutputSlot, OutputSlotContract, SimpleType, SlotId,
+        AlphaEncoding, BoundTypes, BundleContract, ColorSpace, FloatWidth, InputSlot,
+        InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Produces,
+        SimpleType, SlotId,
     };
 
     /// An image arriving in an encoding its reader accepts goes straight in;
@@ -711,7 +857,14 @@ mod tests {
                 .unwrap();
         }
         let produced = graph.add_node(produced);
-        let mut call = DtnCall::new("call", &interface, callee, UpdateRate::EveryFrame);
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
         call.input_pin("images").unwrap().connect(produced).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
@@ -723,6 +876,170 @@ mod tests {
             .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
             .count();
         assert_eq!(conversions, 1);
+    }
+
+    fn linear_premultiplied() -> Encoding {
+        Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        }
+    }
+
+    fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<DtyImage> {
+        let mut resized = DtnResizeImage::new();
+        resized.image.connect_dyn(image.into_output_pin()).unwrap();
+        resized
+            .placement
+            .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+        resized
+            .filter
+            .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+        resized
+            .target_size
+            .connect(graph.test_render_size_parameter());
+        graph.add_node(resized)
+    }
+
+    fn image_conversions(graph: &IrGraph) -> usize {
+        codegen_blocking(graph)
+            .unwrap()
+            .entry_function()
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
+            .count()
+    }
+
+    /// A producer's declared encoding is followed along the wires: a resize
+    /// produces what it received once converted, so a second resize reading
+    /// it needs no conversion of its own, not even one checked at runtime.
+    #[test]
+    fn a_reader_of_what_a_producer_declares_gets_no_conversion() {
+        let mut graph = IrGraph::new();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(graph.test_render_size_parameter());
+        let image = graph.add_node(image);
+        let once = resized(&mut graph, image);
+        let twice = resized(&mut graph, once);
+        graph.set_output(twice);
+        assert_eq!(image_conversions(&graph), 1, "only the first is converted");
+    }
+
+    /// A callee's output declared the same as an input is what that input
+    /// received after its conversion.
+    #[test]
+    fn a_call_output_the_same_as_an_input_is_what_it_received() {
+        let input = InputSlotContract::new(
+            SlotId::new("image").unwrap(),
+            SimpleType::IMAGE,
+            Accepts::only(linear_premultiplied()),
+        );
+        let interface = Interface {
+            inputs: vec![InputSlot::new(input)],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::IMAGE,
+                Produces::SameAs(SlotId::new("image").unwrap()),
+            ))],
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            graph.set_output(parameter);
+            Callee::compiling("passes its image", graph)
+        };
+        let mut graph = IrGraph::new();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(graph.test_render_size_parameter());
+        let image = graph.add_node(image);
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.input_pin("image").unwrap().connect(image).unwrap();
+        let call = graph.add_node(call).output_pin().unwrap();
+        let resized = resized(&mut graph, call);
+        graph.set_output(resized);
+        assert_eq!(
+            image_conversions(&graph),
+            1,
+            "only the call's input is converted"
+        );
+    }
+
+    /// An input sharing another's encoding is converted to what that one
+    /// receives, though it accepts what arrives.
+    #[test]
+    fn inputs_sharing_an_encoding_agree_on_the_first_ones() {
+        let accepts_both = Accepts::List(vec![linear_premultiplied(), Encoding::SRGB_U8_STRAIGHT]);
+        let mut second = InputSlotContract::new(
+            SlotId::new("second").unwrap(),
+            SimpleType::IMAGE,
+            accepts_both.clone(),
+        );
+        if let Some(simple) = second.simple_mut() {
+            simple.same_encoding_as = Some(SlotId::new("first").unwrap());
+        }
+        let interface = Interface {
+            inputs: vec![
+                InputSlot::new(InputSlotContract::new(
+                    SlotId::new("first").unwrap(),
+                    SimpleType::IMAGE,
+                    accepts_both,
+                )),
+                InputSlot::new(second),
+            ],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::IMAGE,
+                Produces::SameAs(SlotId::new("first").unwrap()),
+            ))],
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let first = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            graph.add_node(DtnParameterDyn::new(1, DataType::IMAGE));
+            graph.set_output(first);
+            Callee::compiling("blends", graph)
+        };
+        let mut graph = IrGraph::new();
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        for (input, encoding) in [
+            ("first", linear_premultiplied()),
+            ("second", Encoding::SRGB_U8_STRAIGHT),
+        ] {
+            let mut image = DtnUninitializedImage::new(encoding).unwrap();
+            image.size.connect(graph.test_render_size_parameter());
+            call.input_pin(input)
+                .unwrap()
+                .connect(graph.add_node(image))
+                .unwrap();
+        }
+        let call = graph.add_node(call).output_pin().unwrap();
+        graph.set_output(call);
+        let module = codegen_blocking(&graph).unwrap();
+        let conversion = module
+            .entry_function()
+            .operations
+            .iter()
+            .find_map(|operation| match operation {
+                Operation::ConvertImage(conversion) => Some(conversion),
+                _ => None,
+            })
+            .expect("the second image is converted");
+        assert!(conversion.also_accepted.is_empty());
     }
 
     /// An optional Bundle input none of whose parts needs a conversion is
@@ -767,7 +1084,14 @@ mod tests {
 
         let mut graph = IrGraph::new();
         let numbers = graph.add_node(DtnParameterDyn::new(0, numbers_type));
-        let mut call = DtnCall::new("call", &interface, callee, UpdateRate::EveryFrame);
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
         call.input_pin("numbers").unwrap().connect(numbers).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());

@@ -20,6 +20,14 @@ pub struct InputSlotContract {
     /// The value shapes the code, so it is part of the function's content id
     /// and changing it recompiles.
     pub compile_time: bool,
+    /// Bound, at each placement, to the type of what is wired into it, a
+    /// subtype of its declared one - which a Table of no column makes "any
+    /// Table" - rather than read as its declared type: a Sort takes every
+    /// Table whole, its extra columns included, and an output the same as it
+    /// (`OutputContent::SameAs`) gives them back. Its declared members still
+    /// accept what they list; the others take what arrives. See [`BoundTypes`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generic: bool,
     pub content: InputContent,
 }
 
@@ -37,9 +45,8 @@ pub struct SimpleInput {
     /// Best first.
     pub accepts: Accepts,
     /// The input whose encoding this one shares, the earliest in their
-    /// lists. Verified, but no conversion follows it yet.
-    // TODO(Slots) `insert_conversions` agrees the inputs of a group on one
-    // encoding, once a scene declares one (a blend's two layers).
+    /// lists (a blend's two layers): the compiler converts an image arriving
+    /// here to what that one receives, which must be known when compiling.
     pub same_encoding_as: Option<SlotId>,
     /// Values outside it are never received.
     pub domain: Option<Domain>,
@@ -56,12 +63,24 @@ pub struct OutputSlotContract {
     pub content: OutputContent,
 }
 
-/// What an output gives: values of one simple type, or a Bundle whose
-/// members are outputs of their own.
+/// What an output gives: values of one simple type, a Bundle whose members
+/// are outputs of their own, or what a generic input received.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum OutputContent {
     Simple(SimpleOutput),
     Bundle(BundleContract<OutputSlotContract>),
+    SameAs(SameAsInput),
+}
+
+/// An output of the type a generic input is bound to, each of its parts
+/// produced as that input received the same part (`Produces::SameAs`): a
+/// Sort's Table, reordered.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct SameAsInput {
+    pub input: SlotId,
+    /// That input's declared type, which it is known as until a placement
+    /// binds it.
+    pub declared: SlotType,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -142,6 +161,7 @@ impl InputSlotContract {
             role: None,
             used_when: None,
             compile_time: false,
+            generic: false,
             content,
         }
     }
@@ -149,6 +169,14 @@ impl InputSlotContract {
     pub fn with_role(self, role: Role) -> Self {
         Self {
             role: Some(role),
+            ..self
+        }
+    }
+
+    /// Made [`generic`](Self::generic): its declared type is a bound.
+    pub fn generic(self) -> Self {
+        Self {
+            generic: true,
             ..self
         }
     }
@@ -243,6 +271,18 @@ impl OutputSlotContract {
         }
     }
 
+    /// An output of what the generic `input` received.
+    pub fn same_as(id: SlotId, input: &InputSlotContract) -> Self {
+        Self {
+            id,
+            role: None,
+            content: OutputContent::SameAs(SameAsInput {
+                input: input.id.clone(),
+                declared: input.slot_type(),
+            }),
+        }
+    }
+
     pub fn with_role(self, role: Role) -> Self {
         Self {
             role: Some(role),
@@ -250,39 +290,59 @@ impl OutputSlotContract {
         }
     }
 
-    /// `None` for a Bundle.
+    /// `None` for a Bundle, or what an input received.
     pub fn simple(&self) -> Option<&SimpleOutput> {
         match &self.content {
             OutputContent::Simple(simple) => Some(simple),
-            OutputContent::Bundle(_) => None,
+            OutputContent::Bundle(_) | OutputContent::SameAs(_) => None,
         }
     }
 
-    /// `None` for a Bundle.
+    /// `None` for a Bundle, or what an input received.
     pub fn simple_mut(&mut self) -> Option<&mut SimpleOutput> {
         match &mut self.content {
             OutputContent::Simple(simple) => Some(simple),
-            OutputContent::Bundle(_) => None,
+            OutputContent::Bundle(_) | OutputContent::SameAs(_) => None,
         }
     }
 
-    /// Derived from its content: a Bundle's from its members.
+    /// Derived from its content: a Bundle's from its members, what a
+    /// generic input received its declared type, until a placement binds it
+    /// (`Self::bound_type`).
     pub fn slot_type(&self) -> SlotType {
         match &self.content {
             OutputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
             OutputContent::Bundle(bundle) => bundle.slot_type(),
+            OutputContent::SameAs(same_as) => same_as.declared.clone(),
         }
     }
 
     /// What each of its simple parts produces, in the order and with the
-    /// paths of `SlotType::leaves`: itself when simple.
+    /// paths of `SlotType::leaves`: itself when simple, and each part of
+    /// what a generic input received as that input received it.
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
+        if let OutputContent::SameAs(same_as) = &self.content {
+            return same_as_leaf_produces(same_as, &same_as.declared);
+        }
         let mut leaves = Vec::new();
         for_each_leaf(self, &mut |ids, simple: &SimpleOutput, _| {
             leaves.push((MemberPath::from_ids(ids), simple.produces.clone()));
         });
         leaves
     }
+}
+
+/// Each part of `slot_type`, what `same_as` gives, produced as its input
+/// received the same part.
+pub(crate) fn same_as_leaf_produces(
+    same_as: &SameAsInput,
+    slot_type: &SlotType,
+) -> Vec<(MemberPath, Produces)> {
+    slot_type
+        .leaves()
+        .into_iter()
+        .map(|(path, _)| (path, Produces::SameAs(same_as.input.clone())))
+        .collect()
 }
 
 impl SlotTree for OutputSlotContract {
@@ -295,6 +355,7 @@ impl SlotTree for OutputSlotContract {
                 members: &bundle.members,
                 optional: bundle.optional,
             },
+            OutputContent::SameAs(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {
@@ -445,6 +506,7 @@ impl Signature {
     /// used and compiled as its Bundle is, so it says neither.
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
+        verify_generic(input)?;
         match &input.content {
             InputContent::Simple(simple) => {
                 self.verify_accepts(simple)?;
@@ -478,11 +540,19 @@ impl Signature {
                 verify_options(&slot_type, &simple.options)?;
             }
             OutputContent::Bundle(bundle) => {
+                verify_not_empty(bundle)?;
                 for member in bundle.members() {
+                    if matches!(member.content, OutputContent::SameAs(_)) {
+                        return Err(user_error!(
+                            "the member `{}` is what an input received: only a whole output is",
+                            member.id
+                        ));
+                    }
                     self.verify_output(member)
                         .with_context(|| format!("in member `{}`", member.id))?;
                 }
             }
+            OutputContent::SameAs(same_as) => self.verify_same_as(same_as)?,
         }
         if let Some(role) = &output.role {
             self.verify_role(&slot_type, role, Side::Output)?;
@@ -531,6 +601,32 @@ impl Signature {
             .fix("list a float width, or sRGB in 8 bits")),
             Some(_) | None => Ok(()),
         }
+    }
+
+    /// What `same_as` gives is a generic input's, as that input declares it.
+    fn verify_same_as(&self, same_as: &SameAsInput) -> Result<()> {
+        let Some(input) = self.input(&same_as.input) else {
+            return Err(user_error!(
+                "it gives what `{}` received, which is not an input",
+                same_as.input
+            ));
+        };
+        if !input.generic {
+            return Err(user_error!(
+                "it gives what `{}` received, which is not generic",
+                same_as.input
+            )
+            .fix("make the input generic, or declare the output's type"));
+        }
+        if input.slot_type() != same_as.declared {
+            return Err(user_error!(
+                "it is declared a {}, but gives what `{}` received, declared a {}",
+                same_as.declared,
+                same_as.input,
+                input.slot_type()
+            ));
+        }
+        Ok(())
     }
 
     /// The input `input` shares its encoding with exists, and is of its kind.
@@ -701,9 +797,36 @@ impl Signature {
     }
 }
 
+/// Only a whole input of a Bundle type is generic, and only a generic input
+/// is a Table of no column: any other slot would pass no part at all.
+fn verify_generic(input: &InputSlotContract) -> Result<()> {
+    match &input.content {
+        InputContent::Bundle(bundle) if !input.generic => verify_not_empty(bundle),
+        InputContent::Bundle(_) => Ok(()),
+        InputContent::Simple(_) if input.generic => Err(user_error!(
+            "a generic input is a Bundle: it takes any Bundle holding its members"
+        )),
+        InputContent::Simple(_) => Ok(()),
+    }
+}
+
+/// A Bundle of no member, the bound of a generic input, is a type nothing
+/// else declares.
+fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
+    match bundle.members.is_empty() {
+        true => Err(user_error!("it is a Bundle of no member")
+            .fix("declare its members, or make it a generic input")),
+        false => Ok(()),
+    }
+}
+
 /// A member is received with its Bundle, whole: whether it is used, and
 /// whether it shapes the code, are the Bundle's.
 fn verify_bundle_member(member: &InputSlotContract) -> Result<()> {
+    if member.generic {
+        return Err(user_error!("a Bundle member is received with its Bundle")
+            .fix("make the whole input generic"));
+    }
     if member.used_when.is_some() {
         return Err(
             user_error!("a Bundle member is used whenever its Bundle is")

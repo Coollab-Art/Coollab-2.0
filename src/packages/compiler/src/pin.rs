@@ -21,7 +21,7 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use slots::prelude::ValueMetadata;
-use slots::{Accepts, InheritedRole, MemberPath, Produces, Role};
+use slots::{Accepts, InheritedRole, MemberPath, Produces, Role, SlotId};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
@@ -623,6 +623,18 @@ impl OutputPinSpec {
     pub fn with_produces(self, produces: Vec<(MemberPath, Produces)>) -> Self {
         Self { produces, ..self }
     }
+}
+
+/// What an output produces when it is what its input pin `name` received:
+/// known at runtime only for a pin no slot id names.
+pub(crate) fn same_as_pin(name: &str) -> Produces {
+    SlotId::new(name).map_or(Produces::AtRuntime, Produces::SameAs)
+}
+
+/// What an output produces when it is the encoding its input pin `name`
+/// holds as its value: known at runtime only for a pin no slot id names.
+pub(crate) fn named_by_pin(name: &str) -> Produces {
+    SlotId::new(name).map_or(Produces::AtRuntime, Produces::NamedBy)
 }
 
 /// A DataNode's outputs as a named producer set - what inserting a DataNode whose

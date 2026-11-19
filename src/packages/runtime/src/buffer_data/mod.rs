@@ -382,6 +382,36 @@ impl BufferData {
         })
     }
 
+    /// Its first `count` elements, all of them when it has fewer, as a
+    /// buffer of `key`: on the CPU a copy of them, on the GPU the same
+    /// buffer, bound over a shorter range.
+    pub fn first(&self, key: Key, count: usize) -> Result<BufferData> {
+        let count = count.min(self.len());
+        let content = match &self.content {
+            BufferContent::Cpu(elements) => {
+                let element_size = buffer_element_size_in_bytes(&self.encoding)? as usize;
+                let bytes = elements
+                    .bytes()
+                    .get(..count * element_size)
+                    .with_internal_context(|| {
+                        format!("{count} elements of {:?} out of their bytes", self.encoding)
+                    })?;
+                BufferContent::Cpu(elements_from_bytes(&self.encoding, bytes)?)
+            }
+            BufferContent::Text(texts) => BufferContent::Text(Arc::new(texts.first(count))),
+            BufferContent::Gpu { buffer, .. } => BufferContent::Gpu {
+                buffer: buffer.clone(),
+                size_in_bytes: count as u64 * buffer_element_size_in_bytes(&self.encoding)?,
+                len: count,
+            },
+        };
+        Ok(BufferData {
+            key,
+            encoding: self.encoding,
+            content,
+        })
+    }
+
     /// Its texts. Reading another buffer as texts is our bug, as for
     /// `elements`.
     pub fn texts(&self) -> Result<&TextColumn> {
@@ -621,6 +651,31 @@ mod tests {
     use super::*;
     use crate::Runtime;
     use crate::graph::in_frame;
+
+    /// The first elements are the first, of every kind of content, and a
+    /// count past the end keeps them all.
+    #[test]
+    fn its_first_elements_are_kept_in_order() {
+        let numbers = BufferData::from_cpu(Key::of(&0u8), vec![1.0f32, 2.0, 3.0]);
+        let first = numbers.first(Key::of(&1u8), 2).unwrap();
+        assert_eq!(first.elements::<f32>().unwrap(), [1.0, 2.0]);
+        assert_eq!(numbers.first(Key::of(&2u8), 7).unwrap().len(), 3);
+        let mut texts = TextColumnBuilder::new();
+        for text in ["un", "deux", "trois"] {
+            texts.push(text);
+        }
+        let texts = BufferData::from_texts(Key::of(&3u8), texts.build());
+        let first: Vec<_> = texts
+            .first(Key::of(&4u8), 2)
+            .unwrap()
+            .texts()
+            .unwrap()
+            .iter()
+            .map(str::to_owned)
+            .collect();
+        assert_eq!(first, ["un", "deux"]);
+        assert!(texts.first(Key::of(&5u8), 0).unwrap().is_empty());
+    }
 
     #[test]
     fn its_elements_are_read_in_their_encoding() {

@@ -8,7 +8,7 @@ use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
-use slots::Interface;
+use slots::{BoundTypes, Interface};
 use std::convert::Infallible;
 use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
@@ -136,12 +136,13 @@ impl SceneFormat for FileSource<FileOnDisk> {
     async fn build_graph(
         &self,
         scene_name: &str,
+        bound_types: &BoundTypes,
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.build_graph(scene_name, task).await,
-            FileSource::Image(image) => image.build_graph(scene_name, task).await,
-            FileSource::Table(table) => table.build_graph(scene_name, task).await,
+            FileSource::Isf(isf) => isf.build_graph(scene_name, bound_types, task).await,
+            FileSource::Image(image) => image.build_graph(scene_name, bound_types, task).await,
+            FileSource::Table(table) => table.build_graph(scene_name, bound_types, task).await,
         }
     }
 }

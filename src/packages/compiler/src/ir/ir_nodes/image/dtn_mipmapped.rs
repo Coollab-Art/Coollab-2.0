@@ -1,8 +1,8 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, Encoding};
+use slots::{AlphaRemoval, Encoding, Produces};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -33,4 +33,14 @@ impl DtnMipmapped {
     }
 }
 
-impl_ir_node!(boxed DtnMipmapped => DtyImage, Mipmapped);
+impl DtnMipmapped {
+    /// Its target, unless what arrives may keep its own encoding.
+    fn produces(&self) -> Produces {
+        match self.also_accepted.is_empty() {
+            true => named_by_pin(&self.target.name),
+            false => Produces::AtRuntime,
+        }
+    }
+}
+
+impl_ir_node!(boxed DtnMipmapped => DtyImage, Mipmapped, produces Self::produces);

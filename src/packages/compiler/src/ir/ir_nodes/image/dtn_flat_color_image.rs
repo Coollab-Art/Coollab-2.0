@@ -2,6 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
+use slots::{Encoding, Produces};
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
 /// The color is a `Pin<Color>` so it can be driven by a variable or another
@@ -20,6 +21,11 @@ impl DtnFlatColorImage {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// A `ColorValue`, sRGB with straight alpha, in 8 bits.
+    fn produces(&self) -> Produces {
+        Produces::Fixed(Encoding::SRGB_U8_STRAIGHT)
+    }
 }
 
-impl_ir_node!(DtnFlatColorImage => DtyImage, FlatColorImage);
+impl_ir_node!(DtnFlatColorImage => DtyImage, FlatColorImage, produces Self::produces);

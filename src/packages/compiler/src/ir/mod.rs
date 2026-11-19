@@ -81,6 +81,7 @@ pub enum IrNode {
     ParseCsv(Box<DtnParseCsv>),
     // Boxed: it holds the Table it outputs, any number of columns.
     ReadTable(Box<DtnReadTable>),
+    KeepFirstElements(DtnKeepFirstElements),
     // Boxed: 5+ fat IR pins make them much larger than the other variants.
     PlainTextToRichText(Box<DtnPlainTextToRichText>),
     MarkdownToRichText(Box<DtnMarkdownToRichText>),
@@ -162,6 +163,7 @@ macro_rules! with_node {
             IrNode::ParseString($node) => $body,
             IrNode::ParseCsv($node) => $body,
             IrNode::ReadTable($node) => $body,
+            IrNode::KeepFirstElements($node) => $body,
             IrNode::PlainTextToRichText($node) => $body,
             IrNode::MarkdownToRichText($node) => $body,
             IrNode::AnimateTextFall($node) => $body,
@@ -242,6 +244,7 @@ impl IrNode {
             | IrNode::ParseString(_)
             | IrNode::ParseCsv(_)
             | IrNode::ReadTable(_)
+            | IrNode::KeepFirstElements(_)
             | IrNode::PlainTextToRichText(_)
             | IrNode::MarkdownToRichText(_)
             | IrNode::AnimateTextFall(_)
@@ -323,6 +326,11 @@ pub trait IntoIrNode {
 ///   `#[derive(StaticOutputs)]` struct:
 ///   `impl_ir_node!(boxed DtnOrbitCamera => outputs OrbitCameraOutputs, OrbitCamera);`
 ///
+/// A single output may add the encoding it produces, from a method of the
+/// DataNode returning a `slots::Produces`, which the conversion pass reads
+/// along the wires (`encodings::produced_encoding`):
+/// `impl_ir_node!(DtnFlatImage => DtyImage, FlatImage, produces Self::produces);`
+///
 /// A DataNode whose output *set* varies with its config (`DtnRenderPass`) or whose
 /// output type is only known at runtime (`DtnConvertTo`) hand-writes
 /// these instead. See `108-Pin-Model Overhaul.md`.
@@ -354,13 +362,19 @@ macro_rules! impl_ir_node {
             }
         }
     };
+    ($ty:ident => $pin:ty, $variant:ident, produces $produces:path) => {
+        impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(self), $produces);
+    };
+    (boxed $ty:ident => $pin:ty, $variant:ident, produces $produces:path) => {
+        impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)), $produces);
+    };
     ($ty:ident => $pin:ty, $variant:ident) => {
         impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(self));
     };
     (boxed $ty:ident => $pin:ty, $variant:ident) => {
         impl_ir_node!(@single $ty => $pin, $variant, self => $crate::ir::IrNode::$variant(Box::new(self)));
     };
-    (@single $ty:ident => $pin:ty, $variant:ident, $self:ident => $into:expr) => {
+    (@single $ty:ident => $pin:ty, $variant:ident, $self:ident => $into:expr $(, $produces:path)?) => {
         impl $crate::ir::IntoIrNode for $ty {
             fn into_node($self) -> $crate::ir::IrNode {
                 $into
@@ -375,10 +389,14 @@ macro_rules! impl_ir_node {
         impl $ty {
             /// The DataNode's single output pin descriptor (feeds `DataNode::output_pin_specs`).
             pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
-                vec![$crate::pin::OutputPinSpec::new(
+                let spec = $crate::pin::OutputPinSpec::new(
                     "output",
                     <$pin as ::runtime::operations::prelude::WithDataType>::data_type(),
-                )]
+                );
+                $(
+                    let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
+                )?
+                vec![spec]
             }
         }
     };

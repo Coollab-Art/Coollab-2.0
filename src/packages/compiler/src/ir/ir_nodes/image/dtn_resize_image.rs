@@ -1,9 +1,9 @@
 use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
-use crate::pin::InputPin;
+use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part,
+    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part, Produces,
 };
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an
@@ -40,4 +40,12 @@ impl Default for DtnResizeImage {
     }
 }
 
-impl_ir_node!(boxed DtnResizeImage => DtyImage, ResizeImage);
+impl DtnResizeImage {
+    /// Resized in the encoding it received, once converted to what it
+    /// accepts.
+    fn produces(&self) -> Produces {
+        same_as_pin(&self.image.name)
+    }
+}
+
+impl_ir_node!(boxed DtnResizeImage => DtyImage, ResizeImage, produces Self::produces);

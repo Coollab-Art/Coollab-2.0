@@ -9,7 +9,7 @@ use compiler::ir::*;
 use runtime::operations::UpdateRate;
 use slots::prelude::*;
 use slots::{
-    Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, OutputSlot,
+    BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, OutputSlot,
     OutputSlotContract, Produces, SimpleType, SlotId, SlotType,
 };
 
@@ -29,9 +29,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let call = graph.add_node(DtnCall::new(
         "two colours",
         &interface,
+        &BoundTypes::default(),
         Callee::compiling("two colours", scene(bundle.clone())),
         UpdateRate::EveryFrame,
-    ));
+    )?);
     let blue = {
         let mut blue = DtnBundleMember::new(bundle, &SlotId::new("blue")?)?;
         blue.bundle.connect(call.output_pin()?)?;

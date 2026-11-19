@@ -5,8 +5,9 @@ use crate::ir::ir_nodes::gpu::{TextureSampling, binding_slot};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 #[cfg(test)]
 use crate::pin::IntoOutputPin;
-use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin};
+use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin, same_as_pin};
 use runtime::operations::prelude::*;
+use slots::MemberPath;
 use utils::{Result, unsupported_error};
 
 #[derive(Debug, Clone, DataNode)]
@@ -116,7 +117,11 @@ impl DtnRenderPass {
         let mut pins: Vec<OutputPinSpec> = self
             .color_attachments
             .iter()
-            .map(|pin| OutputPinSpec::new(pin.name.clone(), DataType::IMAGE))
+            // Each colour output is its attachment's image, rendered into.
+            .map(|pin| {
+                OutputPinSpec::new(pin.name.clone(), DataType::IMAGE)
+                    .with_produces(vec![(MemberPath::root(), same_as_pin(&pin.name))])
+            })
             .collect();
         if self.depth_stencil_attachment.is_some() {
             pins.push(OutputPinSpec::new("depth", DataType::DEPTH_IMAGE));

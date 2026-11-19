@@ -2,4 +2,4 @@
 
 use crate::graph_tests;
 
-graph_tests!(columns_positioning_discs);
+graph_tests!(columns_positioning_discs, first_rows_positioning_discs);

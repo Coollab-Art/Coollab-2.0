@@ -19,7 +19,8 @@
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to a module (codegen is not exported): it runs the passes between the two
 //! (`insert_conversions`, converting what reaches an input in another
-//! encoding or kind than it declares). It compiles the root - through
+//! encoding or kind than it declares, the encoding each producer declares
+//! followed along the wires). It compiles the root - through
 //! `compile_root`, which first fits its image to the render size - and each
 //! [`Callee`] the root reaches - a gated container's body, a scene a
 //! `DtnCall` places - each built, then compiled on its own, in a task of its
@@ -38,13 +39,14 @@
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
 //!   expand away too.
-//! - `table` - composites over a Table's columns (`DtnForEachColumn`),
-//!   unrolled per column as they expand.
+//! - `table` - composites over a Table's columns (`DtnForEachColumn`,
+//!   `DtnKeepFirstRows`), unrolled per column as they expand, each built
+//!   against the Table it is given, whatever its columns.
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
-//! its graph, a `DataGraph`, which compiles to a `Module` of its own, once,
-//! and a `DtnCall` placing it links that module in, each call keeping its own
-//! state. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
+//! its graph, a `DataGraph`, which compiles to a `Module` of its own, once -
+//! once per set of types its generic inputs are bound to - and a `DtnCall`
+//! placing it links that module in, each call keeping its own state. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
 //! `DtnSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
 //! build runs in a task rather than within `expand`.
 //!

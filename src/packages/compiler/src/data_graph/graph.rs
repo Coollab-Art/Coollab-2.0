@@ -6,7 +6,7 @@ use crate::pin::{
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
-use slots::{InheritedRole, InputSlot, Role};
+use slots::{BoundTypes, InheritedRole, InputSlot, Role};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
@@ -147,14 +147,16 @@ impl DataGraph {
     }
 
     /// One parameter per input of `inputs`, in order, each playing the
-    /// input's role: the graph of a scene of that interface, which a call
-    /// passes one argument per input. Returns the producers of the inputs
+    /// input's role and of its type at a placement binding it `bound_types`: the
+    /// graph of a scene of that interface, compiled for those types, which a
+    /// call passes one argument per input. Returns the producers of the inputs
     /// playing no inherited role, in order, and what plays each inherited
     /// role. Errs on an input playing no inherited role after one that
     /// does: the graph's role parameters follow its positional ones.
     pub fn declare_parameters(
         &mut self,
         inputs: &[InputSlot],
+        bound_types: &BoundTypes,
     ) -> Result<(Vec<OutputPin<TypedAtConstruction>>, RoleProducers)> {
         let mut positional = Vec::new();
         let mut roles = RoleProducers::new();
@@ -168,7 +170,7 @@ impl DataGraph {
                 }
                 None if !after_a_role => positional.push(self.add_parameter_playing(
                     contract.id.as_str(),
-                    DataType::Slot(contract.slot_type()),
+                    DataType::Slot(contract.bound_type(bound_types)?),
                     contract.role.clone(),
                 )),
                 None => {
@@ -456,7 +458,10 @@ mod tests {
 
         let mut graph = DataGraph::new();
         let (positional, roles) = graph
-            .declare_parameters(&[number.clone(), render_size.clone()])
+            .declare_parameters(
+                &[number.clone(), render_size.clone()],
+                &BoundTypes::default(),
+            )
             .unwrap();
         assert_eq!(positional.len(), 1);
         assert!(roles.producer_of(&InheritedRole::render_size()).is_some());
@@ -465,7 +470,7 @@ mod tests {
 
         assert!(
             DataGraph::new()
-                .declare_parameters(&[render_size, number])
+                .declare_parameters(&[render_size, number], &BoundTypes::default())
                 .is_err()
         );
     }

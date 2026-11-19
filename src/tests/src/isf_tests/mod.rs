@@ -14,7 +14,7 @@ use isf::IsfSource;
 use runtime::operations::UpdateRate;
 use scene_format::{CallableScene, SceneId};
 use slots::prelude::PathValue;
-use slots::{ArchetypePart, Role};
+use slots::{ArchetypePart, BoundTypes, Role};
 use std::path::{Path, PathBuf};
 use utils::{OptionExt, ResultExt};
 
@@ -63,7 +63,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let scene = CallableScene::from_source(SceneId::from_raw(0), &file_name, 0, isf);
     // Labelled after the file, which names the variables of its unwired pins.
     let (mut node, _) = scene
-        .place(isf_stem, UpdateRate::EveryFrame)
+        .place(isf_stem, &BoundTypes::default(), UpdateRate::EveryFrame)
         .context("Loading failed")?;
 
     let interface = scene.interface()?;

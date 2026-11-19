@@ -344,6 +344,20 @@ impl Lower for DtnReadTable {
     }
 }
 
+impl Lower for DtnKeepFirstElements {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpKeepFirstElements {
+            label: self.label.clone(),
+            buffer: codegen.lower_untyped_pin(&self.buffer)?,
+            count: codegen.lower_pin(&self.count)?,
+        };
+        Ok(codegen.add_operation(Operation::KeepFirstElements(operation)))
+    }
+}
+
 impl Lower for DtnColumnsToImage {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

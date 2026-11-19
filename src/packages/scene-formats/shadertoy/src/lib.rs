@@ -17,8 +17,8 @@ use runtime::operations::{
 };
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, Encoding, FloatWidth,
-    NormalizedWidth, Part, Produces,
+    Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, ColorAccepts, ColorSpace, Encoding,
+    FloatWidth, NormalizedWidth, Part, Produces,
 };
 use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
@@ -211,7 +211,13 @@ impl TypedDataNode for DtnShadertoy {
                 Ok((graph, Vec::new()))
             })
         });
-        let mut call = DtnCall::new(self.label, &interface, callee, UpdateRate::EveryFrame);
+        let mut call = DtnCall::new(
+            self.label,
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )?;
         // Its own role pins, passed on to the call's.
         connect_role_inputs(&mut call, |role| {
             self.role_inputs
@@ -233,8 +239,10 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
     let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
     let variables_read = unshadowed_variables_read(&fragment_unit);
     // Its parameters, one per role it reads.
-    let (_, roles) =
-        graph.declare_parameters(&interface_of(roles_read(&variables_read))?.inputs)?;
+    let (_, roles) = graph.declare_parameters(
+        &interface_of(roles_read(&variables_read))?.inputs,
+        &BoundTypes::default(),
+    )?;
     let render_size = roles.required::<DtyImageSize>(&InheritedRole::render_size())?;
     let (fragment_shader, uniform_block) = {
         let fragment_code = ast::emit(&fragment_unit);
