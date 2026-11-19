@@ -124,3 +124,6 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🐛 Text edges are no longer darker than the text, and a coloured text shows its colour instead of a lighter one
 - 🤏 Shrinking an image averages its light, so fine details and edges keep their brightness instead of darkening
 - 🐛 An unlit material of a 3D model shows its colour instead of a washed-out one
+- ✨ Tables: make one with "New table" (command palette or the Project tab), edit its cells, rows and columns in the new Table tab, and use its columns in your graph; editing a cell updates the preview without recompiling
+- ✨ Import a CSV file as a table; "Edit its cells here" in the Table tab makes it editable
+- ✨ Right-click a pin that groups several values (a table) to split it into one pin per value, and right-click again to fold it back
