@@ -20,8 +20,9 @@ mod codegen;
 mod ir_nodes;
 mod mip_chains;
 mod ubo_layout;
-mod uniform_conversions;
-pub use codegen::codegen;
+// Not exported: a graph reaches codegen only through `compile_unit`, past
+// the passes it runs first.
+pub(crate) use codegen::codegen;
 pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 // With the runtime prelude glob-imported below, a name defined on both sides is
 // ambiguous and silently unreachable as `crate::ir::X`: a support type mirrored
@@ -29,7 +30,6 @@ pub(crate) use codegen::{Codegen, GeneratedNode, Lower, LowersTo};
 pub use ir_nodes::*;
 pub(crate) use mip_chains::place_mip_chains;
 pub use ubo_layout::*;
-pub(crate) use uniform_conversions::convert_uniform_fields;
 
 use crate::Callee;
 use crate::data_graph::{AddressedOutputs, DataNode, TypedDataNode};

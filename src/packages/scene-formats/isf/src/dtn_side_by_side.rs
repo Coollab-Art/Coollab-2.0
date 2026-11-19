@@ -1,5 +1,5 @@
 use crate::IsfSource;
-use compiler::data_graph::{DataNode, TypedDataNode};
+use compiler::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use compiler::{Callee, RoleProducers, connect_role_inputs};
@@ -103,7 +103,11 @@ void main() {{
         }
         let callee = Callee::new("the side-by-side shader", None, move |task| {
             let isf = isf.clone();
-            Box::pin(async move { isf.compile("side_by_side", task).await })
+            Box::pin(async move {
+                let (graph, warnings) = isf.build_graph("side_by_side", task).await?;
+                let graph: Box<dyn ErasedDataNode> = Box::new(graph);
+                Ok((graph, warnings))
+            })
         });
         let label = self.label.unwrap_or_else(|| "side_by_side".to_owned());
         let mut call = DtnCall::new(label, &interface, callee, UpdateRate::EveryFrame);

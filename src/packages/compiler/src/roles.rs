@@ -4,10 +4,9 @@
 
 use crate::Callee;
 use crate::data_graph::DataNode;
-use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, WithDataType};
-use slots::{InheritedRole, InputSlot, Role};
+use slots::{InheritedRole, Role};
 use utils::{OptionExt, Result};
 
 /// A pin playing `role`, named and typed after it.
@@ -88,26 +87,4 @@ impl RoleProducers {
             .with_internal_context(|| format!("nothing plays the {role} role"))?
             .try_typed()
     }
-}
-
-/// Declares on `graph` one parameter DataNode per input of `inputs`, in order:
-/// the producers of the inputs playing no inherited role, in order, and what
-/// plays each inherited role.
-pub fn declare_parameters(
-    graph: &mut IrGraph,
-    inputs: &[InputSlot],
-) -> (Vec<OutputPin<TypedAtConstruction>>, RoleProducers) {
-    let mut positional = Vec::new();
-    let mut roles = RoleProducers::new();
-    for (index, slot) in inputs.iter().enumerate() {
-        let contract = &slot.contract;
-        let mut parameter = DtnParameterDyn::new(index, DataType::Slot(contract.slot_type()));
-        parameter.role = contract.role.clone();
-        let producer = graph.add_node(parameter);
-        match contract.role.as_ref().and_then(Role::inherited) {
-            Some(role) => roles = roles.with(role.clone(), producer),
-            None => positional.push(producer),
-        }
-    }
-    (positional, roles)
 }

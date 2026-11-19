@@ -1,17 +1,17 @@
 //! A Shadertoy shader (`mainImage`) as a DataNode, [`DtnShadertoy`], a call of
 //! the shader compiled with the graph; not yet a `SceneFormat`.
 
-use compiler::data_graph::{DataNode, TypedDataNode};
+use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode, TypedDataNode};
 use compiler::image::rendered_image_slot;
-use compiler::ir::{DtnCall, DtnConstant, IrGraph, codegen};
+use compiler::ir::{DtnCall, DtnConstant, IrGraph};
 use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{
     BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read,
-    connect_role_inputs, declare_parameters, role_input,
+    connect_role_inputs, role_input,
 };
 use runtime::encoding_of_format;
 use runtime::operations::{
-    Module, UpdateRate,
+    UpdateRate,
     prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };
@@ -24,7 +24,7 @@ use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
-use utils::{Error, Result};
+use utils::Result;
 
 use compiler::gpu_helpers::{
     DtnFullscreenPass, DtnInitialColorAttachment, TextureRead, TextureReads,
@@ -134,7 +134,7 @@ fn add_builtin_shadertoy_uniforms(
     variables_read: &HashSet<String>,
     roles: &RoleProducers,
     uniform_block: &mut GlslUniformBlock,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<()> {
     // TODO(Shadertoy) support all these inputs:
     // uniform float     iChannelTime[4];       // channel playback time (in seconds)
@@ -197,7 +197,7 @@ void main()
 impl TypedDataNode for DtnShadertoy {
     type Outputs = Result<OutputPin<DtyImage>>;
     /// Appends a call of the shader, compiled with the graph: its GLSL
-    /// compiles on a slice of the task compiling it, not here.
+    /// compiles on a slice of the task building it, not here.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let roles = self
             .role_inputs
@@ -207,7 +207,11 @@ impl TypedDataNode for DtnShadertoy {
         let shader_code: Arc<str> = self.shader_code.into();
         let callee = Callee::new("the Shadertoy shader", None, move |task| {
             let shader_code = shader_code.clone();
-            Box::pin(async move { compile(&shader_code, task).await })
+            Box::pin(async move {
+                let graph: Box<dyn ErasedDataNode> =
+                    Box::new(build_graph(&shader_code, task).await?);
+                Ok((graph, Vec::new()))
+            })
         });
         let mut call = DtnCall::new(self.label, &interface, callee, UpdateRate::EveryFrame);
         // Its own role pins, passed on to the call's.
@@ -221,19 +225,18 @@ impl TypedDataNode for DtnShadertoy {
     }
 }
 
-/// `shader_code` compiled to a module of its own: the fullscreen pass
-/// rendering it, its GLSL compiled on a slice of `task`.
-async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+/// The graph of `shader_code`, which the compiler compiles as a unit of its
+/// own: the fullscreen pass rendering it, its GLSL compiled on a slice of
+/// `task`, to reflect what it binds.
+async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph> {
     let scene_name = "some_shadertoy"; // TODO(Shadertoy) every Shadertoy's pass is labelled alike; give DtnShadertoy a name
-    let mut graph = IrGraph::new();
+    let mut graph = DataGraph::new();
     // Parse once and apply the foreign-GLSL fixes.
     let fragment_unit = parse_and_adapt_shadertoy_glsl(shader_code, naga::ShaderStage::Fragment)?;
     let variables_read = unshadowed_variables_read(&fragment_unit);
     // Its parameters, one per role it reads.
-    let (_, roles) = declare_parameters(
-        &mut graph,
-        &interface_of(roles_read(&variables_read))?.inputs,
-    );
+    let (_, roles) =
+        graph.declare_parameters(&interface_of(roles_read(&variables_read))?.inputs)?;
     let render_size = roles.required::<DtyImageSize>(&InheritedRole::render_size())?;
     let (fragment_shader, uniform_block) = {
         let fragment_code = ast::emit(&fragment_unit);
@@ -281,11 +284,11 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
-        graph.add_node(attachment)?
+        graph.add_node(attachment)
     };
     pass.color_attachment.connect(color_attachment);
     pass.connect_uniform_block(uniform_block)?;
-    let image = graph.add_node(pass)?;
+    let image = graph.add_node(pass);
     graph.set_output(image);
-    codegen(graph, task).await
+    Ok(graph)
 }

@@ -1,11 +1,11 @@
 //! What a compilation unit calls: a unit compiled on its own, once, in a task
 //! of its own, and linked by whoever calls it - a scene a `DtnCall` places,
-//! a gated container's body, a state's initial value. See
-//! `231-Callees Compiled by the Compiler.md`.
+//! a gated container's body, a state's initial value. A callee only builds
+//! the DataNode it is: the compiler compiles it, through `compile_unit` like
+//! every unit. See `231-Callees Compiled by the Compiler.md`.
 
-use crate::compile::{expand, verify_signature};
+use crate::compile::{compile_unit, verify_signature};
 use crate::data_graph::ErasedDataNode;
-use crate::ir::codegen;
 use derivative::Derivative;
 use runtime::operations::Module;
 use runtime::operations::prelude::DataType;
@@ -20,9 +20,10 @@ use tasks::{
 };
 use utils::{Error, OptionExt, Result};
 
-/// A unit compiled on its own: its compile, and the cell its first
-/// [`Self::start`] fills, which every clone shares. The compile's error is
-/// cached with it like its module, and read by whoever links it.
+/// A unit compiled on its own: how its DataNode is built, and the cell its
+/// first [`Self::start`] fills with what it compiles to, which every clone
+/// shares. The compile's error is cached with it like its module, and read
+/// by whoever links it.
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 pub struct Callee {
@@ -34,7 +35,7 @@ pub struct Callee {
     /// wants.
     key: Option<String>,
     #[derivative(Debug = "ignore")]
-    compile: Arc<CompileFn>,
+    build: Arc<BuildFn>,
     #[derivative(Debug(format_with = "debug_whether_compiled"))]
     compiled: Arc<OnceLock<Result<Compiled>>>,
     /// The roles of a body's parameters after the positional ones its
@@ -48,29 +49,33 @@ pub struct Callee {
 #[derive(Debug, Clone)]
 pub struct Compiled {
     pub module: Arc<Module>,
-    /// What compiled degraded (an ISF pass reading a buffer no pass wrote
+    /// What built or compiled degraded (an ISF pass reading a buffer no pass wrote
     /// yet).
     pub warnings: Vec<Error>,
 }
 
-/// What a callee's compile returns: its module, and what compiled degraded.
-pub type CompileFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<(Module, Vec<Error>)>> + Send + 'a>>;
-type CompileFn = dyn for<'a> Fn(&'a TaskContext) -> CompileFuture<'a> + Send + Sync;
+/// What building a callee returns: the DataNode it compiles, and what built
+/// degraded (an ISF pass reading a buffer no pass wrote yet).
+pub type BuildFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<(Box<dyn ErasedDataNode>, Vec<Error>)>> + Send + 'a>>;
+type BuildFn = dyn for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync;
 
 impl Callee {
-    /// `compile`, run in a task the first time a build reaching it starts
-    /// it. `name` says what it is; `key`, when the compile depends only on
-    /// it, shares the compile with every callee of the same key.
+    /// The unit `build` makes, built then compiled (`compile_unit`) in a task
+    /// the first time a build reaching it starts it: `build` may be slow (a
+    /// format compiling its shaders) and split its work into slices of the
+    /// task. `name` says what it is, and heads the error of a compile that
+    /// fails; `key`, when the unit depends only on it, shares the compile
+    /// with every callee of the same key.
     pub fn new(
         name: impl Into<String>,
         key: Option<String>,
-        compile: impl for<'a> Fn(&'a TaskContext) -> CompileFuture<'a> + Send + Sync + 'static,
+        build: impl for<'a> Fn(&'a TaskContext) -> BuildFuture<'a> + Send + Sync + 'static,
     ) -> Self {
         Self {
             name: name.into(),
             key,
-            compile: Arc::new(compile),
+            build: Arc::new(build),
             compiled: Arc::new(OnceLock::new()),
             body_roles: Vec::new(),
         }
@@ -80,16 +85,16 @@ impl Callee {
     /// and placed as a scene.
     pub fn compiling(name: impl Into<String>, node: impl ErasedDataNode + 'static) -> Self {
         let node: Arc<dyn ErasedDataNode> = Arc::new(node);
-        Self::new(name, None, move |task| {
+        Self::new(name, None, move |_| {
             let node = node.clone_box();
-            Box::pin(async move { crate::compile_unit(node, task).await })
+            Box::pin(async move { Ok((node, Vec::new())) })
         })
     }
 
     /// A gated container's body, `node`, held unexpanded: verified to take
     /// `parameters` (then parameters playing inherited roles, which its
-    /// container forwards) and return `outputs`, then expanded and compiled
-    /// as a unit of its own.
+    /// container forwards) and return `outputs`, then compiled as a unit of
+    /// its own.
     pub(crate) fn body(
         name: impl Into<String>,
         node: Box<dyn ErasedDataNode>,
@@ -103,12 +108,12 @@ impl Callee {
             .filter_map(|pin| pin.role().and_then(Role::inherited).cloned())
             .collect();
         let node: Arc<dyn ErasedDataNode> = node.into();
-        let callee = Self::new(name, None, move |task| {
+        let callee = Self::new(name, None, move |_| {
             let node = node.clone();
             let (parameters, outputs) = (parameters.clone(), outputs.clone());
             Box::pin(async move {
                 verify_signature(node.as_ref(), &parameters, &outputs)?;
-                codegen(expand(node.clone_box())?, task).await
+                Ok((node.clone_box(), Vec::new()))
             })
         });
         Self {
@@ -159,6 +164,15 @@ impl Callee {
     /// Whether the two are clones of one callee, sharing one compile.
     pub fn is_same(&self, other: &Callee) -> bool {
         Arc::ptr_eq(&self.compiled, &other.compiled)
+    }
+
+    /// Its DataNode built, then compiled like every unit, and what both
+    /// degraded.
+    async fn build_and_compile(&self, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+        let (node, mut warnings) = (self.build)(task).await?;
+        let (module, compile_warnings) = compile_unit(node, task).await?;
+        warnings.extend(compile_warnings);
+        Ok((module, warnings))
     }
 }
 
@@ -239,14 +253,14 @@ impl Task for CompileCallee {
     }
 
     async fn run(self, task: TaskContext) -> Result<Result<Compiled>> {
-        let compiled = match (self.callee.compile)(&task).await {
+        let compiled = match self.callee.build_and_compile(&task).await {
             Ok((module, warnings)) => Ok(Compiled {
                 module: Arc::new(module),
                 warnings,
             }),
             // Not the callee's: a later build compiles it again.
             Err(error) if is_cancelled(&error) => return Err(error),
-            Err(error) => Err(error),
+            Err(error) => Err(error.context(format!("{} does not compile", self.callee.name))),
         };
         Ok(self.callee.compiled.get_or_init(|| compiled).clone())
     }

@@ -4,7 +4,9 @@
 //! ([`CallableScene`]), compiled once to a `Module` of its own that every
 //! placement calls. A format - an ISF, an image file, Coollab's own graph one
 //! day - is the implementation detail behind a scene, which the user sees as
-//! a black box with inputs and outputs. See `214-Scene Formats.md` and
+//! a black box with inputs and outputs. A format hands out its scene's graph;
+//! compiling it is the compiler's, through `compiler::compile_unit` like
+//! every unit. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
 
 mod callable;
@@ -13,7 +15,7 @@ mod scene_id;
 pub use callable::{CallableScene, CallableScenes};
 pub use scene_id::SceneId;
 
-use runtime::operations::Module;
+use compiler::data_graph::DataGraph;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -25,7 +27,7 @@ use utils::{Error, OptionExt, Result};
 /// format, its files located on disk - what a library reads and what
 /// compiling is handed. [`Self::recognizes`] and [`Self::read`] are the
 /// format-level half, about files of the format; [`Self::interface`] and
-/// [`Self::compile`] are about the scene a value holds.
+/// [`Self::build_graph`] are about the scene a value holds.
 ///
 /// A source names the files it reads by name, each located as its holder
 /// locates it - the library at the file beside the scene's, a project at its
@@ -46,18 +48,20 @@ pub trait SceneFormat:
     /// to show.
     fn interface(&self) -> Result<(Interface, Vec<Error>)>;
 
-    /// `self` compiled to a module of its own whose entry takes and returns
-    /// what [`Self::interface`] says: slow, so it runs in `task`, on the Cpu
-    /// lane, and may split its work into slices (an ISF's passes). Also what
-    /// compiled degraded (an ISF pass reading a buffer no pass wrote yet),
-    /// for the app to show.
+    /// `self` as a graph of its own, which the compiler compiles to a module
+    /// whose entry takes and returns what [`Self::interface`] says: one
+    /// parameter per input, in order (`DataGraph::declare_parameters`). It
+    /// may be slow (an ISF compiles its shaders, to reflect what they bind),
+    /// so it runs in `task`, on the Cpu lane, and may split its work into
+    /// slices (an ISF's passes). Also what built degraded (an ISF pass
+    /// reading a buffer no pass wrote yet), for the app to show.
     ///
-    /// `scene_name` labels what it compiles to (its passes, its loads).
-    fn compile(
+    /// `scene_name` labels what it builds (its passes, its loads).
+    fn build_graph(
         &self,
         scene_name: &str,
         task: &TaskContext,
-    ) -> impl Future<Output = Result<(Module, Vec<Error>)>> + Send;
+    ) -> impl Future<Output = Result<(DataGraph, Vec<Error>)>> + Send;
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

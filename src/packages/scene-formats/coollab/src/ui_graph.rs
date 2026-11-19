@@ -813,7 +813,6 @@ void main() {
     /// reads which operand each call argument is.
     mod split_pins {
         use super::*;
-        use compiler::compile_unit;
         use compiler::data_graph::DataGraph;
         use compiler::ir::{DtnConstant, DtnParameterDyn};
         use runtime::operations::OpCall;
@@ -889,7 +888,11 @@ void main() {
                 Ok((interface, Vec::new()))
             }
 
-            async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+            async fn build_graph(
+                &self,
+                _: &str,
+                _: &TaskContext,
+            ) -> Result<(DataGraph, Vec<Error>)> {
                 let mut graph = DataGraph::new();
                 match self {
                     NumberScene::Pair => {
@@ -932,7 +935,7 @@ void main() {
                         graph.add_output("out", c);
                     }
                 }
-                compile_unit(Box::new(graph), task).await
+                Ok((graph, Vec::new()))
             }
         }
 

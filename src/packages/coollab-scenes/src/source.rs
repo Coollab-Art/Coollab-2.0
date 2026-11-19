@@ -3,9 +3,9 @@
 //! library entry holds, what an import brings and what a project copies
 //! (`208-Project Assets.md`, `214-Scene Formats.md`).
 
+use compiler::data_graph::DataGraph;
 use image_file::ImageSource;
 use isf::IsfSource;
-use runtime::operations::Module;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -133,11 +133,15 @@ impl SceneFormat for FileSource<FileOnDisk> {
         }
     }
 
-    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn build_graph(
+        &self,
+        scene_name: &str,
+        task: &TaskContext,
+    ) -> Result<(DataGraph, Vec<Error>)> {
         match self {
-            FileSource::Isf(isf) => isf.compile(scene_name, task).await,
-            FileSource::Image(image) => image.compile(scene_name, task).await,
-            FileSource::Table(table) => table.compile(scene_name, task).await,
+            FileSource::Isf(isf) => isf.build_graph(scene_name, task).await,
+            FileSource::Image(image) => image.build_graph(scene_name, task).await,
+            FileSource::Table(table) => table.build_graph(scene_name, task).await,
         }
     }
 }

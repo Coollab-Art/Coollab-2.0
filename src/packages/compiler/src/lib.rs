@@ -16,14 +16,18 @@
 //! **expand** turns a DataNode into IrNodes in an `IrGraph` (a composite becomes
 //! atomics) - that is what `graph.add_node(node)` does, for every DataNode;
 //! **codegen** turns one built graph into a `Function` of the `Module`;
-//! **`compile_unit`** is the composition, run once per unit: the root -
-//! through `compile_root`, which first fits its image to the render size - and
-//! each [`Callee`] the root reaches - a gated container's body, a scene a `DtnCall`
-//! places - each compiled on its own, in a task of its own, and linked in as
-//! a function the caller calls. Expansion is synchronous, so any DataNode can be
-//! added anywhere; the asynchrony is codegen's, which starts every callee
-//! before awaiting any. **Compilation ends at the module** - instantiation is
-//! the runtime's side, not a compiler phase.
+//! **`compile_unit`** is the composition, run once per unit, and the only way
+//! to a module (codegen is not exported): it runs the passes between the two
+//! (`insert_conversions`, converting what reaches an input in another
+//! encoding or kind than it declares). It compiles the root - through
+//! `compile_root`, which first fits its image to the render size - and each
+//! [`Callee`] the root reaches - a gated container's body, a scene a
+//! `DtnCall` places - each built, then compiled on its own, in a task of its
+//! own, and linked in as a function the caller calls. Expansion is
+//! synchronous, so any DataNode can be added anywhere; the asynchrony is
+//! codegen's, which starts every callee before awaiting any. **Compilation
+//! ends at the module** - instantiation is the runtime's side, not a compiler
+//! phase.
 //!
 //! DataNodes come in four families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
@@ -37,12 +41,12 @@
 //! - `table` - composites over a Table's columns (`DtnForEachColumn`),
 //!   unrolled per column as they expand.
 //!
-//! A scene - an ISF, an image file - is not a composite: its format compiles
-//! it to a `Module` of its own, once, and a `DtnCall` placing it links that
-//! module in, each call keeping its own state. A DataNode generating code it
-//! must compile (`DtnShadertoy`'s GLSL, `DtnSideBySide`'s ISF) is a call too,
-//! of a [`Callee`] of its own, so that compile runs in a task rather than
-//! within `expand`.
+//! A scene - an ISF, an image file - is not a composite: its format builds
+//! its graph, a `DataGraph`, which compiles to a `Module` of its own, once,
+//! and a `DtnCall` placing it links that module in, each call keeping its own
+//! state. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
+//! `DtnSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
+//! build runs in a task rather than within `expand`.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
 //! `naga::Module`'s declared interface and turns it into the IrNodes a pass
@@ -79,11 +83,11 @@ pub mod shader_interface;
 pub mod table;
 pub mod text;
 
-pub use callee::{Callee, CompileFuture, Compiled};
+pub use callee::{BuildFuture, Callee, Compiled};
 pub use compile::{compile_root, compile_unit, expand};
 pub use convert::convert_to_if_needed;
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
 };
 pub use plug_inputs::*;
-pub use roles::{RoleProducers, connect_role_inputs, declare_parameters, role_input};
+pub use roles::{RoleProducers, connect_role_inputs, role_input};

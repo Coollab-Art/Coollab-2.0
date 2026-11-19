@@ -11,11 +11,10 @@ mod cells;
 
 pub use cells::CsvCells;
 
-use compiler::compile_unit;
 use compiler::data_graph::DataGraph;
 use compiler::ir::DtnConstant;
 use compiler::table::DtnLoadCsv;
-use runtime::operations::{CsvRows, Module, csv_cell_encoding};
+use runtime::operations::{CsvRows, csv_cell_encoding};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -176,7 +175,11 @@ impl SceneFormat for TableSource<FileOnDisk> {
 
     /// `scene_name` labels the load. Quick: the rows are read when the
     /// module runs.
-    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    async fn build_graph(
+        &self,
+        scene_name: &str,
+        _: &TaskContext,
+    ) -> Result<(DataGraph, Vec<Error>)> {
         let (table, _) = self.table()?;
         let SlotType::Bundle { bundle, .. } = table.slot_type() else {
             return Err(internal_error!("a Table is not a Bundle"));
@@ -189,7 +192,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
         load.path.connect(path);
         let table = graph.add_node(load);
         graph.set_output(table);
-        compile_unit(Box::new(graph), task).await
+        Ok((graph, Vec::new()))
     }
 }
 

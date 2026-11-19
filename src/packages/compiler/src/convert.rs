@@ -5,7 +5,8 @@
 //! DataNodes; nothing here is ever applied implicitly by a `connect`. See
 //! `120-Convert Redesign.md`.
 
-use crate::ir::{DtnConvertTo, IrGraph};
+use crate::data_graph::GraphBuilder;
+use crate::ir::DtnConvertTo;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
@@ -14,7 +15,7 @@ use utils::{Result, internal_error};
 /// caller wiring a producer into a typed pin wants - an ISF size expression's -
 /// since a same-type "conversion" would be a no-op DataNode in the graph.
 pub fn convert_to_if_needed(
-    graph: &mut IrGraph,
+    graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
     to: DataType,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -34,7 +35,7 @@ macro_rules! define_convert_to {
         /// non-value target (there is no conversion *to* an `Image`, a
         /// `Shader`, ...).
         pub fn convert_to(
-            graph: &mut IrGraph,
+            graph: &mut impl GraphBuilder,
             producer: impl IntoOutputPin,
             to: DataType,
         ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -57,6 +58,7 @@ slots::for_each_value_variant!(define_convert_to);
 mod tests {
     use super::*;
     use crate::ir::DtnConstant;
+    use crate::ir::IrGraph;
     use slots::prelude::{ImageSizeValue, NumberValue};
     use utils::ImageSize;
 

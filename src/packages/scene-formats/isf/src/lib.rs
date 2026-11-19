@@ -1,7 +1,8 @@
 //! ISF (Interactive Shader Format) parsing and compilation. The entry point is
 //! [`IsfSource`], an ISF as a scene holds it - its code and the files it
-//! reads - which as a `SceneFormat` gives the ISF's pins and compiles it to a
-//! module of its own, called by every graph placing it. [`ParsedIsf`] is its
+//! reads - which as a `SceneFormat` gives the ISF's pins and builds its
+//! graph, which the compiler compiles to a module of its own, called by every
+//! graph placing it. [`ParsedIsf`] is its
 //! header and code once parsed, derived and never stored. See
 //! `214-Scene Formats.md` and `224-Scenes as Called Functions.md`.
 

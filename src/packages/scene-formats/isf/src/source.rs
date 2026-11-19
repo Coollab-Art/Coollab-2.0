@@ -1,13 +1,11 @@
 //! An ISF as a scene: its source, which a library entry, a project's copy and
-//! an import hold, how it is read beside its file, and how it compiles to a
-//! module of its own (`208-Project Assets.md`).
+//! an import hold, how it is read beside its file, and the graph of its own it
+//! builds, which the compiler compiles (`208-Project Assets.md`).
 
 use crate::compile::{IsfParameters, ParsedStages, add_isf_nodes};
 use crate::interface::interface_of;
 use crate::parse_isf;
-use compiler::declare_parameters;
-use compiler::ir::{IrGraph, codegen};
-use runtime::operations::Module;
+use compiler::data_graph::DataGraph;
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
@@ -141,21 +139,26 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 
     /// `scene_name` labels its passes. Its `PERSISTENT` buffers' states are
     /// named after their TARGET alone. Its passes' shaders compile in
-    /// parallel, each on a slice of `task`.
-    async fn compile(&self, scene_name: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+    /// parallel, each on a slice of `task`: what they bind is reflected out
+    /// of them.
+    async fn build_graph(
+        &self,
+        scene_name: &str,
+        task: &TaskContext,
+    ) -> Result<(DataGraph, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;
         let (interface, isf_names) = interface_of(&isf, &stages.variables_read)?;
-        let mut graph = IrGraph::new();
+        let mut graph = DataGraph::new();
         // Parameter `i` reads the interface's `i`th input, which a call passes as
         // its `i`th argument; the shader reads an ISF input by its ISF name, the
         // passes and the builtins a role by its role.
-        let (inputs, roles) = declare_parameters(&mut graph, &interface.inputs);
+        let (inputs, roles) = graph.declare_parameters(&interface.inputs)?;
         let parameters = IsfParameters {
             inputs: isf_names.into_iter().zip(inputs).collect(),
             roles,
         };
-        let (image, mut warnings) = add_isf_nodes(
+        let (image, warnings) = add_isf_nodes(
             task,
             &mut graph,
             &isf,
@@ -166,9 +169,7 @@ impl SceneFormat for IsfSource<FileOnDisk> {
         )
         .await?;
         graph.set_output(image);
-        let (module, codegen_warnings) = codegen(graph, task).await?;
-        warnings.extend(codegen_warnings);
-        Ok((module, warnings))
+        Ok((graph, warnings))
     }
 }
 
@@ -176,21 +177,24 @@ impl SceneFormat for IsfSource<FileOnDisk> {
 mod tests {
     use super::*;
     use glsl_utils::NAGA_STACK_SIZE;
+    use runtime::operations::Module;
+    use runtime::operations::prelude::Operation;
     use tasks::{Config, Tasks};
 
-    /// Compiled as the app compiles it: in a task, on workers with the stack
-    /// naga needs.
+    /// Compiled as the app compiles it: its graph built in a task, on workers
+    /// with the stack naga needs, then compiled by the compiler.
     fn compile(isf: &IsfSource<FileOnDisk>) -> Result<(Module, Vec<Error>)> {
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
             ..Config::default()
         })?;
         let isf = isf.clone();
-        let compiled =
-            tasks.run_and_wait(
-                "compile",
-                |task| async move { isf.compile("a.fs", &task).await },
-            );
+        let compiled = tasks.run_and_wait("compile", |task| async move {
+            let (graph, mut warnings) = isf.build_graph("a.fs", &task).await?;
+            let (module, compile_warnings) = compiler::compile_unit(Box::new(graph), &task).await?;
+            warnings.extend(compile_warnings);
+            Ok((module, warnings))
+        });
         tasks.shutdown();
         compiled
     }
@@ -264,6 +268,26 @@ void main() {
     }
 }"#;
         assert!(compile_warnings(CHAIN).is_empty());
+    }
+
+    /// An IMPORTED image's encoding is known only once its file is decoded
+    /// (a 16-bit PNG, an HDR): it is converted to what the shader samples
+    /// inside the ISF's own unit, which no caller sees.
+    #[test]
+    fn an_imported_image_is_converted_inside_the_isf() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("category");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(root.path().join("noise.png"), "png").unwrap();
+        let isf = IsfSource::read_beside(&folder, "a.fs", IMPORTING).unwrap();
+        let (module, _) = compile(&isf).unwrap();
+        assert!(
+            module
+                .entry_function()
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)))
+        );
     }
 
     #[test]

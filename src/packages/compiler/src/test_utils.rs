@@ -1,6 +1,7 @@
 //! The compiler run as the app runs it - in a task, its callees in tasks of
 //! their own - for a test, which runs outside any.
 
+use crate::compile::compile_expanded;
 use crate::data_graph::{ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::OutputPin;
@@ -22,19 +23,21 @@ static TASKS: LazyLock<Tasks> = LazyLock::new(|| {
     .unwrap()
 });
 
-/// `crate::ir::codegen`, its warnings dropped.
+/// An expanded graph compiled as `compile_unit` compiles it past its
+/// expansion - its conversions inserted, then codegen - its warnings
+/// dropped.
 pub(crate) fn codegen_blocking(graph: &IrGraph) -> Result<Module> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
-        Ok(crate::ir::codegen(graph, &task).await?.0)
+        Ok(compile_expanded(graph, &task).await?.0)
     })
 }
 
-/// What `crate::ir::codegen` warns about.
+/// What compiling an expanded graph (`codegen_blocking`) warns about.
 pub(crate) fn codegen_with_warnings(graph: &IrGraph) -> Result<Vec<Error>> {
     let graph = graph.clone();
     TASKS.run_and_wait("codegen", |task| async move {
-        Ok(crate::ir::codegen(graph, &task).await?.1)
+        Ok(compile_expanded(graph, &task).await?.1)
     })
 }
 

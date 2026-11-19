@@ -27,18 +27,29 @@ pub async fn compile_root(
     compile_unit(fitted_to_render_size(root)?, task).await
 }
 
-/// **The whole compiler**: expand `node`, then codegen it into the module the
+/// **The whole compiler**, and the only way to a module: expand `node`, insert
+/// the conversions its inputs need, then codegen it into the module the
 /// runtime runs, `node` its entry function, and what compiled degraded. What
-/// the unit calls - a scene, a gated container's body - compiles in a task of
-/// its own, a child of `task`, and is linked in. A scene compiles as a unit;
-/// what a driver renders compiles through [`compile_root`]. See
+/// the unit calls - a scene, a gated container's body - is a [`Callee`]
+/// compiled through here too, in a task of its own, a child of `task`, and
+/// linked in. What a driver renders compiles through [`compile_root`]. See
 /// `222-Flat Module.md`.
+///
+/// [`Callee`]: crate::Callee
 #[tracing::instrument(skip_all)]
 pub async fn compile_unit(
     node: Box<dyn ErasedDataNode>,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
-    let mut graph = expand(node)?;
+    compile_expanded(expand(node)?, task).await
+}
+
+/// [`compile_unit`] past the expansion: every pass between it and codegen
+/// runs here, so no graph reaches codegen without them.
+pub(crate) async fn compile_expanded(
+    mut graph: IrGraph,
+    task: &TaskContext,
+) -> Result<(Module, Vec<Error>)> {
     insert_conversions(&mut graph)?;
     codegen(graph, task).await
 }

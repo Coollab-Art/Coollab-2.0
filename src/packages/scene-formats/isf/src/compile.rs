@@ -1,7 +1,7 @@
 //! ISF compilation orchestrator: an ISF's shader source (+ optional vertex
 //! shader) driven through the stages declared below into a graph
 //! ([`add_isf_nodes`]), its passes' shaders compiled on slices of the task
-//! compiling it.
+//! building it.
 
 use super::glsl_transforms::isf_v1_to_v2;
 use super::inputs::{
@@ -12,6 +12,7 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
+use compiler::data_graph::DataGraph;
 use compiler::gpu_helpers::TextureRead;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
@@ -259,7 +260,7 @@ fn build_shader_code(
     files: &BTreeMap<String, FileOnDisk>,
     named_buffers: &[NamedBuffer],
     parameters: &IsfParameters,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<(ShaderCodeBuilder, GlslUniformBlock, Vec<SharedImageEntry>)> {
     let mut code_builder = ShaderCodeBuilder::default();
     let mut uniform_block = GlslUniformBlock::new();
@@ -297,7 +298,7 @@ fn build_shader_code(
 
 /// Appends the whole compiled ISF `isf`, with its `stages` and the `files`
 /// its IMPORTED images name, into `graph` (UBOs, pipelines, one render pass
-/// per PASS), returning the final pass's image, and what compiled degraded (a
+/// per PASS), returning the final pass's image, and what built degraded (a
 /// pass reading a buffer no pass wrote yet this frame). `scene_name` labels
 /// its passes. `parameters` feed each ISF input, by name (every
 /// input of its `interface_of` needs one), and the roles it reads. Its
@@ -305,7 +306,7 @@ fn build_shader_code(
 #[instrument(skip_all)]
 pub(crate) async fn add_isf_nodes(
     task: &TaskContext,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     isf: &isf::ParsedIsf<'_>,
     stages: ParsedStages,
     files: &BTreeMap<String, FileOnDisk>,

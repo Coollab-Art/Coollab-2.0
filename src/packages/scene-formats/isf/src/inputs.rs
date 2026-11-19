@@ -5,6 +5,7 @@ use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
 use super::interface::{image_accepts, value_encoding};
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
+use compiler::data_graph::DataGraph;
 use compiler::gpu_helpers::TextureRead;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
@@ -95,7 +96,7 @@ pub(super) fn add_isf_audio_inputs(
     isf: &isf::ParsedIsf,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<()> {
     for input in isf.header.INPUTS.iter() {
         let (kind, max) = match &input.input_type {
@@ -129,7 +130,7 @@ pub(super) fn add_imported_images(
     files: &BTreeMap<String, FileOnDisk>,
     code_builder: &mut ShaderCodeBuilder,
     shared_image_entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<()> {
     let Some(imported) = &isf.header.IMPORTED else {
         return Ok(());
@@ -162,7 +163,7 @@ fn add_image_node(
     label: String,
     file: &FileOnDisk,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<()> {
     let path_source = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
     // TODO(ISF) is_hot_reloaded should be true? Or configurable? Or hot reloaded if in isf dev mode?
@@ -170,7 +171,7 @@ fn add_image_node(
     load_image.label = Some(label);
     load_image.content_hash = file.content_hash;
     load_image.path.connect(path_source);
-    let node = graph.add_node(load_image)?;
+    let node = graph.add_node(load_image);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node,
@@ -194,7 +195,7 @@ fn add_audio_node(
     output_sample_count: Option<u32>,
     kind: AudioNodeKind,
     entries: &mut Vec<SharedImageEntry>,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<()> {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
@@ -212,7 +213,7 @@ fn add_audio_node(
             graph.add_node(DtnForEachColumn::new(
                 capture,
                 DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
-            )?)?
+            )?)
         }
         // The RMS of each channel: a 1-pixel-wide texture, one row per
         // channel.
@@ -221,7 +222,7 @@ fn add_audio_node(
             graph.add_node(DtnForEachColumn::new(
                 capture,
                 DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
-            )?)?
+            )?)
         }
         AudioNodeKind::Waveform => add_audio_input(
             graph,
@@ -251,7 +252,7 @@ fn add_audio_node(
 }
 
 fn add_audio_input(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     name: &str,
     channels: &[ChannelRole],
     input_duration: Duration,

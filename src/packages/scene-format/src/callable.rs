@@ -1,11 +1,12 @@
 use crate::{SceneFormat, SceneId};
 use compiler::Callee;
+use compiler::data_graph::ErasedDataNode;
 use compiler::ir::DtnCall;
 use runtime::operations::UpdateRate;
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result};
 
 /// A scene ready to be placed in a graph: its interface, and its [`Callee`],
 /// compiled once, in a task of its own, by the first compile of a graph
@@ -49,14 +50,16 @@ impl CallableScene {
         };
         let scene_name: Arc<str> = name.as_str().into();
         let source = Arc::new(source);
-        let headline = format!("the scene '{name}' does not compile");
         let callee = Callee::new(
             format!("the scene '{name}'"),
             Some(compile_key(id, source_hash)),
             move |task| {
-                let (source, scene_name, headline) =
-                    (source.clone(), scene_name.clone(), headline.clone());
-                Box::pin(async move { source.compile(&scene_name, task).await.context(headline) })
+                let (source, scene_name) = (source.clone(), scene_name.clone());
+                Box::pin(async move {
+                    let (graph, warnings) = source.build_graph(&scene_name, task).await?;
+                    let graph: Box<dyn ErasedDataNode> = Box::new(graph);
+                    Ok((graph, warnings))
+                })
             },
         );
         Self {
@@ -201,7 +204,6 @@ mod tests {
     use super::*;
     use compiler::data_graph::DataGraph;
     use compiler::ir::DtnConstant;
-    use runtime::operations::Module;
     use serde::{Deserialize, Serialize};
     use slots::prelude::NumberValue;
     use slots::{OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind};
@@ -250,12 +252,12 @@ mod tests {
             Ok((interface, Vec::new()))
         }
 
-        async fn compile(&self, _: &str, task: &TaskContext) -> Result<(Module, Vec<Error>)> {
+        async fn build_graph(&self, _: &str, _: &TaskContext) -> Result<(DataGraph, Vec<Error>)> {
             self.compiles.fetch_add(1, Ordering::Relaxed);
             let mut graph = DataGraph::new();
             let constant = graph.add_node(DtnConstant::new(NumberValue(1.0)));
             graph.set_output(constant);
-            compiler::compile_unit(Box::new(graph), task).await
+            Ok((graph, Vec::new()))
         }
     }
 

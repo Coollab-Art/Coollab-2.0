@@ -4,11 +4,11 @@ use crate::pin::{
     InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     StaticPinKind, TypedAtConstruction,
 };
-use crate::roles::{connect_role_inputs, role_input};
+use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
-use slots::InheritedRole;
+use slots::{InheritedRole, InputSlot, Role};
 use std::collections::HashMap;
-use utils::{Error, OptionExt, Result, ResultExt};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error};
 
 /// A graph of **unexpanded** DataNodes - atomic and composite mixed - that expands
 /// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a DataNode
@@ -121,15 +121,65 @@ impl DataGraph {
         name: impl Into<String>,
         data_type: DataType,
     ) -> OutputPin<TypedAtConstruction> {
+        self.add_parameter_playing(name, data_type, None)
+    }
+
+    /// [`Self::add_parameter_dyn`], the parameter playing `role`, which is
+    /// not an inherited one (those are [`Self::role_parameter`]s).
+    fn add_parameter_playing(
+        &mut self,
+        name: impl Into<String>,
+        data_type: DataType,
+        role: Option<Role>,
+    ) -> OutputPin<TypedAtConstruction> {
         let parameter_position = self.parameters.len();
-        self.parameters
-            .push(InputPin::new_typed(name, data_type.clone()));
-        let producer = self.add_node(DtnParameterDyn::new(parameter_position, data_type));
+        let mut pin = InputPin::new_typed(name, data_type.clone());
+        pin.role = role.clone();
+        self.parameters.push(pin);
+        let mut parameter = DtnParameterDyn::new(parameter_position, data_type);
+        parameter.role = role;
+        let producer = self.add_node(parameter);
         self.parameter_nodes.insert(
             producer.address.node,
             ParameterRef::Positional(parameter_position),
         );
         producer
+    }
+
+    /// One parameter per input of `inputs`, in order, each playing the
+    /// input's role: the graph of a scene of that interface, which a call
+    /// passes one argument per input. Returns the producers of the inputs
+    /// playing no inherited role, in order, and what plays each inherited
+    /// role. Errs on an input playing no inherited role after one that
+    /// does: the graph's role parameters follow its positional ones.
+    pub fn declare_parameters(
+        &mut self,
+        inputs: &[InputSlot],
+    ) -> Result<(Vec<OutputPin<TypedAtConstruction>>, RoleProducers)> {
+        let mut positional = Vec::new();
+        let mut roles = RoleProducers::new();
+        let mut after_a_role = false;
+        for slot in inputs {
+            let contract = &slot.contract;
+            match contract.role.as_ref().and_then(Role::inherited) {
+                Some(role) => {
+                    roles = roles.with(role.clone(), self.role_parameter(role));
+                    after_a_role = true;
+                }
+                None if !after_a_role => positional.push(self.add_parameter_playing(
+                    contract.id.as_str(),
+                    DataType::Slot(contract.slot_type()),
+                    contract.role.clone(),
+                )),
+                None => {
+                    return Err(internal_error!(
+                        "the input '{}' plays no inherited role but follows one that does",
+                        contract.id
+                    ));
+                }
+            }
+        }
+        Ok((positional, roles))
     }
 
     /// A body of one input named `name`, whose output is what `body` makes
@@ -387,6 +437,37 @@ mod tests {
             .find(|(_, parameter)| parameter.role.as_ref().is_some_and(Role::is_inherited))
             .map(|(index, _)| *index);
         assert_eq!(read, Some(1));
+    }
+
+    /// A scene's graph takes its interface's inputs in order, its role
+    /// parameters after the others: an interface putting an input playing
+    /// no inherited role after one that does would shift what a call passes.
+    #[test]
+    fn declared_parameters_follow_the_interface_order() {
+        use slots::{
+            Accepts, Encoding, FloatWidth, InputSlotContract, SimpleType, SlotId, TypeKind,
+        };
+        let number = InputSlot::new(InputSlotContract::new(
+            SlotId::new("amount").unwrap(),
+            SimpleType::single(TypeKind::Number),
+            Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
+        ));
+        let render_size = InputSlot::of_inherited_role(InheritedRole::render_size());
+
+        let mut graph = DataGraph::new();
+        let (positional, roles) = graph
+            .declare_parameters(&[number.clone(), render_size.clone()])
+            .unwrap();
+        assert_eq!(positional.len(), 1);
+        assert!(roles.producer_of(&InheritedRole::render_size()).is_some());
+        let names: Vec<&str> = graph.input_pins().iter().map(|pin| pin.name()).collect();
+        assert_eq!(names, ["amount", "render_size"]);
+
+        assert!(
+            DataGraph::new()
+                .declare_parameters(&[render_size, number])
+                .is_err()
+        );
     }
 
     /// A nested `DataGraph` is flattened too - nesting is not a compilation

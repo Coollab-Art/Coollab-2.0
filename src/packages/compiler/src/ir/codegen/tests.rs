@@ -13,6 +13,7 @@ use slots::{
     SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 use variables::prelude::VariableId;
 
 /// A minimal render pass writing into `attachment_images` (one color
@@ -1735,11 +1736,11 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
 #[test]
 fn a_callee_s_warning_points_at_the_node_placing_it() {
     let (_, interface) = red_scene();
-    let degraded = Callee::new("a degraded scene", None, |task| {
+    let degraded = Callee::new("a degraded scene", None, |_| {
         Box::pin(async move {
             let graph = flat_color_initial(ColorValue::new(1., 0., 0., 1.));
-            let (module, _) = crate::compile_unit(Box::new(graph), task).await?;
-            Ok((module, vec![utils::user_error!("it compiled degraded")]))
+            let graph: Box<dyn ErasedDataNode> = Box::new(graph);
+            Ok((graph, vec![utils::user_error!("it built degraded")]))
         })
     });
     let mut call = DtnCall::new("degraded", &interface, degraded, UpdateRate::EveryFrame);
@@ -1780,6 +1781,51 @@ fn a_body_nested_in_a_body_compiles() {
             .iter()
             .any(|(id, _)| id.as_str() == "inner scene")
     );
+}
+
+/// A gated body compiles through the same passes as the root: an sRGB image
+/// it resizes, which a resize reads in linear light, gets its conversion
+/// inside the body's own function.
+#[test]
+fn a_gated_body_gets_its_conversions() {
+    let body = {
+        let mut body = DataGraph::new();
+        let size = body.render_size();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(size);
+        let image = body.add_node(image);
+        let mut resized = DtnResizeImage::new();
+        resized.image.connect(image);
+        resized
+            .placement
+            .connect(body.add_node(DtnConstant::new(ResizePlacement::Fit)));
+        resized
+            .filter
+            .connect(body.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+        resized.target_size.connect(size);
+        let resized = body.add_node(resized);
+        body.set_output(resized);
+        body
+    };
+    let mut graph = DataGraph::new();
+    let mut switcher = switcher_in(&mut graph);
+    switcher.add_scene(Box::new(body));
+    let switcher = graph.add_node(switcher);
+    graph.set_output(switcher);
+
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let entry = module.entry_function();
+    let converting_callees = module
+        .functions()
+        .filter(|(_, function)| !Arc::ptr_eq(function, entry))
+        .filter(|(_, function)| {
+            function
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)))
+        })
+        .count();
+    assert_eq!(converting_callees, 1);
 }
 
 fn slot_id(id: &str) -> SlotId {

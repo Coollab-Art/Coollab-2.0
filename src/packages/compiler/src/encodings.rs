@@ -1,12 +1,18 @@
-//! The pass making every encoding a contract the compiler satisfies: where a
-//! colour arrives at an input in an encoding the input does not accept, it
-//! inserts a conversion to the input's best accepted one. It runs once per
-//! unit, after expansion and before codegen. See `254-Encodings as Contracts.md`.
+//! The pass making every input's declaration a contract the compiler
+//! satisfies: where what arrives at an input is not what it declares, it
+//! inserts an explicit conversion IrNode before it, one per producer and
+//! target, shared by every input needing it. A colour arriving in an encoding
+//! the input does not accept is converted to the input's best accepted one; a
+//! value arriving at a uniform field of another kind than the field stores (a
+//! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
+//! unit, after expansion and before codegen, in `compile_unit`, the only way
+//! to codegen. See `254-Encodings as Contracts.md`.
 //!
 //! A Bundle input's parts accept encodings each: the pass first rebuilds one
 //! a part of which needs a conversion member by member
 //! (`rebundle_per_member`), each part then converted like a simple input.
 
+use crate::convert::convert_to;
 use crate::data_graph::DataNode;
 use crate::ir::{
     DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec,
@@ -14,6 +20,7 @@ use crate::ir::{
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction,
 };
+use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
@@ -24,9 +31,16 @@ use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// Inserts the conversions `graph` needs: one before each input receiving a
-/// colour image in an encoding it does not accept, shared by every input
-/// needing the same conversion of the same image.
+/// colour image in an encoding it does not accept, then one before each
+/// uniform field taking another kind than it stores, each shared by every
+/// input needing the same conversion of the same producer.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
+    convert_encodings(graph)?;
+    convert_uniform_fields(graph)
+}
+
+/// The encoding half of [`insert_conversions`].
+fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
     rebundle_per_member(graph)?;
     let mut conversions: HashMap<Rewire, OutputPin<TypedAtConstruction>> = HashMap::new();
     // Only the IrNodes present before the conversions: they accept whatever
@@ -64,6 +78,54 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
                 .internal_context("an input pin out of its node")?;
             pin.connect_dyn(converted)?;
         }
+    }
+    Ok(())
+}
+
+/// Feeds each uniform field taking another kind than it stores
+/// (`UboField::value_kind`: a shader has no type for a date or an enum, so a
+/// `vec4` or an `int` stores it) through a conversion to the kind it stores.
+/// The uniform write then only narrows a value to its field's width.
+// TODO(Compiler) an op-fusion pass would fold each conversion into the
+// uniform write it feeds (`Op Fusion.md`).
+fn convert_uniform_fields(graph: &mut IrGraph) -> Result<()> {
+    let mut to_convert = Vec::new();
+    for (buffer, node) in graph.nodes.iter().enumerate() {
+        let IrNode::UniformBuffer(uniform_buffer) = node else {
+            continue;
+        };
+        for (field, producer) in uniform_buffer.fields_to_convert() {
+            // Codegen refuses the unplugged pin.
+            let Some(producer) = producer else {
+                continue;
+            };
+            let stored = uniform_buffer
+                .layout
+                .fields
+                .get(field)
+                .internal_context("a uniform field out of its buffer")?
+                .encoding;
+            to_convert.push((buffer, field, producer, authoring_data_type_of(stored)));
+        }
+    }
+    let mut conversions: HashMap<(OutputPinAddress, DataType), OutputPin<TypedAtConstruction>> =
+        HashMap::new();
+    for (buffer, field, producer, target) in to_convert {
+        let key = (producer.address, target.clone());
+        let converted = match conversions.get(&key) {
+            Some(converted) => converted.clone(),
+            None => {
+                let converted = convert_to(graph, producer, target)?;
+                conversions.insert(key, converted.clone());
+                converted
+            }
+        };
+        let Some(IrNode::UniformBuffer(uniform_buffer)) = graph.nodes.get_mut(buffer) else {
+            return Err(internal_error!(
+                "a uniform buffer moved while its fields were converted"
+            ));
+        };
+        uniform_buffer.feed_converted(field, converted)?;
     }
     Ok(())
 }
@@ -509,7 +571,6 @@ mod tests {
                 .connect(graph.test_render_size_parameter());
             let resized = graph.add_node(resized);
             graph.set_output(resized);
-            insert_conversions(&mut graph).unwrap();
             let function = codegen_blocking(&graph).unwrap();
             let has_conversion = function
                 .entry_function()
@@ -588,7 +649,6 @@ mod tests {
         call.input_pin("images").unwrap().connect(produced).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
-        insert_conversions(&mut graph).unwrap();
         let module = codegen_blocking(&graph).unwrap();
         let conversions = module
             .entry_function()
@@ -645,9 +705,13 @@ mod tests {
         call.input_pin("numbers").unwrap().connect(numbers).unwrap();
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
-        let node_count = graph.nodes.len();
-        insert_conversions(&mut graph).unwrap();
-        assert_eq!(graph.nodes.len(), node_count, "nothing is rebuilt");
+        let mut converted = graph.clone();
+        insert_conversions(&mut converted).unwrap();
+        assert_eq!(
+            converted.nodes.len(),
+            graph.nodes.len(),
+            "nothing is rebuilt"
+        );
         let module = codegen_blocking(&graph).unwrap();
         let call = module
             .entry_function()

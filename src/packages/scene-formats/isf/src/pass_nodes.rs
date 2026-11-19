@@ -89,7 +89,7 @@ pub(super) struct IsfExpansion<'a> {
     passes: &'a [isf::Pass],
     shared_image_entries: &'a [SharedImageEntry],
     render_size_expressions: RenderSizeExpressions,
-    graph: &'a mut IrGraph,
+    graph: &'a mut DataGraph,
 }
 
 impl<'a> IsfExpansion<'a> {
@@ -99,7 +99,7 @@ impl<'a> IsfExpansion<'a> {
         shared_image_entries: &'a [SharedImageEntry],
         input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
         render_size: OutputPin<DtyImageSize>,
-        graph: &'a mut IrGraph,
+        graph: &'a mut DataGraph,
     ) -> Result<Self> {
         let render_size_expressions = create_render_size_expressions(
             scene_name,
@@ -129,7 +129,7 @@ fn create_render_size_expressions(
     passes: &[isf::Pass],
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     render_size: OutputPin<DtyImageSize>,
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
 ) -> Result<RenderSizeExpressions> {
     let mut expressions = RenderSizeExpressions::new();
     for pass in passes {
@@ -166,7 +166,7 @@ fn create_render_size_expressions(
                     })?;
                 expression.input_pin(&name)?.connect(producer)?;
             }
-            graph.add_node(expression)?
+            graph.add_node(expression)
         };
         expressions.insert(key, size_expression);
     }
@@ -182,7 +182,7 @@ impl IsfExpansion<'_> {
         fragment_module: &naga::Module,
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
         // Size fields store a `vec2` but are fed an `ImageSize`, which the
-        // compiler converts (`convert_uniform_fields`).
+        // compiler converts (`insert_conversions`).
         let scene_name = self.scene_name;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
@@ -339,7 +339,7 @@ fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> Stri
 /// input/imported/audio images), so they are resolved once and bound by every
 /// pass.
 fn add_shared_bindings(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     layouts: &BindGroupLayouts,
     shared_image_entries: &[SharedImageEntry],
     shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
@@ -391,7 +391,7 @@ struct BufferRead<'b> {
 
 impl<'b> NamedBufferReads<'b> {
     fn new(
-        graph: &mut IrGraph,
+        graph: &mut DataGraph,
         buffers: &'b [NamedBuffer],
         render_size_expressions: &RenderSizeExpressions,
     ) -> Result<Self> {
@@ -448,7 +448,7 @@ impl<'b> NamedBufferReads<'b> {
     /// frame reads transparent, and is warned about.
     fn binding_entries(
         &mut self,
-        graph: &mut IrGraph,
+        graph: &mut DataGraph,
         passes: &[isf::Pass],
         pass_index: usize,
         reads: &HashSet<String>,
@@ -485,7 +485,7 @@ impl<'b> NamedBufferReads<'b> {
     /// writer.
     fn written(
         &mut self,
-        graph: &mut IrGraph,
+        graph: &mut DataGraph,
         passes: &[isf::Pass],
         pass_index: usize,
         node: OutputPin<DtyImage>,
@@ -530,11 +530,11 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
 /// Each pass's vertex `DtnShaderModule`, with the textures it reads: one
 /// every pass shares for the default vertex shader.
 fn add_vertex_shaders(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     modules: VertexShaders<naga::Module>,
     pass_count: usize,
 ) -> Result<Vec<(OutputPin<DtyShader>, HashSet<String>)>> {
-    let add = |graph: &mut IrGraph, module: &naga::Module| -> Result<_> {
+    let add = |graph: &mut DataGraph, module: &naga::Module| -> Result<_> {
         let shader = graph.add_node(DtnShaderModule::wgsl(
             naga_module_to_wgsl(module)?,
             ShaderStage::Vertex,
@@ -550,7 +550,7 @@ fn add_vertex_shaders(
 }
 
 fn add_pipeline(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     label: &str,
     output_format: wgpu::TextureFormat,
     vertex_shader: OutputPin<DtyShader>,
@@ -575,7 +575,7 @@ fn add_pipeline(
 
 /// The pass's sole output (one color attachment, no depth).
 fn add_render_pass(
-    graph: &mut IrGraph,
+    graph: &mut DataGraph,
     label: String,
     pipeline: OutputPin<DtyRenderPipeline>,
     output_format: wgpu::TextureFormat,
@@ -590,7 +590,7 @@ fn add_render_pass(
         color_attachment
             .clear_color
             .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
-        graph.add_node(color_attachment)?
+        graph.add_node(color_attachment)
     };
     let mut render_pass = DtnRenderPass::new();
     render_pass.label = Some(label);
@@ -630,9 +630,8 @@ mod tests {
             HEIGHT: None,
             DESCRIPTION: None,
         };
-        let mut graph = IrGraph::new();
-        let render_size = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE_SIZE));
-        let render_size = render_size.try_typed().unwrap();
+        let mut graph = DataGraph::new();
+        let render_size = graph.render_size();
         assert!(
             create_render_size_expressions(
                 "test",
