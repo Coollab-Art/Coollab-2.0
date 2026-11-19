@@ -557,7 +557,7 @@ impl Codegen<'_> {
     }
 
     /// A container's `role_inputs`, lowered, and for each of its `bodies`
-    /// (in the order of its op's bodies, `Callees::body_of`) which of them
+    /// (in the order of its op's bodies, `CallIndex::body`) which of them
     /// fill its role parameters. A role a body reads that the container has
     /// no pin of is our bug: the container builds its pins from its bodies'
     /// (`forwarded_role_inputs`).

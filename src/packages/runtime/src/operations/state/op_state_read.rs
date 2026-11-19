@@ -18,7 +18,7 @@ pub struct OpStateRead {
 
 impl OpStateRead {
     /// The callee index of the state's initial-value function, its only one.
-    pub(crate) const INITIAL_CALLEE: usize = 0;
+    pub(crate) const INITIAL_CALLEE: CallIndex = CallIndex::Fixed(0);
 
     /// The entry it samples, or on a miss its call to the initial-value
     /// function, keyed by why it missed: a miss outside `1..=history_depth`

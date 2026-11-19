@@ -46,7 +46,9 @@
 //! A scene - an ISF, an image file - is not a composite: its format builds
 //! its graph, a `DataGraph`, which compiles to a `Module` of its own, once -
 //! once per set of types its generic inputs are bound to - and a `DtnCall`
-//! placing it links that module in, each call keeping its own state. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
+//! placing it links that module in, each call keeping its own state; a
+//! `DtnForEachRow` calls it once per row of a Table, each row keeping its
+//! own. A DataNode generating code it must compile (`DtnShadertoy`'s GLSL,
 //! `DtnSideBySide`'s ISF) is a call too, of a [`Callee`] of its own, so that
 //! build runs in a task rather than within `expand`.
 //!

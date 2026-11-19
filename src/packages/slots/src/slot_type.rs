@@ -123,7 +123,7 @@ pub struct Member {
 
 /// What looking for a member found.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum MemberMatch<'a> {
+pub(crate) enum MemberMatch<'a> {
     Found(&'a Member),
     Missing,
     /// Several members play the role: none matches, not even one with the
@@ -718,6 +718,13 @@ impl SimpleType {
         }
     }
 
+    /// The same values, shaped as `shape`: one value a column holds per row
+    /// is its type in `Shape::Single`. Always valid, the shape refusing no
+    /// kind or wrapper.
+    pub const fn in_shape(self, shape: Shape) -> Self {
+        Self { shape, ..self }
+    }
+
     pub fn allowing_infinity(self) -> Result<Self> {
         let wrappers = Wrappers {
             maybe_infinite: true,
@@ -880,7 +887,7 @@ impl Bundle {
 
     /// The member standing for `wanted`: the one playing its role when it
     /// has one, else the one with its id.
-    fn find(&self, wanted: &Member) -> MemberMatch<'_> {
+    pub(crate) fn find(&self, wanted: &Member) -> MemberMatch<'_> {
         if let Some(role) = &wanted.role {
             let mut playing = self
                 .members

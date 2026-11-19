@@ -10,7 +10,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Default, Hash, InputPins)]
 pub struct ForwardedRoles {
     pub inputs: Vec<UntypedInputPin>,
-    /// Indexed like the container's bodies (`Callees::body_of`); each entry
+    /// Indexed like the container's bodies (`CallIndex::body`); each entry
     /// indexes `inputs`.
     pub per_body: Vec<Vec<usize>>,
 }
@@ -55,13 +55,9 @@ mod tests {
             }],
             per_body: vec![vec![0]],
         };
-        let body = ModuleBuilder::new().add(Function::default()).unwrap();
-        let callees = Callees::Repeated(body);
-        for channel in 0..3 {
-            let arguments: Vec<_> = roles
-                .arguments_of(callees.body_of(channel), 2)
-                .unwrap()
-                .collect();
+        for row in 0..3u64 {
+            let call = CallIndex::Repeated(Key::of(&row));
+            let arguments: Vec<_> = roles.arguments_of(call.body(), 2).unwrap().collect();
             assert!(
                 matches!(arguments[..], [PlannedArgument::Pin(2)]),
                 "{arguments:?}"

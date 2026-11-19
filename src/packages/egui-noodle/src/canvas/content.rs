@@ -1,4 +1,4 @@
-use crate::{ConnectionPolicy, InputId, NodeIdentifier, OutputId};
+use crate::{ConnectionPolicy, InputId, NodeIdentifier, OutputId, Wire};
 use egui::{Color32, Ui};
 
 /// How the application draws its nodes. Content only: it sees each node's
@@ -55,6 +55,13 @@ pub trait NodeContent {
         ui.add(egui::Label::new(&output.label).selectable(false));
     }
 
+    /// How `wire` is drawn - two lines for one carrying many values, say.
+    /// Defaults to one line.
+    fn wire_line(&mut self, wire: &Wire<Self::Id>) -> WireLine {
+        let _ = wire;
+        WireLine::Single
+    }
+
     /// The pins a node offers when spliced into a wire: the input the wire's
     /// source will feed, and the output that will feed the wire's target.
     /// `None` for a node that cannot sit on a wire. Defaults to the first of
@@ -64,6 +71,15 @@ pub trait NodeContent {
         let output = self.outputs(node).first()?.id;
         Some((input, output))
     }
+}
+
+/// How a wire is drawn: what it means is the application's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WireLine {
+    #[default]
+    Single,
+    /// Two lines side by side, in its colour.
+    Double,
 }
 
 pub struct InputSpec {

@@ -82,6 +82,9 @@ pub enum IrNode {
     // Boxed: it holds the Table it outputs, any number of columns.
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
+    // Boxed: its pins are a scene's, any number of them, and it holds the
+    // Table it outputs.
+    ForEachRow(Box<DtnForEachRow>),
     // Boxed: 5+ fat IR pins make them much larger than the other variants.
     PlainTextToRichText(Box<DtnPlainTextToRichText>),
     MarkdownToRichText(Box<DtnMarkdownToRichText>),
@@ -164,6 +167,7 @@ macro_rules! with_node {
             IrNode::ParseCsv($node) => $body,
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
+            IrNode::ForEachRow($node) => $body,
             IrNode::PlainTextToRichText($node) => $body,
             IrNode::MarkdownToRichText($node) => $body,
             IrNode::AnimateTextFall($node) => $body,
@@ -212,6 +216,7 @@ impl IrNode {
     fn callees(&self) -> Vec<&Callee> {
         match self {
             IrNode::Call(call) => vec![call.callee()],
+            IrNode::ForEachRow(for_each_row) => vec![for_each_row.callee()],
             IrNode::Switcher(switcher) => switcher.callees(),
             IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
             IrNode::StateRead(read) => vec![&read.state.initial],

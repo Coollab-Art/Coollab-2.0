@@ -20,8 +20,8 @@ pub struct OpMatchOption {
 }
 
 impl OpMatchOption {
-    pub(crate) const SOME_CALLEE: usize = 0;
-    pub(crate) const NONE_CALLEE: usize = 1;
+    pub(crate) const SOME_CALLEE: CallIndex = CallIndex::Fixed(0);
+    pub(crate) const NONE_CALLEE: CallIndex = CallIndex::Fixed(1);
 }
 
 impl OpMatchOption {

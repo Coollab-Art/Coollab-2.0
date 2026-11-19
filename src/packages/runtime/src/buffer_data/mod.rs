@@ -1,5 +1,6 @@
 mod conversion;
 mod text_column;
+mod values;
 
 pub use text_column::{TextColumn, TextColumnBuilder};
 

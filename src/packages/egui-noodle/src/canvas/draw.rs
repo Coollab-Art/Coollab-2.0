@@ -3,8 +3,8 @@
 //! the `GraphLayout` the next frame reads.
 
 use super::{
-    Canvas, CanvasStyle, NodeContent, NodeLayout, WireEndpoints, WireLayout, node_ui, overlay,
-    round_corners, route_wire,
+    Canvas, CanvasStyle, NodeContent, NodeLayout, WireEndpoints, WireLayout, WireLine, node_ui,
+    overlay, round_corners, route_wire,
 };
 use crate::{Graph, NodeIdentifier};
 use egui::{Rect, Shape, Stroke, Ui};
@@ -86,9 +86,10 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// Routes every wire between this frame's pins, reusing last frame's
     /// polyline when neither end nor either node moved and the zoom is the
     /// same - which is nearly every wire, nearly every frame.
-    pub(super) fn route_wires<N>(
+    pub(super) fn route_wires<C: NodeContent<Id = I>>(
         &mut self,
-        graph: &Graph<N, I>,
+        graph: &Graph<C::Node, I>,
+        content: &mut C,
         nodes: &BTreeMap<I, NodeLayout>,
         zoom: f32,
         style: &CanvasStyle,
@@ -149,6 +150,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                     // The source pin's colour: a wire carries what the output
                     // produces, whatever the input it feeds is drawn as.
                     color: from_pin.color,
+                    line: content.wire_line(wire),
                 })
             })
             .collect()
@@ -176,25 +178,41 @@ impl<I: NodeIdentifier> Canvas<I> {
             if let Some(overlay::WireHighlight::Outline(color)) = highlight {
                 shapes.push(Shape::line(
                     wire.polyline.clone(),
-                    Stroke::new(style.wire_width + style.selection_width, *color),
+                    Stroke::new(width_of(wire.line, style) + style.selection_width, *color),
                 ));
             }
         }
         for wire in wires {
             shapes.push(Shape::line(
                 wire.polyline.clone(),
-                Stroke::new(style.wire_width, wire.color),
+                Stroke::new(width_of(wire.line, style), wire.color),
             ));
+            // The gap between its two lines.
+            if wire.line == WireLine::Double {
+                shapes.push(Shape::line(
+                    wire.polyline.clone(),
+                    Stroke::new(style.wire_width, style.background),
+                ));
+            }
         }
         for (wire, highlight) in wires.iter().zip(&highlights) {
             if let Some(overlay::WireHighlight::Restroke(color)) = highlight {
                 shapes.push(Shape::line(
                     wire.polyline.clone(),
-                    Stroke::new(style.wire_width * 1.5, *color),
+                    Stroke::new(width_of(wire.line, style) * 1.5, *color),
                 ));
             }
         }
         Shape::Vec(shapes)
+    }
+}
+
+/// How wide a wire drawn as `line` is, from one outer edge to the other: a
+/// double one, two lines and the gap between them, each a single wire wide.
+fn width_of(line: WireLine, style: &CanvasStyle) -> f32 {
+    match line {
+        WireLine::Single => style.wire_width,
+        WireLine::Double => style.wire_width * 3.0,
     }
 }
 

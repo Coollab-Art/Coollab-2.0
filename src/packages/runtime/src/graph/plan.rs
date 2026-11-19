@@ -87,14 +87,14 @@ impl CallPlan {
 /// says, and with what.
 #[derive(Debug, Clone)]
 pub(crate) struct PlannedCall {
-    pub callee: usize,
+    pub callee: CallIndex,
     pub arguments: Vec<PlannedArgument>,
     pub half: CallHalf,
 }
 
 impl PlannedCall {
     /// A call pulled whole, as its caller is.
-    pub(crate) fn whole(callee: usize, arguments: Vec<PlannedArgument>) -> Self {
+    pub(crate) fn whole(callee: CallIndex, arguments: Vec<PlannedArgument>) -> Self {
         Self {
             callee,
             arguments,
@@ -185,7 +185,10 @@ impl PlanContext<'_> {
     }
 
     /// The parameters of the function the op's `callee` runs.
-    pub(crate) fn callee_parameters(&self, callee: usize) -> Result<&BTreeMap<usize, Parameter>> {
+    pub(crate) fn callee_parameters(
+        &self,
+        callee: CallIndex,
+    ) -> Result<&BTreeMap<usize, Parameter>> {
         let (function, _) = self.callee_path(callee)?;
         self.module.parameters_of(function)
     }
@@ -230,7 +233,7 @@ impl PlanContext<'_> {
         Ok(())
     }
 
-    fn callee_path(&self, callee: usize) -> Result<(FunctionId, CallPath)> {
+    fn callee_path(&self, callee: CallIndex) -> Result<(FunctionId, CallPath)> {
         self.path.call_at(self.function, self.op, callee)
     }
 }

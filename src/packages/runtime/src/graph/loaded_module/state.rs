@@ -1,7 +1,7 @@
 use super::loaded_function::{LoadedFunction, WantedOutputs};
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{AuthoredId, FunctionId, OpCall, SwitcherState, TickSchedule};
+use crate::operations::{AuthoredId, FunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::any::Any;
 use std::collections::HashSet;
@@ -25,7 +25,7 @@ pub struct CallPath {
 pub(crate) struct CallLink {
     pub caller: CallPath,
     pub site: CallSite,
-    pub callee: usize,
+    pub callee: CallIndex,
 }
 
 impl CallPath {
@@ -40,9 +40,9 @@ impl CallPath {
         self.last.is_none()
     }
 
-    /// The path of the `callee`-th call made by `op`, one of the ops of
+    /// The path of the call `callee` made by `op`, one of the ops of
     /// `function`, which runs at this path.
-    pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: usize) -> Self {
+    pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: CallIndex) -> Self {
         let site = CallSite::of(function, op);
         Self {
             key: Key::of(&(self.key, site, callee)),
@@ -54,18 +54,18 @@ impl CallPath {
         }
     }
 
-    /// What the `callee`-th call made by `op`, one of the ops of `function`,
+    /// What the call `callee` made by `op`, one of the ops of `function`,
     /// which runs at this path, runs, and the path of that call.
     pub(crate) fn call_at(
         &self,
         function: &Function,
         op: OpIndex,
-        callee: usize,
+        callee: CallIndex,
     ) -> Result<(FunctionId, Self)> {
         let function_id = function
             .callees_of(op)?
             .function_at(callee)
-            .with_internal_context(|| format!("the op makes no call {callee}"))?;
+            .with_internal_context(|| format!("the op makes no call {callee:?}"))?;
         Ok((function_id, self.child(function, op, callee)))
     }
 
@@ -136,12 +136,9 @@ pub(crate) enum CallSite {
 impl CallSite {
     /// Where `op`, one of `function`'s ops, makes its calls.
     fn of(function: &Function, op: OpIndex) -> Self {
-        match function.operations.get(op.0) {
-            Some(Operation::Call(OpCall {
-                placed_by: Some(node),
-                ..
-            })) => Self::Authored(*node),
-            _ => Self::Op(op),
+        match function.operations.get(op.0).and_then(Operation::placed_by) {
+            Some(node) => Self::Authored(node),
+            None => Self::Op(op),
         }
     }
 
@@ -151,15 +148,13 @@ impl CallSite {
             CallSite::Authored(node) => function
                 .operations
                 .iter()
-                .position(|operation| {
-                    matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == node)
-                })
+                .position(|operation| operation.placed_by() == Some(node))
                 .map(OpIndex),
             // An op a UiNode placed is found by its UiNode: at its index, the
             // site of the call is the UiNode's, not this one.
-            CallSite::Op(op) => (op.0 < function.operations.len()
-                && Self::of(function, op) == self)
-                .then_some(op),
+            CallSite::Op(op) => {
+                (op.0 < function.operations.len() && Self::of(function, op) == self).then_some(op)
+            }
         }
     }
 }

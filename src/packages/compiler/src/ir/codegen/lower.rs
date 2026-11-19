@@ -8,6 +8,7 @@ use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
 use slots::{Narrowing, SlotType};
+use utils::user_error;
 
 impl Lower for DtnRenderPass {
     fn lowers_to(&self) -> LowersTo {
@@ -492,6 +493,129 @@ impl DtnCall {
                     returned.data_type
                 ));
             }
+        }
+        Ok(())
+    }
+}
+
+/// Its callee linked like a call's, then called per row: each argument
+/// reading rows passes the operand of its column, the tables they read
+/// told apart by their parts, so two arguments wired from one Table read
+/// one row of it.
+impl Lower for DtnForEachRow {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let at_node = |error: Error| {
+            let error = error.context(format!("the node '{}'", self.label));
+            match self.placed_by {
+                Some(node) => error.attach(node),
+                None => error,
+            }
+        };
+        let compiled = self.callee().compiled().map_err(at_node)?;
+        self.verify_module_matches(&compiled.module)?;
+        if compiled
+            .module
+            .functions()
+            .any(|(_, function)| function.operations.iter().any(Operation::records_gpu_work))
+        {
+            return Err(at_node(
+                user_error!(
+                    "applied to every row, it works on the GPU, which is not done per row yet"
+                )
+                .fix("wire single values into it instead of a table"),
+            ));
+        }
+        codegen
+            .warnings
+            .extend(compiled.warnings.iter().cloned().map(at_node));
+        let mut arguments = Vec::new();
+        let mut tables: Vec<(Vec<Operand>, RowTable)> = Vec::new();
+        for (pin, (_, read)) in self.arguments().iter().zip(self.argument_reads()) {
+            let parts = codegen.resolve_input_parts(pin)?;
+            let Some(read) = read else {
+                arguments.extend(
+                    parts
+                        .into_iter()
+                        .map(|from| RowArgument::Shared(UntypedInputPin { from })),
+                );
+                continue;
+            };
+            let part = |leaf: usize| {
+                parts
+                    .get(leaf)
+                    .copied()
+                    .map(|from| UntypedInputPin { from })
+                    .with_internal_context(|| {
+                        format!("the column read per row is part {leaf} of {}", parts.len())
+                    })
+            };
+            let column = part(read.column_leaf)?;
+            let table = match tables.iter().position(|(read, _)| *read == parts) {
+                Some(table) => table,
+                None => {
+                    let element_ids = read.element_ids_leaf.map(part).transpose()?;
+                    tables.push((
+                        parts.clone(),
+                        RowTable {
+                            wired_into: pin.name.clone(),
+                            element_ids,
+                        },
+                    ));
+                    tables.len() - 1
+                }
+            };
+            arguments.push(RowArgument::Row { table, column });
+        }
+        if let Some(node) = self.placed_by
+            && !codegen.placed_calls.insert(node)
+        {
+            return Err(internal_error!(
+                "the node {node:?} placed two calls in one function: their states would be one"
+            ));
+        }
+        let operation = OpForEachRow {
+            label: Some(self.label.clone()),
+            body: codegen.builder.link(&compiled.module),
+            arguments,
+            tables: tables.into_iter().map(|(_, table)| table).collect(),
+            columns: self.columns().to_vec(),
+            placed_by: self.placed_by,
+        };
+        Ok(codegen.add_operation(Operation::ForEachRow(operation)))
+    }
+}
+
+impl DtnForEachRow {
+    /// `module`'s entry reads each parameter as its callee's argument part
+    /// at its index is typed, a row's value for one reading rows, and
+    /// returns a value of each column's.
+    fn verify_module_matches(&self, module: &Module) -> Result<()> {
+        let entry = module.entry_function();
+        let arguments: Vec<DataType> = self
+            .argument_reads()
+            .iter()
+            .flat_map(|(data_type, _)| leaf_data_types(data_type))
+            .collect();
+        for (index, parameter) in &entry.parameters {
+            if arguments.get(*index) != Some(&parameter.data_type) {
+                return Err(internal_error!(
+                    "'{}', made per row, reads its parameter {index} as {:?}, but its argument there is {:?}",
+                    self.label,
+                    parameter.data_type,
+                    arguments.get(*index)
+                ));
+            }
+        }
+        if entry.outputs.len() != self.columns().len() {
+            return Err(internal_error!(
+                "'{}', made per row, gathers {} columns, but its function returns {}",
+                self.label,
+                self.columns().len(),
+                entry.outputs.len()
+            ));
         }
         Ok(())
     }

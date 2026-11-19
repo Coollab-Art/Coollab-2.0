@@ -26,6 +26,7 @@ mod call_steps;
 mod carry_over;
 mod compute;
 mod fixed_rate;
+mod for_each_row;
 mod in_place;
 mod jobs;
 mod last_step;
@@ -767,7 +768,7 @@ fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
     frame(&mut runtime, &mut simulation, &mut blackboard);
     let scene_0 = {
         let entry = simulation.module().entry_function();
-        CallPath::entry().child(entry, OpIndex(0), 0)
+        CallPath::entry().child(entry, OpIndex(0), CallIndex::Fixed(0))
     };
     assert!(!simulation.state.calls.contains_key(&scene_0));
     assert_eq!(simulation.state.calls.len(), 2);

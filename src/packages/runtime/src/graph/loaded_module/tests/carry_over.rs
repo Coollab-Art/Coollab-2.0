@@ -70,7 +70,7 @@ fn path_placed_by(module: &Module, node: u64) -> CallPath {
             matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == AuthoredId(node))
         })
         .unwrap();
-    CallPath::entry().child(entry, OpIndex(op), 0)
+    CallPath::entry().child(entry, OpIndex(op), CallIndex::Fixed(0))
 }
 
 /// A simulation of `before`, stepped `steps` times, then one of `after`

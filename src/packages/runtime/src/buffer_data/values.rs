@@ -1,0 +1,266 @@
+//! A column's elements as the values a single slot holds, and back: what a
+//! body called once per row reads of its row, and what its outputs are
+//! gathered into (`OpForEachRow`).
+
+use super::{BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
+use crate::prelude::*;
+use slots::IntWidth;
+use slots::prelude::{
+    ColorValue, IntegerValue, NumberValue, SdrColorValue, TextValue, Value, Vector2Value,
+    Vector3Value, Vector4Value,
+};
+
+impl BufferData {
+    /// Its element at `index`, as the value a single slot of its kind holds.
+    /// Errs on an index past its end, or an encoding no value is read from
+    /// yet.
+    pub fn element_value(&self, index: usize) -> Result<Value> {
+        let srgb = |[r, g, b, a]: [f64; 4]| {
+            Value::SdrColor(SdrColorValue(ColorValue::new(
+                r as f32, g as f32, b as f32, a as f32,
+            )))
+        };
+        Ok(match self.encoding {
+            Encoding::Number(FloatWidth::F64) => Value::Number(NumberValue(self.at(index)?)),
+            Encoding::Number(FloatWidth::F32) => {
+                Value::Number(NumberValue(self.at::<f32>(index)?.into()))
+            }
+            Encoding::Integer(IntWidth::I64) => Value::Integer(IntegerValue(self.at(index)?)),
+            Encoding::Integer(IntWidth::I32) => {
+                Value::Integer(IntegerValue(self.at::<i32>(index)?.into()))
+            }
+            Encoding::Integer(IntWidth::U32) => {
+                Value::Integer(IntegerValue(self.at::<u32>(index)?.into()))
+            }
+            Encoding::Text => Value::Text(TextValue(
+                self.texts()?
+                    .get(index)
+                    .with_internal_context(|| self.past_its_end(index))?
+                    .to_owned(),
+            )),
+            Encoding::Vector2(FloatWidth::F64) => {
+                Value::Vector2(Vector2Value(self.at::<[f64; 2]>(index)?.into()))
+            }
+            Encoding::Vector3(FloatWidth::F64) => {
+                Value::Vector3(Vector3Value(self.at::<[f64; 3]>(index)?.into()))
+            }
+            Encoding::Vector4(FloatWidth::F64) => {
+                Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
+            }
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Opaque,
+            } => {
+                let OpaqueSrgbF64([r, g, b]) = self.at(index)?;
+                srgb([r, g, b, 1.0])
+            }
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Straight,
+            } => {
+                let StraightSrgbF64(rgba) = self.at(index)?;
+                srgb(rgba)
+            }
+            encoding => {
+                return Err(unsupported_error!(
+                    "reading a column stored as {encoding:?} one row at a time"
+                ));
+            }
+        })
+    }
+
+    /// A column of `values`, each stored as `encoding`, a Table's column's
+    /// (`csv_cell_encoding`). Errs on a value of another kind than
+    /// `encoding` stores: our bug, a column being typed by the slot whose
+    /// values fill it.
+    pub fn from_values(key: Key, encoding: Encoding, values: &[Value]) -> Result<Self> {
+        let other = |value: &Value| {
+            internal_error!(
+                "a {} is gathered into a column of {encoding:?}",
+                DataType::of_value(value)
+            )
+        };
+        fn each<'a, T>(
+            values: &'a [Value],
+            read: impl Fn(&'a Value) -> Option<T>,
+            other: impl Fn(&Value) -> Error,
+        ) -> Result<Vec<T>> {
+            values
+                .iter()
+                .map(|value| read(value).ok_or_else(|| other(value)))
+                .collect()
+        }
+        let color = |value: &Value| match value {
+            Value::SdrColor(SdrColorValue(color)) => Some(color.to_owned()),
+            _ => None,
+        };
+        Ok(match encoding {
+            Encoding::Number(FloatWidth::F64) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Number(NumberValue(number)) => Some(*number),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::Integer(IntWidth::I64) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Integer(IntegerValue(integer)) => Some(*integer),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::Text => {
+                let texts = each(
+                    values,
+                    |value| match value {
+                        Value::Text(TextValue(text)) => Some(text.as_str()),
+                        _ => None,
+                    },
+                    other,
+                )?;
+                BufferData::from_texts(key, texts.into_iter().collect::<TextColumn>())
+            }
+            Encoding::Vector2(FloatWidth::F64) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Vector2(Vector2Value(vector)) => Some(vector.to_array()),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::Vector3(FloatWidth::F64) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Vector3(Vector3Value(vector)) => Some(vector.to_array()),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::Vector4(FloatWidth::F64) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Vector4(Vector4Value(vector)) => Some(vector.to_array()),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Opaque,
+            } => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| {
+                        color(value).map(|color| {
+                            OpaqueSrgbF64([color.r.into(), color.g.into(), color.b.into()])
+                        })
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::SdrColor {
+                width: NormalizedWidth::F64,
+                space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Straight,
+            } => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| {
+                        color(value).map(|color| {
+                            StraightSrgbF64([
+                                color.r.into(),
+                                color.g.into(),
+                                color.b.into(),
+                                color.a.into(),
+                            ])
+                        })
+                    },
+                    other,
+                )?,
+            ),
+            encoding => {
+                return Err(internal_error!(
+                    "values are gathered into a column of {encoding:?}, which no Table holds"
+                ));
+            }
+        })
+    }
+
+    /// Its element at `index`, of the type its encoding is stored as.
+    fn at<T: BufferElement + Copy>(&self, index: usize) -> Result<T> {
+        self.elements::<T>()?
+            .get(index)
+            .copied()
+            .with_internal_context(|| self.past_its_end(index))
+    }
+
+    fn past_its_end(&self, index: usize) -> String {
+        format!("element {index} of a column of {} is read", self.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a row reads gathers back into the same column, for each kind a
+    /// Table's column holds.
+    #[test]
+    fn values_read_from_a_column_gather_back_into_it() {
+        let columns = [
+            BufferData::from_cpu(Key::of(&0), vec![0.5f64, -2.0]),
+            BufferData::from_cpu(Key::of(&1), vec![3i64, -4]),
+            BufferData::from_texts(Key::of(&2), ["sun", ""].into_iter().collect()),
+            BufferData::from_cpu(Key::of(&3), vec![[1.0f64, 2.0], [3.0, 4.0]]),
+            BufferData::from_cpu(Key::of(&4), vec![OpaqueSrgbF64([0.5, 0.25, 1.0])]),
+        ];
+        for column in columns {
+            let values: Vec<Value> = (0..column.len())
+                .map(|index| column.element_value(index).unwrap())
+                .collect();
+            let gathered =
+                BufferData::from_values(Key::of(&9), column.encoding(), &values).unwrap();
+            let read_again: Vec<Value> = (0..gathered.len())
+                .map(|index| gathered.element_value(index).unwrap())
+                .collect();
+            assert_eq!(read_again, values, "{:?}", column.encoding());
+        }
+    }
+
+    #[test]
+    fn an_element_past_the_end_is_an_error() {
+        let column = BufferData::from_cpu(Key::of(&0), vec![1.0f64]);
+        assert!(column.element_value(1).is_err());
+    }
+
+    #[test]
+    fn a_value_of_another_kind_is_not_gathered() {
+        let values = [Value::Integer(IntegerValue(1))];
+        assert!(
+            BufferData::from_values(Key::of(&0), Encoding::Number(FloatWidth::F64), &values)
+                .is_err()
+        );
+    }
+}

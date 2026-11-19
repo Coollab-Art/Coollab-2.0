@@ -10,6 +10,7 @@ use crate::graph::{
     Planned,
 };
 use crate::jobs::Placeholder;
+use crate::operations::AuthoredId;
 use crate::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -67,6 +68,7 @@ pub enum Operation {
     ParseCsv(OpParseCsv),
     ReadTable(OpReadTable),
     KeepFirstElements(OpKeepFirstElements),
+    ForEachRow(OpForEachRow),
     PlainTextToRichText(OpPlainTextToRichText),
     MarkdownToRichText(OpMarkdownToRichText),
     AnimateTextFall(OpAnimateTextFall),
@@ -132,6 +134,7 @@ macro_rules! for_each_operation {
             Operation::ParseCsv($op) => $body,
             Operation::ReadTable($op) => $body,
             Operation::KeepFirstElements($op) => $body,
+            Operation::ForEachRow($op) => $body,
             Operation::PlainTextToRichText($op) => $body,
             Operation::MarkdownToRichText($op) => $body,
             Operation::AnimateTextFall($op) => $body,
@@ -211,6 +214,7 @@ impl Operation {
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::ColumnsToImage(op) => RunsAs::Inline(op),
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
+            Operation::ForEachRow(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
             Operation::ConvertFloatToInt(op) => RunsAs::Inline(op),
             Operation::Switcher(op) => RunsAs::Inline(op),
@@ -239,6 +243,81 @@ impl Operation {
     /// See `Traits::unsupported`.
     pub fn verify_supported(&self) -> Result<()> {
         for_each_operation!(self, op => (op.traits().unsupported)()).map_or(Ok(()), Err)
+    }
+
+    /// The UiNode that placed it, if one did: a call's, or a UiNode's
+    /// applied to every row. What the calls it makes keep their state under.
+    pub fn placed_by(&self) -> Option<AuthoredId> {
+        match self {
+            Operation::Call(op) => op.placed_by,
+            Operation::ForEachRow(op) => op.placed_by,
+            _ => None,
+        }
+    }
+
+    /// Whether running it records GPU work, which a body called once per row
+    /// may not do yet (`OpForEachRow`): a call's or a switcher's callees
+    /// answer for themselves.
+    pub fn records_gpu_work(&self) -> bool {
+        match self {
+            Operation::RenderPass(_)
+            | Operation::ComputePass(_)
+            | Operation::ShaderModule(_)
+            | Operation::BindGroupLayout(_)
+            | Operation::Sampler(_)
+            | Operation::RenderPipeline(_)
+            | Operation::ComputePipeline(_)
+            | Operation::FlatColorImage(_)
+            | Operation::FlatImage(_)
+            | Operation::UninitializedDepth(_)
+            | Operation::UninitializedImage(_)
+            | Operation::ZeroedBuffer(_)
+            | Operation::DecodeImage(_)
+            | Operation::VertexBuffer(_)
+            | Operation::IndexBuffer(_)
+            | Operation::UniformBuffer(_)
+            | Operation::ColorAttachment(_)
+            | Operation::DepthStencilAttachment(_)
+            | Operation::GenerateGlyphAtlas(_)
+            | Operation::TextMesher(_)
+            | Operation::ResizeImage(_)
+            | Operation::ConvertImage(_)
+            | Operation::Mipmapped(_)
+            | Operation::ColumnsToImage(_)
+            | Operation::VideoPlayer(_) => true,
+            Operation::StateRead(_)
+            | Operation::StateWrite(_)
+            | Operation::LoadFile(_)
+            | Operation::EmbeddedFile(_)
+            | Operation::MathExpression(_)
+            | Operation::FloatToText(_)
+            | Operation::TextTemplate(_)
+            | Operation::ParseFont(_)
+            | Operation::DefaultFont(_)
+            | Operation::ParseString(_)
+            | Operation::ParseCsv(_)
+            | Operation::ReadTable(_)
+            | Operation::KeepFirstElements(_)
+            | Operation::ForEachRow(_)
+            | Operation::PlainTextToRichText(_)
+            | Operation::MarkdownToRichText(_)
+            | Operation::AnimateTextFall(_)
+            | Operation::AnimateTextRotate(_)
+            | Operation::AnimateTextScale(_)
+            | Operation::ShapeText(_)
+            | Operation::ImageSize(_)
+            | Operation::SplitImageSize(_)
+            | Operation::ImageSizeFromComponents(_)
+            | Operation::Convert(_)
+            | Operation::ConvertFloatToInt(_)
+            | Operation::Switcher(_)
+            | Operation::OrbitCamera(_)
+            | Operation::AudioInput(_)
+            | Operation::Fft(_)
+            | Operation::AudioVolume(_)
+            | Operation::Call(_)
+            | Operation::MatchOption(_) => false,
+        }
     }
 
     /// The label the author gave the op, if any.
@@ -330,13 +409,11 @@ impl Operation {
                     && !roles.inputs.is_empty()
                     && let Planned::Calls { calls, .. } = &mut plan.planned
                 {
-                    let callees = (planner.callees)(op, ctx.function)?;
                     // After the planner's own, as `argument_pins` lists them.
                     let planner_pin_count = (planner.argument_pins)(op).len();
                     for call in calls.iter_mut().chain(&mut plan.ticks) {
-                        let body = callees.body_of(call.callee);
                         call.arguments
-                            .extend(roles.arguments_of(body, planner_pin_count)?);
+                            .extend(roles.arguments_of(call.callee.body(), planner_pin_count)?);
                     }
                 }
                 Ok(plan)
@@ -418,7 +495,7 @@ pub(crate) enum RunsAs<'a> {
     Job(&'a dyn ExecuteJob),
 }
 
-/// What an op's calls run (`Operation::callees`), by callee index.
+/// What an op's calls run (`Operation::callees`), by [`CallIndex`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Callees {
     /// The op makes no call.
@@ -426,30 +503,43 @@ pub enum Callees {
     /// One function per callee: a switcher's scenes then its transition, a
     /// call's callee, a state read's initial, a match's `some` then `none`.
     Fixed(Vec<FunctionId>),
-    /// The same function for every callee, called a number of times only
-    /// known when running.
-    // TODO(Slots) no op calls one any more, since a Table's columns are
-    // unrolled when compiling (`DtnForEachColumn`): "for each row" will
-    // reuse it, a row count being data.
+    /// The same function for every call, made a number of times only known
+    /// when running: a row's (`OpForEachRow`), a row count being data.
     Repeated(FunctionId),
 }
 
-impl Callees {
-    /// `None` for a callee the op never calls.
-    pub fn function_at(&self, callee: usize) -> Option<FunctionId> {
+/// Which of an op's calls one is: what its call path, and so its state, is
+/// kept under.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CallIndex {
+    /// The callee at this index of `Callees::Fixed`.
+    Fixed(usize),
+    /// One call of `Callees::Repeated`'s body, by what tells it from the
+    /// others (a row's element id, else its index): its state follows it
+    /// wherever it falls among them.
+    Repeated(Key),
+}
+
+impl CallIndex {
+    /// Which of its op's bodies it runs: a fixed callee its own, every
+    /// repeated call the one repeated body.
+    pub fn body(self) -> usize {
         match self {
-            Callees::None => None,
-            Callees::Fixed(functions) => functions.get(callee).copied(),
-            Callees::Repeated(function) => Some(*function),
+            CallIndex::Fixed(callee) => callee,
+            CallIndex::Repeated(_) => 0,
         }
     }
+}
 
-    /// Which of its bodies `callee` runs: every callee its own, but the
-    /// repeated one, which is a single body.
-    pub fn body_of(&self, callee: usize) -> usize {
-        match self {
-            Callees::None | Callees::Fixed(_) => callee,
-            Callees::Repeated(_) => 0,
+impl Callees {
+    /// `None` for a call the op never makes.
+    pub fn function_at(&self, call: CallIndex) -> Option<FunctionId> {
+        match (self, call) {
+            (Callees::Fixed(functions), CallIndex::Fixed(callee)) => functions.get(callee).copied(),
+            (Callees::Repeated(function), CallIndex::Repeated(_)) => Some(*function),
+            (Callees::None, _)
+            | (Callees::Fixed(_), CallIndex::Repeated(_))
+            | (Callees::Repeated(_), CallIndex::Fixed(_)) => None,
         }
     }
 

@@ -26,6 +26,8 @@ pub struct DtnCall {
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.
     outputs: Vec<OutputPinSpec>,
+    /// The role each output plays, in the same order.
+    output_roles: Vec<Option<Role>>,
     /// Each argument sharing its encoding with an earlier one
     /// (`SimpleInput::same_encoding_as`), and that one, by pin name: the
     /// compiler converts it to what that one receives.
@@ -63,6 +65,11 @@ impl DtnCall {
             .iter()
             .map(|slot| output_spec(slot, bound_types))
             .collect::<Result<_>>()?;
+        let output_roles = interface
+            .outputs
+            .iter()
+            .map(|slot| slot.contract.role.clone())
+            .collect();
         let shared_encodings = interface
             .inputs
             .iter()
@@ -77,6 +84,7 @@ impl DtnCall {
             callee,
             arguments,
             outputs,
+            output_roles,
             shared_encodings,
             tick_rate: None,
             rate_current_time: None,
@@ -117,6 +125,22 @@ impl DtnCall {
         &self.arguments
     }
 
+    /// What it is made of, for a `DtnForEachRow` making it once per row:
+    /// its callee, its arguments, and each output with the role it plays.
+    /// `None` at a fixed rate, which a call made per row does not keep.
+    pub(crate) fn into_parts(self) -> Option<CallParts> {
+        if self.tick_rate.is_some() {
+            return None;
+        }
+        Some(CallParts {
+            label: self.label,
+            placed_by: self.placed_by,
+            callee: self.callee,
+            arguments: self.arguments,
+            outputs: self.outputs.into_iter().zip(self.output_roles).collect(),
+        })
+    }
+
     /// The argument named `argument` shares the encoding of the one this
     /// names, an earlier one.
     pub(crate) fn shares_encoding_with(&self, argument: &str) -> Option<&str> {
@@ -129,6 +153,15 @@ impl DtnCall {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs.clone()
     }
+}
+
+/// A `DtnCall` taken apart (`DtnCall::into_parts`).
+pub(crate) struct CallParts {
+    pub label: String,
+    pub placed_by: Option<AuthoredId>,
+    pub callee: Callee,
+    pub arguments: Vec<InputPin<TypedAtConstruction>>,
+    pub outputs: Vec<(OutputPinSpec, Option<Role>)>,
 }
 
 impl TypedDataNode for DtnCall {

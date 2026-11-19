@@ -164,8 +164,8 @@ pub(crate) struct TickSchedule {
 }
 
 impl OpCall {
-    /// The callee index of the function it runs, its only one.
-    pub(crate) const FUNCTION_CALLEE: usize = 0;
+    /// The call of the function it runs, its only one.
+    pub(crate) const FUNCTION_CALLEE: CallIndex = CallIndex::Fixed(0);
 
     /// Not the UiNode placing it: two placements of a scene with the same
     /// arguments compute the same output, and share it

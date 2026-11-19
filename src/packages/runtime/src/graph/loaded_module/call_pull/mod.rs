@@ -965,10 +965,7 @@ impl<'a> CallPull<'a> {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: decision.outcome(),
-                placed_by: path_placed_by.or(match operation {
-                    Operation::Call(OpCall { placed_by, .. }) => *placed_by,
-                    _ => None,
-                }),
+                placed_by: path_placed_by.or(operation.placed_by()),
                 self_cpu_time: decision.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,

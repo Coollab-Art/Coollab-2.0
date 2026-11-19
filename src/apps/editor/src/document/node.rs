@@ -12,8 +12,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
 use slots::{
-    ArchetypePart, BoundTypes, InputSlot, Interface, OutputContent, OutputSlot, Role, Side, SlotId,
-    SlotPath, SlotType,
+    ArchetypePart, BoundTypes, InputSlot, Interface, OutputContent, OutputSlot, Role, Shape, Side,
+    SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -51,6 +51,11 @@ pub struct GraphNode {
     /// by the projection, from the wires shown, as the compile binds them
     /// (`coollab_formats::ui_graph`).
     pub(super) bound_types: BoundTypes,
+    /// Its inputs reading one row at a time of the Table, or the column,
+    /// wired into them: the UiNode is applied to every row, each of its
+    /// outputs a column (`coollab_formats::ui_graph::reads_rows`). Derived
+    /// by the projection with `bound_types`.
+    pub(super) inputs_reading_rows: BTreeSet<InputId>,
     /// What separates this UiNode from the other placements of its scene: the
     /// variable-ID scope of its unwired pins. Set with `interface`.
     pub(super) instance_label: String,
@@ -169,6 +174,7 @@ impl GraphNode {
             split_pins,
             interface: None,
             bound_types: BoundTypes::default(),
+            inputs_reading_rows: BTreeSet::new(),
             instance_label: String::new(),
         }
     }
@@ -293,8 +299,15 @@ impl GraphNode {
         self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()))
     }
 
+    /// Whether its input `input` reads one row at a time of what is wired
+    /// into it: the wire applies the UiNode to every row.
+    pub fn reads_rows(&self, input: InputId) -> bool {
+        self.inputs_reading_rows.contains(&input)
+    }
+
     /// The output pins to draw and wire, as [`Self::input_pins`]: one the
-    /// same as a bound input of that input's type.
+    /// same as a bound input of that input's type, and each a column, one
+    /// value per row, while the UiNode is applied to every row.
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
         let slots = self.scene_outputs().map(|slot| {
             let contract = &slot.contract;
@@ -303,6 +316,14 @@ impl GraphNode {
                 OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
             };
             let slot_type = bound.cloned().unwrap_or_else(|| contract.slot_type());
+            let slot_type = match slot_type {
+                SlotType::Simple(single)
+                    if single.shape() == Shape::Single && !self.inputs_reading_rows.is_empty() =>
+                {
+                    SlotType::Simple(single.in_shape(Shape::Buffer))
+                }
+                slot_type => slot_type,
+            };
             (&contract.id, slot.label(), slot_type)
         });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))

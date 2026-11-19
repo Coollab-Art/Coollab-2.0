@@ -1,4 +1,4 @@
-use super::{Selection, distance_to_polyline, polyline_intersects_rect};
+use super::{Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
 use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;
@@ -65,6 +65,8 @@ pub struct WireLayout<I> {
     /// and cut.
     pub polyline: Vec<Pos2>,
     pub color: Color32,
+    /// What its node content asked for (`NodeContent::wire_line`).
+    pub line: WireLine,
 }
 
 impl<I> Default for GraphLayout<I> {
@@ -345,6 +347,7 @@ mod tests {
             to: polyline[polyline.len() - 1],
             polyline,
             color: Color32::WHITE,
+            line: WireLine::Single,
         };
         let mut layout = layout_with(vec![(
             NodeId(7),
@@ -414,6 +417,7 @@ mod tests {
                 pos2(300.0, 50.0),
             ],
             color: Color32::WHITE,
+            line: WireLine::Single,
         };
         let point = wire.point_off_insert_button().unwrap();
         assert!(distance_to_polyline(&wire.polyline, point) < 0.01);

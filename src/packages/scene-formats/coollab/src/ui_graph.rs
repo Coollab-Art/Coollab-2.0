@@ -18,16 +18,24 @@
 //! types of what is wired into them (`Interface::bind`): its producers are
 //! placed first, so each is already bound, and a chain of UiNodes keeping
 //! "the same Table" carries its exact type through.
+//!
+//! A Table, or one of its columns, wired into an input taking one value
+//! applies the UiNode to every row (an implicit map, `DtnForEachRow`): that
+//! input reads one row at a time, the inputs wired a single value give it
+//! to every row, and each output of the UiNode is a column, one value per
+//! row - a wire from it carries the column, which a next UiNode taking one
+//! value applies itself to in turn. Which inputs read rows is
+//! [`reads_rows`], which the editor asks to mark the wire.
 
-use compiler::data_graph::{DataGraph, DataNode};
+use compiler::data_graph::{DataGraph, DataNode, DynOutputNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnBundle, DtnBundleMember, DtnCall};
+use compiler::ir::{DtnBundle, DtnBundleMember, DtnCall, DtnForEachRow};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
-use slots::{Bundle, Member, SlotId, SlotPath, SlotType};
+use slots::{Bundle, Member, Role, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -155,17 +163,83 @@ fn add_node(
         wired: &wired,
         composed: &composed,
     };
-    connect_inputs(graph, &mut node, &wiring)?;
+    let per_row = inputs_reading_rows(&node, &wired)?;
+    let outputs = if per_row.is_empty() {
+        connect_and_plug(graph, &mut node, &wiring)?;
+        graph.add_node(node)
+    } else {
+        let mut node = DtnForEachRow::new(node, &per_row)?;
+        connect_and_plug(graph, &mut node, &wiring)?;
+        let Some(SlotType::Bundle { bundle, .. }) = node.data_type().as_slot().cloned() else {
+            return Err(internal_error!(
+                "a UiNode applied to every row gives no Table"
+            ));
+        };
+        let table = graph.add_node(node);
+        // Each output its column.
+        let columns = bundle
+            .members()
+            .iter()
+            .map(|member| {
+                let column = read_member(graph, table.clone(), bundle.clone(), &member.id)?;
+                Ok((member.id.to_string(), column))
+            })
+            .collect::<Result<_>>()?;
+        OutputPins::new(columns)
+    };
+    producers.insert(index, outputs);
+    Ok(warnings)
+}
 
-    // The roles it reads, `add_node` forwards to the graph's caller: the
-    // driver, at the root.
-    plug_unwired_image_inputs_with(graph, &mut node, |graph, _| {
+/// The inputs of `call` that read rows of the Table, or column, `wired`
+/// into them (an implicit map), each with the type wired into it.
+fn inputs_reading_rows(
+    call: &DtnCall,
+    wired: &BTreeMap<SlotPath, OutputPin<TypedAtConstruction>>,
+) -> Result<BTreeMap<String, SlotType>> {
+    let mut per_row = BTreeMap::new();
+    for (path, producer) in wired {
+        let Some(wired_type) = producer.data_type().as_slot().cloned() else {
+            continue;
+        };
+        if path.member.is_root()
+            && DtnForEachRow::row_source(call, path.slot.as_str(), &wired_type)?.is_some()
+        {
+            per_row.insert(path.slot.to_string(), wired_type);
+        }
+    }
+    Ok(per_row)
+}
+
+/// Whether a wire carrying `wired` into the input `input` of a UiNode,
+/// which takes `input_type` and plays `role`, applies the UiNode to every
+/// row: what the editor marks on the wire. A wire that cannot be read at
+/// all is not, the compile says why.
+pub fn reads_rows(
+    wired: &SlotType,
+    input: &SlotId,
+    input_type: &SlotType,
+    role: Option<&Role>,
+) -> bool {
+    wired
+        .row_source_for(&Member {
+            id: input.clone(),
+            slot_type: input_type.clone(),
+            role: role.cloned(),
+        })
+        .is_ok_and(|source| source.is_some())
+}
+
+/// Connects the inputs of `node` as `wiring` wires them, then plugs those
+/// left unwired. The roles it reads, `add_node` forwards to the graph's
+/// caller: the driver, at the root.
+fn connect_and_plug(graph: &mut DataGraph, node: &mut dyn DataNode, wiring: &Wiring) -> Result<()> {
+    connect_inputs(graph, node, wiring)?;
+    plug_unwired_image_inputs_with(graph, node, |graph, _| {
         let size = graph.render_size();
         flat_color_image(graph, size, ColorValue::BLACK)
     })?;
-    plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-    producers.insert(index, graph.add_node(node));
-    Ok(warnings)
+    plug_unwired_value_inputs_with_variables(graph, node)
 }
 
 /// What each wire into the UiNode at `index` carries, by the input or member
@@ -191,7 +265,7 @@ fn wired_producers(
 /// Connects each input of `node` that `wiring` wires or composes: from its
 /// wire, or composed from its members' wires and its rest. Errs on a wire
 /// into an input or member its scene no longer declares.
-fn connect_inputs(graph: &mut DataGraph, node: &mut DtnCall, wiring: &Wiring) -> Result<()> {
+fn connect_inputs(graph: &mut DataGraph, node: &mut dyn DataNode, wiring: &Wiring) -> Result<()> {
     let (wired, composed) = (wiring.wired, wiring.composed);
     let slots_to_connect: BTreeSet<SlotPath> = wired
         .keys()
@@ -826,17 +900,18 @@ void main() {
         assert!(compile(&ui_graph).is_err());
     }
 
-    /// Split pins: the scenes here are built in Rust, of numbers, so a test
-    /// reads which operand each call argument is.
-    mod split_pins {
+    /// Split pins, generic inputs and UiNodes applied to every row: the
+    /// scenes here are built in Rust, of numbers, so a test reads which
+    /// operand each call argument is.
+    mod scenes_of_numbers {
         use super::*;
         use crate::BuiltInSource;
         use compiler::data_graph::DataGraph;
         use compiler::ir::{DtnConstant, DtnParameterDyn};
         use compiler::table::DtnLoadCsv;
-        use runtime::operations::OpCall;
         use runtime::operations::prelude::DataType;
         use runtime::operations::prelude::{Function, OpIndex, Operand, Operation};
+        use runtime::operations::{OpCall, OpForEachRow, RowArgument};
         use scene_format::SceneFormat;
         use slots::prelude::{IntegerValue, NumberValue, PathValue};
         use slots::{
@@ -863,6 +938,9 @@ void main() {
             /// Outputs `rows`, a Table of a number column `x` and an integer
             /// column `n`, loaded from a CSV.
             Rows,
+            /// Outputs its number input `x` as `out`, and takes a number
+            /// `factor` it reads nothing of.
+            TakesNumberAndFactor,
         }
 
         const PAIR_ID: SceneId = SceneId::from_raw(10);
@@ -872,6 +950,7 @@ void main() {
         const TAKES_NESTED_ID: SceneId = SceneId::from_raw(14);
         const ROWS_ID: SceneId = SceneId::from_raw(15);
         const FIRST_ROWS_ID: SceneId = SceneId::from_raw(16);
+        const TAKES_NUMBER_AND_FACTOR_ID: SceneId = SceneId::from_raw(17);
 
         impl SceneFormat for NumberScene {
             fn recognizes(_: &Path) -> bool {
@@ -894,6 +973,13 @@ void main() {
                     },
                     NumberScene::TakesNumber => Interface {
                         inputs: vec![InputSlot::new(number_input("x"))],
+                        outputs: vec![OutputSlot::new(number_output("out"))],
+                    },
+                    NumberScene::TakesNumberAndFactor => Interface {
+                        inputs: vec![
+                            InputSlot::new(number_input("x")),
+                            InputSlot::new(number_input("factor")),
+                        ],
                         outputs: vec![OutputSlot::new(number_output("out"))],
                     },
                     NumberScene::TakesPair => Interface {
@@ -947,7 +1033,7 @@ void main() {
                         let five = graph.add_node(DtnConstant::new(NumberValue(5.0)));
                         graph.add_output("n", five);
                     }
-                    NumberScene::TakesNumber => {
+                    NumberScene::TakesNumber | NumberScene::TakesNumberAndFactor => {
                         let x = graph.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
                         graph.add_output("out", x);
                     }
@@ -1060,6 +1146,11 @@ void main() {
                 (TAKES_PAIR_ID, "takes pair", NumberScene::TakesPair),
                 (TAKES_NESTED_ID, "takes nested", NumberScene::TakesNested),
                 (ROWS_ID, "rows", NumberScene::Rows),
+                (
+                    TAKES_NUMBER_AND_FACTOR_ID,
+                    "takes number and factor",
+                    NumberScene::TakesNumberAndFactor,
+                ),
             ] {
                 scenes.insert(CallableScene::from_source(id, name, 0, scene));
             }
@@ -1138,6 +1229,117 @@ void main() {
             };
             assert_eq!(output.data_type, DataType::Slot(rows_type));
             compile_against(&ui_graph, &scenes).unwrap();
+        }
+
+        /// The calls per row of a compiled graph's entry function, in order.
+        fn per_row_ops(ui_graph: &UiGraph) -> Result<Vec<OpForEachRow>> {
+            let module = compile_against(ui_graph, &number_scenes())?;
+            Ok(module
+                .entry_function()
+                .operations
+                .iter()
+                .filter_map(|operation| match operation {
+                    Operation::ForEachRow(op) => Some(op.clone()),
+                    _ => None,
+                })
+                .collect())
+        }
+
+        /// A Table wired into an input taking one number applies the UiNode
+        /// to every row, the input reading the column of its id; its output
+        /// is a column, one number per row.
+        #[test]
+        fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(TAKES_NUMBER_ID, "takes number"),
+                ],
+                connections: vec![connection(0, "rows", 1, "x")],
+                root: UiNodeIndex(1),
+            };
+            let (graph, _) = build_data_graph(&ui_graph, &number_scenes()).unwrap();
+            let [output] = &graph.output_pin_specs()[..] else {
+                panic!("the graph has one output");
+            };
+            assert_eq!(output.data_type, DataType::NUMBER_BUFFER);
+            let [per_row] = &per_row_ops(&ui_graph).unwrap()[..] else {
+                panic!("one UiNode is applied to every row");
+            };
+            assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
+            assert_eq!(per_row.placed_by, Some(ui_graph.nodes[1].authored_id));
+        }
+
+        /// The input wired one value gives it to every row.
+        #[test]
+        fn an_input_wired_one_value_is_shared_by_every_row() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(FIVE_ID, "five"),
+                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes number and factor"),
+                ],
+                connections: vec![
+                    connection(0, "rows", 2, "x"),
+                    connection(1, "n", 2, "factor"),
+                ],
+                root: UiNodeIndex(2),
+            };
+            let [per_row] = &per_row_ops(&ui_graph).unwrap()[..] else {
+                panic!("one UiNode is applied to every row");
+            };
+            assert!(matches!(
+                per_row.arguments[..],
+                [RowArgument::Row { .. }, RowArgument::Shared(_)]
+            ));
+        }
+
+        /// A UiNode applied to every row gives a column, which applies the
+        /// next UiNode taking one value to every row in turn.
+        #[test]
+        fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(TAKES_NUMBER_ID, "first"),
+                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "second"),
+                ],
+                connections: vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
+                root: UiNodeIndex(2),
+            };
+            assert_eq!(per_row_ops(&ui_graph).unwrap().len(), 2);
+        }
+
+        /// A Table with no column for the input is the user's to fix: by
+        /// name, or a role; a column of integers does not feed a number.
+        #[test]
+        fn a_table_with_no_column_for_the_input_is_an_error() {
+            for input in ["factor", "x"] {
+                let ui_graph = UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(FIRST_ROWS_ID, "first"),
+                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                    ],
+                    connections: vec![
+                        connection(0, "rows", 1, "table"),
+                        connection(1, "kept.n", 2, input),
+                    ],
+                    root: UiNodeIndex(2),
+                };
+                let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+                assert_eq!(error.kind(), utils::ErrorKind::User, "{input}");
+            }
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                ],
+                connections: vec![connection(0, "rows", 1, "factor")],
+                root: UiNodeIndex(1),
+            };
+            let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+            assert_eq!(error.kind(), utils::ErrorKind::User);
         }
 
         /// A generic input wired nothing has no type to be bound to.

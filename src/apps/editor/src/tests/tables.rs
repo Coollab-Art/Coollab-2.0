@@ -623,3 +623,78 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
     editor.settle();
     assert_eq!(preview_rows(&mut editor), 1);
 }
+
+/// A table wired into an input taking one number applies its UiNode to
+/// every row: the wire is drawn double. That UiNode makes an image, which
+/// no row can give yet: the compile says so.
+#[test]
+fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
+    let mut editor = TestEditor::new();
+    let table = new_table(&mut editor);
+    let table_node = node_placing(&editor, table);
+    // The column an input reads is the one of its name.
+    editor
+        .run_command(table::SetColumn {
+            scene: table,
+            column: id("x"),
+            name: "amount".to_owned(),
+            kind: TypeKind::Number,
+            with_alpha: false,
+            role: None,
+        })
+        .unwrap();
+    editor.settle();
+    let post = super::place(&mut editor, "float_then_image.fs", Pos2::new(300.0, 0.0));
+    let table_output = editor.document().interface(table).unwrap().outputs[0]
+        .contract
+        .id
+        .clone();
+    let wire = egui_noodle::Wire {
+        from: egui_noodle::OutPin {
+            node: table_node,
+            output: output_id(table_output.as_str()),
+        },
+        to: input(post, "amount"),
+    };
+    editor
+        .run_command(Connect {
+            from: wire.from,
+            to: wire.to,
+        })
+        .unwrap();
+    editor.settle();
+
+    let applied = &editor.document().node(post).unwrap().payload;
+    assert!(applied.reads_rows(wire.to.input));
+    let line = editor.node_graph().canvas.layout().wire(wire).unwrap().line;
+    assert_eq!(line, egui_noodle::WireLine::Double);
+    while let Some(error) = editor.take_error() {
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+}
+
+/// A table wired into an input taking a whole table is taken whole: its
+/// wire is a single line.
+#[test]
+fn a_table_into_an_input_of_a_table_draws_its_wire_single() {
+    let mut editor = TestEditor::new();
+    let (table, first_rows) = first_rows_of_a_new_table(&mut editor);
+    let wire = editor
+        .document()
+        .graph()
+        .wires()
+        .iter()
+        .copied()
+        .find(|wire| wire.to.node == first_rows && wire.from.node == node_placing(&editor, table))
+        .unwrap();
+    assert!(
+        !editor
+            .document()
+            .node(first_rows)
+            .unwrap()
+            .payload
+            .reads_rows(wire.to.input)
+    );
+    let line = editor.node_graph().canvas.layout().wire(wire).unwrap().line;
+    assert_eq!(line, egui_noodle::WireLine::Single);
+}

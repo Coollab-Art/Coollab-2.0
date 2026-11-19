@@ -427,6 +427,7 @@ mod tests {
             to: polyline[polyline.len() - 1],
             polyline,
             color: Color32::WHITE,
+            line: crate::WireLine::Single,
         }
     }
 

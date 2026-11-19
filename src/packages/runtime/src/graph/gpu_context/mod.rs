@@ -242,6 +242,12 @@ impl<'a> GpuContext<'a> {
         self.make_planned_call(output)
     }
 
+    /// How many calls the op's plan decided: a row's each, for an op calling
+    /// its body per row.
+    pub fn planned_call_count(&self) -> usize {
+        self.calls.calls.len()
+    }
+
     /// Makes the `index`-th call the op's plan decided (a switcher's scene, a
     /// channel), at most once: a call made again, or read by a later one,
     /// gives the same output. Its warnings become the op's.

@@ -10,7 +10,9 @@ use crate::command::{CommandQueue, commands};
 use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
-use egui_noodle::{ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec};
+use egui_noodle::{
+    ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec, Wire, WireLine,
+};
 use slots::{SlotType, TypeKind};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -165,6 +167,19 @@ impl NodeContent for GraphContent<'_> {
                 Stroke::new(3.0, ui.visuals().warn_fg_color),
                 StrokeKind::Outside,
             );
+        }
+    }
+
+    /// A wire applying the UiNode it feeds to every row of what it carries
+    /// is drawn double.
+    fn wire_line(&mut self, wire: &Wire<NodeId>) -> WireLine {
+        let reads_rows = self
+            .document
+            .node(wire.to.node)
+            .is_some_and(|node| node.payload.reads_rows(wire.to.input));
+        match reads_rows {
+            true => WireLine::Double,
+            false => WireLine::Single,
         }
     }
 

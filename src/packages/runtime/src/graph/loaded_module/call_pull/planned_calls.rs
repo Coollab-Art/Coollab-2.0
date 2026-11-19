@@ -26,7 +26,7 @@ pub(crate) struct DecidedCall<'a> {
 
 /// A planned call, its pins resolved, which the pull decides.
 struct CallToDecide {
-    callee: usize,
+    callee: CallIndex,
     arguments: Vec<Argument>,
     scope: PullScope,
     outputs_read: CallOutputsRead,

@@ -213,7 +213,7 @@ impl OpSwitcher {
         }
         // Scenes are generators (no parent inputs); the role pins it
         // forwards are appended to every call by `Operation::plan`.
-        let scene = |index: usize| PlannedCall::whole(index, Vec::new());
+        let scene = |index: usize| PlannedCall::whole(CallIndex::Fixed(index), Vec::new());
         let mut calls = vec![scene(shown.incoming)];
         // What it shows: the scene selected, or the transition, which reads
         // the two scenes, while a crossfade runs.
@@ -223,7 +223,7 @@ impl OpSwitcher {
             calls.push(scene(outgoing));
             output = calls.len();
             calls.push(PlannedCall::whole(
-                self.transition_callee(),
+                CallIndex::Fixed(self.transition_callee()),
                 // (from: the outgoing scene, to: the incoming one, progress).
                 vec![
                     PlannedArgument::OutputOf { call: 1, output: 0 },

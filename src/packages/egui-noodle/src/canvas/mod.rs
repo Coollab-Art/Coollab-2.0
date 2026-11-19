@@ -311,7 +311,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             style,
             viewport,
         );
-        let wires = self.route_wires(graph, &nodes, to_global.scaling, style);
+        let wires = self.route_wires(graph, content, &nodes, to_global.scaling, style);
         canvas_ui
             .painter()
             .set(wires_slot, self.wire_shapes(&wires, style));

@@ -1,5 +1,10 @@
-//! Tables: a Table's columns read by the DataNodes that take them.
+//! Tables: a Table's columns read by the DataNodes that take them, and a
+//! scene applied to each of its rows.
 
 use crate::graph_tests;
 
-graph_tests!(columns_positioning_discs, first_rows_positioning_discs);
+graph_tests!(
+    columns_positioning_discs,
+    discs_sized_per_row,
+    first_rows_positioning_discs
+);
