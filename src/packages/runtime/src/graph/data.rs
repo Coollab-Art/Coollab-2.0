@@ -1,4 +1,4 @@
-use crate::audio::MultiChannelBufferData;
+use crate::buffer_data::BufferData;
 use crate::gpu::cache_store::PooledBuffer;
 use crate::graph::Key;
 use crate::image_data::ImageData;
@@ -23,8 +23,8 @@ pub enum Data {
     Image(ImageData),
     UniformBuffer(UniformBufferData),
     StorageBuffer(StorageBufferData),
-    Buffer(Arc<Vec<f32>>), // TODO(Audio) rename as AudioBuffer?
-    MultiChannelBuffer(MultiChannelBufferData),
+    /// A `Buffer<T>` of any kind: an audio Table's column, an FFT's bins.
+    Buffer(BufferData),
     Shader(Arc<CompiledShader>),
     RenderPipeline(Arc<RenderPipelineData>),
     ComputePipeline(Arc<ComputePipelineData>),
@@ -52,10 +52,7 @@ impl Data {
         let bytes = match self {
             Data::Image(image) => return image.cpu_bytes(),
             Data::Bytes(bytes) => bytes.0.len(),
-            Data::Buffer(samples) => samples.len() * size_of::<f32>(),
-            Data::MultiChannelBuffer(buffer) => {
-                buffer.num_samples() as usize * buffer.num_channels() as usize * size_of::<f32>()
-            }
+            Data::Buffer(buffer) => buffer.bytes().len(),
             Data::Option(data) => return data.as_ref().map_or(0, |data| data.cpu_bytes()),
             Data::Value(_)
             | Data::FontSystem(_)
@@ -96,7 +93,6 @@ impl Data {
             Data::Value(_)
             | Data::Bytes(_)
             | Data::Buffer(_)
-            | Data::MultiChannelBuffer(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
@@ -123,7 +119,6 @@ impl Data {
             | Data::UniformBuffer(_)
             | Data::StorageBuffer(_)
             | Data::Buffer(_)
-            | Data::MultiChannelBuffer(_)
             | Data::VertexBuffer(_)
             | Data::IndexBuffer(_)
             | Data::ColorAttachment(_)
@@ -144,7 +139,6 @@ impl Data {
             Data::Value(_)
             | Data::Bytes(_)
             | Data::Buffer(_)
-            | Data::MultiChannelBuffer(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_) => false,

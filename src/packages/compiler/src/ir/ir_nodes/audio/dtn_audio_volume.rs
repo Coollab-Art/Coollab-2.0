@@ -9,7 +9,7 @@ use runtime::operations::prelude::*;
 #[data_node(op = OpAudioVolume)]
 pub struct DtnAudioVolume {
     pub label: Option<String>,
-    pub audio: InputPin<DtyBuffer>,
+    pub audio: InputPin<DtyBuffer<DtyNumber>>,
 }
 
 impl DtnAudioVolume {
@@ -23,4 +23,4 @@ impl DtnAudioVolume {
     }
 }
 
-impl_ir_node!(DtnAudioVolume => DtyBuffer, AudioVolume);
+impl_ir_node!(DtnAudioVolume => DtyNumber, AudioVolume);

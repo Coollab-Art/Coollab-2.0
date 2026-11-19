@@ -3,13 +3,14 @@ use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 
-/// Computes FFT on each channel of its audio buffer input. See `56-ISF Audio.md`.
+/// The magnitudes of its audio buffer's FFT: a Table's columns each get
+/// their own (`DtnForEachColumn`). See `56-ISF Audio.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpFft)]
 pub struct DtnFft {
     pub label: Option<String>,
     pub output_bin_count: u32,
-    pub audio: InputPin<DtyBuffer>,
+    pub audio: InputPin<DtyBuffer<DtyNumber>>,
 }
 
 impl DtnFft {
@@ -26,4 +27,4 @@ impl DtnFft {
     }
 }
 
-impl_ir_node!(DtnFft => DtyBuffer, Fft);
+impl_ir_node!(DtnFft => DtyBuffer<DtyNumber>, Fft);

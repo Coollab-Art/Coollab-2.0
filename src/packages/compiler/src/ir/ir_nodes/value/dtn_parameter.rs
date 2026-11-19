@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 /// The erased parameter stored in the graph: what the caller passes at
 /// `index`. `data_type` is what the parent wires (Image for a subgraph image
-/// input, Buffer for a PerChannel channel); `role`, the part it plays, by
+/// input, a value for a `DtnMatchOption` case); `role`, the part it plays, by
 /// which the driver fills the entry function's. A Bundle is one parameter
 /// per simple part (`SlotType::leaves`), from `index` on. Built via the typed
 /// `DtnParameter<T>`, or a `DataGraph`'s role parameters.
@@ -63,7 +63,7 @@ impl DynOutputNode for DtnParameterDyn {
 }
 
 /// Supplied by the enclosing context (a transition its Switcher calls, a
-/// PerChannel body). The data type `T` is what the parent wires at this index.
+/// `DtnMatchOption` case). The data type `T` is what the parent wires at this index.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
 pub struct DtnParameter<T: WithDataType> {

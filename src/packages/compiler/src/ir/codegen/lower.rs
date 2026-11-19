@@ -271,28 +271,38 @@ impl Lower for DtnSwitcher {
     }
 }
 
-impl Lower for DtnPerChannel {
+/// One output per column of its Table, then the sample rate: the Table's
+/// parts (`SlotType::leaves`).
+impl Lower for DtnAudioInput {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // The body is a function Buffer -> Buffer, called once per channel.
-        let body = codegen.link_body(&self.body)?;
-        let label = format!(
-            "PerChannel({})",
-            codegen
-                .builder
-                .function(body)?
-                .first_output_label()
-                .unwrap_or("?")
-        );
-        let operation = OpPerChannel {
-            label: Some(label),
-            audio: codegen.lower_pin(&self.audio)?,
-            body,
-            roles: codegen.forwarded_roles(&self.role_inputs, &[&self.body])?,
+        let operation = OpAudioInput {
+            label: self.label.clone(),
+            channels: self.channels().to_vec(),
+            input_duration: self.input_duration,
+            output_sample_count: self.output_sample_count,
         };
-        Ok(codegen.add_operation(Operation::PerChannel(operation)))
+        Ok(codegen.add_operation(Operation::AudioInput(operation)))
+    }
+}
+
+impl Lower for DtnColumnsToImage {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let columns = codegen
+            .resolve_parts(&self.columns)?
+            .into_iter()
+            .map(|from| UntypedInputPin { from })
+            .collect();
+        let operation = OpColumnsToImage {
+            label: self.label.clone(),
+            columns,
+        };
+        Ok(codegen.add_operation(Operation::ColumnsToImage(operation)))
     }
 }
 

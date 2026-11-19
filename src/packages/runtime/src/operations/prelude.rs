@@ -2,7 +2,7 @@
 // `Op*` struct and what it is built from, but `InputPin` (see its doc).
 pub use crate::image_data::WriteMode;
 pub use crate::operations::audio::{
-    OpAudioInput, OpAudioVolume, OpFft, OpMultiChannelBufferToImage, OpPerChannel,
+    OpAudioInput, OpAudioVolume, OpColumnsToImage, OpFft,
 };
 pub use crate::operations::file::{OpEmbeddedFile, OpLoadFile};
 pub use crate::operations::forwarded_roles::ForwardedRoles;

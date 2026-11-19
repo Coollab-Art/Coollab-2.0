@@ -254,9 +254,9 @@ mod tests {
         // Its render size is a role parameter, which its container forwards.
         assert!(verify_signature(&generator, &[], &[DataType::IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
-        assert!(verify_signature(&generator, &[DataType::BUFFER], &[DataType::IMAGE]).is_err());
+        assert!(verify_signature(&generator, &[DataType::NUMBER_BUFFER], &[DataType::IMAGE]).is_err());
         // Right parameters, wrong output type.
-        assert!(verify_signature(&generator, &[], &[DataType::BUFFER]).is_err());
+        assert!(verify_signature(&generator, &[], &[DataType::NUMBER_BUFFER]).is_err());
     }
 
     /// A `DataGraph` child may only read a child added before it - a forward

@@ -34,6 +34,8 @@
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
 //!   expand away too.
+//! - `table` - composites over a Table's columns (`DtnForEachColumn`),
+//!   unrolled per column as they expand.
 //!
 //! A scene - an ISF, an image file - is not a composite: its format compiles
 //! it to a `Module` of its own, once, and a `DtnCall` placing it links that
@@ -74,6 +76,7 @@ pub mod ir;
 pub mod pin;
 pub mod renderer_3d;
 pub mod shader_interface;
+pub mod table;
 pub mod text;
 
 pub use callee::{Callee, CompileFuture, Compiled};

@@ -186,7 +186,7 @@ impl NamedBuffer {
 
 /// A shared-group texture binding: the name it binds under in the shader and the
 /// node producing the image (a `DtnParameter` for an ISF INPUT, a `LoadImage` for
-/// an IMPORTED image, a `MultiChannelBufferToImage` for audio). `create_pass_nodes`
+/// an IMPORTED image, a `ColumnsToImage` for audio). `create_pass_nodes`
 /// turns each into a render-pass input pin + `Connection`.
 pub(super) struct SharedImageEntry {
     pub name: String,

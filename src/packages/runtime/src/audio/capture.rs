@@ -269,6 +269,11 @@ impl AudioCapture {
         buffer.latest_samples(count)
     }
 
+    /// The rate the device delivers its samples at.
+    pub fn sample_rate_in_hertz(&self) -> u32 {
+        self.sample_rate_in_hertz
+    }
+
     /// Moves whenever new samples arrive.
     pub fn version(&self) -> u64 {
         self.version.load(Ordering::Relaxed)

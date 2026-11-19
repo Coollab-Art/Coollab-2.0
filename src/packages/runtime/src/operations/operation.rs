@@ -77,7 +77,7 @@ pub enum Operation {
     ImageSize(OpImageSize),
     SplitImageSize(OpSplitImageSize),
     ImageSizeFromComponents(OpImageSizeFromComponents),
-    MultiChannelBufferToImage(OpMultiChannelBufferToImage),
+    ColumnsToImage(OpColumnsToImage),
     Convert(OpConvert),
     ConvertFloatToInt(OpConvertFloatToInt),
     Switcher(OpSwitcher),
@@ -86,7 +86,6 @@ pub enum Operation {
     #[strum(serialize = "FFT")]
     Fft(OpFft),
     AudioVolume(OpAudioVolume),
-    PerChannel(OpPerChannel),
     Call(OpCall),
     MatchOption(OpMatchOption),
     VideoPlayer(OpVideoPlayer),
@@ -139,7 +138,7 @@ macro_rules! for_each_operation {
             Operation::ImageSize($op) => $body,
             Operation::SplitImageSize($op) => $body,
             Operation::ImageSizeFromComponents($op) => $body,
-            Operation::MultiChannelBufferToImage($op) => $body,
+            Operation::ColumnsToImage($op) => $body,
             Operation::Convert($op) => $body,
             Operation::ConvertFloatToInt($op) => $body,
             Operation::Switcher($op) => $body,
@@ -147,7 +146,6 @@ macro_rules! for_each_operation {
             Operation::AudioInput($op) => $body,
             Operation::Fft($op) => $body,
             Operation::AudioVolume($op) => $body,
-            Operation::PerChannel($op) => $body,
             Operation::Call($op) => $body,
             Operation::MatchOption($op) => $body,
             Operation::VideoPlayer($op) => $body,
@@ -200,7 +198,7 @@ impl Operation {
             Operation::ImageSize(op) => RunsAs::Inline(op),
             Operation::SplitImageSize(op) => RunsAs::Inline(op),
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
-            Operation::MultiChannelBufferToImage(op) => RunsAs::Inline(op),
+            Operation::ColumnsToImage(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
             Operation::ConvertFloatToInt(op) => RunsAs::Inline(op),
             Operation::Switcher(op) => RunsAs::Inline(op),
@@ -208,7 +206,6 @@ impl Operation {
             Operation::AudioInput(op) => RunsAs::Inline(op),
             Operation::Fft(op) => RunsAs::Inline(op),
             Operation::AudioVolume(op) => RunsAs::Inline(op),
-            Operation::PerChannel(op) => RunsAs::Inline(op),
             Operation::Call(op) => RunsAs::Inline(op),
             Operation::MatchOption(op) => RunsAs::Inline(op),
             Operation::DefaultFont(op) => RunsAs::Inline(op),
@@ -417,8 +414,11 @@ pub enum Callees {
     /// One function per callee: a switcher's scenes then its transition, a
     /// call's callee, a state read's initial, a match's `some` then `none`.
     Fixed(Vec<FunctionId>),
-    /// The same function for every callee: a per-channel body, once per
-    /// channel.
+    /// The same function for every callee, called a number of times only
+    /// known when running.
+    // TODO(Slots) no op calls one any more, since a Table's columns are
+    // unrolled when compiling (`DtnForEachColumn`): "for each row" will
+    // reuse it, a row count being data.
     Repeated(FunctionId),
 }
 

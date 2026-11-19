@@ -1,14 +1,19 @@
-use crate::audio::MultiChannelBufferData;
 use crate::prelude::*;
+use slots::ChannelRole;
+use slots::prelude::{FrequencyValue, Value};
 use std::time::Duration;
 
-/// Reads from the runtime's active `AudioCapture` and outputs a
-/// `MultiChannelBufferData` of recent samples. No input pins: it reads the
+/// Reads from the runtime's active `AudioCapture` and outputs a channel
+/// Table of its recent samples: one `Buffer<Number>` in F32 per channel of
+/// `channels`, in order, then the sample rate. No input pins: it reads the
 /// audio device ambiently, keyed by the capture's version
 /// (`KeyKind::AudioCapture`). See `56-ISF Audio.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioInput {
     pub label: Option<String>,
+    /// The Table's channel layout, fixed when compiling: the device's
+    /// channels are laid out onto it (`lay_out`).
+    pub channels: Vec<ChannelRole>,
     pub input_duration: Duration,
     pub output_sample_count: Option<u32>,
 }
@@ -18,25 +23,38 @@ const SILENT_SAMPLE_COUNT: u32 = 256;
 
 impl Execute for OpAudioInput {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let channels: Vec<Vec<f32>> = match &ctx.shared.audio_capture {
+        let (device_channels, sample_rate_in_hertz) = match &ctx.shared.audio_capture {
             Some(capture) => {
                 let raw = capture.latest_samples(self.input_duration);
                 match self.output_sample_count {
-                    Some(count) => downsample_channels(&raw, count as usize),
-                    None => raw,
+                    Some(count) => (
+                        downsample_channels(&raw, count as usize),
+                        self.rate_of(count),
+                    ),
+                    None => (raw, f64::from(capture.sample_rate_in_hertz())),
                 }
             }
+            // No audio device: silence.
             None => {
                 let count = self.output_sample_count.unwrap_or(SILENT_SAMPLE_COUNT);
-                // No audio device: produce silence
-                vec![vec![0.0; count as usize]]
+                (vec![vec![0.0; count as usize]], self.rate_of(count))
             }
         };
+        let mut outputs: Vec<Data> = lay_out(device_channels, self.channels.len())
+            .into_iter()
+            .map(|column| Data::Buffer(BufferData::new(column)))
+            .collect();
+        outputs.push(Data::Value(Value::Frequency(FrequencyValue(
+            sample_rate_in_hertz,
+        ))));
+        Ok(ExecuteOutcome::Ready(outputs))
+    }
+}
 
-        let channels: Vec<Arc<Vec<f32>>> = channels.into_iter().map(Arc::new).collect();
-        Ok(ExecuteOutcome::Ready(vec![Data::MultiChannelBuffer(
-            MultiChannelBufferData::new(channels)?,
-        )]))
+impl OpAudioInput {
+    /// The rate of `sample_count` samples spread over the input duration.
+    fn rate_of(&self, sample_count: u32) -> f64 {
+        f64::from(sample_count) / self.input_duration.as_secs_f64()
     }
 }
 
@@ -52,6 +70,25 @@ impl OpTraits for OpAudioInput {
         audio_input_duration: |op| Some(op.input_duration),
         unsupported: || None,
     };
+}
+
+/// The device's channels as `column_count` columns of one length: a mono
+/// device feeds every column, as a mono source played on speakers does;
+/// otherwise column N is the device's channel N, silent where the device has
+/// none, and the device's channels past the last column are left out.
+fn lay_out(device_channels: Vec<Vec<f32>>, column_count: usize) -> Vec<Vec<f32>> {
+    let sample_count = device_channels.first().map_or(0, Vec::len);
+    if let [mono] = device_channels.as_slice() {
+        return vec![mono.clone(); column_count];
+    }
+    let mut device_channels = device_channels.into_iter();
+    (0..column_count)
+        .map(|_| {
+            device_channels
+                .next()
+                .unwrap_or_else(|| vec![0.0; sample_count])
+        })
+        .collect()
 }
 
 /// Downsample each channel to the target count by averaging groups of consecutive samples.
@@ -85,4 +122,25 @@ fn downsample(samples: &[f32], target_count: usize) -> Vec<f32> {
             sum / (end - start) as f32
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mono_device_feeds_every_column() {
+        let columns = lay_out(vec![vec![0.5; 3]], 2);
+        assert_eq!(columns, [vec![0.5; 3], vec![0.5; 3]]);
+    }
+
+    /// A stereo device on a 3-column layout: the third column is silent,
+    /// as long as the others. On a 1-column layout, the right is left out.
+    #[test]
+    fn a_column_the_device_has_no_channel_for_is_silent() {
+        let stereo = vec![vec![0.25; 2], vec![0.75; 2]];
+        let columns = lay_out(stereo.clone(), 3);
+        assert_eq!(columns, [vec![0.25; 2], vec![0.75; 2], vec![0.0; 2]]);
+        assert_eq!(lay_out(stereo, 1), [vec![0.25; 2]]);
+    }
 }

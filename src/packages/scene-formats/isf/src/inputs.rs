@@ -9,12 +9,13 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
+use compiler::table::DtnForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock};
 use glsl_utils::logical_override;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
-use slots::{Encoding, IntWidth};
+use slots::{ChannelRole, Encoding, IntWidth};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -86,7 +87,8 @@ fn producer_of_input(
         })
 }
 
-/// Each audio input gets its own AudioCapture node (+ FFT node for audioFFT). They bind as
+/// Each audio input gets its own audio input node, then an FFT per channel
+/// for audioFFT, or a volume per channel for a MAX of 1. They bind as
 /// textures just like image inputs. See `56-ISF Audio.md`.
 pub(super) fn add_isf_audio_inputs(
     isf: &isf::ParsedIsf,
@@ -194,46 +196,47 @@ fn add_audio_node(
 ) -> Result<()> {
     let default_input_duration = Duration::from_millis(100);
     let output_sample_count = output_sample_count.unwrap_or(256);
+    // TODO(Audio) the device's own layout, which a device change would
+    // recompile with: the device opens once a simulation leases it, after
+    // compiling. A mono device feeds both columns (`OpAudioInput`), which
+    // samples as the one row the ISF reference gives it.
+    let channels = vec![ChannelRole::Left, ChannelRole::Right];
 
     let audio = match kind {
+        // The FFT reads the full input window (no downsampling), and runs on
+        // each channel.
         AudioNodeKind::Fft => {
-            // For FFT: AudioInput passes through the full input window (no downsampling).
-            // FFT operates on single-channel Buffer, so it's wrapped in PerChannel to handle
-            // multi-channel audio automatically.
-            let capture = add_audio_input(graph, name, default_input_duration, None);
-            add_per_channel(
+            let capture = add_audio_input(graph, name, channels, default_input_duration, None)?;
+            for_each_column(
                 graph,
                 capture,
                 DtnFft::new(output_sample_count).labeled(format!("FFT for '{name}'")),
-                |node| &mut node.audio,
-            )
+            )?
         }
+        // The RMS of each channel: a 1-pixel-wide texture, one row per
+        // channel.
         AudioNodeKind::Volume => {
-            // Use PerChannel(AudioVolume) to compute RMS on each channel, producing a
-            // 1-pixel-wide texture with one row per channel.
-            let capture = add_audio_input(graph, name, default_input_duration, None);
-            add_per_channel(
+            let capture = add_audio_input(graph, name, channels, default_input_duration, None)?;
+            for_each_column(
                 graph,
                 capture,
                 DtnAudioVolume::new().labeled(format!("Audio Volume for '{name}'")),
-                |node| &mut node.audio,
-            )
+            )?
         }
         AudioNodeKind::Waveform => add_audio_input(
             graph,
             name,
+            channels,
             default_input_duration,
             Some(output_sample_count),
-        ),
+        )?,
     };
 
-    // Audio nodes produce a MultiChannelBuffer; wrap it in a ToImage node so it
-    // binds as a real Image (type-honest - see `111-Audio as Image Node.md`).
-    let mut to_image = DtnMultiChannelBufferToImage {
-        label: Some(format!("Audio texture for '{name}'")),
-        ..Default::default()
-    };
-    to_image.buffer.connect(audio);
+    // Audio nodes produce channel columns; a ToImage node makes them a real
+    // Image (type-honest - see `111-Audio as Image Node.md`).
+    let mut to_image = DtnColumnsToImage::of_channels(&audio.data_type())?;
+    to_image.label = Some(format!("Audio texture for '{name}'"));
+    to_image.columns.connect(audio)?;
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image),
@@ -249,41 +252,24 @@ fn add_audio_node(
 fn add_audio_input(
     graph: &mut IrGraph,
     name: &str,
+    channels: Vec<ChannelRole>,
     input_duration: Duration,
     output_sample_count: Option<u32>,
-) -> OutputPin<DtyMultiChannelBuffer> {
-    graph.add_node(DtnAudioInput {
-        label: Some(format!("Audio input for '{name}'")),
-        input_duration,
-        output_sample_count,
-    })
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut capture = DtnAudioInput::new(channels, input_duration, output_sample_count)?;
+    capture.label = Some(format!("Audio input for '{name}'"));
+    Ok(graph.add_node(capture))
 }
 
-/// Wraps `inner` in a PerChannel decorator fed by `capture`. The decorator's
-/// body is a compilation unit with the signature PerChannel requires - one
-/// Buffer parameter (the channel, fed per iteration) and one Buffer out - so
-/// `inner` goes into a `DataGraph` whose input pin feeds the pin
-/// `audio_pin_of` picks out. See `85-IrGraph and OpList.md`.
-fn add_per_channel<N>(
+/// `body` run on each channel of the Table `capture` outputs.
+fn for_each_column(
     graph: &mut IrGraph,
-    capture: OutputPin<DtyMultiChannelBuffer>,
-    mut inner: N,
-    audio_pin_of: impl FnOnce(&mut N) -> &mut InputPin<DtyBuffer>,
-) -> OutputPin<DtyMultiChannelBuffer>
-where
-    N: TypedDataNode<Outputs = OutputPin<DtyBuffer>> + Clone + 'static,
-{
-    let label = inner.label().map(str::to_owned);
-    let mut body = DataGraph::new();
-    let channel = body.add_parameter::<DtyBuffer>("channel");
-    audio_pin_of(&mut inner).connect(channel);
-    let output = body.add_node(inner);
-    body.set_output(output);
-
-    let mut per_channel = DtnPerChannel::new(body);
-    per_channel.label = label;
-    per_channel.audio.connect(capture);
-    graph.add_node(per_channel)
+    capture: OutputPin<TypedAtConstruction>,
+    body: impl ErasedDataNode + 'static,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let mut per_column = DtnForEachColumn::new(&capture.data_type(), body)?;
+    per_column.table.connect(capture)?;
+    graph.add_node(per_column)
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what

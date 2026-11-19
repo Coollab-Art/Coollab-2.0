@@ -141,7 +141,7 @@ fn a_state_now_declared_of_another_data_type_is_dropped() {
     let image = || entry_state_of(DataType::IMAGE);
     let (_, kept) = recompiled(image(), 1, image());
     assert!(has_state(&kept, &CallPath::entry()));
-    let (_, dropped) = recompiled(image(), 1, entry_state_of(DataType::BUFFER));
+    let (_, dropped) = recompiled(image(), 1, entry_state_of(DataType::NUMBER_BUFFER));
     assert_eq!(dropped.state.states.history_count(), 0);
 }
 

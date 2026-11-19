@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::jobs::Live;
-use crate::operations::OpPerChannel;
 
 /// Steps one `Live` frame at `size()`.
 fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
@@ -136,39 +135,34 @@ fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
     assert_eq!(executed_anywhere(&simulation), 0);
 }
 
-/// Each channel's volume of the audio the entry is called with, computed by
-/// a body called per channel, added to `functions`.
-fn volume_per_channel_in(functions: &mut ModuleBuilder) -> Function {
+/// The volume of the audio the entry is called with, computed by a body it
+/// calls, added to `functions`.
+fn volume_called_in(functions: &mut ModuleBuilder) -> Function {
     let body = functions
         .add(Function {
             operations: vec![Operation::AudioVolume(OpAudioVolume {
                 label: None,
                 audio: InputPin::new(Operand::Parameter(0)),
             })],
-            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
         })
         .unwrap();
     Function {
-        operations: vec![Operation::PerChannel(OpPerChannel {
-            roles: ForwardedRoles::default(),
-            label: None,
-            audio: InputPin::new(Operand::Parameter(0)),
-            body,
-        })],
-        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
+        operations: vec![call(body, Operand::Parameter(0))],
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
     }
 }
 
-/// Called with the same audio, in `Live`: its channels' keys hold, and so
-/// does what their bodies computed.
+/// Called with the same audio, in `Live`: its key holds, and so does what
+/// the body computed.
 #[test]
-fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
+fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
     let mut functions = ModuleBuilder::new();
-    let entry = volume_per_channel_in(&mut functions);
+    let entry = volume_called_in(&mut functions);
     let runtime = Runtime::new_headless().unwrap();
     let module = LoadedModule::load(
         &runtime.handle(),
@@ -183,13 +177,7 @@ fn a_live_per_channel_body_does_not_run_again_while_the_audio_is_unchanged() {
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Live);
     let audio = KeyedData {
         key: Key::of(&1u64),
-        data: Data::MultiChannelBuffer(
-            crate::audio::MultiChannelBufferData::new(vec![
-                Arc::new(vec![0.5; 4]),
-                Arc::new(vec![0.25; 4]),
-            ])
-            .unwrap(),
-        ),
+        data: Data::Buffer(BufferData::new(vec![0.5f32; 4])),
     };
     let step = |state: &mut SimulationState| {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());

@@ -23,7 +23,8 @@ pub enum Role {
     Archetype(ArchetypePart),
     /// The part a member plays in each row of a Table, or in an Entity.
     Element(ElementRole),
-    /// The speaker a column of an audio Table feeds.
+    /// The speaker a column of an audio Table feeds, or what is computed
+    /// per column (a channel's volume).
     Channel(ChannelRole),
 }
 
@@ -193,7 +194,10 @@ impl Role {
             }
             Role::SurfaceNormal => *simple.kind() == TypeKind::Direction3D,
             Role::MotionVectors => *simple.kind() == TypeKind::Displacement2D,
-            Role::Channel(_) => simple.shape() == Shape::Buffer && *simple.kind() == TypeKind::Number,
+            Role::Channel(_) => {
+                matches!(simple.shape(), Shape::Buffer | Shape::Single)
+                    && *simple.kind() == TypeKind::Number
+            }
             Role::Archetype(_) | Role::Element(_) => true,
         }
     }
@@ -242,6 +246,21 @@ impl InheritedRole {
             InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
         }
+    }
+}
+
+impl ChannelRole {
+    /// The id of a member playing it.
+    pub fn slot_id(self) -> SlotId {
+        SlotId::normalized_from(&match self {
+            ChannelRole::Left => "left".to_owned(),
+            ChannelRole::Right => "right".to_owned(),
+            ChannelRole::Center => "center".to_owned(),
+            ChannelRole::LowFrequencyEffects => "low_frequency_effects".to_owned(),
+            ChannelRole::SurroundLeft => "surround_left".to_owned(),
+            ChannelRole::SurroundRight => "surround_right".to_owned(),
+            ChannelRole::Numbered(index) => format!("channel_{index}"),
+        })
     }
 }
 

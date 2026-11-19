@@ -1,17 +1,19 @@
 use crate::prelude::*;
 use slots::prelude::{NumberValue, Value};
 
-/// RMS (Root Mean Square) volume of a single-channel Buffer. Use PerChannel to
-/// apply to multi-channel data. See `61-Volume Node and FloatNumber.md`.
+/// RMS (Root Mean Square) volume of a buffer. One column at a time: a
+/// Table's columns each get their own (`DtnForEachColumn`). See
+/// `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioVolume {
     pub label: Option<String>,
-    pub audio: InputPin<DtyBuffer>,
+    pub audio: InputPin<DtyBuffer<DtyNumber>>,
 }
 
 impl Execute for OpAudioVolume {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let samples = ctx.resolve(&self.audio)?;
+        let buffer = ctx.resolve(&self.audio)?;
+        let samples = buffer.elements::<f32>()?;
 
         let rms = if samples.is_empty() {
             0.0

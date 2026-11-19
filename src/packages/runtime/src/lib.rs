@@ -17,6 +17,7 @@
 extern crate self as runtime;
 
 mod audio;
+mod buffer_data;
 mod counters;
 mod executor;
 mod files;
@@ -45,6 +46,7 @@ mod wall_clock;
 
 pub use audio::AudioDeviceInfo;
 pub use blackboard::seeded_blackboard;
+pub use buffer_data::{BufferData, BufferElement};
 pub use clock::Clock;
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::{RoleProvider, Runtime};

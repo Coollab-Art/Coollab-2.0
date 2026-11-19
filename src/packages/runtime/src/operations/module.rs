@@ -153,19 +153,22 @@ impl ModuleBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::operations::input_pin::InputPin;
+    use crate::operations::input_pin::{InputPin, UntypedInputPin};
     use slots::prelude::{NumberMetadata, NumberValue, ValueWithMetadata};
     use std::collections::BTreeMap;
 
     fn calling(callee: FunctionId) -> Function {
         Function {
-            operations: vec![Operation::PerChannel(OpPerChannel {
-                roles: ForwardedRoles::default(),
+            operations: vec![Operation::Call(OpCall {
                 label: None,
-                audio: InputPin::new(Operand::Parameter(0)),
-                body: callee,
+                function: callee,
+                arguments: vec![UntypedInputPin {
+                    from: Operand::Parameter(0),
+                }],
+                placed_by: None,
+                fixed_rate: None,
             })],
-            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             ..Function::default()
         }
     }
@@ -196,7 +199,7 @@ mod tests {
             })
             .unwrap();
         let entry = Function {
-            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             variables: vec![speed("Speed")],
             ..Function::default()
         };

@@ -1049,9 +1049,9 @@ fn a_forward_operand_reference_is_refused() {
     assert!(loaded_module_of(&runtime, function).is_err());
 }
 
-/// A per-channel body reading a variable, which the op calling it does
-/// not see among its inputs: the variable moving still re-runs it. The
-/// body's output is the variable itself, an operand.
+/// A body reading a variable, which the op calling it does not see among
+/// its inputs: the variable moving still re-runs it. The body's output is
+/// the variable itself, an operand.
 #[test]
 fn a_call_reruns_when_what_its_callee_reads_moves() {
     let mut functions = ModuleBuilder::new();
@@ -1059,7 +1059,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         .add(Function {
             operations: vec![],
             constants: vec![],
-            parameters: BTreeMap::from([(0, Parameter::new(DataType::BUFFER))]),
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             variables_read: vec![VariableId("gain".to_owned())],
             outputs: vec![FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))],
             variables: vec![],
@@ -1067,14 +1067,9 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         })
         .unwrap();
     let entry = Function {
-        operations: vec![Operation::PerChannel(OpPerChannel {
-            roles: ForwardedRoles::default(),
-            label: None,
-            audio: InputPin::new(Operand::Parameter(0)),
-            body,
-        })],
+        operations: vec![call(body, Operand::Parameter(0))],
         constants: vec![],
-        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
         variables_read: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
@@ -1100,9 +1095,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     );
     let audio = KeyedData {
         key: Key::of(&1u64),
-        data: Data::MultiChannelBuffer(
-            crate::audio::MultiChannelBufferData::new(vec![Arc::new(vec![0.0; 4])]).unwrap(),
-        ),
+        data: Data::Buffer(BufferData::new(vec![0.0f32; 4])),
     };
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
@@ -1123,10 +1116,10 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             call_arguments(std::slice::from_ref(&audio)),
             &mut shared,
         ));
-        let Data::MultiChannelBuffer(channels) = output.data.data else {
-            panic!("per-channel outputs channels");
+        let Data::Value(Value::Number(NumberValue(gain))) = output.data.data else {
+            panic!("the body outputs the gain");
         };
-        channels.into_channels()[0][0]
+        gain
     };
     assert_eq!(gain_out(&blackboard), 0.5);
     let ValueWithMetadata::Number(gain, _) = &mut blackboard
@@ -1140,8 +1133,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     assert_eq!(gain_out(&blackboard), 0.25);
 }
 
-/// What `OpPerChannel` relies on: a function called with another
-/// argument recomputes, and with the same one again does nothing.
+/// A function called with another argument recomputes, and with the same
+/// one again does nothing.
 #[test]
 fn a_call_with_another_argument_recomputes() {
     let function = Function {
@@ -1150,7 +1143,7 @@ fn a_call_with_another_argument_recomputes() {
             audio: InputPin::new(Operand::Parameter(0)),
         })],
         constants: vec![],
-        parameters: BTreeMap::from([(0, Parameter::new(DataType::MULTI_CHANNEL_BUFFER))]),
+        parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
         variables_read: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         variables: vec![],
@@ -1176,7 +1169,7 @@ fn a_call_with_another_argument_recomputes() {
     };
     let argument = |samples: Vec<f32>, key: u64| KeyedData {
         key: Key::of(&key),
-        data: Data::Buffer(Arc::new(samples)),
+        data: Data::Buffer(BufferData::new(samples)),
     };
     let mut call = |argument: KeyedData, state: &mut SimulationState| {
         state.begin_step();

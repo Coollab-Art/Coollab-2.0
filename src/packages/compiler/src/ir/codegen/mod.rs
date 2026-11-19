@@ -7,7 +7,7 @@
 //! simple parts' operands (`SlotType::leaves`), a Bundle parameter, output
 //! or call argument to one per part. What the unit calls - a scene a `DtnCall` places,
 //! a gated container's body (a switcher scene, a state's initial value, a
-//! `PerChannel` body) - is a `Callee`, a unit compiled on its own, in a task
+//! `DtnMatchOption` case) - is a `Callee`, a unit compiled on its own, in a task
 //! of its own, and linked into the module. An unplugged pin is a codegen
 //! error. See `85-IrGraph and OpList.md` and `222-Flat Module.md`.
 

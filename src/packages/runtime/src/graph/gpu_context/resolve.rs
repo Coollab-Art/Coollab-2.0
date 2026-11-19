@@ -29,7 +29,7 @@ impl GpuContext<'_> {
     }
 
     /// Resolve a typed pin to its Rust payload (`InputPin<DtyNumber>` yields a
-    /// `NumberValue`, `InputPin<DtyBuffer>` the samples). A pin fed by the wrong
+    /// `NumberValue`, `InputPin<DtyBuffer<DtyNumber>>` a `BufferData`). A pin fed by the wrong
     /// type is a compiler bug, reported by `into_pin_type`.
     #[track_caller]
     pub fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {

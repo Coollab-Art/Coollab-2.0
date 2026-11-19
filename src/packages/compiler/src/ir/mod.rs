@@ -89,7 +89,7 @@ pub enum IrNode {
     ImageSize(DtnImageSize),
     SplitImageSize(DtnSplitImageSize),
     ImageSizeFromComponents(DtnImageSizeFromComponents),
-    MultiChannelBufferToImage(DtnMultiChannelBufferToImage),
+    ColumnsToImage(DtnColumnsToImage),
     Convert(ConvertNode),
     ConvertFloatToInt(DtnConvertFloatToInt),
     // Boxed: the pins plus the held scenes and transition make it the largest
@@ -97,10 +97,10 @@ pub enum IrNode {
     Switcher(Box<DtnSwitcher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     OrbitCamera(Box<DtnOrbitCamera>),
-    AudioInput(DtnAudioInput),
+    // Boxed: it holds the Table it outputs.
+    AudioInput(Box<DtnAudioInput>),
     Fft(DtnFft),
     AudioVolume(DtnAudioVolume),
-    PerChannel(DtnPerChannel),
     // Boxed: a call's pins are a scene's, any number of them.
     Call(Box<DtnCall>),
     // Boxed: it holds its two bodies.
@@ -164,7 +164,7 @@ macro_rules! with_node {
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
             IrNode::ImageSizeFromComponents($node) => $body,
-            IrNode::MultiChannelBufferToImage($node) => $body,
+            IrNode::ColumnsToImage($node) => $body,
             IrNode::Convert($node) => $body,
             IrNode::ConvertFloatToInt($node) => $body,
             IrNode::Switcher($node) => $body,
@@ -172,7 +172,6 @@ macro_rules! with_node {
             IrNode::AudioInput($node) => $body,
             IrNode::Fft($node) => $body,
             IrNode::AudioVolume($node) => $body,
-            IrNode::PerChannel($node) => $body,
             IrNode::Call($node) => $body,
             IrNode::MatchOption($node) => $body,
             IrNode::Bundle($node) => $body,
@@ -200,7 +199,6 @@ impl IrNode {
         match self {
             IrNode::Call(call) => vec![call.callee()],
             IrNode::Switcher(switcher) => switcher.callees(),
-            IrNode::PerChannel(per_channel) => vec![&per_channel.body],
             IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
             IrNode::StateRead(read) => vec![&read.state.initial],
             IrNode::StateWrite(write) => vec![&write.state.initial],
@@ -243,7 +241,7 @@ impl IrNode {
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)
             | IrNode::ImageSizeFromComponents(_)
-            | IrNode::MultiChannelBufferToImage(_)
+            | IrNode::ColumnsToImage(_)
             | IrNode::Convert(_)
             | IrNode::ConvertFloatToInt(_)
             | IrNode::OrbitCamera(_)

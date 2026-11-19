@@ -123,8 +123,6 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBytes;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyUniformBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyStorageBuffer;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyBuffer;
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyMultiChannelBuffer;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyShader;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRenderPipeline;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyComputePipeline;
@@ -158,8 +156,6 @@ macro_rules! define_pin_data_types {
             Bytes,
             UniformBuffer,
             StorageBuffer,
-            // TODO(Audio) a channel Table, once Tables exist.
-            MultiChannelBuffer,
             Shader,
             RenderPipeline,
             ComputePipeline,
@@ -177,13 +173,12 @@ macro_rules! define_pin_data_types {
         impl DataType {
             pub const IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
-            /// A mono audio buffer.
-            pub const BUFFER: DataType =
+            /// A buffer of numbers: a column of an audio Table.
+            pub const NUMBER_BUFFER: DataType =
                 DataType::Slot(SlotType::Simple(SimpleType::shaped(TypeKind::Number, Shape::Buffer)));
             pub const BYTES: DataType = DataType::plumbing(Plumbing::Bytes);
             pub const UNIFORM_BUFFER: DataType = DataType::plumbing(Plumbing::UniformBuffer);
             pub const STORAGE_BUFFER: DataType = DataType::plumbing(Plumbing::StorageBuffer);
-            pub const MULTI_CHANNEL_BUFFER: DataType = DataType::plumbing(Plumbing::MultiChannelBuffer);
             pub const SHADER: DataType = DataType::plumbing(Plumbing::Shader);
             pub const RENDER_PIPELINE: DataType = DataType::plumbing(Plumbing::RenderPipeline);
             pub const COMPUTE_PIPELINE: DataType = DataType::plumbing(Plumbing::ComputePipeline);
@@ -272,8 +267,16 @@ macro_rules! define_pin_data_types {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, StorageBuffer, Buffer, MultiChannelBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, StorageBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
+
+        /// A value-kind marker: what a `DtyBuffer` holds.
+        pub trait ValueKind: Send + Sync {
+            const KIND: TypeKind;
+        }
+        pastey::paste! {
+            $( impl ValueKind for [<Dty $variant>] { const KIND: TypeKind = TypeKind::$variant; } )*
+        }
 
         impl DataType {
             /// The data type of a concrete `Value`, for typing `Constant` source nodes.
@@ -359,8 +362,6 @@ impl_data_pin_type! {
     Bytes => Bytes, crate::graph::BytesData;
     UniformBuffer => UniformBuffer, crate::graph::UniformBufferData;
     StorageBuffer => StorageBuffer, crate::storage_buffer_data::StorageBufferData;
-    Buffer => Buffer, std::sync::Arc<Vec<f32>>;
-    MultiChannelBuffer => MultiChannelBuffer, crate::audio::MultiChannelBufferData;
     Shader => Shader, std::sync::Arc<crate::graph::CompiledShader>;
     RenderPipeline => RenderPipeline, std::sync::Arc<crate::graph::RenderPipelineData>;
     ComputePipeline => ComputePipeline, std::sync::Arc<crate::graph::ComputePipelineData>;
@@ -405,6 +406,41 @@ impl<Inner: PinType> PinType for DtyOption<Inner> {
             Data::Option(Some(inner)) => Inner::from_data(*inner)
                 .map(Some)
                 .map_err(|inner| Box::new(Data::Option(Some(inner)))),
+            other => Err(Box::new(other)),
+        }
+    }
+}
+
+/// A buffer of values of `Element`'s kind (`DtyBuffer<DtyNumber>`), stored
+/// in whichever encoding its producer gives: the kind is the type's, checked
+/// when wiring, the encoding the data's (`BufferData`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DtyBuffer<Element>(std::marker::PhantomData<Element>);
+
+impl<Element: ValueKind> WithDataType for DtyBuffer<Element> {
+    fn data_type() -> DataType {
+        DataType::Slot(SlotType::Simple(SimpleType::shaped(
+            Element::KIND,
+            Shape::Buffer,
+        )))
+    }
+}
+
+impl<Element: ValueKind> PinKind for DtyBuffer<Element> {
+    type Stored = ();
+    fn data_type_of(_: &()) -> DataType {
+        Self::data_type()
+    }
+    fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
+        None
+    }
+}
+
+impl<Element: ValueKind> PinType for DtyBuffer<Element> {
+    type Output = crate::buffer_data::BufferData;
+    fn from_data(data: crate::graph::Data) -> Result<Self::Output, Box<crate::graph::Data>> {
+        match data {
+            crate::graph::Data::Buffer(buffer) => Ok(buffer),
             other => Err(Box::new(other)),
         }
     }

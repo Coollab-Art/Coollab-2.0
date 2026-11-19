@@ -1,11 +1,13 @@
 use crate::prelude::*;
 use realfft::{RealFftPlanner, RealToComplex};
 
-/// FFT of a single-channel Buffer. Use PerChannel to apply to multi-channel data.
+/// The magnitudes of a buffer's FFT, `output_bin_count` of them, in F32.
+/// One column at a time: a Table's columns each get their own
+/// (`DtnForEachColumn`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFft {
     pub label: Option<String>,
-    pub audio: InputPin<DtyBuffer>,
+    pub audio: InputPin<DtyBuffer<DtyNumber>>,
     pub output_bin_count: u32,
 }
 
@@ -15,24 +17,23 @@ struct FftPlan(Arc<dyn RealToComplex<f32>>);
 
 impl Execute for OpFft {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let samples = ctx.resolve(&self.audio)?;
+        let buffer = ctx.resolve(&self.audio)?;
+        let samples = buffer.elements::<f32>()?;
 
         if samples.is_empty() {
-            return Ok(ExecuteOutcome::Ready(vec![Data::Buffer(Arc::new(vec![
-                0.0;
-                self.output_bin_count
-                    as usize
-            ]))]));
+            return Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(
+                vec![0.0f32; self.output_bin_count as usize],
+            ))]));
         }
 
         let length = samples.len();
         let plan = ctx.shared.store.memo(Key::of(&length), || {
             Ok(FftPlan(RealFftPlanner::new().plan_fft_forward(length)))
         })?;
-        let magnitudes = compute_fft_magnitude(samples.as_slice(), &plan.0)?;
+        let magnitudes = compute_fft_magnitude(samples, &plan.0)?;
         let result = max_downsample(&magnitudes, self.output_bin_count as usize);
 
-        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(Arc::new(result))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(BufferData::new(result))]))
     }
 }
 
