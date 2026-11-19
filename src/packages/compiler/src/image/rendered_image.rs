@@ -1,6 +1,6 @@
 use runtime::encoding_of_format;
 use runtime::operations::wgpu::TextureFormat;
-use slots::{Encoding, SimpleType, TypeKind};
+use slots::{Encoding, Shape, SimpleType};
 use utils::Result;
 
 /// What a pass rendering into a target of `format` outputs, as a slot type
@@ -13,12 +13,8 @@ pub fn rendered_image_slot(format: TextureFormat) -> Result<(SimpleType, Encodin
 }
 
 /// The type of an image stored in `encoding`: an image of its kind, a
-/// colour's with alpha - an 8-bit unorm target only holds [0, 1], so it
-/// renders an SDR image.
+/// colour's with alpha where it stores one - an 8-bit unorm target only
+/// holds [0, 1], so it renders an SDR image.
 pub fn image_type_of(encoding: &Encoding) -> SimpleType {
-    match encoding.kind() {
-        TypeKind::Color => SimpleType::IMAGE,
-        TypeKind::SdrColor => SimpleType::image(TypeKind::SdrColor).with_alpha(),
-        kind => SimpleType::image(kind),
-    }
+    SimpleType::storing(encoding, Shape::Image)
 }

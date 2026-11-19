@@ -178,10 +178,17 @@ fn write_ubo_bytes(
             },
             ValueRef::SdrColor(SdrColorValue(color)),
         ) => {
-            if !encoding.has_same_space_and_alpha(&ColorValue::ENCODING) {
+            // A value holds its colour straight: a field without alpha
+            // drops it, and holds 1 in its place.
+            let alpha = match encoding.alpha() {
+                Some(AlphaEncoding::Opaque) => 1.,
+                _ if encoding.has_same_space_and_alpha(&ColorValue::ENCODING) => color.a,
+                _ => return Err(mismatch()),
+            };
+            if encoding.color_space() != ColorValue::ENCODING.color_space() {
                 return Err(mismatch());
             }
-            write_floats(buffer, [color.r, color.g, color.b, color.a].map(f64::from));
+            write_floats(buffer, [color.r, color.g, color.b, alpha].map(f64::from));
         }
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
         (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
@@ -349,6 +356,25 @@ mod tests {
     fn a_colour_fills_a_vec4() {
         let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 1.));
         let floats: Vec<f32> = bytes_of(&color, ColorValue::ENCODING)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_ne_bytes(*chunk))
+            .collect();
+        assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
+    }
+
+    /// A field without alpha holds the colour as it is, and 1 for its alpha.
+    #[test]
+    fn a_colour_without_alpha_writes_an_alpha_of_one() {
+        let color = Value::Color(ColorValue::new(0.25, 0.5, 0.75, 0.));
+        let opaque = Encoding::Color {
+            width: FloatWidth::F32,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Opaque,
+        };
+        let floats: Vec<f32> = bytes_of(&color, opaque)
             .unwrap()
             .as_chunks::<4>()
             .0

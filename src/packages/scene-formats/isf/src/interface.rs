@@ -11,7 +11,7 @@ use slots::prelude::{ColorValue, ValueMetadata};
 use slots::{
     Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorAccepts, ColorSpace,
     Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, SimpleType, SlotId,
+    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -145,7 +145,7 @@ fn input_slot(
             let encoding = value_encoding(input_type)?;
             let metadata = value_metadata_of_input_type(input_type)?;
             (
-                SimpleType::single(encoding.kind()),
+                SimpleType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
                 Some(metadata),
             )

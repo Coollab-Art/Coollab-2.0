@@ -1,4 +1,4 @@
-// `TexelSteps`' flags, applied in this order. `TexelConversion::flags` puts
+// `TexelSteps`' flags, applied in the order `converted` lists them. `TexelConversion::flags` puts
 // the steps done to each texel in the low eight bits, those done after
 // filtering in the next eight.
 const UNPREMULTIPLY: u32 = 1u;
@@ -8,6 +8,7 @@ const NORMALIZE: u32 = 8u;
 const ENCODE_SRGB: u32 = 16u;
 const MAP_DIRECTION: u32 = 32u;
 const PREMULTIPLY: u32 = 64u;
+const MAKE_OPAQUE: u32 = 128u;
 
 fn per_texel(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
     return converted(texel, conversion & 255u);
@@ -21,6 +22,9 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
     var texel = texel_in;
     if ((steps & UNPREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb / max(texel.a, 1e-6), texel.a);
+    }
+    if ((steps & MAKE_OPAQUE) != 0u) {
+        texel = vec4<f32>(texel.rgb, 1.0);
     }
     if ((steps & DECODE_SRGB) != 0u) {
         texel = vec4<f32>(srgb_to_linear(texel.r), srgb_to_linear(texel.g), srgb_to_linear(texel.b), texel.a);

@@ -8,7 +8,10 @@
 //! `248-Scenes Declare Slots.md`.
 
 use runtime::operations::prelude::DataType;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, SlotType, TimeEncoding};
+use slots::{
+    BoolWidth, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType, SlotType,
+    TimeEncoding, TypeKind,
+};
 use utils::{Result, unsupported_error};
 
 /// Errors for an encoding no uniform holds (a 64-bit width, a text).
@@ -44,9 +47,23 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
     })
 }
 
-/// One value of the encoding's kind.
+/// One value of the encoding's kind, a colour's with alpha where it stores
+/// one.
 pub(crate) fn authoring_data_type_of(encoding: Encoding) -> DataType {
-    DataType::Slot(SlotType::single(encoding.kind()))
+    DataType::Slot(SlotType::Simple(SimpleType::storing(
+        &encoding,
+        Shape::Single,
+    )))
+}
+
+/// The type of the value a field storing `encoding` takes, of `value_kind`
+/// (`UboField::value_kind`).
+pub(crate) fn value_type_of(value_kind: TypeKind, encoding: Encoding) -> DataType {
+    if value_kind == encoding.kind() {
+        authoring_data_type_of(encoding)
+    } else {
+        DataType::Slot(SlotType::single(value_kind))
+    }
 }
 
 #[cfg(test)]

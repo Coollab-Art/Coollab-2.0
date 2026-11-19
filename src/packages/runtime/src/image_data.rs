@@ -392,8 +392,9 @@ impl ImageData {
     /// levels (`240-Mipmaps Where Read.md`). Level 0 is converted into
     /// `target` on its way into the chain, and each smaller level filtered
     /// from the one above as the type wants (`TexelConversion::filtering`) - a
-    /// colour in linear premultiplied light, a direction averaged then
-    /// renormalised, plain numbers averaged - then stored in `target`, in one
+    /// colour in linear premultiplied light (one without alpha
+    /// unpremultiplied), a direction averaged then renormalised, plain
+    /// numbers averaged - then stored in `target`, in one
     /// pass per level. Only converted when `target`'s format can't be
     /// rendered into (the levels are made by rendering `vec4f`); itself when
     /// it already has its chain in `target`.
@@ -1429,6 +1430,56 @@ mod tests {
                 .unwrap();
             let [red, _, _, alpha] = level_one_pixel(&mipmapped, ctx);
             assert!(red.abs_diff(188) <= 2, "{red}");
+            assert_eq!(alpha, 255);
+        });
+    }
+
+    /// Red where alpha is 0 beside opaque black, as an opaque material's
+    /// base colour holds it.
+    fn red_hidden_beside_black() -> ImageData {
+        let pixels = image::RgbaImage::from_vec(2, 1, vec![255, 0, 0, 0, 0, 0, 0, 255]).unwrap();
+        ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
+            Encoding::SRGB_U8_STRAIGHT,
+        )
+    }
+
+    fn srgb_u8_opaque() -> Encoding {
+        Encoding::SdrColor {
+            width: NormalizedWidth::U8,
+            space: ColorSpace::Srgb,
+            alpha: AlphaEncoding::Opaque,
+        }
+    }
+
+    /// Dropping a straight alpha keeps the colour where alpha was 0.
+    #[test]
+    fn dropping_alpha_keeps_the_straight_colour() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let opaque = red_hidden_beside_black()
+                .converted_to(&srgb_u8_opaque(), Key::of(&2u8), ctx)
+                .unwrap();
+            let pixel = opaque.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
+            assert_eq!(pixel, [255, 0, 0, 255]);
+        });
+    }
+
+    /// A level of colours without alpha averages them as they are: the red
+    /// alpha hid is half the light, not premultiplied away into black.
+    #[test]
+    fn a_mip_level_without_alpha_averages_plainly() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        in_frame(&runtime, &store, 1, |ctx| {
+            let mipmapped = red_hidden_beside_black()
+                .mipmapped(Key::of(&2u8), &srgb_u8_opaque(), ctx)
+                .unwrap();
+            let [red, green, _, alpha] = level_one_pixel(&mipmapped, ctx);
+            assert!(red.abs_diff(188) <= 2, "{red}");
+            assert_eq!(green, 0);
             assert_eq!(alpha, 255);
         });
     }

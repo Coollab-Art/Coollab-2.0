@@ -28,8 +28,8 @@ use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape, SimpleType,
-    SlotType, TypeKind,
+    Accepts, AlphaEncoding, Encoding, EncodingConversion, FloatWidth, MemberPath, Produces, Shape,
+    SimpleType, SlotType, TypeKind,
 };
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
@@ -384,8 +384,8 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
 /// input of `simple` accepting `accepts`, named `name`, when it reads an
 /// image in an encoding it does not accept (`image_conversion`), the one of
 /// what feeds it being `produced_encoding`. A colour value carries no
-/// encoding at runtime, so one arriving in another space or alpha is
-/// refused.
+/// encoding at runtime, so one asked in another space, or premultiplied, is
+/// refused; one asked without alpha drops it where a uniform is written.
 fn leaf_conversion(
     simple: &SimpleType,
     accepts: &Accepts,
@@ -400,9 +400,12 @@ fn leaf_conversion(
         return Ok(None);
     }
     match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
-        // A value's width narrows at a uniform's write, nowhere else.
+        // A value's width narrows, and its straight alpha drops, at a
+        // uniform's write, nowhere else.
         EncodingConversion::To(target)
-            if !ColorValue::ENCODING.has_same_space_and_alpha(&target) =>
+            if ColorValue::ENCODING.color_space() != target.color_space()
+                || (ColorValue::ENCODING.alpha() != target.alpha()
+                    && target.alpha() != Some(AlphaEncoding::Opaque)) =>
         {
             Err(unsupported_error!(
                 "converting a colour value from {:?} to {target:?}",

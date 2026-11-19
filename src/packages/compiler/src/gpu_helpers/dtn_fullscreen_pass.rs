@@ -550,16 +550,21 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
 
     /// A texture read above level 0 gets one mip chain, built in the encoding
     /// its pass accepts: of one flat sRGB image, a pass reading it as linear
-    /// light gets a chain in linear light and no conversion besides, one
-    /// reading it as it is stored a chain in sRGB.
+    /// light gets a chain in linear light and no conversion besides - its
+    /// alpha dropped for one reading a colour without alpha - one reading it
+    /// as it is stored a chain in sRGB.
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
-        let linear = Encoding::SdrColor {
+        let linear = |alpha| Encoding::SdrColor {
             width: NormalizedWidth::F16,
             space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Premultiplied,
+            alpha,
         };
-        for accepted in [linear, Encoding::SRGB_U8_STRAIGHT] {
+        for accepted in [
+            linear(AlphaEncoding::Premultiplied),
+            linear(AlphaEncoding::Opaque),
+            Encoding::SRGB_U8_STRAIGHT,
+        ] {
             let module = compile_reading(red_image, accepted, MipmapMode::Linear).unwrap();
             let operations = &module.entry_function().operations;
             let mipmapped: Vec<_> = operations

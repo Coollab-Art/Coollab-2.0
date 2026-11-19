@@ -1,4 +1,4 @@
-use slots::{SlotType, TypeKind};
+use slots::{SimpleType, SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -88,8 +88,22 @@ macro_rules! value_kind_default_metadata {
     };
 }
 
-/// The `DataType` of one value kind: a slot of that kind.
+/// The `DataType` of one value kind: a slot of that kind, a colour's with
+/// alpha, which a `ColorValue` holds (`ColorValue::ENCODING`).
+// TODO(Color) a slot without alpha, of values or of images, plugs nothing
+// with alpha until a wire policy drops it (`Policy::DropAlpha`), or a value
+// without alpha of its own.
 macro_rules! value_kind_data_type {
+    (Color) => {
+        DataType::Slot(SlotType::Simple(
+            SimpleType::single(TypeKind::Color).with_alpha(),
+        ))
+    };
+    (SdrColor) => {
+        DataType::Slot(SlotType::Simple(
+            SimpleType::single(TypeKind::SdrColor).with_alpha(),
+        ))
+    };
     ($variant:ident) => {
         DataType::Slot(SlotType::single(TypeKind::$variant))
     };

@@ -8,8 +8,8 @@ use slots::Encoding;
 /// that read it above level 0: `place_mip_chains` gives one to each such
 /// image, its `target` what they accept, so a graph never places it by hand.
 /// Its level 0 is converted into `target` and each smaller level filtered as
-/// the type wants - a colour in linear premultiplied light, a direction
-/// averaged then renormalised, numbers averaged - in one pass per level: it
+/// the type wants - a colour in linear premultiplied light (one without
+/// alpha unpremultiplied), a direction averaged then renormalised, numbers averaged - in one pass per level: it
 /// is the reader's conversion too, none other comes before it. See
 /// `240-Mipmaps Where Read.md` and `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, DataNode)]

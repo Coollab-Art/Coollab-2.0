@@ -1,4 +1,4 @@
-use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
+use crate::uniform_field::{authoring_data_type_of, glsl_type_of, value_type_of};
 use runtime::operations::prelude::{DataType, is_convertible};
 use slots::{Encoding, Role, SlotType, TypeKind};
 use utils::{OptionExt, Result, internal_error};
@@ -38,7 +38,7 @@ pub struct UboField {
 impl UboField {
     /// The type of the value its pin takes.
     pub(crate) fn value_type(&self) -> DataType {
-        DataType::Slot(SlotType::single(self.value_kind))
+        value_type_of(self.value_kind, self.encoding)
     }
 }
 

@@ -491,7 +491,7 @@ impl Signature {
     }
 
     /// What `input` accepts holds its kind, accepts something, reads only
-    /// inputs that exist, and premultiplies only a type with alpha.
+    /// inputs that exist, and stores an alpha exactly for a type with one.
     fn verify_accepts(&self, input: &SimpleInput) -> Result<()> {
         let kind = input.slot_type.kind();
         let colors = match &input.accepts {
@@ -544,7 +544,7 @@ impl Signature {
     }
 
     /// What `output` produces holds its kind, reads only inputs that exist,
-    /// and premultiplies only a type with alpha.
+    /// and stores an alpha exactly for a type with one.
     fn verify_produces(&self, output: &SimpleOutput) -> Result<()> {
         let kind = output.slot_type.kind();
         match &output.produces {
@@ -720,19 +720,26 @@ fn verify_encodings(kind: &TypeKind, declared: &[Encoding]) -> Result<()> {
     }
 }
 
-/// A premultiplied alpha needs an alpha to multiply by.
+/// An encoding holds exactly its type's values: a colour with alpha stores
+/// it, straight or premultiplied, and one without stores none (`Opaque`).
 fn verify_alpha(
     slot_type: &SimpleType,
     alphas: impl IntoIterator<Item = AlphaEncoding>,
 ) -> Result<()> {
     let has_alpha = slot_type.wrappers().with_alpha;
-    let premultiplies = alphas
+    match alphas
         .into_iter()
-        .any(|alpha| alpha == AlphaEncoding::Premultiplied);
-    if premultiplies && !has_alpha {
-        return Err(user_error!("a colour without alpha is never premultiplied"));
+        .find(|alpha| alpha.has_alpha() != has_alpha)
+    {
+        Some(alpha) if has_alpha => Err(user_error!(
+            "a colour with alpha is stored {alpha:?}, which drops its alpha"
+        )),
+        Some(alpha) => Err(user_error!(
+            "a colour without alpha is stored {alpha:?}, as if it had one"
+        )
+        .fix("store it Opaque")),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
@@ -863,7 +870,7 @@ mod tests {
         };
         OutputSlotContract::new(
             id(name),
-            SimpleType::image(TypeKind::SdrColor),
+            SimpleType::image(TypeKind::SdrColor).with_alpha(),
             Produces::Fixed(encoding),
         )
     }
@@ -907,24 +914,36 @@ mod tests {
         assert!(signature(vec![wrong]).verify().is_err());
     }
 
+    fn tint(slot_type: SimpleType, alpha: AlphaEncoding) -> InputSlotContract {
+        InputSlotContract::new(
+            id("tint"),
+            slot_type,
+            Accepts::only(Encoding::SdrColor {
+                width: NormalizedWidth::U8,
+                space: ColorSpace::Srgb,
+                alpha,
+            }),
+        )
+    }
+
     /// A colour without alpha has nothing to premultiply by.
     #[test]
     fn a_colour_without_alpha_is_never_premultiplied() {
-        let premultiplied = |slot_type: SimpleType| {
-            InputSlotContract::new(
-                id("tint"),
-                slot_type,
-                Accepts::only(Encoding::SdrColor {
-                    width: NormalizedWidth::U8,
-                    space: ColorSpace::Srgb,
-                    alpha: AlphaEncoding::Premultiplied,
-                }),
-            )
-        };
-        let opaque = premultiplied(SimpleType::single(TypeKind::SdrColor));
+        let without_alpha = SimpleType::single(TypeKind::SdrColor);
+        let premultiplied = tint(without_alpha.clone(), AlphaEncoding::Premultiplied);
+        assert!(signature(vec![premultiplied]).verify().is_err());
+        let opaque = tint(without_alpha, AlphaEncoding::Opaque);
+        assert!(signature(vec![opaque]).verify().is_ok());
+    }
+
+    /// An encoding without alpha would lose a colour's.
+    #[test]
+    fn a_colour_with_alpha_is_never_stored_opaque() {
+        let with_alpha = SimpleType::single(TypeKind::SdrColor).with_alpha();
+        let opaque = tint(with_alpha.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![opaque]).verify().is_err());
-        let with_alpha = premultiplied(SimpleType::single(TypeKind::SdrColor).with_alpha());
-        assert!(signature(vec![with_alpha]).verify().is_ok());
+        let premultiplied = tint(with_alpha, AlphaEncoding::Premultiplied);
+        assert!(signature(vec![premultiplied]).verify().is_ok());
     }
 
     #[test]

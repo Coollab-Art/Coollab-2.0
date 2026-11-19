@@ -1,4 +1,4 @@
-use crate::{Role, SlotId};
+use crate::{Encoding, Role, SlotId};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::Range;
@@ -681,6 +681,17 @@ impl SimpleType {
             kind,
             shape,
             wrappers: Wrappers::NONE,
+        }
+    }
+
+    /// `shape` values of the kind `encoding` stores, with alpha where it
+    /// stores one: the type whose values it holds exactly.
+    pub fn storing(encoding: &Encoding, shape: Shape) -> Self {
+        let simple = Self::shaped(encoding.kind(), shape);
+        if encoding.has_alpha() {
+            simple.with_alpha()
+        } else {
+            simple
         }
     }
 

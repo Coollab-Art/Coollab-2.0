@@ -69,7 +69,8 @@ impl TexelConversion {
 
 /// Where texels to be encoded as `to` are filtered, which follows their type:
 /// a colour in linear premultiplied light, averaging what its pixels emit
-/// without the colour of transparent ones bleeding in; a direction unmapped,
+/// without the colour of transparent ones bleeding in - one without alpha
+/// plainly, its alpha never hiding its colour; a direction unmapped,
 /// to be renormalised once averaged (`TexelSteps::between`); plain numbers as
 /// they are. Its width is the formats'.
 fn filtered_in(to: &Encoding) -> Encoding {
@@ -77,7 +78,11 @@ fn filtered_in(to: &Encoding) -> Encoding {
         Encoding::SdrColor { .. } | Encoding::Color { .. } => Encoding::SdrColor {
             width: NormalizedWidth::F32,
             space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Premultiplied,
+            alpha: if to.has_alpha() {
+                AlphaEncoding::Premultiplied
+            } else {
+                AlphaEncoding::Opaque
+            },
         },
         Encoding::Direction3D { space, .. } => Encoding::Direction3D {
             storage: DirectionStorage::Float(FloatWidth::F32),
@@ -87,12 +92,15 @@ fn filtered_in(to: &Encoding) -> Encoding {
     }
 }
 
-/// What is done to a texel, in this order: unpremultiply, decode sRGB to
-/// linear, unmap a direction out of [0, 1], normalise it, encode linear to
-/// sRGB, map a direction into [0, 1], premultiply.
+/// What is done to a texel, in this order: unpremultiply, set its alpha to
+/// 1, decode sRGB to linear, unmap a direction out of [0, 1], normalise it,
+/// encode linear to sRGB, map a direction into [0, 1], premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
     pub unpremultiply: bool,
+    /// Into or out of a colour without alpha (`AlphaEncoding::Opaque`): its
+    /// alpha channel holds 1.
+    pub make_opaque: bool,
     pub decode_srgb: bool,
     pub unmap_direction: bool,
     pub normalize: bool,
@@ -160,8 +168,10 @@ impl TexelSteps {
         let alpha_changes = from_alpha != to_alpha;
         // Premultiplied colours are multiplied in their own space: one
         // changing space is unpremultiplied first, and premultiplied after.
+        // Dropping an alpha keeps the straight colour.
         Ok(Self {
             unpremultiply: premultiplied(from_alpha) && (alpha_changes || space_changes),
+            make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
             premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
@@ -177,6 +187,7 @@ impl TexelSteps {
             | u32::from(self.encode_srgb) << 4
             | u32::from(self.map_direction) << 5
             | u32::from(self.premultiply) << 6
+            | u32::from(self.make_opaque) << 7
     }
 }
 
@@ -392,6 +403,45 @@ mod tests {
         assert!(conversion.per_texel.unmap_direction);
         assert!(conversion.after_filtering.normalize);
         assert!(conversion.after_filtering.map_direction);
+    }
+
+    fn srgb_u8(alpha: AlphaEncoding) -> Encoding {
+        Encoding::SdrColor {
+            width: NormalizedWidth::U8,
+            space: ColorSpace::Srgb,
+            alpha,
+        }
+    }
+
+    /// Dropping a straight alpha keeps the colour as it is, even where alpha
+    /// is 0; a premultiplied one is unpremultiplied first.
+    #[test]
+    fn dropping_alpha_keeps_the_straight_colour() {
+        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let from_straight = TexelSteps::between(&Encoding::SRGB_U8_STRAIGHT, &opaque).unwrap();
+        assert_eq!(
+            from_straight,
+            TexelSteps {
+                make_opaque: true,
+                ..TexelSteps::default()
+            }
+        );
+        let from_premultiplied =
+            TexelSteps::between(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque).unwrap();
+        assert!(from_premultiplied.unpremultiply && from_premultiplied.make_opaque);
+        let into_straight = TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT).unwrap();
+        assert!(into_straight.make_opaque);
+    }
+
+    /// A colour without alpha is averaged as it is: premultiplying it by an
+    /// alpha it does not have would blacken it.
+    #[test]
+    fn a_colour_without_alpha_is_filtered_unpremultiplied() {
+        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let conversion = TexelConversion::filtering(&opaque, &opaque).unwrap();
+        assert!(!conversion.per_texel.premultiply);
+        assert!(!conversion.after_filtering.unpremultiply);
+        assert!(conversion.per_texel.decode_srgb && conversion.after_filtering.encode_srgb);
     }
 
     /// No conversion turns a direction into a colour, nor one space into

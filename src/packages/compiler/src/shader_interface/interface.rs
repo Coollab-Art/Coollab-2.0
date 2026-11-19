@@ -14,9 +14,10 @@ use super::{
 use crate::data_graph::GraphBuilder;
 use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
+use crate::uniform_field::value_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::{Encoding, Role, SlotType, TypeKind};
+use slots::{Encoding, Role, TypeKind};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -218,7 +219,7 @@ impl ShaderInterface {
                 "the field '{name}' is declared after its pin was plugged"
             ));
         }
-        *pin = InputPin::new_typed(name, DataType::Slot(SlotType::single(value_kind)));
+        *pin = InputPin::new_typed(name, value_type_of(value_kind, encoding));
         Ok(())
     }
 

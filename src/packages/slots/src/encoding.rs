@@ -158,8 +158,8 @@ pub enum ColorSpace {
     LinearSrgb,
 }
 
-/// How a colour's alpha relates to its other channels. Premultiplied only
-/// for a type with alpha (`Signature::verify`).
+/// How a colour's alpha relates to its other channels: `Opaque` exactly for
+/// a type without alpha (`Signature::verify`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AlphaEncoding {
     /// The colour as it is, its alpha beside it: what a picker shows, and a
@@ -168,6 +168,19 @@ pub enum AlphaEncoding {
     /// The colour multiplied by its alpha: what blending and filtering read
     /// right. Loses the colour where alpha is 0.
     Premultiplied,
+    /// No alpha: the colour of a type without one. Where its storage has an
+    /// alpha channel (a texture's fourth), it holds 1.
+    Opaque,
+}
+
+impl AlphaEncoding {
+    /// Whether it stores an alpha, as a type with alpha needs.
+    pub fn has_alpha(self) -> bool {
+        match self {
+            AlphaEncoding::Straight | AlphaEncoding::Premultiplied => true,
+            AlphaEncoding::Opaque => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -217,13 +230,14 @@ pub enum Narrowing {
 }
 
 impl Encoding {
-    /// An 8-bit sRGB colour with straight alpha: what a PNG holds, and what a
-    /// shader reading raw texture bytes sees.
+    /// An 8-bit sRGB colour with premultiplied alpha: what egui blends.
     pub const SRGB_U8_PREMULTIPLIED: Encoding = Encoding::SdrColor {
         width: NormalizedWidth::U8,
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Premultiplied,
     };
+    /// An 8-bit sRGB colour with straight alpha: what a PNG holds, and what a
+    /// shader reading raw texture bytes sees.
     pub const SRGB_U8_STRAIGHT: Encoding = Encoding::SdrColor {
         width: NormalizedWidth::U8,
         space: ColorSpace::Srgb,
@@ -279,6 +293,11 @@ impl Encoding {
             Encoding::SdrColor { alpha, .. } | Encoding::Color { alpha, .. } => Some(*alpha),
             _ => None,
         }
+    }
+
+    /// Whether it stores an alpha: a colour's straight or premultiplied one.
+    pub fn has_alpha(&self) -> bool {
+        self.alpha().is_some_and(AlphaEncoding::has_alpha)
     }
 
     /// Its colour space, for a colour.

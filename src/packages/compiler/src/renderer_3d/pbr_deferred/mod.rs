@@ -31,11 +31,12 @@ use slots::{
 use utils::OptionExt;
 use utils::Result;
 
-/// The surface's colour, linear: 8 bits would band it.
+/// The surface's colour, linear: 8 bits would band it. A masked surface's
+/// alpha only decides whether it is drawn.
 const ALBEDO_ENCODING: Encoding = Encoding::SdrColor {
     width: NormalizedWidth::F16,
     space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Straight,
+    alpha: AlphaEncoding::Opaque,
 };
 const METALLIC_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
 /// The surface normal, in the scene's frame, stored as it is.
@@ -60,11 +61,12 @@ const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
 const OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
 /// What the SSAO passes compute: how much ambient light reaches a pixel.
 const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
-/// What the image-based lighting precomputes from the environment.
+/// What the image-based lighting precomputes from the environment: light,
+/// with no alpha.
 const IBL_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F16,
     space: ColorSpace::LinearSrgb,
-    alpha: AlphaEncoding::Straight,
+    alpha: AlphaEncoding::Opaque,
 };
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -263,27 +265,50 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             }
         }
 
-        let mut pass_template = DtnMeshPass::new(
-            include_str!("./gbuffer_vertex.wgsl"),
-            include_str!("./gbuffer_fragment.wgsl"),
-            material_texture_reads(Vec::new()),
-        )?;
-        pass_template.primitive_state = wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            cull_mode: Some(wgpu::Face::Back),
-            ..Default::default()
+        // One per way the base colour is read: a masked material's alpha
+        // cuts it out, an opaque one's is none, so its colour is never lost
+        // where the texture's alpha is 0 (its mip chain filters it plainly).
+        let gbuffer_template = |base_color: Accepts| -> Result<DtnMeshPass> {
+            let mut template = DtnMeshPass::new(
+                include_str!("./gbuffer_vertex.wgsl"),
+                include_str!("./gbuffer_fragment.wgsl"),
+                material_texture_reads(base_color, Vec::new()),
+            )?;
+            template.primitive_state = wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            };
+            template.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
+            template.input_pin("view_proj")?.connect(view_proj)?;
+            template.input_pin("eye_pos")?.connect(eye_pos)?;
+            Ok(template)
         };
-        pass_template.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
-        pass_template.input_pin("view_proj")?.connect(view_proj)?;
-        pass_template.input_pin("eye_pos")?.connect(eye_pos)?;
+        let mut masked_template = None;
+        let mut without_alpha_template = None;
 
         let mut previous_pass: Option<OutputPins> = None;
         for (i, mesh) in opaque_meshes {
-            let mut pass = pass_template.clone();
+            let material = &mesh.material;
+            let template = if material.is_masked {
+                &mut masked_template
+            } else {
+                &mut without_alpha_template
+            };
+            let mut pass = match template {
+                Some(template) => DtnMeshPass::clone(template),
+                None => {
+                    let base_color = if material.is_masked {
+                        linear_light()
+                    } else {
+                        linear_light_without_alpha()
+                    };
+                    template.insert(gbuffer_template(base_color)?).clone()
+                }
+            };
             pass.label = Some(format!("GBuffer {i}"));
 
-            let material = &mesh.material;
             if material.double_sided {
                 pass.primitive_state.cull_mode = None;
             }
@@ -313,12 +338,18 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 // The first pass clears them.
                 None => {
                     for (target, encoding) in TARGETS {
+                        // A colour without alpha holds 1 in its alpha channel.
+                        let clear_color = if encoding.alpha() == Some(AlphaEncoding::Opaque) {
+                            ColorValue::BLACK
+                        } else {
+                            ColorValue::TRANSPARENT
+                        };
                         let attachment = {
                             let mut attachment = DtnInitialColorAttachment::new(encoding);
                             attachment.size.connect(render_size);
                             attachment
                                 .clear_color
-                                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+                                .connect(graph.add_node(DtnConstant::new(clear_color)));
                             graph.add_node(attachment)?
                         };
                         pass.add_color_target(
@@ -550,6 +581,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 include_str!("./gbuffer_vertex.wgsl"),
                 &combined_frag,
                 material_texture_reads(
+                    linear_light(),
                     [
                         "t_irradiance",
                         "t_prefiltered_0",
@@ -557,11 +589,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                         "t_prefiltered_2",
                         "t_prefiltered_3",
                         "t_prefiltered_4",
-                        "t_opaque_background",
                     ]
                     .into_iter()
-                    .map(|name| (name.to_owned(), linear_light()))
+                    .map(|name| (name.to_owned(), linear_light_without_alpha()))
                     .chain([
+                        ("t_opaque_background".to_owned(), linear_light()),
                         ("t_brdf_lut".to_owned(), vectors()),
                         ("t_ao".to_owned(), numbers_in_zero_one()),
                     ])
@@ -882,19 +914,19 @@ fn lighting_pass(
         &shader_source,
         texture_format_of(&COMPOSITE_ENCODING)?,
         TextureReads::ByName(vec![
-            ("t_albedo".to_owned(), linear_light()),
+            ("t_albedo".to_owned(), linear_light_without_alpha()),
             ("t_metallic".to_owned(), numbers_in_zero_one()),
             ("t_normal".to_owned(), directions(CoordinateSpace::World)),
             ("t_roughness".to_owned(), numbers_in_zero_one()),
             ("t_world_position".to_owned(), world_positions()),
             ("t_occlusion".to_owned(), numbers_in_zero_one()),
             ("t_ao".to_owned(), numbers_in_zero_one()),
-            ("t_irradiance".to_owned(), linear_light()),
-            ("t_prefiltered_0".to_owned(), linear_light()),
-            ("t_prefiltered_1".to_owned(), linear_light()),
-            ("t_prefiltered_2".to_owned(), linear_light()),
-            ("t_prefiltered_3".to_owned(), linear_light()),
-            ("t_prefiltered_4".to_owned(), linear_light()),
+            ("t_irradiance".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_0".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_1".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_2".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_3".to_owned(), linear_light_without_alpha()),
+            ("t_prefiltered_4".to_owned(), linear_light_without_alpha()),
             ("t_brdf_lut".to_owned(), vectors()),
         ]),
     )?;
@@ -1168,14 +1200,15 @@ impl TextureImages {
 }
 
 /// What a pass drawing a material accepts of its textures, and of the
-/// `others` it samples: the base and emissive colours in linear light, the
-/// normal map as tangent-space directions, the occlusion as a number, and
-/// the metallic-roughness map as the four numbers glTF packs in it.
-fn material_texture_reads(others: Vec<(String, Accepts)>) -> TextureReads {
+/// `others` it samples: the base colour as `base_color` says, the emissive
+/// colour in linear light without alpha, the normal map as tangent-space
+/// directions, the occlusion as a number, and the metallic-roughness map as
+/// the four numbers glTF packs in it.
+fn material_texture_reads(base_color: Accepts, others: Vec<(String, Accepts)>) -> TextureReads {
     TextureReads::ByName(
         [
-            ("t_base_color".to_owned(), linear_light()),
-            ("t_emissive".to_owned(), linear_light()),
+            ("t_base_color".to_owned(), base_color),
+            ("t_emissive".to_owned(), linear_light_without_alpha()),
             ("t_metallic_roughness".to_owned(), vectors()),
             ("t_normal".to_owned(), directions(CoordinateSpace::Tangent)),
             ("t_occlusion".to_owned(), numbers_in_zero_one()),
@@ -1186,12 +1219,23 @@ fn material_texture_reads(others: Vec<(String, Accepts)>) -> TextureReads {
     )
 }
 
-/// A colour in linear light, as light is lit and filtered: what the IBL
-/// maps, the composite and the material colours are read as.
+/// A colour in linear light, as light is lit and filtered: what the
+/// environment, the composite and a base colour whose alpha is read are
+/// read as.
 fn linear_light() -> Accepts {
+    linear_light_stored(AlphaEncoding::Straight)
+}
+
+/// `linear_light` without alpha: what the IBL maps, the albedo, the
+/// emissive colour and an opaque material's base colour are read as.
+fn linear_light_without_alpha() -> Accepts {
+    linear_light_stored(AlphaEncoding::Opaque)
+}
+
+fn linear_light_stored(alpha: AlphaEncoding) -> Accepts {
     Accepts::Color(ColorAccepts {
         spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-        alphas: Part::List(vec![AlphaEncoding::Straight]),
+        alphas: Part::List(vec![alpha]),
         widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
     })
 }
