@@ -1537,11 +1537,11 @@ mod tests {
     }
 
     /// By default a colour loses its alpha as it shows over black, whether
-    /// held straight or premultiplied: half-transparent red is half as
-    /// bright, transparent red black.
+    /// held straight or premultiplied: half-transparent red emits half the
+    /// light, linear 0.5, sRGB 188; transparent red is black.
     #[test]
     fn removing_alpha_composites_over_black_by_default() {
-        let composited = [[128, 0, 0, 255], [0, 0, 0, 255]];
+        let composited = [[188, 0, 0, 255], [0, 0, 0, 255]];
         let straight = rgba8_image(
             vec![255, 0, 0, 128, 255, 0, 0, 0],
             Encoding::SRGB_U8_STRAIGHT,

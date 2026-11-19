@@ -158,6 +158,28 @@ pub enum ColorSpace {
     LinearSrgb,
 }
 
+impl ColorSpace {
+    /// A channel of this space in linear light, as `texel_conversion.wgsl`
+    /// decodes it.
+    pub fn decoded(self, channel: f32) -> f32 {
+        match self {
+            ColorSpace::Srgb if channel <= 0.04045 => channel / 12.92,
+            ColorSpace::Srgb => ((channel + 0.055) / 1.055).powf(2.4),
+            ColorSpace::LinearSrgb => channel,
+        }
+    }
+
+    /// A channel in linear light encoded in this space, as
+    /// `texel_conversion.wgsl` encodes it.
+    pub fn encoded(self, linear: f32) -> f32 {
+        match self {
+            ColorSpace::Srgb if linear <= 0.0031308 => linear * 12.92,
+            ColorSpace::Srgb => 1.055 * linear.powf(1. / 2.4) - 0.055,
+            ColorSpace::LinearSrgb => linear,
+        }
+    }
+}
+
 /// How a colour's alpha relates to its other channels: `Opaque` exactly for
 /// a type without alpha (`Signature::verify`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -187,9 +209,9 @@ impl AlphaEncoding {
 /// (`AlphaEncoding::Opaque`). Either way its alpha becomes 1.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub enum AlphaRemoval {
-    /// What it shows over black: its colour times its alpha, multiplied in
-    /// the space it is converted to, as a premultiplied colour of that space
-    /// is. Transparent pixels turn black, as an opaque window shows them.
+    /// What it shows over black: its light times its alpha, multiplied in
+    /// linear light, as a colour is filtered. Transparent pixels turn black,
+    /// as an opaque window shows them.
     #[default]
     CompositeOverBlack,
     /// Its straight colour, as it is even where alpha is 0: for a reader that
@@ -198,10 +220,13 @@ pub enum AlphaRemoval {
 }
 
 impl AlphaRemoval {
-    /// `color`, straight, without its alpha: its alpha is 1.
-    pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4]) -> [f32; 4] {
+    /// `color`, straight in `space`, without its alpha: its alpha is 1.
+    pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4], space: ColorSpace) -> [f32; 4] {
         match self {
-            AlphaRemoval::CompositeOverBlack => [red * alpha, green * alpha, blue * alpha, 1.],
+            AlphaRemoval::CompositeOverBlack => {
+                let composited = |channel| space.encoded(space.decoded(channel) * alpha);
+                [composited(red), composited(green), composited(blue), 1.]
+            }
             AlphaRemoval::Drop => [red, green, blue, 1.],
         }
     }
@@ -616,15 +641,24 @@ mod tests {
     }
 
     /// By default a colour shows over black what it would over anything,
-    /// times its alpha; dropped, it keeps its straight colour.
+    /// its light times its alpha: half-transparent sRGB red is linear 0.5,
+    /// sRGB 0.735, not 0.5. Dropped, it keeps its straight colour.
     #[test]
-    fn removing_alpha_composites_over_black_unless_dropped() {
+    fn removing_alpha_composites_over_black_in_linear_light_unless_dropped() {
         let half_red = [1., 0.5, 0., 0.5];
         assert_eq!(
-            AlphaRemoval::default().removed_from(half_red),
+            AlphaRemoval::default().removed_from(half_red, ColorSpace::LinearSrgb),
             [0.5, 0.25, 0., 1.]
         );
-        assert_eq!(AlphaRemoval::Drop.removed_from(half_red), [1., 0.5, 0., 1.]);
+        let [red, green, blue, alpha] =
+            AlphaRemoval::default().removed_from(half_red, ColorSpace::Srgb);
+        assert!((red - 0.735).abs() < 1e-3, "{red}");
+        assert!((green - 0.361).abs() < 1e-3, "{green}");
+        assert_eq!([blue, alpha], [0., 1.]);
+        assert_eq!(
+            AlphaRemoval::Drop.removed_from(half_red, ColorSpace::Srgb),
+            [1., 0.5, 0., 1.]
+        );
     }
 
     /// What would band, or clip, is refused.

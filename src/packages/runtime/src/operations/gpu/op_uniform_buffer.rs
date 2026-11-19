@@ -182,14 +182,17 @@ fn write_ubo_bytes(
             // holds it composited over black, the one way a value loses its
             // alpha (`leaf_conversion`, in the compiler).
             let straight = [color.r, color.g, color.b, color.a];
+            let space = encoding
+                .color_space()
+                .filter(|space| Some(*space) == ColorValue::ENCODING.color_space())
+                .ok_or_else(mismatch)?;
             let written = match encoding.alpha() {
-                Some(AlphaEncoding::Opaque) => AlphaRemoval::default().removed_from(straight),
+                Some(AlphaEncoding::Opaque) => {
+                    AlphaRemoval::default().removed_from(straight, space)
+                }
                 _ if encoding.has_same_space_and_alpha(&ColorValue::ENCODING) => straight,
                 _ => return Err(mismatch()),
             };
-            if encoding.color_space() != ColorValue::ENCODING.color_space() {
-                return Err(mismatch());
-            }
             write_floats(buffer, written.map(f64::from));
         }
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
@@ -367,11 +370,11 @@ mod tests {
         assert_eq!(floats, vec![0.25, 0.5, 0.75, 1.]);
     }
 
-    /// A field without alpha holds the colour as it shows over black, and 1
-    /// for its alpha.
+    /// A field without alpha holds the colour as it shows over black, its
+    /// light times its alpha, and 1 for its alpha.
     #[test]
     fn a_colour_without_alpha_is_written_composited_over_black() {
-        let color = Value::Color(ColorValue::new(0.5, 1., 0.75, 0.5));
+        let color = Value::Color(ColorValue::new(1., 0., 1., 0.5));
         let opaque = Encoding::Color {
             width: FloatWidth::F32,
             space: ColorSpace::Srgb,
@@ -384,7 +387,11 @@ mod tests {
             .iter()
             .map(|chunk| f32::from_ne_bytes(*chunk))
             .collect();
-        assert_eq!(floats, vec![0.25, 0.5, 0.375, 1.]);
+        let [red, green, blue, alpha] = floats[..] else {
+            panic!("{floats:?}");
+        };
+        assert!((red - 0.735).abs() < 1e-3 && red == blue, "{floats:?}");
+        assert_eq!([green, alpha], [0., 1.]);
     }
 
     /// std140 pads each `mat3` column (a vec3) to 16 bytes, which glam does not

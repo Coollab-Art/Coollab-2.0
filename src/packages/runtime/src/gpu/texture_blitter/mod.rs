@@ -47,6 +47,11 @@ impl TexelConversion {
     /// converted on its own, an alpha removed as `alpha_removal` says: what
     /// a copy of the same size needs.
     pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
+        // Composited in linear premultiplied light, where a colour is
+        // filtered: one set of steps can't both reach it and leave it.
+        if composites_over_black(from, to, alpha_removal) {
+            return Self::filtering(from, to, alpha_removal);
+        }
         Ok(Self {
             per_texel: TexelSteps::between(from, to, alpha_removal)?,
             after_filtering: TexelSteps::default(),
@@ -77,10 +82,10 @@ impl TexelConversion {
 /// bleeding in - one without alpha, or whose alpha is dropped, plainly, its
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
 /// once averaged (`TexelSteps::between`); plain numbers as they are. Its
-/// width is the formats'.
+/// width is the formats'. A colour composited over black is too, its alpha
+/// set to 1 once there.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
-    let keeps_alpha =
-        to.has_alpha() || (from.has_alpha() && alpha_removal == AlphaRemoval::CompositeOverBlack);
+    let keeps_alpha = to.has_alpha() || composites_over_black(from, to, alpha_removal);
     match to {
         Encoding::SdrColor { .. } | Encoding::Color { .. } => Encoding::SdrColor {
             width: NormalizedWidth::F32,
@@ -99,16 +104,24 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
     }
 }
 
+/// Whether a colour encoded as `from` loses its alpha into `to` as it shows
+/// over black: its light times its alpha.
+fn composites_over_black(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> bool {
+    from.has_alpha()
+        && to.alpha() == Some(AlphaEncoding::Opaque)
+        && alpha_removal == AlphaRemoval::CompositeOverBlack
+}
+
 /// What is done to a texel, in this order: unpremultiply, set its alpha to
 /// 1, decode sRGB to linear, unmap a direction out of [0, 1], normalise it,
-/// encode linear to sRGB, map a direction into [0, 1], premultiply,
-/// composite over black.
+/// encode linear to sRGB, map a direction into [0, 1], premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
     pub unpremultiply: bool,
     /// Into a colour with alpha from one without (`AlphaEncoding::Opaque`),
-    /// whose alpha channel holds 1; out of one whose alpha is dropped
-    /// (`AlphaRemoval::Drop`), or that is premultiplied already.
+    /// whose alpha channel holds 1; out of one, its alpha dropped
+    /// (`AlphaRemoval::Drop`), or composited over black from linear
+    /// premultiplied light, which is what it shows over black.
     pub make_opaque: bool,
     pub decode_srgb: bool,
     pub unmap_direction: bool,
@@ -116,10 +129,6 @@ pub struct TexelSteps {
     pub encode_srgb: bool,
     pub map_direction: bool,
     pub premultiply: bool,
-    /// Out of a colour with alpha into one without, as it shows over black
-    /// (`AlphaRemoval::CompositeOverBlack`): multiplied by its alpha in the
-    /// space it is converted to, its alpha then 1.
-    pub composite_over_black: bool,
 }
 
 impl TexelSteps {
@@ -128,7 +137,9 @@ impl TexelSteps {
     /// mapping - renormalised on the way, since a quantised or an averaged
     /// one is no longer of unit length. A colour losing its alpha loses it as
     /// `alpha_removal` says. Errs between two kinds, and where another part
-    /// differs (a direction's space).
+    /// differs (a direction's space), and where a colour composited over
+    /// black is not in linear premultiplied light already
+    /// (`TexelConversion::between` goes through it).
     pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
         match (from, to) {
             (
@@ -180,28 +191,27 @@ impl TexelSteps {
         let premultiplied = |alpha| alpha == AlphaEncoding::Premultiplied;
         let space_changes = from_space != to_space;
         let alpha_changes = from_alpha != to_alpha;
-        let composites = from_alpha.has_alpha()
-            && !to_alpha.has_alpha()
-            && alpha_removal == AlphaRemoval::CompositeOverBlack;
-        // A premultiplied colour staying in its space already is what it
-        // shows over black.
-        let is_composited_already = composites && premultiplied(from_alpha) && !space_changes;
+        // A colour in linear premultiplied light is what it shows over
+        // black: compositing it only sets its alpha to 1.
+        let composites = composites_over_black(from, to, alpha_removal);
+        let is_linear_premultiplied =
+            (from_space, from_alpha) == (ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied);
+        if composites && !is_linear_premultiplied {
+            return Err(internal_error!(
+                "{from:?} composited over black into {to:?} without going through linear premultiplied light"
+            ));
+        }
         // Premultiplied colours are multiplied in their own space: one
-        // changing space is unpremultiplied first, and premultiplied after;
-        // one composited over black too, as a premultiplied colour of the
-        // space it is converted to. Dropping an alpha keeps the straight
-        // colour.
+        // changing space is unpremultiplied first, and premultiplied after.
+        // Dropping an alpha keeps the straight colour.
         Ok(Self {
             unpremultiply: premultiplied(from_alpha)
                 && (alpha_changes || space_changes)
-                && !is_composited_already,
-            make_opaque: alpha_changes
-                && !(from_alpha.has_alpha() && to_alpha.has_alpha())
-                && (!composites || is_composited_already),
+                && !composites,
+            make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
             premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
-            composite_over_black: composites && !is_composited_already,
             ..Self::default()
         })
     }
@@ -215,7 +225,6 @@ impl TexelSteps {
             | u32::from(self.map_direction) << 5
             | u32::from(self.premultiply) << 6
             | u32::from(self.make_opaque) << 7
-            | u32::from(self.composite_over_black) << 8
     }
 }
 
@@ -450,35 +459,61 @@ mod tests {
         }
     }
 
-    /// By default a colour loses its alpha as it shows over black, multiplied
-    /// in the space it is converted to: a premultiplied one staying in its
-    /// space already is, and only its alpha becomes 1.
+    /// By default a colour loses its alpha as it shows over black, its light
+    /// times its alpha: decoded to linear light and premultiplied there, as
+    /// filtering does, then its alpha set to 1 and encoded - even a
+    /// premultiplied colour staying in sRGB, premultiplied in the wrong space.
     #[test]
     fn removing_alpha_composites_over_black_by_default() {
         let composited = |from: &Encoding, to: &Encoding| {
-            TexelSteps::between(from, to, AlphaRemoval::default()).unwrap()
+            TexelConversion::between(from, to, AlphaRemoval::default()).unwrap()
         };
         let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let from_straight = composited(&Encoding::SRGB_U8_STRAIGHT, &opaque);
         assert_eq!(
-            composited(&Encoding::SRGB_U8_STRAIGHT, &opaque),
+            from_straight.per_texel,
             TexelSteps {
-                composite_over_black: true,
+                decode_srgb: true,
+                premultiply: true,
                 ..TexelSteps::default()
             }
         );
         assert_eq!(
-            composited(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque),
+            from_straight.after_filtering,
+            TexelSteps {
+                make_opaque: true,
+                encode_srgb: true,
+                ..TexelSteps::default()
+            }
+        );
+        let from_premultiplied = composited(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
+        assert!(from_premultiplied.per_texel.unpremultiply);
+        let per_texel = from_premultiplied.per_texel;
+        assert!(per_texel.decode_srgb && per_texel.premultiply);
+        let from_linear = composited(
+            &linear_f16(AlphaEncoding::Premultiplied),
+            &linear_f16(AlphaEncoding::Opaque),
+        );
+        assert_eq!(
+            from_linear.after_filtering,
             TexelSteps {
                 make_opaque: true,
                 ..TexelSteps::default()
             }
         );
-        let into_linear = composited(
-            &Encoding::SRGB_U8_PREMULTIPLIED,
-            &linear_f16(AlphaEncoding::Opaque),
+    }
+
+    /// One set of steps premultiplies after it encodes, so it can't
+    /// composite in linear light what isn't there already.
+    #[test]
+    fn compositing_outside_linear_premultiplied_light_is_refused() {
+        let opaque = srgb_u8(AlphaEncoding::Opaque);
+        let steps = TexelSteps::between(
+            &Encoding::SRGB_U8_STRAIGHT,
+            &opaque,
+            AlphaRemoval::default(),
         );
-        assert!(into_linear.unpremultiply && into_linear.decode_srgb);
-        assert!(into_linear.composite_over_black && !into_linear.make_opaque);
+        assert!(steps.is_err());
     }
 
     /// Dropping a straight alpha keeps the colour as it is, even where alpha
@@ -498,7 +533,7 @@ mod tests {
         );
         let from_premultiplied = dropped(&Encoding::SRGB_U8_PREMULTIPLIED, &opaque);
         assert!(from_premultiplied.unpremultiply && from_premultiplied.make_opaque);
-        assert!(!from_premultiplied.composite_over_black);
+        assert!(!from_premultiplied.decode_srgb && !from_premultiplied.premultiply);
     }
 
     /// A colour gaining an alpha holds 1 there, whatever its texture's alpha
@@ -509,7 +544,7 @@ mod tests {
         for alpha_removal in [AlphaRemoval::CompositeOverBlack, AlphaRemoval::Drop] {
             let into_straight =
                 TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT, alpha_removal).unwrap();
-            assert!(into_straight.make_opaque && !into_straight.composite_over_black);
+            assert!(into_straight.make_opaque && !into_straight.premultiply);
         }
     }
 
@@ -525,10 +560,10 @@ mod tests {
         assert!(conversion.per_texel.decode_srgb && conversion.after_filtering.encode_srgb);
     }
 
-    /// A colour composited over black while resampled is filtered
-    /// premultiplied and composited once filtered, in the space it is
-    /// converted to, as a copy of the same size composites it; one whose
-    /// alpha is dropped is filtered without it.
+    /// A colour composited over black while resampled is filtered in linear
+    /// premultiplied light and composited once filtered, as a copy of the
+    /// same size composites it; one whose alpha is dropped is filtered
+    /// without it.
     #[test]
     fn a_colour_losing_its_alpha_is_filtered_as_its_removal_wants() {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
@@ -539,7 +574,15 @@ mod tests {
         )
         .unwrap();
         assert!(composited.per_texel.premultiply);
-        assert!(composited.after_filtering.composite_over_black);
+        assert_eq!(
+            composited,
+            TexelConversion::between(
+                &Encoding::SRGB_U8_STRAIGHT,
+                &opaque,
+                AlphaRemoval::CompositeOverBlack
+            )
+            .unwrap()
+        );
         let dropped =
             TexelConversion::filtering(&Encoding::SRGB_U8_STRAIGHT, &opaque, AlphaRemoval::Drop)
                 .unwrap();

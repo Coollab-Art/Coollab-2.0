@@ -9,7 +9,6 @@ const ENCODE_SRGB: u32 = 16u;
 const MAP_DIRECTION: u32 = 32u;
 const PREMULTIPLY: u32 = 64u;
 const MAKE_OPAQUE: u32 = 128u;
-const COMPOSITE_OVER_BLACK: u32 = 256u;
 
 fn per_texel(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
     return converted(texel, conversion & 65535u);
@@ -45,9 +44,6 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
     }
     if ((steps & PREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb * texel.a, texel.a);
-    }
-    if ((steps & COMPOSITE_OVER_BLACK) != 0u) {
-        texel = vec4<f32>(texel.rgb * texel.a, 1.0);
     }
     return texel;
 }
