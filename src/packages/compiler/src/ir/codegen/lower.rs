@@ -288,7 +288,8 @@ impl Lower for DtnAudioInput {
     }
 }
 
-/// One output per column of its Table.
+/// Outputs the Table, a Bundle of one column per schema entry (lowered to
+/// one operand per column).
 impl Lower for DtnParseCsv {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
@@ -297,7 +298,7 @@ impl Lower for DtnParseCsv {
         let operation = OpParseCsv {
             label: self.label.clone(),
             bytes: codegen.lower_pin(&self.bytes)?,
-            schema: self.schema()?,
+            schema: self.schema().to_vec(),
         };
         Ok(codegen.add_operation(Operation::ParseCsv(operation)))
     }

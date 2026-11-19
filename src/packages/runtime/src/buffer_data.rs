@@ -1,6 +1,6 @@
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
-use crate::gpu::readback::{MappedRead, acquire_readback_buffer};
+use crate::gpu::readback::{ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 use slots::IntWidth;
 use std::future::Future;
@@ -365,10 +365,10 @@ impl BufferData {
                 ..
             } => (buffer, *size_in_bytes),
         };
-        let key = self.readback_key();
+        let readback_key = self.readback_key();
         if let Some(Some(Data::Buffer(read_before))) = ctx
             .store
-            .get(key)
+            .get(readback_key)
             .and_then(|readback| readback.outputs.first().cloned())
         {
             return Ok(PendingBufferReadback::ready(read_before));
@@ -385,10 +385,10 @@ impl BufferData {
             .copy_buffer_to_buffer(buffer, 0, &readback, 0, size_in_bytes);
         ctx.frame.flush()?;
         Ok(PendingBufferReadback(BufferReadback::InFlight {
-            read: MappedRead::new(readback, ctx.gpu.device.clone(), size_in_bytes),
+            read: ReadbackMapping::new(readback, ctx.gpu.device.clone(), size_in_bytes),
             store: ctx.store.clone(),
-            readback_key: key,
-            key: self.key,
+            readback_key,
+            buffer_key: self.key,
             encoding: self.encoding,
         }))
     }
@@ -481,10 +481,10 @@ enum BufferReadback {
     /// Submitted to the GPU; what is read is kept in `store` under
     /// `readback_key`.
     InFlight {
-        read: MappedRead,
+        read: ReadbackMapping,
         store: CacheStore,
         readback_key: Key,
-        key: Key,
+        buffer_key: Key,
         encoding: Encoding,
     },
 }
@@ -525,12 +525,12 @@ impl PendingBufferReadback {
                 read,
                 store,
                 readback_key,
-                key,
+                buffer_key,
                 encoding,
             } => {
                 let elements = read.read(|bytes| elements_from_bytes(encoding, bytes))?;
                 let buffer = BufferData {
-                    key: *key,
+                    key: *buffer_key,
                     encoding: *encoding,
                     content: BufferContent::Cpu(elements),
                 };

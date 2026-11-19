@@ -4,7 +4,7 @@
 //! map of nodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A node is a map of what was authored, its position
 //! and, created with it, a map of its pin values and one of its split pins,
-//! keyed by `SplitPin::key`. A scene read from a file
+//! keyed by `PinAddress::key`. A scene read from a file
 //! holds its source, with its files located at assets, as one value, which
 //! an update replaces whole. Each scene is contained: it is
 //! exported, deleted and undone as one subtree. Next to the scenes, a map of
@@ -16,8 +16,8 @@
 //! `211-Scenes and Library Copies.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, SceneId, SceneInProject,
-    SceneSource, SplitPin,
+    Asset, AssetId, AuthoredNode, Field, NodeId, Origin, Person, PinAddress, SceneId,
+    SceneInProject, SceneSource,
 };
 use coollab_scenes::FileSource;
 use egui::Pos2;
@@ -108,15 +108,15 @@ pub(super) struct StoredNode {
     pub authored: AuthoredNode,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
-    /// By `SplitPin::key`: read with [`Self::split_pins`].
+    /// By `PinAddress::key`: read with [`Self::split_pins`].
     split_pins: BTreeMap<String, bool>,
 }
 
 impl StoredNode {
-    pub fn split_pins(&self) -> Result<BTreeSet<SplitPin>> {
+    pub fn split_pins(&self) -> Result<BTreeSet<PinAddress>> {
         self.split_pins
             .keys()
-            .map(|key| SplitPin::from_key(key))
+            .map(|key| PinAddress::from_key(key))
             .collect()
     }
 }
@@ -332,7 +332,7 @@ pub(super) fn field_at(path: &[Index]) -> Field {
         [SCENES, _, NODES, node, SPLIT_PINS, key] => node
             .parse()
             .ok()
-            .zip(SplitPin::from_key(key).ok())
+            .zip(PinAddress::from_key(key).ok())
             .map(|(node, pin)| Field::SplitPin(node, pin)),
         _ => None,
     };
@@ -415,7 +415,7 @@ pub(super) fn set_split(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    pin: &SplitPin,
+    pin: &PinAddress,
     split: bool,
 ) -> Result<()> {
     let splits = child_map(&node(doc, scene, id)?, SPLIT_PINS)

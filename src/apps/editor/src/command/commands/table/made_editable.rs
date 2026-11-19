@@ -1,4 +1,4 @@
-use super::table_of;
+use super::{require_rows_in_file, table_of};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -7,11 +7,12 @@ use crate::document::{Asset, AssetFile, AssetId, Edit, SceneId};
 use coollab_scenes::FileSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{Result, internal_error};
+use utils::Result;
 
 /// Hold a table's rows in the project as `text`, the CSV `table.make_editable`
-/// read off the UI thread, so its cells can be edited. Its file stays as it
-/// was, for the other scenes using it. One undo step.
+/// read off the UI thread, each column headed by its id, so its cells can be
+/// edited. Its file stays as it was, for the other scenes using it. One undo
+/// step.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MadeEditable {
@@ -21,8 +22,7 @@ pub struct MadeEditable {
 
 impl Command for MadeEditable {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (table, _) =
-            table_of(ctx.document, self.scene).map_err(|reason| internal_error!("{reason}"))?;
+        let (table, _) = table_of(ctx.document, self.scene)?;
         let mut table = table.clone();
         let origin = ctx
             .document
@@ -53,15 +53,7 @@ impl Command for MadeEditable {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match table_of(ctx.document, self.scene) {
-            Ok((_, asset)) if matches!(asset.file, AssetFile::Authored { .. }) => {
-                Availability::Unavailable {
-                    reason: format!("the rows of table {} are editable already", self.scene),
-                }
-            }
-            Ok(_) => Availability::Available,
-            Err(reason) => Availability::Unavailable { reason },
-        }
+        require_rows_in_file(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {

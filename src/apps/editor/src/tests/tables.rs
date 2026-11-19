@@ -162,7 +162,7 @@ fn a_column_added_changes_the_schema() {
         .run_command(table::SetColumn {
             scene,
             column: id("size"),
-            id: id("count"),
+            new_id: id("count"),
             kind: TypeKind::Number,
             role: None,
         })
@@ -245,4 +245,43 @@ fn an_imported_csv_is_made_editable() {
     let cells = cells_on_disk(&editor, scene);
     assert_eq!(cells.cell(0, &id("weight")), Some("5"));
     assert_eq!(cells.cell(1, &id("word")), Some("moon"));
+}
+
+/// Two headers normalizing alike give `x` and `x_2`: made editable, each
+/// column is headed by its id, so removing `x` leaves `x_2` its cells.
+#[test]
+fn removing_a_column_never_shifts_another_columns_id() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("pairs.csv");
+    std::fs::write(&path, "x,X\n1,2\n").unwrap();
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: None,
+        })
+        .unwrap();
+    editor.settle();
+    let scene = editor
+        .document()
+        .file_scenes()
+        .find(|(_, scene)| matches!(scene.file_source(), Some(FileSource::Table(_))))
+        .unwrap()
+        .0;
+    editor.run_command(table::MakeEditable { scene }).unwrap();
+
+    editor
+        .run_command(table::RemoveColumn {
+            scene,
+            column: id("x"),
+        })
+        .unwrap();
+    let ids: Vec<String> = source(&editor, scene)
+        .columns
+        .iter()
+        .map(|column| column.id.to_string())
+        .collect();
+    assert_eq!(ids, ["x_2"]);
+    assert_eq!(cells_on_disk(&editor, scene).cell(0, &id("x_2")), Some("2"));
 }

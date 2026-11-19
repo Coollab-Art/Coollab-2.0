@@ -1,4 +1,4 @@
-use super::{authored_table, edit_columns, require_column};
+use super::{authored_table, edit_columns, require_column, require_column_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -20,10 +20,10 @@ pub struct SetColumn {
     /// The column's id now.
     #[schemars(with = "String")]
     pub column: SlotId,
-    /// Its id from now on: `column` keeps it.
+    /// Its id from now on: `column` again keeps it.
     #[schemars(with = "String")]
-    pub id: SlotId,
-    /// `"Number"`, `"Integer"` or `"Text"`.
+    pub new_id: SlotId,
+    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"` or `"Text"`.
     #[schemars(with = "String")]
     pub kind: TypeKind,
     /// The part it plays in each row - `{"Element": "Position"}` - or none.
@@ -39,12 +39,12 @@ impl Command for SetColumn {
                 .iter_mut()
                 .find(|declared| declared.id == self.column)
                 .with_internal_context(|| format!("the table has no column `{}`", self.column))?;
-            if self.id != self.column {
-                cells.rename_column(&self.column, &self.id)?;
+            if self.new_id != self.column {
+                cells.rename_column(&self.column, &self.new_id)?;
                 // Its header is its id now.
                 declared.label = None;
             }
-            declared.id = self.id;
+            declared.id = self.new_id;
             declared.kind = self.kind;
             declared.role = self.role;
             Ok(())
@@ -53,18 +53,22 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let taken = self.id != self.column
-            && authored_table(ctx.document, self.scene)
-                .is_ok_and(|(table, _)| table.columns.iter().any(|column| column.id == self.id));
+        let taken = self.new_id != self.column
+            && authored_table(ctx.document, self.scene).is_ok_and(|(table, _)| {
+                table.columns.iter().any(|column| column.id == self.new_id)
+            });
         if taken {
             return Availability::Unavailable {
                 reason: format!(
                     "table {} has a column `{}` already: give this one another id",
-                    self.scene, self.id
+                    self.scene, self.new_id
                 ),
             };
         }
-        require_column(ctx, self.scene, &self.column)
+        match require_column_kind(self.kind) {
+            Availability::Available => require_column(ctx, self.scene, &self.column),
+            unavailable => unavailable,
+        }
     }
 
     fn display_name(&self) -> String {

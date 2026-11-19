@@ -12,8 +12,9 @@ use slots::{SlotId, TypeKind};
 use table::{ColumnDeclaration, TableSource};
 use utils::Result;
 
-/// What a new table starts with: two number columns, a few rows.
-const ROWS: &str = "x,y\n0,0\n0.5,0.25\n1,1\n";
+/// What a new table starts with: two number columns, headed by their ids,
+/// and a few rows.
+const NEW_TABLE_CSV: &str = "x,y\n0,0\n0.5,0.25\n1,1\n";
 
 /// Make a table in the project - two number columns, `x` and `y`, of a few
 /// rows, all editable in the Table tab - and, with `place_at`, a node for
@@ -33,7 +34,7 @@ impl Command for New {
             asset: Asset {
                 file: AssetFile::Authored {
                     extension: "csv".to_owned(),
-                    text: ROWS.to_owned(),
+                    text: NEW_TABLE_CSV.to_owned(),
                 },
                 copy_from: None,
                 content_hash: None,

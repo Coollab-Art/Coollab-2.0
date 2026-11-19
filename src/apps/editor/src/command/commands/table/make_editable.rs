@@ -1,11 +1,13 @@
-use super::table_of;
+use super::{require_rows_in_file, table_of};
 use crate::command::commands::project_folder;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, Risk, StaticRisk,
 };
-use crate::document::{AssetFile, SceneId};
+use crate::document::SceneId;
 use schemars::JsonSchema;
 use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use utils::unsupported_in_browser;
 use utils::{OptionExt, Result};
 
 /// Make the cells of a table read from a CSV file - one imported - editable
@@ -21,8 +23,7 @@ pub struct MakeEditable {
 impl Command for MakeEditable {
     #[cfg(not(target_arch = "wasm32"))]
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let (table, asset) = table_of(ctx.document, self.scene)
-            .map_err(|reason| utils::internal_error!("{reason}"))?;
+        let (table, asset) = table_of(ctx.document, self.scene)?;
         let folder =
             project_folder(ctx).internal_context("reading a table's rows with no project open")?;
         let handle = ctx.tasks.spawn(task::ReadRows {
@@ -34,21 +35,11 @@ impl Command for MakeEditable {
 
     #[cfg(target_arch = "wasm32")]
     fn execute(self: Box<Self>, _ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        Err(utils::unsupported_in_browser!(
-            "Editing a table read from a file"
-        ))
+        Err(unsupported_in_browser!("Editing a table read from a file"))
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match table_of(ctx.document, self.scene) {
-            Ok((_, asset)) if matches!(asset.file, AssetFile::Authored { .. }) => {
-                Availability::Unavailable {
-                    reason: format!("the rows of table {} are editable already", self.scene),
-                }
-            }
-            Ok(_) => Availability::Available,
-            Err(reason) => Availability::Unavailable { reason },
-        }
+        require_rows_in_file(ctx, self.scene)
     }
 
     fn display_name(&self) -> String {
@@ -71,14 +62,14 @@ mod task {
     use crate::command::CommandOutput;
     use crate::document::SceneId;
     use crate::editor_state::EditorState;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::time::Duration;
     use table::CsvCells;
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
         Visibility, WhenUnwanted,
     };
-    use utils::{OptionExt, Result, ResultExt};
+    use utils::{OptionExt, Result, ResultExt, read_file};
 
     /// Reads a table's rows, which must be a CSV of text.
     #[derive(Debug)]
@@ -142,16 +133,20 @@ mod task {
         }
     }
 
-    fn read_rows(path: &std::path::Path) -> Result<String> {
-        let bytes = utils::read_file(path)?
+    /// The CSV at `path`, each column headed by its id from now on, so that
+    /// no edit to one header shifts the id another gives
+    /// (`CsvCells::with_id_headers`). The original header stays the
+    /// column's label.
+    fn read_rows(path: &Path) -> Result<String> {
+        let bytes = read_file(path)?
             .with_context(|| format!("'{}' does not exist", path.display()))
             .fix("put the table's file back, or import it again")?;
         let text = String::from_utf8(bytes)
             .with_context(|| format!("'{}' is not text", path.display()))
             .fix("save the table as a CSV in UTF-8")?;
-        // Refused now rather than at its first edit.
         CsvCells::parse(text.as_bytes())
-            .with_context(|| format!("reading the table '{}'", path.display()))?;
-        Ok(text)
+            .with_context(|| format!("reading the table '{}'", path.display()))?
+            .with_id_headers()
+            .to_csv()
     }
 }

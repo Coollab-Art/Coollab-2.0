@@ -25,7 +25,7 @@ pub struct SplitPin {
 
 impl Command for SplitPin {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let pin = document::SplitPin {
+        let pin = document::PinAddress {
             side: self.side,
             path: self.pin,
         };

@@ -1,6 +1,7 @@
+use super::csv_reading::{csv_header_ids, read_csv};
 use crate::jobs::{Job, JobLane};
 use crate::prelude::*;
-use slots::{IntWidth, SlotId, TypeKind};
+use slots::{IntWidth, SlotId};
 
 /// Parses a CSV file's bytes into a Table: one column per column of
 /// `schema`, in its order, each read from the CSV column whose header
@@ -19,30 +20,8 @@ pub struct OpParseCsv {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CsvColumn {
     pub id: SlotId,
-    /// One that [`csv_cell_encoding`] gives.
+    /// One that [`super::csv_cell_encoding`] gives.
     pub encoding: Encoding,
-}
-
-/// How a CSV column of `kind` is stored, the one place it is decided: what
-/// the op parses into and what a scene reading a CSV declares it produces.
-/// Errs on a kind a CSV column can't hold yet.
-pub fn csv_cell_encoding(kind: TypeKind) -> Result<Encoding> {
-    match kind {
-        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F64)),
-        TypeKind::Integer => Ok(Encoding::Integer(IntWidth::I64)),
-        // TODO(Tables) a column of text: a `BufferData` holds only plain
-        // numbers (`bytemuck::Pod`), and a string has no fixed size.
-        TypeKind::Text => Err(unsupported_error!("a Table column of text")),
-        kind => Err(unsupported_error!("a CSV column of {kind:?}")),
-    }
-}
-
-/// The id each of a CSV's `headers` gives its column, in order: its header
-/// normalized, two headers normalizing alike kept apart (`x`, `X` give `x`,
-/// `x_2`). What the op finds a column by, and what a scene proposes from a
-/// header.
-pub fn csv_header_ids<'a>(headers: impl IntoIterator<Item = &'a str>) -> Vec<SlotId> {
-    SlotId::normalized_distinct(headers, &[])
 }
 
 impl ExecuteJob for OpParseCsv {
@@ -82,32 +61,27 @@ impl OpTraits for OpParseCsv {
 /// The columns of `schema` read from the CSV in `bytes`, the column at each
 /// index identified by the key at that index of `keys`. A user error names
 /// the row and the column of a cell that does not parse.
-pub fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<BufferData>> {
-    let mut reader = csv::ReaderBuilder::new()
-        .trim(csv::Trim::All)
-        // A short row is reported as a missing cell, naming its column.
-        .flexible(true)
-        .from_reader(bytes);
-    let header_ids = csv_header_ids(reader.headers().context("reading the CSV's header")?);
+fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<BufferData>> {
+    let (header, rows) = read_csv(bytes)?;
+    let header_ids = csv_header_ids(&header);
     let mut columns = schema
         .iter()
         .map(|column| {
-            let index = header_ids
+            let csv_position = header_ids
                 .iter()
                 .position(|id| *id == column.id)
                 .with_context(|| format!("the CSV has no column `{}`", column.id))
                 .fix(format!("add a column whose header is `{}`", column.id))?;
-            Ok((index, column, ParsedCells::of(column.encoding)?))
+            Ok((csv_position, column, ParsedCells::of(column.encoding)?))
         })
         .collect::<Result<Vec<_>>>()?;
-    for (row_index, record) in reader.records().enumerate() {
+    for (row_index, record) in rows.enumerate() {
         let row = row_index + 1;
-        let record = record.with_context(|| format!("reading row {row} of the CSV"))?;
-        for (index, column, cells) in &mut columns {
-            let cell = record
-                .get(*index)
-                .with_context(|| format!("row {row} has no cell in the column `{}`", column.id))
-                .fix("fill the row's missing cells")?;
+        let record = record?;
+        for (csv_position, column, cells) in &mut columns {
+            let cell = record.get(*csv_position).with_internal_context(|| {
+                format!("row {row} has no cell in the column `{}`", column.id)
+            })?;
             cells
                 .push(cell)
                 .with_context(|| format!("row {row}, column `{}`", column.id))?;
@@ -127,7 +101,7 @@ enum ParsedCells {
 }
 
 impl ParsedCells {
-    /// Errs on an encoding [`csv_cell_encoding`] never gives.
+    /// Errs on an encoding [`super::csv_cell_encoding`] never gives.
     fn of(encoding: Encoding) -> Result<Self> {
         match encoding {
             Encoding::Number(FloatWidth::F64) => Ok(ParsedCells::Numbers(Vec::new())),
@@ -141,14 +115,12 @@ impl ParsedCells {
     fn push(&mut self, cell: &str) -> Result<()> {
         match self {
             ParsedCells::Numbers(numbers) => numbers.push(
-                cell.parse()
-                    .ok()
+                cell.parse::<f64>()
                     .with_context(|| format!("`{cell}` is not a number"))
                     .fix("write a number in that cell")?,
             ),
             ParsedCells::Integers(integers) => integers.push(
-                cell.parse()
-                    .ok()
+                cell.parse::<i64>()
                     .with_context(|| format!("`{cell}` is not a whole number"))
                     .fix("write a whole number in that cell")?,
             ),
@@ -166,7 +138,9 @@ impl ParsedCells {
 
 #[cfg(test)]
 mod tests {
+    use super::super::csv_cell_encoding;
     use super::*;
+    use slots::TypeKind;
 
     fn column(id: &str, kind: TypeKind) -> CsvColumn {
         CsvColumn {
@@ -242,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn a_short_row_is_a_missing_cell() {
+    fn a_short_rows_missing_cell_is_not_a_number() {
         let csv = "weight,count\n1,2\n3\n";
         let schema = [
             column("weight", TypeKind::Number),

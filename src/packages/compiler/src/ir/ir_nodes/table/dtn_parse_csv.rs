@@ -4,10 +4,10 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::csv_cell_encoding;
 use runtime::operations::prelude::*;
 use slots::{Bundle, Shape, SlotType};
-use utils::{Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt};
 
-/// Parses a CSV file's bytes into a Table of the columns its schema says
-/// (`OpParseCsv`): one output per column, in order.
+/// Parses a CSV file's bytes (`OpParseCsv`) and outputs the Table, a Bundle
+/// of one column per schema entry (lowered to one operand per column).
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnParseCsv {
@@ -15,14 +15,20 @@ pub struct DtnParseCsv {
     pub bytes: InputPin<DtyBytes>,
     /// What it outputs: a Table of columns alone.
     table: Bundle,
+    /// How each column of `table` is parsed, in its order.
+    schema: Vec<CsvColumn>,
 }
 
 impl DtnParseCsv {
     /// Errs on a member of `table` that is not a column, or a column of a
     /// kind a CSV can't hold yet (`csv_cell_encoding`).
     pub fn new(table: Bundle) -> Result<Self> {
-        csv_schema(&table)?;
-        Ok(dtn_parse_csv_with_pins!({ label: None, table }))
+        let schema = csv_schema(&table)?;
+        Ok(dtn_parse_csv_with_pins!({ label: None, table, schema }))
+    }
+
+    pub(crate) fn table(&self) -> &Bundle {
+        &self.table
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
@@ -30,9 +36,8 @@ impl DtnParseCsv {
         vec![OutputPinSpec::new("output", self.data_type())]
     }
 
-    /// The columns the op parses: one per member of its Table.
-    pub(crate) fn schema(&self) -> Result<Vec<CsvColumn>> {
-        csv_schema(&self.table)
+    pub(crate) fn schema(&self) -> &[CsvColumn] {
+        &self.schema
     }
 }
 
@@ -46,8 +51,8 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
                 .as_simple()
                 .filter(|simple| simple.shape() == Shape::Buffer)
                 .map(|simple| *simple.kind())
-                .ok_or_else(|| {
-                    internal_error!(
+                .with_internal_context(|| {
+                    format!(
                         "`{}`, a member of a Table read from a CSV, is not a column",
                         member.id
                     )

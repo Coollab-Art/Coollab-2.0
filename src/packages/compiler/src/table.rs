@@ -23,17 +23,17 @@ pub struct DtnLoadCsv {
     /// read again with no recompile.
     pub content_hash: Option<u64>,
     pub path: InputPin<DtyPath>,
-    table: Bundle,
+    /// What parses the file once read, its `bytes` not yet connected.
+    parse: DtnParseCsv,
 }
 
 impl DtnLoadCsv {
     /// Errs as `DtnParseCsv::new` does.
     pub fn new(table: Bundle) -> Result<Self> {
-        DtnParseCsv::new(table.clone())?;
         Ok(dtn_load_csv_with_pins!({
             label: None,
             content_hash: None,
-            table,
+            parse: DtnParseCsv::new(table)?,
         }))
     }
 
@@ -45,7 +45,7 @@ impl DtnLoadCsv {
 
 impl DynOutputNode for DtnLoadCsv {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table.clone()))
+        self.parse.data_type()
     }
 }
 
@@ -55,11 +55,11 @@ impl TypedDataNode for DtnLoadCsv {
         let mut file = DtnLoadFile::new();
         file.content_hash = self.content_hash;
         file.path.connect(self.path.require_producer()?);
-        let mut parse = DtnParseCsv::new(self.table.clone())?;
+        let mut parse = self.parse;
         parse.label = self.label.clone();
         let no_row = {
-            let mut header = self
-                .table
+            let mut header = parse
+                .table()
                 .members()
                 .iter()
                 .map(|member| member.id.as_str())
@@ -75,7 +75,7 @@ impl TypedDataNode for DtnLoadCsv {
             graph.set_output(table);
             graph
         };
-        let data_type = self.data_type();
+        let data_type = parse.data_type();
         load_and_decode_dyn(
             graph,
             file,

@@ -543,8 +543,13 @@ impl SlotPath {
     }
 
     /// `ancestor`, or one of its members at any depth.
-    pub fn is_within(&self, ancestor: &SlotPath) -> bool {
+    pub fn is_at_or_within(&self, ancestor: &SlotPath) -> bool {
         self.slot == ancestor.slot && self.member.starts_with(&ancestor.member)
+    }
+
+    /// One of `ancestor`'s members at any depth, not `ancestor` itself.
+    pub fn is_member_of(&self, ancestor: &SlotPath) -> bool {
+        self.is_at_or_within(ancestor) && self != ancestor
     }
 
     /// What its `Display` writes. Errors on an id breaking the convention.

@@ -244,6 +244,13 @@ macro_rules! define_pin_data_types {
                 }
             }
 
+            /// How many parameters, arguments or operands it is once
+            /// flattened: one per simple part (`SlotType::leaves`), so a
+            /// Bundle counts its parts and anything else counts one.
+            pub fn part_count(&self) -> usize {
+                self.as_slot().map_or(1, SlotType::leaf_count)
+            }
+
             /// What may be missing, of this type (`DtyOption`).
             pub fn optional(self) -> DataType {
                 match self {
@@ -436,10 +443,8 @@ impl<Element: ValueKind> PinType for DtyBuffer<Element> {
     }
 }
 
-/// A buffer of whichever kind arrives, for an op binding any buffer a shader
-/// declares (`BindingResource::StorageBuffer`): the kind was checked when
-/// wiring, and the encoding is checked against the shader's when binding.
-/// Only an op's pin: no graph pin has this type.
+/// A buffer of any encoding: whoever reads it checks the encoding it needs.
+/// No graph pin has this type: a graph pin's buffer has a known element.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct DtyAnyBuffer;
 

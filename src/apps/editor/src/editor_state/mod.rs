@@ -172,16 +172,16 @@ pub struct EditorState {
     /// graph, without any code path having to remember to set a flag.
     last_compiled: Option<CompileKey>,
     /// The version each stored or authored asset's file was last brought in
-    /// at (`project::files_to_copy`).
-    copied_assets: BTreeMap<AssetId, u64>,
-    /// The document's revision the assets to copy were last looked for at.
-    copies_looked_for_at: Option<u64>,
-    /// The copies of assets' files in flight: the preview compiles once they
+    /// at (`project::files_to_bring_in`).
+    brought_in_assets: BTreeMap<AssetId, u64>,
+    /// The document's revision the assets to bring in were last looked for at.
+    bring_ins_looked_for_at: Option<u64>,
+    /// The assets' files being brought in: the preview compiles once they
     /// landed, rather than report as missing a file still on its way.
     // TODO(Assets) show a node whose file is on its way as loading, and
     // compile meanwhile: a big file copied in holds every edit's preview
     // until it lands.
-    copying_assets: Vec<tasks::TaskHandle<()>>,
+    bringing_in_assets: Vec<tasks::TaskHandle<()>>,
     /// Which scenes' origins hold a newer version, and which files the
     /// project misses.
     origins: Origins,
@@ -439,9 +439,9 @@ impl EditorState {
             server,
             node_graph: NodeGraphState::new(),
             last_compiled: None,
-            copied_assets: BTreeMap::new(),
-            copies_looked_for_at: None,
-            copying_assets: Vec::new(),
+            brought_in_assets: BTreeMap::new(),
+            bring_ins_looked_for_at: None,
+            bringing_in_assets: Vec::new(),
             large_import: None,
             cleanup: None,
             origins: Origins::default(),

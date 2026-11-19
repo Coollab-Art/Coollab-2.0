@@ -112,21 +112,16 @@ fn require_bundle_pin(
     let Some(placed) = ctx.document.node(node) else {
         return require_nodes(ctx, [&node]);
     };
-    match placed.payload.pin_at(side, pin) {
+    match placed.payload.pin_type_at(side, pin) {
         None => Availability::Unavailable {
             reason: format!(
-                "node {node} draws no {} pin \"{pin}\" - split the Bundle holding it first",
-                match side {
-                    Side::Input => "input",
-                    Side::Output => "output",
-                }
+                "node {node} draws no {side} pin \"{pin}\" - split the Bundle holding it first"
             ),
         },
-        Some(drawn) if !matches!(drawn.slot_type, SlotType::Bundle { .. }) => {
+        Some(slot_type) if !matches!(slot_type, SlotType::Bundle { .. }) => {
             Availability::Unavailable {
                 reason: format!(
-                    "pin \"{pin}\" is a {}, not a Bundle: only a Bundle has members",
-                    drawn.slot_type
+                    "pin \"{pin}\" is a {slot_type}, not a Bundle: only a Bundle has members"
                 ),
             }
         }

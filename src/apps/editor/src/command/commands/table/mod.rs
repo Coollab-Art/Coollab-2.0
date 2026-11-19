@@ -27,48 +27,76 @@ pub use set_column::SetColumn;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Asset, AssetFile, AssetId, Document, Edit, SceneId};
 use coollab_scenes::FileSource;
-use slots::SlotId;
-use table::{ColumnDeclaration, CsvCells, TableSource};
-use utils::{Result, internal_error};
+use slots::{SlotId, TypeKind};
+use table::{COLUMN_KINDS, ColumnDeclaration, CsvCells, TableSource};
+use utils::{Error, OptionExt, Result, internal_error, user_error};
 
-/// The table at `scene`, and the asset holding its rows; why not, when it is
-/// not one.
-pub fn table_of(
-    document: &Document,
-    scene: SceneId,
-) -> std::result::Result<(&TableSource<AssetId>, &Asset), String> {
+// TODO(Tables) every row edit parses the whole CSV text and writes it whole,
+// and so do `row_count` in `availability`, a drag in a number cell (one
+// `table.set_cell` per frame) and the Table tab, again on every revision:
+// all on the UI thread. The per-cell CRDT storage that replaces the CSV
+// text (vault `Tables.md`) edits one cell at a time, which removes them all.
+
+/// The table at `scene`, and the asset holding its rows.
+pub fn table_of(document: &Document, scene: SceneId) -> Result<(&TableSource<AssetId>, &Asset)> {
     let Some(source) = document.scene(scene).map(|scene| scene.file_source()) else {
-        return Err(format!("scene {scene} is no longer in the project"));
+        return Err(user_error!("scene {scene} is no longer in the project")
+            .fix("pick another table: someone may have removed this one"));
     };
     let Some(FileSource::Table(table)) = source else {
-        return Err(format!("scene {scene} is not a table"));
+        return Err(user_error!("scene {scene} is not a table").fix("pick a table's scene"));
     };
     let asset = document
         .asset(table.rows)
-        .ok_or_else(|| format!("the rows of table {scene} are not in the project"))?;
+        .with_internal_context(|| format!("the rows of table {scene} are not in the project"))?;
     Ok((table, asset))
 }
 
 /// The table at `scene` with the text of its rows, when the document holds
-/// them; why not otherwise.
+/// them.
 pub fn authored_table(
     document: &Document,
     scene: SceneId,
-) -> std::result::Result<(&TableSource<AssetId>, &str), String> {
+) -> Result<(&TableSource<AssetId>, &str)> {
     let (table, asset) = table_of(document, scene)?;
     match &asset.file {
         AssetFile::Authored { text, .. } => Ok((table, text)),
-        AssetFile::Stored { .. } | AssetFile::Linked { .. } => Err(format!(
-            "the rows of table {scene} are in a file: run `table.make_editable` first"
-        )),
+        AssetFile::Stored { .. } | AssetFile::Linked { .. } => {
+            Err(user_error!("the rows of table {scene} are in a file")
+                .fix("run `table.make_editable` first"))
+        }
     }
+}
+
+/// `error` as why a command cannot run now: what is wrong, then what to do.
+fn unavailable(error: &Error) -> Availability {
+    let mut reason = error.to_string();
+    for fix in error.fixes() {
+        reason.push_str(" - ");
+        reason.push_str(fix);
+    }
+    Availability::Unavailable { reason }
 }
 
 /// Available while `scene` is a table whose rows the document holds.
 fn require_authored_table(ctx: &CommandContext, scene: SceneId) -> Availability {
     match authored_table(ctx.document, scene) {
         Ok(_) => Availability::Available,
-        Err(reason) => Availability::Unavailable { reason },
+        Err(error) => unavailable(&error),
+    }
+}
+
+/// Available while `scene` is a table whose rows are in a file, which
+/// `table.make_editable` makes the document hold.
+fn require_rows_in_file(ctx: &CommandContext, scene: SceneId) -> Availability {
+    match table_of(ctx.document, scene) {
+        Ok((_, asset)) if matches!(asset.file, AssetFile::Authored { .. }) => {
+            Availability::Unavailable {
+                reason: format!("the rows of table {scene} are editable already"),
+            }
+        }
+        Ok(_) => Availability::Available,
+        Err(error) => unavailable(&error),
     }
 }
 
@@ -82,7 +110,7 @@ fn require_column(ctx: &CommandContext, scene: SceneId, column: &SlotId) -> Avai
         Ok(_) => Availability::Unavailable {
             reason: format!("table {scene} has no column `{column}`"),
         },
-        Err(reason) => Availability::Unavailable { reason },
+        Err(error) => unavailable(&error),
     }
 }
 
@@ -94,17 +122,26 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
         Ok(count) => Availability::Unavailable {
             reason: format!("table {scene} has {count} rows, no row {row}"),
         },
-        Err(reason) => Availability::Unavailable { reason },
+        Err(error) => unavailable(&error),
     }
 }
 
-/// How many rows the table at `scene` has, when the document holds them;
-/// why not otherwise.
-fn row_count(document: &Document, scene: SceneId) -> std::result::Result<usize, String> {
+/// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]).
+fn require_column_kind(kind: TypeKind) -> Availability {
+    match COLUMN_KINDS.contains(&kind) {
+        true => Availability::Available,
+        false => Availability::Unavailable {
+            reason: format!(
+                "a column cannot be declared as {kind:?}: declare it as one of {COLUMN_KINDS:?}"
+            ),
+        },
+    }
+}
+
+/// How many rows the table at `scene` has, when the document holds them.
+fn row_count(document: &Document, scene: SceneId) -> Result<usize> {
     let (_, text) = authored_table(document, scene)?;
-    CsvCells::parse(text.as_bytes())
-        .map(|cells| cells.rows().len())
-        .map_err(|error| format!("the rows of table {scene} do not read: {error}"))
+    Ok(CsvCells::parse(text.as_bytes())?.rows().len())
 }
 
 /// Rewrites the rows of the table at `scene` as `edit` changes them, given
@@ -114,8 +151,7 @@ fn edit_rows(
     scene: SceneId,
     edit: impl FnOnce(&mut CsvCells, &[ColumnDeclaration]) -> Result<()>,
 ) -> Result<()> {
-    let (table, text) =
-        authored_table(ctx.document, scene).map_err(|reason| internal_error!("{reason}"))?;
+    let (table, text) = authored_table(ctx.document, scene)?;
     let mut cells = CsvCells::parse(text.as_bytes())?;
     edit(&mut cells, &table.columns)?;
     write_rows(ctx, table.rows, &cells)
@@ -126,7 +162,7 @@ fn write_rows(ctx: &mut CommandContext, id: AssetId, cells: &CsvCells) -> Result
     let mut asset = ctx
         .document
         .asset(id)
-        .ok_or_else(|| internal_error!("writing the rows of asset {id}, which is not there"))?
+        .with_internal_context(|| format!("writing the rows of asset {id}, which is not there"))?
         .clone();
     let AssetFile::Authored { text, .. } = &mut asset.file else {
         return Err(internal_error!(
@@ -140,13 +176,17 @@ fn write_rows(ctx: &mut CommandContext, id: AssetId, cells: &CsvCells) -> Result
 
 /// The columns of the table at `scene`, and with them its rows, changed as
 /// `edit` says: what recompiles it.
+// TODO(Tables) the rows and the schema change apart: the rows' file is
+// written first, and the module compiled from the old schema reads it by
+// version before the new one is compiled, failing on a column it no longer
+// finds (a passing Render error: `tests::tables::a_column_added_changes_the_schema`
+// fails on it). The per-cell CRDT storage keeps both in one place.
 fn edit_columns(
     ctx: &mut CommandContext,
     scene: SceneId,
     edit: impl FnOnce(&mut Vec<ColumnDeclaration>, &mut CsvCells) -> Result<()>,
 ) -> Result<()> {
-    let (table, text) =
-        authored_table(ctx.document, scene).map_err(|reason| internal_error!("{reason}"))?;
+    let (table, text) = authored_table(ctx.document, scene)?;
     let mut table = table.clone();
     let mut cells = CsvCells::parse(text.as_bytes())?;
     edit(&mut table.columns, &mut cells)?;

@@ -526,7 +526,7 @@ mod tests {
             .node(post)
             .unwrap()
             .payload
-            .input_slots()
+            .scene_inputs()
             .map(|pin| pin.contract.id.as_str())
             .collect();
         assert_eq!(names, vec!["input_image"]);
@@ -604,7 +604,7 @@ mod tests {
                 .node(post)
                 .unwrap()
                 .payload
-                .input_slots()
+                .scene_inputs()
                 .next()
                 .is_some()
         );

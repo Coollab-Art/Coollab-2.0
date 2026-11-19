@@ -2,9 +2,9 @@
 //! back: what a table view edits.
 
 use crate::ColumnDeclaration;
-use runtime::operations::csv_header_ids;
+use runtime::operations::{csv_header_ids, read_csv};
 use slots::{SlotId, TypeKind};
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// The cells of a CSV, as text: each row as long as the header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,33 +15,28 @@ pub struct CsvCells {
 }
 
 impl CsvCells {
-    /// A short row is padded with empty cells; a row longer than the header
-    /// is refused, since writing it back would drop its extra cells.
+    /// Read as the runtime reads a Table's CSV (`read_csv`): cells trimmed,
+    /// a short row padded with empty cells, a row longer than the header
+    /// refused.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
-        let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(bytes);
-        let header: Vec<String> = reader
-            .headers()
-            .context("reading the CSV's header")?
-            .iter()
-            .map(str::to_owned)
-            .collect();
-        let mut rows = Vec::new();
-        for (row_index, record) in reader.records().enumerate() {
-            let row = row_index + 1;
-            let record = record.with_context(|| format!("reading row {row} of the CSV"))?;
-            if record.len() > header.len() {
-                return Err(user_error!(
-                    "row {row} of the CSV has {} cells, more than its header's {}",
-                    record.len(),
-                    header.len()
-                )
-                .fix("give the extra cells a header, or remove them"));
-            }
-            let mut cells: Vec<String> = record.iter().map(str::to_owned).collect();
-            cells.resize(header.len(), String::new());
-            rows.push(cells);
-        }
+        let (header, rows) = read_csv(bytes)?;
+        let header = header.iter().map(str::to_owned).collect();
+        let rows = rows
+            .map(|row| Ok(row?.iter().map(str::to_owned).collect()))
+            .collect::<Result<_>>()?;
         Ok(Self { header, rows })
+    }
+
+    /// The same cells, each column headed by its id ([`csv_header_ids`])
+    /// rather than by the text it was found by: what a table the user edits
+    /// holds, so that no edit to one header shifts the id another gives
+    /// (`x`, `X` give `x`, `x_2`, and `X` alone would give `x`).
+    pub fn with_id_headers(self) -> Self {
+        let header = csv_header_ids(self.header.iter().map(String::as_str))
+            .into_iter()
+            .map(|id| id.to_string())
+            .collect();
+        Self { header, ..self }
     }
 
     /// No row, a column per declaration, each headed by its id.
@@ -76,12 +71,12 @@ impl CsvCells {
             .position(|id| id == column)
     }
 
-    fn require_column(&self, column: &SlotId) -> Result<usize> {
+    fn column_index_or_err(&self, column: &SlotId) -> Result<usize> {
         self.column_index(column)
             .with_internal_context(|| format!("the table has no column `{column}`"))
     }
 
-    fn require_row(&self, row: usize) -> Result<()> {
+    fn verify_row(&self, row: usize) -> Result<()> {
         match row < self.rows.len() {
             true => Ok(()),
             false => Err(internal_error!(
@@ -98,14 +93,14 @@ impl CsvCells {
     }
 
     pub fn set_cell(&mut self, row: usize, column: &SlotId, text: String) -> Result<()> {
-        let index = self.require_column(column)?;
-        self.require_row(row)?;
+        let index = self.column_index_or_err(column)?;
+        self.verify_row(row)?;
         self.rows[row][index] = text;
         Ok(())
     }
 
     /// A row at `at` (the end at most), each cell what its column starts at
-    /// ([`ColumnDeclaration::new_cell`]), empty under a header no column
+    /// ([`ColumnDeclaration::initial_cell_text`]), empty under a header no column
     /// reads.
     pub fn insert_row(&mut self, at: usize, columns: &[ColumnDeclaration]) -> Result<()> {
         if at > self.rows.len() {
@@ -117,7 +112,7 @@ impl CsvCells {
         let mut row = vec![String::new(); self.header.len()];
         for column in columns {
             if let Some(index) = self.column_index(&column.id) {
-                row[index] = column.new_cell().to_owned();
+                row[index] = column.initial_cell_text().to_owned();
             }
         }
         self.rows.insert(at, row);
@@ -125,7 +120,7 @@ impl CsvCells {
     }
 
     pub fn remove_row(&mut self, row: usize) -> Result<()> {
-        self.require_row(row)?;
+        self.verify_row(row)?;
         self.rows.remove(row);
         Ok(())
     }
@@ -141,13 +136,13 @@ impl CsvCells {
         }
         self.header.push(column.id.to_string());
         for row in &mut self.rows {
-            row.push(column.new_cell().to_owned());
+            row.push(column.initial_cell_text().to_owned());
         }
         Ok(())
     }
 
     pub fn remove_column(&mut self, column: &SlotId) -> Result<()> {
-        let index = self.require_column(column)?;
+        let index = self.column_index_or_err(column)?;
         self.header.remove(index);
         for row in &mut self.rows {
             row.remove(index);
@@ -163,15 +158,15 @@ impl CsvCells {
         if self.column_index(to).is_some() {
             return Err(internal_error!("the table has a column `{to}` already"));
         }
-        let index = self.require_column(from)?;
+        let index = self.column_index_or_err(from)?;
         self.header[index] = to.to_string();
         Ok(())
     }
 }
 
 impl ColumnDeclaration {
-    /// What a cell of a new row starts at: a number column's 0.
-    pub fn new_cell(&self) -> &'static str {
+    /// What a cell of a new row or column starts at: a number column's 0.
+    pub fn initial_cell_text(&self) -> &'static str {
         match self.kind {
             TypeKind::Number | TypeKind::Integer => "0",
             _ => "",
@@ -218,6 +213,26 @@ mod tests {
         assert_eq!(table.cell(0, &id("count")), Some("2"));
     }
 
+    /// Removing or renaming a column never changes the id another column
+    /// is found by, even two whose headers once normalized alike.
+    #[test]
+    fn with_id_headers_no_edit_shifts_another_columns_id() {
+        let mut table = cells("x,X\n1,2\n").with_id_headers();
+        table.remove_column(&id("x")).unwrap();
+        assert_eq!(table.cell(0, &id("x_2")), Some("2"));
+
+        let mut table = cells("x,X\n1,2\n").with_id_headers();
+        table.rename_column(&id("x"), &id("size")).unwrap();
+        assert_eq!(table.cell(0, &id("x_2")), Some("2"));
+        assert_eq!(table.cell(0, &id("size")), Some("1"));
+    }
+
+    /// The editor reads a cell as the runtime does.
+    #[test]
+    fn cells_are_trimmed() {
+        assert_eq!(cells(" x \n 1 \n").cell(0, &id("x")), Some("1"));
+    }
+
     #[test]
     fn a_short_row_is_padded_and_a_long_one_refused() {
         assert_eq!(cells("x,y\n1\n").cell(0, &id("y")), Some(""));
@@ -225,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_row_starts_at_each_columns_new_cell() {
+    fn a_new_row_starts_at_each_columns_initial_cell_text() {
         let columns = [
             column("x", TypeKind::Number),
             column("word", TypeKind::Text),

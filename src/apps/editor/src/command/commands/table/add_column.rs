@@ -1,4 +1,4 @@
-use super::{authored_table, edit_columns};
+use super::{authored_table, edit_columns, require_column_kind, unavailable};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +19,7 @@ pub struct AddColumn {
     /// The column's id, which its header in the CSV is.
     #[schemars(with = "String")]
     pub column: SlotId,
-    /// `"Number"`, `"Integer"` or `"Text"`.
+    /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"` or `"Text"`.
     #[schemars(with = "String")]
     pub kind: TypeKind,
 }
@@ -41,6 +41,9 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
+        if let unavailable @ Availability::Unavailable { .. } = require_column_kind(self.kind) {
+            return unavailable;
+        }
         match authored_table(ctx.document, self.scene) {
             Ok((table, _)) if table.columns.iter().any(|column| column.id == self.column) => {
                 Availability::Unavailable {
@@ -51,7 +54,7 @@ impl Command for AddColumn {
                 }
             }
             Ok(_) => Availability::Available,
-            Err(reason) => Availability::Unavailable { reason },
+            Err(error) => unavailable(&error),
         }
     }
 

@@ -2,7 +2,7 @@
 //! unit's flat, executable `Function`, and the functions it calls. Each IR
 //! node lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
-//! variable, or one of the function's *parameters* (`DtnParameter`,
+//! variable, or one of the function's *parameters* (`DtnParameterDyn`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
 //! *parts*, the operands of its simple leaves (`SlotType::leaves`), a Bundle
 //! parameter, output or call argument to one per part. What the unit calls -
@@ -190,7 +190,7 @@ impl OpOutputs {
             return OpOutputs::OnePartEach { count: specs.len() };
         }
         OpOutputs::Parts(
-            leaf_ranges(specs.iter().map(|spec| leaf_count(&spec.data_type))).collect(),
+            leaf_ranges(specs.iter().map(|spec| spec.data_type.part_count())).collect(),
         )
     }
 
@@ -252,10 +252,6 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
             vec![data_type.clone()]
         }
     }
-}
-
-fn leaf_count(data_type: &DataType) -> usize {
-    data_type.as_slot().map_or(1, SlotType::leaf_count)
 }
 
 impl Codegen<'_> {

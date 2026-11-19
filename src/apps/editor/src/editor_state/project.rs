@@ -81,8 +81,8 @@ impl EditorState {
         // Its first compile takes no state from the other project's, and
         // happens even when the same project is opened again.
         self.drop_simulation();
-        self.copied_assets.clear();
-        self.copies_looked_for_at = None;
+        self.brought_in_assets.clear();
+        self.bring_ins_looked_for_at = None;
         self.project_watch = None;
         self.watch_looked_for_at = None;
         self.origins = Origins::default();

@@ -8,7 +8,7 @@ use crate::command::CommandOutput;
 use crate::editor_state::{GpuLane, first_image, role_values};
 use crate::files;
 use crate::preview::encode_png;
-use runtime::{Await, AwaitedEvaluation, PendingReadback};
+use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
 use slots::Encoding;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -36,7 +36,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
         let date = date.clone();
         let rendered = task
             .gpu(
-                move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingReadback>> {
+                move |lane: &mut GpuLane| -> Result<AwaitedEvaluation<PendingImageReadback>> {
                     let clock = lane.clock.last;
                     let GpuLane {
                         runtime,
@@ -84,7 +84,7 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
 }
 
 /// Awaits a readback already submitted, then encodes it on the Cpu lane.
-async fn png_from_readback(task: &TaskContext, readback: PendingReadback) -> Result<Vec<u8>> {
+async fn png_from_readback(task: &TaskContext, readback: PendingImageReadback) -> Result<Vec<u8>> {
     task.progress().set_status("reading back");
     let pixels = readback.await?;
     task.progress().advance(1);
@@ -216,7 +216,7 @@ impl Task for ExportPng {
 /// a size. Time is not stepped: a rendered frame shows the frame of the
 /// preview's clock it shows.
 pub enum GraphPng {
-    LastFrame(PendingReadback),
+    LastFrame(PendingImageReadback),
     Render { size: ImageSize },
 }
 
@@ -303,12 +303,12 @@ impl Task for GraphPng {
 /// whose readback the paint submits through the [`WindowCaptureSender`].
 #[derive(Debug)]
 pub struct WindowCapture {
-    readback: oneshot::Receiver<Result<PendingReadback>>,
+    readback: oneshot::Receiver<Result<PendingImageReadback>>,
 }
 
 /// What the paint answers a [`WindowCapture`] through.
 #[derive(Debug)]
-pub struct WindowCaptureSender(oneshot::Sender<Result<PendingReadback>>);
+pub struct WindowCaptureSender(oneshot::Sender<Result<PendingImageReadback>>);
 
 impl WindowCapture {
     pub fn new() -> (Self, WindowCaptureSender) {
@@ -323,7 +323,7 @@ impl WindowCaptureSender {
         self.0.is_closed()
     }
 
-    pub fn send(self, readback: Result<PendingReadback>) {
+    pub fn send(self, readback: Result<PendingImageReadback>) {
         // An abandoned capture has nobody to reach, which is fine.
         let _ = self.0.send(readback);
     }

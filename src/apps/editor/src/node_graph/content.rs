@@ -70,7 +70,7 @@ impl NodeContent for GraphContent<'_> {
         node.input_pins()
             .into_iter()
             .map(|pin| InputSpec {
-                id: pin.input_id(),
+                id: pin.id,
                 label: match pin.is_split {
                     true => format!("{} (rest)", pin.label),
                     false => pin.label.clone(),
@@ -85,7 +85,7 @@ impl NodeContent for GraphContent<'_> {
         node.output_pins()
             .into_iter()
             .map(|pin| OutputSpec {
-                id: pin.output_id(),
+                id: pin.id,
                 color: pin_color_for(&pin.slot_type),
                 label: pin.label,
             })

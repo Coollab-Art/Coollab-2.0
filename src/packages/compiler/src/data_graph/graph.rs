@@ -5,9 +5,8 @@ use crate::pin::{
     StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{connect_role_inputs, role_input};
-use runtime::operations::prelude::DataType;
-use runtime::operations::prelude::{DtyImageSize, WithDataType};
-use slots::{InheritedRole, SlotType};
+use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
+use slots::InheritedRole;
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt};
 
@@ -23,7 +22,7 @@ use utils::{Error, OptionExt, Result, ResultExt};
 #[derive(Debug, Clone, Default, DataNode)]
 pub struct DataGraph {
     nodes: Vec<Box<dyn ErasedDataNode>>,
-    /// Named input pins the parent feeds. `DtnParameter` nodes inside the body
+    /// Named input pins the parent feeds. `DtnParameterDyn` nodes inside the body
     /// read them by index; a pin's `from` (set by the parent) is the external
     /// producer.
     // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but a
@@ -105,7 +104,7 @@ impl DataGraph {
         outputs
     }
 
-    /// Add a named, typed input pin, plus the `DtnParameter` source node that
+    /// Add a named, typed input pin, plus the `DtnParameterDyn` source node that
     /// reads it from inside the body - returning that source's producer. From
     /// outside, the parent connects the pin by name like any other node's.
     pub fn add_parameter<T: WithDataType + StaticPinKind + 'static>(
@@ -123,13 +122,15 @@ impl DataGraph {
         data_type: DataType,
     ) -> OutputPin<TypedAtConstruction> {
         // Numbered by parts, as a call passes its arguments.
-        let index = part_count(&self.parameters);
-        let position = self.parameters.len();
+        let first_part = part_count(&self.parameters);
+        let parameter_position = self.parameters.len();
         self.parameters
             .push(InputPin::new_typed(name, data_type.clone()));
-        let producer = self.add_node(DtnParameterDyn::new(index, data_type));
-        self.parameter_nodes
-            .insert(producer.address.node, ParameterRef::Positional(position));
+        let producer = self.add_node(DtnParameterDyn::new(first_part, data_type));
+        self.parameter_nodes.insert(
+            producer.address.node,
+            ParameterRef::Positional(parameter_position),
+        );
         producer
     }
 
@@ -247,9 +248,12 @@ impl DataGraph {
                     // Numbered by parts, as a call passes its arguments: a
                     // Bundle parameter before it is as many parameters as
                     // it has parts.
-                    let index = part_count(parameters)
-                        + part_count(role_parameters.get(..position).unwrap_or_default());
-                    let mut parameter = DtnParameterDyn::new(index, pin.data_type());
+                    let role_parameters_before =
+                        role_parameters.get(..position).with_internal_context(|| {
+                            format!("the graph has no role parameter {position}")
+                        })?;
+                    let first_part = part_count(parameters) + part_count(role_parameters_before);
+                    let mut parameter = DtnParameterDyn::new(first_part, pin.data_type());
                     parameter.role = pin.role.clone();
                     node = Box::new(parameter);
                 }
@@ -335,11 +339,9 @@ impl TypedDataNode for DataGraph {
     }
 }
 
-/// How many parameters `pins` are once flattened: one per simple part of each.
+/// How many parameters `pins` are once flattened (`DataType::part_count`).
 fn part_count(pins: &[InputPin<TypedAtConstruction>]) -> usize {
-    pins.iter()
-        .map(|pin| pin.data_type().as_slot().map_or(1, SlotType::leaf_count))
-        .sum()
+    pins.iter().map(|pin| pin.data_type().part_count()).sum()
 }
 
 #[cfg(test)]

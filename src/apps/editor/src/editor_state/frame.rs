@@ -127,10 +127,11 @@ impl EditorState {
             self.end_session();
         }
         self.refresh_origins();
-        self.copy_asset_files();
+        self.bring_in_asset_files();
         let compile_key = self.compile_key();
-        self.copying_assets.retain(|copy| !copy.is_finished());
-        if self.last_compiled != Some(compile_key) && self.copying_assets.is_empty() {
+        self.bringing_in_assets
+            .retain(|bring_in| !bring_in.is_finished());
+        if self.last_compiled != Some(compile_key) && self.bringing_in_assets.is_empty() {
             if LOG_RECOMPILES.is_on() {
                 tracing::info!(
                     "recompiling the preview - changed: {}",

@@ -193,10 +193,16 @@ struct WatchedAsset {
     id: AssetId,
     /// Where the project reads it.
     path: PathBuf,
-    /// Where a stored one is copied in from, which brings it back if it goes.
-    copy_from: Option<PathBuf>,
-    /// Whether the document holds its bytes, which bring it back if it goes.
-    is_authored: bool,
+    comes_back: ComesBack,
+}
+
+/// How an asset's file comes back if it goes.
+enum ComesBack {
+    /// A stored one is copied in again from there.
+    CopyFrom(PathBuf),
+    /// The document holds its bytes: written again.
+    Authored,
+    Nowhere,
 }
 
 /// What the files of the project in `folder` are, for a check of those of
@@ -230,8 +236,13 @@ pub fn gather(
         .map(|(id, asset)| WatchedAsset {
             id: *id,
             path: folder.join(asset.path(*id)),
-            copy_from: asset.copy_from.clone(),
-            is_authored: matches!(asset.file, AssetFile::Authored { .. }),
+            comes_back: match (&asset.file, &asset.copy_from) {
+                (AssetFile::Authored { .. }, _) => ComesBack::Authored,
+                (AssetFile::Stored { .. } | AssetFile::Linked { .. }, Some(copy_from)) => {
+                    ComesBack::CopyFrom(copy_from.clone())
+                }
+                (AssetFile::Stored { .. } | AssetFile::Linked { .. }, None) => ComesBack::Nowhere,
+            },
         })
         .collect();
     let followed = read
@@ -342,12 +353,15 @@ fn check(check: Check) -> Found {
         if asset.path.is_file() {
             continue;
         }
-        match asset.copy_from {
-            _ if asset.is_authored => found.lost.push(asset.id),
-            Some(copy_from) if copy_from.is_file() => found.lost.push(asset.id),
-            _ => {
-                found.missing.insert(asset.id);
-            }
+        let comes_back = match asset.comes_back {
+            ComesBack::Authored => true,
+            ComesBack::CopyFrom(copy_from) => copy_from.is_file(),
+            ComesBack::Nowhere => false,
+        };
+        if comes_back {
+            found.lost.push(asset.id);
+        } else {
+            found.missing.insert(asset.id);
         }
     }
     found

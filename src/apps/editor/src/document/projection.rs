@@ -347,14 +347,14 @@ impl Document {
                         .nodes()
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
-                            let pin_values =
+                            let pin_values_and_split_pins =
                                 format!("{:?} {:?}", payload.pin_values, payload.split_pins);
                             let has_interface = payload.interface.is_some();
                             (
                                 node,
                                 shown.pos,
                                 payload.authored.clone(),
-                                pin_values,
+                                pin_values_and_split_pins,
                                 has_interface,
                             )
                         })

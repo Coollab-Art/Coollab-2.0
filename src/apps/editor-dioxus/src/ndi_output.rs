@@ -1,6 +1,6 @@
 // See `63-NDI Output.md`.
 use runtime::ndi::{NdiLibrary, NdiSender};
-use runtime::{ImageData, PendingReadback, ReadbackData, Runtime};
+use runtime::{ImageData, PendingImageReadback, ReadbackData, Runtime};
 use runtime_desc::output_configuration::{OutputConfig, OutputId, OutputKind};
 use runtime_desc::prelude::{InterpolationFilter, ResizeBehaviour, ResizePlacement};
 use std::sync::mpsc;
@@ -126,7 +126,7 @@ fn run_ndi_thread(
     let mut name = initial_name;
     let mut render_size = initial_render_size;
     let mut framerate = initial_framerate;
-    let mut pending_readback: Option<PendingReadback> = None;
+    let mut pending_readback: Option<PendingImageReadback> = None;
 
     let (mut frame_rate_numerator, mut frame_rate_denominator) = fps_to_fraction(framerate);
 

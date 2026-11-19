@@ -15,7 +15,7 @@ mod sessions;
 mod shared_files;
 mod switch;
 
-pub use asset_files::{CopyAssetFiles, files_to_copy};
+pub use asset_files::{BringInAssetFiles, files_to_bring_in};
 pub use folder::{MANIFEST, Manifest, Opened, session};
 pub use import::{ImportMode, Imported, ImportedContent, PlaceAt};
 #[cfg(not(target_arch = "wasm32"))]

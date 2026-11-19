@@ -15,7 +15,7 @@ use compiler::compile_unit;
 use compiler::data_graph::DataGraph;
 use compiler::ir::DtnConstant;
 use compiler::table::DtnLoadCsv;
-use runtime::operations::{Module, csv_cell_encoding, csv_header_ids};
+use runtime::operations::{Module, csv_cell_encoding, csv_header_ids, read_csv};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
@@ -28,8 +28,8 @@ use strum::IntoEnumIterator;
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt, internal_error};
 
-/// The name the rows' file goes by, for a caller matching files by name
-/// across two sources.
+/// The name the rows' file goes by in `files_by_name` and `try_map_files`,
+/// the same in every table source.
 const ROWS_FILE_KEY: &str = "rows";
 
 /// A Table's schema and its rows, located as its holder locates them.
@@ -57,6 +57,11 @@ pub struct ColumnDeclaration {
     // view in place of its kind: `ValueMetadata` is neither `Eq` nor `Hash`,
     // which a source must be.
 }
+
+/// The kinds a column can be declared as. Only the number ones load yet
+/// (`csv_cell_encoding`): a text column is left out of the Table, with a
+/// warning.
+pub const COLUMN_KINDS: [TypeKind; 3] = [TypeKind::Number, TypeKind::Integer, TypeKind::Text];
 
 impl<Location> TableSource<Location> {
     /// Its one file, by name.
@@ -174,33 +179,24 @@ impl SceneFormat for TableSource<FileOnDisk> {
 /// Text otherwise, and the element role whose name a header gives
 /// (`position`, `color`...).
 fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
-    let mut reader = csv::ReaderBuilder::new()
-        .trim(csv::Trim::All)
-        .flexible(true)
-        .from_reader(bytes);
-    let headers = reader
-        .headers()
-        .context("reading the CSV's header")?
-        .clone();
-    let mut all_numbers = vec![true; headers.len()];
-    for (row_index, record) in reader.records().enumerate() {
-        let record = record.with_context(|| format!("reading row {} of the CSV", row_index + 1))?;
-        for (index, all_numbers) in all_numbers.iter_mut().enumerate() {
-            *all_numbers &= record
-                .get(index)
-                .is_some_and(|cell| cell.parse::<f64>().is_ok());
+    let (headers, rows) = read_csv(bytes)?;
+    let mut is_numeric_column = vec![true; headers.len()];
+    for record in rows {
+        let record = record?;
+        for (cell, is_numeric) in record.iter().zip(&mut is_numeric_column) {
+            *is_numeric &= cell.parse::<f64>().is_ok();
         }
     }
     Ok(csv_header_ids(&headers)
         .into_iter()
         .zip(&headers)
-        .zip(all_numbers)
-        .map(|((id, header), all_numbers)| ColumnDeclaration {
+        .zip(is_numeric_column)
+        .map(|((id, header), is_numeric)| ColumnDeclaration {
             role: ElementRole::iter()
                 .find(|role| role.slot_id() == id)
                 .map(Role::Element),
             label: (header != id.as_str()).then(|| header.to_owned()),
-            kind: if all_numbers {
+            kind: if is_numeric {
                 TypeKind::Number
             } else {
                 TypeKind::Text

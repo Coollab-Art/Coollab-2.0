@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PortableScene, SceneId,
-    SplitPin, store,
+    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PinAddress, PortableScene,
+    SceneId, store,
 };
 use coollab_scenes::FileSource;
 use egui::Pos2;
@@ -123,7 +123,7 @@ pub enum Edit {
     /// pins. The wires into or out of its members are separate edits.
     SetSplit {
         id: NodeId,
-        pin: SplitPin,
+        pin: PinAddress,
         split: bool,
     },
 }

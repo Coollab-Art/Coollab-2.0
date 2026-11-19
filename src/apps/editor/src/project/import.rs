@@ -132,7 +132,7 @@ pub fn large(candidates: &[Candidate], limit_in_bytes: u64) -> Vec<PathBuf> {
 #[cfg(not(target_arch = "wasm32"))]
 /// Brings each candidate into the project in `folder`: an ISF read with the
 /// files it reads, an image hashed, both copied in afterwards like a library
-/// entry's files (`CopyAssetFiles`) - or for an image bigger than
+/// entry's files (`BringInAssetFiles`) - or for an image bigger than
 /// `limit_in_bytes`, moved in now or linked, as `large_files` says. An error
 /// for each that could not be, once all were tried.
 pub fn import(

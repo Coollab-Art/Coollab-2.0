@@ -13,7 +13,7 @@ pub const ASSETS_FOLDER: &str = "assets";
 pub struct Asset {
     pub file: AssetFile,
     /// Where its bytes are copied in from while the project lacks them
-    /// (`project::CopyAssetFiles`): the user's file, the library's, the
+    /// (`project::BringInAssetFiles`): the user's file, the library's, the
     /// project it was pasted from. `None` once moved in, or for a link. What
     /// the scene came from - and updates from - is its scene's origin.
     pub copy_from: Option<PathBuf>,
@@ -41,7 +41,7 @@ pub enum AssetFile {
     /// Authored in the editor - a table's rows - so the document holds its
     /// bytes, as `text`: an edit to it is undone and synced like any other,
     /// and the editor writes it into [`ASSETS_FOLDER`] under its id
-    /// (`project::CopyAssetFiles`). It has no content hash, so the runtime
+    /// (`project::BringInAssetFiles`). It has no content hash, so the runtime
     /// reads its file by version: a change to it reaches what reads it with
     /// no recompile (`246-File Versions.md`).
     Authored { extension: String, text: String },

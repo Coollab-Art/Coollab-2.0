@@ -70,6 +70,9 @@ pub enum StatusKey {
     /// A file of the project is nowhere: one status per file, on every node
     /// using it.
     MissingFile(AssetId),
+    /// The rows of a table the Table tab showed do not read: on the node
+    /// it showed the table of.
+    TableRows(SceneId),
     /// The file the scene came from cannot be read, so its updates are not
     /// offered: on every node running it.
     Origin(SceneId),

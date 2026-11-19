@@ -3,7 +3,7 @@
 //!
 //! A *slot* is one of the scene's inputs or outputs; a *pin* is what the
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
-//! split, drawn under it (`SplitPin`).
+//! split, drawn under it (`PinAddress`).
 
 use super::{NodeId, SceneId};
 use compiler::variable_id_of_unwired_pin;
@@ -11,7 +11,9 @@ use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
-use slots::{ArchetypePart, InputSlot, Interface, OutputSlot, Role, Side, SlotPath, SlotType};
+use slots::{
+    ArchetypePart, InputSlot, Interface, OutputSlot, Role, Side, SlotId, SlotPath, SlotType,
+};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -34,7 +36,7 @@ pub struct GraphNode {
     /// under it. Beside `authored`, in a map of its own in the document, so
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
-    pub(super) split_pins: BTreeSet<SplitPin>,
+    pub(super) split_pins: BTreeSet<PinAddress>,
     /// The slots of the scene it places. Derived, never edited: taken from
     /// the same `CallableScene` compilation places, so the pins drawn and the
     /// pins compiled cannot disagree. `None` while the scene is missing or
@@ -78,7 +80,8 @@ pub struct SceneNode {
     pub scene: SceneId,
 }
 
-/// A Bundle pin split into its members' pins, drawn under it. A split input
+/// Which pin of a node: its side and its path. In `GraphNode::split_pins`,
+/// a Bundle pin split into its members' pins, drawn under it. A split input
 /// takes each member from the wire into that member's pin, the others from
 /// the wire into its own pin, its *rest*; a split output still gives the
 /// whole Bundle from its own pin. A member that is a Bundle splits again.
@@ -95,17 +98,17 @@ pub struct SceneNode {
     schemars::JsonSchema,
 )]
 #[serde(deny_unknown_fields)]
-pub struct SplitPin {
+pub struct PinAddress {
     pub side: Side,
     /// `transform`, or a member of it: `transform.position`.
     #[schemars(with = "String")]
     pub path: SlotPath,
 }
 
-impl SplitPin {
+impl PinAddress {
     /// What the document keys it by: `input:transform.position`.
     pub fn key(&self) -> String {
-        format!("{}:{}", side_name(self.side), self.path)
+        format!("{}:{}", self.side, self.path)
     }
 
     /// What [`Self::key`] wrote.
@@ -113,9 +116,9 @@ impl SplitPin {
         let (side, path) = key
             .split_once(':')
             .internal_context("a split pin in the document is not keyed by its side")?;
-        let side = [Side::Input, Side::Output]
+        let side = Side::ALL
             .into_iter()
-            .find(|candidate| side_name(*candidate) == side)
+            .find(|candidate| candidate.as_str() == side)
             .with_internal_context(|| format!("'{side}' is no side of a node"))?;
         Ok(Self {
             side,
@@ -124,33 +127,19 @@ impl SplitPin {
     }
 }
 
-fn side_name(side: Side) -> &'static str {
-    match side {
-        Side::Input => "input",
-        Side::Output => "output",
-    }
-}
-
 /// A pin the canvas draws: one of its scene's slots, or a member of one the
-/// user split, at any depth, drawn under it.
+/// user split, at any depth, drawn under it. `Id` is its side's id,
+/// `InputId` or `OutputId`, so an input pin has no output id to mistake.
 #[derive(Clone, Debug)]
-pub struct Pin {
+pub struct Pin<Id> {
+    /// The hash of `path` ([`input_id`], [`output_id`]).
+    pub id: Id,
     pub path: SlotPath,
     pub slot_type: SlotType,
     /// The slot's label, then the members leading to it: `Transform.position`.
     pub label: String,
-    /// Drawn with its members' pins under it - see [`SplitPin`].
+    /// Drawn with its members' pins under it - see [`PinAddress`].
     pub is_split: bool,
-}
-
-impl Pin {
-    pub fn input_id(&self) -> InputId {
-        input_id(&self.path.to_string())
-    }
-
-    pub fn output_id(&self) -> OutputId {
-        output_id(&self.path.to_string())
-    }
 }
 
 impl GraphNode {
@@ -166,7 +155,7 @@ impl GraphNode {
     pub(super) fn without_interface(
         authored: AuthoredNode,
         pin_values: BTreeMap<InputId, Value>,
-        split_pins: BTreeSet<SplitPin>,
+        split_pins: BTreeSet<PinAddress>,
     ) -> Self {
         Self {
             authored,
@@ -208,7 +197,7 @@ impl GraphNode {
         &self.pin_values
     }
 
-    pub fn split_pins(&self) -> &BTreeSet<SplitPin> {
+    pub fn split_pins(&self) -> &BTreeSet<PinAddress> {
         &self.split_pins
     }
 
@@ -256,9 +245,9 @@ impl GraphNode {
         }
     }
 
-    /// The slot with this id - see [`input_id`].
-    pub fn input_slot(&self, input: InputId) -> Option<&InputSlot> {
-        self.input_slots()
+    /// Its scene's input with this id - see [`input_id`].
+    pub fn scene_input(&self, input: InputId) -> Option<&InputSlot> {
+        self.scene_inputs()
             .find(|slot| input_id(slot.contract.id.as_str()) == input)
     }
 
@@ -267,7 +256,7 @@ impl GraphNode {
     /// its caller.
     // TODO(Slots) draw them dimmed, filled from the level above until the user
     // overrides one (the plan's editor step).
-    pub fn input_slots(&self) -> impl Iterator<Item = &InputSlot> {
+    pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
         self.interface
             .iter()
             .flat_map(|interface| interface.inputs.iter())
@@ -275,84 +264,81 @@ impl GraphNode {
     }
 
     /// The outputs of its scene; none while its interface is unknown.
-    pub fn output_slots(&self) -> impl Iterator<Item = &OutputSlot> {
+    pub fn scene_outputs(&self) -> impl Iterator<Item = &OutputSlot> {
         self.interface
             .iter()
             .flat_map(|interface| interface.outputs.iter())
     }
 
-    /// The input pins to draw and wire: [`Self::input_slots`], each split one
-    /// followed by its members' pins.
-    pub fn input_pins(&self) -> Vec<Pin> {
+    /// The input pins to draw and wire: [`Self::scene_inputs`], each split
+    /// one followed by its members' pins.
+    pub fn input_pins(&self) -> Vec<Pin<InputId>> {
         let slots = self
-            .input_slots()
+            .scene_inputs()
             .map(|slot| (&slot.contract.id, slot.label(), slot.contract.slot_type()));
-        self.pins_of(Side::Input, slots)
+        self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()))
     }
 
     /// The output pins to draw and wire, as [`Self::input_pins`].
-    pub fn output_pins(&self) -> Vec<Pin> {
+    pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
         let slots = self
-            .output_slots()
+            .scene_outputs()
             .map(|slot| (&slot.contract.id, slot.label(), slot.contract.slot_type()));
-        self.pins_of(Side::Output, slots)
+        self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
 
-    /// The input pin with this id - see [`Pin::input_id`].
-    pub fn input_pin(&self, input: InputId) -> Option<Pin> {
-        self.input_pins()
-            .into_iter()
-            .find(|pin| pin.input_id() == input)
+    /// The input pin with this id - see [`Pin::id`].
+    // TODO(Editor) builds every pin of the node to find one, once per wire
+    // a caller looks up: keep the pins with the interface instead.
+    pub fn input_pin(&self, input: InputId) -> Option<Pin<InputId>> {
+        self.input_pins().into_iter().find(|pin| pin.id == input)
     }
 
-    pub fn output_pin(&self, output: OutputId) -> Option<Pin> {
-        self.output_pins()
-            .into_iter()
-            .find(|pin| pin.output_id() == output)
+    pub fn output_pin(&self, output: OutputId) -> Option<Pin<OutputId>> {
+        self.output_pins().into_iter().find(|pin| pin.id == output)
     }
 
-    /// The pin at `path` on `side`, if it draws one there.
-    pub fn pin_at(&self, side: Side, path: &SlotPath) -> Option<Pin> {
-        let pins = match side {
-            Side::Input => self.input_pins(),
-            Side::Output => self.output_pins(),
-        };
-        pins.into_iter().find(|pin| &pin.path == path)
+    /// The type of the pin at `path` on `side`, if it draws one there.
+    pub fn pin_type_at(&self, side: Side, path: &SlotPath) -> Option<SlotType> {
+        match side {
+            Side::Input => find_pin_type(self.input_pins(), path),
+            Side::Output => find_pin_type(self.output_pins(), path),
+        }
     }
 
-    fn pins_of<'a>(
+    fn pins_of<'a, Id>(
         &self,
         side: Side,
-        slots: impl Iterator<Item = (&'a slots::SlotId, &'a str, SlotType)>,
-    ) -> Vec<Pin> {
+        slots: impl Iterator<Item = (&'a SlotId, &'a str, SlotType)>,
+        id_of: impl Fn(&SlotPath) -> Id + Copy,
+    ) -> Vec<Pin<Id>> {
         let mut pins = Vec::new();
         for (id, label, slot_type) in slots {
             self.push_pins(
-                side,
-                SlotPath::of_slot(id.clone()),
+                PinAddress {
+                    side,
+                    path: SlotPath::of_slot(id.clone()),
+                },
                 label.to_owned(),
                 slot_type,
+                id_of,
                 &mut pins,
             );
         }
         pins
     }
 
-    /// The pin at `path`, then its members' when it is split, depth first.
-    fn push_pins(
+    /// The pin at `address`, then its members' when it is split, depth first.
+    fn push_pins<Id>(
         &self,
-        side: Side,
-        path: SlotPath,
+        address: PinAddress,
         label: String,
         slot_type: SlotType,
-        pins: &mut Vec<Pin>,
+        id_of: impl Fn(&SlotPath) -> Id + Copy,
+        pins: &mut Vec<Pin<Id>>,
     ) {
-        let split = SplitPin {
-            side,
-            path: path.clone(),
-        };
         let members = match &slot_type {
-            SlotType::Bundle { bundle, optional } if self.split_pins.contains(&split) => bundle
+            SlotType::Bundle { bundle, optional } if self.split_pins.contains(&address) => bundle
                 .members()
                 .iter()
                 .map(|member| {
@@ -365,14 +351,19 @@ impl GraphNode {
             _ => Vec::new(),
         };
         pins.push(Pin {
-            path: path.clone(),
+            id: id_of(&address.path),
+            path: address.path.clone(),
             slot_type,
             label: label.clone(),
             is_split: !members.is_empty(),
         });
         for (id, member_type) in members {
+            let member = PinAddress {
+                side: address.side,
+                path: address.path.then(&id),
+            };
             let member_label = format!("{label}.{id}");
-            self.push_pins(side, path.then(&id), member_label, member_type, pins);
+            self.push_pins(member, member_label, member_type, id_of, pins);
         }
     }
 
@@ -385,6 +376,12 @@ impl GraphNode {
     pub fn image_output(&self) -> Option<OutputId> {
         image_output_of(self.interface.as_deref()?)
     }
+}
+
+fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
+    pins.into_iter()
+        .find(|pin| &pin.path == path)
+        .map(|pin| pin.slot_type)
 }
 
 /// A pin is identified by nothing but its name, so its id is a stable hash of

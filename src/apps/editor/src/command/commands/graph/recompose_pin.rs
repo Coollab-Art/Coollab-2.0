@@ -31,7 +31,7 @@ impl Command for RecomposePin {
             .document
             .graph_of(self.node)
             .with_internal_context(|| format!("node {} is in no graph", self.node))?;
-        let is_member = |path: &SlotPath| path.is_within(&self.pin) && path != &self.pin;
+        let is_member = |path: &SlotPath| path.is_member_of(&self.pin);
         let mut edits: Vec<Edit> = graph
             .wires()
             .iter()
@@ -57,7 +57,7 @@ impl Command for RecomposePin {
             node.payload
                 .split_pins()
                 .iter()
-                .filter(|split| split.side == self.side && split.path.is_within(&self.pin))
+                .filter(|split| split.side == self.side && split.path.is_at_or_within(&self.pin))
                 .map(|split| Edit::SetSplit {
                     id: self.node,
                     pin: split.clone(),

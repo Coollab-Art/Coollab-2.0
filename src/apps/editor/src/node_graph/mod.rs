@@ -17,7 +17,7 @@ pub use content::{GraphContent, PerformanceBadges};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, GraphNode, NodeId, SceneId};
+use crate::document::{Document, GraphNode, NodeId, Pin, SceneId};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
@@ -454,17 +454,20 @@ enum PinMenuItem {
 /// A Bundle pin splits, or recomposes once split; a member's pin
 /// recomposes the Bundle holding it. Empty for a pin with none of these.
 fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> {
-    let drawn = match pin {
+    let items = match pin {
         AnyPin::In(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.input_pin(pin.input)),
+            .and_then(|node| node.payload.input_pin(pin.input))
+            .map(menu_items_of),
         AnyPin::Out(pin) => document
             .node(pin.node)
-            .and_then(|node| node.payload.output_pin(pin.output)),
+            .and_then(|node| node.payload.output_pin(pin.output))
+            .map(menu_items_of),
     };
-    let Some(drawn) = drawn else {
-        return Vec::new();
-    };
+    items.unwrap_or_default()
+}
+
+fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
     let mut items = Vec::new();
     if matches!(drawn.slot_type, SlotType::Bundle { .. }) {
         items.push(match drawn.is_split {

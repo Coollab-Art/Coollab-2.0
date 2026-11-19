@@ -6,7 +6,9 @@
 
 disallowed-methods = [
     { path = "runtime::Runtime::to_cpu_image_rgba8", reason = "blocks the UI thread on a GPU readback: await `Runtime::submit_image_readback` in a task" },
-    { path = "runtime::PendingReadback::wait_and_read", reason = "blocks the UI thread on a GPU readback: await the `PendingReadback` in a task" },
+    { path = "runtime::PendingImageReadback::wait_and_read", reason = "blocks the UI thread on a GPU readback: await the `PendingImageReadback` in a task" },
+    { path = "runtime::BufferData::to_cpu", reason = "blocks the UI thread on a GPU readback: await `BufferData::submit_readback` in a task" },
+    { path = "runtime::PendingBufferReadback::wait_and_read", reason = "blocks the UI thread on a GPU readback: await the `PendingBufferReadback` in a task" },
     { path = "egui::Ui::add_enabled", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::Ui::add_enabled_ui", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },
     { path = "egui::Ui::disable", reason = "a disabled widget must say why: use `widgets::add_enabled` with an `Enabled`" },

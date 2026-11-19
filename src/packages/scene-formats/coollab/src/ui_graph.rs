@@ -16,7 +16,7 @@
 
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnBundle, DtnBundleMember};
+use compiler::ir::{DtnBundle, DtnBundleMember, DtnCall};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables};
 use runtime::operations::{AuthoredId, UpdateRate};
@@ -52,16 +52,15 @@ pub struct UiNode {
 }
 
 /// A wire, from an output of a node, or a member of one, to an input of
-/// another, or a member of one.
+/// another, or a member of one. `from_output` and `to_input` are the output
+/// and the input by `SlotPath`, never by position: an index breaks as soon
+/// as the scene gains a pin, silently re-pointing every wire after it
+/// (`173-Editor Graph Preview.md`).
 #[derive(Debug, Clone)]
 pub struct UiConnection {
     pub from: UiNodeIndex,
     pub from_output: SlotPath,
     pub to: UiNodeIndex,
-    /// The input's *id*, never its position. An index breaks as soon as the
-    /// scene gains a pin, silently re-pointing every wire after the
-    /// insertion at the wrong target. Why not a stable pin id (yet):
-    /// `173-Editor Graph Preview.md`.
     pub to_input: SlotPath,
 }
 
@@ -132,15 +131,7 @@ fn add_node(
     node.placed_by = Some(ui_node.authored_id);
 
     // No node name in these errors: `build_data_graph` adds it.
-    let mut wired = BTreeMap::new();
-    for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-        let outputs = producers
-            .get(&connection.from)
-            .internal_context("it is fed by a node that has not been built yet")?;
-        let producer = output_at(graph, outputs, &connection.from_output)
-            .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
-        wired.insert(connection.to_input.clone(), producer);
-    }
+    let wired = wired_producers(ui_graph, graph, producers, index)?;
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node
         .split_inputs
@@ -153,25 +144,63 @@ fn add_node(
         wired: &wired,
         composed: &composed,
     };
-    let inputs: BTreeSet<SlotPath> = wired
+    connect_inputs(graph, &mut node, &wiring)?;
+
+    // The roles it reads, `add_node` forwards to the graph's caller: the
+    // driver, at the root.
+    plug_unwired_image_inputs_with(graph, &mut node, |graph, _| {
+        let size = graph.render_size();
+        flat_color_image(graph, size, ColorValue::BLACK)
+    })?;
+    plug_unwired_value_inputs_with_variables(graph, &mut node)?;
+    producers.insert(index, graph.add_node(node));
+    Ok(warnings)
+}
+
+/// What each wire into the node at `index` carries, by the input or member
+/// it plugs into.
+fn wired_producers(
+    ui_graph: &UiGraph,
+    graph: &mut DataGraph,
+    producers: &HashMap<UiNodeIndex, OutputPins>,
+    index: UiNodeIndex,
+) -> Result<BTreeMap<SlotPath, OutputPin<TypedAtConstruction>>> {
+    let mut wired = BTreeMap::new();
+    for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
+        let outputs = producers
+            .get(&connection.from)
+            .internal_context("it is fed by a node that has not been built yet")?;
+        let producer = output_at(graph, outputs, &connection.from_output)
+            .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
+        wired.insert(connection.to_input.clone(), producer);
+    }
+    Ok(wired)
+}
+
+/// Connects each input of `node` that `wiring` wires or composes: from its
+/// wire, or composed from its members' wires and its rest. Errs on a wire
+/// into an input or member its scene no longer declares.
+fn connect_inputs(graph: &mut DataGraph, node: &mut DtnCall, wiring: &Wiring) -> Result<()> {
+    let (wired, composed) = (wiring.wired, wiring.composed);
+    let slots_to_connect: BTreeSet<SlotPath> = wired
         .keys()
-        .chain(&composed)
+        .chain(composed)
         .map(|path| SlotPath::of_slot(path.slot.clone()))
         .collect();
-    for input in inputs {
+    for input in slots_to_connect {
         let Some(slot_type) = node
             .input_pin(input.slot.as_str())
             .ok()
             .and_then(|pin| pin.data_type().as_slot().cloned())
         else {
-            if !wired.keys().any(|path| path.is_within(&input)) {
+            if !wired.keys().any(|path| path.is_at_or_within(&input)) {
                 continue; // Only split: nothing to move.
             }
             return Err(user_error!("it has no input '{input}'").fix(
                 "its file no longer declares that input: move the wire to another input, or remove it",
             ));
         };
-        for path in wired.keys().filter(|path| path.is_within(&input)) {
+        for path in wired.keys().filter(|path| path.is_at_or_within(&input)) {
             if slot_type.member_type(&path.member).is_none() {
                 return Err(user_error!("its input '{input}' has no member '{path}'")
                     .fix("its file no longer declares that member: move the wire to another pin, or remove it"));
@@ -179,7 +208,7 @@ fn add_node(
         }
         let producer = match &slot_type {
             SlotType::Bundle { bundle, optional } if composed.contains(&input) => {
-                Some(compose(graph, &wiring, &input, bundle, *optional, None)?)
+                Some(compose(graph, wiring, &input, bundle, *optional, None)?)
             }
             _ => wired.get(&input).cloned(),
         };
@@ -191,16 +220,7 @@ fn add_node(
                 ))?;
         }
     }
-
-    // The roles it reads, `add_node` forwards to the graph's caller: the
-    // driver, at the root.
-    plug_unwired_image_inputs_with(graph, &mut node, |graph, _| {
-        let size = graph.render_size();
-        flat_color_image(graph, size, ColorValue::BLACK)
-    })?;
-    plug_unwired_value_inputs_with_variables(graph, &mut node)?;
-    producers.insert(index, graph.add_node(node));
-    Ok(warnings)
+    Ok(())
 }
 
 /// What split inputs are composed from: the producers wired into the node,

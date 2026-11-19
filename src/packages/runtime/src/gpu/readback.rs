@@ -1,19 +1,17 @@
-//! What an image readback and a buffer readback share: a buffer the GPU
-//! copied into, mapped for the CPU to read. Awaited as a future, so a task
-//! waits without holding a thread; `wait` blocks, for a caller outside any
-//! lane. See `63-NDI Output.md`.
-
 use crate::prelude::*;
 use std::sync::Mutex;
 use std::task::{Context, Poll, Waker};
 
-/// A copy submitted to the GPU, into `buffer`, not yet readable by the CPU.
-pub(crate) struct MappedRead {
-    /// At least `len` bytes: a pooled buffer's size rounds up.
+/// What an image readback and a buffer readback share: a copy submitted to
+/// the GPU, into `buffer`, mapped for the CPU to read once done. Polled as a
+/// future, so a task waits without holding a thread; `wait` blocks, for a
+/// caller outside any lane. See `63-NDI Output.md`.
+pub(crate) struct ReadbackMapping {
+    /// At least `size_in_bytes`: a pooled buffer's size rounds up.
     buffer: PooledBuffer,
     device: wgpu::Device,
     /// The bytes read, from the start of `buffer`.
-    len: u64,
+    size_in_bytes: u64,
     /// `None` until the first poll asks for the mapping.
     mapping: Option<Arc<Mutex<Mapping>>>,
     /// A mapping was asked for and the buffer not unmapped since: it must
@@ -28,12 +26,12 @@ struct Mapping {
     waker: Option<Waker>,
 }
 
-impl MappedRead {
-    pub(crate) fn new(buffer: PooledBuffer, device: wgpu::Device, len: u64) -> Self {
+impl ReadbackMapping {
+    pub(crate) fn new(buffer: PooledBuffer, device: wgpu::Device, size_in_bytes: u64) -> Self {
         Self {
             buffer,
             device,
-            len,
+            size_in_bytes,
             mapping: None,
             is_mapping: false,
         }
@@ -97,20 +95,20 @@ impl MappedRead {
         }
     }
 
-    /// `read` of the mapped bytes, once `wait` or `poll_mapped` said they
+    /// `decode` of the mapped bytes, once `wait` or `poll_mapped` said they
     /// can be read; the buffer is unmapped after.
-    pub(crate) fn read<T>(&mut self, read: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
-        let read = {
+    pub(crate) fn read<T>(&mut self, decode: impl FnOnce(&[u8]) -> Result<T>) -> Result<T> {
+        let decoded = {
             let bytes = self
                 .bytes()
                 .get_mapped_range()
                 .context("reading the mapped readback buffer")?;
             // The range must be gone before the buffer is unmapped.
-            read(&bytes)
+            decode(&bytes)
         };
         self.buffer.unmap();
         self.is_mapping = false;
-        read
+        decoded
     }
 
     /// Asks for the bytes to be mapped; `on_mapped` runs once they are, or
@@ -124,11 +122,11 @@ impl MappedRead {
     }
 
     fn bytes(&self) -> wgpu::BufferSlice<'_> {
-        self.buffer.slice(..self.len)
+        self.buffer.slice(..self.size_in_bytes)
     }
 }
 
-impl Drop for MappedRead {
+impl Drop for ReadbackMapping {
     fn drop(&mut self) {
         // Aborts a pending mapping, releases a done one: unmapping a buffer
         // that is neither is a GPU error.

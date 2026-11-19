@@ -117,11 +117,11 @@ impl OpComputePass {
                     verify_element(&buffer, element)?;
                     let buffer = buffer
                         .into_writable(ctx.output_key(outputs.len()), &mut ctx.frame_context())?;
-                    let (written, size_in_bytes) =
+                    let (bound_buffer, size_in_bytes) =
                         buffer.to_gpu_buffer(&mut ctx.frame_context())?;
                     outputs.push(Data::Buffer(buffer));
                     BoundResource::StorageBuffer {
-                        buffer: written,
+                        buffer: bound_buffer,
                         size_in_bytes,
                     }
                 }

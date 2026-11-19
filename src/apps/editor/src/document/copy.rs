@@ -3,7 +3,7 @@
 //! own copy, so it keeps working whatever happens to where it came from, and
 //! only changes when the user accepts a newer version - or follows it. The
 //! files a scene reads become assets, held by one rule ([`AssetPlan::asset_for`]),
-//! copied in afterwards (`project::CopyAssetFiles`): edits never touch files.
+//! copied in afterwards (`project::BringInAssetFiles`): edits never touch files.
 //! See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{

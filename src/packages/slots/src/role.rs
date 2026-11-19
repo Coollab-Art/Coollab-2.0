@@ -149,6 +149,24 @@ pub enum Side {
     Output,
 }
 
+impl Side {
+    pub const ALL: [Side; 2] = [Side::Input, Side::Output];
+
+    /// As its serde form writes it: `input`, `output`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Side::Input => "input",
+            Side::Output => "output",
+        }
+    }
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
 impl Role {
     pub fn is_inherited(&self) -> bool {
         self.inherited().is_some()

@@ -104,7 +104,7 @@ impl EditorState {
                 // egui writes gamma-encoded values to the surface's non-sRGB format.
                 let image =
                     ImageData::from_gpu(Key::unique(), capture_target, Encoding::SRGB_U8_STRAIGHT);
-                // One readback each: a `PendingReadback` is awaited once, and
+                // One readback each: a `PendingImageReadback` is awaited once, and
                 // two captures in one frame are rare.
                 for waiting in due {
                     waiting.send(self.gpu_lane.runtime.submit_image_readback(&image));

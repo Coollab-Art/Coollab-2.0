@@ -1,38 +1,60 @@
-//! The Table tab: the rows of the table whose node is selected, a widget per
-//! cell picked from its column's type, and its columns, each declared again
-//! from its header's menu. Every change is a `table.*` command.
+//! The Table tab: the rows of the table the previewed node places, a widget
+//! per cell picked from its column's type, and its columns, each declared
+//! again from its header's menu. Every change is a `table.*` command.
 
+use crate::command::CommandQueue;
 use crate::command::commands::history;
 use crate::command::commands::table as table_commands;
-use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{AssetId, AuthoredNode, Document, NodeId, SceneId};
+use crate::errors::{Errors, Location, StatusKey};
 use crate::widgets::{self, Enabled};
 use egui::{Button, DragValue, Response, TextEdit, Ui};
 use egui_extras::{Column, TableBuilder};
 use slots::{ElementRole, Role, SlotId, TypeKind};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
-use table::{ColumnDeclaration, CsvCells, TableSource};
+use table::{COLUMN_KINDS, ColumnDeclaration, CsvCells, TableSource};
 use utils::Error;
 
-/// The kinds a column of a CSV can be declared as.
-const KINDS: [TypeKind; 3] = [TypeKind::Number, TypeKind::Integer, TypeKind::Text];
-
+/// Rows that do not read are a status on the table's node
+/// (`StatusKey::TableRows`), kept until the tab reads them again.
 pub fn show_table_tab(
     ui: &mut Ui,
     document: &Document,
-    selected: Option<NodeId>,
+    preview_root: Option<NodeId>,
+    errors: &mut Errors,
     commands: &mut CommandQueue,
 ) {
-    let Some(scene) = selected.and_then(|node| table_scene(document, node)) else {
+    // A table no longer in the project, or no longer authored, has no rows
+    // to read.
+    errors.replace_statuses(
+        |key| match key {
+            StatusKey::TableRows(scene) => {
+                table_commands::authored_table(document, *scene).is_err()
+            }
+            _ => false,
+        },
+        [],
+    );
+    let Some((node, scene)) =
+        preview_root.and_then(|node| Some((node, table_scene(document, node)?)))
+    else {
         ui.weak("Select a table's node to edit its rows. New tables are made in the Project tab.");
         return;
     };
     match table_commands::authored_table(document, scene) {
         Ok((source, text)) => match parsed(ui, document, scene, text).as_ref() {
-            Ok(cells) => show_table(ui, scene, source, cells, commands),
+            Ok(cells) => {
+                errors.clear_status(&StatusKey::TableRows(scene));
+                show_table(ui, scene, source, cells, commands);
+            }
             Err(error) => {
-                ui.colored_label(ui.visuals().error_fg_color, error.to_string());
+                errors.set_status(
+                    StatusKey::TableRows(scene),
+                    error.clone(),
+                    Some(Location::node(node)),
+                );
+                ui.weak("Its rows do not read: see the error on its node.");
             }
         },
         Err(_) => {
@@ -156,20 +178,50 @@ fn show_header(
         .label
         .clone()
         .unwrap_or_else(|| column.id.to_string());
-    let set = |id: SlotId, kind: TypeKind, role: Option<Role>| table_commands::SetColumn {
-        scene,
-        column: column.id.clone(),
-        id,
-        kind,
-        role,
-    };
+    let set_column =
+        |new_id: SlotId, kind: TypeKind, role: Option<Role>| table_commands::SetColumn {
+            scene,
+            column: column.id.clone(),
+            new_id,
+            kind,
+            role,
+        };
     ui.menu_button(title, |ui| {
-        ui.label(format!("Id: {}", column.id));
-        let rename_id = ui.id().with(("rename", &column.id));
-        let mut name = ui
-            .data(|data| data.get_temp::<String>(rename_id))
-            .unwrap_or_else(|| column.id.to_string());
-        ui.horizontal(|ui| {
+        if let Some(new_id) = show_rename(ui, source, column) {
+            commands.push(set_column(new_id, column.kind, column.role.clone()));
+        }
+        ui.separator();
+        if let Some(kind) = show_kind_choice(ui, column) {
+            commands.push(set_column(column.id.clone(), kind, column.role.clone()));
+        }
+        ui.separator();
+        if let Some(role) = show_role_choice(ui, column) {
+            commands.push(set_column(column.id.clone(), column.kind, role));
+        }
+        ui.separator();
+        if ui.button("Remove the column").clicked() {
+            commands.push(table_commands::RemoveColumn {
+                scene,
+                column: column.id.clone(),
+            });
+            ui.close();
+        }
+    });
+}
+
+/// The column's id, and a field to rename it: the new id once asked for.
+fn show_rename(
+    ui: &mut Ui,
+    source: &TableSource<AssetId>,
+    column: &ColumnDeclaration,
+) -> Option<SlotId> {
+    ui.label(format!("Id: {}", column.id));
+    let rename_id = ui.id().with(("rename", &column.id));
+    let mut name = ui
+        .data(|data| data.get_temp::<String>(rename_id))
+        .unwrap_or_else(|| column.id.to_string());
+    let renamed = ui
+        .horizontal(|ui| {
             let edited = ui.add(TextEdit::singleline(&mut name).desired_width(100.0));
             let new_id = SlotId::normalized_from(&name);
             let is_taken = source.columns.iter().any(|other| other.id == new_id);
@@ -185,41 +237,43 @@ fn show_header(
             );
             let entered =
                 edited.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-            if can_rename && (rename.clicked() || entered) {
-                commands.push(set(new_id, column.kind, column.role.clone()));
-            }
-        });
-        ui.data_mut(|data| data.insert_temp(rename_id, name));
-        ui.separator();
-        ui.label("Type");
-        for kind in KINDS {
-            if ui.radio(column.kind == kind, format!("{kind:?}")).clicked() && column.kind != kind {
-                commands.push(set(column.id.clone(), kind, column.role.clone()));
-            }
+            (can_rename && (rename.clicked() || entered)).then_some(new_id)
+        })
+        .inner;
+    ui.data_mut(|data| data.insert_temp(rename_id, name));
+    renamed
+}
+
+/// A choice of the column's kind: the kind picked, when it changed.
+fn show_kind_choice(ui: &mut Ui, column: &ColumnDeclaration) -> Option<TypeKind> {
+    ui.label("Type");
+    let mut picked = None;
+    for kind in COLUMN_KINDS {
+        if ui.radio(column.kind == kind, format!("{kind:?}")).clicked() && column.kind != kind {
+            picked = Some(kind);
         }
-        ui.separator();
-        ui.label("Role in each row");
-        let roles =
-            std::iter::once(None).chain(ElementRole::iter().map(|role| Some(Role::Element(role))));
-        for role in roles {
-            let name = match &role {
-                Some(Role::Element(element)) => format!("{element:?}"),
-                Some(other) => format!("{other:?}"),
-                None => "None".to_owned(),
-            };
-            if ui.radio(column.role == role, name).clicked() && column.role != role {
-                commands.push(set(column.id.clone(), column.kind, role));
-            }
+    }
+    picked
+}
+
+/// A choice of the role the column plays in each row: the role picked,
+/// when it changed.
+fn show_role_choice(ui: &mut Ui, column: &ColumnDeclaration) -> Option<Option<Role>> {
+    ui.label("Role in each row");
+    let roles =
+        std::iter::once(None).chain(ElementRole::iter().map(|role| Some(Role::Element(role))));
+    let mut picked = None;
+    for role in roles {
+        let name = match &role {
+            Some(Role::Element(element)) => format!("{element:?}"),
+            Some(other) => format!("{other:?}"),
+            None => "None".to_owned(),
+        };
+        if ui.radio(column.role == role, name).clicked() && column.role != role {
+            picked = Some(role);
         }
-        ui.separator();
-        if ui.button("Remove the column").clicked() {
-            commands.push(table_commands::RemoveColumn {
-                scene,
-                column: column.id.clone(),
-            });
-            ui.close();
-        }
-    });
+    }
+    picked
 }
 
 /// One cell: a number field for a number column whose cell reads as one, a
@@ -246,6 +300,8 @@ fn show_cell(
         column: column.id.clone(),
         text,
     };
+    // The undo entry of every value this cell takes, whatever the text.
+    let coalesce_key = set_cell(String::new()).coalesce_key();
     let (response, edited): (Response, Option<String>) = match column.kind {
         TypeKind::Number => match text.parse::<f64>() {
             Ok(mut value) => {
@@ -275,13 +331,7 @@ fn show_cell(
         commands.push(set_cell(text));
     }
     if response.drag_stopped() || response.lost_focus() {
-        commands.push(history::EndEntry {
-            key: CoalesceKey::TableCell {
-                scene,
-                row,
-                column: column.id.to_string(),
-            },
-        });
+        commands.push(history::EndEntry { key: coalesce_key });
     }
 }
 

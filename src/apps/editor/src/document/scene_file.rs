@@ -6,7 +6,7 @@
 //! node fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PortableScene, SceneId, SplitPin,
+    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PinAddress, PortableScene, SceneId,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -50,7 +50,8 @@ pub struct PortableNodes {
 pub struct PortableAsset {
     pub asset: Asset,
     /// `None` once the file is in the project already - unpacked from a
-    /// `.coollab-scene` - or for a link.
+    /// `.coollab-scene` - for a link, and for an authored asset, whose bytes
+    /// the asset holds.
     pub file: Option<PathBuf>,
 }
 
@@ -62,7 +63,7 @@ pub struct PortableNode {
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     #[serde(default)]
-    pub split_pins: BTreeSet<SplitPin>,
+    pub split_pins: BTreeSet<PinAddress>,
 }
 
 impl SceneFile {
@@ -133,8 +134,10 @@ impl PortableNodes {
                 let asset = document.assets.get(&id)?.clone();
                 let file = match asset.file {
                     AssetFile::Stored { .. } => folder.map(|folder| folder.join(asset.path(id))),
-                    // Its bytes are in the asset.
-                    AssetFile::Linked { .. } | AssetFile::Authored { .. } => None,
+                    // Found where the link says, from the project it is added to.
+                    AssetFile::Linked { .. } => None,
+                    // Its bytes are in the asset: written from them.
+                    AssetFile::Authored { .. } => None,
                 };
                 Some((id, PortableAsset { asset, file }))
             })

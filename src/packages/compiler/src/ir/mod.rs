@@ -7,7 +7,7 @@
 //! An `IrNode` is one of the `ir_nodes` atomics, erased into this enum; nothing
 //! else reaches an `IrGraph`, which is why the composites (`gpu_helpers`,
 //! `image`, `renderer_3d` and `text`) live outside this module. An `IrGraph`'s
-//! `DtnParameter`s are its `Function`'s **parameters**, read through
+//! `DtnParameterDyn`s are its `Function`'s **parameters**, read through
 //! `Operand::Parameter`, which the container supplies per call.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
@@ -443,7 +443,7 @@ impl IrGraph {
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
     /// whose data type is value-dependent are built with `DtnVariable::<T>::new`,
-    /// `DtnParameter::<T>::new` or `DtnConstant::new` - never by hand-rolling the
+    /// `DtnParameterDyn::new` or `DtnConstant::new` - never by hand-rolling the
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.
     pub fn add_node<N: TypedDataNode>(&mut self, node: N) -> N::Outputs {

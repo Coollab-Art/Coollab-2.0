@@ -28,7 +28,7 @@ impl EditorState {
     /// `pin` through. `None` while that pin is not compiled.
     pub fn pin_variable(&self, node: NodeId, pin: &str) -> Option<Value> {
         let placed = self.document.node(node)?;
-        let pin = placed.payload.input_slot(input_id(pin))?;
+        let pin = placed.payload.scene_input(input_id(pin))?;
         let variable = placed.payload.unwired_pin_variable(pin);
         Some(self.gpu_lane.blackboard.get(&variable)?.value.to_value())
     }
@@ -93,7 +93,7 @@ impl EditorState {
             || self.projects.saver.is_armed()
             // The files an edit left to copy in, spawned next frame.
             || (self.projects.current.is_some()
-                && self.copies_looked_for_at != Some(self.document.revision()))
+                && self.bring_ins_looked_for_at != Some(self.document.revision()))
     }
 
     pub fn preview_profile(&self) -> &crate::preview_profile::PreviewProfile {

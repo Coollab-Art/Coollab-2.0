@@ -8,7 +8,7 @@ use crate::gpu::resource_report::GpuResourceReport;
 use crate::gpu::resource_report::{GpuAllocatorTotals, HeldResources};
 use crate::gpu::wgpu_context::{DeviceGeneration, GpuDevice};
 use crate::graph::*;
-use crate::image_data::{ImageData, PendingReadback};
+use crate::image_data::{ImageData, PendingImageReadback};
 use crate::jobs::{EvaluationMode, HeldJobs, InlineSpawn, JobTable, PullJobs, Spawn};
 use crate::op_profiler::{OpProfiler, OpSamples, PullGpuTime};
 use crate::output::*;
@@ -322,7 +322,7 @@ impl Runtime {
     }
 
     /// Delivers what the GPU has finished since the last call: the map
-    /// callback a `PendingReadback` waits on. Once per frame, by the thread
+    /// callback a `PendingImageReadback` waits on. Once per frame, by the thread
     /// that owns the queue. A `queue.submit` delivers too, but a frame whose
     /// output is cached submits nothing, and a readback submitted the frame
     /// before would wait forever (`192-Task System.md`).
@@ -344,9 +344,12 @@ impl Runtime {
         profiler.collect_gpu_times()
     }
 
-    /// Non-blocking: the returned `PendingReadback` is awaited later, or
+    /// Non-blocking: the returned `PendingImageReadback` is awaited later, or
     /// waited for with `wait_and_read`.
-    pub fn submit_image_readback(&mut self, image_data: &ImageData) -> Result<PendingReadback> {
+    pub fn submit_image_readback(
+        &mut self,
+        image_data: &ImageData,
+    ) -> Result<PendingImageReadback> {
         self.with_frame(|ctx| image_data.submit_readback(ctx))
     }
 

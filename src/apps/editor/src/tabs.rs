@@ -27,7 +27,7 @@ pub struct TabViewerImpl<'a> {
     pub commands: &'a mut CommandQueue,
     pub preview_texture: Option<&'a PreviewTexture>,
     pub preview_size: &'a mut Option<ImageSize>,
-    pub errors: &'a Errors,
+    pub errors: &'a mut Errors,
     /// What the files the project's scenes came from hold now.
     pub origins: &'a Origins,
     pub frames_per_second: f32,
@@ -81,6 +81,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 ui,
                 self.document,
                 self.node_graph.preview_root(self.document),
+                self.errors,
                 self.commands,
             ),
         }

@@ -8,8 +8,8 @@ use super::WatchLookedForAt;
 use crate::document::{AssetFile, AssetId, NewVersion, SceneId, SceneInProject};
 use crate::errors::{Location, StatusKey};
 use crate::project::{
-    Check, CheckProjectFiles, CopyAssetFiles, Found, StartWatchingProjectFiles, files_to_copy,
-    files_to_watch, gather,
+    BringInAssetFiles, Check, CheckProjectFiles, Found, StartWatchingProjectFiles,
+    files_to_bring_in, files_to_watch, gather,
 };
 use crate::watching::keep_watching;
 use std::collections::BTreeSet;
@@ -18,25 +18,29 @@ use std::sync::Arc;
 use utils::{Error, foldwatch, user_error};
 
 impl EditorState {
-    /// Copies into the project the files its stored assets name, those added
-    /// or updated since the last look: what an edit that adds or updates one
-    /// leaves to do. Looks again only once the document changed, or a file
+    /// Brings into the project the files its assets name, those added or
+    /// updated since the last look - a stored one's copied in, an authored
+    /// one's written: what an edit that adds or updates one leaves to do. Looks again only once the document changed, or a file
     /// went missing.
-    pub(super) fn copy_asset_files(&mut self) {
+    pub(super) fn bring_in_asset_files(&mut self) {
         let Some(project) = &self.projects.current else {
             return;
         };
         let revision = self.document.revision();
-        if self.copies_looked_for_at == Some(revision) {
+        if self.bring_ins_looked_for_at == Some(revision) {
             return;
         }
-        self.copies_looked_for_at = Some(revision);
-        let files = files_to_copy(&self.document, project.folder(), &mut self.copied_assets);
+        self.bring_ins_looked_for_at = Some(revision);
+        let files = files_to_bring_in(
+            &self.document,
+            project.folder(),
+            &mut self.brought_in_assets,
+        );
         if files.is_empty() {
             return;
         }
-        match self.tasks.spawn(CopyAssetFiles { files }) {
-            Ok(copy) => self.copying_assets.push(copy),
+        match self.tasks.spawn(BringInAssetFiles { files }) {
+            Ok(bring_in) => self.bringing_in_assets.push(bring_in),
             Err(error) => self.errors.report(error, None),
         }
     }
@@ -47,10 +51,10 @@ impl EditorState {
         self.gpu_lane.runtime.files_changed(paths);
     }
 
-    /// Forgets that `assets` were copied in, so the next look tries again.
-    pub fn copies_failed(&mut self, assets: Vec<AssetId>) {
+    /// Forgets that `assets` were brought in, so the next look tries again.
+    pub fn bringing_in_failed(&mut self, assets: Vec<AssetId>) {
         for asset in assets {
-            self.copied_assets.remove(&asset);
+            self.brought_in_assets.remove(&asset);
         }
     }
 
@@ -129,8 +133,8 @@ impl EditorState {
         let (lost, files_changed) = self.origins.checked(found);
         self.gpu_lane.runtime.files_changed(files_changed);
         if !lost.is_empty() {
-            self.copies_failed(lost);
-            self.copies_looked_for_at = None;
+            self.bringing_in_failed(lost);
+            self.bring_ins_looked_for_at = None;
         }
         self.report_origin_problems();
         self.share_missing_files();

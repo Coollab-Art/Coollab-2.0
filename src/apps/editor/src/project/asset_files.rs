@@ -1,5 +1,5 @@
-//! Bringing into the project's `assets` folder the files its stored assets
-//! name: an asset an edit added, or one an update overwrote, names a file the
+//! Bringing into the project's `assets` folder the files its assets name: a
+//! stored asset an edit added, or one an update overwrote, names a file the
 //! folder does not hold yet, and a file deleted from the folder comes back
 //! from where it was copied from. An authored asset's file is written from
 //! the text the document holds, again after each edit of it. Edits never
@@ -9,7 +9,7 @@
 use crate::document::{AssetFile, AssetId, Document};
 use crate::editor_state::EditorState;
 use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{
@@ -20,58 +20,65 @@ use utils::{Error, Result};
 
 /// The assets of `document` whose file to bring in - a stored one's to copy
 /// in, an authored one's to write - each whose version (its revision, or its
-/// text) is not the one `copied` says it was last brought in at. `copied`
-/// takes them; a copy that fails forgets them again (`copies_failed`), so
-/// the next look tries again.
-pub fn files_to_copy(
+/// text) is not the one `brought_in` says it was last brought in at.
+/// `brought_in` takes them; a file that fails to come in forgets them again
+/// (`bringing_in_failed`), so the next look tries again.
+pub fn files_to_bring_in(
     document: &Document,
     folder: &Path,
-    copied: &mut BTreeMap<AssetId, u64>,
-) -> Vec<AssetFileCopy> {
+    brought_in: &mut BTreeMap<AssetId, u64>,
+) -> Vec<AssetFileWrite> {
     let mut files = Vec::new();
     for (id, asset) in document.assets() {
-        let bytes = match (&asset.file, &asset.copy_from, asset.content_hash) {
-            (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) => Bytes::CopiedFrom {
-                path: copy_from.clone(),
-                content_hash,
-            },
-            (AssetFile::Authored { text, .. }, _, _) => Bytes::Text(text.clone()),
+        let mut is_new = |version: u64| brought_in.insert(*id, version) != Some(version);
+        let content = match (&asset.file, &asset.copy_from, asset.content_hash) {
+            (AssetFile::Stored { .. }, Some(copy_from), Some(content_hash)) => {
+                if !is_new(session_hash(&asset.revision)) {
+                    continue;
+                }
+                FileContent::CopiedFrom {
+                    path: copy_from.clone(),
+                    content_hash,
+                }
+            }
+            (AssetFile::Authored { text, .. }, _, _) => {
+                if !is_new(session_hash(text)) {
+                    continue;
+                }
+                FileContent::Text(text.clone())
+            }
             _ => continue,
         };
-        // Compared within a session only, so a hasher that is not stable
-        // across Rust versions is fine.
-        let version = {
-            let mut hasher = std::hash::DefaultHasher::new();
-            match &bytes {
-                Bytes::CopiedFrom { .. } => asset.revision.hash(&mut hasher),
-                Bytes::Text(text) => text.hash(&mut hasher),
-            }
-            hasher.finish()
-        };
-        if copied.insert(*id, version) != Some(version) {
-            files.push(AssetFileCopy {
-                asset: *id,
-                path: asset.path(*id),
-                target: folder.join(asset.path(*id)),
-                bytes,
-            });
-        }
+        files.push(AssetFileWrite {
+            asset: *id,
+            relative_path: asset.path(*id),
+            absolute_path: folder.join(asset.path(*id)),
+            content,
+        });
     }
     files
 }
 
-/// The file of an asset the project stores, and where its bytes come from.
+/// Compared within a session only, so a hasher that is not stable across
+/// Rust versions is fine.
+fn session_hash(value: &impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// The file of an asset the project stores or authors, and what it holds.
 #[derive(Debug)]
-pub struct AssetFileCopy {
+pub struct AssetFileWrite {
     asset: AssetId,
     /// Relative to the project's folder, as the runtime reads it.
-    path: PathBuf,
-    target: PathBuf,
-    bytes: Bytes,
+    relative_path: PathBuf,
+    absolute_path: PathBuf,
+    content: FileContent,
 }
 
 #[derive(Debug)]
-enum Bytes {
+enum FileContent {
     CopiedFrom {
         path: PathBuf,
         /// What the file holds when it is up to date.
@@ -82,15 +89,15 @@ enum Bytes {
 }
 
 #[derive(Debug)]
-pub struct CopyAssetFiles {
-    pub files: Vec<AssetFileCopy>,
+pub struct BringInAssetFiles {
+    pub files: Vec<AssetFileWrite>,
 }
 
-impl Task for CopyAssetFiles {
+impl Task for BringInAssetFiles {
     type Output = ();
 
     fn name(&self) -> String {
-        "Copy the project's files".to_owned()
+        "Bring in the project's files".to_owned()
     }
 
     /// Until it is done, the nodes using them show no image.
@@ -131,7 +138,7 @@ impl Task for CopyAssetFiles {
     }
 
     async fn run(self, task: TaskContext) -> Result<()> {
-        let (copied, written, failed) = task.blocking(move || copy(self.files)).await?;
+        let (copied, written, failed) = task.blocking(move || bring_in(self.files)).await?;
         let failure = failed.as_ref().map(|(_, error)| error.clone());
         task.main(move |editor: &mut EditorState| {
             if copied {
@@ -141,7 +148,7 @@ impl Task for CopyAssetFiles {
             // Read by version: read again, with no recompile.
             editor.runtime_files_changed(written);
             if let Some((assets, _)) = failed {
-                editor.copies_failed(assets);
+                editor.bringing_in_failed(assets);
             }
         })
         .await?;
@@ -149,49 +156,62 @@ impl Task for CopyAssetFiles {
     }
 }
 
-/// The assets that could not be written, and why.
-type FailedCopies = (Vec<AssetId>, Error);
+/// The assets whose file could not be brought in, and why.
+type FailedFiles = (Vec<AssetId>, Error);
 
 /// Copies or writes each file whose target does not hold its content yet, so
 /// a sync client sees no change to upload. Whether one was copied, the
 /// paths written, and those that could not be, with why, once all were
 /// tried.
-fn copy(files: Vec<AssetFileCopy>) -> (bool, Vec<PathBuf>, Option<FailedCopies>) {
+fn bring_in(files: Vec<AssetFileWrite>) -> (bool, Vec<PathBuf>, Option<FailedFiles>) {
     let mut copied = false;
     let mut written = Vec::new();
     let mut failed = Vec::new();
-    let mut errors = Vec::new();
+    let mut copy_errors = Vec::new();
+    let mut write_errors = Vec::new();
     for file in files {
-        let result = match &file.bytes {
-            Bytes::CopiedFrom { path, content_hash } => {
-                let up_to_date =
-                    utils::hash_file(&file.target).is_ok_and(|hash| hash == Some(*content_hash));
+        let result = match &file.content {
+            FileContent::CopiedFrom { path, content_hash } => {
+                let up_to_date = utils::hash_file(&file.absolute_path)
+                    .is_ok_and(|hash| hash == Some(*content_hash));
                 if up_to_date {
                     continue;
                 }
-                utils::copy_atomically(path, &file.target).map(|()| copied = true)
+                utils::copy_atomically(path, &file.absolute_path)
+                    .map(|()| copied = true)
+                    .map_err(|error| copy_errors.push(error))
             }
-            Bytes::Text(text) => {
-                let up_to_date = utils::read_file(&file.target)
+            FileContent::Text(text) => {
+                let up_to_date = utils::read_file(&file.absolute_path)
                     .is_ok_and(|bytes| bytes.as_deref() == Some(text.as_bytes()));
                 if up_to_date {
                     continue;
                 }
-                utils::write_atomically(&file.target, text.as_bytes())
-                    .map(|()| written.push(file.path.clone()))
+                utils::write_atomically(&file.absolute_path, text.as_bytes())
+                    .map(|()| written.push(file.relative_path.clone()))
+                    .map_err(|error| write_errors.push(error))
             }
         };
-        if let Err(error) = result {
+        if result.is_err() {
             failed.push(file.asset);
-            errors.push(error);
         }
     }
-    let failure =
-        Error::merged("some files could not be copied into the project", errors).map(|error| {
-            (
-                failed,
-                error.fix("check the files they come from are still there"),
-            )
-        });
-    (copied, written, failure)
+    let copy_failure = Error::merged(
+        "some files could not be copied into the project",
+        copy_errors,
+    )
+    .map(|error| error.fix("check the files they come from are still there"));
+    let write_failure = Error::merged(
+        "some files the project holds could not be written",
+        write_errors,
+    )
+    .map(|error| error.fix("check the project's folder can be written to"));
+    let failure = match (copy_failure, write_failure) {
+        (Some(copy), Some(write)) => Error::merged(
+            "some of the project's files could not be brought in",
+            vec![copy, write],
+        ),
+        (copy, write) => copy.or(write),
+    };
+    (copied, written, failure.map(|error| (failed, error)))
 }

@@ -104,10 +104,10 @@ pub fn declare_parameters(
     let mut index = 0;
     for slot in inputs {
         let contract = &slot.contract;
-        let slot_type = contract.slot_type();
+        let data_type = DataType::Slot(contract.slot_type());
         let first = index;
-        index += slot_type.leaf_count();
-        let mut parameter = DtnParameterDyn::new(first, DataType::Slot(slot_type));
+        index += data_type.part_count();
+        let mut parameter = DtnParameterDyn::new(first, data_type);
         parameter.role = contract.role.clone();
         let producer = graph.add_node(parameter);
         match contract.role.as_ref().and_then(Role::inherited) {
