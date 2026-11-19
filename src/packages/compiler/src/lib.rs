@@ -1,9 +1,9 @@
-//! The app-agnostic compiler: it turns a graph of nodes into the `Module` the
+//! The app-agnostic compiler: it turns a graph of DataNodes into the `Module` the
 //! `runtime` crate runs. A pure backend: it
 //! takes a `DataGraph` and knows no scene format - the ISF and Shadertoy
-//! importers are the `isf` and `shadertoy` crates, built on the node
+//! importers are the `isf` and `shadertoy` crates, built on the DataNode
 //! vocabulary this crate exports. Nothing in this crate knows about Coollab;
-//! the app-specific side (the node library, the graph the user authors) is
+//! the app-specific side (the scene library, the graph the user authors) is
 //! `coollab-scenes` and `coollab-formats`.
 //!
 //! The phases have exact names:
@@ -13,19 +13,19 @@
 //! DataGraph --expand--> IrGraph --codegen--> Module --instantiate--> Simulation
 //! ```
 //!
-//! **expand** turns a node into nodes in an `IrGraph` (a composite becomes
-//! atomics) - that is what `graph.add_node(node)` does, for every node;
+//! **expand** turns a DataNode into IrNodes in an `IrGraph` (a composite becomes
+//! atomics) - that is what `graph.add_node(node)` does, for every DataNode;
 //! **codegen** turns one built graph into a `Function` of the `Module`;
 //! **`compile_unit`** is the composition, run once per unit: the root -
 //! through `compile_root`, which first fits its image to the render size - and
 //! each [`Callee`] the root reaches - a gated container's body, a scene a `DtnCall`
 //! places - each compiled on its own, in a task of its own, and linked in as
-//! a function the caller calls. Expansion is synchronous, so any node can be
+//! a function the caller calls. Expansion is synchronous, so any DataNode can be
 //! added anywhere; the asynchrony is codegen's, which starts every callee
 //! before awaiting any. **Compilation ends at the module** - instantiation is
 //! the runtime's side, not a compiler phase.
 //!
-//! Nodes come in three families:
+//! DataNodes come in four families:
 //! - `ir::ir_nodes` - the atomics, one per `IrNode` variant, mirroring
 //!   `runtime`'s `operations`. These *are* the IR.
 //! - `gpu_helpers` / `image` - composites standing for a piece of GPU rendering
@@ -39,13 +39,13 @@
 //!
 //! A scene - an ISF, an image file - is not a composite: its format compiles
 //! it to a `Module` of its own, once, and a `DtnCall` placing it links that
-//! module in, each call keeping its own state. A node generating code it
+//! module in, each call keeping its own state. A DataNode generating code it
 //! must compile (`DtnShadertoy`'s GLSL, `DtnSideBySide`'s ISF) is a call too,
 //! of a [`Callee`] of its own, so that compile runs in a task rather than
 //! within `expand`.
 //!
 //! `shader_interface` is what connects the two halves: it reflects a
-//! `naga::Module`'s declared interface and turns it into the IR nodes a pass
+//! `naga::Module`'s declared interface and turns it into the IrNodes a pass
 //! needs, so the pass helpers never hard-code a binding.
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,

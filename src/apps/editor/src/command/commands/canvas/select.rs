@@ -42,7 +42,7 @@ impl Command for Select {
 }
 
 impl StaticRisk for Select {
-    // TODO(Editor) an edit only while the selection decides which node the
+    // TODO(Editor) an edit only while the selection decides which UiNode the
     // preview renders; `Risk::NonDestructive` once the output is chosen properly.
     const RISK: Risk = Risk::Undoable;
 }

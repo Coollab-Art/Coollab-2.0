@@ -35,7 +35,7 @@ pub enum Policy {
     Average,
 }
 
-/// A node inserted to bridge what no conversion can: an operation with
+/// A UiNode inserted to bridge what no conversion can: an operation with
 /// inputs of its own, not a reading of the value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum QuickFix {

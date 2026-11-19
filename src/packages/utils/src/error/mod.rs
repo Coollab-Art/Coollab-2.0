@@ -58,7 +58,7 @@ struct Inner {
     attachments: Vec<Arc<dyn Any + Send + Sync>>,
     /// The foreign error this one was converted from, when any.
     source: Option<Arc<dyn std::error::Error + Send + Sync>>,
-    /// Several failures reported as one: each broken node of a compile.
+    /// Several failures reported as one: each broken part of a compile.
     children: Vec<Error>,
     /// Captured for an internal error, at the site that classified it so.
     /// Costs nothing unless `RUST_BACKTRACE` is set.
@@ -194,7 +194,7 @@ impl Error {
     }
 
     /// Every attachment of type `T`, depth-first through the children: each
-    /// broken node of a compile.
+    /// broken part of a compile.
     pub fn find_all<T: Any + Send + Sync>(&self) -> Vec<&T> {
         let mut found = Vec::new();
         self.collect_attachments(&mut found);

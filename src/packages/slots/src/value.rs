@@ -466,7 +466,7 @@ mod tests {
     }
 
     /// String values must participate in cache invalidation: a different
-    /// value must hash differently (otherwise a node reading a String variable
+    /// value must hash differently (otherwise an op reading a String variable
     /// would serve stale output when the string changes).
     #[test]
     fn string_hash_changes_with_value() {

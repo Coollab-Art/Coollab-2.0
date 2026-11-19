@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
-/// A state holding a `T`, as the nodes reaching it declare it: what codegen
+/// A state holding a `T`, as the DataNodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
 /// the state's `DtnStateRead`s and its `DtnStateWrite`, so they cannot
 /// disagree. See `227-State Node.md`.
@@ -18,7 +18,7 @@ pub struct StateSpec<T: WithDataType> {
     pub history_depth: NonZeroUsize,
     /// The generator giving the state's value before anything was written -
     /// a unit of its own, compiled on its own. Signature: no parameters, one
-    /// `T` out. Shared by every node built from this spec, so codegen
+    /// `T` out. Shared by every DataNode built from this spec, so codegen
     /// compiles it once.
     pub initial: Callee,
     data_type: PhantomData<T>,
@@ -43,7 +43,7 @@ impl<T: WithDataType> StateSpec<T> {
         }
     }
 
-    /// The spec with `T` erased to a runtime `DataType`, as the erased nodes
+    /// The spec with `T` erased to a runtime `DataType`, as the erased DataNodes
     /// hold it.
     pub fn erase(self) -> StateSpecDyn {
         StateSpecDyn {

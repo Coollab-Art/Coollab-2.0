@@ -132,7 +132,7 @@ enum Dimension {
     Height,
 }
 
-/// The render size split into numbers, each node added on first use so a
+/// The render size split into numbers, each DataNode added on first use so a
 /// pass that reads neither dimension doesn't carry them, and a dimension used by
 /// both a `$WIDTH` and the composer doesn't get two converts.
 struct RenderSizeComponents {
@@ -256,7 +256,7 @@ mod tests {
         node.named_inputs().collect()
     }
 
-    /// The node, its render size wired, in a graph of its own.
+    /// The `DtnIsfRenderSizeExpression`, its render size wired, in a graph of its own.
     fn expand(mut node: DtnIsfRenderSizeExpression) -> Result<OutputPin<DtyImageSize>> {
         let mut graph = IrGraph::new();
         let render_size = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE_SIZE));

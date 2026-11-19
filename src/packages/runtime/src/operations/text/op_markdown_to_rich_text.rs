@@ -43,7 +43,7 @@ impl OpTraits for OpMarkdownToRichText {
 ///   - `***bold+italic***` or `___bold+italic___`
 ///
 /// No block-level elements (headings, lists, etc.) are handled - those live
-/// in the node graph as separate operations. The parser is intentionally
+/// in the graph as separate ops. The parser is intentionally
 /// simple: it walks the string character-by-character, toggling bold/italic
 /// state on `*`/`_` delimiters.
 fn parse_inline_markdown(input: &str, style: &RichTextStyle) -> Vec<RichChar> {

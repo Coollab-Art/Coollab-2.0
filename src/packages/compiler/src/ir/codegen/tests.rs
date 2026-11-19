@@ -100,7 +100,7 @@ fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> 
     indices[0]
 }
 
-/// Consuming a multi-output node's second output resolves to the generated
+/// Consuming a multi-output DataNode's second output resolves to the generated
 /// op's output index 1 (guards `OutputPins::producer` + `resolve_pin_ref`).
 #[test]
 fn consuming_a_second_output_addresses_output_index_1() {
@@ -195,7 +195,7 @@ fn unsupported_conversion_fails_to_codegen() {
 }
 
 /// A declared variable of `data_type`, at its type's default value - for
-/// tests that just need a value producer. Returns the node rather than
+/// tests that just need a value producer. Returns the DataNode rather than
 /// inserting it, so either graph type can take it.
 fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
     let value = data_type
@@ -212,9 +212,9 @@ fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
     )
 }
 
-/// The point of `AddressedOutputs` taking the node: a dynamically-typed
+/// The point of `AddressedOutputs` taking the DataNode: a dynamically-typed
 /// source hands back the *same* single typed producer whichever graph it
-/// goes into - the `DataGraph` rebuilds it from the node, since the address
+/// goes into - the `DataGraph` rebuilds it from the DataNode, since the address
 /// alone can't say what type it is.
 #[test]
 fn a_dyn_source_gets_the_same_handle_from_either_graph() {
@@ -291,7 +291,7 @@ fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
 }
 
 /// A switcher with a transition, and the two pins that came with it wired.
-/// They are reached by name because the node builds them rather than
+/// They are reached by name because the DataNode builds them rather than
 /// declaring them as fields - see `DtnSwitcher::set_transition`.
 fn with_transition(
     switcher: &mut DtnSwitcher,
@@ -376,7 +376,7 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
     assert!(reads_render_size);
 }
 
-/// The regression the declaration-on-the-node design exists to prevent: a
+/// The regression the declaration-on-the-DataNode design exists to prevent: a
 /// *gated* unit's body may declare variables, and they land on that unit's
 /// own function - reachable from the root, but not hoisted into it.
 #[test]
@@ -492,7 +492,7 @@ fn transition_body() -> DataGraph {
     transition
 }
 
-/// Two nodes declaring one variable in the same unit is a compiler bug - one
+/// Two DataNodes declaring one variable in the same unit is a compiler bug - one
 /// producer fans out to both consumers instead.
 #[test]
 fn declaring_one_variable_twice_in_a_unit_errors() {
@@ -645,7 +645,7 @@ fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
     assert!(codegen_blocking(&parent).is_err());
 }
 
-/// Each node reaching a state declares it; two disagreeing - here on its
+/// Each DataNode reaching a state declares it; two disagreeing - here on its
 /// depth - would leave the depth to whichever codegen met first.
 #[test]
 fn two_nodes_declaring_one_state_differently_are_refused() {
@@ -687,7 +687,7 @@ fn a_state_written_twice_is_refused() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// Two nodes of one state agreeing on everything but their initial
+/// Two DataNodes of one state agreeing on everything but their initial
 /// values are refused too.
 #[test]
 fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
@@ -941,7 +941,7 @@ fn texture_layout_entry(
     }
 }
 
-/// An empty-block uniform-buffer node - a minimal `UniformBuffer` producer to
+/// An empty-block uniform-buffer DataNode - a minimal `UniformBuffer` producer to
 /// bind at a UBO binding.
 fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
     graph.add_node(DtnUniformBuffer::new(UboLayout {
@@ -1641,7 +1641,7 @@ fn a_call_outputs_each_output_of_its_callee() {
     );
 }
 
-/// Two calls placed by one node would keep one state between them.
+/// Two calls placed by one UiNode would keep one state between them.
 #[test]
 fn two_calls_placed_by_one_node_are_refused() {
     let (scene, interface) = red_scene();
@@ -1657,7 +1657,7 @@ fn two_calls_placed_by_one_node_are_refused() {
     assert!(compile_blocking(Box::new(graph)).is_err());
 }
 
-/// A callee's compile error is the error of the node that placed the call,
+/// A callee's compile error is the error of the UiNode that placed the call,
 /// which a UI points at.
 #[test]
 fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
@@ -1675,7 +1675,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
 }
 
 /// What a callee compiled degraded is a warning of the compile calling it,
-/// pointing at the node that placed the call.
+/// pointing at the UiNode that placed the call.
 #[test]
 fn a_callee_s_warning_points_at_the_node_placing_it() {
     let (_, interface) = red_scene();

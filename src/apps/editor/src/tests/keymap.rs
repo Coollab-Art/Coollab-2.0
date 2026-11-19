@@ -5,7 +5,7 @@ use egui::accesskit::Role;
 use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 
-/// The nodes menu lists the library's nodes by name.
+/// The nodes menu lists the library's scenes by name.
 const A_NODE_IN_THE_MENU: &str = "generator.fs";
 
 #[test]

@@ -11,7 +11,7 @@ pub use screenshot::Screenshot;
 
 use crate::command::{Availability, CommandContext};
 
-/// What every command that reads the previewed node's output answers
+/// What every command that reads the previewed UiNode's output answers
 /// before anything has been rendered.
 pub(in crate::command) fn preview_availability(ctx: &CommandContext) -> Availability {
     if ctx.preview.has_preview() {

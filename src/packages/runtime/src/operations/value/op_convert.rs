@@ -110,7 +110,7 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
             Value::IntVector4(value) => Some(Value::Vector4(Vector4Value(value.0.as_dvec4()))),
             _ => None,
         },
-        // TODO(Convert) graduates to a dedicated node carrying a colorspace
+        // TODO(Convert) graduates to a dedicated op carrying a colorspace
         // config when one is needed. See `120-Convert Redesign.md`.
         (&DataType::COLOR, &DataType::VECTOR4) => |value| match value {
             Value::Color(value) => Some(Value::Vector4(Vector4Value(glam::DVec4::new(
@@ -121,7 +121,7 @@ fn conversion(from: &DataType, to: &DataType) -> Option<Conversion> {
             )))),
             _ => None,
         },
-        // TODO(Convert) graduates to a dedicated node carrying a component
+        // TODO(Convert) graduates to a dedicated op carrying a component
         // config when one is needed. See `120-Convert Redesign.md`.
         (&DataType::DATE, &DataType::VECTOR4) => |value| match value {
             Value::Date(value) => Some(Value::Vector4(Vector4Value(value.0))),

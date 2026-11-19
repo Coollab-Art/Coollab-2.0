@@ -11,7 +11,7 @@ pub enum TemplateSegment {
 /// `{name}` is a placeholder, `{{` and `}}` are literal braces, and anything
 /// else is literal text.
 ///
-/// Shared by every node whose input pins are *derived* from a string the user
+/// Shared by every DataNode whose input pins are *derived* from a string the user
 /// writes - `DtnTextTemplate` and `DtnMathExpression` - so the two can never
 /// disagree on what a placeholder looks like. See `160-Placeholder Syntax.md`.
 pub fn parse_template(template: &str) -> Result<Vec<TemplateSegment>> {
@@ -66,7 +66,7 @@ fn push_literal(literal: &mut String, segments: &mut Vec<TemplateSegment>) {
     }
 }
 
-/// A template baked against the inputs its node declares: what an op assembles
+/// A template baked against the inputs its DataNode declares: what an op assembles
 /// when it runs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Segment {
@@ -93,7 +93,7 @@ pub fn bake_template(template: &str, input_names: &[impl AsRef<str>]) -> Result<
 }
 
 /// Every `{name}` a template references, deduplicated, in order of appearance -
-/// which is exactly the input pins the node declares.
+/// which is exactly the input pins the DataNode declares.
 ///
 /// Empty for a malformed template: no sensible pins can be derived from one, and
 /// the syntax error is reported when the template is baked into its op, which is

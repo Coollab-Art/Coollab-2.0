@@ -7,7 +7,7 @@ use crate::operations::AuthoredId;
 const STATE: StateId = StateId(7);
 
 /// A module whose entry runs `unrelated_ops_before` flat colors, then
-/// places `scene_with_a_state` once per node of `placed_by`, and outputs the
+/// places `scene_with_a_state` once per UiNode of `placed_by`, and outputs the
 /// first placement through a function reading them all, so every placement
 /// runs.
 pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
@@ -145,7 +145,7 @@ fn a_state_now_declared_of_another_data_type_is_dropped() {
     assert_eq!(dropped.state.states.history_count(), 0);
 }
 
-/// The entry calls `scene_with_a_state` from its op 0, which no node
+/// The entry calls `scene_with_a_state` from its op 0, which no UiNode
 /// placed: a call, or a switcher showing it.
 fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
@@ -182,7 +182,7 @@ fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> 
     })
 }
 
-/// An op no node placed is found again by its index, which another kind of
+/// An op no UiNode placed is found again by its index, which another kind of
 /// op may hold after the edit: its slot 0 running the same function does
 /// not make it the same call.
 #[test]

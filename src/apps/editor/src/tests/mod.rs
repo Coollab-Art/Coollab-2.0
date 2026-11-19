@@ -38,7 +38,7 @@ use egui_kittest::kittest::Queryable;
 use egui_noodle::{Wire, testing};
 use std::collections::BTreeSet;
 
-/// Places a node of the test library, top-left corner at `pos` in graph
+/// Places a UiNode of the test library, top-left corner at `pos` in graph
 /// space.
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     let scene = editor.shown_scene();

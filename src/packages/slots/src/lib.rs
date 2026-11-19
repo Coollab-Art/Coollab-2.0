@@ -1,7 +1,7 @@
-//! What a node, a scene or a function declares it takes and gives - its
+//! What a DataNode, a scene or a function declares it takes and gives - its
 //! slots, gathered in an [`Interface`] whose contract half is its
 //! [`Signature`] - and the values that travel through them. A scene declares
-//! its interface; a node's pins still carry a `ValueMetadata` until they
+//! its interface; a DataNode's pins still carry a `ValueMetadata` until they
 //! switch to slots. See `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside

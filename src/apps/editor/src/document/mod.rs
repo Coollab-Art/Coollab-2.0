@@ -1,5 +1,5 @@
 //! The document the user authors: its scenes - node graphs, and the scenes
-//! read from files their nodes run - and their translation into the
+//! read from files their UiNodes run - and their translation into the
 //! UI-agnostic `UiGraph` that `coollab-formats` compiles. View state - pan,
 //! zoom, selection, what the preview shows - lives in `node_graph`, not here.
 //!
@@ -62,15 +62,15 @@ const UNRECORDED: &str = "not-undoable:unrecorded";
 
 /// The truth is a Loro document (`store`), which merges with other peers'
 /// and which undo walks back; each scene is what it projects to, a graph in
-/// the form the canvas draws and compilation reads, with each node's pins.
+/// the form the canvas draws and compilation reads, with each UiNode's pins.
 pub struct Document {
     loro: LoroDoc,
     scenes: BTreeMap<SceneId, SceneInProject>,
-    /// The scene each node is in.
+    /// The scene each UiNode is in.
     scene_of: BTreeMap<NodeId, SceneId>,
-    /// Each node as it was last projected, to project only what changed.
+    /// Each UiNode as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What the nodes placing each scene read from a file call - derived,
+    /// What the UiNodes placing each scene read from a file call - derived,
     /// never stored: when its scene or one of its assets changes, or off the
     /// UI thread when the project opens (`derive_callable_scenes`).
     callable_scenes: CallableScenes,
@@ -102,16 +102,16 @@ pub(crate) type BeforeFirstCommit = Box<dyn FnOnce() -> Result<()> + Send>;
 /// What the project holds and nothing uses (`Document::unused`): what a
 /// cleanup offers to remove.
 pub struct Unused {
-    /// The scenes the user imported that no node runs.
+    /// The scenes the user imported that no UiNode runs.
     pub imported: Vec<SceneId>,
-    /// The copies of library entries no node runs.
+    /// The copies of library entries no UiNode runs.
     pub library: Vec<SceneId>,
     /// The assets no scene in use names: those of the unused scenes, and those
     /// nothing names at all.
     pub assets: Vec<AssetId>,
 }
 
-/// What a projection changed: the nodes whose state or wires changed, and the
+/// What a projection changed: the UiNodes whose state or wires changed, and the
 /// graph scenes added, removed, renamed or reordered.
 #[derive(Default)]
 pub struct Changes {
@@ -161,13 +161,13 @@ impl Document {
         self.revision
     }
 
-    /// What the nodes call: their pins are read from it, and their graphs
+    /// What the UiNodes call: their pins are read from it, and their graphs
     /// built against it.
     pub fn callable_scenes(&self) -> &CallableScenes {
         &self.callable_scenes
     }
 
-    /// The pins of a node placing `scene`; `None` when it is not there, or
+    /// The pins of a UiNode placing `scene`; `None` when it is not there, or
     /// does not load.
     pub fn interface(&self, scene: SceneId) -> Option<&Interface> {
         self.callable_scenes.interface(scene).map(Arc::as_ref)
@@ -203,7 +203,7 @@ impl Document {
         unused
     }
 
-    /// The files a node running `scene` reads.
+    /// The files a UiNode running `scene` reads.
     pub fn assets_of(&self, scene: SceneId) -> Vec<AssetId> {
         self.scenes
             .get(&scene)
@@ -262,7 +262,7 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The scenes read from files, which nodes run.
+    /// The scenes read from files, which UiNodes run.
     pub fn file_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.scenes
             .iter()
@@ -270,7 +270,7 @@ impl Document {
             .map(|(id, scene)| (*id, scene))
     }
 
-    /// The nodes placing any of `scenes`.
+    /// The UiNodes placing any of `scenes`.
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()
             .filter(|(_, node)| {
@@ -347,12 +347,12 @@ impl Document {
         graph.graph()
     }
 
-    /// The scene `node` is in.
+    /// The scene the UiNode `node` is in.
     pub fn scene_of(&self, node: NodeId) -> Option<SceneId> {
         self.scene_of.get(&node).copied()
     }
 
-    /// The graph `node` is in.
+    /// The graph the UiNode `node` is in.
     pub fn graph_of(&self, node: NodeId) -> Option<&Graph<GraphNode, NodeId>> {
         self.scene_graph(self.scene_of(node)?)
     }
@@ -365,7 +365,7 @@ impl Document {
         self.scene_of.contains_key(&id)
     }
 
-    /// Every node, of every scene.
+    /// Every UiNode, of every scene.
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<GraphNode>)> {
         self.scenes
             .values()
@@ -599,7 +599,7 @@ mod tests {
         assert_eq!(document.graph().wires().len(), 1);
     }
 
-    /// A project runs its own copies: its library file gone, the nodes it
+    /// A project runs its own copies: its library file gone, the UiNodes it
     /// placed keep their pins and their wires.
     #[test]
     fn a_node_outlives_its_library_file() {
@@ -650,14 +650,14 @@ mod tests {
     }
 
     /// Two sessions must never mint the same id, or a document merged from
-    /// both - or a peer's edit - would address the wrong node.
+    /// both - or a peer's edit - would address the wrong UiNode.
     #[test]
     fn two_minters_never_agree() {
         let (mut first, mut second) = (NodeIdMinter::new().unwrap(), NodeIdMinter::new().unwrap());
         assert_ne!(first.mint(), second.mint());
     }
 
-    /// An image is a scene a node runs, outputting the image its file holds;
+    /// An image is a scene a UiNode runs, outputting the image its file holds;
     /// a new revision of the file recompiles what shows it.
     #[test]
     fn a_node_runs_an_image_and_an_updated_file_recompiles_it() {

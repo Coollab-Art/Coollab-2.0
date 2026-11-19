@@ -9,7 +9,7 @@ use std::time::Duration;
 
 /// A module whose entry runs `unrelated_ops_before` flat colors, then calls
 /// `scene_with_a_state`, which writes its state each step, at 10 Hz on the
-/// entry's clock, placed by node 1.
+/// entry's clock, placed by UiNode 1.
 fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);

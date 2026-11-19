@@ -89,7 +89,7 @@ use tasks::{Lane, TaskHandle, Tasks, Wake};
 use ui_automation::UiAutomation;
 
 /// Everything the editor takes from outside itself: where it keeps what it
-/// remembers between runs, which nodes it offers, whether it serves HTTP,
+/// remembers between runs, which scenes it offers, whether it serves HTTP,
 /// which window its dialogs belong to. Nothing below `EditorState::new` reads
 /// a path, a setting or the environment on its own, which is what lets a test
 /// start from scratch.
@@ -181,7 +181,7 @@ pub struct EditorState {
     table_statuses_checked_at: Option<u64>,
     /// The assets' files being brought in: the preview compiles once they
     /// landed, rather than report as missing a file still on its way.
-    // TODO(Assets) show a node whose file is on its way as loading, and
+    // TODO(Assets) show a UiNode whose file is on its way as loading, and
     // compile meanwhile: a big file copied in holds every edit's preview
     // until it lands.
     bringing_in_assets: Vec<tasks::TaskHandle<()>>,
@@ -249,14 +249,14 @@ pub struct EditorState {
     resource_monitor: ResourceMonitor,
     /// `gpu.capture_frames` under way or waiting.
     preview_captures: PreviewCaptures,
-    /// What the preview's ops and nodes cost, every frame.
+    /// What the preview's ops and UiNodes cost, every frame.
     preview_profile: PreviewProfile,
     /// What each frame took on the UI thread, phase by phase.
     frame_times: EditorFrameTimes,
     /// When the compile the preview shows landed.
     preview_compiled_at: Option<Instant>,
     slow_preview: SlowPreviewDetector,
-    /// What a node's badge is a share of.
+    /// What a UiNode's badge is a share of.
     frame_budget: FrameBudget,
     /// Writes every command run to the log, one line per gesture.
     command_log: CommandLog,

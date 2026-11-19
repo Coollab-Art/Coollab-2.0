@@ -162,7 +162,7 @@ impl Execute for OpShapeText {
                     })?;
 
                 // Fold the span color cosmic-text resolved into the RichChar's
-                // own (which the animate nodes multiply into), so the glyph
+                // own (which the animate ops multiply into), so the glyph
                 // carries one final color and nothing downstream meets a
                 // cosmic-text type.
                 let span_color = match glyph.color_opt {

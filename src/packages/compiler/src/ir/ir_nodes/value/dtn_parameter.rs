@@ -40,7 +40,7 @@ impl DtnParameterDyn {
     }
 }
 
-/// Goes into either graph with a plain `add_node`, like every other node.
+/// Goes into either graph with a plain `add_node`, like every other DataNode.
 impl TypedDataNode for DtnParameterDyn {
     type Outputs = OutputPin<TypedAtConstruction>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {

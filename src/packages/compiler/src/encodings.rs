@@ -29,7 +29,7 @@ use utils::{OptionExt, Result, internal_error, unsupported_error};
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
     rebundle_per_member(graph)?;
     let mut conversions: HashMap<Rewire, OutputPin<TypedAtConstruction>> = HashMap::new();
-    // Only the nodes present before the conversions: they accept whatever
+    // Only the IrNodes present before the conversions: they accept whatever
     // arrives.
     let original_count = graph.nodes.len();
     for consumer in 0..original_count {
@@ -345,7 +345,7 @@ fn leaf_conversion(
     }
     // TODO(Slots) read what each producer's output spec declares
     // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
-    // wires, instead of knowing a few node kinds: a pass, a resize and a
+    // wires, instead of knowing a few IrNode kinds: a pass, a resize and a
     // conversion know theirs too, and are checked at runtime until then.
     Ok(Some(
         match accepts.conversion(kind, produced_encoding()?.as_ref()) {
@@ -422,7 +422,7 @@ fn produced_encoding_at(
             };
             return produced_encoding_read_as(graph, from, &wanted, &rest);
         }
-        // What every other node makes is known from its data alone: a file
+        // What every other IrNode makes is known from its data alone: a file
         // decoded, a pass rendering into what its attachment holds.
         _ => None,
     })

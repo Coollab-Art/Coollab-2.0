@@ -1,7 +1,7 @@
-//! Composite nodes that stand for a whole piece of GPU rendering plumbing - a
+//! Composite DataNodes that stand for a whole piece of GPU rendering plumbing - a
 //! fullscreen pass, a mesh draw, a compute dispatch, a fresh cleared
 //! attachment, a depth visualization - so a
-//! caller wires one node instead of the dozen `ir_nodes` it expands into. None
+//! caller wires one DataNode instead of the dozen `ir_nodes` it expands into. None
 //! of them survives expansion: they have no `IrNode` variant, which is what
 //! separates this folder from `ir/ir_nodes/` (and why it sits outside `ir/` -
 //! see `145-Compiler Crate Merge.md`).

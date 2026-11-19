@@ -1,4 +1,4 @@
-//! Assembles a shader's reflected bind-group layouts into IR nodes, and
+//! Assembles a shader's reflected bind-group layouts into IrNodes, and
 //! resolves the resources a pass binds against them. Layout-driven, not
 //! shader-specific: it works off named `BindGroupLayout`s (produced by
 //! `reflect_bind_group_layouts` or any other source), so it carries no
@@ -16,7 +16,7 @@ use runtime::operations::prelude::{
 use utils::{Result, internal_error, list_by_similarity};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
-/// non-empty group index; an empty group has no layout node, no binding, and
+/// non-empty group index; an empty group has no layout IrNode, no binding, and
 /// no pipeline link). The pipeline links them (`connect_to_render_pipeline` /
 /// `connect_to_compute_pipeline`) and carries them to the pass, which builds
 /// its bind groups on them from the resources `resolve_group_bindings` resolved.
@@ -49,7 +49,7 @@ impl BindGroupLayouts {
                 }
                 let node = graph.add_node(DtnBindGroupLayout {
                     label: Some(format!("{label_prefix} group {group_index} layout")),
-                    // The names stay behind in `layout`; the IR node gets the
+                    // The names stay behind in `layout`; the IrNode gets the
                     // runtime's name-free form.
                     layout: BindGroupLayoutDesc {
                         entries: layout.entries.iter().map(|entry| entry.entry).collect(),
@@ -232,7 +232,7 @@ mod tests {
         assert!(layouts.resolve_group_bindings(1, vec![entry]).is_ok());
     }
 
-    /// An empty group is a `None` hole: no layout node, `has_group` is false,
+    /// An empty group is a `None` hole: no layout IrNode, `has_group` is false,
     /// and binding resources there errors.
     #[test]
     fn empty_group_is_a_hole_needing_no_bind_group() {

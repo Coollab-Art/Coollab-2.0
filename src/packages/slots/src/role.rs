@@ -15,7 +15,7 @@ pub enum Role {
     Seed,
     /// Where the effect applies; absent means everywhere.
     Mask,
-    /// How much the node applies its own effect: 0 gives back its input.
+    /// How much the scene applies its own effect: 0 gives back its input.
     Intensity,
     RequestExit,
     Finished,
@@ -29,7 +29,7 @@ pub enum Role {
     Channel(ChannelRole),
 }
 
-/// The canonical parts of an element, which nodes find a Table's columns by.
+/// The canonical parts of an element, which DataNodes find a Table's columns by.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum ElementRole {
     /// The element's own position, never one it points at.

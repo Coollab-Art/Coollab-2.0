@@ -66,7 +66,7 @@ impl DtnConstantDyn {
     }
 }
 
-/// Goes into either graph with a plain `add_node`, like every other node - the
+/// Goes into either graph with a plain `add_node`, like every other DataNode - the
 /// typed `DtnConstant<V>` is the statically-known form of the same thing.
 impl TypedDataNode for DtnConstantDyn {
     type Outputs = OutputPin<TypedAtConstruction>;

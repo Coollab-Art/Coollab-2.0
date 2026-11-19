@@ -10,7 +10,7 @@ use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
 
-/// One undo puts a dragged node back where the drag began, and the next
+/// One undo puts a dragged UiNode back where the drag began, and the next
 /// drag is an entry of its own.
 #[test]
 fn a_drag_is_one_undo_entry_that_the_release_closes() {
@@ -131,7 +131,7 @@ fn a_cut_through_a_node_deletes_it_and_bridges_the_chain() {
     assert_eq!(wires(&editor).len(), 2);
 }
 
-/// Held down, an arrow key repeats: every repeat moves the node, and the
+/// Held down, an arrow key repeats: every repeat moves the UiNode, and the
 /// release closes the entry they share.
 #[test]
 fn holding_an_arrow_key_nudges_in_one_undo_entry() {
@@ -160,8 +160,8 @@ fn holding_an_arrow_key_nudges_in_one_undo_entry() {
     );
 }
 
-/// The preview renders the node selected on its own: a click on another
-/// node moves it there.
+/// The preview renders the UiNode selected on its own: a click on another
+/// UiNode moves it there.
 #[test]
 fn the_preview_follows_the_node_clicked() {
     let mut editor = TestEditor::new();
@@ -173,7 +173,7 @@ fn the_preview_follows_the_node_clicked() {
     assert_eq!(preview_root(&editor), Some(generator));
 }
 
-/// A secondary click on empty canvas opens the nodes menu, and the node
+/// A secondary click on empty canvas opens the nodes menu, and the UiNode
 /// picked lands there.
 #[test]
 fn a_right_click_on_empty_canvas_places_the_node_picked() {

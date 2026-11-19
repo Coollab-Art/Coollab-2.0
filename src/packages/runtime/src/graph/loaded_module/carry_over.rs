@@ -12,7 +12,7 @@ impl SimulationState {
     /// Takes from `previous`, the state of a simulation of `previous_module`,
     /// what this one, of `module` and not stepped yet, still has a place
     /// for. A state's call is found again by walking its path through
-    /// `module`, so the state of a removed node finds no call, and is
+    /// `module`, so the state of a removed UiNode finds no call, and is
     /// dropped.
     pub(crate) fn carry_over(
         &mut self,

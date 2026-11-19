@@ -41,14 +41,15 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(
         .context("the fullscreen vertex shader does not compile")
 });
 
-/// A whole fullscreen pass from just a fragment shader, as a composite node: a
-/// blackbox with named, typed pins that appends its IR nodes into the caller's
+/// A whole fullscreen pass from just a fragment shader, as a composite DataNode: a
+/// blackbox with named, typed pins that appends its IrNodes into the caller's
 /// graph (`expand_into`), rendering with the built-in bufferless-triangle
 /// vertex stage into the connected color attachment. The required pins are
 /// `pub` typed fields to connect directly; `new` reflects the fragment's entire
 /// bind-group interface into one flat, name-addressed pin per shader entry - a
 /// texture, a sampler, or an individual uniform-buffer field - reached through
-/// the inherited `DataNode::input_pin(name)`, exactly like an atomic node's pins:
+/// the inherited `DataNode::input_pin(name)`, exactly like an atomic
+/// DataNode's pins:
 ///
 /// ```ignore
 /// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
@@ -63,7 +64,7 @@ pub struct DtnFullscreenPass {
     pub label: Option<String>,
     /// The pipeline's color target format - must match the connected
     /// attachment's image format, which is why `new` requires it: the caller
-    /// decides both together, and this node can't validate the match itself.
+    /// decides both together, and this DataNode can't validate the match itself.
     color_format: wgpu::TextureFormat,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
@@ -135,7 +136,7 @@ impl DtnFullscreenPass {
 
 impl TypedDataNode for DtnFullscreenPass {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the pass's IR nodes (shader modules, layouts, UBOs, pipeline,
+    /// Appends the pass's IrNodes (shader modules, layouts, UBOs, pipeline,
     /// render pass) into `graph`, returning the rendered image. All pins must be
     /// connected first: the shader-input producers are forwarded into the render
     /// pass's bindings here, and the UBO field pins move into their
@@ -191,13 +192,13 @@ impl TypedDataNode for DtnFullscreenPass {
     }
 }
 
-/// This node renders into exactly one image: it has a single required
+/// This DataNode renders into exactly one image: it has a single required
 /// `color_attachment` pin, one `color_format`, no depth pin at all, and one
 /// `"color"` output. So a shader writing a different number of color outputs
 /// cannot be represented, and saying so here beats a wgpu validation failure at
 /// draw time. Multiple targets, and depth-only passes, are `DtnMeshPass`'s job.
 // TODO(Compiler) a bufferless pass writing only depth (a fullscreen depth fill)
-// is inexpressible: this node would need a depth-stencil pin and an optional
+// is inexpressible: this DataNode would need a depth-stencil pin and an optional
 // color side before the zero-output case could be allowed through.
 fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result<()> {
     let outputs = reflect_fragment_outputs(fragment_module)?;

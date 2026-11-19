@@ -1,4 +1,4 @@
-//! What compilation reads of the document: the graph upstream of a node, in
+//! What compilation reads of the document: the graph upstream of a UiNode, in
 //! the form `coollab-formats` compiles, and the keys that tell whether it
 //! changed.
 
@@ -11,12 +11,12 @@ use std::hash::Hash;
 use utils::{OptionExt, Result, session_hash_with};
 
 impl Document {
-    /// What the compiled graph depends on in the nodes' *payloads*, which
+    /// What the compiled graph depends on in the UiNodes' *payloads*, which
     /// `Graph` cannot track for us: it hands out `&mut` to a payload it knows
     /// nothing about.
     ///
     /// A hash rather than a revision counter because it must cover *less* than
-    /// every node edit: what was authored and which inputs are split, not
+    /// every UiNode edit: what was authored and which inputs are split, not
     /// the pin values, which are blackboard variables the runtime reads -
     /// changing one must not recompile, which would compile for nothing. Nor
     /// which outputs are split: a member's wire is what compiles.
@@ -31,7 +31,7 @@ impl Document {
                     }
                 }
             }
-            // What the nodes run: each scene read from a file, and the
+            // What the UiNodes run: each scene read from a file, and the
             // revisions of its files.
             for (id, source_hash) in self.callable_scenes.source_hashes() {
                 id.hash(hasher);
@@ -40,7 +40,7 @@ impl Document {
         })
     }
 
-    /// Changes whenever a wire or a node is added or removed in any scene.
+    /// Changes whenever a wire or a UiNode is added or removed in any scene.
     pub fn topology_key(&self) -> u64 {
         session_hash_with(|hasher| {
             for (id, _, scene) in self.graph_scenes() {
@@ -51,14 +51,14 @@ impl Document {
     }
 
     /// The graph upstream of `root`, in the UI-agnostic form `coollab-formats`
-    /// compiles, and its nodes: what an error pointing at one by its
+    /// compiles, and its UiNodes: what an error pointing at one by its
     /// `AuthoredId` is looked up among.
     pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
         let graph = self
             .graph_of(root)
             .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;
-        // Node ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
-        // the node at `UiNodeIndex(index)`, whatever order `nodes()` yields.
+        // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
+        // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
         let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
         let indices: BTreeMap<NodeId, UiNodeIndex> = ids
             .iter()
@@ -78,7 +78,7 @@ impl Document {
                 instance_label: node.payload.instance_label().to_owned(),
                 authored_id: id.authored_id(),
                 scene: node.payload.scene(),
-                // TODO(Time) the node's inspector sets it, saved in the
+                // TODO(Time) the UiNode's inspector sets it, saved in the
                 // document.
                 update_rate: UpdateRate::EveryFrame,
                 split_inputs: node

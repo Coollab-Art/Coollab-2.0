@@ -4,7 +4,7 @@ On-demand deep-dive for shader compilation (the `glsl-utils` crate for AST work 
 
 ## Writing shaders that render the same on every GPU
 
-For the shaders of the nodes we ship (`src/apps/editor/res/Library`) and of the tests. A project must look the same on every machine and in the browser Player, and one set of snapshot references is shared by CI's lavapipe, WARP and Metal (`77-CI Tests and Release Builds.md`).
+For the shaders of the scenes we ship (`src/apps/editor/res/Library`) and of the tests. A project must look the same on every machine and in the browser Player, and one set of snapshot references is shared by CI's lavapipe, WARP and Metal (`77-CI Tests and Release Builds.md`).
 
 - **No `fract(sin(x) * 43758.5453)` hash.** `sin`'s precision is vendor-specific, so every random value comes out different on each GPU. Use the integer hash instead: copy the `DETERMINISTIC HASH FUNCTIONS` block from `src/tests/src/isf_tests/generator/cloudy_shapes.fs`, feed floats in through `floatBitsToUint`, and map the result to [0, 1) with `float_0_to_1_from_uint`.
   - Hash *exact* values only: a cell id from `floor`, a pixel coordinate, `TIME`. The bits of a computed float differ between GPUs as much as the float itself does.

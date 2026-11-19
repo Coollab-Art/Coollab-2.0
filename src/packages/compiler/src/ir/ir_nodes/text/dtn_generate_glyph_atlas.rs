@@ -23,7 +23,7 @@ impl DtnGenerateGlyphAtlas {
 /// same rasterization, so they are named fields rather than a producer set - and
 /// sharing one `KeyedOutputs` is what keeps them from ever being a frame
 /// apart. The image is an ordinary `Image`, so the render pass binds it like any
-/// texture and any image node can inspect it.
+/// texture and any image DataNode can inspect it.
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
     pub image: OutputPin<DtyImage>,

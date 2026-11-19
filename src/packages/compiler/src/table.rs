@@ -1,7 +1,7 @@
 //! Composites over Tables: loading one from a CSV, and running work on each
 //! of a Table's columns. A Table's schema is static per compilation, so what
 //! runs per column is unrolled when expanding: one copy of the work per
-//! column, each its own nodes.
+//! column, each its own DataNodes.
 
 use crate::data_graph::{DataGraph, DataNode, DynOutputNode, ErasedDataNode, TypedDataNode};
 use crate::ir::{DtnBundle, DtnBundleMember, DtnEmbeddedFile, DtnLoadFile, DtnParseCsv, IrGraph};
@@ -298,7 +298,7 @@ mod tests {
     }
 
     /// A Bundle of single values alone (a Table's table-wide values) has no
-    /// column to run a node on.
+    /// column to run a DataNode on.
     #[test]
     fn a_bundle_with_no_column_is_refused() {
         let rate = Member {

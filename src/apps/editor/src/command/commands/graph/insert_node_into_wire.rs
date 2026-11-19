@@ -47,7 +47,7 @@ impl Command for InsertNodeIntoWire {
         let payload = GraphNode::new(ctx.document.callable_scenes(), authored.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
-        // right if the size is the one the node is then drawn at.
+        // right if the size is the one the UiNode is then drawn at.
         let size = {
             let mut scratch = CommandQueue::default();
             let no_updates = BTreeMap::new();

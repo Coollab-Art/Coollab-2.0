@@ -443,7 +443,7 @@ impl EditorState {
 
         // Everything the frame asked for - by the UI, then by clients over
         // HTTP - run now that the widgets are built. Inside the egui
-        // closure because a command may need the `Ui`, to measure a node
+        // closure because a command may need the `Ui`, to measure a UiNode
         // before placing it.
         let mut ctx = CommandContext::new(
             document,
@@ -767,7 +767,7 @@ impl EditorState {
 
 impl EditorState {
     /// The slow-preview status (`slow_preview.rs`): set as the preview turns
-    /// slow, naming its costliest node, and cleared as it turns fast again.
+    /// slow, naming its costliest UiNode, and cleared as it turns fast again.
     /// Its text stays as it was set, so it is logged once.
     fn update_slow_preview_status(&mut self) {
         // TODO(Profiling) Never in Perform mode, once it exists: nothing may distract during a show.
@@ -791,7 +791,7 @@ impl EditorState {
         }
     }
 
-    /// What the slow-preview status says, and the nodes it points at.
+    /// What the slow-preview status says, and the UiNodes it points at.
     fn slow_preview_error(&self, frames_per_second: f64) -> (Error, Option<Location>) {
         let fix = "turn on Performance, above the graph: each node shows what it costs";
         let costliest = self.preview_profile.costliest_nodes(&self.document);

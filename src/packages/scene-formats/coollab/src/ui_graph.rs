@@ -2,7 +2,7 @@
 //! and its translation into a `DataGraph` for `compiler` to compile.
 //!
 //! The editor flattens its own node-graph widget into a [`UiGraph`]; everything
-//! from there on - placing each node's scene as a call, wiring pins, deciding
+//! from there on - placing each UiNode's scene as a call, wiring pins, deciding
 //! what feeds the pins the user left alone - happens here, so it is testable
 //! without a UI.
 //!
@@ -26,18 +26,18 @@ use slots::{Bundle, Member, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
-/// Addresses a node within one [`UiGraph`].
+/// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodeIndex(pub usize);
 
-/// One node the user placed on the canvas.
+/// One scene the user placed on the canvas.
 #[derive(Debug, Clone)]
 pub struct UiNode {
     /// Distinguishes two placements of the same scene. It becomes the
-    /// variable-ID scope of the pins left unwired, so two nodes sharing one
+    /// variable-ID scope of the pins left unwired, so two UiNodes sharing one
     /// produce colliding variable IDs - see `Node Identity.md`.
     pub instance_label: String,
-    /// Which node it is, across every edit: what its scene's state is kept
+    /// Which UiNode it is, across every edit: what its scene's state is kept
     /// under.
     pub authored_id: AuthoredId,
     /// The scene it places.
@@ -51,7 +51,7 @@ pub struct UiNode {
     pub split_inputs: BTreeSet<SlotPath>,
 }
 
-/// A wire, from an output of a node, or a member of one, to an input of
+/// A wire, from an output of a UiNode, or a member of one, to an input of
 /// another, or a member of one. `from_output` and `to_input` are the output
 /// and the input by `SlotPath`, never by position: an index breaks as soon
 /// as the scene gains a pin, silently re-pointing every wire after it
@@ -68,25 +68,25 @@ pub struct UiConnection {
 pub struct UiGraph {
     pub nodes: Vec<UiNode>,
     pub connections: Vec<UiConnection>,
-    /// What the graph produces. Only the nodes upstream of it are compiled.
+    /// What the graph produces. Only the UiNodes upstream of it are compiled.
     pub root: UiNodeIndex,
 }
 
-/// Build the `DataGraph` for the sub-graph feeding `ui_graph.root`. Nodes the
+/// Build the `DataGraph` for the sub-graph feeding `ui_graph.root`. UiNodes the
 /// root does not depend on are ignored rather than compiled and discarded.
 ///
-/// Each node calls its scene, which compiles with the graph, the first time
+/// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
 /// `scenes`. Input pins the user left unwired are filled in here: image pins
 /// with black, value pins with a blackboard variable the user can then drive.
-/// Also what each node's scene loaded differently from what it asked for.
-/// Every error and warning of a node, here or in the compile, carries the
-/// node's `AuthoredId`, for a UI to point at it.
+/// Also what each UiNode's scene loaded differently from what it asked for.
+/// Every error and warning of a UiNode, here or in the compile, carries the
+/// UiNode's `AuthoredId`, for a UI to point at it.
 pub fn build_data_graph(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
 ) -> Result<(DataGraph, Vec<Error>)> {
-    // Dependency-first, so a node's producers already have an address by the
+    // Dependency-first, so a UiNode's producers already have an address by the
     // time it is added: a `DataGraph` child may only reference earlier children.
     let order = upstream_of_root(ui_graph)?;
 
@@ -115,7 +115,7 @@ pub fn build_data_graph(
     Ok((graph, warnings))
 }
 
-/// One node into the graph, its inputs wired or filled in, and its scene's
+/// One UiNode into the graph, its inputs wired or filled in, and its scene's
 /// interface warnings.
 fn add_node(
     ui_graph: &UiGraph,
@@ -130,7 +130,7 @@ fn add_node(
         .place(&ui_node.instance_label, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
 
-    // No node name in these errors: `build_data_graph` adds it.
+    // No UiNode name in these errors: `build_data_graph` adds it.
     let wired = wired_producers(ui_graph, graph, producers, index)?;
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node
@@ -157,7 +157,7 @@ fn add_node(
     Ok(warnings)
 }
 
-/// What each wire into the node at `index` carries, by the input or member
+/// What each wire into the UiNode at `index` carries, by the input or member
 /// it plugs into.
 fn wired_producers(
     ui_graph: &UiGraph,
@@ -223,11 +223,11 @@ fn connect_inputs(graph: &mut DataGraph, node: &mut DtnCall, wiring: &Wiring) ->
     Ok(())
 }
 
-/// What split inputs are composed from: the producers wired into the node,
+/// What split inputs are composed from: the producers wired into the UiNode,
 /// by the input or member they plug into, and the inputs and members
 /// composed from their members.
 struct Wiring<'a> {
-    /// The node's instance label: what scopes the variables plugging its
+    /// The UiNode's instance label: what scopes the variables plugging its
     /// unwired members.
     scope: &'a str,
     wired: &'a BTreeMap<SlotPath, OutputPin<TypedAtConstruction>>,
@@ -248,7 +248,7 @@ fn compose(
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let rest = wiring.wired.get(path).cloned().or(rest);
     let mut composed = DtnBundle::with_optional(bundle.clone(), optional);
-    // The scope of the variables plugging its unwired members, one per node
+    // The scope of the variables plugging its unwired members, one per UiNode
     // and member path.
     // TODO(Slots) the editor sets no value on a member's pin yet: these
     // variables stay at their defaults.
@@ -327,7 +327,7 @@ fn member_of(
     ))
 }
 
-/// The output at `path` of a node whose outputs are `outputs`: one of them,
+/// The output at `path` of a UiNode whose outputs are `outputs`: one of them,
 /// or a member of one, at any depth.
 fn output_at(
     graph: &mut DataGraph,
@@ -390,7 +390,7 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
         .with_internal_context(|| format!("no node at index {}", index.0))
 }
 
-/// The nodes `root` depends on, dependency-first (a post-order walk up the
+/// The UiNodes `root` depends on, dependency-first (a post-order walk up the
 /// wires). Errors on a cycle, which a `DataGraph` cannot express.
 fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
     #[derive(Clone, Copy, PartialEq)]
@@ -548,8 +548,8 @@ void main() {
         }
     }
 
-    /// A wire from the only output of the node at `from`, an image, into
-    /// the input `input` of the node at `to`.
+    /// A wire from the only output of the UiNode at `from`, an image, into
+    /// the input `input` of the UiNode at `to`.
     fn wire(from: usize, to: usize, input: &str) -> UiConnection {
         connection(from, "image", to, input)
     }
@@ -613,7 +613,7 @@ void main() {
 
     /// Two placements of one ISF share the variable-ID scope of their unwired
     /// pins unless their labels differ, and codegen rejects the collision. The
-    /// editor gives each placed node its own label precisely to avoid this -
+    /// editor gives each placed UiNode its own label precisely to avoid this -
     /// see `Node Identity.md`.
     #[test]
     fn two_placements_of_the_same_scene_compile() {
@@ -626,7 +626,7 @@ void main() {
             connections: vec![wire(0, 1, "input_image")],
             root: UiNodeIndex(1),
         };
-        // Node 2 is not upstream of the root, so it must not even be built -
+        // UiNode 2 is not upstream of the root, so it must not even be built -
         // but the two labels are what keeps the first two from colliding.
         compile(&ui_graph).unwrap();
 
@@ -735,7 +735,7 @@ void main() {
         assert!(Arc::ptr_eq(&first, &second));
     }
 
-    /// A scene that does not compile is reported on the node placing it,
+    /// A scene that does not compile is reported on the UiNode placing it,
     /// though the scenes compile together.
     #[test]
     fn a_scene_that_does_not_compile_points_at_its_node() {
@@ -751,7 +751,7 @@ void main() {
         );
     }
 
-    /// A scene that compiles degraded warns on the node placing it.
+    /// A scene that compiles degraded warns on the UiNode placing it.
     #[test]
     fn a_scene_s_warning_points_at_its_node() {
         let ui_graph = UiGraph {
@@ -1002,11 +1002,11 @@ void main() {
             scenes
         }
 
-        /// Each call of an entry function, by the label of the node placing it.
+        /// Each call of an entry function, by the label of the UiNode placing it.
         type CallsByLabel = BTreeMap<String, (OpIndex, OpCall)>;
 
         /// `graph` compiled: its entry function, and each call in it, by
-        /// the label of the node placing it.
+        /// the label of the UiNode placing it.
         fn calls(ui_graph: &UiGraph) -> Result<(Arc<Function>, CallsByLabel)> {
             let module = compile_against(ui_graph, &number_scenes())?;
             let function = module.entry_function().clone();
@@ -1175,7 +1175,7 @@ void main() {
         }
 
         /// A split kept from before the scene lost the input, or made it
-        /// simple, splits nothing: the node still compiles.
+        /// simple, splits nothing: the UiNode still compiles.
         #[test]
         fn a_split_of_an_input_the_scene_no_longer_has_is_ignored() {
             let mut takes_number = ui_node(TAKES_NUMBER_ID, "takes number");
@@ -1190,7 +1190,7 @@ void main() {
         }
 
         /// A wire into a member the input does not have is the user's to
-        /// fix, as one into an input the node does not have is.
+        /// fix, as one into an input the UiNode does not have is.
         #[test]
         fn a_wire_into_a_missing_member_is_an_error() {
             let ui_graph = UiGraph {

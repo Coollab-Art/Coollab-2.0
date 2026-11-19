@@ -54,7 +54,7 @@ fn the_last_command_run_is_listed_first() {
 /// The palette offers exactly the commands a user can run with nothing else
 /// to hand, and every one of them says whether it can run right now. Each
 /// `fault.*` option, switched on then off, shows its pretend error once -
-/// the compile one needs a node to compile: nothing else may fail.
+/// the compile one needs a UiNode to compile: nothing else may fail.
 #[test]
 fn every_palette_command_judges_its_availability() {
     let mut editor = TestEditor::new();

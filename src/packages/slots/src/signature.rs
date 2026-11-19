@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use utils::{Result, ResultExt, first_duplicate, user_error};
 
 /// The part of an input the compiled code depends on: what changes what the
-/// node receives or how it behaves. Its label and editing hints are for the
+/// function receives or how it behaves. Its label and editing hints are for the
 /// UI only, and live beside it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct InputSlotContract {
@@ -39,7 +39,7 @@ pub struct SimpleInput {
     /// The input whose encoding this one shares, the earliest in their
     /// lists. Verified, but no conversion follows it yet.
     // TODO(Slots) `insert_conversions` agrees the inputs of a group on one
-    // encoding, once a node declares one (a blend's two layers).
+    // encoding, once a scene declares one (a blend's two layers).
     pub same_encoding_as: Option<SlotId>,
     /// Values outside it are never received.
     pub domain: Option<Domain>,
@@ -107,7 +107,7 @@ pub enum Condition {
 
 /// What a function takes and gives, in order. Its slots' ids are unique
 /// across inputs and outputs. Declarations are user errors when they fail
-/// [`Self::verify`]; a caller declaring its own nodes re-classifies them as
+/// [`Self::verify`]; a caller declaring its own DataNodes re-classifies them as
 /// internal.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 pub struct Signature {

@@ -211,7 +211,7 @@ impl Task for ExportPng {
     }
 }
 
-/// The previewed node's output as a PNG: the last frame, whose readback was
+/// The previewed UiNode's output as a PNG: the last frame, whose readback was
 /// submitted when `preview.screenshot` ran, or one `render.image` renders at
 /// a size. Time is not stepped: a rendered frame shows the frame of the
 /// preview's clock it shows.

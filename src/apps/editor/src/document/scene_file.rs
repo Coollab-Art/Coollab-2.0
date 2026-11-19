@@ -1,9 +1,9 @@
-//! Nodes made to leave their project: some nodes of a scene with the wires
+//! UiNodes made to leave their project: some UiNodes of a scene with the wires
 //! between them, the scenes they run and the files those use, as they are
 //! now, with no history, so they carry nothing that was deleted. What the
 //! clipboard holds, and with a name, what a `.coollab-scene` file holds
 //! (`211-Scenes and Library Copies.md`). Adding them to a project gives every
-//! node fresh ids, so the same ones can be added twice.
+//! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
     Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, PinAddress, PortableScene, SceneId,
@@ -20,7 +20,7 @@ use utils::{OptionExt, Result, user_error};
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
 pub const SCENE_FILE_MIGRATIONS: &[Migration] = &[];
 
-/// What marks the clipboard's text as Coollab nodes.
+/// What marks the clipboard's text as Coollab UiNodes.
 const CLIPBOARD_FORMAT: &str = "coollab-nodes";
 const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 
@@ -35,9 +35,9 @@ pub struct SceneFile {
 #[serde(deny_unknown_fields)]
 pub struct PortableNodes {
     pub nodes: Vec<PortableNode>,
-    /// Between the nodes only.
+    /// Between the UiNodes only.
     pub wires: Vec<Wire<NodeId>>,
-    /// The ones the nodes run, by the ids they name them by.
+    /// The ones the UiNodes run, by the ids they name them by.
     pub scenes: BTreeMap<SceneId, PortableScene>,
     /// The files those scenes use.
     pub assets: BTreeMap<AssetId, PortableAsset>,
@@ -85,9 +85,9 @@ impl SceneFile {
 }
 
 impl PortableNodes {
-    /// `nodes` of `document` - those still in it - with the wires between
-    /// them, hidden ones included. The files they use are in the project at
-    /// `folder`.
+    /// The UiNodes `nodes` of `document` - those still in it - with the wires
+    /// between them, hidden ones included. The files they use are in the
+    /// project at `folder`.
     pub fn of(document: &Document, nodes: &BTreeSet<NodeId>, folder: Option<&Path>) -> Self {
         let portable: Vec<PortableNode> = nodes
             .iter()
@@ -150,12 +150,12 @@ impl PortableNodes {
         }
     }
 
-    /// What the clipboard holds of them: text, marked as Coollab nodes.
+    /// What the clipboard holds of them: text, marked as Coollab UiNodes.
     pub fn to_clipboard_text(&self) -> Result<String> {
         persistence::encode_marked(CLIPBOARD_FORMAT, CLIPBOARD_MIGRATIONS, self)
     }
 
-    /// The nodes `text` holds; a user error for any other text.
+    /// The UiNodes `text` holds; a user error for any other text.
     pub fn from_clipboard_text(text: &str) -> Result<Self> {
         persistence::decode_marked(text, CLIPBOARD_FORMAT, CLIPBOARD_MIGRATIONS)?.ok_or_else(|| {
             user_error!("the clipboard holds no Coollab nodes").fix("copy nodes in Coollab first")

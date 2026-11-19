@@ -166,7 +166,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
     assert_eq!(scene.assets().len(), 1);
 }
 
-/// Dropped on the canvas, each file's scene gets a node where it was dropped.
+/// Dropped on the canvas, each file's scene gets a UiNode where it was dropped.
 #[test]
 fn a_dropped_file_is_placed_where_it_lands() {
     let mut editor = TestEditor::new();
@@ -204,7 +204,7 @@ fn solid_png(path: &Path, rgba: [u8; 4]) {
         .unwrap();
 }
 
-/// Imports the image at `path` and places it, answering its node.
+/// Imports the image at `path` and places it, answering its UiNode.
 fn import_and_place(editor: &mut TestEditor, path: &Path) -> NodeId {
     let scene = editor.shown_scene();
     editor
@@ -321,7 +321,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#,
 }
 
 /// A file gone from the project and from where it came from is a status on
-/// the nodes using it.
+/// the UiNodes using it.
 #[test]
 fn a_missing_file_is_reported_once_on_its_nodes() {
     let mut editor = TestEditor::new();
@@ -359,8 +359,8 @@ fn a_missing_file_is_reported_once_on_its_nodes() {
 
 const WHITE: &str = r#"/*{ "INPUTS": [] }*/ void main() { gl_FragColor = vec4(1.0); }"#;
 
-/// A node of `WHITE`, imported from a file in `folder` that then holds
-/// `unreadable`, once that is its origin's status: the file, the node and
+/// A UiNode of `WHITE`, imported from a file in `folder` that then holds
+/// `unreadable`, once that is its origin's status: the file, the UiNode and
 /// its scene.
 fn place_then_break_origin(
     editor: &mut TestEditor,
@@ -378,7 +378,7 @@ fn place_then_break_origin(
     (path, node, scene)
 }
 
-/// The file a scene came from that cannot be read says so on its nodes,
+/// The file a scene came from that cannot be read says so on its UiNodes,
 /// rather than offer no update without a word, until it reads again.
 #[test]
 fn an_origin_that_cannot_be_read_is_a_status_until_it_reads_again() {
@@ -392,7 +392,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(gone, vec2(0.5)); }"#;
     assert_eq!(status.nodes(), [node]);
     assert!(editor.take_error().is_some(), "the status was surfaced");
 
-    // On the nodes running the scene now.
+    // On the UiNodes running the scene now.
     editor
         .run_command(crate::command::commands::graph::Duplicate {
             nodes: Some([node].into()),
@@ -479,7 +479,7 @@ fn relinking_one_file_finds_its_neighbours() {
 }
 
 /// Cleanup offers what nothing uses: an image imported and never placed, a
-/// library node whose last node was deleted - and nothing in use.
+/// library scene whose last UiNode was deleted - and nothing in use.
 #[test]
 fn cleanup_offers_what_nothing_uses() {
     let mut editor = TestEditor::new();

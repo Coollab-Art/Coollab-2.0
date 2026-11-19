@@ -66,7 +66,7 @@ impl EditorState {
         self.feedback.performance_bundle.as_deref()
     }
 
-    /// For a test that edits a node's file, as the watcher would.
+    /// For a test that edits a UiNode's file, as the watcher would.
     pub fn scene_library_mut(&mut self) -> &mut SceneLibrary {
         &mut self.scene_library
     }

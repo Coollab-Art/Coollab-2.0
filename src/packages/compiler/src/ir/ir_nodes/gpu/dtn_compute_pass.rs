@@ -11,7 +11,7 @@ use runtime::operations::prelude::*;
 /// written in place when the pass holds it alone, into a copy otherwise
 /// (`225-Ownership and In-Place Writes.md`).
 ///
-/// This node holds no shader, so it resolves no names: group and binding numbers
+/// This DataNode holds no shader, so it resolves no names: group and binding numbers
 /// are authored on the slots. `DtnAllInOneComputePass` is the composite that
 /// reflects a compute shader and produces them.
 #[derive(Debug, Clone, DataNode)]

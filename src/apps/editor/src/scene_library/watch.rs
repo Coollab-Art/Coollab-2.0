@@ -49,7 +49,7 @@ impl Task for StartWatchingLibraryFiles {
         "Load the library files".to_owned()
     }
 
-    /// The node menu is empty until it is done.
+    /// The nodes menu is empty until it is done.
     fn family(&self) -> Family {
         Family::Visible
     }
@@ -132,7 +132,7 @@ impl Task for ReloadLibraryFiles {
         "Reload the library files".to_owned()
     }
 
-    /// The edited node is likely on screen; the trigger's deadline promotes
+    /// The edited scene is likely on screen; the trigger's deadline promotes
     /// it anyway.
     fn family(&self) -> Family {
         Family::Visible

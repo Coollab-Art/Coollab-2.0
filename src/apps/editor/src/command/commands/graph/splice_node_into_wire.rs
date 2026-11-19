@@ -26,7 +26,7 @@ pub struct SpliceNodeIntoWire {
 
 impl Command for SpliceNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        // The node has been drawn, so its rect is known.
+        // The UiNode has been drawn, so its rect is known.
         let layout = ctx.node_graph.canvas.layout().nodes.get(&self.node);
         let moves = match (layout, ctx.document.graph_of(self.node)) {
             (Some(layout), Some(graph)) => ctx.node_graph.canvas.make_room(
@@ -69,8 +69,8 @@ impl StaticRisk for SpliceNodeIntoWire {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// The edits that splice `node` into `wire`: the wire goes, its source feeds
-/// `input`, `output` feeds its old target.
+/// The edits that splice the UiNode `node` into `wire`: the wire goes, its
+/// source feeds `input`, `output` feeds its old target.
 pub(super) fn splice_edits(
     document: &Document,
     wire: Wire<NodeId>,

@@ -106,7 +106,7 @@ pub enum Shape {
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(try_from = "BundleParts", into = "BundleParts")]
 pub struct Bundle {
-    /// Shared: a Bundle type is cloned with every pin and node carrying it.
+    /// Shared: a Bundle type is cloned with every pin and DataNode carrying it.
     members: Arc<[Member]>,
     shared_extent: bool,
 }

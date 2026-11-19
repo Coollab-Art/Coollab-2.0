@@ -1,4 +1,4 @@
-//! Values set on a node's pins: they live in the document, undo like any
+//! Values set on a UiNode's pins: they live in the document, undo like any
 //! edit, and reach the graph through the blackboard.
 
 use super::{place, redo, reload_library_file, undo};
@@ -93,7 +93,7 @@ fn a_value_that_does_not_fit_the_pin_is_refused() {
 }
 
 /// The shader changed the pin's type since the value was set: the pin falls
-/// back to its default and the node says why, until the value is reset.
+/// back to its default and the UiNode says why, until the value is reset.
 #[test]
 fn a_value_that_no_longer_fits_its_pin_is_reported_on_the_node() {
     let mut editor = TestEditor::new();

@@ -15,7 +15,7 @@ use egui_noodle::OutPin;
 use serde_json::json;
 use slots::{Side, SlotPath};
 
-/// A new table's node, placed and previewed: it outputs `table`, a Bundle of
+/// A new table's UiNode, placed and previewed: it outputs `table`, a Bundle of
 /// the columns `x` and `y`.
 fn table_node(editor: &mut TestEditor) -> NodeId {
     let scene = editor.shown_scene();
@@ -146,7 +146,7 @@ fn only_a_drawn_bundle_pin_splits() {
     ));
 }
 
-/// Copied and pasted, a node keeps its split pins.
+/// Copied and pasted, a UiNode keeps its split pins.
 #[test]
 fn a_pasted_node_keeps_its_split_pins() {
     let mut editor = TestEditor::new();

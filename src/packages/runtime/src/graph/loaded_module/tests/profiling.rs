@@ -159,8 +159,8 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
     );
 }
 
-/// A node's cost is its call and everything its scene runs, charged to the
-/// node that placed it; the flat colors no node placed are nobody's.
+/// A UiNode's cost is its call and everything its scene runs, charged to the
+/// UiNode that placed it; the flat colors no UiNode placed are nobody's.
 #[test]
 fn each_placed_scene_costs_its_node() {
     let module = super::carry_over::placing(&[11, 22], 2);
@@ -188,7 +188,7 @@ fn each_placed_scene_costs_its_node() {
         costs.keys().copied().collect::<Vec<_>>(),
         [AuthoredId(11), AuthoredId(22)]
     );
-    // Each node's own call op, in the entry, is its, as are its scene's ops.
+    // Each UiNode's own call op, in the entry, is its, as are its scene's ops.
     for node in [AuthoredId(11), AuthoredId(22)] {
         let placed: Vec<&OpSample> = profile
             .samples

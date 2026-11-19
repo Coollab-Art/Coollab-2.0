@@ -585,7 +585,7 @@ fn a_teammates_change_ends_my_gesture() {
     assert_eq!(node_pos(&editor, mine), Pos2::new(10.0, 0.0));
 }
 
-/// A wire I drew into a node a teammate deleted meanwhile is left out of
+/// A wire I drew into a UiNode a teammate deleted meanwhile is left out of
 /// what shows and compiles: a normal state after a merge, not an error.
 #[test]
 fn a_wire_into_a_node_a_teammate_deleted_is_left_out() {
@@ -604,7 +604,7 @@ fn a_wire_into_a_node_a_teammate_deleted_is_left_out() {
     editor.settle();
 }
 
-/// Two sessions moving one node at once end up agreeing on where it is.
+/// Two sessions moving one UiNode at once end up agreeing on where it is.
 #[test]
 fn two_sessions_moving_one_node_end_up_agreeing() {
     let mut editor = TestEditor::new();
@@ -741,7 +741,7 @@ fn conflicts(editor: &TestEditor) -> Vec<(u64, Conflict)> {
         .collect()
 }
 
-/// Moves `node` to `to` in the editor, as a drag would.
+/// Moves the UiNode `node` to `to` in the editor, as a drag would.
 fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
     editor
         .run_command(graph::MoveNodes {
@@ -751,7 +751,7 @@ fn move_to(editor: &mut TestEditor, node: NodeId, to: Pos2) {
     editor.settle();
 }
 
-/// The editor and a teammate who joined before it, both moving one node:
+/// The editor and a teammate who joined before it, both moving one UiNode:
 /// the editor's value, then the teammate's, which the editor merges.
 fn both_move(editor: &mut TestEditor, node: NodeId, mine: Pos2, theirs: Pos2) -> Teammate {
     let mut teammate = Teammate::join(&folder(editor));
@@ -767,7 +767,7 @@ fn both_move(editor: &mut TestEditor, node: NodeId, mine: Pos2, theirs: Pos2) ->
     teammate
 }
 
-/// One node moved by two sessions at once is offered to settle, with both
+/// One UiNode moved by two sessions at once is offered to settle, with both
 /// positions and who else moved it.
 #[test]
 fn a_node_both_moved_is_offered_to_settle() {

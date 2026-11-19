@@ -1,4 +1,4 @@
-//! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into IR nodes and
+//! Turns `isf.header.INPUTS` and `isf.header.IMPORTED` into DataNodes and
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
@@ -86,7 +86,7 @@ fn producer_of_input(
         })
 }
 
-/// Each audio input gets its own audio input node, then an FFT per channel
+/// Each audio input gets its own `DtnAudioInput`, then an FFT per channel
 /// for an audioFFT input, or a volume per channel for an audio input whose
 /// MAX is 1. They bind as textures just like image inputs. See
 /// `56-ISF Audio.md`.
@@ -294,7 +294,7 @@ fn add_value_input(
 }
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
-/// Image/audio variants are handled as texture nodes elsewhere and must not reach
+/// Image/audio variants are handled as texture-producing DataNodes elsewhere and must not reach
 /// here (the caller filters them out).
 pub(super) fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
     let color = |[r, g, b, a]: [f64; 4]| ColorValue::new(r as f32, g as f32, b as f32, a as f32);
@@ -376,7 +376,7 @@ pub(super) fn value_metadata_of_input_type(input_type: &isf::InputType) -> Resul
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {
-            // Handled as texture nodes, not value input ports - the caller filters
+            // Handled as texture-producing DataNodes, not value input ports - the caller filters
             // these out before calling here.
             return Err(internal_error!(
                 "value_metadata_of_input_type called with an image/audio input"

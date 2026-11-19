@@ -7,9 +7,9 @@
 //! that may read the world, mint ids and open UI; an [`Edit`] is the atomic
 //! document mutation it decomposes into. Undo walks back edits, never
 //! commands - re-running a command on redo would mint fresh ids and consult a
-//! nodes library that may have changed since. The commands themselves live one per
-//! file under `commands`, in a module per group, and are always written with
-//! their path (`commands::graph::AddNode`), because `AddNode` names both a
+//! scene library that may have changed since. The commands themselves live one
+//! per file under `commands`, in a module per group, and are always written
+//! with their path (`commands::graph::AddNode`), because `AddNode` names both a
 //! command and an edit. The decisions, and the
 //! alternatives they beat: `177-Command and Edit.md`.
 
@@ -428,7 +428,8 @@ pub struct CommandContext<'a> {
     /// What the GPU, the cache and the process hold, sampled, for
     /// `runtime.read_resources`.
     pub resource_monitor: &'a ResourceMonitor,
-    /// What the preview's ops and nodes cost, for `profiler.read_preview_costs`.
+    /// What the preview's ops and UiNodes cost, for
+    /// `profiler.read_preview_costs`.
     pub preview_profile: &'a PreviewProfile,
     /// What the editor's frames took.
     pub frame_times: &'a EditorFrameTimes,
@@ -443,7 +444,7 @@ pub struct CommandContext<'a> {
     ui_tree_requests: Vec<UiTreeRequest>,
     /// `gpu.capture_frames`, waiting for the preview's next frames.
     capture_requests: Vec<CaptureRequest>,
-    /// For measuring a node before it exists (`Canvas::measure_node`) and
+    /// For measuring a UiNode before it exists (`Canvas::measure_node`) and
     /// for the clock coalescing runs on. An egui `Ui`, so commands execute
     /// inside the frame, after the widgets that issued them.
     pub ui: &'a mut egui::Ui,
@@ -624,7 +625,7 @@ impl<'a> CommandContext<'a> {
         self.history.can_redo()
     }
 
-    /// Steps the document back one entry, and returns the nodes it touched.
+    /// Steps the document back one entry, and returns the UiNodes it touched.
     /// Not an entry of its own: the entry moves to the redo stack.
     pub fn undo(&mut self) -> Result<Changes> {
         self.history.undo(self.document)

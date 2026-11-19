@@ -132,7 +132,7 @@ fn output_part(archetype: Archetype) -> ArchetypePart {
 
 /// The slot an ISF input declares, carrying its label and its editing
 /// metadata (range, default, options). Audio inputs declare none: they become
-/// capture nodes.
+/// `DtnAudioInput`s.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,

@@ -148,7 +148,7 @@ impl EditorState {
     pub(super) fn refresh_origins(&mut self) {
         if self.origins.refresh(&self.document, &self.scene_library) {
             self.follow_origins();
-            // On the nodes using them now: a node placed or deleted since,
+            // On the UiNodes using them now: a UiNode placed or deleted since,
             // a scene removed, changes which.
             self.report_origin_problems();
         }
@@ -161,7 +161,7 @@ impl EditorState {
         self.report_unreadable_origins();
     }
 
-    /// One status per scene whose origin file cannot be read, on the nodes
+    /// One status per scene whose origin file cannot be read, on the UiNodes
     /// running it, and none for the others.
     fn report_unreadable_origins(&mut self) {
         let statuses: Vec<_> = self
@@ -219,7 +219,7 @@ impl EditorState {
         }
     }
 
-    /// One status per file the project misses, on the nodes using it, and
+    /// One status per file the project misses, on the UiNodes using it, and
     /// none for the others.
     fn report_missing_files(&mut self) {
         let statuses = self.origins.missing.iter().filter_map(|asset| {

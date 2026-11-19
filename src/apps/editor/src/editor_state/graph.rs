@@ -38,9 +38,9 @@ use utils::{Error, ImageSize, Result, internal_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
-/// The node of `node_ids` an error or a warning points at, by the
+/// The UiNode of `node_ids` an error or a warning points at, by the
 /// `AuthoredId` the build or the compile attached, if it points at one. The
-/// outermost first: a scene's own nodes, attached inside it, are not the
+/// outermost first: a scene's own UiNodes, attached inside it, are not the
 /// graph's.
 fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
     let authored_ids = error.find_all::<AuthoredId>();
@@ -52,7 +52,7 @@ fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
 /// The preview's compile in flight.
 pub(super) struct Compiling {
     handle: TaskHandle<(Simulation, Vec<Error>)>,
-    /// The nodes of the graph it builds: where a failure points.
+    /// The UiNodes of the graph it builds: where a failure points.
     node_ids: Vec<NodeId>,
 }
 
@@ -71,7 +71,7 @@ impl Compiling {
 /// after while the document keeps it. One at a time: a newer edit supersedes a
 /// compile still running, since its result would be stale on arrival. Its
 /// output also holds the warnings of the scenes it placed, each pointing at
-/// its node.
+/// its UiNode.
 pub(super) struct PreviewCompile {
     ui_graph: UiGraph,
     /// A clone of the document's: each scene's compile is shared with it.
@@ -196,7 +196,7 @@ impl EditorState {
 
     /// Installs a finished compile as the preview, and records how it went
     /// as the `Compile` status: a compile that lands clears it, one that
-    /// fails points at its node when the error knows one - a graph that cannot
+    /// fails points at its UiNode when the error knows one - a graph that cannot
     /// be built, a scene that does not compile. Nothing happens while none has
     /// finished.
     pub(super) fn apply_finished_compile(&mut self) {
@@ -231,9 +231,9 @@ impl EditorState {
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
             // TODO(Compiler) only a build error and a scene's compile error
-            // carry the node's `AuthoredId`: an error lowering the root graph
+            // carry the UiNode's `AuthoredId`: an error lowering the root graph
             // itself, or one `runtime.instantiate` raises - an ISF that parses
-            // but fails naga or wgpu validation - points at no node. The
+            // but fails naga or wgpu validation - points at no UiNode. The
             // callee's ops are shared by every placement, so the call's label
             // is not on the path of the error.
             TaskEnd::Failed(error) => {
@@ -243,7 +243,7 @@ impl EditorState {
         }
     }
 
-    /// Each node's scene warnings, of the build and of the compile, as its
+    /// Each UiNode's scene warnings, of the build and of the compile, as its
     /// status, replacing those of the last compile.
     fn show_scene_warnings(&mut self, warnings: Vec<Error>, node_ids: &[NodeId]) {
         let mut by_node: BTreeMap<NodeId, Vec<Error>> = BTreeMap::new();
@@ -312,7 +312,7 @@ impl EditorState {
     /// afresh (`242-Projection from Change Events.md`).
     ///
     /// A value that no longer fits its pin - its shader changed the pin's type
-    /// since - is reported on the node, and the pin keeps its default.
+    /// since - is reported on the UiNode, and the pin keeps its default.
     fn project_authored_values(&mut self) {
         // Nothing moved since: the values are on the blackboard already.
         let revision = self.document.revision();
@@ -423,7 +423,7 @@ impl EditorState {
             // Nothing to show yet while its first files load: the last image
             // stays.
             Ok(LiveEvaluation::Loading(None)) => return Ok(()),
-            // A graph with no output node shows nothing.
+            // A graph with no output UiNode shows nothing.
             Ok(LiveEvaluation::Done(None)) => {
                 self.drop_preview_texture();
                 return Ok(());
@@ -505,11 +505,11 @@ impl EditorState {
             }
         }
         // The project runs its own copies: a library file it copied shows an
-        // update on the nodes using it, which the user accepts or not.
+        // update on the UiNodes using it, which the user accepts or not.
         apply_library_file_changes(&mut self.scene_library, changes);
     }
 
-    /// Everything the compiled module depends on. Moving a node is not in
+    /// Everything the compiled module depends on. Moving a UiNode is not in
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         CompileKey {
@@ -609,7 +609,7 @@ impl PreviewSource for RuntimePreview<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     topology_revision: u64,
-    /// Which scene each node places, and the version of each scene, live
+    /// Which scene each UiNode places, and the version of each scene, live
     /// outside the topology, so they change what compiles just as a wire does.
     payload_key: u64,
     preview_root: Option<NodeId>,

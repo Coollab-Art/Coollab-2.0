@@ -40,7 +40,7 @@ pub struct Callee {
     /// The roles of a body's parameters after the positional ones its
     /// container passes: the container forwards them from its own pins of
     /// those roles. Empty for any other callee, whose roles are pins of the
-    /// node calling it.
+    /// `DtnCall` calling it.
     body_roles: Vec<InheritedRole>,
 }
 

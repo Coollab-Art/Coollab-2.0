@@ -22,7 +22,7 @@ impl ConvertNode {
     }
 }
 
-/// Converts a value to `To`. Build like any node - `new_from` takes the input's
+/// Converts a value to `To`. Build like any DataNode - `new_from` takes the input's
 /// data type (a convert has no fixed `From`; it accepts whatever it's given),
 /// then wire the `input` pin:
 /// ```ignore

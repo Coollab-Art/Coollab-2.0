@@ -7,7 +7,7 @@ use runtime::operations::prelude::*;
 /// are derived from the template**: one per distinct `{name}`, named after it, in
 /// order of appearance. Wire them with `input_pin(name)`.
 ///
-/// Every input is already text - the node makes no formatting decision of its
+/// Every input is already text - the DataNode makes no formatting decision of its
 /// own. Feed a float through `DtnFloatToText`, which owns that choice.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnTextTemplate {

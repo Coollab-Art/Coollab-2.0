@@ -14,13 +14,13 @@ use std::sync::{Arc, Mutex};
 use utils::lock;
 
 /// What changed since the document last projected, by the keys Loro names:
-/// a scene, a node, a wire.
+/// a scene, a UiNode, a wire.
 #[derive(Default)]
 pub(super) struct Touched {
     /// A scene added, removed, or its own fields changed (its name, its
     /// order, its source): read whole again.
     pub scenes: BTreeSet<SceneId>,
-    /// By scene, the nodes added, removed or changed.
+    /// By scene, the UiNodes added, removed or changed.
     pub nodes: BTreeMap<SceneId, BTreeSet<NodeId>>,
     /// By scene, the wires added or removed, by the input they go into.
     pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,

@@ -65,7 +65,7 @@ fn undoing_a_displacing_connect_restores_the_displaced_wire() {
     assert_eq!(wires(&editor), [wire(b, x, "input_image")].into());
 }
 
-/// Deleting the middle of a chain bridges its ends; undoing puts the node
+/// Deleting the middle of a chain bridges its ends; undoing puts the UiNode
 /// back under its own id with every wire it had, and drops the bridge.
 #[test]
 fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
@@ -90,7 +90,7 @@ fn undoing_a_delete_restores_the_node_under_its_id_with_its_wires() {
 
     undo(&mut editor);
     assert_eq!((nodes(&editor), wires(&editor)), before);
-    // And a node added afterwards is a fresh one, not the restored id.
+    // And a UiNode added afterwards is a fresh one, not the restored id.
     let d = add(&mut editor, "generator.fs");
     assert_ne!(d, b);
 }
@@ -112,7 +112,7 @@ fn a_command_that_changes_nothing_records_no_entry() {
     );
 }
 
-/// An insert is one entry: undoing it removes the node *and* puts the wire
+/// An insert is one entry: undoing it removes the UiNode *and* puts the wire
 /// back, in one press.
 #[test]
 fn inserting_a_node_into_a_wire_undoes_in_one_step() {
@@ -205,7 +205,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
         label: "broken".to_owned(),
         commands: vec![
             add_command(&editor, "generator.fs"),
-            // Connecting a node to itself is refused.
+            // Connecting a UiNode to itself is refused.
             Box::new(commands::graph::Connect {
                 from: image_output(a),
                 to: input(a, "input_image"),
@@ -222,7 +222,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
     );
 }
 
-/// Each step answers in its own slot, so a script adding several nodes
+/// Each step answers in its own slot, so a script adding several UiNodes
 /// learns every id, not just the last.
 #[test]
 fn a_batch_answers_one_output_per_step() {

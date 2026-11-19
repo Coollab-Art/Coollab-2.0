@@ -1,6 +1,6 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
 //! rename it, `x` to delete it, `+` to add one. At its end, the toggle of
-//! the nodes' performance badges.
+//! the UiNodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, SceneId};

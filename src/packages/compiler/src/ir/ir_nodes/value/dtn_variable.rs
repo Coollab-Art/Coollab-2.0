@@ -14,7 +14,7 @@ pub struct DtnVariableDyn {
     pub id: VariableId,
     pub data_type: DataType,
     /// The variable it reads, which its unit's function declares, unless
-    /// nothing reads the node. Boxed, so the `IrNode` holding it stays small.
+    /// nothing reads the DataNode. Boxed, so the `IrNode` holding it stays small.
     /// See `138-Variable Declarations on Nodes.md`.
     pub variable: Box<NamedVariable>,
 }
@@ -35,7 +35,7 @@ impl DtnVariableDyn {
     }
 }
 
-/// Goes into either graph with a plain `add_node`, like every other node - the
+/// Goes into either graph with a plain `add_node`, like every other DataNode - the
 /// typed `DtnVariable<T>` is the statically-known form of the same thing.
 impl TypedDataNode for DtnVariableDyn {
     type Outputs = OutputPin<TypedAtConstruction>;

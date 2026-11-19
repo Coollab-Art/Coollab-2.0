@@ -90,7 +90,7 @@ impl RoleProducers {
     }
 }
 
-/// Declares on `graph` one parameter node per input of `inputs`, in order:
+/// Declares on `graph` one parameter DataNode per input of `inputs`, in order:
 /// the producers of the inputs playing no inherited role, in order, and what
 /// plays each inherited role.
 pub fn declare_parameters(

@@ -276,7 +276,7 @@ fn write_mode<ClearValue>(load: &wgpu::LoadOp<ClearValue>) -> WriteMode {
 /// geometry. Slot N's step mode comes from the pipeline, which is where the
 /// vertex layouts live.
 // TODO(Runtime) both errors are our bug while only our code builds render
-// passes; revisit them, as user errors with a fix, once a raw render-pass node
+// passes; revisit them, as user errors with a fix, once a raw render-pass UiNode
 // is user-facing.
 fn agreed_element_count(
     buffers: &[VertexBufferData],

@@ -1,9 +1,9 @@
-//! How Coollab's nodes look on the canvas: which pins they have, and their
+//! How Coollab's UiNodes look on the canvas: which pins they have, and their
 //! title.
 //!
-//! A node's pins are read off the node itself - the interface the payload
+//! A UiNode's pins are read off the UiNode itself - the interface the payload
 //! carries, taken from the same `CallableScene` the compiler places. There is
-//! no second description of a node's shape here to drift out of step with
+//! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
@@ -25,15 +25,15 @@ pub struct GraphContent<'a> {
     /// The scenes whose origin holds a newer version, for the Update button.
     outdated: &'a BTreeMap<SceneId, NewVersion>,
     commands: &'a mut CommandQueue,
-    /// What is wrong on each node that has an error, for its badge.
+    /// What is wrong on each UiNode that has an error, for its badge.
     node_errors: BTreeMap<NodeId, String>,
-    /// The nodes an error points at while the pointer is on it.
+    /// The UiNodes an error points at while the pointer is on it.
     highlighted: Vec<NodeId>,
-    /// What each node's badge reads, while the performance setting is on.
+    /// What each UiNode's badge reads, while the performance setting is on.
     performance_badges: Option<PerformanceBadges<'a>>,
 }
 
-/// What the nodes' performance badges read.
+/// What the UiNodes' performance badges read.
 #[derive(Clone, Copy)]
 pub struct PerformanceBadges<'a> {
     pub profile: &'a PreviewProfile,
@@ -96,7 +96,7 @@ impl NodeContent for GraphContent<'_> {
         node.name(self.document.callable_scenes())
     }
 
-    /// The title, a badge when something is wrong on the node, a button when
+    /// The title, a badge when something is wrong on the UiNode, a button when
     /// the library has another version of what it runs, and an outline while
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
@@ -168,8 +168,8 @@ impl NodeContent for GraphContent<'_> {
         }
     }
 
-    /// A node dropped on a wire takes the wire into its image input and hands
-    /// its image on. A node with no image input cannot sit on a wire.
+    /// A UiNode dropped on a wire takes the wire into its image input and hands
+    /// its image on. A UiNode with no image input cannot sit on a wire.
     fn splice_pins(&mut self, node: &GraphNode) -> Option<(InputId, OutputId)> {
         Some((node.primary_image_input()?, node.image_output()?))
     }
@@ -183,7 +183,7 @@ const VECTOR2_PIN_COLOR: Color32 = Color32::from_rgb(0x00, 0x70, 0xb0);
 const COLOR_PIN_COLOR: Color32 = Color32::from_rgb(0xff, 0xa5, 0x00);
 const OTHER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
 
-/// Keyed on the slot type, so it colours any node's pins and not just an
+/// Keyed on the slot type, so it colours any UiNode's pins and not just an
 /// ISF's: an image of any kind, else a single value by its kind. A bound
 /// catch-all rather than an exhaustive list: most kinds have no colour of
 /// their own yet, and every one of them would land on the same arm.
@@ -204,7 +204,7 @@ fn pin_color_for(slot_type: &SlotType) -> Color32 {
     }
 }
 
-/// "4.0 ms - 25%": the node's typical time, and its share of a frame. A node
+/// "4.0 ms - 25%": the UiNode's typical time, and its share of a frame. A UiNode
 /// whose slow frames take more than twice its typical one, and noticeably
 /// longer, gets a mark, and says how slow.
 fn show_performance_badge(ui: &mut Ui, timing: DurationSummary, frame_budget: Duration) {
@@ -212,7 +212,7 @@ fn show_performance_badge(ui: &mut Ui, timing: DurationSummary, frame_budget: Du
     let share = |milliseconds: f64| milliseconds / budget_in_milliseconds * 100.0;
     let typical = timing.median_in_milliseconds;
     let slow = timing.p95_in_milliseconds;
-    // A node served from the cache takes next to nothing: its jitter is no
+    // A UiNode served from the cache takes next to nothing: its jitter is no
     // irregularity worth a mark.
     let is_irregular = slow > 2.0 * typical && slow - typical > 0.1;
     let text = format!(

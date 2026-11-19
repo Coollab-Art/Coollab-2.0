@@ -14,7 +14,7 @@ use utils::{Result, internal_error};
 
 impl Document {
     /// Projects what the Loro events since the last projection touched: the
-    /// nodes and wires of graph scenes one by one, and the document whole
+    /// UiNodes and wires of graph scenes one by one, and the document whole
     /// for what reaches across it - a scene added, removed or changed
     /// itself, an asset (what scenes read from files are derived from), or
     /// what this version doesn't place.
@@ -42,7 +42,7 @@ impl Document {
         Ok(changes)
     }
 
-    /// The touched nodes and wires of graph scenes, the sessions and the
+    /// The touched UiNodes and wires of graph scenes, the sessions and the
     /// missing files brought in line.
     fn project_nodes_and_wires(&mut self, touched: &Touched) -> Result<Changes> {
         let mut changes = Changes::default();
@@ -69,10 +69,10 @@ impl Document {
             }
             scenes_to_rewire.insert(scene);
         }
-        // TODO(Serialization) rewire only the touched nodes and inputs: this
-        // walks every wire of the scene at each commit, so a paste of N nodes
+        // TODO(Serialization) rewire only the touched UiNodes and inputs: this
+        // walks every wire of the scene at each commit, so a paste of N UiNodes
         // into a scene of W wires is O(N*W) - fine at the sizes measured
-        // (`paste_and_undo_of_a_large_graph`), wants an index by node beyond.
+        // (`paste_and_undo_of_a_large_graph`), wants an index by UiNode beyond.
         for scene in scenes_to_rewire {
             changes
                 .nodes
@@ -81,7 +81,7 @@ impl Document {
         Ok(changes)
     }
 
-    /// The node `id` of the graph scene `scene` brought in line: added,
+    /// The UiNode `id` of the graph scene `scene` brought in line: added,
     /// changed, moved from another scene, or removed.
     fn project_node(&mut self, scene: SceneId, id: NodeId, changes: &mut Changes) -> Result<()> {
         let Some(raw) = store::node_read(&self.loro, scene, id)? else {
@@ -133,7 +133,7 @@ impl Document {
     /// Brings the scenes in line with the Loro document read whole, changing
     /// only what differs so the graphs' revisions only move for a real
     /// change. A scene read from a file whose source or assets changed is
-    /// derived again, and the nodes placing it read their pins anew.
+    /// derived again, and the UiNodes placing it read their pins anew.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
         self.revision += 1;
@@ -165,7 +165,7 @@ impl Document {
             }
             changes.scenes.insert(id);
         }
-        // A node now in another scene leaves the one it was in first.
+        // A UiNode now in another scene leaves the one it was in first.
         for (scene_id, scene) in &stored {
             let Some(graph) = scene.graph_source() else {
                 continue;
@@ -267,8 +267,8 @@ impl Document {
             self.scene_of.insert(node_id, id);
             scene.set_node(node_id, node)?;
         }
-        // Pins read from the project's scenes: a node the document brought or
-        // changed, and a node whose scene changed - an update, a file
+        // Pins read from the project's scenes: a UiNode the document brought or
+        // changed, and a UiNode whose scene changed - an update, a file
         // relinked.
         let callable_scenes = &self.callable_scenes;
         for (node_id, node) in scene.graph.nodes_mut() {
@@ -287,7 +287,7 @@ impl Document {
         Ok(scene)
     }
 
-    /// Forgets the nodes of `scene`, gone, if it was a graph.
+    /// Forgets the UiNodes of `scene`, gone, if it was a graph.
     fn forget_graph(&mut self, id: SceneId, scene: &SceneInProject) {
         if let Some(graph) = scene.graph_source() {
             for (node, _) in graph.graph.nodes() {
@@ -308,7 +308,7 @@ impl Document {
 #[cfg(test)]
 type SceneWires = (SceneId, Vec<Wire<NodeId>>, BTreeSet<Wire<NodeId>>);
 
-/// A graph scene's nodes as shown, for a test to compare: their position,
+/// A graph scene's UiNodes as shown, for a test to compare: their position,
 /// what they place, their pin values and split pins, whether their pins are
 /// known.
 #[cfg(test)]
@@ -396,7 +396,7 @@ impl Document {
 }
 
 impl GraphSource {
-    /// Adds the node `id` as the document stores it, or changes it to that:
+    /// Adds the UiNode `id` as the document stores it, or changes it to that:
     /// its interface is dropped, to be read again, when what it places
     /// changed.
     fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<()> {
@@ -424,11 +424,11 @@ impl GraphSource {
         Ok(())
     }
 
-    /// Shows the wires the document holds, less those whose nodes are gone
+    /// Shows the wires the document holds, less those whose UiNodes are gone
     /// (one deleted by a teammate while another wired it) and those into or
-    /// out of a pin the node no longer draws: its scene lost it, or it is a
-    /// member of a pin recomposed since. A node whose pins are not known yet
-    /// keeps its wires: nothing is known about its pins. Returns the nodes at
+    /// out of a pin the UiNode no longer draws: its scene lost it, or it is a
+    /// member of a pin recomposed since. A UiNode whose pins are not known yet
+    /// keeps its wires: nothing is known about its pins. Returns the UiNodes at
     /// the ends of the wires that changed.
     fn project_wires(&mut self) -> Result<BTreeSet<NodeId>> {
         let shown: BTreeSet<Wire<NodeId>> = self

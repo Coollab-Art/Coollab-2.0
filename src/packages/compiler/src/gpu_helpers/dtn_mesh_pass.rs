@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::{Result, ResultExt, internal_error};
 
-/// One draw of one mesh, as a composite node - the vertex-buffer sibling of
+/// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
 /// interface becomes one flat, name-addressed pin per shader entry (a texture, a
 /// sampler, or an individual uniform-buffer field, reached through the inherited
@@ -18,7 +18,7 @@ use utils::{Result, ResultExt, internal_error};
 /// `@location` outputs become the color targets `add_color_target` feeds by name.
 /// Outputs one image per color target, plus `depth` when the pass depth-tests.
 ///
-/// Baked and per-frame geometry are the same node: `add_baked_vertex_buffer`
+/// Baked and per-frame geometry are the same DataNode: `add_baked_vertex_buffer`
 /// and `add_vertex_buffer` differ only in where the buffer comes from, and mix
 /// freely (`163-Self-Describing Geometry Buffers.md`).
 ///
@@ -38,7 +38,7 @@ pub struct DtnMeshPass {
     /// Defaults to filled triangles, no culling.
     pub primitive_state: wgpu::PrimitiveState,
     /// How the pass depth-tests, carrying the format of the buffer connected to
-    /// `depth_stencil_attachment` - set both or neither. The node can't read the
+    /// `depth_stencil_attachment` - set both or neither. The DataNode can't read the
     /// producer's format, so keeping them equal is the caller's job;
     /// `expand_into` only checks they agree on presence. `None` means the pass
     /// doesn't depth-test at all. Build the usual one with
@@ -244,7 +244,7 @@ impl DtnMeshPass {
     /// This is the only thing the baked path needs that a caller cannot do
     /// itself - the reflection that turns `data.len()` into an element count
     /// lives here - which is why it is a method taking a graph rather than a
-    /// separate node. Errs on the same three things `add_vertex_buffer` does,
+    /// separate DataNode. Errs on the same three things `add_vertex_buffer` does,
     /// plus data the attributes' widths do not divide.
     pub fn add_baked_vertex_buffer(
         &mut self,
@@ -347,9 +347,9 @@ impl TypedDataNode for DtnMeshPass {
 
         // TODO(Compiler) a renderer chaining one pass per mesh gets one copy of
         // these per mesh - identical shader modules, layouts and pipeline, since
-        // only the buffers and material differ. Deduplicating identical nodes
+        // only the buffers and material differ. Deduplicating identical IrNodes
         // belongs in the optimize phase (it would serve DtnFullscreenPass too),
-        // not in a "share your pipeline" knob on this node.
+        // not in a "share your pipeline" knob on this DataNode.
         let pipeline = {
             let mut pipeline = DtnRenderPipeline::new();
             pipeline.label = Some(label_prefix.clone());
@@ -541,7 +541,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
 ";
 
     /// A stand-in geometry producer: these tests are about the pass's wiring, and
-    /// what fills the buffer is another node's business.
+    /// what fills the buffer is another DataNode's business.
     fn vertex_buffer_producer() -> OutputPin<DtyVertexBuffer> {
         OutputPin::new(OutputPinAddress::new(NodeIndex(0)))
     }
@@ -576,8 +576,8 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
         );
     }
 
-    /// A shader entry named like one of the node's own pins would shadow it in the
-    /// flat `input_pin` namespace.
+    /// A shader entry named like one of the DataNode's own pins would shadow it
+    /// in the flat `input_pin` namespace.
     #[test]
     fn a_binding_named_like_a_declared_pin_errs() {
         assert!(
@@ -629,7 +629,7 @@ fn main() -> @location(0) vec4f {
         );
     }
 
-    /// The pipeline demands a buffer at every declared `@location`, and the node
+    /// The pipeline demands a buffer at every declared `@location`, and the DataNode
     /// will not invent one - an absent attribute is indistinguishable from a
     /// forgotten one, so the caller decides.
     #[test]
@@ -953,7 +953,7 @@ fn main() -> GBuffer {
                 .connect(graph.add_node(DtnConstant::new(Matrix4Value(glam::DMat4::IDENTITY))))
                 .unwrap();
             // Interleaved, so codegen sees a multi-attribute layout too, and fed
-            // by a real buffer node so the whole edge is exercised.
+            // by a real buffer DataNode so the whole edge is exercised.
             let vertices = graph.add_node(DtnVertexBuffer::new(vec![0.0; 5 * 2], 2));
             pass.add_vertex_buffer(&["position", "uv"], wgpu::VertexStepMode::Vertex, vertices)
                 .unwrap();

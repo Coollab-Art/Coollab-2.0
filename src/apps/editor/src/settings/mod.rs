@@ -48,7 +48,7 @@ pub struct UserSettings {
     /// Files bigger than this are not copied into a project without asking:
     /// move, copy, or leave them where they are. `None` takes 50.
     pub import_ask_above_in_megabytes: Option<u64>,
-    /// Show on each node what it costs the preview: its typical time, and
+    /// Show on each UiNode what it costs the preview: its typical time, and
     /// its share of the time a frame has on the display. `None` hides it.
     pub show_performance: Option<bool>,
 }

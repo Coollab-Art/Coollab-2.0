@@ -309,7 +309,7 @@ mod tests {
     fn a_data_graph_child_cannot_read_a_later_node() {
         let mut graph = DataGraph::new();
         let mut flat_color = DtnFlatColorImage::new();
-        // An address one past the end: no node lives there yet.
+        // An address one past the end: no DataNode lives there yet.
         flat_color
             .size
             .connect(OutputPin::<TypedAtConstruction>::new_typed(

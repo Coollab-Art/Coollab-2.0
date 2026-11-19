@@ -100,7 +100,7 @@ fn closing_the_window_leaves_the_commands_recording_running() {
     ));
 }
 
-/// The preview is profiled every frame: its ops, and each node's time.
+/// The preview is profiled every frame: its ops, and each UiNode's time.
 #[test]
 fn the_op_profile_answers_the_previews_ops_and_nodes() {
     let mut editor = TestEditor::new();

@@ -10,8 +10,8 @@ use slots::InheritedRole;
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt};
 
-/// A graph of **unexpanded** nodes - atomic and composite mixed - that expands
-/// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a node
+/// A graph of **unexpanded** DataNodes - atomic and composite mixed - that expands
+/// into an `IrGraph`. The frontend's editable form: `DataGraph` is itself a DataNode
 /// (`DataNode` + `TypedDataNode`), so it nests, and *what holds it* decides its
 /// fate - nested in another `DataGraph` it is flattened by expansion; held as a
 /// gated container's body it becomes its own compilation unit.
@@ -37,7 +37,7 @@ pub struct DataGraph {
     /// Which of `nodes` read which parameter: a graph nested in another reads
     /// what its parent plugged into the parameter instead.
     parameter_nodes: HashMap<NodeIndex, ParameterRef>,
-    /// Why a node's role pin could not be forwarded when it was added
+    /// Why a DataNode's role pin could not be forwarded when it was added
     /// (`add_node` returns no `Result`): the expansion reports it.
     forwarding_error: Option<Error>,
     /// Named outputs, each reading one child's output (in this graph's own
@@ -70,14 +70,14 @@ impl DataGraph {
         &self.outputs
     }
 
-    /// Add a node, returning its outputs *in this graph's address space* - the
+    /// Add a DataNode, returning its outputs *in this graph's address space* - the
     /// same typed handle `IrGraph::add_node` gives, rebuilt from the address the
     /// child was stored at (`AddressedOutputs`) since it stays unexpanded here.
     /// A composite's handle is unwrapped: its expansion hasn't run yet, so there
     /// is nothing to `?` on until `expand_into`.
     ///
     /// Its pins playing an inherited role, left unplugged, are forwarded: the
-    /// graph's caller fills them. Plug one before adding the node to override
+    /// graph's caller fills them. Plug one before adding the DataNode to override
     /// it.
     pub fn add_node<N>(&mut self, mut node: N) -> <N::Outputs as AddressedOutputs<N>>::Handle
     where
@@ -91,10 +91,10 @@ impl DataGraph {
         outputs
     }
 
-    /// Add a node whose concrete type is not known statically - one a registry
-    /// or a node library handed over already boxed. The handle is the
+    /// Add a DataNode whose concrete type is not known statically - one a registry
+    /// or a DataNode library handed over already boxed. The handle is the
     /// runtime-typed producer set, since there is no `Outputs` type to rebuild:
-    /// the node's own `output_pin_specs()` is what says how many there are and
+    /// the DataNode's own `output_pin_specs()` is what says how many there are and
     /// of what.
     pub fn add_erased_node(&mut self, mut node: Box<dyn ErasedDataNode>) -> OutputPins {
         self.forward_roles(node.as_mut());
@@ -106,7 +106,7 @@ impl DataGraph {
 
     /// Add a named, typed input pin, plus the `DtnParameterDyn` source node that
     /// reads it from inside the body - returning that source's producer. From
-    /// outside, the parent connects the pin by name like any other node's.
+    /// outside, the parent connects the pin by name like any other DataNode's.
     pub fn add_parameter<T: WithDataType + StaticPinKind + 'static>(
         &mut self,
         name: impl Into<String>,
@@ -281,7 +281,7 @@ impl DataGraph {
 }
 
 /// This graph's address space -> the target's producers. `reader` names who is
-/// reading, for the error. A node addressed past what has been expanded is a
+/// reading, for the error. A DataNode addressed past what has been expanded is a
 /// forward reference: a child may only read one added before it.
 fn translate(
     expanded: &[OutputPins],

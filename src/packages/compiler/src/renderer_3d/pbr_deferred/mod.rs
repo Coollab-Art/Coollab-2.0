@@ -904,7 +904,7 @@ fn connect_material(
     let material = &mesh.material;
 
     // The shader declares both colors as vec4, and a pin wants a producer of its
-    // own type - a Color would need an explicit convert node in between.
+    // own type - a Color would need an explicit convert DataNode in between.
     pass.input_pin("base_color")?
         .connect(
             graph.add_node(DtnConstant::new(vec4_value(glam::Vec4::from_array(
@@ -1015,9 +1015,9 @@ fn connect_material(
     Ok(())
 }
 
-/// One image node per texture of the scene, shared by every mesh and pass
-/// sampling it: each node is a decode of its own, and a mip chain of its own
-/// (`place_mip_chains` gives one per image node).
+/// One image DataNode per texture of the scene, shared by every mesh and pass
+/// sampling it: each DataNode is a decode of its own, and a mip chain of its own
+/// (`place_mip_chains` gives one per image DataNode).
 #[derive(Default)]
 struct TextureImages {
     images: Vec<(TextureSource, OutputPin<DtyImage>)>,

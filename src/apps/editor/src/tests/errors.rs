@@ -1,5 +1,5 @@
 //! The error sink as the user meets it: toasts, the preview's status, the
-//! node a compile error points at, and the view that goes there.
+//! UiNode a compile error points at, and the view that goes there.
 
 use super::{connect, place, reload_library_file};
 use crate::command::commands;
@@ -119,7 +119,7 @@ fn a_fault_option_shows_its_error_until_turned_off() {
     }
 }
 
-/// `canvas.focus` moves the view to the nodes, over a few frames.
+/// `canvas.focus` moves the view to the UiNodes, over a few frames.
 #[test]
 fn focusing_brings_a_node_into_view() {
     let mut editor = TestEditor::new();
@@ -199,7 +199,7 @@ fn details_open_on_one_toast_only() {
 }
 
 /// The preview says why the graph does not build - the cause, not only the
-/// outermost context - and links to the node at fault.
+/// outermost context - and links to the UiNode at fault.
 #[test]
 fn a_build_error_shows_its_cause_and_where_it_is() {
     let mut editor = TestEditor::new();
@@ -209,7 +209,7 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
         "float_then_image.fs",
         Pos2::new(5000.0, 5000.0),
     );
-    // An image into a float: the node can't be built.
+    // An image into a float: the UiNode can't be built.
     connect(&mut editor, image, orphan, "amount");
     editor
         .run_command(commands::canvas::Select {

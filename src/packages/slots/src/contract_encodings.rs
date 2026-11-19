@@ -22,7 +22,7 @@ pub struct ColorAccepts {
 }
 
 /// One part of what an input accepts: a list, best first, or what another
-/// input of the node holds, known only at runtime (a blend's working space).
+/// input of the same interface holds, known only at runtime (a blend's working space).
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Part<T> {
     List(Vec<T>),

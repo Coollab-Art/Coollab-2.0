@@ -1,7 +1,7 @@
 //! What a shader declares, reflected from a `naga::Module` (GLSL or WGSL;
-//! `glsl_utils` produces it from GLSL), turned into the graph nodes a pass
+//! `glsl_utils` produces it from GLSL), turned into the IrNodes a pass
 //! needs. Only the bind-group half is public - a vertex layout or a color
-//! output is reached through the pass node that owns the shader it was
+//! output is reached through the pass DataNode that owns the shader it was
 //! reflected from.
 
 mod bind_group_layout;

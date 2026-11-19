@@ -1,5 +1,5 @@
 //! Opt-in compatibility fixes for foreign GLSL (ISF, Shadertoy) - shaders authored in
-//! another tool's conventions, not as Coollab nodes. Coollab-authored GLSL must NOT route
+//! another tool's conventions, not as Coollab's own shaders. Coollab-authored GLSL must NOT route
 //! through `apply_foreign_glsl_fixes`: we can fix the strict naga errors at dev time.
 
 use crate::ast::{self, HostMut as _, Visit, VisitorMut, ast as glsl_ast};

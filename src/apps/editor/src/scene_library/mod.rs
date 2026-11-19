@@ -96,7 +96,7 @@ pub enum LibraryFileChange {
     },
     Remove(SceneInLibraryId),
     /// The file could not be read or parsed: the library keeps its last
-    /// good version, and the editor shows the error on the node.
+    /// good version, and the editor shows the error on the UiNode.
     Invalid {
         id: SceneInLibraryId,
         error: Error,
@@ -158,7 +158,7 @@ pub fn read_library_file_changes(
 /// The entries `events` change: a scene file or an image - itself an entry -
 /// and the scene files reading a file that changed: the `.fs` beside a `.vs`,
 /// and for an image every scene file of its library, since an IMPORTED path
-/// may climb out of the node's folder.
+/// may climb out of the scene's folder.
 fn library_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
@@ -246,7 +246,7 @@ mod tests {
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
-    /// The user's library is read next to ours: its own nodes are listed, and
+    /// The user's library is read next to ours: its own scenes are listed, and
     /// one at the place of a shipped one replaces it in the menus.
     #[test]
     fn the_users_library_is_read_next_to_the_shipped_one() {
@@ -306,7 +306,7 @@ void main() { gl_FragColor = vec4(1.0); }
         (document, placed)
     }
 
-    /// Every node we ship must survive the whole path the editor puts it
+    /// Every scene we ship must survive the whole path the editor puts it
     /// through when it is placed on the canvas. Compilation ends at the
     /// module, so this needs no GPU. A shader that only breaks at
     /// instantiation is not covered - the snapshot suite is what does that.
@@ -365,8 +365,8 @@ void main() { gl_FragColor = vec4(1.0); }
         .unwrap()
     }
 
-    /// A changed vertex shader reloads the node beside it; a changed image
-    /// reloads itself and every node of its library, any of which may import
+    /// A changed vertex shader reloads the scene beside it; a changed image
+    /// reloads itself and every scene of its library, any of which may import
     /// it.
     #[test]
     fn a_changed_sibling_file_reloads_the_nodes_reading_it() {

@@ -12,13 +12,13 @@ use std::time::Duration;
 use utils::{DurationSummary, Result};
 use web_time::Instant;
 
-/// The frames a node's timing is taken over.
+/// The frames a UiNode's timing is taken over.
 const KEPT_FRAMES: usize = 120;
 
 #[derive(Default)]
 pub struct PreviewProfile {
     profiler: OpProfiler,
-    /// Each node's time in each of the last frames counted, the latest last:
+    /// Each UiNode's time in each of the last frames counted, the latest last:
     /// zero in a frame it did not run in.
     recent_node_times: HashMap<AuthoredId, VecDeque<Duration>>,
     /// The latest step and render pulls seen, by their index: what tells a
@@ -39,7 +39,7 @@ struct CountedFrame {
     /// When it was counted: a frame or two after it ran, once its GPU times
     /// came back.
     at: Instant,
-    /// Every node's time in it, the plumbing between them left out.
+    /// Every UiNode's time in it, the plumbing between them left out.
     nodes_time: Duration,
     /// Whether it ran any op, rather than serving everything from the cache.
     executed_any: bool,
@@ -53,7 +53,7 @@ pub struct LastFrame<'a> {
     pub outcome: PullOutcome,
     /// Its step's ops, then its render's.
     pub rows: Vec<OpRow<'a>>,
-    /// The nodes whose calls it reused, which decided nothing: their ops
+    /// The UiNodes whose calls it reused, which decided nothing: their ops
     /// have no row.
     pub reused_nodes: Vec<(NodeId, String)>,
 }
@@ -62,7 +62,7 @@ pub struct LastFrame<'a> {
 pub struct OpRow<'a> {
     pub pull: PullKind,
     pub sample: &'a OpSample,
-    /// The node it serves, and that node's name.
+    /// The UiNode it serves, and that UiNode's name.
     pub node: Option<(NodeId, String)>,
     pub cpu: Option<OpStatistics>,
     pub gpu: Option<OpStatistics>,
@@ -75,7 +75,7 @@ impl PreviewProfile {
 
     /// After the preview's frame: notes the pulls it ran, takes in the GPU
     /// times that came back, and counts each frame now known, in order. A
-    /// node's time is its GPU time on a device with timestamps - a frame
+    /// UiNode's time is its GPU time on a device with timestamps - a frame
     /// whose times never come is skipped - and its CPU time on one without.
     pub fn after_frame(&mut self, runtime: &Runtime) -> Result<()> {
         self.note_frame();
@@ -123,14 +123,14 @@ impl PreviewProfile {
         })
     }
 
-    /// Every node's time in the last frame counted, the plumbing between them
+    /// Every UiNode's time in the last frame counted, the plumbing between them
     /// left out.
     pub fn last_counted_frame_time(&self) -> Duration {
         self.last_counted
             .map_or(Duration::ZERO, |counted| counted.nodes_time)
     }
 
-    /// The few nodes of `document` that cost the preview the most
+    /// The few UiNodes of `document` that cost the preview the most
     /// (`costliest`), the costliest first, with their names and times.
     pub fn costliest_nodes(&self, document: &Document) -> Vec<(NodeId, String, DurationSummary)> {
         let timings: Vec<(AuthoredId, DurationSummary)> = self
@@ -153,7 +153,7 @@ impl PreviewProfile {
         DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
     }
 
-    /// Each node's times over the last frames counted, and each op of the
+    /// Each UiNode's times over the last frames counted, and each op of the
     /// latest frame with its recent times - or, in `last_frame`, why it lists
     /// none.
     pub fn costs_json(&self, document: &Document) -> serde_json::Value {
@@ -198,7 +198,7 @@ impl PreviewProfile {
         })
     }
 
-    /// The latest frame, each op with the node it serves among `document`'s.
+    /// The latest frame, each op with the UiNode it serves among `document`'s.
     pub fn last_frame<'a>(&'a self, document: &Document) -> Option<LastFrame<'a>> {
         let pulls = self.latest_frame_pulls();
         if pulls.is_empty() {
@@ -275,8 +275,8 @@ impl PreviewProfile {
         }
     }
 
-    /// One frame into every node's recent times, zero for a node not in it;
-    /// a node whose kept frames are all zeros is forgotten.
+    /// One frame into every UiNode's recent times, zero for a UiNode not in it;
+    /// a UiNode whose kept frames are all zeros is forgotten.
     fn count_frame(&mut self, mut frame: HashMap<AuthoredId, Duration>) {
         for (node, times) in &mut self.recent_node_times {
             times.push_back(frame.remove(node).unwrap_or_default());
@@ -292,7 +292,7 @@ impl PreviewProfile {
     }
 }
 
-/// The nodes that make up most of the preview's time, the costliest first:
+/// The UiNodes that make up most of the preview's time, the costliest first:
 /// each takes a tenth of it at least, they stop once they make up four
 /// fifths of it, and there are three at most - the few worth looking at.
 fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSummary)> {
@@ -321,7 +321,7 @@ fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSumma
     kept
 }
 
-/// Each node of `document`, and its name, by the id its ops carry.
+/// Each UiNode of `document`, and its name, by the id its ops carry.
 fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, String)> {
     document
         .nodes()
@@ -334,7 +334,7 @@ fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, Str
         .collect()
 }
 
-/// Each node's time in the pulls of one frame: GPU or CPU, as `timed` says.
+/// Each UiNode's time in the pulls of one frame: GPU or CPU, as `timed` says.
 fn node_times<'a>(
     pulls: impl Iterator<Item = &'a PullProfile>,
     timed: bool,

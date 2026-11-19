@@ -33,7 +33,7 @@ pub struct TabViewerImpl<'a> {
     pub frames_per_second: f32,
     /// Why the preview shows a spinner, once it has been busy long enough.
     pub busy: Option<Busy>,
-    /// Each node's time, while `graph.show_performance` is on.
+    /// Each UiNode's time, while `graph.show_performance` is on.
     pub performance_badges: Option<PerformanceBadges<'a>>,
 }
 

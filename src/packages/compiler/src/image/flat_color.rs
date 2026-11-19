@@ -5,7 +5,7 @@ use runtime::operations::prelude::{DtyImage, DtyImageSize};
 use slots::prelude::ColorValue;
 
 /// A single-colour image of `size` - the flat producer a pass falls back to
-/// when it has no real image to read. A free function rather than a node
+/// when it has no real image to read. A free function rather than a DataNode
 /// because most callers need the `DataGraph` form below - see
 /// `157-Shared Compiler Helpers.md`.
 pub fn flat_color_image(

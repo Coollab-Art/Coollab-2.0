@@ -12,7 +12,7 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use utils::Result;
 
-/// Between the nodes of the scenes `place_at` places, side by side.
+/// Between the UiNodes of the scenes `place_at` places, side by side.
 const SPACING: f32 = 250.0;
 
 /// Add the scenes `project.import` made of the user's files, with the assets

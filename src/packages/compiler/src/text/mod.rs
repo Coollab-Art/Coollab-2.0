@@ -1,6 +1,6 @@
 //! The text-rendering composites: everything between a shaped layout and an
 //! image. `DtnRenderText` draws already-shaped text, and `DtnText` is the whole
-//! pipeline in one node for the common case. Its atomics live in
+//! pipeline in one DataNode for the common case. Its atomics live in
 //! `ir/ir_nodes/text/`, mirroring `runtime`'s `operations/text/`.
 
 mod dtn_load_font;

@@ -1,4 +1,4 @@
-//! A project runs its own copies of the library's nodes: it keeps working
+//! A project runs its own copies of the library's scenes: it keeps working
 //! whatever happens to the library, and takes a newer version only when the
 //! user accepts it.
 
@@ -23,7 +23,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
         .collect()
 }
 
-/// Shows `node` in the preview, which compiles it.
+/// Shows the UiNode `node` in the preview, which compiles it.
 fn preview(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(canvas::Select {
@@ -41,7 +41,7 @@ fn placing_one_node_twice_makes_one_copy() {
     assert_eq!(editor.document().isfs().count(), 1);
 }
 
-/// Its library file deleted, a node keeps compiling, and so after a restart.
+/// Its library file deleted, a UiNode keeps compiling, and so after a restart.
 #[test]
 fn a_node_outlives_its_library_file() {
     let mut editor = TestEditor::new();
@@ -84,7 +84,7 @@ fn a_library_change_applies_only_once_accepted() {
     assert_eq!(input_names(&editor, node), before);
 }
 
-/// The 4x4 render of what `node` shows: what the preview would.
+/// The 4x4 render of what the UiNode `node` shows: what the preview would.
 pub(super) fn render(editor: &mut TestEditor, node: NodeId) -> image::RgbaImage {
     preview(editor, node);
     let CommandCompletion::Done(CommandOutput::Image(png)) = editor
@@ -111,7 +111,7 @@ fn red_image(root: &std::path::Path, name: &str) {
         .unwrap();
 }
 
-/// An image of the library is a node like an ISF: placing it twice copies
+/// An image of the library is a scene like an ISF: placing it twice copies
 /// it into the project once, and it renders from the project's copy.
 #[test]
 fn an_image_of_the_library_is_placed_as_a_node() {
@@ -188,7 +188,7 @@ fn a_changed_image_of_the_library_is_updated_on_request() {
 const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
 void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)); }"#;
 
-/// An ISF's IMPORTED image is copied into the project with it, so its node
+/// An ISF's IMPORTED image is copied into the project with it, so its UiNode
 /// keeps rendering once the library's file is gone.
 #[test]
 fn an_imported_image_is_copied_into_the_project() {

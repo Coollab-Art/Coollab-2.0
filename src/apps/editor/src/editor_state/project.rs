@@ -35,7 +35,7 @@ impl EditorState {
         } = opened;
         let mut document = Document::from_loro(loro, callable_scenes)?;
         let written = document.own_change_count();
-        // Who this session is, for the others; and a scene to place nodes
+        // Who this session is, for the others; and a scene to place UiNodes
         // in, which a project always has. Made after `written`, so they are
         // saved, and off the history, so they can't be undone.
         let session_name = session(document.loro());

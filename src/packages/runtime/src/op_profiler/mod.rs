@@ -70,9 +70,9 @@ pub struct OpSample {
     pub id: OpCallId,
     pub kind: OperationKind,
     pub outcome: OpOutcome,
-    /// The node it serves: the node that placed the outermost placed call
+    /// The UiNode it serves: the UiNode that placed the outermost placed call
     /// on its path, or that placed it, for a call op no call holds. `None`
-    /// for the plumbing between the nodes.
+    /// for the plumbing between the UiNodes.
     pub placed_by: Option<AuthoredId>,
     /// The time in its `execute`, the calls it makes left out; zero unless it
     /// ran.
@@ -90,7 +90,7 @@ pub struct PullProfile {
     pub kind: PullKind,
     pub outcome: PullOutcome,
     pub samples: Vec<OpSample>,
-    /// The node each call below the entry it reused serves, as
+    /// The UiNode each call below the entry it reused serves, as
     /// [`OpSample::placed_by`]: a reused call's output came from its memory,
     /// nothing in it decided, so its ops have no sample
     /// (`244-Keys Kept Across Pulls.md`).
@@ -132,7 +132,7 @@ impl PullGpuTime {
     }
 }
 
-/// What one node cost in one pull: its call, and every op of the functions
+/// What one UiNode cost in one pull: its call, and every op of the functions
 /// it calls.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct NodeCost {
@@ -149,8 +149,8 @@ impl PullProfile {
             .any(|sample| sample.outcome == OpOutcome::Executed)
     }
 
-    /// What each node cost this pull (`OpSample::placed_by`); the plumbing
-    /// between the nodes is left out.
+    /// What each UiNode cost this pull (`OpSample::placed_by`); the plumbing
+    /// between the UiNodes is left out.
     pub fn cost_by_node(&self) -> BTreeMap<AuthoredId, NodeCost> {
         let mut costs: BTreeMap<AuthoredId, NodeCost> = BTreeMap::new();
         for sample in &self.samples {

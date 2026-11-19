@@ -45,7 +45,7 @@ use std::collections::BTreeSet;
 /// Empty when the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
     let Some(graph) = document.graph_of(wire.to.node) else {
-        // `AddWire` reports the missing node.
+        // `AddWire` reports the missing UiNode.
         return vec![Edit::AddWire(wire)];
     };
     if graph.wires().contains(&wire) {
@@ -58,8 +58,8 @@ fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
         .collect()
 }
 
-/// The edits that remove `nodes` - each with every wire touching it - plus
-/// `wires`, then close the chains they sat in with `bridges`.
+/// The edits that remove the UiNodes `nodes` - each with every wire touching
+/// it - plus `wires`, then close the chains they sat in with `bridges`.
 fn delete_edits(
     document: &Document,
     nodes: &[NodeId],
@@ -83,14 +83,14 @@ fn delete_edits(
             .filter(|node| document.contains(**node))
             .map(|node| Edit::RemoveNode(*node)),
     );
-    // A bridge lands on the input the removed node used to feed, which the
+    // A bridge lands on the input the removed UiNode used to feed, which the
     // wires above just freed.
     edits.extend(bridges.iter().map(|bridge| Edit::AddWire(*bridge)));
     edits
 }
 
-/// Available while any of `nodes` is still in the document: copying,
-/// cutting or duplicating what is left is still what was meant.
+/// Available while any of the UiNodes `nodes` is still in the document:
+/// copying, cutting or duplicating what is left is still what was meant.
 fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availability {
     if nodes.iter().any(|node| ctx.document.contains(*node)) {
         Availability::Available
@@ -101,8 +101,8 @@ fn require_some_nodes(ctx: &CommandContext, nodes: &BTreeSet<NodeId>) -> Availab
     }
 }
 
-/// Available while `node` draws a Bundle pin at `pin` on `side`: what
-/// splits or recomposes.
+/// Available while the UiNode `node` draws a Bundle pin at `pin` on `side`:
+/// what splits or recomposes.
 fn require_bundle_pin(
     ctx: &CommandContext,
     node: NodeId,

@@ -47,12 +47,13 @@ impl Command for AddNodeCompletingWire {
             authored,
             pos: self.pos,
         })?;
-        // A node completing a wire into an existing node's input is upstream
-        // of it, so what is being previewed should not change. A node fed by
-        // a dropped output is what the user just made, and wants to see.
+        // A UiNode completing a wire into an existing UiNode's input is
+        // upstream of it, so what is being previewed should not change. A
+        // UiNode fed by a dropped output is what the user just made, and wants
+        // to see.
         let feeds_an_existing_node = match self.dangling {
             DanglingWire::FromOutputs(outputs) => {
-                // A node with no image input cannot take an image wire; it is
+                // A UiNode with no image input cannot take an image wire; it is
                 // simply placed.
                 if let Some(input) = image_input {
                     for from in outputs {
@@ -68,7 +69,7 @@ impl Command for AddNodeCompletingWire {
                 false
             }
             DanglingWire::ToInputs(inputs) => {
-                // A node producing no image has nothing to feed them with; it
+                // A UiNode producing no image has nothing to feed them with; it
                 // is simply placed, as above.
                 if let Some(from) = image_output {
                     for to in inputs {

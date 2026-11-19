@@ -53,7 +53,7 @@ impl DtnUniformBuffer {
     /// is unknown or the producer's type differs from the reflected field type -
     /// it never converts, because **whoever collects a producer inserts the
     /// explicit convert** (`convert_to_if_needed`), so a
-    /// conversion is always a visible graph node rather than something a wiring
+    /// conversion is always a visible DataNode rather than something a wiring
     /// loop slips in.
     pub fn connect_uniforms(&mut self, uniforms: UniformProducers) -> Result<()> {
         for (field_name, producer) in uniforms {
@@ -88,7 +88,7 @@ mod tests {
     }
 
     /// Field pins are typed from the reflected layout and wired by name like
-    /// any other node's pins.
+    /// any other DataNode's pins.
     #[test]
     fn field_pin_connects_by_name() {
         let mut graph = IrGraph::new();

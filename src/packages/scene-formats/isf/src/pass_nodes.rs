@@ -1,4 +1,4 @@
-//! UBO and per-pass runtime-node construction for an ISF shader.
+//! UBO and per-pass DataNode construction for an ISF shader.
 
 use super::buffer_reads::textures_reached;
 use super::compile::{
@@ -116,7 +116,7 @@ impl<'a> IsfExpansion<'a> {
 }
 
 /// One `DtnIsfRenderSizeExpression` per distinct `(WIDTH, HEIGHT)` pair (passes
-/// sharing a size share the node, so it's evaluated once per frame). Feeds each
+/// sharing a size share the expression, so it's evaluated once per frame). Feeds each
 /// pass's `render_size` pin and the shared UBO's size fields (named-buffer sizes
 /// and output-pass RENDERSIZE fields). Pure graph construction - needs no shader.
 /// `input_producers` feeds each ISF input, by name.
@@ -143,7 +143,7 @@ fn create_render_size_expressions(
                 DtnIsfRenderSizeExpression::new(pass.WIDTH.as_deref(), pass.HEIGHT.as_deref());
             expression.label = Some(label);
             expression.render_size.connect(render_size);
-            // The node declared one pin per `$name`; feed each from the INPUT of
+            // The expression declared one pin per `$name`; feed each from the INPUT of
             // that name, converting to the float the expression does maths on.
             let names: Vec<String> = expression.named_inputs().map(str::to_owned).collect();
             for name in names {
@@ -257,7 +257,7 @@ impl IsfExpansion<'_> {
         let mut warnings = Vec::new();
 
         // Bufferless fullscreen passes: every pass draws the same vertex count
-        // (a triangle, or the custom-vertex quad), shared as one constant node.
+        // (a triangle, or the custom-vertex quad), shared as one `DtnConstant`.
         let vertex_end = graph.add_node(DtnConstant::new(IntegerValue(vertex_count.into())));
         let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
         let mut output: Option<OutputPin<DtyImage>> = None;
@@ -327,7 +327,7 @@ fn pass_label(scene_name: &str, passes: &[isf::Pass], pass_index: usize) -> Stri
     format!("'{scene_name}' Pass {pass_index}{target_suffix}")
 }
 
-/// Group 0's bindings: its producers are all shared nodes (the single UBO +
+/// Group 0's bindings: its producers are all shared DataNodes (the single UBO +
 /// input/imported/audio images), so they are resolved once and bound by every
 /// pass.
 fn add_shared_bindings(
@@ -363,7 +363,7 @@ fn add_shared_bindings(
 struct NamedBufferReads<'b> {
     buffers: Vec<BufferRead<'b>>,
     /// By buffer name: the pass that last wrote it this frame, or, until one
-    /// does, a persistent buffer's last frame. Pointing at the pass node is
+    /// does, a persistent buffer's last frame. Pointing at the pass's DataNode is
     /// also what orders the passes (`31-Persistent Buffer Multipass Ordering.md`).
     sources: HashMap<String, OutputPin<DtyImage>>,
     /// By size, what a transient buffer no pass wrote yet this frame reads
@@ -517,7 +517,7 @@ fn read_before_written(passes: &[isf::Pass], pass_index: usize, buffer: &str) ->
         .fix("make the buffer PERSISTENT to read its last frame, or reorder the PASSES")
 }
 
-/// Each pass's vertex shader node, with the textures it reads: one node
+/// Each pass's vertex `DtnShaderModule`, with the textures it reads: one
 /// every pass shares for the default vertex shader.
 fn add_vertex_shaders(
     graph: &mut IrGraph,

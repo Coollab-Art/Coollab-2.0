@@ -4,7 +4,7 @@ use crate::jobs::{Job, Placeholder};
 use crate::prelude::*;
 use std::time::Duration;
 
-/// The contract every concrete `Op*` node implements, but the job ops
+/// The contract every concrete `Op*` implements, but the job ops
 /// (`ExecuteJob`). The runtime computes every op's key centrally
 /// (`graph/keying.rs`), that of an op making calls from its plan
 /// (`graph/plan.rs`), and calls `execute()` on the ones whose cached outputs
@@ -18,7 +18,7 @@ use std::time::Duration;
 /// `222-Flat Module.md`.
 pub trait Execute {
     /// Run this op, resolving its input pins via `ctx`: its outputs, one
-    /// `Data` per output in the order the compiler's node declares them.
+    /// `Data` per output in the order the compiler's IrNode declares them.
     /// What degrades them without failing goes to `ctx.warn`. See
     /// `125-Multi-Output Operations.md`.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome>;

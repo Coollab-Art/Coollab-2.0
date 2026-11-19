@@ -8,7 +8,7 @@ use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
 /// one input pin per input slot of its callee and one output per output
-/// slot, wired like any node's, a Bundle slot included. Its callee compiles
+/// slot, wired like any DataNode's, a Bundle slot included. Its callee compiles
 /// when the graph holding the call does, in a task of its own; codegen then
 /// links the callee's module into the one being built: its functions are
 /// added once whatever calls them, and each call keeps its own state. See
@@ -17,7 +17,7 @@ use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
-    /// The node that placed it, if one did: what its callee's state is kept
+    /// The UiNode that placed it, if one did: what its callee's state is kept
     /// under, across a recompile, and what its callee's errors and warnings
     /// point at.
     pub placed_by: Option<AuthoredId>,

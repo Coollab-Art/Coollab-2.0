@@ -172,7 +172,7 @@ pub struct BindGroupLayoutData {
 }
 
 /// A `wgpu::Buffer` produced by `OpUniformBuffer`. The buffer handle is
-/// cheap to clone (Arc internally) so downstream render-pass nodes can bind
+/// cheap to clone (Arc internally) so downstream render-pass ops can bind
 /// it without copying.
 #[derive(Clone, Debug)]
 pub struct UniformBufferData {

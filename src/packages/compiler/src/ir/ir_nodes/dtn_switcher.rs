@@ -11,7 +11,7 @@ use slots::{ClockRole, InheritedRole};
 use utils::{OptionExt, Result};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
-/// self-contained generator node); only the active one runs - except during a
+/// self-contained generator DataNode); only the active one runs - except during a
 /// transition, when the outgoing and incoming scenes both run and the
 /// transition blends them.
 #[derive(Debug, Clone, DataNode)]
@@ -19,7 +19,7 @@ use utils::{OptionExt, Result};
 pub struct DtnSwitcher {
     pub label: Option<String>,
     /// Which scene to show, wrapped into range. A pin rather than an ambient
-    /// variable so the graph can drive it (a MIDI node, an expression over
+    /// variable so the graph can drive it (a MIDI UiNode, an expression over
     /// time); left unwired, the frontend plugs the blackboard variable that a
     /// scene card, the inspector or OSC writes.
     pub active_scene: InputPin<DtyInteger>,
@@ -119,7 +119,7 @@ impl DtnSwitcher {
     /// nothing without one and a pin that must be fed and then ignored is a
     /// pin the caller wires for nothing. The time is a role pin, which its
     /// graph forwards; wire the duration by name (`input_pin("transition_duration")`),
-    /// as with any pin a node builds rather than declares.
+    /// as with any pin a DataNode builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedDataNode>>) {
         self.transition_duration = transition.is_some().then(|| {
             // Its own metadata rather than `NumberMetadata::default()`, whose
@@ -147,7 +147,7 @@ impl DtnSwitcher {
     }
 
     /// The crossfade and the pins that exist only alongside it. `None` for a
-    /// cut - and then neither pin is in the node's pin surface either.
+    /// cut - and then neither pin is in the DataNode's pin surface either.
     pub fn transition(&self) -> Result<Option<SwitcherTransition<'_>>> {
         let Some(transition) = &self.transition else {
             return Ok(None);

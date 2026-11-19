@@ -45,7 +45,7 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 
 impl TypedDataNode for DtnDepthToImage {
     type Outputs = Result<OutputPin<DtyImage>>;
-    /// Appends the visualization's IR nodes into `graph`, returning the
+    /// Appends the visualization's IrNodes into `graph`, returning the
     /// grayscale image. The `depth` pin must be connected first.
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
         let depth = self.depth.require_producer()?;

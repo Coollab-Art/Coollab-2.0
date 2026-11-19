@@ -85,7 +85,7 @@ fn read_file(path: &Path, follows: Option<&Files>) -> Result<Vec<u8>> {
 }
 
 // TODO(Web) a file the user picked, or one fetched from the page's server: a
-// different feature with its own node, since a browser has no path to read.
+// different feature with its own op, since a browser has no path to read.
 #[cfg(target_arch = "wasm32")]
 fn read_file(_path: &Path, _follows: Option<&Files>) -> Result<Vec<u8>> {
     Err(desktop_only!("Loading a file by its path"))

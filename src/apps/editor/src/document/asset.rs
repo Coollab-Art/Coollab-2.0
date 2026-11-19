@@ -24,7 +24,7 @@ pub struct Asset {
     #[serde(with = "utils::optional_hash_as_string")]
     #[schemars(with = "Option<String>")]
     pub content_hash: Option<u64>,
-    /// Bumped every time its file changes: what makes the nodes using it read
+    /// Bumped every time its file changes: what makes the UiNodes using it read
     /// it again.
     pub revision: u64,
     /// Who changed its file last ("Jules (laptop)"): what explains a file

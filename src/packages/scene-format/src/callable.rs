@@ -19,7 +19,7 @@ use utils::{Error, OptionExt, Result, ResultExt};
 pub struct CallableScene {
     id: SceneId,
     name: String,
-    /// An error when the scene does not load: shown on the nodes placing it.
+    /// An error when the scene does not load: shown on the UiNodes placing it.
     interface: Result<Arc<Interface>>,
     /// What its interface loaded differently from what its source asked for
     /// (an ISF of an unsupported version read as V2).
@@ -70,7 +70,7 @@ impl CallableScene {
     }
 
     /// A scene that does not load, for `error`: what a holder keeps for a
-    /// scene it could not even make a source of, to show on its nodes.
+    /// scene it could not even make a source of, to show on its UiNodes.
     pub fn unloadable(
         id: SceneId,
         name: impl Into<String>,
@@ -101,7 +101,7 @@ impl CallableScene {
         self.id
     }
 
-    /// What the nodes placing it are called.
+    /// What the UiNodes placing it are called.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -117,14 +117,14 @@ impl CallableScene {
         self.interface.as_ref().map_err(Error::clone)
     }
 
-    /// Its compile, which every node placing it shares.
+    /// Its compile, which every UiNode placing it shares.
     pub fn callee(&self) -> &Callee {
         &self.callee
     }
 
-    /// A node placing it, labelled `label`: it compiles with the graph
-    /// holding the node. Also what its interface loaded differently from
-    /// what its source asked for, for the app to show on the node; what it
+    /// A `DtnCall` placing it, labelled `label`: it compiles with the graph
+    /// holding the call. Also what its interface loaded differently from
+    /// what its source asked for, for the app to show on the UiNode; what it
     /// compiled degraded comes from the compile.
     pub fn place(
         &self,
@@ -166,7 +166,7 @@ impl CallableScenes {
         self.scenes.remove(&id)
     }
 
-    /// The scene `id`, which a node of the project places.
+    /// The scene `id`, which a UiNode of the project places.
     pub fn get(&self, id: SceneId) -> Result<&CallableScene> {
         self.scenes
             .get(&id)

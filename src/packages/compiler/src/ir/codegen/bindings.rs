@@ -106,7 +106,7 @@ impl Codegen<'_> {
     }
 
     /// A pipeline op's layout array is positional (index = `@group(N)`, a wgpu
-    /// requirement; `None` is an empty group), rebuilt here from the node's
+    /// requirement; `None` is an empty group), rebuilt here from the IrNode's
     /// order-independent slot pairs. Shared by both pipeline kinds.
     /// See `130-Node Construction API.md`.
     pub(super) fn codegen_pipeline_layouts(

@@ -4,7 +4,7 @@ use crate::document::Document;
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use coollab_scenes::SceneLibrary;
 
-/// The menu's two places nodes come from.
+/// The two places the menu's scenes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Source {
     /// What can be brought into the project: ours and the user's.
@@ -14,7 +14,7 @@ enum Source {
     Project,
 }
 
-/// One node of the menu: its thumbnail over its name, clickable as a whole.
+/// One scene of the menu: its thumbnail over its name, clickable as a whole.
 /// One widget rather than a thumbnail and a label in a clickable scope, so no
 /// part of it takes the click for itself, and it says what it is to AccessKit.
 fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
@@ -37,8 +37,8 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
         egui::pos2(rect.center().x, rect.top() + THUMBNAIL_SIZE / 2.0),
         egui::Vec2::splat(THUMBNAIL_SIZE),
     );
-    // Placeholder until nodes carry real thumbnails (see `Roadmap Dev.md`,
-    // "Generate node thumbnails"). The hue is derived from the name so a node
+    // Placeholder until scenes carry real thumbnails (see `Roadmap Dev.md`,
+    // "Generate node thumbnails"). The hue is derived from the name so a scene
     // keeps the same swatch between frames and is easy to re-find in the grid.
     let hue = utils::stable_hash(node_name) as f32 / u64::MAX as f32;
     let color = egui::Color32::from(egui::ecolor::Hsva::new(hue, 0.5, 0.35, 1.0));
@@ -52,8 +52,8 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
     response
 }
 
-/// The grid of every node, from the library or the project, as the user
-/// picks at the top. Returns the node the user picked, if any.
+/// The grid of every scene, from the library or the project, as the user
+/// picks at the top. Returns the scene the user picked, if any.
 fn nodes_menu(ui: &mut egui::Ui, library: &SceneLibrary, document: &Document) -> Option<Placing> {
     // The menu's choice, kept while it is closed.
     let source_id = ui.id().with("nodes_menu_source");
@@ -117,7 +117,7 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
     // not a heading in one long scroll - the menu is meant to be the UI view of
-    // the nodes library, and is currently discarding the structure the library
+    // the scene library, and is currently discarding the structure the library
     // hands it. See `Nodes Menu, Categories.md`.
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_scroll")
@@ -153,7 +153,7 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
 
 /// The nodes menu, centred on screen and covering most of it - the shape
 /// `Editor.md` asks for. A `Modal` rather than a popup: it dims the backdrop
-/// and handles Escape and click-outside itself. Picking a node issues the
+/// and handles Escape and click-outside itself. Picking a scene issues the
 /// command the menu was opened for; the menu itself changes nothing.
 pub fn show_nodes_menu_modal(
     ctx: &egui::Context,

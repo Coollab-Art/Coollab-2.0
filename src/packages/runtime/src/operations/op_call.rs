@@ -7,9 +7,9 @@ use slots::{ClockRole, InheritedRole, Role};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-/// A node the user placed, by an identity that survives every edit: what a
+/// A UiNode, by an identity that survives every edit: what a
 /// call keeps its state under across a recompile (`CallPath`). Opaque - the
-/// app derives it from its own node identity.
+/// app derives it from its own UiNode identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct AuthoredId(pub u64);
 
@@ -23,9 +23,9 @@ pub struct OpCall {
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
-    /// The node that placed it, if one did: what its callee's state is kept
+    /// The UiNode that placed it, if one did: what its callee's state is kept
     /// under. Part of the function holding it, so two scenes of identical
-    /// code placing calls by two different nodes stay two functions, but not
+    /// code placing calls by two different UiNodes stay two functions, but not
     /// of its configuration's key (`229-State Across Recompiles.md`).
     pub placed_by: Option<AuthoredId>,
     /// `None` steps its callee once per step of its caller.
@@ -167,7 +167,7 @@ impl OpCall {
     /// The callee index of the function it runs, its only one.
     pub(crate) const FUNCTION_CALLEE: usize = 0;
 
-    /// Not the node placing it: two placements of a scene with the same
+    /// Not the UiNode placing it: two placements of a scene with the same
     /// arguments compute the same output, and share it
     /// (`224-Scenes as Called Functions.md`).
     fn config_key(&self) -> Key {
@@ -323,8 +323,8 @@ mod tests {
     use super::*;
 
     /// Two placements of one scene compute one output, but the functions
-    /// placing it by two different nodes are two functions: each keeps its
-    /// calls' states under its own nodes.
+    /// placing it by two different UiNodes are two functions: each keeps its
+    /// calls' states under its own UiNodes.
     #[test]
     fn the_node_placing_a_call_enters_the_function_id_but_not_the_op_key() {
         let mut functions = ModuleBuilder::new();

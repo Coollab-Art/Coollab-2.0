@@ -1,7 +1,7 @@
 //! Gives the user control over the value inputs a graph doesn't drive itself.
 //!
-//! Compiled nodes expose their value inputs (ISF INPUTS, ...) as input pins
-//! and never decide who feeds them - that's the caller's call: an upstream node,
+//! Compiled DataNodes expose their value inputs (ISF INPUTS, ...) as input pins
+//! and never decide who feeds them - that's the caller's call: an upstream DataNode,
 //! a constant, or (via this helper) a blackboard variable the user can edit /
 //! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
 //!
@@ -21,17 +21,17 @@ use slots::Role;
 use utils::Result;
 use variables::prelude::*;
 
-// TODO(Variables) two nodes with the same label (every node without one shares
-// `UNNAMED_SCOPE`) produce colliding variable IDs. Within one compilation unit
-// codegen now catches it; across units it still reaches `Blackboard::register`'s
-// debug_assert. Needs a real per-node identity, as a call's state has
-// (`AuthoredId`, `229-State Across Recompiles.md`).
-/// The scope a node with no label of its own gets. Every such node shares it,
-/// which is the collision the TODO above is about.
+// TODO(Variables) two DataNodes with the same label (every DataNode without one
+// shares `UNNAMED_SCOPE`) produce colliding variable IDs. Within one compilation
+// unit codegen now catches it; across units it still reaches
+// `Blackboard::register`'s debug_assert. Needs a real per-DataNode identity, as
+// a call's state has (`AuthoredId`, `229-State Across Recompiles.md`).
+/// The scope a DataNode with no label of its own gets. Every such DataNode
+/// shares it, which is the collision the TODO above is about.
 const UNNAMED_SCOPE: &str = "<unnamed>";
 
 /// The variable `plug_unwired_value_inputs_with_variables` gives a pin, from
-/// the three things it is derived from: the node's label, the pin's display
+/// the three things it is derived from: the DataNode's label, the pin's display
 /// label and the pin's name. Public because an app that *writes* one of these
 /// variables - the editor, pushing the value the user set on a pin they left
 /// unwired - has to name the same id, and deriving it twice is how the two
@@ -41,9 +41,9 @@ pub fn variable_id_of_unwired_pin(node_label: &str, pin_label: &str, pin_name: &
 }
 
 /// Plug every still-unwired value input of `node` with a blackboard variable
-/// node added to `graph` - the node carries the variable's declaration, so it
-/// reaches the function of whatever unit it lands in. Call before appending `node`
-/// to the graph. Pins without metadata are left alone: non-value pins (Image,
+/// DataNode added to `graph` - the DataNode carries the variable's declaration,
+/// so it reaches the function of whatever unit it lands in. Call before
+/// appending `node` to the graph. Pins without metadata are left alone: non-value pins (Image,
 /// Buffer, ...) never carry any, and value pins carry their kind's defaults
 /// from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_variables(
@@ -99,7 +99,7 @@ mod tests {
     use runtime::operations::prelude::DataType;
     use slots::prelude::*;
 
-    /// A node exposing the given input pins, labeled "test node".
+    /// A DataNode exposing the given input pins, labeled "test node".
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
         let mut graph = DataGraph::new();
         graph.label = Some("test node".to_owned());

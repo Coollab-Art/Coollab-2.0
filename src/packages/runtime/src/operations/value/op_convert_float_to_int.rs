@@ -63,7 +63,7 @@ mod tests {
         assert_eq!(float_as_int(2.4, RoundingMode::Round), 2);
     }
 
-    /// The sign survives - the old float-to-*uint* node clamped negatives to 0,
+    /// The sign survives - the old float-to-*uint* op clamped negatives to 0,
     /// which silently turned a valid negative into a wrong answer.
     #[test]
     fn a_negative_float_rounds_the_same_way_as_a_positive_one() {

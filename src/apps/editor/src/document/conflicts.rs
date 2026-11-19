@@ -38,7 +38,7 @@ pub struct Conflict {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
     NodePosition(NodeId),
-    /// What the node is: what it runs, what is authored on it.
+    /// What the UiNode is: what it runs, what is authored on it.
     Node(NodeId),
     PinValue(NodeId, InputId),
     /// Whether the pin is split.

@@ -21,7 +21,7 @@ use utils::{OptionExt, Result, internal_error};
 /// the command, reported as an internal error rather than silently fixed up:
 /// a wire is added into an input only once the input is free - every input
 /// holds one wire in Coollab, and a second would replace the first - and only
-/// between two nodes of one scene.
+/// between two UiNodes of one scene.
 #[derive(Clone, Debug)]
 pub enum Edit {
     /// An empty node graph, after every other.
@@ -84,7 +84,7 @@ pub enum Edit {
         scene: SceneId,
         follows: bool,
     },
-    /// The node arrives isolated, at its pins' defaults: its wires and its
+    /// The UiNode arrives isolated, at its pins' defaults: its wires and its
     /// pin values are separate edits.
     AddNode {
         id: NodeId,
@@ -93,7 +93,7 @@ pub enum Edit {
         pos: Pos2,
     },
     /// With every wire touching it, those the graph hides included - into an
-    /// input the node lost.
+    /// input the UiNode lost.
     RemoveNode(NodeId),
     /// The wire's input must be free.
     AddWire(Wire<NodeId>),
@@ -102,7 +102,7 @@ pub enum Edit {
         id: NodeId,
         to: Pos2,
     },
-    /// Replaces what the node is - everything authored on it besides its
+    /// Replaces what the UiNode is - everything authored on it besides its
     /// position and the values set on its pins, which it keeps: those change
     /// through `SetPinValue` only. One variant covers every authored field,
     /// present and future.
@@ -110,8 +110,8 @@ pub enum Edit {
         id: NodeId,
         authored: AuthoredNode,
     },
-    /// The value of one of the node's pins; `None` puts it back to its
-    /// default. Recompiles nothing: a pin value is not part of what the node
+    /// The value of one of the UiNode's pins; `None` puts it back to its
+    /// default. Recompiles nothing: a pin value is not part of what the UiNode
     /// compiles to. Whether the value fits the pin is the command's to
     /// check - after a reload the pin may be gone while the value stays.
     SetPinValue {
@@ -119,7 +119,7 @@ pub enum Edit {
         input: InputId,
         value: Option<Value>,
     },
-    /// Whether one of the node's Bundle pins is split into its members'
+    /// Whether one of the UiNode's Bundle pins is split into its members'
     /// pins. The wires into or out of its members are separate edits.
     SetSplit {
         id: NodeId,
@@ -313,7 +313,7 @@ mod tests {
     use slots::prelude::NumberValue;
     use std::collections::{BTreeMap, BTreeSet};
 
-    /// What the round-trip tests compare: the wires, and where every node is,
+    /// What the round-trip tests compare: the wires, and where every UiNode is,
     /// what it is and the values set on its pins.
     type Shape = (
         BTreeSet<Wire<NodeId>>,
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(node.payload.name(document.callable_scenes()), "post.fs");
     }
 
-    /// The wires go with the node: an edit leaves no wire to a node that is
+    /// The wires go with the UiNode: an edit leaves no wire to a UiNode that is
     /// gone, hidden ones included.
     #[test]
     fn removing_a_node_removes_its_wires() {

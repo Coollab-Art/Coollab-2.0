@@ -41,9 +41,9 @@ pub fn show_error_body(ui: &mut Ui, error: &Error) -> egui::Response {
     headline
 }
 
-/// The link to where the user fixes it, when the report knows: a node is
+/// The link to where the user fixes it, when the report knows: a UiNode is
 /// selected and brought into view, the export dialog reopened. Hovering it
-/// outlines the nodes.
+/// outlines the UiNodes.
 pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQueue) {
     match &report.location {
         None => {}
@@ -85,7 +85,7 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
     }
 }
 
-/// Where the nodes an error points at wait for the canvas to outline them.
+/// Where the UiNodes an error points at wait for the canvas to outline them.
 const HIGHLIGHTED_NODES: &str = "error_highlighted_nodes";
 
 /// The pointer is on an error that points at `nodes`: the canvas outlines
@@ -94,7 +94,7 @@ pub fn highlight_nodes(ctx: &egui::Context, nodes: &[NodeId]) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::new(HIGHLIGHTED_NODES), nodes.to_vec()));
 }
 
-/// The nodes to outline, if the pointer was on an error pointing at some
+/// The UiNodes to outline, if the pointer was on an error pointing at some
 /// since the last call, which clears them.
 pub fn take_highlighted_nodes(ctx: &egui::Context) -> Vec<NodeId> {
     ctx.data_mut(|data| data.remove_temp::<Vec<NodeId>>(egui::Id::new(HIGHLIGHTED_NODES)))

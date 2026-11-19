@@ -101,7 +101,7 @@ impl Task for BringInAssetFiles {
         "Bring in the project's files".to_owned()
     }
 
-    /// Until it is done, the nodes using them show no image.
+    /// Until it is done, the UiNodes using them show no image.
     fn family(&self) -> Family {
         Family::Visible
     }
@@ -143,7 +143,7 @@ impl Task for BringInAssetFiles {
         let failure = failed.as_ref().map(|(_, error)| error.clone());
         task.main(move |editor: &mut EditorState| {
             if copied {
-                // The nodes read their files when the preview compiles.
+                // The UiNodes read their files when the preview compiles.
                 editor.recompile();
             }
             // Read by version: read again, with no recompile.

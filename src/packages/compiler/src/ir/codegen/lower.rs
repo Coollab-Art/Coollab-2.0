@@ -1,4 +1,4 @@
-//! `Lower` for the nodes whose lowering has logic of its own, and for the
+//! `Lower` for the IrNodes whose lowering has logic of its own, and for the
 //! sources. The others derive it (`#[data_node(op = OpX)]`).
 
 use super::*;
@@ -379,7 +379,7 @@ impl DtnCall {
         }))
     }
 
-    /// `error`, of its callee, as the error of the node that placed the call:
+    /// `error`, of its callee, as the error of the UiNode that placed the call:
     /// what a UI points at.
     fn at_node(&self, error: Error) -> Error {
         let error = error.context(format!("the node '{}'", self.label));
@@ -518,8 +518,8 @@ impl Lower for DtnVariableDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // Two nodes declaring one variable is a compiler bug: a producer
-        // fans out to many consumers, so a second read node is never needed.
+        // Two IrNodes declaring one variable is a compiler bug: a producer
+        // fans out to many consumers, so a second read IrNode is never needed.
         // (Across units it is legitimate - each has its own function - so this
         // only checks within one.)
         if codegen.out.variables.iter().any(|(id, _)| *id == self.id) {

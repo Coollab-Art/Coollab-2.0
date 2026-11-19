@@ -1,4 +1,4 @@
-//! Several scenes in one project: each keeps its own nodes, and undo knows
+//! Several scenes in one project: each keeps its own UiNodes, and undo knows
 //! which one it changed.
 
 use super::{connect, place, undo, wires};
@@ -88,7 +88,7 @@ fn undo_shows_the_scene_it_changed() {
     let first = editor.shown_scene();
     let node = place(&mut editor, "generator.fs", Pos2::ZERO);
     let second = add_scene(&mut editor);
-    // A client moving a node of a scene the user is not looking at.
+    // A client moving a UiNode of a scene the user is not looking at.
     editor
         .run_command(crate::command::commands::graph::MoveNodesBy {
             nodes: [node].into(),

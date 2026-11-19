@@ -281,7 +281,7 @@ macro_rules! define_pin_data_types {
         }
 
         impl DataType {
-            /// The data type of a concrete `Value`, for typing `Constant` source nodes.
+            /// The data type of a concrete `Value`, for typing `Constant` sources.
             pub fn of_value(value: &slots::prelude::Value) -> DataType {
                 match value {
                     $( slots::prelude::Value::$variant(..) => value_kind_data_type!($variant), )*

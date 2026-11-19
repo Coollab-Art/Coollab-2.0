@@ -91,7 +91,7 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
     palette_commands
 }
 
-/// Available only while every node named is in the document.
+/// Available only while every UiNode named is in the document.
 fn require_nodes<'a>(
     ctx: &CommandContext,
     nodes: impl IntoIterator<Item = &'a NodeId>,
@@ -166,7 +166,7 @@ impl Placing {
         }
     }
 
-    /// The pins of a node placed from it; `None` when it is gone, or does not
+    /// The pins of a UiNode placed from it; `None` when it is gone, or does not
     /// load.
     fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
         match self {
@@ -189,7 +189,7 @@ impl Placing {
         }
     }
 
-    /// The scene a node placed from it runs: the project's copy of a library
+    /// The scene a UiNode placed from it runs: the project's copy of a library
     /// entry, copied now if it has none, or the project's own scene.
     fn scene(&self, ctx: &mut CommandContext) -> Result<SceneId> {
         match self {
@@ -199,7 +199,7 @@ impl Placing {
     }
 }
 
-/// What every command that names a library node answers when it is not there.
+/// What every command that names a library entry answers when it is not there.
 fn missing_library_entry(entry_id: &SceneInLibraryId) -> Availability {
     Availability::Unavailable {
         reason: format!(
@@ -235,7 +235,7 @@ fn add_file_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Scen
     Ok(id)
 }
 
-/// What placing `placing` puts in the graph: a node running the project's
+/// What placing `placing` puts in the graph: a UiNode running the project's
 /// copy of a library entry, or a scene of the project.
 fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
     placing
@@ -246,10 +246,10 @@ fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNo
     }))
 }
 
-/// Adds `nodes` to `scene`, moved by `offset`, with their pin values and the
-/// wires between them, under fresh ids - so the same nodes can be added twice -
-/// sharing the scenes and files the project already holds and adding the
-/// others. Returns each node's new id by its old one.
+/// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin
+/// values and the wires between them, under fresh ids - so the same UiNodes can
+/// be added twice - sharing the scenes and files the project already holds and
+/// adding the others. Returns each UiNode's new id by its old one.
 fn add_portable_nodes(
     ctx: &mut CommandContext,
     nodes: PortableNodes,

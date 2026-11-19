@@ -1,4 +1,4 @@
-//! The `CallableScene` of each scene read from a file, which the nodes
+//! The `CallableScene` of each scene read from a file, which the UiNodes
 //! placing it call: derived from the scene's source and the assets it reads,
 //! never stored. Derived again when either changes, so an image relinked
 //! under an ISF is read anew, and the scene compiles again the next time a
@@ -30,10 +30,10 @@ fn source_hash(name: &str, source: &FileSource<AssetId>, assets: &BTreeMap<Asset
     })
 }
 
-/// The scene a node calls, its files located on disk from the project's
+/// The scene a UiNode calls, its files located on disk from the project's
 /// `assets` - none read here, so it is cheap for an image, and only parses
 /// for an ISF: its compile waits for a graph placing it. A scene that does
-/// not load says so on the nodes placing it.
+/// not load says so on the UiNodes placing it.
 fn derive_scene(
     id: SceneId,
     name: &str,
@@ -74,7 +74,7 @@ fn locate_on_disk(
 /// Brings `callable_scenes` in line with the scenes read from files among
 /// `stored`, each derived against `assets` again when what it is derived
 /// from moved: the ids whose scene changed, gone ones included, for the
-/// nodes placing them to read their pins anew.
+/// UiNodes placing them to read their pins anew.
 pub(super) fn refresh_callable_scenes(
     callable_scenes: &mut CallableScenes,
     stored: &BTreeMap<SceneId, StoredScene>,

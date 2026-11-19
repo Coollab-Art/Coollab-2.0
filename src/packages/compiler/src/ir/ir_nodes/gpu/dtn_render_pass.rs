@@ -22,7 +22,7 @@ pub struct DtnRenderPass {
     pub(crate) depth_stencil_attachment: Option<InputPin<DtyDepthStencilAttachment>>,
     /// Order-*dependent*, unlike `bindings`: slot N is the fragment shader's
     /// `@location(N)`, and must line up with the connected pipeline's Nth
-    /// `color_targets` entry. This node holds no shader to check that against -
+    /// `color_targets` entry. This DataNode holds no shader to check that against -
     /// it only sees a `RenderPipeline` through a pin - so a caller assembling one
     /// by hand owns the correspondence. `DtnMeshPass` is the composite that
     /// reflects the fragment stage and resolves attachments by name, and it is

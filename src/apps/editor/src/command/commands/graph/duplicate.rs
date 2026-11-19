@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 use utils::{OptionExt, Result};
 
 // Why, unlike a paste, incoming wires are kept: `207-Project Document and Sync.md`.
-// Why the nodes default to the selection: `191-Command Buttons and Key Bindings.md`.
+// Why the UiNodes default to the selection: `191-Command Buttons and Key Bindings.md`.
 /// Copy nodes right below themselves and select the copies, leaving the
 /// clipboard alone. A copy keeps the wires between the nodes, and is fed by
 /// what fed its original from outside them: a duplicated branch is fed like
@@ -29,7 +29,7 @@ pub struct Duplicate {
 
 /// Between the originals and their copies.
 const GAP: f32 = 40.0;
-/// What a node not drawn yet is taken to measure.
+/// What a UiNode not drawn yet is taken to measure.
 const UNDRAWN_NODE_HEIGHT: f32 = 150.0;
 
 impl Duplicate {

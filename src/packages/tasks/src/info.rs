@@ -11,7 +11,7 @@ use utils::Error;
 pub struct TaskInfo {
     pub id: TaskId,
     pub name: String,
-    /// The task value's `Debug`: which file, which node.
+    /// The task value's `Debug`: which file, which part of the work.
     pub details: String,
     pub lane: Lane,
     /// What the task declared (or the debug override).

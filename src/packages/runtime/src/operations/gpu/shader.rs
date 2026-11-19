@@ -1,4 +1,4 @@
-/// The source language a `ShaderModule` node compiles from. These are the
+/// The source language an `OpShaderModule` compiles from. These are the
 /// GPU-ready languages the runtime can hand to wgpu directly; converting
 /// OpenGL-GLSL/ISF/HLSL into one of these stays a frontend/transform concern.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

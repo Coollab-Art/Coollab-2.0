@@ -1,4 +1,4 @@
-//! The Table tab: the rows of the table the previewed node places, a widget
+//! The Table tab: the rows of the table the previewed UiNode places, a widget
 //! per cell picked from its column's type, and its columns, each declared
 //! again from its header's menu. Every change is a `table.*` command.
 
@@ -17,7 +17,7 @@ use strum::IntoEnumIterator;
 use table::{COLUMN_KINDS, ColumnDeclaration, CsvCells, TableSource};
 use utils::Error;
 
-/// Rows that do not read are a status on the table's node
+/// Rows that do not read are a status on the table's UiNode
 /// (`StatusKey::TableRows`), kept until the tab reads them again, or the
 /// table has no rows to read (`EditorState::clear_stale_table_statuses`).
 pub fn show_table_tab(

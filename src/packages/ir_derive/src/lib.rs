@@ -1,5 +1,5 @@
-//! Derive macros for the node model: `DataNode` (a node's input-pin surface and pin
-//! constructors) and `StaticOutputs` (a node's fixed output set). Split into its own
+//! Derive macros for the DataNode model: `DataNode` (a DataNode's input-pin surface and pin
+//! constructors) and `StaticOutputs` (a DataNode's fixed output set). Split into its own
 //! crate because proc-macro code must live in a `proc-macro = true` crate; the
 //! `InputPin`/`InputPinView` types they reference live in `compiler::pin` and the
 //! `DataNode`/`StaticOutputs` traits in `compiler::data_graph` (reached through
@@ -11,7 +11,7 @@ use quote::{format_ident, quote};
 use syn::punctuated::Punctuated;
 use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input};
 
-/// Generates everything a node needs beyond its own `expand_into`: the whole
+/// Generates everything a DataNode needs beyond its own `expand_into`: the whole
 /// `DataNode` impl, plus the pin constructors that keep a pin's name equal to its
 /// field identifier.
 ///
@@ -21,7 +21,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// (`Option<String>` derefs, a plain `String` is always `Some`, no field means
 /// no label and a `set_label` that swallows it); `output_pin_specs()`
 /// delegates to an inherent `output_pin_specs_impl(&self)`, which `impl_ir_node!`
-/// supplies for a single-output atomic and a multi-output or composite node
+/// supplies for a single-output atomic and a multi-output or composite DataNode
 /// writes itself.
 ///
 /// A `Vec` whose *elements* pair a pin with per-element config (a binding with
@@ -35,7 +35,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///
 /// So that no pin name is ever written by hand, it also generates:
 /// - a `Default` naming each plain pin from its field identifier
-///   (`color: InputPin::new("color")`), for any node that has such a pin - opt
+///   (`color: InputPin::new("color")`), for any DataNode that has such a pin - opt
 ///   out with `#[data_node(no_default)]` when another field has no `Default` of its
 ///   own or wants a non-default value;
 /// - a pin field marked `#[data_node(inherited_role = <InheritedRole expression>)]`
@@ -45,17 +45,17 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   hand-written constructors: `dtn_fft_with_pins!({ label: None, output_bin_count })`;
 /// - a `set_<field>` per `Option<InputPin<T>>` field, which is the only way such a
 ///   pin comes into being - so those names are field identifiers too. Opt out
-///   with `#[data_node(no_setter)]` on the field, for a pin the node creates
+///   with `#[data_node(no_setter)]` on the field, for a pin the DataNode creates
 ///   itself together with whatever makes it meaningful;
-/// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a node
+/// - a `DECLARED_PIN_NAMES` const listing those same field-named pins, for a DataNode
 ///   whose remaining pins are built from data and must not collide with them
 ///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
 ///
 /// With `#[data_node(op = OpX)]` on an atomic whose fields map one for one onto
 /// `OpX`'s - same names, a pin onto the generated pin of the same data type,
-/// any other field onto a field of its own type - it also derives the node's
+/// any other field onto a field of its own type - it also derives the DataNode's
 /// `Lower`, so codegen needs nothing written for it, and a field added to one
-/// side only fails to compile. A node whose lowering has logic implements
+/// side only fails to compile. A DataNode whose lowering has logic implements
 /// `Lower` by hand, in `codegen/lower.rs`.
 ///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
@@ -124,8 +124,8 @@ pub fn derive_data_node(input: TokenStream) -> TokenStream {
             /// The name of every pin the struct declares as a field of its own -
             /// plain and optional alike, since both are named after their field.
             /// `Vec` pins are absent: their names are computed per element, from
-            /// data the node only has at construction. So this is exactly the set
-            /// a node building data-driven pins must not collide with.
+            /// data the DataNode only has at construction. So this is exactly the set
+            /// a DataNode building data-driven pins must not collide with.
             pub const DECLARED_PIN_NAMES: &'static [&'static str] = &[#( #declared_pin_names ),*];
 
             /// Every input pin, in field-declaration order (feeds `DataNode::input_pins`).
@@ -305,7 +305,7 @@ fn optional_pin_setters(
         .iter()
         .filter_map(|field| {
             let ident = field.ident.as_ref()?;
-            // The node brings this pin into being itself, alongside whatever
+            // The DataNode brings this pin into being itself, alongside whatever
             // makes it meaningful - a free setter would let the two desync.
             if has_data_node_flag(&field.attrs, "no_setter") {
                 return None;
@@ -377,7 +377,7 @@ fn op_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> {
     Ok(found)
 }
 
-/// `Lower` for a node mapping field for field onto `op`: each pin lowered to
+/// `Lower` for a DataNode mapping field for field onto `op`: each pin lowered to
 /// the op's pin of the same name, every other field cloned into it. A field
 /// the two do not share, or share with different types, is a compile error.
 /// The `Operation` variant is the op's name without its `Op` prefix.
@@ -432,7 +432,7 @@ fn lowering_impl(
 }
 
 /// `DataNode::label`'s body, from the `label` field's type: an `Option<String>`
-/// derefs, a plain `String` is always `Some`, and a node without the field has
+/// derefs, a plain `String` is always `Some`, and a DataNode without the field has
 /// no label.
 fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
     match label_is_optional(fields) {
@@ -442,7 +442,7 @@ fn label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2
     }
 }
 
-/// `DataNode::set_label`'s body, mirroring `label_body`. A node without the
+/// `DataNode::set_label`'s body, mirroring `label_body`. A DataNode without the
 /// field swallows the label rather than refusing it: it has no identity to
 /// name, so there is nothing for a caller to do differently.
 fn set_label_body(fields: &Punctuated<syn::Field, syn::token::Comma>) -> proc_macro2::TokenStream {
@@ -461,7 +461,7 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
     Some(last_segment_ident(&label.ty).as_deref() == Some("Option"))
 }
 
-/// Generates the three impls a node's fixed output set needs - `StaticOutputs`,
+/// Generates the three impls a DataNode's fixed output set needs - `StaticOutputs`,
 /// `ErasedOutputs` and `AddressedOutputs` - from the struct's fields alone, so a
 /// name, a data type and an output slot are each declared exactly once: the
 /// field's identifier, its type, its position. Every field must be an
@@ -469,7 +469,7 @@ fn label_is_optional(fields: &Punctuated<syn::Field, syn::token::Comma>) -> Opti
 ///
 /// Field naming matches `DataNode`'s input pins: the pin's name *is* the field
 /// identifier, so the two can never drift. Reach these through
-/// `impl_ir_node!`'s multi-output form for an atomic node; a composite with a
+/// `impl_ir_node!`'s multi-output form for an atomic DataNode; a composite with a
 /// fixed output set derives this and builds the struct itself in `expand_into`.
 ///
 /// See `142-Typed Multi-Output Nodes.md`.
@@ -539,8 +539,8 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
             }
         }
 
-        /// Generic over the node: rebuilding the handle needs only the address,
-        /// since every output sits at a slot of the one node.
+        /// Generic over the DataNode: rebuilding the handle needs only the address,
+        /// since every output sits at a slot of the one DataNode.
         impl<N> ::compiler::data_graph::AddressedOutputs<N> for #name {
             type Handle = Self;
             fn at_address(

@@ -4,7 +4,7 @@
 //! [`apply_foreign_glsl_fixes`] in `foreign_glsl_fixes`: it applies leniency
 //! that we deliberately only enable for shaders we don't author (ISF imports,
 //! Shadertoy imports). Coollab-authored GLSL must NOT route through it: the
-//! strict naga errors are what helps the node author find their mistake.
+//! strict naga errors are what helps the shader's author find their mistake.
 //!
 //! [`apply_foreign_glsl_fixes`]: foreign_glsl_fixes::apply_foreign_glsl_fixes
 

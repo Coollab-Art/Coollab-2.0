@@ -1,6 +1,6 @@
 //! Generates the `Module` the runtime runs from one unit's `IrGraph`: the
-//! unit's flat, executable `Function`, and the functions it calls. Each IR
-//! node lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
+//! unit's flat, executable `Function`, and the functions it calls. Each
+//! IrNode lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
 //! variable, or one of the function's *parameters* (`DtnParameterDyn`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
@@ -43,7 +43,7 @@ pub async fn codegen(mut root: IrGraph, task: &TaskContext) -> Result<(Module, V
     let root = &root;
     let mut callees: Vec<&Callee> = Vec::new();
     for callee in root.callees() {
-        // The nodes reaching one state share its initial value.
+        // The IrNodes reaching one state share its initial value.
         if !callees.iter().any(|started| started.is_same(callee)) {
             callees.push(callee);
         }
@@ -76,7 +76,7 @@ fn codegen_function(
         warnings: Vec::new(),
     };
     // Every operation runs, referenced or not (a sink is never referenced),
-    // in node order; an operand is added when first referenced.
+    // in IrNode order; an operand is added when first referenced.
     for (index, node) in graph.nodes.iter().enumerate() {
         if node.lowers_to() == LowersTo::Operation {
             codegen.resolve_node(NodeIndex(index))?;
@@ -106,7 +106,7 @@ fn codegen_function(
 /// Where the parts of each parameter of the unit of `nodes` sit among those
 /// a call passes, by the parameter's position: a Bundle parameter takes one
 /// per part (`DataType::part_count`), the next one following them. Every
-/// position up to the last one read must have a node, which says its type.
+/// position up to the last one read must have an IrNode, which says its type.
 fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
     let mut data_types: Vec<Option<&DataType>> = Vec::new();
     for node in nodes {
@@ -142,9 +142,9 @@ fn parameter_parts(nodes: &[IrNode]) -> Result<Vec<Range<usize>>> {
     Ok(leaf_ranges(part_counts).collect())
 }
 
-/// How codegen lowers one kind of IR node into the function. Derived by
-/// `#[data_node(op = OpX)]` for a node whose pins and config map field for
-/// field onto its op; implemented in `lower.rs` for the nodes with logic of
+/// How codegen lowers one kind of IrNode into the function. Derived by
+/// `#[data_node(op = OpX)]` for an IrNode whose pins and config map field for
+/// field onto its op; implemented in `lower.rs` for the IrNodes with logic of
 /// their own and for the operands. Every `IrNode` variant's payload implements
 /// it, so a new variant cannot be forgotten.
 pub(crate) trait Lower {
@@ -153,10 +153,10 @@ pub(crate) trait Lower {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode>;
 }
 
-/// What a node lowers to, which says when it is lowered.
+/// What an IrNode lowers to, which says when it is lowered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LowersTo {
-    /// Run whether or not something reads it, in node order.
+    /// Run whether or not something reads it, in IrNode order.
     Operation,
     /// Added when first referenced.
     Operand,
@@ -164,12 +164,12 @@ pub(crate) enum LowersTo {
 
 /// The state of one unit's codegen.
 pub(crate) struct Codegen<'a> {
-    /// The unit's nodes, addressed by `NodeIndex`.
+    /// The unit's IrNodes, addressed by `NodeIndex`.
     nodes: &'a [IrNode],
     /// Where the parts of each of the function's parameters, by position,
     /// sit among the parameters a call passes: one per part.
     parameter_parts: Vec<Range<usize>>,
-    /// What each node already lowered to: a producer feeding several
+    /// What each IrNode already lowered to: a producer feeding several
     /// consumers lowers once.
     generated: HashMap<NodeIndex, Lowered>,
     out: Function,
@@ -179,15 +179,15 @@ pub(crate) struct Codegen<'a> {
     warnings: Vec<Error>,
     /// The states a `StateWrite` of the unit writes: each has one writer.
     written_states: HashSet<StateId>,
-    /// The spec each state was declared with, which every other node
+    /// The spec each state was declared with, which every other IrNode
     /// reaching it must share.
     declared_states: HashMap<StateId, StateSpecDyn>,
-    /// The nodes that placed the unit's calls: each places one, which its
+    /// The UiNodes that placed the unit's calls: each places one, which its
     /// callee's state is kept under.
     placed_calls: HashSet<AuthoredId>,
 }
 
-/// What an IR node lowered to. An operation's outputs are indexed on its one
+/// What an IrNode lowered to. An operation's outputs are indexed on its one
 /// op, a Bundle output taking one per simple part; anything else is a single
 /// operand used as is, or a Bundle's parts. See
 /// `125-Multi-Output Operations.md`.
@@ -200,7 +200,7 @@ pub(crate) enum GeneratedNode {
     Parts(Rc<[Operand]>),
 }
 
-/// A `GeneratedNode` as its readers find it: an op with where its node's
+/// A `GeneratedNode` as its readers find it: an op with where its IrNode's
 /// outputs' parts sit among the op's, computed once.
 #[derive(Clone)]
 enum Lowered {
@@ -209,7 +209,7 @@ enum Lowered {
     Parts(Rc<[Operand]>),
 }
 
-/// Where the parts of an op's node's outputs sit among the op's outputs: an
+/// Where the parts of an op's IrNode's outputs sit among the op's outputs: an
 /// output after a Bundle starts past all of the Bundle's.
 #[derive(Clone)]
 enum OpOutputs {
@@ -220,9 +220,9 @@ enum OpOutputs {
 }
 
 impl OpOutputs {
-    // TODO(Slots) verify that each op outputs as many parts as its node's
+    // TODO(Slots) verify that each op outputs as many parts as its IrNode's
     // output specs hold, once an op can say how many it outputs (an
-    // `OpTraits` property): a node and its op that disagree shift every
+    // `OpTraits` property): an IrNode and its op that disagree shift every
     // output after the first mismatch.
     fn of(node: &IrNode) -> Self {
         let specs = node.output_pin_specs();
@@ -308,7 +308,7 @@ impl Codegen<'_> {
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
     /// member. A Bundle playing an inherited role itself is refused: no driver
-    /// answers a whole Bundle. Errors when two nodes read one as two.
+    /// answers a whole Bundle. Errors when two IrNodes read one as two.
     pub(crate) fn lower_parameter(
         &mut self,
         position: usize,
@@ -344,7 +344,7 @@ impl Codegen<'_> {
     }
 
     /// The function's parameter `index`, which the caller passes as a
-    /// `data_type`, playing `role`. Errors when two nodes read it as two.
+    /// `data_type`, playing `role`. Errors when two IrNodes read it as two.
     fn parameter(
         &mut self,
         index: usize,
@@ -485,7 +485,7 @@ impl Codegen<'_> {
         }
     }
 
-    /// The node at `index`, lowered the first time it is asked for. This is
+    /// The IrNode at `index`, lowered the first time it is asked for. This is
     /// where the operation/operand distinction is (re)introduced - the IR has
     /// none. See `91-IrNode Unification.md`.
     fn resolve_node(&mut self, index: NodeIndex) -> Result<Lowered> {
@@ -506,7 +506,7 @@ impl Codegen<'_> {
     }
 
     /// Declares `state` on the function, its initial generator linked as a
-    /// function of the module - like a Switcher scene. Every node reaching
+    /// function of the module - like a Switcher scene. Every IrNode reaching
     /// a state declares it, so they must agree: on its type and depth, and
     /// on its initial value by sharing it (one `StateSpec`, cloned).
     fn declare_state(&mut self, state: &StateSpecDyn) -> Result<()> {
@@ -545,7 +545,7 @@ impl Codegen<'_> {
     /// Every state the function declares is written in it: a read whose
     /// write is in another function - a body, or the graph calling it -
     /// would show its initial value forever. Only our code builds state
-    /// nodes, so a miss is our bug.
+    /// IrNodes, so a miss is our bug.
     fn verify_states_written(&self) -> Result<()> {
         for id in self.out.states.keys() {
             if !self.written_states.contains(id) {

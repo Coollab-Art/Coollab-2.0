@@ -3,7 +3,7 @@
 //! through the document, the history and the AccessKit tree.
 //!
 //! Every test editor starts from scratch: its own empty user data folder, no
-//! HTTP server, a fixed nodes library. And every test fails on an error the
+//! HTTP server, a fixed scene library. And every test fails on an error the
 //! editor surfaced that it did not take with `take_error`. Why it is shaped
 //! this way: `194-Editor UI Tests.md`.
 
@@ -357,7 +357,7 @@ impl TestEditor {
         }
     }
 
-    /// Runs a command that must succeed and hand back a node.
+    /// Runs a command that must succeed and hand back a UiNode.
     pub fn node(&mut self, command: impl Command + 'static) -> NodeId {
         match self.run_command(command).unwrap() {
             CommandCompletion::Done(CommandOutput::Node(id)) => id,

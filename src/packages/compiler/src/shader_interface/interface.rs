@@ -19,9 +19,9 @@ use slots::Encoding;
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
-/// The part of a reflected interface a pass node keeps as config: which groups
+/// The part of a reflected interface a pass DataNode keeps as config: which groups
 /// exist and which of their bindings are uniform buffers. The pins themselves
-/// live on the node (the `DataNode` derive enumerates them by field type), and
+/// live on the DataNode (the `DataNode` derive enumerates them by field type), and
 /// are handed back to `add_to_graph` to be sorted to their destinations.
 #[derive(Debug, Clone)]
 pub(crate) struct ShaderInterface {
@@ -124,7 +124,7 @@ impl ShaderInterface {
     /// texture (`DtyImage`), storage buffer (`Buffer` of what its array holds), sampler
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
-    /// shadowing one of `reserved_pin_names` (the pass node's own pins) - which
+    /// shadowing one of `reserved_pin_names` (the pass DataNode's own pins) - which
     /// would make `input_pin` lookups ambiguous.
     pub(crate) fn reflect(
         stages: &[(&naga::Module, wgpu::ShaderStages)],
@@ -212,9 +212,9 @@ impl ShaderInterface {
         &self.written_bindings
     }
 
-    /// Appends the interface's IR nodes into `graph`: a `DtnUniformBuffer` per
+    /// Appends the interface's IrNodes into `graph`: a `DtnUniformBuffer` per
     /// uniform block (each fed by its field pins' producers) and the layout
-    /// nodes. Returns the layouts (to connect to the pipeline) and the
+    /// IrNodes. Returns the layouts (to connect to the pipeline) and the
     /// resources to bind on the pass, in reflection order, each with the
     /// access its layout declares. Every pin in `inputs` must be connected:
     /// their producers are forwarded into the pass's bindings here, so they

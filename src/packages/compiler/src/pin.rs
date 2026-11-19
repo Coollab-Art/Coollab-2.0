@@ -1,4 +1,4 @@
-//! The compiler's pin vocabulary, shared by every node - IR atomic and composite
+//! The compiler's pin vocabulary, shared by every DataNode - IR atomic and composite
 //! alike: the input pin and the object-safe `InputPinView` trait the editor
 //! iterates over, the `OutputPin` producer handles, and the `OutputPins` /
 //! `OutputPinSpec` output descriptions.
@@ -24,12 +24,12 @@ use slots::prelude::ValueMetadata;
 use slots::{Accepts, InheritedRole, MemberPath, Produces, Role};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
-/// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
+/// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
 /// are not distinguished here - that is `codegen`'s job).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NodeIndex(pub usize);
 
-/// Where an IR input pin gets its value: node `node`, output `output`. The
+/// Where an IR input pin gets its value: IrNode `node`, output `output`. The
 /// internal edge address stored in a connected pin's `from` - never a producer
 /// handle you connect (that is `OutputPin<K>`, which carries its data type). Its
 /// generated counterpart is `runtime`'s `Operand`.
@@ -40,7 +40,7 @@ pub struct OutputPinAddress {
 }
 
 impl OutputPinAddress {
-    /// The address of a node's first (today: only) output.
+    /// The address of an IrNode's first (today: only) output.
     pub fn new(node: NodeIndex) -> Self {
         Self { node, output: 0 }
     }
@@ -243,7 +243,7 @@ fn connect_checked<K: PinKind>(
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct InputPin<K: PinKind> {
     pub from: Option<OutputPinAddress>,
-    /// Wiring identity: unique within the node, what `input_pin(name)` looks up.
+    /// Wiring identity: unique within the DataNode, what `input_pin(name)` looks up.
     pub name: String,
     /// Human-readable display text (e.g. an ISF `LABEL`); not necessarily unique.
     pub label: Option<String>,
@@ -349,13 +349,13 @@ impl<K: StaticPinKind> InputPin<K> {
 
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
-    /// producer (e.g. a composite node handing its `color_attachment` pin's producer
+    /// producer (e.g. a composite DataNode handing its `color_attachment` pin's producer
     /// to `DtnRenderPass::add_color_attachment`).
     pub fn producer(&self) -> Option<OutputPin<K>> {
         self.from.map(OutputPin::new)
     }
 
-    /// `producer()` for a pin the node cannot expand without. Prefer it over
+    /// `producer()` for a pin the DataNode cannot expand without. Prefer it over
     /// spelling the message by hand: the pin already knows its name, so a
     /// hand-written one is a copy that can drift from the field identifier the
     /// derive named it after. See `157-Shared Compiler Helpers.md`.
@@ -406,7 +406,7 @@ impl InputPin<TypedAtConstruction> {
 
 /// An `Option` pin spells absence as `None`, so a pin that exists and is
 /// unplugged is a forgotten connection rather than a default - a bug in the
-/// code that built the node, since a UI plugs every pin the user leaves alone.
+/// code that built the DataNode, since a UI plugs every pin the user leaves alone.
 /// See `guidelines/ir-architecture.md`.
 fn unplugged(pin_name: &str) -> Error {
     internal_error!("the '{pin_name}' pin is unplugged - connect it before expanding the node")
@@ -424,7 +424,7 @@ pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     (pin, result)
 }
 
-/// Object-safe view of an IR input pin, so the editor can iterate a node's pins
+/// Object-safe view of an IR input pin, so the editor can iterate a DataNode's pins
 /// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
 /// Wire through the view with `connect` (the generic method on `dyn
 /// InputPinView` below), checked like everywhere else - there is no unchecked setter.
@@ -579,7 +579,7 @@ mod tests {
         }
     }
 
-    /// What lets a node reflecting a shader hand `DECLARED_PIN_NAMES` to the
+    /// What lets a DataNode reflecting a shader hand `DECLARED_PIN_NAMES` to the
     /// reflection as its reserved-name list: it holds the pins named after a field
     /// and *only* those. A `Vec` pin's names come from data the shader supplies, so
     /// reserving one would reject an input that legitimately bears that name; an
@@ -626,7 +626,7 @@ impl OutputPinSpec {
     }
 }
 
-/// A node's outputs as a named producer set - what inserting a node whose
+/// A DataNode's outputs as a named producer set - what inserting a DataNode whose
 /// output set is only known at build time hands back (a render pass, one image
 /// per color attachment added; a graph; a composite whose outputs depend on its
 /// input data). Address-free by construction: each entry is already a producer,
@@ -638,7 +638,7 @@ impl OutputPinSpec {
 pub struct OutputPins(Vec<(String, OutputPin<TypedAtConstruction>)>);
 
 impl OutputPins {
-    /// The outputs of a just-inserted node, in declaration order.
+    /// The outputs of a just-inserted DataNode, in declaration order.
     pub fn of_node(node: NodeIndex, added: &dyn DataNode) -> Self {
         Self::at_node(node, &added.output_pin_specs())
     }
@@ -666,7 +666,7 @@ impl OutputPins {
         Self(outputs)
     }
 
-    /// The node's one output pin. A node exposing several must select one by
+    /// The DataNode's one output pin. A DataNode exposing several must select one by
     /// name (`output_pin_named`); this errs unless there is exactly one.
     pub fn output_pin(&self) -> Result<OutputPin<TypedAtConstruction>> {
         match self.0.as_slice() {
@@ -715,7 +715,7 @@ impl OutputPins {
             .map(|(name, producer)| (name.as_str(), producer))
     }
 
-    /// Names and data types, for checking against a node's declared `output_pin_specs()`.
+    /// Names and data types, for checking against a DataNode's declared `output_pin_specs()`.
     pub fn specs(&self) -> Vec<OutputPinSpec> {
         self.0
             .iter()
@@ -726,7 +726,7 @@ impl OutputPins {
 
 /// A located input pin, handed out by `DataNode::input_pin` for fluent
 /// by-name wiring: `node.input_pin("x")?.connect(producer)`. The dynamic
-/// mirror of a fixed-arity node's typed pin field - always a valid pin
+/// mirror of a fixed-arity DataNode's typed pin field - always a valid pin
 /// (existence is checked at lookup), so only the connect-time type check can
 /// fail. See `106-Compile Functions Return IrNode.md`.
 pub struct PinConnector<'a> {

@@ -430,7 +430,7 @@ impl Runtime {
     /// gives (an export answers the render size with its own): its outputs as
     /// they are, in order, each image of a root graph fitted to the render
     /// size by the graph itself (`253-Root Fitted to the Render Size.md`) -
-    /// none for a graph with no output node - or,
+    /// none for a graph with no output - or,
     /// [`LiveEvaluation::Loading`], none to show yet. What degrades the
     /// render is dropped: the warnings shown are the step's
     /// (`Simulation::warnings`). Publishes no op output, and what it changes
@@ -486,7 +486,7 @@ impl Runtime {
     /// `generation` - bracketed by the device-loss and uncaptured-error
     /// checks every frame needs. See `32-Device Loss Check in render().md`.
     /// `finish_outputs` runs on the outputs (none for a side-effect-only
-    /// graph, with no output node). Returns the jobs the pull
+    /// graph, with no output). Returns the jobs the pull
     /// holds, for the simulation to hold: `None` when no pull ran, which
     /// leaves what the simulation holds as it is.
     fn checked_pull<M: EvaluationMode, T>(

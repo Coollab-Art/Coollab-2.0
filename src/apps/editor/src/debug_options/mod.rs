@@ -54,14 +54,14 @@ utils::debug_options! {
     /// What the GPU, the cache store and the process hold, now and over the
     /// last hour: a leak is a line that keeps rising.
     pub RUNTIME_RESOURCES: Window = "runtime.resources";
-    /// Every op of the preview's last frame - the node it serves, executed
+    /// Every op of the preview's last frame - the UiNode it serves, executed
     /// or served from the cache - with its recent CPU and GPU times.
     pub PROFILER_OP_PROFILE: Window = "profiler.op_profile";
     /// What the editor's frames take on the UI thread, phase by phase, the
     /// task slices by kind, and the frames that stood out.
     pub PROFILER_FRAME_TIMES: Window = "profiler.frame_times";
-    /// Fail every compile with a pretend user error at the previewed node:
-    /// the error over the preview, the node's badge, "Show me where".
+    /// Fail every compile with a pretend user error at the previewed UiNode:
+    /// the error over the preview, the UiNode's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";
     /// Fail every frame's render with a pretend internal error: the
     /// "please report this bug" block.

@@ -3,7 +3,7 @@ use runtime::operations::AuthoredId;
 pub use scene_format::SceneId;
 use utils::{Error, OptionExt, Result, ResultExt, StableHasher};
 
-/// Identifies a node for as long as the document exists, across saves and
+/// Identifies a UiNode for as long as the document exists, across saves and
 /// across peers: `site` is drawn at random once per session, `counter` counts
 /// up within it, so two sessions - or two people - can never mint the same
 /// id. Never recycled. Minted by [`NodeIdMinter`], never by the graph. See
@@ -28,7 +28,7 @@ pub struct NodeId {
 }
 
 impl NodeId {
-    /// The node as the runtime knows it: what its scene's state is kept
+    /// The UiNode as the runtime knows it: what its scene's state is kept
     /// under, across every edit.
     pub fn authored_id(self) -> AuthoredId {
         let mut hasher = StableHasher::new();
@@ -44,7 +44,7 @@ impl std::fmt::Display for NodeId {
     }
 }
 
-/// The inverse of `Display`, which is how the document keys its nodes.
+/// The inverse of `Display`, which is how the document keys its UiNodes.
 impl std::str::FromStr for NodeId {
     type Err = Error;
 
@@ -59,7 +59,7 @@ impl std::str::FromStr for NodeId {
     }
 }
 
-/// Where this session's node ids come from. Session state, not document
+/// Where this session's UiNode ids come from. Session state, not document
 /// state: the random `site` is what keeps ids unique across sessions, so the
 /// counter can start over every time.
 pub struct NodeIdMinter {

@@ -5,7 +5,7 @@ use slots::prelude::*;
 /// Assembles text from literal parts and `{name}` placeholders, baked into
 /// `segments` by codegen; its label is the template as the author wrote it. It
 /// makes no formatting decision of its own - every input is already text,
-/// produced by the conversion node that owns that type's formatting options
+/// produced by the conversion op that owns that type's formatting options
 /// (`OpFloatToText`). See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpTextTemplate {

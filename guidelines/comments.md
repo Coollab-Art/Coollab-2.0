@@ -23,7 +23,7 @@ Doc comments describe *what* and *why*, not *how*. Implementation details go in 
 
 ## Regular comments (`//`)
 
-- Section-level comments explaining big blocks are welcome (e.g. "Execute all nodes in topological order")
+- Section-level comments explaining big blocks are welcome (e.g. "Execute all ops in topological order")
 - Comment placement: a comment explaining *why* a specific line is the way it is (an annotation on that line) goes to the right of it. A comment explaining *what* the following code does (introducing a block) goes on its own line above.
 
 ## Post-mortem citations

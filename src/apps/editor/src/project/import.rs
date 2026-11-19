@@ -29,13 +29,13 @@ pub enum ImportMode {
     Link,
 }
 
-/// Where the nodes of imported scenes go: dropped files land where they were
+/// Where the UiNodes of imported scenes go: dropped files land where they were
 /// dropped.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceAt {
     pub scene: SceneId,
-    /// Graph space: the first node's position.
+    /// Graph space: the first UiNode's position.
     #[schemars(with = "schema::Xy")]
     pub at: Pos2,
 }

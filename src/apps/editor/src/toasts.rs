@@ -1,7 +1,7 @@
 //! The toasts, stacked bottom-right: an error stays until dismissed, a
 //! notice - something that went right, or that the user should know - fades.
 //! An error points at where to fix it when it knows: hovering outlines the
-//! node, clicking selects it and brings it into view.
+//! UiNode, clicking selects it and brings it into view.
 //!
 //! Only the display: an error toast shows a report the error sink
 //! (`errors/`) already recorded and logged, handed over each frame. Why

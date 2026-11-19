@@ -13,7 +13,7 @@ use slots::prelude::{ColorMetadata, ColorValue, NumberMetadata, ValueMetadata};
 use utils::Result;
 
 /// Which markup the `text` pin is written in. Config rather than a pin: it picks
-/// which conversion node the graph contains, so changing it restructures the
+/// which conversion DataNode the graph contains, so changing it restructures the
 /// graph rather than changing a value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextMarkup {
@@ -21,7 +21,7 @@ pub enum TextMarkup {
     Markdown,
 }
 
-/// Text as an image, in one node: loads the font, converts the string to rich
+/// Text as an image, in one DataNode: loads the font, converts the string to rich
 /// text, shapes it, rasterizes the glyphs it needs and draws them.
 ///
 /// This is the whole pipeline for the common case. A graph that animates

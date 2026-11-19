@@ -25,7 +25,7 @@ pub struct Open {
     pub at: Option<Pos2>,
 }
 
-/// To place a node, wherever the pointer is: what a key binding issues.
+/// To place a UiNode, wherever the pointer is: what a key binding issues.
 impl Default for Open {
     fn default() -> Self {
         Self {

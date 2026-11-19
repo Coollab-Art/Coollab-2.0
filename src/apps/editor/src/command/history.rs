@@ -260,7 +260,7 @@ impl History {
     }
 
     /// The edit-done signal for one key. A no-op for any other key: a slider
-    /// release arriving after an unrelated node move must not break *that*
+    /// release arriving after an unrelated UiNode move must not break *that*
     /// command's coalescing.
     pub(crate) fn break_coalescing(&mut self, key: &CoalesceKey) {
         if self
@@ -592,7 +592,7 @@ mod tests {
         for edit in [move_to(ids[0], 10.0), move_to(ids[0], 20.0)] {
             edit.apply(&mut document).unwrap();
         }
-        // The third edit fails: a node that does not exist.
+        // The third edit fails: a UiNode that does not exist.
         assert!(move_to(minter.mint(), 0.0).apply(&mut document).is_err());
         history.rollback_entry(&mut document).unwrap();
 
@@ -704,7 +704,7 @@ mod tests {
     }
 
     /// Undo reverts my own changes, never a teammate's newer one: Alice
-    /// moves two nodes in one command, Bob then moves one of them, and
+    /// moves two UiNodes in one command, Bob then moves one of them, and
     /// Alice's undo puts back only the other.
     #[test]
     fn undo_keeps_a_teammates_later_change() {

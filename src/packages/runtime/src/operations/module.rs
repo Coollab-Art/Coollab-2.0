@@ -60,7 +60,7 @@ impl Module {
     /// Every variable the module's functions declare, each id once, in an
     /// order that does not change between runs: two functions may declare the
     /// same one - two units compiled on their own, each with an unwired pin
-    /// of one node label. An internal error when two declarations of one id
+    /// of one UiNode label. An internal error when two declarations of one id
     /// differ.
     // TODO(Variables) two declarations of one id are taken to be one
     // variable: a real per-scene identity would make them distinct.

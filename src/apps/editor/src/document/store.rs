@@ -1,8 +1,8 @@
 //! How the document is laid out in its `LoroDoc`: a map of scenes keyed by
 //! id, each holding its name, its place among the others, and - created with
-//! the scene, so two peers' first nodes in it can't overwrite each other - a
-//! map of nodes keyed by id and a map of wires keyed by the input they plug
-//! into, which holds one. A node is a map of what was authored, its position
+//! the scene, so two peers' first UiNodes in it can't overwrite each other - a
+//! map of UiNodes keyed by id and a map of wires keyed by the input they plug
+//! into, which holds one. A UiNode is a map of what was authored, its position
 //! and, created with it, a map of its pin values and one of its split pins,
 //! keyed by `PinAddress::key`. A scene read from a file
 //! holds its source, with its files located at assets, as one value, which
@@ -54,7 +54,7 @@ const CONTENT_HASH: &str = "content_hash";
 const TAGS: &str = "tags";
 const FOLLOWS_ORIGIN: &str = "follows_origin";
 
-/// A scene as the document holds it, a graph's nodes unparsed: comparing one
+/// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
 /// it.
 pub(super) type StoredScene = SceneInProject<StoredGraph>;
@@ -63,7 +63,7 @@ pub(super) struct StoredGraph {
     /// Where it sits among the graphs: they are listed by increasing order.
     pub order: f64,
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
-    /// Those whose nodes are gone included, for the caller to leave out.
+    /// Those whose UiNodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
 }
 
@@ -102,7 +102,7 @@ enum SourceFields {
     Unread,
 }
 
-/// A node as the document holds it.
+/// A UiNode as the document holds it.
 #[derive(Deserialize)]
 pub(super) struct StoredNode {
     pub authored: AuthoredNode,
@@ -143,7 +143,7 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
     Ok(())
 }
 
-/// A scene read from a file: its nodes name it.
+/// A scene read from a file: its UiNodes name it.
 pub(super) fn insert_file_scene(
     doc: &LoroDoc,
     id: SceneId,
@@ -487,7 +487,7 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
     Ok(stored)
 }
 
-/// The node `node` of the graph scene `scene`, as `scenes` reads it: `None`
+/// The UiNode `node` of the graph scene `scene`, as `scenes` reads it: `None`
 /// once it is not there.
 pub(super) fn node_read(
     doc: &LoroDoc,
@@ -558,8 +558,8 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
         .fork_at(before)
         .internal_context("could not read the document as it was before the undo")?;
     let me = doc.peer_id();
-    // A scene or a node the undo deleted loses a teammate's changes to it with
-    // it: accepted, see `209-Undo Scope and Drag Preview.md`.
+    // A scene or a UiNode the undo deleted loses a teammate's changes to it
+    // with it: accepted, see `209-Undo Scope and Drag Preview.md`.
     for (old_scene, scene) in common_children(&old.get_map(SCENES), &doc.get_map(SCENES)) {
         for field in [NAME, ORDER, SOURCE, ORIGIN, FOLLOWS_ORIGIN] {
             keep_other_change(&old_scene, &scene, field, me)?;

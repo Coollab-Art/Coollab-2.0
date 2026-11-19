@@ -14,8 +14,8 @@ pub(super) fn v1_style(palette: &Palette) -> CanvasStyle {
     // v1 ImNodes SelectedNodeBorderWidth = 4.8. We ease it for egui legibility.
     const SELECTED_BORDER_WIDTH: f32 = 3.0;
     // A muted steel blue: distinct from the greys of the body and canvas
-    // without competing with the pin colours. One colour for every node until
-    // nodes get one per category.
+    // without competing with the pin colours. One colour for every UiNode until
+    // UiNodes get one per category.
     const HEADER_FILL: Color32 = Color32::from_rgb(58, 92, 120);
 
     CanvasStyle {

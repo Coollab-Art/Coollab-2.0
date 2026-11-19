@@ -15,7 +15,7 @@ use egui::Pos2;
 use slots::{SlotId, TypeKind};
 use std::path::PathBuf;
 
-/// Makes a table, its node placed and selected, and answers its scene.
+/// Makes a table, its UiNode placed and selected, and answers its scene.
 fn new_table(editor: &mut TestEditor) -> SceneId {
     let scene = editor.shown_scene();
     let CommandCompletion::Done(CommandOutput::Json(answer)) = editor

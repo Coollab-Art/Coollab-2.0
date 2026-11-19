@@ -1,5 +1,5 @@
-//! A node the user placed - what they authored and the pins of the scene it
-//! places - and the pin ids and helpers the commands place nodes with.
+//! A UiNode the user placed - what they authored and the pins of the scene it
+//! places - and the pin ids and helpers the commands place UiNodes with.
 //!
 //! A *slot* is one of the scene's inputs or outputs; a *pin* is what the
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
@@ -20,14 +20,14 @@ use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use variables::prelude::VariableId;
 
-/// A node the user placed: what they authored on it, and the slots of the
+/// A UiNode the user placed: what they authored on it, and the slots of the
 /// scene it places, drawn as its pins.
 #[derive(Clone, Debug)]
 pub struct GraphNode {
     pub(super) authored: AuthoredNode,
-    /// The values the user set on the node's value pins, keyed by input, only
+    /// The values the user set on the UiNode's value pins, keyed by input, only
     /// where they differ from the pin's default. Beside `authored` rather than
-    /// in it: setting one changes nothing the node compiles to, so it never
+    /// in it: setting one changes nothing the UiNode compiles to, so it never
     /// recompiles. The blackboard is filled from these, see
     /// `210-Authored and Live Values.md`. A value whose pin is gone after a
     /// reload stays, like a wire into a missing input.
@@ -41,10 +41,10 @@ pub struct GraphNode {
     /// the same `CallableScene` compilation places, so the pins drawn and the
     /// pins compiled cannot disagree. `None` while the scene is missing or
     /// does not load (its source no longer parses), which callers must read
-    /// as "nothing known yet" rather than "this node takes nothing".
+    /// as "nothing known yet" rather than "this UiNode takes nothing".
     /// See `181-Pins Belong to the Node.md`.
     pub(super) interface: Option<Arc<Interface>>,
-    /// What separates this node from the other placements of its scene: the
+    /// What separates this UiNode from the other placements of its scene: the
     /// variable-ID scope of its unwired pins. Set with `interface`.
     pub(super) instance_label: String,
 }
@@ -65,7 +65,7 @@ impl AuthoredNode {
         }
     }
 
-    /// The same node, running the scenes `rename` maps its own to: what
+    /// The same UiNode, running the scenes `rename` maps its own to: what
     /// moving it to another project does, where the scenes have other ids.
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
         match &mut self {
@@ -80,7 +80,7 @@ pub struct SceneNode {
     pub scene: SceneId,
 }
 
-/// Which pin of a node: its side and its path. In `GraphNode::split_pins`,
+/// Which pin of a UiNode: its side and its path. In `GraphNode::split_pins`,
 /// a Bundle pin split into its members' pins, drawn under it. A split input
 /// takes each member from the wire into that member's pin, the others from
 /// the wire into its own pin, its *rest*; a split output still gives the
@@ -172,7 +172,7 @@ impl GraphNode {
         self.interface = scenes.interface(self.scene()).cloned();
     }
 
-    /// What the node is called: its scene's name.
+    /// What the UiNode is called: its scene's name.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.authored {
             AuthoredNode::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
@@ -287,7 +287,7 @@ impl GraphNode {
     }
 
     /// The input pin with this id - see [`Pin::id`].
-    // TODO(Editor) builds every pin of the node to find one, once per wire
+    // TODO(Editor) builds every pin of the UiNode to find one, once per wire
     // a caller looks up: keep the pins with the interface instead.
     pub fn input_pin(&self, input: InputId) -> Option<Pin<InputId>> {
         self.input_pins().into_iter().find(|pin| pin.id == input)
@@ -371,7 +371,8 @@ impl GraphNode {
         primary_image_input_of(self.interface.as_deref()?)
     }
 
-    /// The pin an image wire leaves from. `None` for a node producing no image.
+    /// The pin an image wire leaves from. `None` for a UiNode producing no
+    /// image.
     pub fn image_output(&self) -> Option<OutputId> {
         image_output_of(self.interface.as_deref()?)
     }
@@ -397,13 +398,13 @@ pub fn output_id(name: &str) -> OutputId {
     OutputId(utils::stable_hash(name))
 }
 
-/// Where a wire dropped on a node *about to be placed* would land, for the
+/// Where a wire dropped on a UiNode *about to be placed* would land, for the
 /// `interface` of the scene it would place. A placed one answers for itself -
 /// see [`GraphNode::primary_image_input`].
 ///
 /// The input its archetype modifies (an effect's input, a transition's
 /// "from"), else its first image input: a post-process's image is what a wire
-/// carries, and it is not always declared first. `None` for a node that takes
+/// carries, and it is not always declared first. `None` for a UiNode that takes
 /// no image.
 pub fn primary_image_input_of(interface: &Interface) -> Option<InputId> {
     interface
@@ -419,7 +420,7 @@ pub fn primary_image_input_of(interface: &Interface) -> Option<InputId> {
         .map(|pin| input_id(pin.contract.id.as_str()))
 }
 
-/// The pin an image wire would leave a node placing a scene of `interface`
+/// The pin an image wire would leave a UiNode placing a scene of `interface`
 /// by - see [`primary_image_input_of`].
 pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
     interface

@@ -81,8 +81,8 @@ impl CallPath {
         })
     }
 
-    /// The node that placed the outermost placed call on this route: the
-    /// node the route's work counts against. `None` when no node placed any
+    /// The UiNode that placed the outermost placed call on this route: the
+    /// UiNode the route's work counts against. `None` when no UiNode placed any
     /// call on it.
     pub fn outermost_placed_by(&self) -> Option<AuthoredId> {
         let mut outermost = None;
@@ -125,7 +125,7 @@ impl std::fmt::Debug for CallPath {
     }
 }
 
-/// An op making calls, by the node that placed it when one did (stable
+/// An op making calls, by the UiNode that placed it when one did (stable
 /// across a recompile), else by its index (a state read).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CallSite {
@@ -155,8 +155,8 @@ impl CallSite {
                     matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == node)
                 })
                 .map(OpIndex),
-            // An op a node placed is found by its node: at its index, the
-            // site of the call is the node's, not this one.
+            // An op a UiNode placed is found by its UiNode: at its index, the
+            // site of the call is the UiNode's, not this one.
             CallSite::Op(op) => (op.0 < function.operations.len()
                 && Self::of(function, op) == self)
                 .then_some(op),

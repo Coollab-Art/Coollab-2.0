@@ -181,7 +181,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
     }
 }
 
-/// A node running the document's copy of `name`, as a command would place.
+/// A UiNode running the document's copy of `name`, as a command would place.
 pub fn scene_authored(document: &mut Document, name: &str) -> AuthoredNode {
     AuthoredNode::Scene(SceneNode {
         scene: copy(document, name),
@@ -218,7 +218,7 @@ pub fn scene(document: &mut Document) -> SceneId {
     id
 }
 
-/// Adds a node the way a command would, through an edit.
+/// Adds a UiNode the way a command would, through an edit.
 pub fn place(document: &mut Document, minter: &mut NodeIdMinter, name: &str) -> NodeId {
     let id = minter.mint();
     Edit::AddNode {

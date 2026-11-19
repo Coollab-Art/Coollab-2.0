@@ -20,8 +20,8 @@ fn a_shader_that_does_not_compile_is_the_users_error() {
     assert_ne!(error.kind(), utils::ErrorKind::Internal);
 }
 
-/// The scenes of a graph compile together, yet the error points at the node
-/// whose scene does not compile, not at the node previewed.
+/// The scenes of a graph compile together, yet the error points at the UiNode
+/// whose scene does not compile, not at the UiNode previewed.
 #[test]
 fn a_scene_that_does_not_compile_upstream_points_at_its_node() {
     let mut editor = TestEditor::new();
@@ -46,7 +46,7 @@ fn a_scene_that_does_not_compile_upstream_points_at_its_node() {
     while editor.take_error().is_some() {}
 }
 
-/// A scene that compiles degraded still renders, and its node says why.
+/// A scene that compiles degraded still renders, and its UiNode says why.
 #[test]
 fn a_scene_s_compile_warning_is_reported_on_its_node() {
     const READS_EARLY: &str = r#"/*{ "PASSES": [{ "TARGET": "late" }, {}] }*/
@@ -122,7 +122,7 @@ fn an_edit_keeps_the_previews_state_and_a_restart_empties_it() {
 }
 
 /// Opening a project starts its preview over, even when it is the one
-/// open before: its nodes are the same, but nothing of the preview it
+/// open before: its UiNodes are the same, but nothing of the preview it
 /// replaces is carried into it.
 #[test]
 fn reopening_a_project_starts_its_preview_over() {
@@ -146,7 +146,7 @@ fn reopening_a_project_starts_its_preview_over() {
 }
 
 /// Opening the project already open shows nothing of the preview it
-/// replaces, and compiles again once a node is previewed.
+/// replaces, and compiles again once a UiNode is previewed.
 #[test]
 fn reopening_the_open_project_compiles_its_preview_again() {
     let mut editor = TestEditor::new();

@@ -34,10 +34,10 @@ pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
     pub style: CanvasStyle,
-    /// The last node that was selected on its own. The preview follows it,
-    /// and placing a node selects it, so the preview follows that too. A
-    /// multi-selection names no single node to render, so it changes nothing.
-    /// Why the selection rather than the last node in topological order:
+    /// The last UiNode that was selected on its own. The preview follows it,
+    /// and placing a UiNode selects it, so the preview follows that too. A
+    /// multi-selection names no single UiNode to render, so it changes nothing.
+    /// Why the selection rather than the last UiNode in topological order:
     /// `173-Editor Graph Preview.md`. A placeholder until the graph has a real
     /// output.
     last_single_selection: Option<NodeId>,
@@ -62,7 +62,7 @@ struct PinMenu {
 
 impl NodeGraphState {
     /// Starts empty - right-clicking the canvas, or dropping a wire in empty
-    /// space, is how nodes are added.
+    /// space, is how UiNodes are added.
     pub fn new() -> Self {
         Self {
             canvas: Canvas::new(),
@@ -106,8 +106,8 @@ impl NodeGraphState {
         }
     }
 
-    /// The node the preview renders. Derived, so it cannot dangle: a deleted
-    /// node simply stops being it.
+    /// The UiNode the preview renders. Derived, so it cannot dangle: a deleted
+    /// UiNode simply stops being it.
     pub fn preview_root(&self, document: &Document) -> Option<NodeId> {
         self.last_single_selection
             .filter(|root| document.contains(*root))
@@ -205,9 +205,9 @@ impl NodeGraphState {
                 }
                 // The drag is written once, where it was dropped: every frame
                 // written would stay in the document's history for good, and
-                // the canvas draws the nodes where they are dragged anyway
+                // the canvas draws the UiNodes where they are dragged anyway
                 // (`209-Undo Scope and Drag Preview.md`). The entry is closed
-                // so the next drag of the same nodes is an undo step of its own.
+                // so the next drag of the same UiNodes is an undo step of its own.
                 // TODO(Multi-User) send the `Ongoing` moves on the live channel,
                 // so peers see the drag.
                 CanvasEvent::NodesMoved {
@@ -303,7 +303,7 @@ impl NodeGraphState {
     /// coalesce into one undo entry, which the key's release closes. Nothing
     /// happens unless the keyboard is free.
     pub fn issue_nudge_commands(&self, ui: &Ui, commands: &mut CommandQueue) {
-        /// How far one arrow-key press nudges the selected nodes, in graph units.
+        /// How far one arrow-key press nudges the selected UiNodes, in graph units.
         const NUDGE: f32 = 10.0;
 
         if !keyboard_is_free(ui.ctx()) {
@@ -486,16 +486,16 @@ fn single<T: Ord>(set: &BTreeSet<T>) -> Option<&T> {
     if set.len() == 1 { set.first() } else { None }
 }
 
-/// The nodes menu is open, and this is what the node the user picks will do.
+/// The nodes menu is open, and this is what the UiNode the user picks will do.
 pub struct NodesMenuRequest {
     pub context: NodesMenuContext,
-    /// Where a placed node goes.
+    /// Where a placed UiNode goes.
     pub scene: SceneId,
-    /// Graph space: where the picked node goes.
+    /// Graph space: where the picked UiNode goes.
     pub at: Pos2,
 }
 
-/// What a node picked from the menu does once placed.
+/// What a UiNode picked from the menu does once placed.
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 pub enum NodesMenuContext {
     /// Just placed - a right-click on empty canvas, or the palette.
@@ -506,12 +506,12 @@ pub enum NodesMenuContext {
     InsertIntoWire(#[schemars(with = "crate::command::schema::Wire")] Wire<NodeId>),
 }
 
-/// A wire dropped in empty space, waiting for a node to land on its loose end.
+/// A wire dropped in empty space, waiting for a UiNode to land on its loose end.
 /// Several pins so a bundle of wires picked up together can be completed at once.
 #[derive(serde::Deserialize, schemars::JsonSchema)]
 pub enum DanglingWire {
-    /// Dragged from output pins: they feed the new node's image input.
+    /// Dragged from output pins: they feed the new UiNode's image input.
     FromOutputs(#[schemars(with = "Vec<crate::command::schema::OutPin>")] Vec<OutPin<NodeId>>),
-    /// Dragged from input pins: the new node's output feeds them.
+    /// Dragged from input pins: the new UiNode's output feeds them.
     ToInputs(#[schemars(with = "Vec<crate::command::schema::InPin>")] Vec<InPin<NodeId>>),
 }

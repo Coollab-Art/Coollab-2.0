@@ -34,7 +34,7 @@ pub enum Location {
     /// Those using what is wrong: the image file missing.
     Nodes(Vec<NodeId>),
     ExportDialog,
-    /// The few nodes that cost the preview the most: its link turns the
+    /// The few UiNodes that cost the preview the most: its link turns the
     /// performance badges on, and shows them.
     CostliestNodes(Vec<NodeId>),
 }
@@ -62,19 +62,19 @@ pub enum StatusKey {
     LibraryFile(SceneInLibraryId),
     /// Some of the library folders cannot be watched.
     LibraryFolder,
-    /// A value set on one of the node's pins no longer fits it.
+    /// A value set on one of the UiNode's pins no longer fits it.
     PinValue(NodeId),
-    /// The node's scene loaded or compiled degraded: an ISF of an unsupported
+    /// The UiNode's scene loaded or compiled degraded: an ISF of an unsupported
     /// version read as V2, a pass reading a buffer no pass wrote yet.
     SceneWarning(NodeId),
-    /// A file of the project is nowhere: one status per file, on every node
+    /// A file of the project is nowhere: one status per file, on every UiNode
     /// using it.
     MissingFile(AssetId),
-    /// The rows of a table the Table tab showed do not read: on the node
+    /// The rows of a table the Table tab showed do not read: on the UiNode
     /// it showed the table of.
     TableRows(SceneId),
     /// The file the scene came from cannot be read, so its updates are not
-    /// offered: on every node running it.
+    /// offered: on every UiNode running it.
     Origin(SceneId),
     HttpServer,
     /// The preview runs slowly, and the preview's own work is why: the
@@ -91,11 +91,11 @@ pub struct Report {
 }
 
 impl Report {
-    /// The nodes it points at; none for a report that points at no node.
+    /// The UiNodes it points at; none for a report that points at no UiNode.
     pub fn nodes(&self) -> &[NodeId] {
         match &self.location {
             Some(Location::Nodes(nodes)) => nodes,
-            // Slow is no fault of the node's: no badge on it.
+            // Slow is no fault of the UiNode's: no badge on it.
             Some(Location::ExportDialog | Location::CostliestNodes(_)) | None => &[],
         }
     }
@@ -195,7 +195,7 @@ impl Errors {
 
     /// An ongoing condition, replacing the previous one under the same key.
     /// Logged when it starts and when it changes, not every frame it is
-    /// re-set with the same error, nor when only the nodes it is on change.
+    /// re-set with the same error, nor when only the UiNodes it is on change.
     pub fn set_status(&mut self, key: StatusKey, error: Error, location: Option<Location>) {
         if let Some((_, current)) = self
             .statuses
@@ -281,7 +281,7 @@ impl Errors {
         self.history.iter()
     }
 
-    /// The nodes an active status points at, with what is wrong there.
+    /// The UiNodes an active status points at, with what is wrong there.
     pub fn node_errors(&self) -> BTreeMap<NodeId, String> {
         self.statuses
             .iter()
@@ -364,7 +364,7 @@ impl Errors {
 }
 
 /// A user error must reach the user with something to do: a fix, or the
-/// place to fix it - a node, a dialog, or a status, which is shown where
+/// place to fix it - a UiNode, a dialog, or a status, which is shown where
 /// its owner lives (`204-Error Reporting.md`). One with neither is a
 /// mistake of ours: shown as such in a debug build, so it is noticed while
 /// developing, and padded with a generic line in a release, where the user

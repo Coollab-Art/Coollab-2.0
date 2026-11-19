@@ -1,4 +1,4 @@
-//! A Shadertoy shader (`mainImage`) as a node, [`DtnShadertoy`], a call of
+//! A Shadertoy shader (`mainImage`) as a DataNode, [`DtnShadertoy`], a call of
 //! the shader compiled with the graph; not yet a `SceneFormat`.
 
 use compiler::data_graph::{DataNode, TypedDataNode};
@@ -46,7 +46,7 @@ const SHADERTOY_BUILTINS: &[(BuiltinUniform, &str)] = &[
 ];
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
-/// a node: its pins are the roles it reads (the render size, the date for
+/// a DataNode: its pins are the roles it reads (the render size, the date for
 /// `iDate`), which its graph forwards (the builtin `iTime`/`iFrame`/...
 /// uniforms are still blackboard variables); one image output.
 #[derive(Debug, Clone, DataNode)]

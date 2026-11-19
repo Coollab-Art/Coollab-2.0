@@ -1,4 +1,4 @@
-//! Copy, cut, paste and duplicate: the nodes land under new ids with the
+//! Copy, cut, paste and duplicate: the UiNodes land under new ids with the
 //! wires between them, here or in another project, in one undo step.
 
 use super::{connect, place, undo, wires};
@@ -64,7 +64,7 @@ fn pasted_nodes_come_back_under_new_ids_with_their_wires() {
     assert_eq!(all_nodes(&editor), before);
 }
 
-/// The clipboard carries the scenes the nodes run.
+/// The clipboard carries the scenes the UiNodes run.
 #[test]
 fn nodes_paste_into_another_project() {
     let mut editor = TestEditor::new();

@@ -13,8 +13,8 @@ use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
-/// A whole compute dispatch from just a compute shader, as a composite node: a
-/// blackbox with named, typed pins that appends its IR nodes into the caller's
+/// A whole compute dispatch from just a compute shader, as a composite DataNode: a
+/// blackbox with named, typed pins that appends its IrNodes into the caller's
 /// graph (`expand_into`). `new` reflects the shader's entire bind-group
 /// interface - one flat, name-addressed pin per entry (a texture, a sampler, a
 /// storage texture or buffer, an individual uniform-buffer field), reached
@@ -120,7 +120,7 @@ impl TypedDataNode for DtnAllInOneComputePass {
         let fresh_targets = self.plug_unwired_written_bindings(graph)?;
         // The bindings come out in reflection order, as `written_bindings()`
         // does, so the atomic's outputs - its written bindings in the order it
-        // binds them - are this node's `output_pin_specs` by construction.
+        // binds them - are this DataNode's `output_pin_specs` by construction.
         let (layouts, mut bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
@@ -157,7 +157,7 @@ impl TypedDataNode for DtnAllInOneComputePass {
                 self.workgroup_size[0],
             )?;
             pass.workgroup_count_x.connect(count_x);
-            // Absent = one invocation = one workgroup, so no nodes at all.
+            // Absent = one invocation = one workgroup, so no IrNodes at all.
             if let Some(pin) = &self.invocation_count_y {
                 let count =
                     workgroup_count_for(graph, pin.require_producer()?, self.workgroup_size[1])?;
@@ -178,7 +178,7 @@ impl DtnAllInOneComputePass {
     /// A fresh target of `output_size` for each unwired write-only storage
     /// texture, so a pass writing a new image needs no wiring; every other
     /// written binding reads what it writes into, so it must be wired - only
-    /// our code places this node. Returns the names of the bindings given a
+    /// our code places this DataNode. Returns the names of the bindings given a
     /// fresh target.
     fn plug_unwired_written_bindings(&mut self, graph: &mut IrGraph) -> Result<Vec<String>> {
         let mut fresh_targets = Vec::new();
@@ -221,14 +221,14 @@ impl DtnAllInOneComputePass {
     }
 }
 
-/// `ceil(invocations / workgroup_size)`, as graph nodes.
+/// `ceil(invocations / workgroup_size)`, as IrNodes.
 ///
 /// Exact for every `u32` invocation count: `DtnMathExpression` computes in
 /// `f64`, which represents every integer up to 2^53, and IEEE division is
 /// correctly rounded, so an exact multiple lands exactly on its integer and a
 /// non-multiple stays at least `1/workgroup_size` away from one.
-// TODO(Compiler) do this in integer arithmetic once we have integer math nodes:
-// three nodes and a float round-trip for one integer division is a wart, and
+// TODO(Compiler) do this in integer arithmetic once we have integer math DataNodes:
+// three DataNodes and a float round-trip for one integer division is a wart, and
 // `DtnMathExpression` is float-only today. See `Integer Math Nodes.md`.
 fn workgroup_count_for(
     graph: &mut IrGraph,

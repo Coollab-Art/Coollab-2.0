@@ -1,7 +1,7 @@
-//! Inserting a conversion node when the target type is only known at runtime -
+//! Inserting a conversion DataNode when the target type is only known at runtime -
 //! a reflected UBO field's type, an ISF input's. The compile-time counterpart is
 //! `DtnConvertTo::<DtyX>::new` spelled directly. Conversions are always explicit
-//! graph nodes; nothing here is ever applied implicitly by a `connect`. See
+//! DataNodes; nothing here is ever applied implicitly by a `connect`. See
 //! `120-Convert Redesign.md`.
 
 use crate::ir::{DtnConvertTo, IrGraph};
@@ -11,7 +11,7 @@ use utils::{Result, internal_error};
 
 /// `producer` itself when it already has type `to`, else `convert_to`. What a
 /// caller wiring a producer into a typed slot wants - a UBO field, an ISF input -
-/// since a same-type "conversion" would be a no-op node in the graph.
+/// since a same-type "conversion" would be a no-op DataNode in the graph.
 pub fn convert_to_if_needed(
     graph: &mut IrGraph,
     producer: impl IntoOutputPin,
@@ -29,7 +29,7 @@ macro_rules! define_convert_to {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
         /// Inserts an `DtnConvertTo` node converting `producer` to `to`, for a
         /// target type only known at runtime (e.g. a reflected UBO field) -
-        /// reifies the `DataType` into the statically-typed node. Errs on a
+        /// reifies the `DataType` into the statically-typed DataNode. Errs on a
         /// non-value target (there is no conversion *to* an `Image`, a
         /// `Shader`, ...).
         pub fn convert_to(

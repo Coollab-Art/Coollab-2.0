@@ -35,7 +35,7 @@ pub(super) const SCENARIOS: &[Scenario] = &[
     ),
 ];
 
-/// The nodes of a large graph: a generator feeding a post-process, doubled
+/// The UiNodes of a large graph: a generator feeding a post-process, doubled
 /// until there are this many.
 const LARGE_GRAPH_NODES: usize = 512;
 
@@ -83,7 +83,7 @@ fn zoom_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     })
 }
 
-/// A frame of dragging a node of a large graph.
+/// A frame of dragging a UiNode of a large graph.
 fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut editor = large_graph();
     let node = editor
@@ -97,7 +97,7 @@ fn node_drag_frame(sampler: &Sampler) -> Result<ScenarioMeasurements> {
     let mut frame = 0_u32;
     let measured = sampler.measure(|| {
         frame += 1;
-        // Back and forth, so the node stays on screen.
+        // Back and forth, so the UiNode stays on screen.
         let offset = (f64::from(frame) * 0.2).sin() as f32 * 100.0;
         editor
             .ui()
@@ -207,7 +207,7 @@ fn type_and_erase(sampler: &Sampler, editor: &mut TestEditor) -> Result<Scenario
     })
 }
 
-/// An editor showing [`LARGE_GRAPH_NODES`] nodes, half of them feeding the
+/// An editor showing [`LARGE_GRAPH_NODES`] UiNodes, half of them feeding the
 /// other half, settled. Its last edit is a paste of half of them.
 fn large_graph() -> TestEditor {
     let mut editor = TestEditor::new();

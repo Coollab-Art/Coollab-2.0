@@ -32,7 +32,7 @@ pub struct SceneInProject<G = GraphSource> {
 /// structure; a file's source is what its format holds, replaced whole, its
 /// files located at the project's assets. Generic over the form of its graph:
 /// parsed as the canvas shows it (`GraphSource`), or as the Loro document
-/// holds it, its nodes unparsed (`store::StoredGraph`). Not generic over
+/// holds it, its UiNodes unparsed (`store::StoredGraph`). Not generic over
 /// where files are, as a library's sources are: only the project holds
 /// graphs today. See `214-Scene Formats.md`.
 pub enum SceneSource<G = GraphSource> {
@@ -46,7 +46,7 @@ pub struct GraphSource {
     pub(super) order: f64,
     pub(super) graph: Graph<GraphNode, NodeId>,
     /// Every wire the document holds in the scene, those the graph hides
-    /// included - into an input its node no longer declares - so they come
+    /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
     pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
 }
@@ -120,7 +120,7 @@ impl<G> SceneInProject<G> {
         }
     }
 
-    /// The files a node running it reads.
+    /// The files a UiNode running it reads.
     pub fn assets(&self) -> Vec<AssetId> {
         self.file_source()
             .map(|source| source.files_by_name().map(|(_, asset)| *asset).collect())
