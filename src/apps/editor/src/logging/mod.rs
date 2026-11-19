@@ -275,6 +275,7 @@ const OUR_TARGETS: &[&str] = &[
     "scene_format",
     "isf",
     "image_file",
+    "table",
     "glsl_utils",
     "egui_noodle",
     "editor_session",
