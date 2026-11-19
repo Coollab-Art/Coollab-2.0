@@ -9,7 +9,8 @@ use std::marker::PhantomData;
 /// The erased parameter stored in the graph: what the caller passes at
 /// `index`. `data_type` is what the parent wires (Image for a subgraph image
 /// input, Buffer for a PerChannel channel); `role`, the part it plays, by
-/// which the driver fills the entry function's. Built via the typed
+/// which the driver fills the entry function's. A Bundle is one parameter
+/// per simple part (`SlotType::leaves`), from `index` on. Built via the typed
 /// `DtnParameter<T>`, or a `DataGraph`'s role parameters.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnParameterDyn {

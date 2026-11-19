@@ -21,7 +21,7 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use slots::prelude::ValueMetadata;
-use slots::{Accepts, InheritedRole, Produces, Role};
+use slots::{Accepts, InheritedRole, MemberPath, Produces, Role};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of a node in `IrGraph::nodes` (the editable IR; operations and sources
@@ -252,12 +252,14 @@ pub struct InputPin<K: PinKind> {
     /// What part it plays: left unplugged, its graph forwards it to its own
     /// parameter of that role (`DataGraph::add_node`).
     pub role: Option<Role>,
-    /// The encodings it accepts, best first: the compiler converts what
-    /// arrives in another. `None`: whatever arrives, no conversion inserted.
+    /// The encodings each of its simple parts accepts, best first, by its
+    /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
+    /// Bundle. The compiler converts what arrives in another; a part listed
+    /// nowhere takes whatever arrives.
     // TODO(Slots) every image input declares it, a pass's sampled textures
     // included (reflected, or given to the pass composite), so no shader
     // decodes what it samples itself (the text and G-buffer passes do).
-    pub accepts: Option<Accepts>,
+    pub accepts: Vec<(MemberPath, Accepts)>,
     stored: K::Stored,
 }
 
@@ -298,8 +300,9 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
+    /// For a simple pin.
     pub fn with_accepts(mut self, accepts: Accepts) -> Self {
-        self.accepts = Some(accepts);
+        self.accepts = vec![(MemberPath::root(), accepts)];
         self
     }
 
@@ -339,7 +342,7 @@ impl<K: StaticPinKind> InputPin<K> {
             description: None,
             metadata: K::default_metadata(&()),
             role: None,
-            accepts: None,
+            accepts: Vec::new(),
             stored: (),
         }
     }
@@ -385,7 +388,7 @@ impl InputPin<TypedAtConstruction> {
             description: None,
             metadata: data_type.default_metadata(),
             role: None,
-            accepts: None,
+            accepts: Vec::new(),
             stored: data_type,
         }
     }
@@ -433,7 +436,7 @@ pub trait InputPinView {
     fn data_type(&self) -> DataType;
     fn metadata(&self) -> Option<&ValueMetadata>;
     fn role(&self) -> Option<&Role>;
-    fn accepts(&self) -> Option<&Accepts>;
+    fn accepts(&self) -> &[(MemberPath, Accepts)];
     fn from(&self) -> Option<OutputPinAddress>;
     /// The object-safe connect primitive: a type-erased pin can only be checked
     /// at connect time. It takes the already-erased producer because object-safe
@@ -472,8 +475,8 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn role(&self) -> Option<&Role> {
         self.role.as_ref()
     }
-    fn accepts(&self) -> Option<&Accepts> {
-        self.accepts.as_ref()
+    fn accepts(&self) -> &[(MemberPath, Accepts)] {
+        &self.accepts
     }
     fn from(&self) -> Option<OutputPinAddress> {
         self.from
@@ -603,8 +606,10 @@ mod tests {
 pub struct OutputPinSpec {
     pub name: String,
     pub data_type: DataType,
-    /// The encoding it produces. `None`: known only from the data.
-    pub produces: Option<Produces>,
+    /// The encoding each of its simple parts produces, by its path
+    /// (`SlotType::leaves`). A part listed nowhere is known only from the
+    /// data.
+    pub produces: Vec<(MemberPath, Produces)>,
 }
 
 impl OutputPinSpec {
@@ -612,15 +617,12 @@ impl OutputPinSpec {
         Self {
             name: name.into(),
             data_type,
-            produces: None,
+            produces: Vec::new(),
         }
     }
 
-    pub fn with_produces(self, produces: Produces) -> Self {
-        Self {
-            produces: Some(produces),
-            ..self
-        }
+    pub fn with_produces(self, produces: Vec<(MemberPath, Produces)>) -> Self {
+        Self { produces, ..self }
     }
 }
 

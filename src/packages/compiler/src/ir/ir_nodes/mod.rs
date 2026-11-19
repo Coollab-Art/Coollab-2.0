@@ -4,11 +4,13 @@
 //! stay in the `runtime` crate. See `92-IR Layer in Compiler.md`.
 //!
 //! Nodes are grouped by domain into the folders below, mirroring the `runtime`
-//! crate's `operations` one-for-one. A node is filed by what it *operates on*,
+//! crate's `operations` one-for-one - except `bundle`, whose nodes lower to no
+//! operation. A node is filed by what it *operates on*,
 //! not by what it outputs. A domain earns a folder once it has two files; a lone
 //! node stays here at the root. See `131-IrNode and Operation Folders.md`.
 
 mod audio;
+mod bundle;
 mod dtn_call;
 mod dtn_match_option;
 mod dtn_switcher;
@@ -21,6 +23,7 @@ mod text;
 mod value;
 
 pub use audio::*;
+pub use bundle::*;
 pub use dtn_call::*;
 pub use dtn_match_option::*;
 pub use dtn_switcher::*;

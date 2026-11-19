@@ -7,8 +7,12 @@ use runtime::operations::{AuthoredId, TickRate, UpdateRate};
 use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
-/// one input pin per parameter of its entry function, wired like any
-/// node's. Its callee compiles when the graph holding the call does, in a
+/// one input pin per input slot of its callee and one output per output
+/// slot, wired like any node's. A Bundle slot is one pin, lowered to one
+/// parameter or function output per simple part (`SlotType::leaves`), the
+/// argument's parts picked from its producer's by member
+/// (`SlotType::leaves_standing_for`). Its callee compiles when the graph
+/// holding the call does, in a
 /// task of its own; codegen then links the callee's module into the one
 /// being built: its functions are added once whatever calls them, and each
 /// call keeps its own state. See `224-Scenes as Called Functions.md`.
@@ -112,16 +116,13 @@ fn clock_pin<T: StaticPinKind>(name: &str, role: ClockRole) -> InputPin<T> {
     InputPin::new(name).with_role(Role::Inherited(InheritedRole::Clock(role)))
 }
 
-/// The output a call gives for `slot`: what it produces, when it is simple.
+/// The output a call gives for `slot`, and what each of its parts produces.
 fn output_spec(slot: &OutputSlot) -> OutputPinSpec {
-    let spec = OutputPinSpec::new(
+    OutputPinSpec::new(
         slot.contract.id.as_str(),
         DataType::Slot(slot.contract.slot_type()),
-    );
-    match slot.contract.simple() {
-        Some(simple) => spec.with_produces(simple.produces.clone()),
-        None => spec,
-    }
+    )
+    .with_produces(slot.contract.leaf_produces())
 }
 
 fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
@@ -132,7 +133,7 @@ fn argument_pin(slot: &InputSlot) -> InputPin<TypedAtConstruction> {
     pin.label = slot.label.clone();
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
-    pin.accepts = slot.contract.simple().map(|simple| simple.accepts.clone());
+    pin.accepts = slot.contract.leaf_accepts();
     if let Some(editing) = &slot.editing_spec {
         pin.metadata = Some(editing.clone());
     }

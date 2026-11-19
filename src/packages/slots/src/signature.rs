@@ -1,6 +1,7 @@
 use crate::{
     Accepts, AlphaEncoding, Archetype, ArchetypePart, Bundle, ColorProduces, Domain, Encoding,
-    InheritedRole, Member, OptionId, Part, Produced, Produces, Role, Shape, Side, SimpleType,
+    InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape, Side,
+    SimpleType,
     SlotId, SlotType, TypeKind,
 };
 use serde::{Deserialize, Serialize};
@@ -177,6 +178,25 @@ impl InputSlotContract {
             InputContent::Bundle(bundle) => bundle.slot_type(),
         }
     }
+
+    /// What each of its simple parts accepts, in the order and with the paths
+    /// of `SlotType::leaves`: itself when simple.
+    pub fn leaf_accepts(&self) -> Vec<(MemberPath, Accepts)> {
+        let mut leaves = Vec::new();
+        self.push_leaf_accepts(&MemberPath::root(), &mut leaves);
+        leaves
+    }
+
+    fn push_leaf_accepts(&self, path: &MemberPath, leaves: &mut Vec<(MemberPath, Accepts)>) {
+        match &self.content {
+            InputContent::Simple(simple) => leaves.push((path.clone(), simple.accepts.clone())),
+            InputContent::Bundle(bundle) => {
+                for member in bundle.members() {
+                    member.push_leaf_accepts(&path.then(&member.id), leaves);
+                }
+            }
+        }
+    }
 }
 
 impl SlotContract for InputSlotContract {
@@ -244,6 +264,25 @@ impl OutputSlotContract {
         match &self.content {
             OutputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
             OutputContent::Bundle(bundle) => bundle.slot_type(),
+        }
+    }
+
+    /// What each of its simple parts produces, in the order and with the
+    /// paths of `SlotType::leaves`: itself when simple.
+    pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
+        let mut leaves = Vec::new();
+        self.push_leaf_produces(&MemberPath::root(), &mut leaves);
+        leaves
+    }
+
+    fn push_leaf_produces(&self, path: &MemberPath, leaves: &mut Vec<(MemberPath, Produces)>) {
+        match &self.content {
+            OutputContent::Simple(simple) => leaves.push((path.clone(), simple.produces.clone())),
+            OutputContent::Bundle(bundle) => {
+                for member in bundle.members() {
+                    member.push_leaf_produces(&path.then(&member.id), leaves);
+                }
+            }
         }
     }
 }

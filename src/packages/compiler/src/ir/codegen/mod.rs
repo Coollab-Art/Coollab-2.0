@@ -2,8 +2,10 @@
 //! unit's flat, executable `Function`, and the functions it calls. Each IR
 //! node lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
-//! variable, the render size, or one of the function's *parameters*
-//! (`DtnParameter`, `Operand::Parameter`). What the unit calls - a scene a `DtnCall` places,
+//! variable, or one of the function's *parameters* (`DtnParameter`,
+//! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
+//! simple parts' operands (`SlotType::leaves`), a Bundle parameter, output
+//! or call argument to one per part. What the unit calls - a scene a `DtnCall` places,
 //! a gated container's body (a switcher scene, a state's initial value, a
 //! `PerChannel` body) - is a `Callee`, a unit compiled on its own, in a task
 //! of its own, and linked into the module. An unplugged pin is a codegen
@@ -18,7 +20,7 @@ use super::*;
 use crate::Callee;
 use crate::pin::{self, TypedAtConstruction};
 use runtime::operations::AuthoredId;
-use slots::Role;
+use slots::{Role, SlotType};
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
 use runtime::operations::input_pin::{InputPin, UntypedInputPin};
@@ -62,6 +64,7 @@ fn codegen_function(
     let mut codegen = Codegen {
         nodes: &graph.nodes,
         generated: HashMap::new(),
+        output_leaf_counts: HashMap::new(),
         out: Function::default(),
         builder,
         written_states: HashSet::new(),
@@ -76,12 +79,22 @@ fn codegen_function(
             codegen.resolve_node(NodeIndex(index))?;
         }
     }
+    // A Bundle output is one output per simple part.
     for output in &graph.outputs {
-        let from = codegen.resolve_pin_address(output.from)?;
-        codegen.out.outputs.push(FunctionOutput {
-            from,
-            data_type: output.data_type.clone(),
-        });
+        let parts = codegen.resolve_leaves(output.from)?;
+        let data_types = leaf_data_types(&output.data_type);
+        if parts.len() != data_types.len() {
+            return Err(internal_error!(
+                "the output '{}' is a {:?} of {} parts, but its producer gives {}",
+                output.name,
+                output.data_type,
+                data_types.len(),
+                parts.len()
+            ));
+        }
+        for (from, data_type) in parts.into_iter().zip(data_types) {
+            codegen.out.outputs.push(FunctionOutput { from, data_type });
+        }
     }
     codegen.verify_states_written()?;
     Ok((codegen.out, codegen.warnings))
@@ -114,6 +127,9 @@ pub(crate) struct Codegen<'a> {
     /// What each node already lowered to: a producer feeding several
     /// consumers lowers once.
     generated: HashMap<NodeIndex, GeneratedNode>,
+    /// How many simple parts each output of an operation node has, counted
+    /// on its first read: its op's outputs are its parts, in order.
+    output_leaf_counts: HashMap<NodeIndex, Vec<usize>>,
     out: Function,
     /// Where the functions this unit calls are linked.
     builder: &'a mut ModuleBuilder,
@@ -130,18 +146,65 @@ pub(crate) struct Codegen<'a> {
 }
 
 /// What an IR node lowered to. An operation's outputs are indexed on its one
-/// op; anything else is a single operand used as is. See
+/// op, a Bundle output taking one per simple part; anything else is a single
+/// operand used as is, or a Bundle's parts. See
 /// `125-Multi-Output Operations.md`.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum GeneratedNode {
     Operation(OpIndex),
     Operand(Operand),
+    /// A Bundle, which the runtime never sees: its simple parts' operands,
+    /// in the order of `SlotType::leaves`.
+    Parts(Vec<Operand>),
+}
+
+/// The data types of `data_type`'s simple parts (`SlotType::leaves`): itself
+/// unless it is a Bundle.
+pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
+    match data_type {
+        DataType::Slot(slot_type @ SlotType::Bundle { .. }) => slot_type
+            .leaves()
+            .into_iter()
+            .map(|(_, simple)| DataType::Slot(simple.into()))
+            .collect(),
+        DataType::Slot(SlotType::Simple(_)) | DataType::Plumbing { .. } => {
+            vec![data_type.clone()]
+        }
+    }
+}
+
+fn leaf_count(data_type: &DataType) -> usize {
+    data_type.as_slot().map_or(1, SlotType::leaf_count)
 }
 
 impl Codegen<'_> {
     /// Appends `operation` to the function's execution list.
     pub(crate) fn add_operation(&mut self, operation: Operation) -> GeneratedNode {
         GeneratedNode::Operation(self.out.add_operation(operation))
+    }
+
+    /// The function's parameters from `first`, one per simple part of
+    /// `data_type` (`SlotType::leaves`), which the caller passes, a lone one
+    /// playing `role`. Errors when two nodes read one as two.
+    fn parameters(
+        &mut self,
+        first: usize,
+        data_type: &DataType,
+        role: Option<&Role>,
+    ) -> Result<GeneratedNode> {
+        if !matches!(data_type, DataType::Slot(SlotType::Bundle { .. })) {
+            return Ok(GeneratedNode::Operand(
+                self.parameter(first, data_type, role)?,
+            ));
+        }
+        // A part of a Bundle plays no role of its own: only an inherited role
+        // is read from a parameter, and none is a Bundle.
+        let parts = leaf_data_types(data_type)
+            .iter()
+            .enumerate()
+            .map(|(offset, part)| self.parameter(first + offset, part, None))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(GeneratedNode::Parts(parts))
     }
 
     /// The function's parameter `index`, which the caller passes as a
@@ -151,7 +214,7 @@ impl Codegen<'_> {
         index: usize,
         data_type: &DataType,
         role: Option<&Role>,
-    ) -> Result<GeneratedNode> {
+    ) -> Result<Operand> {
         let read = Parameter {
             data_type: data_type.clone(),
             role: role.cloned(),
@@ -160,10 +223,10 @@ impl Codegen<'_> {
             Some(declared) if *declared != read => Err(internal_error!(
                 "the parameter {index} is read as {declared:?} and as {read:?}"
             )),
-            Some(_) => Ok(GeneratedNode::Operand(Operand::Parameter(index))),
+            Some(_) => Ok(Operand::Parameter(index)),
             None => {
                 self.out.parameters.insert(index, read);
-                Ok(GeneratedNode::Operand(Operand::Parameter(index)))
+                Ok(Operand::Parameter(index))
             }
         }
     }
@@ -211,12 +274,78 @@ impl Codegen<'_> {
         self.resolve_pin_address(from)
     }
 
+    /// What a simple pin wired to `pin` reads.
     fn resolve_pin_address(&mut self, pin: OutputPinAddress) -> Result<Operand> {
+        match self.resolve_leaves(pin)?.as_slice() {
+            [operand] => Ok(*operand),
+            parts => Err(internal_error!(
+                "a simple pin reads an output of {} parts",
+                parts.len()
+            )),
+        }
+    }
+
+    /// What the parts of a Bundle `pin` asks, or the one a simple pin does,
+    /// read: picked from its producer's parts, member by member, as `connect`
+    /// matched them (`SlotType::leaves_standing_for`), in the order of the
+    /// pin's own parts. A member the pin does not ask is not read.
+    pub(crate) fn resolve_parts(&mut self, pin: &dyn InputPinView) -> Result<Vec<Operand>> {
+        let from = pin
+            .from()
+            .with_internal_context(|| format!("input pin '{}' is unplugged", pin.name()))?;
+        let wanted = pin.data_type();
+        let Some(wanted_slot @ SlotType::Bundle { .. }) = wanted.as_slot() else {
+            return Ok(vec![self.resolve_pin_address(from)?]);
+        };
+        let produced = self.output_data_type(from)?;
+        let standing_for = produced
+            .as_slot()
+            .and_then(|slot_type| slot_type.leaves_standing_for(wanted_slot))
+            .with_internal_context(|| {
+                format!(
+                    "the pin '{}' asks a {wanted:?}, which its producer's {produced:?} does not hold",
+                    pin.name()
+                )
+            })?;
+        let parts = self.resolve_leaves(from)?;
+        standing_for
+            .into_iter()
+            .map(|index| {
+                parts
+                    .get(index)
+                    .copied()
+                    .internal_context("a Bundle part out of its producer's")
+            })
+            .collect()
+    }
+
+    /// Every simple part of the output at `pin`: one operand unless it is a
+    /// Bundle.
+    fn resolve_leaves(&mut self, pin: OutputPinAddress) -> Result<Vec<Operand>> {
         match self.resolve_node(pin.node)? {
-            GeneratedNode::Operation(op) => Ok(Operand::Op {
-                op,
-                output: pin.output,
-            }),
+            GeneratedNode::Operation(op) => {
+                if !self.output_leaf_counts.contains_key(&pin.node) {
+                    let counts = self
+                        .output_specs(pin.node)?
+                        .iter()
+                        .map(|spec| leaf_count(&spec.data_type))
+                        .collect();
+                    self.output_leaf_counts.insert(pin.node, counts);
+                }
+                let counts = self
+                    .output_leaf_counts
+                    .get(&pin.node)
+                    .internal_context("the output parts of a node just counted")?;
+                let count = counts
+                    .get(pin.output)
+                    .copied()
+                    .with_internal_context(|| format!("no output {} at {:?}", pin.output, pin.node))?;
+                // An output after a Bundle starts past all its parts.
+                let first: usize = counts.iter().take(pin.output).sum();
+                Ok((first..first + count)
+                    .map(|output| Operand::Op { op, output })
+                    .collect())
+            }
             GeneratedNode::Operand(operand) => {
                 if pin.output != 0 {
                     return Err(internal_error!(
@@ -224,9 +353,35 @@ impl Codegen<'_> {
                         pin.output
                     ));
                 }
-                Ok(operand)
+                Ok(vec![operand])
+            }
+            GeneratedNode::Parts(parts) => {
+                if pin.output != 0 {
+                    return Err(internal_error!(
+                        "a Bundle is addressed at output {}",
+                        pin.output
+                    ));
+                }
+                Ok(parts)
             }
         }
+    }
+
+    fn output_specs(&self, node: NodeIndex) -> Result<Vec<OutputPinSpec>> {
+        Ok(self
+            .nodes
+            .get(node.0)
+            .with_internal_context(|| format!("no node at {node:?}"))?
+            .output_pin_specs())
+    }
+
+    /// The data type of the output at `pin`.
+    fn output_data_type(&self, pin: OutputPinAddress) -> Result<DataType> {
+        self.output_specs(pin.node)?
+            .into_iter()
+            .nth(pin.output)
+            .map(|spec| spec.data_type)
+            .with_internal_context(|| format!("no output {} at {:?}", pin.output, pin.node))
     }
 
     /// The node at `index`, lowered the first time it is asked for. This is
@@ -234,14 +389,14 @@ impl Codegen<'_> {
     /// none. See `91-IrNode Unification.md`.
     fn resolve_node(&mut self, index: NodeIndex) -> Result<GeneratedNode> {
         if let Some(generated) = self.generated.get(&index) {
-            return Ok(*generated);
+            return Ok(generated.clone());
         }
         let nodes = self.nodes;
         let node = nodes
             .get(index.0)
             .with_internal_context(|| format!("no node at {index:?}"))?;
         let generated = node.lower(self)?;
-        self.generated.insert(index, generated);
+        self.generated.insert(index, generated.clone());
         Ok(generated)
     }
 

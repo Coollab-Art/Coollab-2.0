@@ -7,7 +7,7 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
-use slots::Narrowing;
+use slots::{Narrowing, SlotType};
 
 impl Lower for DtnRenderPass {
     fn lowers_to(&self) -> LowersTo {
@@ -312,11 +312,16 @@ impl Lower for DtnCall {
                 .iter()
                 .map(|warning| self.at_node(warning.clone())),
         );
-        let arguments = self
-            .arguments()
-            .iter()
-            .map(|pin| codegen.lower_untyped_pin(pin))
-            .collect::<Result<Vec<_>>>()?;
+        // A Bundle argument passes one parameter per part.
+        let mut arguments = Vec::new();
+        for pin in self.arguments() {
+            arguments.extend(
+                codegen
+                    .resolve_parts(pin)?
+                    .into_iter()
+                    .map(|from| UntypedInputPin { from }),
+            );
+        }
         if let Some(node) = self.placed_by
             && !codegen.placed_calls.insert(node)
         {
@@ -358,40 +363,52 @@ impl DtnCall {
         }
     }
 
-    /// `module`'s entry reads each parameter as the argument at its index is
-    /// typed, and returns what the call outputs: the signature and the
-    /// module its callee compiled to agree.
+    /// `module`'s entry reads each parameter as the argument part at its
+    /// index is typed, and returns what the call outputs, part by part: the
+    /// signature and the module its callee compiled to agree. A Bundle slot
+    /// is one parameter or output per part (`SlotType::leaves`).
     fn verify_module_matches(&self, module: &Module) -> Result<()> {
         let entry = module.entry_function();
+        let arguments: Vec<DataType> = self
+            .arguments()
+            .iter()
+            .flat_map(|pin| leaf_data_types(&pin.data_type()))
+            .collect();
         for (index, parameter) in &entry.parameters {
             let data_type = &parameter.data_type;
-            let argument = self.arguments().get(*index).map(|pin| pin.data_type());
-            if argument.as_ref() != Some(data_type) {
+            let argument = arguments.get(*index);
+            if argument != Some(data_type) {
                 return Err(internal_error!(
                     "the call '{}' reads its parameter {index} as {data_type:?}, but its argument there is {argument:?}",
                     self.label
                 ));
             }
         }
-        let outputs = self.output_pin_specs();
+        let outputs: Vec<(String, DataType)> = self
+            .output_pin_specs()
+            .into_iter()
+            .flat_map(|spec| {
+                leaf_data_types(&spec.data_type)
+                    .into_iter()
+                    .map(move |data_type| (spec.name.clone(), data_type))
+            })
+            .collect();
         if outputs.len() != entry.outputs.len() {
             return Err(internal_error!(
-                "the call '{}' has {} outputs, but its function returns {}",
+                "the call '{}' has {} output parts, but its function returns {}",
                 self.label,
                 outputs.len(),
                 entry.outputs.len()
             ));
         }
-        for (output, returned) in outputs.iter().zip(&entry.outputs) {
+        for ((name, data_type), returned) in outputs.iter().zip(&entry.outputs) {
             // A scene may declare its image more precisely than the runtime
             // types the image it returns (an 8-bit SDR render is returned as
             // an image).
-            if !output.data_type.plugs_into(&returned.data_type) {
+            if !data_type.plugs_into(&returned.data_type) {
                 return Err(internal_error!(
-                    "the call '{}' outputs {:?} as '{}', but its function returns {:?} there",
+                    "the call '{}' outputs {data_type:?} in '{name}', but its function returns {:?} there",
                     self.label,
-                    output.data_type,
-                    output.name,
                     returned.data_type
                 ));
             }
@@ -416,6 +433,51 @@ impl Lower for DtnMatchOptionDyn {
             roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
         Ok(codegen.add_operation(Operation::MatchOption(operation)))
+    }
+}
+
+/// Its members' parts, one after the other: nothing runs.
+impl Lower for DtnBundle {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operand
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let mut parts = Vec::new();
+        for member in self.members() {
+            parts.extend(codegen.resolve_parts(member)?);
+        }
+        Ok(GeneratedNode::Parts(parts))
+    }
+}
+
+/// The parts of its member among those of the Bundle it reads: nothing runs.
+impl Lower for DtnBundleMember {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operand
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let parts = codegen.resolve_parts(&self.bundle)?;
+        let Some(SlotType::Bundle { bundle, .. }) = self.bundle.data_type().as_slot().cloned()
+        else {
+            return Err(internal_error!(
+                "a Bundle member is read out of a {:?}",
+                self.bundle.data_type()
+            ));
+        };
+        let member = self.member();
+        let first: usize = bundle
+            .members()
+            .iter()
+            .take_while(|candidate| candidate.id != member.id)
+            .map(|candidate| candidate.slot_type.leaf_count())
+            .sum();
+        let parts = parts
+            .get(first..first + member.slot_type.leaf_count())
+            .internal_context("a Bundle member's parts out of its Bundle's")?;
+        Ok(match (&member.slot_type, parts) {
+            (SlotType::Simple(_), [operand]) => GeneratedNode::Operand(*operand),
+            _ => GeneratedNode::Parts(parts.to_vec()),
+        })
     }
 }
 
@@ -462,7 +524,7 @@ impl Lower for DtnParameterDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.parameter(self.index, &self.data_type, self.role.as_ref())
+        codegen.parameters(self.index, &self.data_type, self.role.as_ref())
     }
 }
 

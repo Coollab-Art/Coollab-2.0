@@ -206,7 +206,11 @@ macro_rules! define_pin_data_types {
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
-            /// nothing to convert: the same type, or an image of a subtype.
+            /// nothing to convert: the same type, an image of a subtype, or a
+            /// Bundle holding every member `target` asks, found by role or
+            /// else by id (`SlotType::leaves_standing_for`), each plugging
+            /// into the member it is found for. Its other members are not
+            /// wired.
             // TODO(Slots) the subtype plugs through an explicit conversion op,
             // empty when the bits are the same, once the compiler inserts them;
             // until then an image of any kind is one RGBA texture, which nothing
@@ -219,6 +223,24 @@ macro_rules! define_pin_data_types {
                             && produced.is_optional() == expected.is_optional() =>
                     {
                         produced.is_subtype_of(expected)
+                    }
+                    (
+                        DataType::Slot(produced @ SlotType::Bundle { .. }),
+                        DataType::Slot(expected @ SlotType::Bundle { .. }),
+                    ) => {
+                        let Some(standing_for) = produced.leaves_standing_for(expected) else {
+                            return false;
+                        };
+                        let produced_leaves = produced.leaves();
+                        produced.is_optional() == expected.is_optional()
+                            && standing_for.iter().zip(expected.leaves()).all(
+                                |(&index, (_, wanted))| {
+                                    produced_leaves.get(index).is_some_and(|(_, leaf)| {
+                                        DataType::Slot(leaf.clone().into())
+                                            .plugs_into(&DataType::Slot(wanted.into()))
+                                    })
+                                },
+                            )
                     }
                     _ => self == target,
                 }

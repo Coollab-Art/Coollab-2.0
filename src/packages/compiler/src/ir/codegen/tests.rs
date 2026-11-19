@@ -2,13 +2,14 @@ use super::*;
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
-use crate::pin::{OutputPin, TypedAtConstruction};
+use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
-use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue};
+use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
 use slots::{
-    Accepts, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth,
+    Accepts, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
+    InputSlotContract, IntWidth, Member, SimpleType, SlotType, TypeKind,
     Interface, OutputSlot, OutputSlotContract, Produces, SlotId,
 };
 use std::num::NonZeroUsize;
@@ -1704,5 +1705,218 @@ fn a_body_nested_in_a_body_compiles() {
             .unwrap()
             .iter()
             .any(|(id, _)| id.as_str() == "inner scene")
+    );
+}
+
+fn slot_id(id: &str) -> SlotId {
+    SlotId::new(id).unwrap()
+}
+
+fn member(id: &str, data_type: DataType) -> Member {
+    Member {
+        id: slot_id(id),
+        slot_type: data_type.as_slot().unwrap().clone(),
+        role: None,
+    }
+}
+
+/// A number `a` and an integer `b`.
+fn number_and_integer() -> Bundle {
+    Bundle::new(
+        vec![member("a", DataType::NUMBER), member("b", DataType::INTEGER)],
+        false,
+    )
+    .unwrap()
+}
+
+/// `number_and_integer`, of 1.0 and 2.
+fn add_pair(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
+    let mut pair = DtnBundle::new(number_and_integer());
+    pair.input_pin("a")
+        .unwrap()
+        .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+        .unwrap();
+    pair.input_pin("b")
+        .unwrap()
+        .connect(graph.add_node(DtnConstant::new(IntegerValue(2))))
+        .unwrap();
+    graph.add_node(pair)
+}
+
+/// A scene outputting `add_pair` as its Bundle output `pair`, and its
+/// interface.
+fn pair_scene() -> (Callee, Interface) {
+    let mut graph = DataGraph::new();
+    let pair = add_pair(&mut graph);
+    graph.add_output("pair", pair);
+    let members = vec![
+        output_slot("a", DataType::NUMBER).contract,
+        output_slot("b", DataType::INTEGER).contract,
+    ];
+    let interface = Interface {
+        inputs: Vec::new(),
+        outputs: vec![OutputSlot::new(OutputSlotContract::bundle(
+            slot_id("pair"),
+            BundleContract::new(members, false).unwrap(),
+        ))],
+    };
+    (Callee::compiling("a pair", graph), interface)
+}
+
+/// The constant each output of `function` reads.
+fn constant_outputs(function: &Function) -> Vec<Value> {
+    function
+        .output_pins()
+        .map(|operand| match operand {
+            Operand::Constant(index) => function.constant(index).unwrap().clone(),
+            other => panic!("expected a constant output, got {other:?}"),
+        })
+        .collect()
+}
+
+/// A Bundle output is one function output per member, in order.
+#[test]
+fn a_bundle_output_codegens_to_one_output_per_member() {
+    let mut graph = DataGraph::new();
+    let pair = add_pair(&mut graph);
+    graph.set_output(pair);
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(
+        constant_outputs(module.entry_function()),
+        [NumberValue(1.0).into_value(), IntegerValue(2).into_value()]
+    );
+}
+
+/// Reading one member of a call's Bundle output reads that member's output
+/// of the call alone.
+#[test]
+fn reading_one_member_of_a_call_reads_its_output_alone() {
+    let (scene, interface) = pair_scene();
+    let mut graph = DataGraph::new();
+    let call = graph.add_node(DtnCall::new("pair", &interface, scene, UpdateRate::EveryFrame));
+    let b = {
+        let mut b = DtnBundleMember::new(number_and_integer(), &slot_id("b")).unwrap();
+        b.bundle.connect(call.output_pin().unwrap()).unwrap();
+        graph.add_node(b)
+    };
+    graph.set_output(b);
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+    let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
+    assert_eq!(
+        function.output_pins().collect::<Vec<_>>(),
+        [Operand::Op {
+            op: OpIndex(call),
+            output: 1
+        }]
+    );
+}
+
+/// A scene reading the integer `b` of its Bundle input `only_b`, which it
+/// outputs, and its interface.
+fn reads_b() -> (Callee, Interface) {
+    let only_b = Bundle::new(vec![member("b", DataType::INTEGER)], false).unwrap();
+    let mut graph = DataGraph::new();
+    let parameter = graph.add_node(DtnParameterDyn::new(
+        0,
+        DataType::Slot(SlotType::bundle(only_b.clone())),
+    ));
+    let b = {
+        let mut b = DtnBundleMember::new(only_b, &slot_id("b")).unwrap();
+        b.bundle.connect(parameter).unwrap();
+        graph.add_node(b)
+    };
+    graph.set_output(b);
+    let member = InputSlotContract::new(
+        slot_id("b"),
+        SimpleType::single(TypeKind::Integer),
+        Accepts::List(vec![Encoding::Integer(IntWidth::I64)]),
+    );
+    let interface = Interface {
+        inputs: vec![InputSlot::new(InputSlotContract::bundle(
+            slot_id("only_b"),
+            BundleContract::new(vec![member], false).unwrap(),
+        ))],
+        outputs: vec![output_slot("output", DataType::INTEGER)],
+    };
+    (Callee::compiling("reads b", graph), interface)
+}
+
+/// A Bundle holding more members than a slot asks plugs into it, and passes
+/// only the member asked; one holding fewer does not plug.
+#[test]
+fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
+    let (scene, interface) = reads_b();
+    let mut graph = DataGraph::new();
+    let pair = add_pair(&mut graph);
+    let mut call = DtnCall::new("reads b", &interface, scene, UpdateRate::EveryFrame);
+    call.input_pin("only_b").unwrap().connect(pair).unwrap();
+    let only_b = call.input_pin("only_b").unwrap().data_type();
+    let call = graph.add_node(call);
+    graph.set_output(call.output_pin().unwrap());
+
+    let mut asks_more = DtnBundleMember::new(number_and_integer(), &slot_id("a")).unwrap();
+    let fewer = OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), only_b);
+    assert!(asks_more.bundle.connect(fewer).is_err());
+
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    let function = module.entry_function();
+    let call = function
+        .operations
+        .iter()
+        .find_map(|operation| match operation {
+            Operation::Call(call) => Some(call),
+            _ => None,
+        })
+        .unwrap();
+    let [argument] = call.arguments.as_slice() else {
+        panic!("expected one argument, got {:?}", call.arguments);
+    };
+    let Operand::Constant(index) = argument.from else {
+        panic!("expected a constant argument, got {:?}", argument.from);
+    };
+    assert_eq!(
+        function.constant(index).unwrap(),
+        &IntegerValue(2).into_value()
+    );
+}
+
+/// A Bundle nested in a Bundle flattens depth first: the inner one's members
+/// in place of it.
+#[test]
+fn a_nested_bundle_flattens_by_member_path() {
+    let pair_and_c = Bundle::new(
+        vec![
+            Member {
+                id: slot_id("pair"),
+                slot_type: SlotType::bundle(number_and_integer()),
+                role: None,
+            },
+            member("c", DataType::NUMBER),
+        ],
+        false,
+    )
+    .unwrap();
+    let mut graph = DataGraph::new();
+    let pair = add_pair(&mut graph);
+    let outer = {
+        let mut outer = DtnBundle::new(pair_and_c);
+        outer.input_pin("pair").unwrap().connect(pair).unwrap();
+        outer
+            .input_pin("c")
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(NumberValue(3.0))))
+            .unwrap();
+        graph.add_node(outer)
+    };
+    graph.set_output(outer);
+    let module = compile_blocking(Box::new(graph)).unwrap();
+    assert_eq!(
+        constant_outputs(module.entry_function()),
+        [
+            NumberValue(1.0).into_value(),
+            IntegerValue(2).into_value(),
+            NumberValue(3.0).into_value()
+        ]
     );
 }

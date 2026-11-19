@@ -105,6 +105,9 @@ pub enum IrNode {
     Call(Box<DtnCall>),
     // Boxed: it holds its two bodies.
     MatchOption(Box<DtnMatchOptionDyn>),
+    // Boxed: a Bundle's members are any number of pins.
+    Bundle(Box<DtnBundle>),
+    BundleMember(Box<DtnBundleMember>),
     VideoPlayer(DtnVideoPlayer),
     // What enters the function from elsewhere, lowered to an `Operand`. The
     // varying-data-type ones pair a typed `Dtn*<T>` builder with a
@@ -172,6 +175,8 @@ macro_rules! with_node {
             IrNode::PerChannel($node) => $body,
             IrNode::Call($node) => $body,
             IrNode::MatchOption($node) => $body,
+            IrNode::Bundle($node) => $body,
+            IrNode::BundleMember($node) => $body,
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
             IrNode::Variable($node) => $body,
@@ -246,6 +251,8 @@ impl IrNode {
             | IrNode::Fft(_)
             | IrNode::AudioVolume(_)
             | IrNode::VideoPlayer(_)
+            | IrNode::Bundle(_)
+            | IrNode::BundleMember(_)
             | IrNode::Constant(_)
             | IrNode::Variable(_)
             | IrNode::Parameter(_) => Vec::new(),

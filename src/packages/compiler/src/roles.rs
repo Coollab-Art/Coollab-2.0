@@ -90,18 +90,24 @@ impl RoleProducers {
     }
 }
 
-/// Declares on `graph` one parameter per input of `inputs`, parameter `i`
-/// reading input `i`: the producers of the inputs playing no inherited role,
-/// in order, and what plays each inherited role.
+/// Declares on `graph` one parameter node per input of `inputs`, in order:
+/// the producers of the inputs playing no inherited role, in order, and what
+/// plays each inherited role. A Bundle input reads one parameter per simple
+/// part (`SlotType::leaves`), as a `DtnCall` passes it, so an input's first
+/// parameter follows every part of the inputs before it.
 pub fn declare_parameters(
     graph: &mut IrGraph,
     inputs: &[InputSlot],
 ) -> (Vec<OutputPin<TypedAtConstruction>>, RoleProducers) {
     let mut positional = Vec::new();
     let mut roles = RoleProducers::new();
-    for (index, slot) in inputs.iter().enumerate() {
+    let mut index = 0;
+    for slot in inputs {
         let contract = &slot.contract;
-        let mut parameter = DtnParameterDyn::new(index, DataType::Slot(contract.slot_type()));
+        let slot_type = contract.slot_type();
+        let first = index;
+        index += slot_type.leaf_count();
+        let mut parameter = DtnParameterDyn::new(first, DataType::Slot(slot_type));
         parameter.role = contract.role.clone();
         let producer = graph.add_node(parameter);
         match contract.role.as_ref().and_then(Role::inherited) {

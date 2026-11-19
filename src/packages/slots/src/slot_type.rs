@@ -236,6 +236,136 @@ impl SlotType {
             | (SlotType::Bundle { .. }, SlotType::Simple(_)) => false,
         }
     }
+
+    /// Its simple parts with their paths, members in order, depth first:
+    /// itself when simple. What a Bundle is flattened into once compiled,
+    /// where it exists no more. A part of an optional Bundle is optional.
+    pub fn leaves(&self) -> Vec<(MemberPath, SimpleType)> {
+        let mut leaves = Vec::new();
+        self.push_leaves(&MemberPath::root(), false, &mut leaves);
+        leaves
+    }
+
+    fn push_leaves(
+        &self,
+        path: &MemberPath,
+        in_optional: bool,
+        leaves: &mut Vec<(MemberPath, SimpleType)>,
+    ) {
+        match self {
+            SlotType::Simple(simple) => {
+                let simple = if in_optional {
+                    simple.clone().optional()
+                } else {
+                    simple.clone()
+                };
+                leaves.push((path.clone(), simple));
+            }
+            SlotType::Bundle { bundle, optional } => {
+                for member in &bundle.members {
+                    member.slot_type.push_leaves(
+                        &path.then(&member.id),
+                        in_optional || *optional,
+                        leaves,
+                    );
+                }
+            }
+        }
+    }
+
+    /// How many simple parts [`Self::leaves`] gives: 1 for a simple type.
+    pub fn leaf_count(&self) -> usize {
+        match self {
+            SlotType::Simple(_) => 1,
+            SlotType::Bundle { bundle, .. } => bundle
+                .members
+                .iter()
+                .map(|member| member.slot_type.leaf_count())
+                .sum(),
+        }
+    }
+
+    /// For each of `wanted`'s leaves, the index among `self`'s leaves of the
+    /// one standing for it: its members found as [`Self::is_subtype_of`]
+    /// finds them, by role or else by id, at every depth. `None` when a
+    /// member is missing or ambiguous, or a simple type meets a Bundle. The
+    /// leaves' own types are not compared.
+    pub fn leaves_standing_for(&self, wanted: &SlotType) -> Option<Vec<usize>> {
+        let mut indices = Vec::new();
+        self.push_leaves_standing_for(wanted, 0, &mut indices)?;
+        Some(indices)
+    }
+
+    fn push_leaves_standing_for(
+        &self,
+        wanted: &SlotType,
+        first_leaf: usize,
+        indices: &mut Vec<usize>,
+    ) -> Option<()> {
+        match (self, wanted) {
+            (SlotType::Simple(_), SlotType::Simple(_)) => {
+                indices.push(first_leaf);
+                Some(())
+            }
+            (SlotType::Bundle { bundle, .. }, SlotType::Bundle { bundle: wanted, .. }) => {
+                for wanted_member in &wanted.members {
+                    let MemberMatch::Found(found) = bundle.find(wanted_member) else {
+                        return None;
+                    };
+                    let offset: usize = bundle
+                        .members
+                        .iter()
+                        .take_while(|member| member.id != found.id)
+                        .map(|member| member.slot_type.leaf_count())
+                        .sum();
+                    found.slot_type.push_leaves_standing_for(
+                        &wanted_member.slot_type,
+                        first_leaf + offset,
+                        indices,
+                    )?;
+                }
+                Some(())
+            }
+            (SlotType::Simple(_), SlotType::Bundle { .. })
+            | (SlotType::Bundle { .. }, SlotType::Simple(_)) => None,
+        }
+    }
+}
+
+/// Where a simple part of a slot sits in it: the ids of the Bundle members
+/// leading to it, outermost first. Empty for a simple slot itself.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Default)]
+pub struct MemberPath(Vec<SlotId>);
+
+impl MemberPath {
+    /// The slot itself.
+    pub fn root() -> Self {
+        Self::default()
+    }
+
+    /// `self`, then `member`.
+    pub fn then(&self, member: &SlotId) -> Self {
+        let mut ids = self.0.clone();
+        ids.push(member.clone());
+        Self(ids)
+    }
+
+    /// Outermost first.
+    pub fn ids(&self) -> &[SlotId] {
+        &self.0
+    }
+
+    pub fn is_root(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// `mesh.vertices.position`; empty for the slot itself.
+impl fmt::Display for MemberPath {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let ids: Vec<&str> = self.0.iter().map(SlotId::as_str).collect();
+        formatter.write_str(&ids.join("."))
+    }
 }
 
 impl Wrappers {
@@ -660,6 +790,67 @@ mod tests {
         let wanted = mesh(vec![column("position", TypeKind::Position3D, position())]);
         assert!(full.is_subtype_of(&wanted));
         assert!(!wanted.is_subtype_of(&full));
+    }
+
+    fn image_member(id: &str) -> Member {
+        member(id, SlotType::IMAGE, None)
+    }
+
+    fn ids(path: &MemberPath) -> Vec<&str> {
+        path.ids().iter().map(SlotId::as_str).collect()
+    }
+
+    /// A nested Bundle flattens depth first, each part named by its path.
+    #[test]
+    fn a_nested_bundle_flattens_by_member_path() {
+        let vertices = SlotType::bundle(
+            Bundle::new(vec![image_member("position"), depth_member("depth")], false).unwrap(),
+        );
+        let mesh = SlotType::bundle(
+            Bundle::new(
+                vec![member("vertices", vertices, None), image_member("albedo")],
+                false,
+            )
+            .unwrap(),
+        );
+        let leaves = mesh.leaves();
+        let paths: Vec<Vec<&str>> = leaves.iter().map(|(path, _)| ids(path)).collect();
+        assert_eq!(
+            paths,
+            [
+                vec!["vertices", "position"],
+                vec!["vertices", "depth"],
+                vec!["albedo"]
+            ]
+        );
+        assert_eq!(mesh.leaf_count(), 3);
+        assert_eq!(leaves[0].0.to_string(), "vertices.position");
+        assert!(SlotType::IMAGE.leaves()[0].0.is_root());
+    }
+
+    /// Each leaf asked for is found in the producer, in the order asked,
+    /// whatever the producer's order; an extra member is skipped.
+    #[test]
+    fn the_leaves_standing_for_a_smaller_bundle_are_found_by_member() {
+        let produced = SlotType::bundle(
+            Bundle::new(
+                vec![image_member("a"), image_member("extra"), image_member("b")],
+                false,
+            )
+            .unwrap(),
+        );
+        let wanted =
+            SlotType::bundle(Bundle::new(vec![image_member("b"), image_member("a")], false).unwrap());
+        assert_eq!(produced.leaves_standing_for(&wanted), Some(vec![2, 0]));
+        assert_eq!(wanted.leaves_standing_for(&produced), None);
+        assert_eq!(produced.leaves_standing_for(&SlotType::IMAGE), None);
+    }
+
+    #[test]
+    fn a_part_of_an_optional_bundle_is_optional() {
+        let bundle = SlotType::bundle(Bundle::new(vec![image_member("a")], false).unwrap());
+        assert!(bundle.clone().optional().leaves()[0].1.wrappers().optional);
+        assert!(!bundle.leaves()[0].1.wrappers().optional);
     }
 
     #[test]
