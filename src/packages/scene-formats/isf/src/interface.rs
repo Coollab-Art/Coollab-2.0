@@ -18,7 +18,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// What an image input accepts: what a shader reads raw from its texture, as
 /// VVISF-GL uploads it, sRGB with straight alpha, at any width.
-fn image_accepts() -> Accepts {
+pub(super) fn image_accepts() -> Accepts {
     Accepts::Color(ColorAccepts {
         spaces: Part::List(vec![ColorSpace::Srgb]),
         alphas: Part::List(vec![AlphaEncoding::Straight]),

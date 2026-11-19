@@ -5,7 +5,8 @@ use crate::prelude::*;
 use image::GenericImageView;
 
 /// The texture format an image of `encoding` is uploaded in: an sRGB colour
-/// stays raw in unorm bytes, which a shader decodes itself
+/// stays raw in unorm bytes, never in an `*Srgb` format that sampling would
+/// decode: a reader wanting linear light gets a conversion
 /// (`59-Surface Color Space Handling.md`).
 pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
     use slots::{DepthWidth, FloatWidth, NormalizedWidth};
@@ -206,16 +207,37 @@ impl ImageData {
 
     /// On the GPU, uploading a CPU image first - straight into its mip chain
     /// when a linear filter shrinks it; itself when already at `target_size`.
+    /// Filtered in linear premultiplied light, in its own encoding.
     pub fn resized(
         &self,
         target_size: ImageSize,
         settings: ResizeBehaviour,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
+        let key = Key::of(&(self.key, target_size, settings));
+        self.resampled(target_size, settings, &self.encoding, key, ctx)
+    }
+
+    /// The image at `target_size`, placed and filtered as `settings` say, in
+    /// `target`'s encoding, under `key`: only converted when already at that
+    /// size (`converted_to`); otherwise decoded, filtered in linear
+    /// premultiplied light and encoded in one blit, on the GPU, uploading a
+    /// CPU image first - straight into its mip chain when a linear filter
+    /// shrinks it.
+    pub fn resampled(
+        &self,
+        target_size: ImageSize,
+        settings: ResizeBehaviour,
+        target: &Encoding,
+        key: Key,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
-            return Ok(self.clone());
+            return self.converted_to(target, key, ctx);
         }
+        let conversion = ColorConversion::filtering_linear_light(&self.encoding, target)?;
+        let format = texture_format_of(target)?;
         ctx.frame.count(Counter::Resizes);
         let destination_rect = settings
             .placement
@@ -226,15 +248,26 @@ impl ImageData {
             || target_size.height() < source_size.height();
         // TODO(Image) we should instead be told how the data is about to be used, and try to generate it in the right format
         let source = if shrinks && settings.filter == InterpolationFilter::Linear {
-            self.mipmapped(Key::of(&("mipmapped", self.key)), ctx)?
-                .to_gpu_texture(ctx)?
+            self.mipmapped(
+                Key::of(&("mipmapped", self.key)),
+                MipFiltering::LinearLight,
+                ctx,
+            )?
+            .to_gpu_texture(ctx)?
         } else {
             self.to_gpu_texture(ctx)?
         };
+        // In another format, only the usages every image has: the source's
+        // may not be supported.
+        let kept_usage = if format == source.format() {
+            source.usage()
+        } else {
+            wgpu::TextureUsages::COPY_SRC
+        };
         let destination = ctx.acquire_texture(&TextureSpec {
             size: target_size,
-            format: source.format(),
-            usage: source.usage()
+            format,
+            usage: kept_usage
                 | wgpu::TextureUsages::RENDER_ATTACHMENT
                 | wgpu::TextureUsages::TEXTURE_BINDING,
             mip_level_count: 1,
@@ -246,11 +279,10 @@ impl ImageData {
                 destination_rect,
                 load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 filter: settings.filter.to_wgpu(),
-                conversion: ColorConversion::default(),
+                conversion,
             },
         )?;
-        let key = Key::of(&(self.key, target_size, settings));
-        Ok(ImageData::from_gpu(key, destination, self.encoding))
+        Ok(ImageData::from_gpu(key, destination, *target))
     }
 
     /// The image an op writes, as `required`, under `key`, the op's output
@@ -330,7 +362,14 @@ impl ImageData {
     /// when it has one already or its format can't be rendered into (the
     /// levels are made by rendering `vec4f`). For a reader that samples above
     /// level 0: no other texture has levels (`240-Mipmaps Where Read.md`).
-    pub fn mipmapped(&self, key: Key, ctx: &mut FrameContext<'_>) -> Result<ImageData> {
+    /// Each level is filtered from the one above as `filtering` says, and
+    /// stored in its encoding.
+    pub fn mipmapped(
+        &self,
+        key: Key,
+        filtering: MipFiltering,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<ImageData> {
         let unchanged = || ImageData {
             key,
             ..self.clone()
@@ -356,7 +395,15 @@ impl ImageData {
                 destination
             }
         };
-        ctx.generate_mipmaps(&destination)?;
+        ctx.generate_mipmaps(
+            &destination,
+            match filtering {
+                MipFiltering::LinearLight => {
+                    ColorConversion::filtering_linear_light(&self.encoding, &self.encoding)?
+                }
+                MipFiltering::AsStored => ColorConversion::default(),
+            },
+        )?;
         Ok(ImageData::from_gpu(key, destination, self.encoding))
     }
 
@@ -1071,6 +1118,55 @@ mod tests {
         });
     }
 
+    /// Shrunk, a black and white sRGB image averages the light its pixels
+    /// emit (linear 0.5, sRGB 188), not their sRGB values (128), through its
+    /// mip chain and the blit alike; at its own size, it is only converted.
+    #[test]
+    fn an_image_is_resampled_in_linear_light() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let pixels = image::RgbaImage::from_fn(4, 2, |x, _| {
+            let value = if x % 2 == 0 { 0 } else { 255 };
+            image::Rgba([value, value, value, 255])
+        });
+        let image = ImageData::from_cpu(
+            Key::of(&1u8),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba8(pixels))),
+            Encoding::SRGB_U8_STRAIGHT,
+        );
+        let stretched = ResizeBehaviour {
+            placement: ResizePlacement::Stretch,
+            filter: InterpolationFilter::Linear,
+        };
+        in_frame(&runtime, &store, 1, |ctx| {
+            let shrunk = image
+                .resampled(
+                    ImageSize::new(1, 1).unwrap(),
+                    stretched,
+                    &Encoding::SRGB_U8_PREMULTIPLIED,
+                    Key::of(&2u8),
+                    ctx,
+                )
+                .unwrap();
+            let [red, _, _, _] = shrunk.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
+            assert!(red.abs_diff(188) <= 2, "{red}");
+
+            let before = ctx.store.counters().snapshot();
+            let same_size = image
+                .resampled(
+                    ImageSize::new(4, 2).unwrap(),
+                    stretched,
+                    &Encoding::SRGB_U8_PREMULTIPLIED,
+                    Key::of(&3u8),
+                    ctx,
+                )
+                .unwrap();
+            assert_eq!(same_size.encoding(), &Encoding::SRGB_U8_PREMULTIPLIED);
+            let since = ctx.store.counters().snapshot().since(&before);
+            assert_eq!(since.get(Counter::Resizes), 0);
+        });
+    }
+
     /// A 16-bit image is uploaded in halves, and reads back as its values.
     #[test]
     fn a_16_bit_image_is_uploaded_in_halves() {
@@ -1109,7 +1205,9 @@ mod tests {
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
             let image = red(1);
-            let mipmapped = image.mipmapped(Key::of(&2u8), ctx).unwrap();
+            let mipmapped = image
+                .mipmapped(Key::of(&2u8), MipFiltering::LinearLight, ctx)
+                .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
                 texture.mip_level_count(),
@@ -1117,12 +1215,16 @@ mod tests {
             );
             let pixels = mipmapped.to_cpu_image_rgba8(ctx).unwrap();
             assert_eq!(pixels.get_pixel(0, 0).0, [255, 0, 0, 255]);
-            let again = mipmapped.mipmapped(Key::of(&3u8), ctx).unwrap();
+            let again = mipmapped
+                .mipmapped(Key::of(&3u8), MipFiltering::LinearLight, ctx)
+                .unwrap();
             assert_eq!(*again.to_gpu_texture(ctx).unwrap(), *texture);
 
             // Already on the GPU, its pixels are copied into the chain.
             let on_the_gpu = storage_image(ctx);
-            let mipmapped = on_the_gpu.mipmapped(Key::of(&4u8), ctx).unwrap();
+            let mipmapped = on_the_gpu
+                .mipmapped(Key::of(&4u8), MipFiltering::LinearLight, ctx)
+                .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             assert_eq!(
                 texture.mip_level_count(),
@@ -1140,7 +1242,9 @@ mod tests {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
         in_frame(&runtime, &store, 1, |ctx| {
-            let mipmapped = red(1).mipmapped(Key::of(&2u8), ctx).unwrap();
+            let mipmapped = red(1)
+                .mipmapped(Key::of(&2u8), MipFiltering::LinearLight, ctx)
+                .unwrap();
             let texture = mipmapped.to_gpu_texture(ctx).unwrap();
             let written = mipmapped
                 .into_writable(Key::of(&3u8), WriteMode::Update, render_target(), ctx)

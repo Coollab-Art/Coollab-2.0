@@ -11,6 +11,7 @@ use compiler::gpu_helpers::{
     DtnConstantSampler, DtnDepthToImage, DtnFullscreenPass, DtnInitialColorAttachment,
     DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
 };
+use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -72,6 +73,7 @@ fn gbuffer_pass(graph: &mut DataGraph, render_size: OutputPin<DtyImageSize>) -> 
     let mut pass = DtnMeshPass::new(
         include_str!("./gbuffer_vertex.wgsl"),
         include_str!("./gbuffer_fragment.wgsl"),
+        TextureReads::NONE,
     )?;
     pass.label = Some("G-Buffer Pass".into());
     pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
@@ -113,6 +115,7 @@ fn lighting_pass(
     let mut pass = DtnFullscreenPass::new(
         include_str!("./lighting_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
+        TextureReads::All(TextureRead::Data),
     )?;
     pass.label = Some("Lighting Pass".into());
     let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);

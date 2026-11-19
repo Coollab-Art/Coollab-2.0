@@ -7,6 +7,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnDepthToImage, DtnInitialDepthStencilAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
@@ -23,7 +24,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let depth_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.label = Some("Depth-Only Pass".into());
         pass.depth_stencil_state = Some(default_depth_stencil_state(DEPTH_FORMAT));
         pass.set_depth_stencil_attachment(depth_stencil_attachment);

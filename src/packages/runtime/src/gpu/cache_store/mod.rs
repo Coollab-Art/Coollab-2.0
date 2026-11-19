@@ -322,16 +322,18 @@ impl CacheStore {
         })
     }
 
-    /// The pipeline generating `format`'s mipmaps, built once per format.
-    /// Errs on a format it cannot render, which is then not kept.
+    /// The pipeline generating `format`'s mipmaps, each level filtered as
+    /// `conversion` says, built once per format and conversion. Errs on a
+    /// format it cannot render, which is then not kept.
     pub fn mipmap_pipeline(
         &self,
         gpu: &GpuDevice,
         format: wgpu::TextureFormat,
+        conversion: ColorConversion,
     ) -> Result<Arc<MipmapPipeline>> {
-        self.memo(Key::of(&format), || {
+        self.memo(Key::of(&(format, conversion)), || {
             gpu.catch_errors("create the mipmap pipeline", || {
-                MipmapPipeline::new(&gpu.device, format)
+                MipmapPipeline::new(&gpu.device, format, conversion)
             })
         })
     }

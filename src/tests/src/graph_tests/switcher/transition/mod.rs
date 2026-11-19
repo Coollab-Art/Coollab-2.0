@@ -17,6 +17,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{
     DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment, NO_ANISOTROPY,
 };
+use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
@@ -24,8 +25,8 @@ use runtime::operations::prelude::{
     SamplerFilter,
 };
 use runtime::operations::wgpu;
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{Accepts, Encoding};
 use slots::{ClockRole, InheritedRole};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -115,7 +116,13 @@ fn crossfade() -> Result<DataGraph> {
         transition.add_node(attachment)
     };
 
-    let mut pass = DtnFullscreenPass::new(include_str!("./crossfade.wgsl"), FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(
+        include_str!("./crossfade.wgsl"),
+        FORMAT,
+        TextureReads::All(TextureRead::Color(Accepts::only(
+            Encoding::SRGB_U8_STRAIGHT,
+        ))),
+    )?;
     pass.label = Some("Crossfade".into());
     pass.color_attachment.connect(attachment);
     pass.input_pin("t_start")?.connect(from)?;

@@ -1,6 +1,6 @@
-//! The intermediate graph (`IrGraph`): one compilation unit's flat `Vec<IrNode>`
-//! - operations and sources alike, with no distinction between them
-//! (that is `codegen`'s job). It is **terminal**: produced by expansion,
+//! The intermediate graph (`IrGraph`): one compilation unit's flat
+//! `Vec<IrNode>`, operations and sources alike, with no distinction between
+//! them (that is `codegen`'s job). It is **terminal**: produced by expansion,
 //! consumed by codegen, never nested in another graph and never expanded again -
 //! the nestable, editable form is `data_graph::DataGraph`.
 //!
@@ -87,7 +87,7 @@ pub enum IrNode {
     TextMesher(Box<DtnTextMesher>),
     // Boxed: 3 fat IR pins make it much larger than the other variants.
     ResizeImage(Box<DtnResizeImage>),
-    ConvertImageEncoding(Box<DtnConvertImageEncoding>),
+    ConvertImage(Box<DtnConvertImage>),
     Mipmapped(Box<DtnMipmapped>),
     ImageSize(DtnImageSize),
     SplitImageSize(DtnSplitImageSize),
@@ -164,7 +164,7 @@ macro_rules! with_node {
             IrNode::GenerateGlyphAtlas($node) => $body,
             IrNode::TextMesher($node) => $body,
             IrNode::ResizeImage($node) => $body,
-            IrNode::ConvertImageEncoding($node) => $body,
+            IrNode::ConvertImage($node) => $body,
             IrNode::Mipmapped($node) => $body,
             IrNode::ImageSize($node) => $body,
             IrNode::SplitImageSize($node) => $body,
@@ -242,7 +242,7 @@ impl IrNode {
             | IrNode::GenerateGlyphAtlas(_)
             | IrNode::TextMesher(_)
             | IrNode::ResizeImage(_)
-            | IrNode::ConvertImageEncoding(_)
+            | IrNode::ConvertImage(_)
             | IrNode::Mipmapped(_)
             | IrNode::ImageSize(_)
             | IrNode::SplitImageSize(_)

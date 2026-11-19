@@ -1,27 +1,29 @@
 //! Where a unit's images need a mip chain. See `240-Mipmaps Where Read.md`.
 
-use crate::ir::{DtnMipmapped, IrGraph, IrNode, TextureSampling};
+use crate::ir::{BindingSlot, DtnMipmapped, IrGraph, IrNode, TextureSampling};
 use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
-use runtime::operations::prelude::MipmapMode;
+use runtime::operations::prelude::{MipFiltering, MipmapMode};
 use slots::prelude::{EnumValueBridge, Value};
 use utils::Result;
 
 /// Gives one `DtnMipmapped` to each image that some pass reads above level
 /// 0, and binds it in the image's place wherever a pass samples that image -
 /// at level 0 too, so both read one texture rather than the image beside its
-/// mipmapped copy.
+/// mipmapped copy. A pass reading the image as a colour gets levels filtered
+/// in linear light, one reading it as data levels filtered as stored
+/// (`mip_filtering`).
 pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
-    let mut mipmapped_of: Vec<(OutputPinAddress, OutputPinAddress)> = Vec::new();
-    for image in images_read_above_level_zero(graph) {
-        if mipmapped_of.iter().any(|(of, _)| *of == image.address) {
+    let mut mipmapped_of: Vec<((OutputPinAddress, MipFiltering), OutputPinAddress)> = Vec::new();
+    for (image, filtering) in images_read_above_level_zero(graph) {
+        let read = (image.address, filtering);
+        if mipmapped_of.iter().any(|(of, _)| *of == read) {
             continue;
         }
-        let address = image.address;
-        let mut mipmapped = DtnMipmapped::new();
+        let mut mipmapped = DtnMipmapped::new(filtering);
         mipmapped.image.connect(image)?;
-        mipmapped_of.push((address, graph.add_node(mipmapped).into_output_pin().address));
+        mipmapped_of.push((read, graph.add_node(mipmapped).into_output_pin().address));
     }
     for node in &mut graph.nodes {
         let bindings = match node {
@@ -33,8 +35,11 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
             if slot.sampling == TextureSampling::Ignored {
                 continue;
             }
+            let filtering = mip_filtering(slot);
             if let Some(image) = slot.resource.from
-                && let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == image)
+                && let Some((_, mipmapped)) = mipmapped_of
+                    .iter()
+                    .find(|(of, _)| *of == (image, filtering))
             {
                 slot.resource.from = Some(*mipmapped);
             }
@@ -43,8 +48,22 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
     Ok(())
 }
 
-/// The images the passes read above level 0, in the order they bind them.
-fn images_read_above_level_zero(graph: &IrGraph) -> Vec<OutputPin<TypedAtConstruction>> {
+/// How the levels of what `slot` binds are filtered: as a colour when the
+/// pass declares what it accepts there, as stored for data
+/// (`TextureRead::Data`).
+fn mip_filtering(slot: &BindingSlot) -> MipFiltering {
+    if slot.resource.accepts.is_empty() {
+        MipFiltering::AsStored
+    } else {
+        MipFiltering::LinearLight
+    }
+}
+
+/// The images the passes read above level 0, in the order they bind them,
+/// each with how its levels are filtered.
+fn images_read_above_level_zero(
+    graph: &IrGraph,
+) -> Vec<(OutputPin<TypedAtConstruction>, MipFiltering)> {
     let mut images = Vec::new();
     for node in &graph.nodes {
         let bindings = match node {
@@ -73,7 +92,7 @@ fn images_read_above_level_zero(graph: &IrGraph) -> Vec<OutputPin<TypedAtConstru
                 }
             };
             if reads_levels && let Some(image) = slot.resource.producer() {
-                images.push(image);
+                images.push((image, mip_filtering(slot)));
             }
         }
     }

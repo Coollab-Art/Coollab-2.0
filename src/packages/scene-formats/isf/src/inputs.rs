@@ -2,9 +2,10 @@
 //! the declarations of the shared UBO and the ShaderCodeBuilder.
 
 use super::compile::{SHARED_BIND_GROUP, SharedImageEntry};
-use super::interface::value_encoding;
+use super::interface::{image_accepts, value_encoding};
 use super::parse as isf;
 use super::shader_code::{AudioRange, ShaderCodeBuilder};
+use compiler::gpu_helpers::TextureRead;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -65,6 +66,7 @@ pub(super) fn add_isf_image_inputs(
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
                 producer: producer.try_typed::<DtyImage>()?,
+                read: TextureRead::Color(image_accepts()),
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
         }
@@ -173,6 +175,7 @@ fn add_image_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: node,
+        read: TextureRead::Color(image_accepts()),
     });
 
     code_builder.add_texture_2d(name, SHARED_BIND_GROUP);
@@ -237,6 +240,8 @@ fn add_audio_node(
     entries.push(SharedImageEntry {
         name: name.to_owned(),
         producer: graph.add_node(to_image),
+        // An audio spectrum or waveform is numbers, not a colour.
+        read: TextureRead::Data,
     });
     let range = match kind {
         AudioNodeKind::Fft | AudioNodeKind::Volume => AudioRange::ZeroToOne,

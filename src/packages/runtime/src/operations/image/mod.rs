@@ -1,4 +1,4 @@
-mod op_convert_image_encoding;
+mod op_convert_image;
 mod op_decode_image;
 mod op_flat_color_image;
 mod op_image_size;
@@ -6,7 +6,7 @@ mod op_mipmapped;
 mod op_resize_image;
 pub(crate) mod resize;
 
-pub use op_convert_image_encoding::*;
+pub use op_convert_image::*;
 pub use op_decode_image::*;
 pub use op_flat_color_image::*;
 pub use op_image_size::*;

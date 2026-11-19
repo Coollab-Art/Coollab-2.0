@@ -9,6 +9,7 @@ use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
 use compiler::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use slots::prelude::*;
@@ -41,7 +42,7 @@ fn draw(
     values: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
+    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("values")?.connect(values)?;
@@ -55,7 +56,7 @@ fn dispatch_adding_into(
     wgsl: &str,
     values: impl IntoOutputPin,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut pass = DtnAllInOneComputePass::new(wgsl)?;
+    let mut pass = DtnAllInOneComputePass::new(wgsl, TextureReads::NONE)?;
     pass.invocation_count_x
         .connect(graph.add_node(DtnConstant::new(IntegerValue(VALUE_COUNT))));
     pass.input_pin("values")?.connect(values)?;

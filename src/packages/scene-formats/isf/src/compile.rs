@@ -12,6 +12,7 @@ use super::parse as isf;
 use super::pass_nodes::{IsfExpansion, RenderSizeKey, compute_render_size_fields, render_size_key};
 use super::pass_shaders::Passes;
 use super::shader_code::ShaderCodeBuilder;
+use compiler::gpu_helpers::TextureRead;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -187,10 +188,12 @@ impl NamedBuffer {
 /// A shared-group texture binding: the name it binds under in the shader and the
 /// DataNode producing the image (a `DtnParameterDyn` for an ISF INPUT, a `LoadImage` for
 /// an IMPORTED image, a `ColumnsToImage` for audio). `create_pass_nodes`
-/// turns each into a render-pass input pin + `Connection`.
+/// turns each into a render-pass input pin + `Connection`, which reads it as
+/// `read` says.
 pub(super) struct SharedImageEntry {
     pub name: String,
     pub producer: OutputPin<DtyImage>,
+    pub read: TextureRead,
 }
 
 fn has_custom_size((width, height): &RenderSizeKey) -> bool {

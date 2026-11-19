@@ -6,13 +6,14 @@ use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{IndexData, MipmapMode, SamplerFilter},
     wgpu,
 };
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{Accepts, Encoding};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -49,7 +50,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(
+            VERTEX_WGSL,
+            FRAGMENT_WGSL,
+            TextureReads::All(TextureRead::Color(Accepts::only(
+                Encoding::SRGB_U8_STRAIGHT,
+            ))),
+        )?;
         pass.add_color_target(
             "color",
             wgpu::TextureFormat::Rgba8Unorm.into(),

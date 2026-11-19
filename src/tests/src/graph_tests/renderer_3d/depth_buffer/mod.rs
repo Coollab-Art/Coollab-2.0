@@ -10,6 +10,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{
     DtnInitialColorAttachment, DtnInitialDepthStencilAttachment, DtnMeshPass,
 };
@@ -85,7 +86,7 @@ fn triangles_pass(
         graph.add_node(attachment)
     };
 
-    let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+    let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
     pass.label = Some(format!(
         "Depth compare {depth_compare:?}, writes {}",
         match depth_write {

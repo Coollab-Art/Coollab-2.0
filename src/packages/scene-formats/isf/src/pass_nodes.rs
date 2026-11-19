@@ -6,10 +6,13 @@ use super::compile::{
     sampler_binding_name, size_field_name, texture_binding_name,
 };
 use super::dtn_isf_render_size_expression::DtnIsfRenderSizeExpression;
+use super::interface::image_accepts;
 use super::parse as isf;
 use super::pass_shaders::{CompiledPasses, VertexShaders};
 use compiler::data_graph::*;
-use compiler::gpu_helpers::{DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY};
+use compiler::gpu_helpers::{
+    DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY, TextureRead, TextureReads,
+};
 use compiler::image::flat_color_image;
 use compiler::ir::*;
 use compiler::pin::*;
@@ -282,7 +285,12 @@ impl IsfExpansion<'_> {
                 reads.extend(vertex_reads);
                 let entries =
                     buffers.binding_entries(graph, passes, pass_index, &reads, &mut warnings);
-                bindings.extend(layouts.resolve_group_bindings(PER_PASS_BIND_GROUP, entries)?);
+                // A named buffer holds what the passes render: display values.
+                bindings.extend(layouts.resolve_group_bindings(
+                    PER_PASS_BIND_GROUP,
+                    entries,
+                    &TextureReads::All(TextureRead::Color(image_accepts())),
+                )?);
             }
 
             let pipeline = add_pipeline(
@@ -347,6 +355,7 @@ fn add_shared_bindings(
     // sampler; only the named buffers vary. See the sampler TODO in
     // `ISF Extended.md` for exposing this per input.
     let mut linear_sampler = None;
+    let mut reads = Vec::new();
     for entry in shared_image_entries {
         let sampler = *linear_sampler
             .get_or_insert_with(|| graph.add_node(isf_sampler(SamplerFilter::Linear)));
@@ -355,8 +364,9 @@ fn add_shared_bindings(
             entry.producer.into_output_pin(),
         ));
         entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
+        reads.push((texture_binding_name(&entry.name), entry.read.clone()));
     }
-    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries)
+    layouts.resolve_group_bindings(SHARED_BIND_GROUP, entries, &TextureReads::ByName(reads))
 }
 
 /// What each named buffer reads as, as the passes are added in order.

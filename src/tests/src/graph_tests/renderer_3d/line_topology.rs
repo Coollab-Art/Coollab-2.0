@@ -4,6 +4,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::wgpu;
@@ -32,7 +33,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let mesh_pass = {
-        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL)?;
+        let mut pass = DtnMeshPass::new(VERTEX_WGSL, FRAGMENT_WGSL, TextureReads::NONE)?;
         pass.primitive_state.topology = wgpu::PrimitiveTopology::LineStrip;
         pass.add_color_target(
             "color",

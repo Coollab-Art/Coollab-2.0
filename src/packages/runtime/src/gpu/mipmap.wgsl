@@ -3,7 +3,11 @@
 // sampler, whose vendor-specific fraction quantization would make mip contents
 // differ across platforms. The render target is the destination mip level, the
 // bound texture is a single-mip view of the level above it.
-// See `132-Texture Sampling and VVISF Parity.md`.
+// Each level is filtered as `CONVERSION` says (`ColorConversion::flags`): a
+// colour in linear premultiplied light. See
+// `132-Texture Sampling and VVISF Parity.md`.
+
+override CONVERSION: u32 = 0u;
 
 @group(0) @binding(0)
 var source_texture: texture_2d<f32>;
@@ -31,9 +35,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let max_texel = src_dims - vec2<i32>(1);
     let p00 = clamp(vec2<i32>(base), vec2<i32>(0), max_texel);
     let p11 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), max_texel);
-    let c00 = textureLoad(source_texture, p00, 0);
-    let c10 = textureLoad(source_texture, vec2<i32>(p11.x, p00.y), 0);
-    let c01 = textureLoad(source_texture, vec2<i32>(p00.x, p11.y), 0);
-    let c11 = textureLoad(source_texture, p11, 0);
-    return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
+    let c00 = per_texel(textureLoad(source_texture, p00, 0), CONVERSION);
+    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), 0), CONVERSION);
+    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), 0), CONVERSION);
+    let c11 = per_texel(textureLoad(source_texture, p11, 0), CONVERSION);
+    return after_filtering(mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y), CONVERSION);
 }
+
+// `color_conversion.wgsl` follows, appended by `MipmapPipeline::new`.

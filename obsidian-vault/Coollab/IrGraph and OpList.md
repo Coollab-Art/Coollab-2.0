@@ -22,9 +22,6 @@ The everything-is-a-node **`IrGraph`** (the editable [[Runtime]]-graph form) is 
 ## Leftover cleanups
 - An `IrGraph` debug printer (the old `RuntimeGraphDesc` printer was deleted, not replaced).
 
-## Typed operation pins follow-ups (see `87-Typed Operation Pins.md`)
-- Flatten `OpResizeImage` - drop the `behaviour: ResizeBehaviourPins` nesting and put `placement`/`filter` directly on it, the shape `DtnResizeImage` already has. Pairs with the `ResizeTarget`-as-value-pin cleanup above.
-
 ## Construction-model redesign follow-ups (see `105-Graph as Node and Ir Wrapper.md`)
 
 - Typed `.output::<T>("name")` accessor on the graph-node handle (rather than `output_pin_named(name)?.try_typed()?`); only matters once multi-output graph *consumption* exists.

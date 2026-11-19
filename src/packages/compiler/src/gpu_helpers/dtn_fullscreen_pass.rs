@@ -2,7 +2,7 @@ use crate::GlslUniformBlock;
 use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
-use crate::shader_interface::{ShaderInterface, reflect_fragment_outputs};
+use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
@@ -52,7 +52,8 @@ static FULLSCREEN_VERTEX_MODULE: LazyLock<Result<naga::Module>> = LazyLock::new(
 /// DataNode's pins:
 ///
 /// ```ignore
-/// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+/// let reads = TextureReads::ByName(vec![("t_diffuse".into(), TextureRead::Color(accepts))]);
+/// let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm, reads)?;
 /// pass.color_attachment.connect(graph.add_node(color_attachment)?);
 /// pass.input_pin("t_diffuse")?.connect(image)?; // a texture binding
 /// pass.input_pin("brightness")?.connect(value)?; // a UBO field
@@ -92,8 +93,13 @@ impl DtnFullscreenPass {
     /// sampler binding, and uniform-buffer *field* (typed by the reflected
     /// type). Errs on a duplicate input name (e.g. a UBO field shadowing a
     /// binding), which would make `input_pin` lookups ambiguous, or on a shader
-    /// that doesn't write exactly one color output.
-    pub fn new(fragment_wgsl: &str, color_format: wgpu::TextureFormat) -> Result<Self> {
+    /// that doesn't write exactly one color output. `texture_reads` says what
+    /// each texture it samples reads, and errs when one is undeclared.
+    pub fn new(
+        fragment_wgsl: &str,
+        color_format: wgpu::TextureFormat,
+        texture_reads: TextureReads,
+    ) -> Result<Self> {
         let fragment_module = naga::front::wgsl::parse_str(fragment_wgsl)
             .context("the fragment shader does not compile")?;
         verify_writes_a_single_color_output(&fragment_module)?;
@@ -104,6 +110,7 @@ impl DtnFullscreenPass {
                 (&fragment_module, wgpu::ShaderStages::FRAGMENT),
             ],
             Self::DECLARED_PIN_NAMES,
+            texture_reads,
         )?;
 
         Ok(dtn_fullscreen_pass_with_pins!({
@@ -222,12 +229,16 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 mod tests {
     use super::*;
     use crate::data_graph::DataGraph;
-    use crate::gpu_helpers::DtnInitialColorAttachment;
-    use crate::image::DtnLoadImage;
+    use crate::gpu_helpers::{
+        DtnConstantSampler, DtnInitialColorAttachment, NO_ANISOTROPY, TextureRead,
+    };
+    use crate::image::{DtnLoadImage, flat_color_image};
     use crate::test_utils::{codegen_blocking, compile_blocking};
-    use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
-    use slots::Encoding;
+    use runtime::operations::prelude::{
+        MipFiltering, MipmapMode, Operation, SamplerAddressModes, SamplerFilter,
+    };
     use slots::prelude::{ColorValue, NumberValue, PathValue, Vector4Value};
+    use slots::{Accepts, AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
 
     const FRAGMENT_WITH_UBO: &str = r"
 struct Params { brightness: f32, tint: vec4f };
@@ -246,8 +257,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// typed from the shader.
     #[test]
     fn reflects_bindings_and_ubo_fields_into_typed_pins() {
-        let pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+        let pass = DtnFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::All(TextureRead::Data),
+        )
+        .unwrap();
         let names_and_types: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -267,8 +282,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
 
     #[test]
     fn input_pin_with_an_undeclared_name_errs() {
-        let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+        let mut pass = DtnFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::All(TextureRead::Data),
+        )
+        .unwrap();
         assert!(pass.input_pin("undeclared").is_err());
     }
 
@@ -276,8 +295,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
     /// `DataType` check), not at codegen.
     #[test]
     fn wrongly_typed_producer_errs_at_connect_time() {
-        let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+        let mut pass = DtnFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::All(TextureRead::Data),
+        )
+        .unwrap();
         let image_producer =
             OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::IMAGE);
         assert!(
@@ -303,6 +326,7 @@ struct Params { t_diffuse: f32 };
 fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 ",
                 wgpu::TextureFormat::Rgba8Unorm,
+                TextureReads::All(TextureRead::Data),
             )
             .is_err()
         );
@@ -333,8 +357,12 @@ fn main() -> @location(0) vec4f { return vec4f(params.t_diffuse); }
 
         let render_size = graph.test_render_size_parameter();
         let pass = {
-            let mut pass =
-                DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            let mut pass = DtnFullscreenPass::new(
+                FRAGMENT_WITH_UBO,
+                wgpu::TextureFormat::Rgba8Unorm,
+                TextureReads::All(TextureRead::Data),
+            )
+            .unwrap();
             let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
             attachment.size.connect(render_size);
             attachment
@@ -403,8 +431,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 .clear_color
                 .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
             let attachment = graph.add_node(attachment);
-            let mut pass =
-                DtnFullscreenPass::new(&fragment, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+            let mut pass = DtnFullscreenPass::new(
+                &fragment,
+                wgpu::TextureFormat::Rgba8Unorm,
+                TextureReads::All(TextureRead::Data),
+            )
+            .unwrap();
             pass.color_attachment.connect(attachment);
             pass.input_pin("t_image").unwrap().connect(image).unwrap();
             pass.input_pin("s_image").unwrap().connect(sampler).unwrap();
@@ -451,8 +483,12 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     fn unplugged_shader_input_errs_at_add_to_graph() {
         let mut graph = IrGraph::new();
         let render_size = graph.test_render_size_parameter();
-        let mut pass =
-            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm).unwrap();
+        let mut pass = DtnFullscreenPass::new(
+            FRAGMENT_WITH_UBO,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::All(TextureRead::Data),
+        )
+        .unwrap();
         let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
         attachment
@@ -461,5 +497,94 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         pass.color_attachment
             .connect(graph.add_node(attachment).unwrap());
         assert!(graph.add_node(pass).is_err());
+    }
+
+    /// Every texture a shader samples reads what its pass declares: a pass
+    /// declaring none for one, or one for a texture the shader does not
+    /// sample, is refused.
+    #[test]
+    fn a_pass_declares_a_read_for_each_texture_it_samples() {
+        let new = |reads| {
+            DtnFullscreenPass::new(FRAGMENT_WITH_UBO, wgpu::TextureFormat::Rgba8Unorm, reads)
+        };
+        assert!(new(TextureReads::NONE).is_err());
+        let data = |name: &str| (name.to_owned(), TextureRead::Data);
+        assert!(new(TextureReads::ByName(vec![data("t_diffuse")])).is_ok());
+        assert!(
+            new(TextureReads::ByName(vec![
+                data("t_diffuse"),
+                data("t_stale")
+            ]))
+            .is_err()
+        );
+    }
+
+    /// A colour texture is converted to what its pass accepts and its levels
+    /// filtered in linear light, a data one neither: of one flat sRGB image,
+    /// only the texture read as linear light gets a conversion.
+    #[test]
+    fn only_a_texture_read_as_a_colour_is_converted() {
+        let linear = TextureRead::Color(Accepts::only(Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        }));
+        for (read, converts, expected_filtering) in [
+            (linear, true, MipFiltering::LinearLight),
+            (TextureRead::Data, false, MipFiltering::AsStored),
+        ] {
+            let mut graph = DataGraph::new();
+            let render_size = graph.render_size();
+            let image = flat_color_image(&mut graph, render_size, ColorValue::new(1., 0., 0., 1.));
+            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            attachment.size.connect(render_size);
+            attachment
+                .clear_color
+                .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
+            let mut pass = DtnFullscreenPass::new(
+                FRAGMENT_WITH_UBO,
+                wgpu::TextureFormat::Rgba8Unorm,
+                TextureReads::ByName(vec![("t_diffuse".to_owned(), read)]),
+            )
+            .unwrap();
+            pass.color_attachment.connect(graph.add_node(attachment));
+            pass.input_pin("t_diffuse").unwrap().connect(image).unwrap();
+            pass.input_pin("s_diffuse")
+                .unwrap()
+                .connect(graph.add_node(DtnConstantSampler::new(
+                    SamplerFilter::Linear,
+                    MipmapMode::Linear,
+                    NO_ANISOTROPY,
+                    SamplerAddressModes::default(),
+                )))
+                .unwrap();
+            pass.input_pin("brightness")
+                .unwrap()
+                .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+                .unwrap();
+            pass.input_pin("tint")
+                .unwrap()
+                .connect(graph.add_node(DtnConstant::new(Vector4Value(glam::DVec4::ONE))))
+                .unwrap();
+            let pass = graph.add_node(pass);
+            graph.set_output(pass);
+            let module = compile_blocking(Box::new(graph)).unwrap();
+            let has_conversion = module
+                .entry_function()
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)));
+            assert_eq!(has_conversion, converts);
+            let filtering = module
+                .entry_function()
+                .operations
+                .iter()
+                .find_map(|operation| match operation {
+                    Operation::Mipmapped(mipmapped) => Some(mipmapped.filtering),
+                    _ => None,
+                })
+                .unwrap();
+            assert_eq!(filtering, expected_filtering);
+        }
     }
 }

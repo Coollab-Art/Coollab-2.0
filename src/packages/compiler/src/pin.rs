@@ -255,10 +255,9 @@ pub struct InputPin<K: PinKind> {
     /// The encodings each of its simple parts accepts, best first, by its
     /// path (`SlotType::leaves`): the pin itself, at the root, unless it is a
     /// Bundle. The compiler converts what arrives in another; a part listed
-    /// nowhere takes whatever arrives.
-    // TODO(Slots) every image input declares it, a pass's sampled textures
-    // included (reflected, or given to the pass composite), so no shader
-    // decodes what it samples itself (the text and G-buffer passes do).
+    /// nowhere takes whatever arrives. A texture a pass samples always lists
+    /// one, unless its pass declares it data (`TextureReads`).
+    // TODO(Slots) every other image input declares it too.
     pub accepts: Vec<(MemberPath, Accepts)>,
     stored: K::Stored,
 }

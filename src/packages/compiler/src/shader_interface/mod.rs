@@ -10,6 +10,7 @@ mod color_outputs;
 mod interface;
 mod mip_reads;
 mod reflect;
+mod texture_reads;
 mod vertex_attributes;
 
 pub use bind_group_layout::*;
@@ -17,4 +18,6 @@ pub use bind_group_layouts::BindGroupLayouts;
 pub(crate) use color_outputs::ColorOutputs;
 pub(crate) use interface::{ShaderInterface, WrittenBindingKind, data_type_of_binding};
 pub use reflect::*;
+pub(crate) use texture_reads::is_sampled_texture;
+pub use texture_reads::{TextureRead, TextureReads};
 pub(crate) use vertex_attributes::VertexAttributes;

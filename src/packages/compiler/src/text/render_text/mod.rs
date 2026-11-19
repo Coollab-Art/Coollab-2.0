@@ -1,6 +1,7 @@
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
-    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY,
+    DtnConstantSampler, DtnInitialColorAttachment, DtnMeshPass, NO_ANISOTROPY, TextureRead,
+    TextureReads,
 };
 use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
@@ -12,7 +13,7 @@ use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
-use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
+use slots::{Accepts, AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
@@ -80,6 +81,11 @@ impl TypedDataNode for DtnRenderText {
             let mut pass = DtnMeshPass::new(
                 include_str!("./vertex.wgsl"),
                 include_str!("./fragment.wgsl"),
+                // Filtered and tinted as light: the compiler converts it.
+                TextureReads::ByName(vec![(
+                    "t_atlas".to_owned(),
+                    TextureRead::Color(Accepts::only(COLOR_ENCODING)),
+                )]),
             )?;
             pass.label = Some(self.label.unwrap_or_else(|| "Render Text".to_owned()));
             pass.add_color_target(

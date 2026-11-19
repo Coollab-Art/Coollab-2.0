@@ -16,14 +16,19 @@ use runtime::operations::{
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{Encoding, FloatWidth, Produces};
+use slots::{
+    Accepts, AlphaEncoding, ColorAccepts, ColorSpace, Encoding, FloatWidth, NormalizedWidth, Part,
+    Produces,
+};
 use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
 use utils::{Error, Result};
 
-use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{
+    DtnFullscreenPass, DtnInitialColorAttachment, TextureRead, TextureReads,
+};
 use glsl_utils::{
     ForeignGlslFixes, VaryingRewrite, apply_foreign_glsl_fixes, ast, glsl_to_naga_module,
     naga_module_to_wgsl, unshadowed_variables_read,
@@ -262,9 +267,20 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
         .await??;
     // TODO(Shadertoy) debug option to print the graph and surface the output
 
+    // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
+    let texture_reads = TextureReads::All(TextureRead::Color(Accepts::Color(ColorAccepts {
+        spaces: Part::List(vec![ColorSpace::Srgb]),
+        alphas: Part::List(vec![AlphaEncoding::Straight]),
+        widths: Part::List(vec![
+            NormalizedWidth::U8,
+            NormalizedWidth::U16,
+            NormalizedWidth::F16,
+            NormalizedWidth::F32,
+        ]),
+    })));
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.
-    let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT, texture_reads)?;
     pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
         let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(COLOR_FORMAT)?);

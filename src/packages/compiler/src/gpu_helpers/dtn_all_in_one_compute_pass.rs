@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{
-    ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
+    ShaderInterface, TextureReads, WrittenBindingKind, reflect_compute_workgroup_size,
 };
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
@@ -23,7 +23,8 @@ use utils::{Result, internal_error};
 /// consumed.
 ///
 /// ```ignore
-/// let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
+/// let reads = TextureReads::ByName(vec![("t_source".into(), TextureRead::Data)]);
+/// let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL, reads)?;
 /// pass.output_size()?.connect(render_size);
 /// pass.invocation_count_x.connect(width);
 /// pass.set_invocation_count_y(height);
@@ -67,14 +68,16 @@ impl DtnAllInOneComputePass {
     /// becomes a named input pin (typed like `DtnFullscreenPass`'s, a storage
     /// buffer as a `Buffer` of what its array holds), and each binding the shader writes an
     /// output named after it. Errs on a duplicate input name or a shader with
-    /// no single `@compute` entry point.
-    pub fn new(compute_wgsl: &str) -> Result<Self> {
+    /// no single `@compute` entry point. `texture_reads` says what each
+    /// texture it samples reads, and errs when one is undeclared.
+    pub fn new(compute_wgsl: &str, texture_reads: TextureReads) -> Result<Self> {
         let module = naga::front::wgsl::parse_str(compute_wgsl)
             .context("the compute shader does not compile")?;
         let workgroup_size = reflect_compute_workgroup_size(&module)?;
         let (interface, inputs) = ShaderInterface::reflect(
             &[(&module, wgpu::ShaderStages::COMPUTE)],
             Self::DECLARED_PIN_NAMES,
+            texture_reads,
         )?;
         let has_write_only_texture = interface
             .written_bindings()
@@ -257,6 +260,7 @@ fn workgroup_count_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gpu_helpers::TextureRead;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, MipmapMode, SamplerFilter};
@@ -283,7 +287,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     /// what it wrote is the output of the same name.
     #[test]
     fn every_binding_is_a_pin_and_a_written_one_also_an_output() {
-        let pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
+        let pass = DtnAllInOneComputePass::new(
+            COMPUTE_WITH_EVERYTHING,
+            TextureReads::All(TextureRead::Data),
+        )
+        .unwrap();
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -325,7 +333,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     /// `output_size`.
     #[test]
     fn storage_buffers_are_pins_and_only_a_fresh_target_needs_a_size() {
-        let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+        let mut pass =
+            DtnAllInOneComputePass::new(ACCUMULATING, TextureReads::All(TextureRead::Data))
+                .unwrap();
         let inputs: Vec<(&str, DataType)> = pass
             .input_pins()
             .iter()
@@ -355,7 +365,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     #[test]
     fn the_composite_outputs_are_the_expanded_atomics() {
         let mut graph = IrGraph::new();
-        let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+        let mut pass =
+            DtnAllInOneComputePass::new(ACCUMULATING, TextureReads::All(TextureRead::Data))
+                .unwrap();
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
@@ -399,7 +411,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 ";
         let mut graph = IrGraph::new();
-        let mut pass = DtnAllInOneComputePass::new(TWO_GROUPS).unwrap();
+        let mut pass =
+            DtnAllInOneComputePass::new(TWO_GROUPS, TextureReads::All(TextureRead::Data)).unwrap();
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
         let buffer = zeroed_buffer(&mut graph);
@@ -444,7 +457,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 ";
         let written_access = |wire_target: bool| {
             let mut graph = IrGraph::new();
-            let mut pass = DtnAllInOneComputePass::new(FILL).unwrap();
+            let mut pass =
+                DtnAllInOneComputePass::new(FILL, TextureReads::All(TextureRead::Data)).unwrap();
             pass.output_size()
                 .unwrap()
                 .connect(graph.test_render_size_parameter());
@@ -507,7 +521,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     fn an_unwired_read_write_binding_errs() {
         for unwired in ["sums", "accumulated"] {
             let mut graph = IrGraph::new();
-            let mut pass = DtnAllInOneComputePass::new(ACCUMULATING).unwrap();
+            let mut pass =
+                DtnAllInOneComputePass::new(ACCUMULATING, TextureReads::All(TextureRead::Data))
+                    .unwrap();
             pass.invocation_count_x
                 .connect(graph.add_node(DtnConstant::new(IntegerValue(4))));
             let buffer = zeroed_buffer(&mut graph);
@@ -554,7 +570,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         };
 
         let compute_pass = {
-            let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
+            let mut pass = DtnAllInOneComputePass::new(
+                COMPUTE_WITH_EVERYTHING,
+                TextureReads::All(TextureRead::Data),
+            )
+            .unwrap();
             pass.output_size().unwrap().connect(render_size);
             let count = graph.add_node(DtnConstant::new(IntegerValue(64)));
             pass.invocation_count_x.connect(count);
@@ -580,7 +600,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     fn an_unplugged_required_pin_errs() {
         for connect_size in [false, true] {
             let mut graph = IrGraph::new();
-            let mut pass = DtnAllInOneComputePass::new(COMPUTE_WITH_EVERYTHING).unwrap();
+            let mut pass = DtnAllInOneComputePass::new(
+                COMPUTE_WITH_EVERYTHING,
+                TextureReads::All(TextureRead::Data),
+            )
+            .unwrap();
             if connect_size {
                 pass.output_size()
                     .unwrap()

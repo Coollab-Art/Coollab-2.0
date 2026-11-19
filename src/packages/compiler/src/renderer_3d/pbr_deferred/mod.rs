@@ -2,7 +2,7 @@ use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
-    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY,
+    DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureRead, TextureReads,
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{
@@ -25,7 +25,9 @@ use slots::InheritedRole;
 use slots::prelude::{
     ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
 };
-use slots::{AlphaEncoding, ColorSpace, Encoding, FloatWidth, NormalizedWidth};
+use slots::{
+    Accepts, AlphaEncoding, ColorAccepts, ColorSpace, Encoding, FloatWidth, NormalizedWidth, Part,
+};
 use utils::OptionExt;
 use utils::Result;
 
@@ -123,7 +125,10 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         ));
 
         let irradiance_image = {
-            let mut pass = DtnAllInOneComputePass::new(include_str!("./irradiance_compute.wgsl"))?;
+            let mut pass = DtnAllInOneComputePass::new(
+                include_str!("./irradiance_compute.wgsl"),
+                TextureReads::All(TextureRead::Data),
+            )?;
             pass.label = Some("IBL Irradiance Compute".into());
             let irr_size = graph.add_node(DtnConstant::new(ImageSizeValue(utils::ImageSize::new(
                 64, 32,
@@ -161,7 +166,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
         for i in 0..5 {
             let roughness = (i as f64) / 4.0;
-            let mut pass = DtnAllInOneComputePass::new(prefilter_wgsl)?;
+            let mut pass =
+                DtnAllInOneComputePass::new(prefilter_wgsl, TextureReads::All(TextureRead::Data))?;
             pass.label = Some(format!("IBL Prefilter Roughness {roughness:.2}"));
             pass.output_size()?.connect(prefilter_size);
             pass.invocation_count_x.connect(pf_count_x);
@@ -230,6 +236,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let mut pass_template = DtnMeshPass::new(
             include_str!("./gbuffer_vertex.wgsl"),
             include_str!("./gbuffer_fragment.wgsl"),
+            material_texture_reads(&[]),
         )?;
         pass_template.primitive_state = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -373,7 +380,11 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let ssao_frag = include_str!("./ssao_fragment.wgsl")
             .replace("// {SSAO_KERNEL}", &kernel_str)
             .replace("// {SSAO_NOISE}", &noise_str);
-        let mut ssao_pass = DtnFullscreenPass::new(&ssao_frag, wgpu::TextureFormat::R8Unorm)?;
+        let mut ssao_pass = DtnFullscreenPass::new(
+            &ssao_frag,
+            wgpu::TextureFormat::R8Unorm,
+            TextureReads::All(TextureRead::Data),
+        )?;
         ssao_pass.label = Some("SSAO Compute".into());
         ssao_pass
             .input_pin("t_world_position")?
@@ -422,6 +433,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         let mut blur_pass = DtnFullscreenPass::new(
             include_str!("./ssao_blur_fragment.wgsl"),
             wgpu::TextureFormat::R8Unorm,
+            TextureReads::All(TextureRead::Data),
         )?;
         blur_pass.label = Some("SSAO Blur".into());
         blur_pass.input_pin("t_ao")?.connect(ssao_image)?;
@@ -487,8 +499,21 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 .replace("// {LIGHT_EVALUATION}", &light_evaluations);
             let combined_frag = format!("{}\n{}", pbr_funcs, forward_frag);
 
-            let mut forward_template =
-                DtnMeshPass::new(include_str!("./gbuffer_vertex.wgsl"), &combined_frag)?;
+            let mut forward_template = DtnMeshPass::new(
+                include_str!("./gbuffer_vertex.wgsl"),
+                &combined_frag,
+                material_texture_reads(&[
+                    "t_irradiance",
+                    "t_prefiltered_0",
+                    "t_prefiltered_1",
+                    "t_prefiltered_2",
+                    "t_prefiltered_3",
+                    "t_prefiltered_4",
+                    "t_brdf_lut",
+                    "t_ao",
+                    "t_opaque_background",
+                ]),
+            )?;
             forward_template.primitive_state = wgpu::PrimitiveState {
                 topology: wgpu::PrimitiveTopology::TriangleList,
                 polygon_mode: wgpu::PolygonMode::Fill,
@@ -720,8 +745,11 @@ fn skybox_pass(
     eye_pos: OutputPin<DtyVector3>,
     render_skybox: OutputPin<DtyBool>,
 ) -> Result<OutputPin<DtyImage>> {
-    let mut pass =
-        DtnFullscreenPass::new(include_str!("./skybox_fragment.wgsl"), COMPOSITE_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(
+        include_str!("./skybox_fragment.wgsl"),
+        COMPOSITE_FORMAT,
+        TextureReads::All(TextureRead::Data),
+    )?;
     pass.label = Some("Skybox".into());
     pass.input_pin("t_lit")?.connect(lit_image)?;
     pass.input_pin("t_environment")?.connect(env_image)?;
@@ -753,8 +781,11 @@ fn tonemapping_pass(
     render_size: OutputPin<DtyImageSize>,
     linear_image: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<DtyImage>> {
-    let mut pass =
-        DtnFullscreenPass::new(include_str!("./tonemap_fragment.wgsl"), COMPOSITE_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(
+        include_str!("./tonemap_fragment.wgsl"),
+        COMPOSITE_FORMAT,
+        TextureReads::All(TextureRead::Data),
+    )?;
     pass.label = Some("Tonemapping".into());
     pass.input_pin("t_linear")?.connect(linear_image)?;
 
@@ -791,7 +822,11 @@ fn lighting_pass(
         .replace("// {LIGHT_BINDINGS}", &light_bindings)
         .replace("// {LIGHT_EVALUATION}", &light_evaluations);
 
-    let mut pass = DtnFullscreenPass::new(&shader_source, COMPOSITE_FORMAT)?;
+    let mut pass = DtnFullscreenPass::new(
+        &shader_source,
+        COMPOSITE_FORMAT,
+        TextureReads::All(TextureRead::Data),
+    )?;
     pass.label = Some("Lighting".into());
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
@@ -1042,6 +1077,33 @@ impl TextureImages {
         self.images.push((texture.source.clone(), image));
         Ok(image)
     }
+}
+
+/// What a pass drawing a material reads of its textures, and of the `others`
+/// it samples: the base and emissive colours in linear light, the rest as
+/// data.
+// TODO(Color) the IBL maps, the composite and the background are colours too:
+// declared as such, an LDR environment would be decoded rather than read as
+// linear.
+fn material_texture_reads(others: &[&str]) -> TextureReads {
+    let linear = TextureRead::Color(Accepts::Color(ColorAccepts {
+        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+        alphas: Part::List(vec![AlphaEncoding::Straight]),
+        widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+    }));
+    let data = ["t_metallic_roughness", "t_normal", "t_occlusion"]
+        .iter()
+        .chain(others)
+        .map(|name| ((*name).to_owned(), TextureRead::Data));
+    TextureReads::ByName(
+        [
+            ("t_base_color".to_owned(), linear.clone()),
+            ("t_emissive".to_owned(), linear),
+        ]
+        .into_iter()
+        .chain(data)
+        .collect(),
+    )
 }
 
 /// Only the *bytes* differ between an external and an embedded texture; both go

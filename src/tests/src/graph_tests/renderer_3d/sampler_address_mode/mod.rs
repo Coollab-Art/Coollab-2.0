@@ -7,13 +7,14 @@ use crate::Result;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
+use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,
 };
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{Accepts, Encoding};
 use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -52,7 +53,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let fullscreen_pass = {
-        let mut pass = DtnFullscreenPass::new(FRAGMENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass = DtnFullscreenPass::new(
+            FRAGMENT_WGSL,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::All(TextureRead::Color(Accepts::only(
+                Encoding::SRGB_U8_STRAIGHT,
+            ))),
+        )?;
         pass.label = Some("Address Mode".into());
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("t_diffuse")?.connect(image)?;

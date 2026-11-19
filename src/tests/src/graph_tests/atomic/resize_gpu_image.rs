@@ -5,6 +5,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
@@ -26,7 +27,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 .connect(graph.add_node(DtnConstant::new(ColorValue::new(0.0, 0.0, 0.0, 1.0))));
             graph.add_node(attachment)
         };
-        let mut pass = DtnFullscreenPass::new(GRADIENT_WGSL, wgpu::TextureFormat::Rgba8Unorm)?;
+        let mut pass = DtnFullscreenPass::new(
+            GRADIENT_WGSL,
+            wgpu::TextureFormat::Rgba8Unorm,
+            TextureReads::NONE,
+        )?;
         pass.label = Some("gradient".into());
         pass.color_attachment.connect(attachment);
         graph.add_node(pass)

@@ -8,7 +8,9 @@
 
 use super::BindGroupLayouts;
 use super::bind_group_layout::BindGroupLayout;
-use super::{reflect_bind_group_layouts, reflect_ubo_layout_of_binding};
+use super::{
+    TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
+};
 use crate::data_graph::GraphBuilder;
 use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
@@ -33,6 +35,8 @@ pub(crate) struct ShaderInterface {
     /// The bindings the shader writes, in group/binding order: each also has
     /// an input pin, the version the pass consumes.
     written_bindings: Vec<WrittenBinding>,
+    /// What each texture the shader samples reads, as its pass declared.
+    texture_reads: TextureReads,
 }
 
 #[derive(Debug, Clone)]
@@ -125,10 +129,12 @@ impl ShaderInterface {
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass DataNode's own pins) - which
-    /// would make `input_pin` lookups ambiguous.
+    /// would make `input_pin` lookups ambiguous, or on a read declared in
+    /// `texture_reads` for no texture the shader samples.
     pub(crate) fn reflect(
         stages: &[(&naga::Module, wgpu::ShaderStages)],
         reserved_pin_names: &[&str],
+        texture_reads: TextureReads,
     ) -> Result<(Self, Vec<InputPin<TypedAtConstruction>>)> {
         let bind_group_layouts = reflect_bind_group_layouts(stages)?;
 
@@ -168,12 +174,23 @@ impl ShaderInterface {
         }
 
         verify_input_names_are_unique(&inputs, reserved_pin_names)?;
+        let sampled: Vec<&str> = bind_group_layouts
+            .iter()
+            .flat_map(|layout| &layout.entries)
+            .filter(|entry| is_sampled_texture(&entry.entry.ty))
+            .map(|entry| entry.name.as_str())
+            .collect();
+        for name in &sampled {
+            texture_reads.of(name)?;
+        }
+        texture_reads.verify_names(&sampled)?;
 
         Ok((
             Self {
                 bind_group_layouts,
                 ubos,
                 written_bindings,
+                texture_reads,
             },
             inputs,
         ))
@@ -246,7 +263,11 @@ impl ShaderInterface {
                 // An empty group has no layout and binds nothing.
                 continue;
             }
-            bindings.extend(layouts.resolve_group_bindings(group_index as u32, entries)?);
+            bindings.extend(layouts.resolve_group_bindings(
+                group_index as u32,
+                entries,
+                &self.texture_reads,
+            )?);
         }
 
         Ok((layouts, bindings))

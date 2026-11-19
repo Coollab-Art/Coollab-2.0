@@ -93,21 +93,17 @@ fn sample_prefiltered(uv: vec2<f32>, roughness: f32) -> vec3<f32> {
     return mix(color0, color1, lod_frac);
 }
 
-fn srgb_to_linear(srgb: vec3<f32>) -> vec3<f32> {
-    return pow(srgb, vec3<f32>(2.2));
-}
-
 @fragment
 fn main(
     in: VertexOutput,
     @builtin(front_facing) is_front: bool,
 ) -> @location(0) vec4<f32> {
-    let bc_raw = textureSample(t_base_color, s_base_color, in.uv);
-    let bc_tex = vec4<f32>(srgb_to_linear(bc_raw.rgb), bc_raw.a);
+    // The colour textures arrive in linear light, which the compiler converts
+    // them to (`material_texture_reads`).
+    let bc_tex = textureSample(t_base_color, s_base_color, in.uv);
     let mr_tex = textureSample(t_metallic_roughness, s_metallic_roughness, in.uv);
     let nm_tex = textureSample(t_normal, s_normal, in.uv);
-    let em_raw = textureSample(t_emissive, s_emissive, in.uv);
-    let em_tex = vec4<f32>(srgb_to_linear(em_raw.rgb), em_raw.a);
+    let em_tex = textureSample(t_emissive, s_emissive, in.uv);
 
     var albedo_alpha = material.base_color.a * bc_tex.a;
     let is_masked = (material.flags & 2u) != 0u;

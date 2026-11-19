@@ -3,7 +3,7 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-use slots::{AlphaEncoding, ColorSpace, Encoding};
+use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
 use utils::{ImageSize, Rect, Result, internal_error};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
@@ -11,7 +11,7 @@ use wgpu::{
     Device, FilterMode, FragmentState, FrontFace, LoadOp, MultisampleState,
     PipelineCompilationOptions, PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology,
     RenderPipeline, RenderPipelineDescriptor, ShaderStages, StoreOp, TextureFormat,
-    TextureSampleType, TextureView, TextureViewDimension, VertexState, include_wgsl,
+    TextureSampleType, TextureView, TextureViewDimension, VertexState,
 };
 
 /// Where a blit writes and how it samples.
@@ -25,23 +25,68 @@ pub struct BlitSettings {
     pub load: LoadOp<wgpu::Color>,
     /// How to interpolate between source texels.
     pub filter: FilterMode,
-    /// What each texel's colour goes through once sampled.
+    /// What the colours go through.
     pub conversion: ColorConversion,
 }
 
-/// What a blit does to a colour once sampled, in this order: unpremultiply,
-/// decode sRGB to linear, encode linear to sRGB, premultiply. A destination
-/// of an `*Srgb` format encodes in hardware after it. See
-/// `254-Encodings as Contracts.md`.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What a blit, or a mip level's generation, does to colours: `per_texel`
+/// to each texel it reads, then `after_filtering` to the colour it filters
+/// from them. See `254-Encodings as Contracts.md`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct ColorConversion {
+    pub per_texel: ColorSteps,
+    pub after_filtering: ColorSteps,
+}
+
+/// Where colours are filtered: averaging what pixels emit, without the
+/// colour of transparent ones bleeding in. Its width is the formats'.
+const FILTERED_IN: Encoding = Encoding::SdrColor {
+    width: NormalizedWidth::F32,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Premultiplied,
+};
+
+impl ColorConversion {
+    /// From a colour encoded as `from` to one encoded as `to`, each texel
+    /// converted on its own: what a copy of the same size needs.
+    pub fn between(from: &Encoding, to: &Encoding) -> Result<Self> {
+        Ok(Self {
+            per_texel: ColorSteps::between(from, to)?,
+            after_filtering: ColorSteps::default(),
+        })
+    }
+
+    /// From a colour encoded as `from` to one encoded as `to`, filtered in
+    /// linear premultiplied light between the two: what a resampling needs.
+    /// What is not a colour on either side is filtered as it is stored.
+    pub fn filtering_linear_light(from: &Encoding, to: &Encoding) -> Result<Self> {
+        if from.color_space().is_none() && to.color_space().is_none() {
+            return Ok(Self::default());
+        }
+        Ok(Self {
+            per_texel: ColorSteps::between(from, &FILTERED_IN)?,
+            after_filtering: ColorSteps::between(&FILTERED_IN, to)?,
+        })
+    }
+
+    /// `per_texel`'s flags in the low four bits, `after_filtering`'s in the
+    /// next four, as the shaders read them (`color_conversion.wgsl`).
+    pub(crate) fn flags(self) -> u32 {
+        self.per_texel.flags() | self.after_filtering.flags() << 4
+    }
+}
+
+/// What is done to a colour, in this order: unpremultiply, decode sRGB to
+/// linear, encode linear to sRGB, premultiply.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ColorSteps {
     pub unpremultiply: bool,
     pub decode_srgb: bool,
     pub encode_srgb: bool,
     pub premultiply: bool,
 }
 
-impl ColorConversion {
+impl ColorSteps {
     /// From a colour encoded as `from` to one encoded as `to`: their spaces
     /// and alphas, their widths left to the formats. Errs for what is not a
     /// colour.
@@ -162,7 +207,16 @@ impl TextureBlitter {
             immediate_size: 0,
         });
 
-        let shader = device.create_shader_module(include_wgsl!("blit.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("blit.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("blit.wgsl"),
+                    include_str!("../color_conversion.wgsl")
+                )
+                .into(),
+            ),
+        });
 
         let make_pipeline = |entry_point: &str| {
             device.create_render_pipeline(&RenderPipelineDescriptor {

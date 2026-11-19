@@ -1,4 +1,5 @@
 use crate::gpu::cache_store::PooledTexture;
+use crate::gpu::texture_blitter::ColorConversion;
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
@@ -6,7 +7,7 @@ use wgpu::{
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
     FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
     PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, ShaderStages,
-    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension, VertexState, include_wgsl,
+    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension, VertexState,
 };
 
 /// How many mip levels a texture of `size` has down to 1x1.
@@ -19,7 +20,8 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     .max_mips(wgpu::TextureDimension::D2)
 }
 
-/// Generates a texture's mipmaps for one format. See
+/// Generates a texture's mipmaps for one format, each level filtered as its
+/// conversion says. See
 /// `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
 pub struct MipmapPipeline {
     pipeline: RenderPipeline,
@@ -27,7 +29,7 @@ pub struct MipmapPipeline {
 }
 
 impl MipmapPipeline {
-    pub fn new(device: &Device, format: TextureFormat) -> Self {
+    pub fn new(device: &Device, format: TextureFormat, conversion: ColorConversion) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("MipmapPipeline::bind_group_layout"),
             entries: &[BindGroupLayoutEntry {
@@ -50,7 +52,16 @@ impl MipmapPipeline {
             immediate_size: 0,
         });
 
-        let shader = device.create_shader_module(include_wgsl!("mipmap.wgsl"));
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("mipmap.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(
+                concat!(
+                    include_str!("mipmap.wgsl"),
+                    include_str!("color_conversion.wgsl")
+                )
+                .into(),
+            ),
+        });
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("MipmapPipeline::pipeline"),
             layout: Some(&pipeline_layout),
@@ -71,7 +82,10 @@ impl MipmapPipeline {
             fragment: Some(FragmentState {
                 module: &shader,
                 entry_point: Some("fs_main"),
-                compilation_options: PipelineCompilationOptions::default(),
+                compilation_options: PipelineCompilationOptions {
+                    constants: &[("CONVERSION", f64::from(conversion.flags()))],
+                    ..PipelineCompilationOptions::default()
+                },
                 targets: &[Some(ColorTargetState {
                     format,
                     blend: None,

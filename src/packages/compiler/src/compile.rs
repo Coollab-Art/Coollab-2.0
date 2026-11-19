@@ -3,19 +3,21 @@
 
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::insert_conversions;
-use crate::ir::{DtnConstant, DtnConvertImageEncoding, DtnResizeImage, IrGraph, codegen};
+use crate::ir::{DtnConvertImage, IrGraph, codegen};
 use crate::pin::OutputPin;
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizePlacement,
+    DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour,
+    ResizePlacement,
 };
 use slots::{InheritedRole, Role, Shape, SlotType};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
-/// its simple image outputs first fitted, letterboxed, to the render size the
-/// driver gives, then converted to the encoding it asks
-/// (`InheritedRole::OutputEncoding`). Only the root is sized: a scene placed
+/// its simple image outputs fitted, letterboxed, to the render size the
+/// driver gives and converted to the encoding it asks
+/// (`InheritedRole::OutputEncoding`), in one op (`DtnConvertImage::fitted`).
+/// Only the root is sized: a scene placed
 /// in it keeps its own size (`253-Root Fitted to the Render Size.md`).
 /// Errors on a Bundle output holding an image, which is not fitted yet.
 pub async fn compile_root(
@@ -82,7 +84,9 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     }
 }
 
-/// `image` fitted to the render size, in the encoding its driver asks.
+/// `image` fitted to the render size, in the encoding its driver asks: a
+/// conversion alone when it already has that size, nothing when it is in
+/// that encoding too.
 fn fitted_and_encoded(
     graph: &mut DataGraph,
     image: OutputPin<DtyImage>,
@@ -90,27 +94,17 @@ fn fitted_and_encoded(
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
-    // TODO(Color) the fit is a pass-through on most frames, yet its input is
-    // still converted to linear premultiplied and back to the output encoding:
-    // two passes per new frame for nothing. Skip both when the size already
-    // matches, once a profile says they matter.
-    let fitted = {
-        let mut fitted = DtnResizeImage::new();
-        fitted.label = Some("Fit to the render size".into());
-        fitted.image.connect(image);
-        fitted.target_size.connect(graph.render_size());
-        fitted
-            .placement
-            .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
-        fitted
-            .filter
-            .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
-        graph.add_node(fitted)
-    };
-    let mut encoded = DtnConvertImageEncoding::new();
-    encoded.image.connect(fitted);
-    encoded.target.connect(output_encoding);
-    Ok(graph.add_node(encoded))
+    let mut fitted = DtnConvertImage::fitted(
+        graph.render_size(),
+        ResizeBehaviour {
+            placement: ResizePlacement::Fit,
+            filter: InterpolationFilter::Linear,
+        },
+    );
+    fitted.label = Some("Fit to the render size".into());
+    fitted.image.connect(image);
+    fitted.target.connect(output_encoding);
+    Ok(graph.add_node(fitted))
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
@@ -172,7 +166,7 @@ pub(crate) fn verify_signature(
 mod tests {
     use super::*;
     use crate::image::flat_color_image;
-    use crate::ir::{DtnBundle, DtnFlatColorImage};
+    use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage};
     use crate::pin::{NodeIndex, OutputPinAddress, TypedAtConstruction};
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyNumber, Operation};
@@ -181,7 +175,7 @@ mod tests {
     use utils::ImageSize;
 
     /// An image root of its own size is fitted to the render size its
-    /// driver gives: it reads it, into a resize.
+    /// driver gives: it reads it, into a fitted conversion.
     #[test]
     fn an_image_root_is_fitted_to_the_render_size() {
         let unfitted = compile_blocking(Box::new(fixed_size_image())).unwrap();
@@ -194,7 +188,7 @@ mod tests {
                 .entry_function()
                 .operations
                 .iter()
-                .any(|operation| matches!(operation, Operation::ResizeImage(_)))
+                .any(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.target_size.is_some()))
         );
     }
 
@@ -214,12 +208,12 @@ mod tests {
         let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
         let function = module.entry_function();
         assert_eq!(function.outputs.len(), 3);
-        let resizes = function
+        let fits = function
             .operations
             .iter()
-            .filter(|operation| matches!(operation, Operation::ResizeImage(_)))
+            .filter(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.target_size.is_some()))
             .count();
-        assert_eq!(resizes, 2);
+        assert_eq!(fits, 2);
     }
 
     /// A value has no size: it is left as it is, and reads no render size.

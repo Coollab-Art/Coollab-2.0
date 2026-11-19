@@ -11,6 +11,7 @@ use crate::Result;
 use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
+use compiler::gpu_helpers::TextureReads;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{DtyBuffer, DtyVector2, StateId};
@@ -47,7 +48,7 @@ fn advance(
         graph.add_node(previous_positions)
     };
     let advanced_positions = {
-        let mut pass = DtnAllInOneComputePass::new(ADVANCE_WGSL)?;
+        let mut pass = DtnAllInOneComputePass::new(ADVANCE_WGSL, TextureReads::NONE)?;
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(previous_positions)?;
@@ -65,7 +66,7 @@ fn draw(
     positions: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let render_size = graph.render_size();
-    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL)?;
+    let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
     pass.output_size()?.connect(render_size);
     one_invocation_per_pixel(graph, &mut pass, render_size);
     pass.input_pin("positions")?.connect(positions)?;
@@ -83,7 +84,7 @@ fn initial_positions() -> Result<DataGraph> {
         graph.add_node(zeroed)
     };
     let grid = {
-        let mut pass = DtnAllInOneComputePass::new(GRID_WGSL)?;
+        let mut pass = DtnAllInOneComputePass::new(GRID_WGSL, TextureReads::NONE)?;
         pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(PARTICLE_COUNT))));
         pass.input_pin("positions")?.connect(zeroed)?;

@@ -11,14 +11,9 @@ struct BlitParams {
     rect: vec4<f32>,
     // 0 = nearest, 1 = linear.
     filter_mode: u32,
-    // `ColorConversion`'s flags, applied in this order.
+    // `ColorConversion::flags`: what is done to each texel, and after filtering.
     conversion: u32,
 }
-
-const UNPREMULTIPLY: u32 = 1u;
-const DECODE_SRGB: u32 = 2u;
-const ENCODE_SRGB: u32 = 4u;
-const PREMULTIPLY: u32 = 8u;
 
 @group(0) @binding(0)
 var source_texture: texture_2d<f32>;
@@ -43,10 +38,10 @@ fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {
     let max_texel = dims - vec2<i32>(1);
     let p00 = clamp(vec2<i32>(base), vec2<i32>(0), max_texel);
     let p11 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), max_texel);
-    let c00 = textureLoad(source_texture, p00, level);
-    let c10 = textureLoad(source_texture, vec2<i32>(p11.x, p00.y), level);
-    let c01 = textureLoad(source_texture, vec2<i32>(p00.x, p11.y), level);
-    let c11 = textureLoad(source_texture, p11, level);
+    let c00 = per_texel(textureLoad(source_texture, p00, level), params.conversion);
+    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), level), params.conversion);
+    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), level), params.conversion);
+    let c11 = per_texel(textureLoad(source_texture, p11, level), params.conversion);
     return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
@@ -71,7 +66,7 @@ fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(source_texture));
     let texel = clamp(vec2<i32>(floor(uv * vec2<f32>(dims))), vec2<i32>(0), dims - vec2<i32>(1));
-    return textureLoad(source_texture, texel, 0);
+    return per_texel(textureLoad(source_texture, texel, 0), params.conversion);
 }
 
 fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
@@ -87,35 +82,7 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    var color = blit_color(position.xy);
-    if ((params.conversion & UNPREMULTIPLY) != 0u) {
-        color = vec4<f32>(color.rgb / max(color.a, 1e-6), color.a);
-    }
-    if ((params.conversion & DECODE_SRGB) != 0u) {
-        color = vec4<f32>(srgb_to_linear(color.r), srgb_to_linear(color.g), srgb_to_linear(color.b), color.a);
-    }
-    if ((params.conversion & ENCODE_SRGB) != 0u) {
-        color = vec4<f32>(linear_to_srgb(color.r), linear_to_srgb(color.g), linear_to_srgb(color.b), color.a);
-    }
-    if ((params.conversion & PREMULTIPLY) != 0u) {
-        color = vec4<f32>(color.rgb * color.a, color.a);
-    }
-    return color;
+    return after_filtering(blit_color(position.xy), params.conversion);
 }
 
-// A destination of an sRGB format encodes in hardware: decoding first lets the
-// encoding cancel out, keeping sRGB values as they are. See
-// `59-Surface Color Space Handling.md`.
-fn srgb_to_linear(c: f32) -> f32 {
-    if (c <= 0.04045) {
-        return c / 12.92;
-    }
-    return pow((c + 0.055) / 1.055, 2.4);
-}
-
-fn linear_to_srgb(c: f32) -> f32 {
-    if (c <= 0.0031308) {
-        return c * 12.92;
-    }
-    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
-}
+// `color_conversion.wgsl` follows, appended by `TextureBlitter::new`.

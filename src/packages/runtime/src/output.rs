@@ -1,5 +1,4 @@
 use crate::gpu::texture_blitter::{BlitParams, TextureBlitter};
-use crate::gpu::wgpu_context::prefer_non_srgb_surface_format;
 use crate::prelude::*;
 use std::ops::Deref;
 
@@ -29,8 +28,16 @@ pub enum PresentOutcome {
 
 /// Where the runtime sends its rendered frames (window surface, screen, NDI,
 /// future video file...). Each implementation owns whatever resources it
-/// needs to publish a `wgpu::TextureView` of the rendered frame.
+/// needs to publish a `wgpu::TextureView` of the rendered frame. A driver,
+/// like a preview or an export: it renders a root graph asking what it holds
+/// ([`Output::output_encoding`]), and then only copies the frame out.
 pub trait Output: Send + Sync + std::fmt::Debug {
+    /// What the driver presenting to it gives `InheritedRole::OutputEncoding`
+    /// at each render: what it holds, so the compiler converts the frame and
+    /// `present` converts nothing.
+    fn output_encoding(&self) -> Result<Encoding>;
+
+    /// Copies the frame, rendered in [`Self::output_encoding`], out.
     fn present(
         &mut self,
         ctx: &WgpuContext,
@@ -48,9 +55,8 @@ pub struct WindowOutput {
     /// The blit's parameters, rewritten each frame: presenting runs outside
     /// any pull, with no frame or store to upload them through.
     blit_params: wgpu::Buffer,
-    /// An `*Srgb` one encodes in hardware: the preview's sRGB values are
-    /// decoded first, so they come out as they are.
     surface_format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
 }
 
 impl WindowOutput {
@@ -61,12 +67,11 @@ impl WindowOutput {
     pub fn new(ctx: &WgpuContext) -> Result<Self> {
         // The surface half of `WgpuContext` as a type of its own would make this
         // error impossible: see the TODO(GPU) on `WgpuContext`.
-        let surface = ctx
-            .surface
+        let surface_config = ctx
+            .surface_config
             .as_ref()
             .internal_context("a window output needs a GPU context with a surface")?;
-        let swapchain_capabilities = surface.get_capabilities(&ctx.gpu.adapter);
-        let swapchain_format = prefer_non_srgb_surface_format(&swapchain_capabilities.formats)?;
+        let swapchain_format = surface_config.format;
 
         Ok(Self {
             output_blitter: ctx
@@ -86,11 +91,16 @@ impl WindowOutput {
                 },
             )?,
             surface_format: swapchain_format,
+            alpha_mode: surface_config.alpha_mode,
         })
     }
 }
 
 impl Output for WindowOutput {
+    fn output_encoding(&self) -> Result<Encoding> {
+        surface_encoding(self.surface_format, self.alpha_mode)
+    }
+
     #[expect(
         clippy::disallowed_methods,
         reason = "outside any pull, no frame records the upload; the submit below orders it"
@@ -125,10 +135,8 @@ impl Output for WindowOutput {
             // Keeps the UI drawn around the preview.
             load: wgpu::LoadOp::Load,
             filter: wgpu::FilterMode::Linear,
-            conversion: ColorConversion {
-                decode_srgb: self.surface_format.is_srgb(),
-                ..ColorConversion::default()
-            },
+            // The frame is already in `output_encoding`.
+            conversion: ColorConversion::default(),
         };
         ctx.gpu
             .queue
@@ -172,4 +180,49 @@ impl Output for WindowOutput {
         ctx.gpu.queue.present(frame);
         Ok(PresentOutcome::Presented)
     }
+}
+
+/// What a surface of `format`, composited as `alpha_mode` says, holds: what
+/// the frame presented to it is rendered in. Premultiplied, but for a
+/// compositor that multiplies itself: an opaque window ignores alpha, so a
+/// transparent pixel shows black, as if composited over it, rather than its
+/// colour. An `*Srgb` format encodes in hardware, so it is handed linear
+/// light; one of extended range (`Rgba16Float`) holds linear light too.
+fn surface_encoding(
+    format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+) -> Result<Encoding> {
+    use wgpu::TextureFormat;
+    let alpha = match alpha_mode {
+        wgpu::CompositeAlphaMode::PostMultiplied => AlphaEncoding::Straight,
+        wgpu::CompositeAlphaMode::Auto
+        | wgpu::CompositeAlphaMode::Opaque
+        | wgpu::CompositeAlphaMode::PreMultiplied
+        | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
+    };
+    let sdr = |width, space| Encoding::SdrColor {
+        width,
+        space,
+        alpha,
+    };
+    Ok(match format {
+        TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
+            sdr(NormalizedWidth::U8, ColorSpace::Srgb)
+        }
+        // More than 8 bits: rendered in halves, narrowed by the copy.
+        TextureFormat::Rgb10a2Unorm => sdr(NormalizedWidth::F16, ColorSpace::Srgb),
+        TextureFormat::Rgba8UnormSrgb | TextureFormat::Bgra8UnormSrgb => {
+            sdr(NormalizedWidth::F16, ColorSpace::LinearSrgb)
+        }
+        TextureFormat::Rgba16Float => Encoding::Color {
+            width: FloatWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha,
+        },
+        format => {
+            return Err(unsupported_error!(
+                "presenting to a surface of format {format:?}"
+            ));
+        }
+    })
 }

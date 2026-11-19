@@ -1,5 +1,5 @@
 use crate::data_graph::{DataNode, TypedDataNode};
-use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
+use crate::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass, TextureReads};
 use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::MeshData;
@@ -59,6 +59,7 @@ impl TypedDataNode for DtnWireframeRenderer {
         let mut pass_template = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
+            TextureReads::NONE,
         )?;
         pass_template.primitive_state = wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,

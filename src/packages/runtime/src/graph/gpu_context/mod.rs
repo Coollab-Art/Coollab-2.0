@@ -69,14 +69,19 @@ impl FrameContext<'_> {
         Ok(())
     }
 
-    /// No-op for a texture with a single mip level.
-    pub fn generate_mipmaps(&mut self, texture: &PooledTexture) -> Result<()> {
+    /// Each level filtered from the one above as `conversion` says. No-op
+    /// for a texture with a single mip level.
+    pub fn generate_mipmaps(
+        &mut self,
+        texture: &PooledTexture,
+        conversion: ColorConversion,
+    ) -> Result<()> {
         if !texture.has_mip_chain() {
             return Ok(());
         }
         self.frame.count(Counter::MipmapGenerations);
         self.store
-            .mipmap_pipeline(self.gpu, texture.format())?
+            .mipmap_pipeline(self.gpu, texture.format(), conversion)?
             .generate(&self.gpu.device, self.frame, texture);
         Ok(())
     }

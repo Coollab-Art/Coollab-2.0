@@ -6,13 +6,24 @@ use crate::prelude::*;
 pub struct OpMipmapped {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
+    pub filtering: MipFiltering,
+}
+
+/// How each level of a mip chain is filtered from the one above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MipFiltering {
+    /// A colour: in linear premultiplied light, averaging what its pixels
+    /// emit, then stored in the image's encoding.
+    LinearLight,
+    /// The numbers as they are stored: data, a normal map.
+    AsStored,
 }
 
 impl Execute for OpMipmapped {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let key = ctx.output_key(0);
-        let mipmapped = image.mipmapped(key, &mut ctx.frame_context())?;
+        let mipmapped = image.mipmapped(key, self.filtering, &mut ctx.frame_context())?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
     }
 }

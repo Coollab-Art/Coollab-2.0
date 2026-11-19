@@ -5,6 +5,7 @@
 //! GLSL/naga knowledge. See `115-Bind Groups and Layouts as IR Nodes.md`.
 
 use super::bind_group_layout::BindGroupLayout;
+use super::{TextureRead, TextureReads, is_sampled_texture};
 use crate::data_graph::GraphBuilder;
 use crate::ir::{
     BindingSlot, DtnBindGroupLayout, DtnComputePipeline, DtnRenderPipeline, binding_slot,
@@ -13,6 +14,7 @@ use crate::pin::{OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::{
     BindGroupLayoutDesc, BindingAccess, BindingLocation, DtyBindGroupLayout,
 };
+use slots::MemberPath;
 use utils::{Result, internal_error, list_by_similarity};
 
 /// A shader's bind-group interface as added `DtnBindGroupLayout` nodes (one per
@@ -99,11 +101,13 @@ impl BindGroupLayouts {
     /// fills - the name-based twin of codegen's check, which can only say
     /// numbers. Each slot has the access its layout declares, so a binding
     /// the shader writes is an update: a caller that knows its content is
-    /// dead marks it `Overwrite` itself.
+    /// dead marks it `Overwrite` itself. A sampled texture accepts what
+    /// `texture_reads` declares for it, and errs when it declares nothing.
     pub fn resolve_group_bindings(
         &self,
         group_index: u32,
         entries: Vec<(String, OutputPin<TypedAtConstruction>)>,
+        texture_reads: &TextureReads,
     ) -> Result<Vec<BindingSlot>> {
         let Some(Some(group_layout)) = self.layout_nodes.get(group_index as usize) else {
             return Err(internal_error!(
@@ -128,14 +132,20 @@ impl BindGroupLayouts {
                 group_index,
                 binding_index: layout_entry.entry.binding,
             };
-            bindings.push(binding_slot(
+            let mut slot = binding_slot(
                 binding_name,
                 location,
                 access,
                 layout_entry.sampling.clone(),
                 layout_entry.buffer_element,
                 producer,
-            ));
+            );
+            if is_sampled_texture(&layout_entry.entry.ty)
+                && let TextureRead::Color(accepts) = texture_reads.of(&slot.name)?
+            {
+                slot.resource.accepts = vec![(MemberPath::root(), accepts.clone())];
+            }
+            bindings.push(slot);
         }
         for layout_entry in declared {
             if !bindings
@@ -210,7 +220,11 @@ mod tests {
     fn bindings_of_an_undeclared_group_error() {
         let mut graph = DataGraph::new();
         let layouts = two_groups(&mut graph);
-        assert!(layouts.resolve_group_bindings(2, vec![]).is_err());
+        assert!(
+            layouts
+                .resolve_group_bindings(2, vec![], &TextureReads::NONE)
+                .is_err()
+        );
     }
 
     /// Name resolution lives here: an entry name the group doesn't declare
@@ -223,13 +237,21 @@ mod tests {
         let (_, producer) = entry_x(&mut graph);
         assert!(
             layouts
-                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)])
+                .resolve_group_bindings(0, vec![("typo".to_owned(), producer)], &TextureReads::NONE)
                 .is_err()
         );
         // The shader declares "x" but no entry fills it.
-        assert!(layouts.resolve_group_bindings(0, vec![]).is_err());
+        assert!(
+            layouts
+                .resolve_group_bindings(0, vec![], &TextureReads::NONE)
+                .is_err()
+        );
         let entry = entry_x(&mut graph);
-        assert!(layouts.resolve_group_bindings(1, vec![entry]).is_ok());
+        assert!(
+            layouts
+                .resolve_group_bindings(1, vec![entry], &TextureReads::NONE)
+                .is_ok()
+        );
     }
 
     /// An empty group is a `None` hole: no layout IrNode, `has_group` is false,
@@ -261,6 +283,10 @@ mod tests {
             assert!(!pin_names.contains(&"bind_group_layout_1"));
             assert!(pin_names.contains(&"bind_group_layout_2"));
         }
-        assert!(layouts.resolve_group_bindings(1, vec![]).is_err());
+        assert!(
+            layouts
+                .resolve_group_bindings(1, vec![], &TextureReads::NONE)
+                .is_err()
+        );
     }
 }

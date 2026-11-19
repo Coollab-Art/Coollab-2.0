@@ -9,7 +9,7 @@
 
 use crate::data_graph::DataNode;
 use crate::ir::{
-    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode, output_spec,
+    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec,
 };
 use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction,
@@ -276,7 +276,7 @@ fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<Type
         output_spec(&graph.nodes, rewire.from)?.data_type,
     );
     let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(rewire.target)));
-    let mut conversion = DtnConvertImageEncoding::new();
+    let mut conversion = DtnConvertImage::new();
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
     conversion.also_accepted = rewire.also_accepted.clone();
@@ -515,7 +515,7 @@ mod tests {
                 .entry_function()
                 .operations
                 .iter()
-                .any(|operation| matches!(operation, Operation::ConvertImageEncoding(_)));
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)));
             assert_eq!(has_conversion, converts);
         }
     }
@@ -594,7 +594,7 @@ mod tests {
             .entry_function()
             .operations
             .iter()
-            .filter(|operation| matches!(operation, Operation::ConvertImageEncoding(_)))
+            .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
             .count();
         assert_eq!(conversions, 1);
     }

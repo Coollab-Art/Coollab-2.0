@@ -5,6 +5,7 @@
 
 use crate::Result;
 use compiler::data_graph::*;
+use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
@@ -31,6 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut pass = DtnMeshPass::new(
             include_str!("./vertex.wgsl"),
             include_str!("./fragment.wgsl"),
+            TextureReads::NONE,
         )?;
         pass.add_color_target(
             "color",

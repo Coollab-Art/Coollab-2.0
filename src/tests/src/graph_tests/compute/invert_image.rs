@@ -8,9 +8,11 @@ use crate::graph_tests::load_horizontal_pattern;
 use crate::graph_tests::one_invocation_per_pixel;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, DtnConstantSampler, NO_ANISOTROPY};
+use compiler::gpu_helpers::{TextureRead, TextureReads};
 use compiler::ir::*;
 use runtime::operations::prelude::{MipmapMode, SamplerAddressModes, SamplerFilter};
 use slots::prelude::*;
+use slots::{Accepts, Encoding};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -26,7 +28,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     ));
 
     let compute_pass = {
-        let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL)?;
+        let mut pass = DtnAllInOneComputePass::new(
+            COMPUTE_WGSL,
+            TextureReads::All(TextureRead::Color(Accepts::only(
+                Encoding::SRGB_U8_STRAIGHT,
+            ))),
+        )?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         pass.input_pin("t_source")?.connect(image)?;
