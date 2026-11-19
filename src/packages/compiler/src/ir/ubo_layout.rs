@@ -1,5 +1,6 @@
-use crate::uniform_field::glsl_type_of;
-use slots::{Encoding, Role};
+use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
+use runtime::operations::prelude::{DataType, is_convertible};
+use slots::{Encoding, Role, SlotType, TypeKind};
 use utils::{OptionExt, Result, internal_error};
 
 /// The std140 byte layout of a uniform buffer, reflected off the consuming
@@ -20,7 +21,12 @@ pub struct UboField {
     pub name: String,
     /// Byte offset inside the buffer.
     pub offset: u32,
-    /// What the field holds, as reflected from the shader's type (a `float`
+    /// The kind of value its pin takes. Another kind than `encoding`'s where
+    /// a shader has no type for it (a date in a `vec4`, an enum in an `int`):
+    /// `convert_uniform_fields` then inserts the conversion to `encoding`'s
+    /// kind before codegen.
+    pub value_kind: TypeKind,
+    /// What the field stores, as reflected from the shader's type (a `float`
     /// is a `Number`), unless the code declaring it says more
     /// (`UboLayout::declare_field`).
     pub encoding: Encoding,
@@ -29,14 +35,24 @@ pub struct UboField {
     pub role: Option<Role>,
 }
 
+impl UboField {
+    /// The type of the value its pin takes.
+    pub(crate) fn value_type(&self) -> DataType {
+        DataType::Slot(SlotType::single(self.value_kind))
+    }
+}
+
 impl UboLayout {
-    /// Declares that the field `name` holds `encoding`, which reflection
-    /// cannot tell (a `float` holding a time in seconds), playing `role`.
-    /// Errs when the shader stores the field as another GLSL type. See
+    /// Declares that the field `name` takes a `value_kind` stored as
+    /// `encoding`, which reflection cannot tell (a `float` holding a time in
+    /// seconds, a `vec4` holding a date), playing `role`. Errs when the
+    /// shader stores the field as another GLSL type, or when no conversion
+    /// turns a `value_kind` into what `encoding` stores. See
     /// `250-Clock Roles.md`.
     pub fn declare_field(
         &mut self,
         name: &str,
+        value_kind: TypeKind,
         encoding: Encoding,
         role: Option<Role>,
     ) -> Result<()> {
@@ -51,8 +67,79 @@ impl UboLayout {
                 "the field '{name}' is declared a {declared}, but the shader stores a {stored}"
             ));
         }
+        let value_type = DataType::Slot(SlotType::single(value_kind));
+        if value_kind != encoding.kind()
+            && !is_convertible(&value_type, &authoring_data_type_of(encoding))
+        {
+            return Err(internal_error!(
+                "the field '{name}' takes a {value_kind:?}, which converts to no {:?} for its {declared}",
+                encoding.kind()
+            ));
+        }
+        field.value_kind = value_kind;
         field.encoding = encoding;
         field.role = role;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slots::{FloatWidth, IntWidth};
+
+    fn layout_of_a_vec4() -> UboLayout {
+        let encoding = Encoding::Vector4(FloatWidth::F32);
+        UboLayout {
+            size: 16,
+            fields: vec![UboField {
+                name: "a".to_owned(),
+                offset: 0,
+                value_kind: encoding.kind(),
+                encoding,
+                role: None,
+            }],
+        }
+    }
+
+    /// A date has no shader type: a `vec4` stores it, converted to one.
+    #[test]
+    fn a_field_takes_a_kind_its_shader_type_stores_once_converted() {
+        let mut layout = layout_of_a_vec4();
+        layout
+            .declare_field(
+                "a",
+                TypeKind::Date,
+                Encoding::Vector4(FloatWidth::F32),
+                None,
+            )
+            .unwrap();
+        assert_eq!(layout.fields[0].value_type(), DataType::DATE);
+    }
+
+    #[test]
+    fn a_field_refuses_a_kind_nothing_converts() {
+        let mut layout = layout_of_a_vec4();
+        assert!(
+            layout
+                .declare_field(
+                    "a",
+                    TypeKind::Path,
+                    Encoding::Vector4(FloatWidth::F32),
+                    None
+                )
+                .is_err()
+        );
+        assert!(
+            layout
+                .declare_field(
+                    "a",
+                    TypeKind::Integer,
+                    Encoding::Integer(IntWidth::I32),
+                    None
+                )
+                .is_err(),
+            "an int is not a vec4"
+        );
     }
 }

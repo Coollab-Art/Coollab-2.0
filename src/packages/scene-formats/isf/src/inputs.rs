@@ -36,7 +36,6 @@ pub(super) fn add_isf_variable_inputs(
     input_producers: &HashMap<String, OutputPin<TypedAtConstruction>>,
     code_builder: &mut ShaderCodeBuilder,
     uniform_block: &mut GlslUniformBlock,
-    graph: &mut IrGraph,
 ) -> Result<()> {
     for input in isf.header.INPUTS.iter() {
         if !matches!(
@@ -46,7 +45,7 @@ pub(super) fn add_isf_variable_inputs(
                 | isf::InputType::AudioFFT { .. }
         ) {
             let producer = producer_of_input(input_producers, &input.NAME)?;
-            add_value_input(code_builder, input, producer, uniform_block, graph)?;
+            add_value_input(code_builder, input, producer, uniform_block)?;
         }
     }
     Ok(())
@@ -264,19 +263,18 @@ fn add_audio_input(
 }
 
 /// Declares the shader-side UBO field for one non-image ISF input, holding what
-/// its slot accepts, and records the producer feeding it, an enum through an
-/// explicit `DtnConvertTo` to the `int` that holds it.
+/// its slot accepts, and records the producer feeding it.
 /// See `133-ISF Inputs as Boundary Ports.md`.
 fn add_value_input(
     code_builder: &mut ShaderCodeBuilder,
     input: &isf::VariableBlueprint,
     producer: OutputPin<TypedAtConstruction>,
     uniform_block: &mut GlslUniformBlock,
-    graph: &mut IrGraph,
 ) -> Result<()> {
     let encoding = match value_encoding(&input.input_type)
         .with_context(|| format!("input '{}'", input.NAME))?
     {
+        // An `int` stores an enum, which the compiler converts to it.
         Encoding::Enum => Encoding::Integer(IntWidth::I32),
         encoding => encoding,
     };
@@ -295,7 +293,7 @@ fn add_value_input(
     };
     // Recorded under the UBO *field* name it fills (`_coollab_ubo_{NAME}` for
     // overridden types like bool), not the ISF input NAME.
-    uniform_block.add_field(graph, encoding, &ubo_field_name, producer, None)
+    uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }
 
 /// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).

@@ -19,6 +19,10 @@ fn main(
     out.clip_position = vec4f(position, 0.0, 1.0);
     out.uv = uv;
     // Decoded here, once per vertex: the fragment works in linear light.
+    // TODO(Color) a vertex attribute declares no encoding the compiler could
+    // convert the mesher's sRGB colour from (a vertex buffer is bare floats),
+    // and a colour value has no conversion of its space either: once one of
+    // them has, the compiler converts it and this decode goes.
     out.color = vec4f(srgb_to_linear(color.rgb), color.a);
     return out;
 }

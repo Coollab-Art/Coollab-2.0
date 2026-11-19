@@ -157,6 +157,9 @@ fn create_render_size_expressions(
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which no INPUT declares")
                     })
                     .fix("declare it in INPUTS")?;
+                // TODO(Slots) an integer widening into the number the
+                // expression does maths on, a subtype: inserted by the wire
+                // policies once they exist, as every subtype's.
                 let producer = convert_to_if_needed(graph, producer, DataType::NUMBER)
                     .with_context(|| {
                         format!("a pass's WIDTH/HEIGHT reads '${name}', which is not a number")
@@ -178,15 +181,14 @@ impl IsfExpansion<'_> {
         output_render_size_fields: &[(String, RenderSizeKey)],
         fragment_module: &naga::Module,
     ) -> Result<Option<OutputPin<DtyUniformBuffer>>> {
-        // Size fields are declared `vec2` but produced as `ImageSize`: `add_field`
-        // inserts the explicit `ImageSize -> Vec2` convert.
+        // Size fields store a `vec2` but are fed an `ImageSize`, which the
+        // compiler converts (`convert_uniform_fields`).
         let scene_name = self.scene_name;
         for entry in self.shared_image_entries {
             let mut image_size = DtnImageSize::new(entry.producer);
             image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.add_field(
-                self.graph,
                 Encoding::Vector2(FloatWidth::F32),
                 &size_field_name(&entry.name),
                 producer,
@@ -195,7 +197,6 @@ impl IsfExpansion<'_> {
         }
         for buffer in named_buffers {
             uniforms.add_field(
-                self.graph,
                 Encoding::Vector2(FloatWidth::F32),
                 &size_field_name(&buffer.name),
                 self.render_size_expressions[&buffer.size],
@@ -206,7 +207,6 @@ impl IsfExpansion<'_> {
         // field (`determine_passes`).
         for (field, key) in output_render_size_fields {
             uniforms.add_field(
-                self.graph,
                 Encoding::Vector2(FloatWidth::F32),
                 field,
                 self.render_size_expressions[key],

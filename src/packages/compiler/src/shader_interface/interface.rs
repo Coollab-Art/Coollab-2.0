@@ -14,10 +14,9 @@ use super::{
 use crate::data_graph::GraphBuilder;
 use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::Encoding;
+use slots::{Encoding, Role, SlotType, TypeKind};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -150,10 +149,7 @@ impl ShaderInterface {
                 if data_type == DataType::UNIFORM_BUFFER {
                     let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                     for field in &ubo_layout.fields {
-                        inputs.push(InputPin::new_typed(
-                            field.name.clone(),
-                            authoring_data_type_of(field.encoding),
-                        ));
+                        inputs.push(InputPin::new_typed(field.name.clone(), field.value_type()));
                     }
                     ubos.push(UboBinding {
                         group_index,
@@ -196,21 +192,23 @@ impl ShaderInterface {
         ))
     }
 
-    /// Declares what the uniform field `name` holds
+    /// Declares what the uniform field `name` takes and stores
     /// (`UboLayout::declare_field`), and gives its pin of `inputs`,
-    /// not plugged yet, that type.
+    /// not plugged yet, the type it takes.
     pub(crate) fn declare_ubo_field(
         &mut self,
         inputs: &mut [InputPin<TypedAtConstruction>],
         name: &str,
+        value_kind: TypeKind,
         encoding: Encoding,
+        role: Option<Role>,
     ) -> Result<()> {
         let ubo = self
             .ubos
             .iter_mut()
             .find(|ubo| ubo.layout.fields.iter().any(|field| field.name == name))
             .with_internal_context(|| format!("no uniform block has a field '{name}'"))?;
-        ubo.layout.declare_field(name, encoding, None)?;
+        ubo.layout.declare_field(name, value_kind, encoding, role)?;
         let pin = inputs
             .iter_mut()
             .find(|pin| pin.name == name)
@@ -220,7 +218,7 @@ impl ShaderInterface {
                 "the field '{name}' is declared after its pin was plugged"
             ));
         }
-        *pin = InputPin::new_typed(name, authoring_data_type_of(encoding));
+        *pin = InputPin::new_typed(name, DataType::Slot(SlotType::single(value_kind)));
         Ok(())
     }
 

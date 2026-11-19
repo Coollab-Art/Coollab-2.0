@@ -265,13 +265,12 @@ fn build_shader_code(
     let mut uniform_block = GlslUniformBlock::new();
     let mut shared_image_entries = Vec::<SharedImageEntry>::new();
 
-    uniform_block.add_builtins(graph, variables_read, ISF_BUILTINS, &parameters.roles)?;
+    uniform_block.add_builtins(variables_read, ISF_BUILTINS, &parameters.roles)?;
     add_isf_variable_inputs(
         isf,
         &parameters.inputs,
         &mut code_builder,
         &mut uniform_block,
-        graph,
     )?;
 
     add_isf_image_inputs(

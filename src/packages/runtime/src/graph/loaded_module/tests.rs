@@ -9,6 +9,7 @@ use crate::operations::{
 };
 use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
+use crate::operations::{OpUniformBuffer, Uniform};
 use crate::{OpProfiler, OpSample, Runtime, Simulation};
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
@@ -1293,6 +1294,57 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
         assert_eq!(shown, [255, 0, 0, 255]);
         assert!(!simulation.warnings().is_empty());
     }
+}
+
+/// An integer a uniform clamps warns once: the same warning while it keeps
+/// not fitting, though it changes and the op runs again, none once it fits,
+/// and a new one when it no longer does.
+#[test]
+fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
+    let mut pool = Pool::default();
+    let count = variable(&mut pool, "count");
+    let function = Function {
+        operations: vec![Operation::UniformBuffer(OpUniformBuffer {
+            label: None,
+            size_in_bytes: 4,
+            uniforms: vec![Uniform {
+                name: "count".to_owned(),
+                offset_in_bytes: 0,
+                value: UntypedInputPin { from: count },
+                encoding: slots::Encoding::Integer(slots::IntWidth::I32),
+                narrowing: slots::Narrowing::Clamp,
+            }],
+        })],
+        constants: pool.constants,
+        variables_read: pool.variables_read,
+        parameters: BTreeMap::new(),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        variables: vec![],
+        states: BTreeMap::new(),
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module_of(function)).unwrap();
+    let mut blackboard = Blackboard::default();
+    let mut warnings_at = |count: i64| {
+        set_int(&mut blackboard, "count", count);
+        step(&mut runtime, &mut simulation, &mut blackboard);
+        simulation.warnings()
+    };
+    let too_big = i64::from(i32::MAX) + 1;
+
+    let first = warnings_at(too_big);
+    assert_eq!(first.len(), 1);
+    assert!(first[0].to_string().contains(&too_big.to_string()));
+    let again = warnings_at(too_big + 1);
+    assert_eq!(again.len(), 1);
+    assert!(again[0].same_text(&first[0]));
+    assert!(warnings_at(1).is_empty());
+    let after_fitting = warnings_at(too_big + 2);
+    assert!(
+        after_fitting[0]
+            .to_string()
+            .contains(&(too_big + 2).to_string())
+    );
 }
 
 /// A module showing its state 3 `steps_ago` back: an image 1 step deep,

@@ -2,11 +2,14 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
+use std::collections::BTreeMap;
 
 /// One field of a uniform buffer: where its value comes from and the byte
 /// offset the backend computed for it. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct Uniform {
+    /// The field's name in the shader, which a warning names.
+    pub name: String,
     pub offset_in_bytes: u32,
     pub value: UntypedInputPin,
     /// What the shader declared this field as - the encoding the resolved value
@@ -33,8 +36,11 @@ impl Execute for OpUniformBuffer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let mut buffer_data = vec![0u8; self.size_in_bytes as usize];
         let mut scratch = Vec::<u8>::new();
+        let mut altered = Vec::new();
         for uniform in &self.uniforms {
-            uniform.write_bytes(ctx, &mut scratch)?;
+            if let Some(narrowed) = uniform.write_bytes(ctx, &mut scratch)? {
+                altered.push((uniform, narrowed));
+            }
             let start = uniform.offset_in_bytes as usize;
             let end = start + scratch.len();
             buffer_data
@@ -47,6 +53,7 @@ impl Execute for OpUniformBuffer {
                 })?
                 .copy_from_slice(&scratch);
         }
+        warn_of_altered_integers(ctx, altered)?;
         let buffer = ctx.upload_buffer(wgpu::BufferUsages::UNIFORM, &buffer_data)?;
         Ok(ExecuteOutcome::Ready(vec![Data::UniformBuffer(
             UniformBufferData { buffer },
@@ -70,25 +77,81 @@ impl OpTraits for OpUniformBuffer {
 
 impl Uniform {
     /// Clears `out` first. Reuse the same `out` Vec across calls to avoid per-uniform allocations.
-    fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<()> {
+    /// The first integer that did not fit as it is, if one did not.
+    fn write_bytes(&self, ctx: &GpuContext, out: &mut Vec<u8>) -> Result<Option<Narrowed>> {
         out.clear();
         let value = ctx.resolve_value(self.value.from)?;
         write_ubo_bytes((&value).into(), &self.encoding, self.narrowing, out)
     }
 }
 
+/// An integer a uniform field could not hold as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Narrowed {
+    value: i64,
+    written: i64,
+    width: IntWidth,
+    narrowing: Narrowing,
+}
+
+impl Narrowed {
+    fn warning(&self, field_name: &str) -> Error {
+        let Narrowed {
+            value,
+            written,
+            width,
+            narrowing,
+        } = *self;
+        let (min, max) = match width {
+            IntWidth::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
+            IntWidth::U32 => (0, i64::from(u32::MAX)),
+            IntWidth::I64 => (i64::MIN, i64::MAX),
+        };
+        let altered = match narrowing {
+            Narrowing::Wrap => "wrapped",
+            Narrowing::Fold => "folded",
+            Narrowing::Clamp => "clamped",
+        };
+        user_error!("the shader's `{field_name}` cannot hold {value}: it is {altered} to {written}")
+            .fix(format!("keep it between {min} and {max}"))
+    }
+}
+
+/// Warns of each field `altered` names, once: the warning a field got the
+/// first time is given again, unchanged, while its integer keeps not
+/// fitting, so it stays on the output as long as its cause without a new
+/// one each time the op runs (a counter wrapping every frame), and is
+/// forgotten once the integer fits.
+fn warn_of_altered_integers(
+    ctx: &mut GpuContext,
+    altered: Vec<(&Uniform, Narrowed)>,
+) -> Result<()> {
+    ctx.with_op_memory(|warned: &mut BTreeMap<String, Error>, ctx| {
+        warned.retain(|name, _| altered.iter().any(|(uniform, _)| uniform.name == *name));
+        for (uniform, narrowed) in altered {
+            let warning = warned
+                .entry(uniform.name.clone())
+                .or_insert_with(|| narrowed.warning(&uniform.name));
+            ctx.warn(warning.clone());
+        }
+        Ok(())
+    })
+}
+
 /// The one place a 64-bit value narrows to its 32-bit shader encoding: an
 /// integer out of range narrows as `narrowing` says, a wrong kind is our bug.
-/// See `162-Value Widths and Shader Types.md`,
+/// Returns the first integer that did not fit, unless the user does not see
+/// its narrowing (`is_seen`). Only narrows: a value of another kind than its
+/// field stores was converted before it (`convert_uniform_fields`, in the
+/// compiler). See `162-Value Widths and Shader Types.md`,
 /// `118-UBO Field Type Checking.md` and `254-Encodings as Contracts.md`.
 fn write_ubo_bytes(
     value: ValueRef,
     encoding: &Encoding,
     narrowing: Narrowing,
     buffer: &mut Vec<u8>,
-) -> Result<()> {
+) -> Result<Option<Narrowed>> {
     use FloatWidth::F32;
-    use IntWidth::{I32, U32};
     let variant_name = value.variant_name();
     let mismatch = || -> Error {
         internal_error!(
@@ -104,11 +167,8 @@ fn write_ubo_bytes(
         (Encoding::Duration(TimeEncoding::Seconds(F32)), ValueRef::Duration(duration)) => {
             write_floats(buffer, [duration.in_seconds_f64()]);
         }
-        (Encoding::Integer(I32), ValueRef::Integer(value)) => {
-            write_ints(buffer, [value.0], |value| narrowing.to_i32(value));
-        }
-        (Encoding::Integer(U32), ValueRef::Integer(value)) => {
-            write_ints(buffer, [value.0], |value| narrowing.to_u32(value));
+        (Encoding::Integer(width), ValueRef::Integer(value)) => {
+            return write_ints(buffer, [value.0], *width, narrowing);
         }
         (Encoding::Color { width: F32, .. }, ValueRef::Color(color))
         | (
@@ -139,23 +199,14 @@ fn write_ubo_bytes(
         (Encoding::Vector4(F32), ValueRef::Vector4(value)) => {
             write_floats(buffer, value.0.to_array())
         }
-        (Encoding::IntVector2(I32), ValueRef::IntVector2(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_i32(value));
+        (Encoding::IntVector2(width), ValueRef::IntVector2(value)) => {
+            return write_ints(buffer, value.0.to_array(), *width, narrowing);
         }
-        (Encoding::IntVector3(I32), ValueRef::IntVector3(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_i32(value));
+        (Encoding::IntVector3(width), ValueRef::IntVector3(value)) => {
+            return write_ints(buffer, value.0.to_array(), *width, narrowing);
         }
-        (Encoding::IntVector4(I32), ValueRef::IntVector4(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_i32(value));
-        }
-        (Encoding::IntVector2(U32), ValueRef::IntVector2(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_u32(value));
-        }
-        (Encoding::IntVector3(U32), ValueRef::IntVector3(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_u32(value));
-        }
-        (Encoding::IntVector4(U32), ValueRef::IntVector4(value)) => {
-            write_ints(buffer, value.0.to_array(), |value| narrowing.to_u32(value));
+        (Encoding::IntVector4(width), ValueRef::IntVector4(value)) => {
+            return write_ints(buffer, value.0.to_array(), *width, narrowing);
         }
         (Encoding::Matrix3(F32), ValueRef::Matrix3(value)) => {
             // std140 mat3: 3 columns, each a vec3 padded to a 16-byte boundary.
@@ -171,7 +222,7 @@ fn write_ubo_bytes(
         }
         _ => return Err(mismatch()),
     }
-    Ok(())
+    Ok(None)
 }
 
 fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
@@ -180,14 +231,50 @@ fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
     }
 }
 
-/// `narrow` gives an `i32` or a `u32`: the signedness the shader declared.
-fn write_ints<const N: usize, T: bytemuck::Pod>(
+/// Writes each component as the `i32` or the `u32` the shader declared.
+/// Returns the first one that did not fit, if the user sees its narrowing.
+fn write_ints<const N: usize>(
     buffer: &mut Vec<u8>,
     components: [i64; N],
-    narrow: impl Fn(i64) -> T,
-) {
+    width: IntWidth,
+    narrowing: Narrowing,
+) -> Result<Option<Narrowed>> {
+    let mut first_altered = None;
     for component in components {
-        buffer.extend_from_slice(bytemuck::bytes_of(&narrow(component)));
+        let written = match width {
+            IntWidth::I32 => {
+                let written = narrowing.to_i32(component);
+                buffer.extend_from_slice(bytemuck::bytes_of(&written));
+                i64::from(written)
+            }
+            IntWidth::U32 => {
+                let written = narrowing.to_u32(component);
+                buffer.extend_from_slice(bytemuck::bytes_of(&written));
+                i64::from(written)
+            }
+            IntWidth::I64 => {
+                return Err(internal_error!("no uniform field holds a 64-bit integer"));
+            }
+        };
+        if written != component && first_altered.is_none() && is_seen(narrowing) {
+            first_altered = Some(Narrowed {
+                value: component,
+                written,
+                width,
+                narrowing,
+            });
+        }
+    }
+    Ok(first_altered)
+}
+
+/// Whether the user sees what narrowing an integer that does not fit
+/// changes: a clamped or a wrapped one is another number, while a folded
+/// seed only has to stay distinct from the others, which it does.
+fn is_seen(narrowing: Narrowing) -> bool {
+    match narrowing {
+        Narrowing::Wrap | Narrowing::Clamp => true,
+        Narrowing::Fold => false,
     }
 }
 
@@ -231,6 +318,30 @@ mod tests {
             bytes(i64::from(i32::MAX) + 1, IntWidth::I32),
             i32::MAX.to_ne_bytes()
         );
+    }
+
+    /// A clamped or wrapped integer is reported with the value it was, a
+    /// folded seed is not: it stays distinct, all a seed asks.
+    #[test]
+    fn an_integer_that_does_not_fit_is_reported_unless_folded() {
+        let narrowed = |value: i64, narrowing| {
+            let mut buffer = Vec::new();
+            write_ubo_bytes(
+                (&Value::IntVector2(IntVector2Value(glam::I64Vec2::new(1, value)))).into(),
+                &Encoding::IntVector2(IntWidth::I32),
+                narrowing,
+                &mut buffer,
+            )
+            .unwrap()
+        };
+        let too_big = i64::from(i32::MAX) + 1;
+        assert_eq!(narrowed(2, Narrowing::Clamp), None);
+        assert_eq!(
+            narrowed(too_big, Narrowing::Clamp).map(|narrowed| narrowed.value),
+            Some(too_big)
+        );
+        assert!(narrowed(too_big, Narrowing::Wrap).is_some());
+        assert_eq!(narrowed(too_big, Narrowing::Fold), None);
     }
 
     /// A colour is written as the 4 floats it holds.

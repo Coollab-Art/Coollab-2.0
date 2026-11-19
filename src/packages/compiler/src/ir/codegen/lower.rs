@@ -131,7 +131,16 @@ impl Lower for DtnUniformBuffer {
             .iter()
             .zip(&self.layout.fields)
             .map(|(pin, field)| {
+                if field.value_kind != field.encoding.kind() {
+                    return Err(internal_error!(
+                        "the uniform field '{}' takes a {:?} it stores as a {:?}, which nothing converted (`convert_uniform_fields`)",
+                        field.name,
+                        field.value_kind,
+                        field.encoding
+                    ));
+                }
                 Ok(Uniform {
+                    name: field.name.clone(),
                     offset_in_bytes: field.offset,
                     value: codegen.lower_untyped_pin(pin)?,
                     encoding: field.encoding,

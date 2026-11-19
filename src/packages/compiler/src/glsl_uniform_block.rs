@@ -4,11 +4,13 @@
 //! its unit playing its role.
 
 use crate::RoleProducers;
-use crate::convert_to_if_needed;
-use crate::ir::{IrGraph, UboLayout, UniformProducers};
+use crate::ir::{UboLayout, UniformProducers};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::uniform_field::{authoring_data_type_of, glsl_type_of};
-use slots::{ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, Role, TimeEncoding};
+use crate::uniform_field::glsl_type_of;
+use slots::{
+    ClockRole, Encoding, FloatWidth, InheritedRole, IntWidth, Role, SlotType, TimeEncoding,
+    TypeKind,
+};
 use std::collections::HashSet;
 use utils::{OptionExt, Result};
 
@@ -73,10 +75,13 @@ pub struct GlslUniformBlock {
     pub fields: Vec<GlslUniformField>,
 }
 
-/// A field of a uniform block: what it holds, as the code declaring it
-/// encodes it, and the producer feeding it.
+/// A field of a uniform block: the value it takes, what it stores, as the
+/// code declaring it encodes it, and the producer feeding it.
 pub struct GlslUniformField {
     pub name: String,
+    /// What `producer` makes, which the compiler converts to `encoding`'s
+    /// kind when they differ (`UboField::value_kind`).
+    pub value_kind: TypeKind,
     pub encoding: Encoding,
     pub role: Option<Role>,
     pub producer: OutputPin<TypedAtConstruction>,
@@ -87,21 +92,31 @@ impl GlslUniformBlock {
         Self::default()
     }
 
-    /// Declares the field `name` and records `producer` feeding it, through an
-    /// explicit `DtnConvertTo` when its type is not the authoring type
-    /// `encoding` is fed by (a date feeding a `vec4`).
+    /// Declares the field `name`, storing `encoding`, and records `producer`
+    /// feeding it a value of its own kind: the compiler converts it to what
+    /// the field stores when that is another kind (a date into a `vec4`, an
+    /// enum into an `int`).
     pub fn add_field(
         &mut self,
-        graph: &mut IrGraph,
         encoding: Encoding,
         name: &str,
         producer: impl IntoOutputPin,
         role: Option<Role>,
     ) -> Result<()> {
+        let producer = producer.into_output_pin();
+        let data_type = producer.data_type();
+        let value_kind = *data_type
+            .as_slot()
+            .and_then(SlotType::single_kind)
+            .with_internal_context(|| {
+                format!(
+                    "the uniform field '{name}' is fed a {data_type:?}, which is no single value"
+                )
+            })?;
         self.declarations += &format!("{} {name};\n", glsl_type_of(encoding)?);
-        let producer = convert_to_if_needed(graph, producer, authoring_data_type_of(encoding))?;
         self.fields.push(GlslUniformField {
             name: name.to_owned(),
+            value_kind,
             encoding,
             role,
             producer,
@@ -109,13 +124,14 @@ impl GlslUniformBlock {
         Ok(())
     }
 
-    /// The producer of each field, its encoding declared in `layout`, the
-    /// block as reflected from the shader (`UboLayout::declare_field`).
+    /// The producer of each field, what it takes and stores declared in
+    /// `layout`, the block as reflected from the shader
+    /// (`UboLayout::declare_field`).
     pub fn into_producers_declared_in(self, layout: &mut UboLayout) -> Result<UniformProducers> {
         self.fields
             .into_iter()
             .map(|field| {
-                layout.declare_field(&field.name, field.encoding, field.role)?;
+                layout.declare_field(&field.name, field.value_kind, field.encoding, field.role)?;
                 Ok((field.name, field.producer))
             })
             .collect()
@@ -128,7 +144,6 @@ impl GlslUniformBlock {
     /// roles they read (`builtin_roles_read`).
     pub fn add_builtins(
         &mut self,
-        graph: &mut IrGraph,
         variables_read: &HashSet<String>,
         builtins: &[(BuiltinUniform, &str)],
         roles: &RoleProducers,
@@ -144,7 +159,6 @@ impl GlslUniformBlock {
             // Its role decides how an integer narrows into it: a frame
             // index wraps.
             self.add_field(
-                graph,
                 builtin.encoding(),
                 name,
                 producer,
@@ -158,7 +172,7 @@ impl GlslUniformBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::DtnParameterDyn;
+    use crate::ir::{DtnParameterDyn, IrGraph};
     use runtime::operations::prelude::DataType;
 
     const ISF_NAMES: &[(BuiltinUniform, &str)] = &[
@@ -180,7 +194,7 @@ mod tests {
             });
         let mut block = GlslUniformBlock::new();
         block
-            .add_builtins(&mut graph, &variables_read, ISF_NAMES, &roles)
+            .add_builtins(&variables_read, ISF_NAMES, &roles)
             .unwrap();
         block.fields.into_iter().map(|field| field.name).collect()
     }

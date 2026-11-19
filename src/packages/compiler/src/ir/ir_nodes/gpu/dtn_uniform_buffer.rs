@@ -1,9 +1,8 @@
 use crate::data_graph::DataNode;
 use crate::ir::{UboLayout, impl_ir_node};
 use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
-use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::*;
-use utils::Result;
+use utils::{OptionExt, Result};
 
 /// A UBO field name paired with the producer that feeds it. Collected while
 /// building the shader source (before the block is reflected), then wired in by
@@ -12,8 +11,8 @@ pub type UniformProducers = Vec<(String, OutputPin<TypedAtConstruction>)>;
 
 /// A single uniform buffer, which may be shared between several render passes.
 /// Its fields are value pins derived from the reflected shader block (`new`),
-/// each typed from the block's declared GLSL type and **named after the field it
-/// fills**, in field order. Wire each by name
+/// each typed by the value its field takes (`UboField::value_kind`) and
+/// **named after the field it fills**, in field order. Wire each by name
 /// (`ubo.input_pin(NAME)?.connect(producer)`).
 /// See `6-Uniform Buffer as RuntimeNode.md`,
 /// `95-Uniform Buffer Pins and Backend Layout.md`,
@@ -32,15 +31,13 @@ pub struct DtnUniformBuffer {
 
 impl DtnUniformBuffer {
     /// Derives one unconnected value pin per shader-block field, each typed from
-    /// the *reflected layout* (not its future producer), so wiring type-checks
-    /// against the shader's declared uniforms.
+    /// the *layout* (not its future producer), so wiring type-checks against
+    /// the shader's declared uniforms.
     pub fn new(layout: UboLayout) -> Self {
         let pins = layout
             .fields
             .iter()
-            .map(|field| {
-                InputPin::new_typed(field.name.clone(), authoring_data_type_of(field.encoding))
-            })
+            .map(|field| InputPin::new_typed(field.name.clone(), field.value_type()))
             .collect();
         Self {
             label: None,
@@ -50,15 +47,53 @@ impl DtnUniformBuffer {
     }
 
     /// Feeds each producer into the field pin of the same name. Errs when a name
-    /// is unknown or the producer's type differs from the reflected field type -
-    /// it never converts, because **whoever collects a producer inserts the
-    /// explicit convert** (`convert_to_if_needed`), so a
-    /// conversion is always a visible DataNode rather than something a wiring
-    /// loop slips in.
+    /// is unknown or the producer's type differs from the value the field
+    /// takes - it never converts: a field declares the value it takes
+    /// (`UboLayout::declare_field`), and one of another kind than it stores
+    /// is converted by an IrNode `convert_uniform_fields` inserts, so a
+    /// conversion is always visible in the graph rather than something a
+    /// wiring loop slips in.
     pub fn connect_uniforms(&mut self, uniforms: UniformProducers) -> Result<()> {
         for (field_name, producer) in uniforms {
             self.input_pin(&field_name)?.connect(producer)?;
         }
+        Ok(())
+    }
+
+    /// The index and producer of each field whose value is another kind
+    /// than it stores (`UboField::value_kind`). `None` for an unplugged one,
+    /// which codegen refuses.
+    pub(crate) fn fields_to_convert(&self) -> Vec<(usize, Option<OutputPin<TypedAtConstruction>>)> {
+        self.layout
+            .fields
+            .iter()
+            .zip(&self.uniforms)
+            .enumerate()
+            .filter(|(_, (field, _))| field.value_kind != field.encoding.kind())
+            .map(|(index, (_, pin))| (index, pin.producer()))
+            .collect()
+    }
+
+    /// Feeds the field at `index` with `converted`, its value converted to
+    /// the kind it stores, which it takes from now on.
+    pub(crate) fn feed_converted(
+        &mut self,
+        index: usize,
+        converted: OutputPin<TypedAtConstruction>,
+    ) -> Result<()> {
+        let field = self
+            .layout
+            .fields
+            .get_mut(index)
+            .internal_context("a uniform field out of its buffer")?;
+        field.value_kind = field.encoding.kind();
+        let mut pin = InputPin::new_typed(field.name.clone(), field.value_type());
+        pin.connect(converted)?;
+        let replaced = self
+            .uniforms
+            .get_mut(index)
+            .internal_context("a uniform pin out of its buffer")?;
+        *replaced = pin;
         Ok(())
     }
 }
@@ -80,6 +115,7 @@ mod tests {
                 .map(|(name, encoding)| UboField {
                     name: name.to_owned(),
                     offset: 0,
+                    value_kind: encoding.kind(),
                     encoding,
                     role: None,
                 })
@@ -109,8 +145,8 @@ mod tests {
     }
 
     /// A mismatched producer is rejected by the pin's connect-time type check:
-    /// the UBO type-checks but never converts - inserting the convert is the
-    /// collector's job (`convert_to_if_needed`).
+    /// the UBO type-checks but never converts - a field declares the value it
+    /// takes instead (`UboLayout::declare_field`).
     #[test]
     fn mismatched_type_is_rejected() {
         let mut graph = IrGraph::new();

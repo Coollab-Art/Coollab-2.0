@@ -5,6 +5,7 @@ use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
 use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
 use runtime::operations::wgpu;
+use slots::Encoding;
 use slots::prelude::IntegerValue;
 use std::sync::LazyLock;
 use utils::{Error, Result};
@@ -123,16 +124,30 @@ impl DtnFullscreenPass {
         }))
     }
 
-    /// Plugs each field of `block` into its uniform pin, the field's
-    /// encoding declared first (`UboLayout::declare_field`): a
-    /// `float` holding a time in seconds.
+    /// Plugs each field of `block` into its uniform pin, what the field
+    /// takes and stores declared first (`UboLayout::declare_field`): a
+    /// `float` holding a time in seconds, a `vec4` a date.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
         for field in block.fields {
-            self.interface
-                .declare_ubo_field(&mut self.inputs, &field.name, field.encoding)?;
+            self.interface.declare_ubo_field(
+                &mut self.inputs,
+                &field.name,
+                field.value_kind,
+                field.encoding,
+                field.role,
+            )?;
             self.input_pin(&field.name)?.connect(field.producer)?;
         }
         Ok(())
+    }
+
+    /// Declares that the uniform field `name` stores a value of
+    /// `encoding`'s kind as `encoding`, which its reflected type cannot tell
+    /// (a `u32` holding a bool): its pin, not plugged yet, then takes that
+    /// kind.
+    pub fn declare_uniform_field(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+        self.interface
+            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, None)
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

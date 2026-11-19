@@ -143,25 +143,18 @@ fn add_builtin_shadertoy_uniforms(
     // uniform samplerXX iChannel0..3;          // input channel. XX = 2D/Cube
     // uniform float     iSampleRate;           // sound sample rate (i.e., 44100)
 
-    uniform_block.add_builtins(graph, variables_read, SHADERTOY_BUILTINS, roles)?;
+    uniform_block.add_builtins(variables_read, SHADERTOY_BUILTINS, roles)?;
 
     if variables_read.contains("iMouse") {
         let producer = graph.add_node(DtnConstant::new(Vector4Value::new(0., 0., 0., 0.)));
-        uniform_block.add_field(
-            graph,
-            Encoding::Vector4(FloatWidth::F32),
-            "iMouse",
-            producer,
-            None,
-        )?;
+        uniform_block.add_field(Encoding::Vector4(FloatWidth::F32), "iMouse", producer, None)?;
     }
 
     // if contains_keyword(shader_code, "iResolution")
     {
         // Always add iResolution because we need it to flip Y // TODO(Shadertoy) Is this still true ?
-        // The `vec2` field type drives an `ImageSize -> Vec2` convert at wiring.
+        // Its `vec2` stores the `ImageSize`, which the compiler converts.
         uniform_block.add_field(
-            graph,
             Encoding::Vector2(FloatWidth::F32), // TODO(Shadertoy) should be a vec3, with z as the pixel aspect ratio (usually 1)
             "iResolution",
             roles.required::<DtyImageSize>(&InheritedRole::render_size())?,

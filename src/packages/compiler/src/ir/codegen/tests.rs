@@ -1283,12 +1283,14 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             UboField {
                 name: "a".to_owned(),
                 offset: 0,
+                value_kind: TypeKind::Number,
                 encoding: Encoding::Number(FloatWidth::F32),
                 role: None,
             },
             UboField {
                 name: "b".to_owned(),
                 offset: 16,
+                value_kind: TypeKind::Vector4,
                 encoding: Encoding::Vector4(FloatWidth::F32),
                 role: None,
             },
@@ -1333,6 +1335,60 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
         vec![(0, "a"), (16, "b")]
     );
     assert_eq!(uniform_buffer.size_in_bytes, 32);
+}
+
+/// A field taking a date its `vec4` stores is fed through a conversion op
+/// codegen inserts: the uniform write receives the `vec4` it stores.
+#[test]
+fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
+    let mut graph = IrGraph::new();
+    let date = graph.add_node(test_variable("date", DataType::DATE));
+    let mut layout = UboLayout {
+        size: 16,
+        fields: vec![UboField {
+            name: "date".to_owned(),
+            offset: 0,
+            value_kind: TypeKind::Vector4,
+            encoding: Encoding::Vector4(FloatWidth::F32),
+            role: None,
+        }],
+    };
+    layout
+        .declare_field(
+            "date",
+            TypeKind::Date,
+            Encoding::Vector4(FloatWidth::F32),
+            None,
+        )
+        .unwrap();
+    let ubo = {
+        let mut ubo = DtnUniformBuffer::new(layout);
+        ubo.input_pin("date").unwrap().connect(date).unwrap();
+        graph.add_node(ubo)
+    };
+    graph.set_output(ubo);
+
+    let module = codegen_blocking(&graph).unwrap();
+    let operations = &module.entry_function().operations;
+    let convert_index = operations
+        .iter()
+        .position(|op| matches!(op, Operation::Convert(convert) if convert.to == DataType::VECTOR4))
+        .expect("the date is converted to the vec4 its field stores");
+    let uniform = operations
+        .iter()
+        .find_map(|op| match op {
+            Operation::UniformBuffer(uniform_buffer) => uniform_buffer.uniforms.first(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        uniform.value.from,
+        Operand::Op {
+            op: OpIndex(convert_index),
+            output: 0
+        }
+    );
+    assert_eq!(uniform.encoding, Encoding::Vector4(FloatWidth::F32));
 }
 
 /// A math expression reads no ambient state: each `{name}` resolves to a

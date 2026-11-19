@@ -1,4 +1,3 @@
-use crate::convert::convert_to_if_needed;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
@@ -26,7 +25,8 @@ use slots::prelude::{
     ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, ColorAccepts, ColorSpace, Encoding, FloatWidth, NormalizedWidth, Part,
+    Accepts, AlphaEncoding, BoolWidth, ColorAccepts, ColorSpace, Encoding, FloatWidth,
+    NormalizedWidth, Part,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -756,12 +756,8 @@ fn skybox_pass(
     pass.input_pin("s_environment")?.connect(env_sampler)?;
     pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
-    pass.input_pin("render_skybox")?
-        .connect(convert_to_if_needed(
-            graph,
-            render_skybox,
-            DataType::INTEGER,
-        )?)?;
+    pass.declare_uniform_field("render_skybox", Encoding::Bool(BoolWidth::U32))?;
+    pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {
         let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING);

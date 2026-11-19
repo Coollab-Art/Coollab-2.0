@@ -353,6 +353,7 @@ fn ubo_layout_from_struct(
     let fields = members
         .iter()
         .map(|member| {
+            let encoding = reflect_field_encoding(module, member.ty, block_name)?;
             Ok(UboField {
                 role: None,
                 name: member
@@ -360,7 +361,8 @@ fn ubo_layout_from_struct(
                     .clone()
                     .with_context(|| format!("unnamed field in uniform block '{block_name}'"))?,
                 offset: member.offset,
-                encoding: reflect_field_encoding(module, member.ty, block_name)?,
+                value_kind: encoding.kind(),
+                encoding,
             })
         })
         .collect::<Result<Vec<_>>>()?;

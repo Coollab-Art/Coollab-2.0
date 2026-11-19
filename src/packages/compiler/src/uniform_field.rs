@@ -1,7 +1,9 @@
 //! What a shader's uniform field is declared as, from the `Encoding` it
-//! holds: its GLSL type, and the authoring data type that feeds it. The
-//! field holds a 32-bit width, the user wires a 64-bit value; narrowing
-//! between them happens in one place, the runtime's `write_ubo_bytes`. See
+//! stores: its GLSL type, and the authoring data type of that kind. The
+//! field stores a 32-bit width, the user wires a 64-bit value; narrowing
+//! between them happens in one place, the runtime's `write_ubo_bytes`. A
+//! value of a kind no GLSL type holds (a date, an enum) is converted to one
+//! before it (`convert_uniform_fields`). See
 //! `162-Value Widths and Shader Types.md`, `118-UBO Field Type Checking.md` and
 //! `248-Scenes Declare Slots.md`.
 

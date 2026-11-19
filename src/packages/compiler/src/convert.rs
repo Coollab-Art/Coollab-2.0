@@ -1,6 +1,7 @@
 //! Inserting a conversion DataNode when the target type is only known at runtime -
-//! a reflected UBO field's type, an ISF input's. The compile-time counterpart is
-//! `DtnConvertTo::<DtyX>::new` spelled directly. Conversions are always explicit
+//! the kind a uniform field stores, the number an ISF size expression reads.
+//! The compile-time counterpart is `DtnConvertTo::<DtyX>::new` spelled
+//! directly. Conversions are always explicit
 //! DataNodes; nothing here is ever applied implicitly by a `connect`. See
 //! `120-Convert Redesign.md`.
 
@@ -10,7 +11,7 @@ use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
 /// `producer` itself when it already has type `to`, else `convert_to`. What a
-/// caller wiring a producer into a typed slot wants - a UBO field, an ISF input -
+/// caller wiring a producer into a typed pin wants - an ISF size expression's -
 /// since a same-type "conversion" would be a no-op DataNode in the graph.
 pub fn convert_to_if_needed(
     graph: &mut IrGraph,
