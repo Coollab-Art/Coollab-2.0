@@ -237,7 +237,9 @@ impl Signature {
         .flatten()
         {
             if self.input(slot).is_none() {
-                return Err(user_error!("it reads its encoding from `{slot}`, which is not an input"));
+                return Err(user_error!(
+                    "it reads its encoding from `{slot}`, which is not an input"
+                ));
             }
         }
         if let Part::List(alphas) = &colors.alphas {
@@ -259,7 +261,9 @@ impl Signature {
         };
         match self.input(shared) {
             Some(other) if other.slot_type.single_kind() == input.slot_type.single_kind() => Ok(()),
-            Some(_) => Err(user_error!("it shares its encoding with `{shared}`, of another kind")),
+            Some(_) => Err(user_error!(
+                "it shares its encoding with `{shared}`, of another kind"
+            )),
             None => Err(user_error!(
                 "it shares its encoding with `{shared}`, which is not an input"
             )),
@@ -285,17 +289,25 @@ impl Signature {
             }
             Produces::SameAs(slot) | Produces::NamedBy(slot) => vec![slot],
             Produces::AtRuntime => Vec::new(),
-            Produces::Color(ColorProduces { space, alpha, width }) => {
+            Produces::Color(ColorProduces {
+                space,
+                alpha,
+                width,
+            }) => {
                 if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
                     return Err(user_error!("a {kind:?} produces no colour parts"));
                 }
                 if let Produced::Fixed(alpha) = alpha {
                     verify_alpha(&output.slot_type, Some(*alpha))?;
                 }
-                [produced_slot(space), produced_slot(alpha), produced_slot(width)]
-                    .into_iter()
-                    .flatten()
-                    .collect()
+                [
+                    produced_slot(space),
+                    produced_slot(alpha),
+                    produced_slot(width),
+                ]
+                .into_iter()
+                .flatten()
+                .collect()
             }
         };
         match slots.into_iter().find(|slot| self.input(slot).is_none()) {
@@ -709,8 +721,11 @@ mod tests {
         )));
         assert!(signature(vec![time]).verify().is_err());
         let event = SlotType::single(TypeKind::Event);
-        let finished =
-            InputSlotContract::new(id("done"), event, Accepts::List(vec![Encoding::Event(BoolWidth::Native)]));
+        let finished = InputSlotContract::new(
+            id("done"),
+            event,
+            Accepts::List(vec![Encoding::Event(BoolWidth::Native)]),
+        );
         assert!(
             signature(vec![finished.with_role(Role::Finished)])
                 .verify()

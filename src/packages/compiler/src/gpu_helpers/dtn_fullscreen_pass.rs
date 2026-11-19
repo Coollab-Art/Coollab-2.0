@@ -120,11 +120,8 @@ impl DtnFullscreenPass {
     /// `float` holding a time in seconds.
     pub fn connect_uniform_block(&mut self, block: GlslUniformBlock) -> Result<()> {
         for field in block.fields {
-            self.interface.declare_ubo_field(
-                &mut self.inputs,
-                &field.name,
-                field.encoding,
-            )?;
+            self.interface
+                .declare_ubo_field(&mut self.inputs, &field.name, field.encoding)?;
             self.input_pin(&field.name)?.connect(field.producer)?;
         }
         Ok(())
@@ -223,12 +220,12 @@ fn verify_writes_a_single_color_output(fragment_module: &naga::Module) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::Encoding;
     use crate::data_graph::DataGraph;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::test_utils::{codegen_blocking, compile_blocking};
     use runtime::operations::prelude::{MipmapMode, Operation, SamplerFilter};
+    use slots::Encoding;
     use slots::prelude::{ColorValue, NumberValue, PathValue, Vector4Value};
 
     const FRAGMENT_WITH_UBO: &str = r"

@@ -9,14 +9,15 @@ use compiler::{
     BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read,
     connect_role_inputs, declare_parameters, role_input,
 };
+use runtime::encoding_of_format;
 use runtime::operations::{
     Module, UpdateRate,
     prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
-use slots::{ColorSpace, InheritedRole, InputSlot, Interface, Role};
 use slots::{Encoding, FloatWidth, Produces};
+use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
 use std::sync::Arc;
 use tasks::TaskContext;
@@ -116,7 +117,7 @@ fn roles_read(variables_read: &HashSet<String>) -> Vec<InheritedRole> {
 fn interface_of(roles: impl IntoIterator<Item = InheritedRole>) -> Result<Interface> {
     // Shadertoy shaders output display colours, which an 8-bit target
     // stores as they come.
-    let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT, ColorSpace::Srgb)?;
+    let (image_type, encoding) = rendered_image_slot(COLOR_FORMAT)?;
     let mut interface = Interface::image_generator(image_type, Produces::Fixed(encoding))?;
     for role in roles {
         interface.inputs.push(InputSlot::of_inherited_role(role)?);
@@ -266,7 +267,7 @@ async fn compile(shader_code: &str, task: &TaskContext) -> Result<(Module, Vec<E
     let mut pass = DtnFullscreenPass::new(&fragment_wgsl, COLOR_FORMAT)?;
     pass.label = Some(format!("'{scene_name}'"));
     let color_attachment = {
-        let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+        let mut attachment = DtnInitialColorAttachment::new(encoding_of_format(COLOR_FORMAT)?);
         attachment.size.connect(render_size);
         attachment
             .clear_color

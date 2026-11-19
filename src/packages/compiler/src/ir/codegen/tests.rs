@@ -8,8 +8,8 @@ use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue};
 use slots::{
-    Accepts, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface,
-    OutputSlot, OutputSlotContract, Produces, SlotId,
+    Accepts, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth,
+    Interface, OutputSlot, OutputSlotContract, Produces, SlotId,
 };
 use std::num::NonZeroUsize;
 use variables::prelude::VariableId;

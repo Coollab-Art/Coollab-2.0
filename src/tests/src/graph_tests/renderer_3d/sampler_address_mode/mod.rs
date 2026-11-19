@@ -12,9 +12,9 @@ use runtime::operations::{
     prelude::{DtySamplerAddressMode, MipmapMode, SamplerAddressMode, SamplerFilter},
     wgpu,
 };
+use slots::Encoding;
 use slots::prelude::*;
 use variables::prelude::*;
-use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

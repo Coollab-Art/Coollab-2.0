@@ -216,11 +216,21 @@ mod tests {
     #[test]
     fn an_out_of_range_int_is_clamped() {
         let bytes = |value: i64, width| {
-            bytes_of(&Value::Integer(IntegerValue(value)), Encoding::Integer(width)).unwrap()
+            bytes_of(
+                &Value::Integer(IntegerValue(value)),
+                Encoding::Integer(width),
+            )
+            .unwrap()
         };
         assert_eq!(bytes(-1, IntWidth::U32), 0u32.to_ne_bytes());
-        assert_eq!(bytes(i64::from(u32::MAX) + 1, IntWidth::U32), u32::MAX.to_ne_bytes());
-        assert_eq!(bytes(i64::from(i32::MAX) + 1, IntWidth::I32), i32::MAX.to_ne_bytes());
+        assert_eq!(
+            bytes(i64::from(u32::MAX) + 1, IntWidth::U32),
+            u32::MAX.to_ne_bytes()
+        );
+        assert_eq!(
+            bytes(i64::from(i32::MAX) + 1, IntWidth::I32),
+            i32::MAX.to_ne_bytes()
+        );
     }
 
     /// A colour is written as the 4 floats it holds.

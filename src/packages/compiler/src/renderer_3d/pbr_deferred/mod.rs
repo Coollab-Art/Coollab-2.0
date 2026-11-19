@@ -15,6 +15,7 @@ use crate::pin::{
 use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
+use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImage, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3,
     MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
@@ -24,10 +25,9 @@ use slots::InheritedRole;
 use slots::prelude::{
     ColorValue, ImageSizeValue, IntegerValue, NumberValue, PathValue, Vector4Value,
 };
+use slots::{AlphaEncoding, ColorSpace, Encoding, FloatWidth, NormalizedWidth};
 use utils::OptionExt;
 use utils::Result;
-use runtime::encoding_of_format;
-use slots::{AlphaEncoding, ColorSpace, Encoding, FloatWidth, NormalizedWidth};
 
 /// The G-buffer's three targets.
 const ALBEDO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -408,7 +408,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             .input_pin("kernel_size")?
             .connect(kernel_size_val)?;
         let ssao_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
+            let mut initial =
+                DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
             initial.size.connect(render_size);
             initial
                 .clear_color
@@ -455,7 +456,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 SamplerAddressModes::default(),
             )))?;
         let blur_attachment = {
-            let mut initial = DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
+            let mut initial =
+                DtnInitialColorAttachment::new(Encoding::Normalized(NormalizedWidth::U8));
             initial.size.connect(render_size);
             initial
                 .clear_color

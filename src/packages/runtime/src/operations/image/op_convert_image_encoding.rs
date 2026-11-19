@@ -18,7 +18,11 @@ impl Execute for OpConvertImageEncoding {
         let image = ctx.resolve(&self.image)?;
         let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
         let key = ctx.output_key(0);
-        if self.also_accepted.iter().any(|accepted| image.encoding().holds_as(accepted)) {
+        if self
+            .also_accepted
+            .iter()
+            .any(|accepted| image.encoding().holds_as(accepted))
+        {
             return Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]));
         }
         let converted = image.converted_to(&target, key, &mut ctx.frame_context())?;

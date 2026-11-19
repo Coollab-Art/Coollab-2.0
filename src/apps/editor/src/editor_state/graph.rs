@@ -22,8 +22,8 @@ use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
 use runtime::{Clock, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation, seeded_blackboard};
 use scene_format::CallableScenes;
-use slots::{AlphaEncoding, ColorSpace, Encoding, InheritedRole, NormalizedWidth};
 use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
+use slots::{Encoding, InheritedRole};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -395,12 +395,13 @@ impl EditorState {
         let profiler = self.preview_profile.profiler_mut();
         // Once per frame: the render must find what the step made.
         // What egui blends: premultiplied sRGB.
-        let preview_encoding = Encoding::SdrColor {
-            width: NormalizedWidth::U8,
-            space: ColorSpace::Srgb,
-            alpha: AlphaEncoding::Premultiplied,
-        };
-        let roles = role_values(render_size, preview_encoding, runtime::wall_clock_date(), clock);
+        let preview_encoding = Encoding::SRGB_U8_PREMULTIPLIED;
+        let roles = role_values(
+            render_size,
+            preview_encoding,
+            runtime::wall_clock_date(),
+            clock,
+        );
         let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
         let rendered = stepped
             .and_then(|_| runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler)));
@@ -651,7 +652,9 @@ pub(crate) fn role_values(
     clock: Clock,
 ) -> impl Fn(&InheritedRole) -> Result<Value> {
     move |role| match role {
-        InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding))),
+        InheritedRole::OutputEncoding => {
+            Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding)))
+        }
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),

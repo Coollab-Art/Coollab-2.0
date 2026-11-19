@@ -17,13 +17,13 @@ use compiler::shader_interface::BindGroupLayouts;
 use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
 use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_to_if_needed};
 use glsl_utils::naga_module_to_wgsl;
+use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::*;
 use slots::{Encoding, FloatWidth, InheritedRole};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
-use runtime::encoding_of_format;
 
 pub(super) const SHARED_UBO_NAME: &str = "_coollab_SharedUBO";
 
@@ -574,7 +574,8 @@ fn add_render_pass(
     bindings: Vec<BindingSlot>,
 ) -> Result<OutputPin<DtyImage>> {
     let color_attachment = {
-        let mut color_attachment = DtnInitialColorAttachment::new(encoding_of_format(output_format)?);
+        let mut color_attachment =
+            DtnInitialColorAttachment::new(encoding_of_format(output_format)?);
         color_attachment.size.connect(render_size);
         color_attachment
             .clear_color

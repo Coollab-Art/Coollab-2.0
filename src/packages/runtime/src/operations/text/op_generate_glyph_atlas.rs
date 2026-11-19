@@ -63,8 +63,14 @@ impl Execute for OpGenerateGlyphAtlas {
             // Premultiplied, so the filter sampling a glyph's edge mixes in the
             // transparent padding's nothing rather than its black.
             let premultiplied = |[red, green, blue]: [u8; 3], alpha: u8| {
-                let times_alpha = |channel: u8| ((u16::from(channel) * u16::from(alpha) + 127) / 255) as u8;
-                image::Rgba([times_alpha(red), times_alpha(green), times_alpha(blue), alpha])
+                let times_alpha =
+                    |channel: u8| ((u16::from(channel) * u16::from(alpha) + 127) / 255) as u8;
+                image::Rgba([
+                    times_alpha(red),
+                    times_alpha(green),
+                    times_alpha(blue),
+                    alpha,
+                ])
             };
             for (pixel_index, pixel) in pixels.enumerate() {
                 let color = match *pixel {
@@ -108,11 +114,7 @@ impl Execute for OpGenerateGlyphAtlas {
         let atlas_image = ImageData::from_cpu(
             ctx.output_key(0),
             CpuImage(Arc::new(image::DynamicImage::ImageRgba8(atlas))),
-            Encoding::SdrColor {
-                width: NormalizedWidth::U8,
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Premultiplied,
-            },
+            Encoding::SRGB_U8_PREMULTIPLIED,
         );
 
         // In `GlyphAtlasOutputs` field order - the compiler-side struct is the

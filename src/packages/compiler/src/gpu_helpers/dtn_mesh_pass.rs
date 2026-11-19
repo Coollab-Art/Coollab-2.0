@@ -479,11 +479,11 @@ fn verify_vertex_buffers(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::Encoding;
     use crate::gpu_helpers::DtnInitialColorAttachment;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{IndexData, MipmapMode, Operation, SamplerFilter};
+    use slots::Encoding;
     use slots::prelude::{ColorValue, Matrix4Value, NumberValue, PathValue, Vector4Value};
 
     const VERTEX: &str = r"

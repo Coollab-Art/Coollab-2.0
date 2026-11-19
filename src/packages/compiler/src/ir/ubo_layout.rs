@@ -34,7 +34,12 @@ impl UboLayout {
     /// cannot tell (a `float` holding a time in seconds), playing `role`.
     /// Errs when the shader stores the field as another GLSL type. See
     /// `250-Clock Roles.md`.
-    pub fn declare_field(&mut self, name: &str, encoding: Encoding, role: Option<Role>) -> Result<()> {
+    pub fn declare_field(
+        &mut self,
+        name: &str,
+        encoding: Encoding,
+        role: Option<Role>,
+    ) -> Result<()> {
         let field = self
             .fields
             .iter_mut()

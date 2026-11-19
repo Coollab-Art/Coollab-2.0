@@ -8,9 +8,9 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnFullscreenPass, DtnInitialColorAttachment};
 use compiler::ir::*;
 use runtime::operations::{prelude::*, wgpu};
+use slots::Encoding;
 use slots::prelude::*;
 use utils::ImageSize;
-use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

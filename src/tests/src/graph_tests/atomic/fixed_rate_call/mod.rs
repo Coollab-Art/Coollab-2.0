@@ -14,7 +14,8 @@ use runtime::operations::{TickRate, UpdateRate};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
-    ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, Produces, SlotId,
+    ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, OutputSlotContract, Produces,
+    SlotId,
 };
 use std::num::NonZeroUsize;
 

@@ -9,16 +9,12 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::{ColorValue, ValueMetadata};
 use slots::{
-    Accepts, AlphaEncoding, Archetype, ColorAccepts, NormalizedWidth, Part, ArchetypePart, BoolWidth, ColorSpace, Encoding, FloatWidth, InheritedRole,
-    InputSlot, InputSlotContract, Interface, OptionId, OutputSlot, OutputSlotContract, Role,
-    Produces, SlotId, SlotType,
+    Accepts, AlphaEncoding, Archetype, ArchetypePart, BoolWidth, ColorAccepts, ColorSpace,
+    Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
+    OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, SlotId, SlotType,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
-
-/// How a colour uniform holds a colour: the display values a host's picker
-/// gives, as VVISF-GL passes them, sRGB with straight alpha.
-const COLOR_ENCODING: Encoding = ColorValue::ENCODING;
 
 /// What an image input accepts: what a shader reads raw from its texture, as
 /// VVISF-GL uploads it, sRGB with straight alpha, at any width.
@@ -73,8 +69,7 @@ pub(crate) fn interface_of(
             .pop()
             .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
         // ISF shaders output display colours, stored as they come.
-        let (image_type, encoding) =
-            rendered_image_slot(pass_output_format(&last_pass), ColorSpace::Srgb)?;
+        let (image_type, encoding) = rendered_image_slot(pass_output_format(&last_pass))?;
         OutputSlotContract::new(output_id, image_type, Produces::Fixed(encoding))
             .with_role(Role::Archetype(output_part(archetype)))
     };
@@ -186,7 +181,8 @@ pub(super) fn value_encoding(input_type: &isf::InputType) -> Result<Encoding> {
         isf::InputType::Event {} => Encoding::Event(BoolWidth::U32),
         isf::InputType::Long { .. } => Encoding::Enum,
         isf::InputType::Point2D { .. } => Encoding::Vector2(FloatWidth::F32),
-        isf::InputType::Color { .. } => COLOR_ENCODING,
+        // The display values a host's picker gives, as VVISF-GL passes them.
+        isf::InputType::Color { .. } => ColorValue::ENCODING,
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {

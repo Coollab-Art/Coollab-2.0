@@ -421,8 +421,14 @@ mod tests {
         let code = r"float local() { float TIME = 1.; return TIME; }
           void main() { float x = TIMEDELTA + DATE.x; } // FRAMEINDEX";
         let read = unshadowed_variables_read(&ast::parse(code).unwrap());
-        assert!(read.contains("TIMEDELTA") && read.contains("DATE"), "{read:?}");
-        assert!(!read.contains("TIME") && !read.contains("FRAMEINDEX"), "{read:?}");
+        assert!(
+            read.contains("TIMEDELTA") && read.contains("DATE"),
+            "{read:?}"
+        );
+        assert!(
+            !read.contains("TIME") && !read.contains("FRAMEINDEX"),
+            "{read:?}"
+        );
         assert!(!read.contains("x"), "a swizzle is no variable: {read:?}");
     }
 

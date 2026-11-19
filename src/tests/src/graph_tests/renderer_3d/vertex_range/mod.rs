@@ -8,9 +8,9 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::{prelude::DtyInteger, wgpu};
+use slots::Encoding;
 use slots::prelude::*;
 use variables::prelude::*;
-use slots::Encoding;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

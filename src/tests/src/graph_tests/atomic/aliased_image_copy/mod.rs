@@ -27,8 +27,8 @@ use compiler::pin::*;
 use isf::DtnSideBySide;
 use runtime::operations::prelude::{DtyImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
-use slots::prelude::*;
 use slots::Encoding;
+use slots::prelude::*;
 
 pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();

@@ -70,6 +70,10 @@ pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
         TextureFormat::Rgba32Float => srgb(FloatWidth::F32),
         TextureFormat::R8Unorm => Encoding::Normalized(NormalizedWidth::U8),
         TextureFormat::R32Float => Encoding::Number(FloatWidth::F32),
+        TextureFormat::Depth16Unorm => Encoding::Depth(DepthWidth::U16),
+        TextureFormat::Depth32Float | TextureFormat::Depth32FloatStencil8 => {
+            Encoding::Depth(DepthWidth::F32)
+        }
         format => {
             return Err(unsupported_error!("an image stored as {format:?}"));
         }
@@ -410,12 +414,7 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let texture = ctx.acquire_texture(&self.cpu_writable_spec(required, ctx)?)?;
-        write_cpu_pixels(
-            ctx,
-            &texture,
-            cpu,
-            texture_format_of(&self.encoding)?,
-        )?;
+        write_cpu_pixels(ctx, &texture, cpu, texture_format_of(&self.encoding)?)?;
         Ok(ImageData::from_gpu(key, texture, self.encoding))
     }
 
@@ -445,12 +444,7 @@ impl ImageData {
         if let Some(texture) = self.existing_upload(ctx) {
             return Ok(texture);
         }
-        let texture = upload_cpu_pixels(
-            ctx,
-            cpu,
-            texture_format_of(&self.encoding)?,
-            upload_spec,
-        )?;
+        let texture = upload_cpu_pixels(ctx, cpu, texture_format_of(&self.encoding)?, upload_spec)?;
         let key = self.upload_key()?;
         let upload = Arc::new(KeyedOutputs {
             key,
@@ -974,12 +968,20 @@ fn write_cpu_pixels(
             _ => write(image.to_rgba8().as_raw(), 4),
         },
         wgpu::TextureFormat::Rgba16Float => {
-            let halves: Vec<half::f16> = image
-                .to_rgba32f()
-                .as_raw()
-                .iter()
-                .map(|&value| half::f16::from_f32(value))
-                .collect();
+            let halves: Vec<half::f16> = match image {
+                // Straight from 16 bits, with no 32-bit copy in between.
+                image::DynamicImage::ImageRgba16(rgba) => rgba
+                    .as_raw()
+                    .iter()
+                    .map(|&value| half::f16::from_f32(f32::from(value) / f32::from(u16::MAX)))
+                    .collect(),
+                _ => image
+                    .to_rgba32f()
+                    .as_raw()
+                    .iter()
+                    .map(|&value| half::f16::from_f32(value))
+                    .collect(),
+            };
             write(bytemuck::cast_slice(&halves), 8)
         }
         wgpu::TextureFormat::Rgba32Float => match image {
@@ -1155,19 +1157,23 @@ mod tests {
     fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
         let runtime = Runtime::new_headless().unwrap();
         let store = CacheStore::default();
-        let premultiplied = Encoding::SdrColor {
-            width: NormalizedWidth::U8,
-            space: ColorSpace::Srgb,
-            alpha: AlphaEncoding::Premultiplied,
-        };
+        let premultiplied = Encoding::SRGB_U8_PREMULTIPLIED;
         in_frame(&runtime, &store, 1, |ctx| {
-            let image =
-                ImageData::flat_color(Key::of(&1u8), 1., 0., 0., 0.5, ImageSize::new(4, 4).unwrap());
+            let image = ImageData::flat_color(
+                Key::of(&1u8),
+                1.,
+                0.,
+                0.,
+                0.5,
+                ImageSize::new(4, 4).unwrap(),
+            );
             let same = image
                 .converted_to(&Encoding::SRGB_U8_STRAIGHT, Key::of(&2u8), ctx)
                 .unwrap();
             assert_eq!(same.key(), image.key());
-            let converted = image.converted_to(&premultiplied, Key::of(&3u8), ctx).unwrap();
+            let converted = image
+                .converted_to(&premultiplied, Key::of(&3u8), ctx)
+                .unwrap();
             assert_eq!(converted.encoding(), &premultiplied);
             let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
             assert_eq!(alpha, 127);

@@ -4,6 +4,7 @@ use crate::pin::*;
 use crate::shader_interface::{
     ShaderInterface, WrittenBindingKind, reflect_compute_workgroup_size,
 };
+use runtime::encoding_of_format;
 use runtime::operations::prelude::{
     BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, RoundingMode, ShaderStage,
     WriteMode,
@@ -11,7 +12,6 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
-use runtime::encoding_of_format;
 
 /// A whole compute dispatch from just a compute shader, as a composite node: a
 /// blackbox with named, typed pins that appends its IR nodes into the caller's
@@ -257,10 +257,10 @@ fn workgroup_count_for(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::Encoding;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{DtyImage, DtyStorageBuffer, MipmapMode, SamplerFilter};
+    use slots::Encoding;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
 
     const COMPUTE_WITH_EVERYTHING: &str = r"

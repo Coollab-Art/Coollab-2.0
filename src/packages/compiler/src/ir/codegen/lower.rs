@@ -1,13 +1,13 @@
 //! `Lower` for the nodes whose lowering has logic of its own, and for the
 //! sources. The others derive it (`#[data_node(op = OpX)]`).
 
-use slots::Narrowing;
 use super::*;
 use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
+use slots::Narrowing;
 
 impl Lower for DtnRenderPass {
     fn lowers_to(&self) -> LowersTo {

@@ -16,6 +16,7 @@ use crate::val_duration::*;
 use crate::val_enum::*;
 use crate::val_event::*;
 use crate::val_frequency::*;
+use crate::val_image_encoding::*;
 use crate::val_image_size::*;
 use crate::val_int_vector2::*;
 use crate::val_int_vector3::*;
@@ -27,7 +28,6 @@ use crate::val_matrix4::*;
 use crate::val_normalized::*;
 use crate::val_number::*;
 use crate::val_path::*;
-use crate::val_image_encoding::*;
 use crate::val_phase::*;
 use crate::val_position2d::*;
 use crate::val_position3d::*;
@@ -354,9 +354,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Text(_)
         | ValueRef::RichText(_)
         | ValueRef::Path(_)
-        | ValueRef::ImageEncoding(_) => {
-            Err(not_a_number("is not a number"))
-        }
+        | ValueRef::ImageEncoding(_) => Err(not_a_number("is not a number")),
     }
 }
 

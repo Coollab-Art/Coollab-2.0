@@ -24,9 +24,9 @@ use runtime::operations::prelude::{
     SamplerFilter,
 };
 use runtime::operations::wgpu;
+use slots::Encoding;
 use slots::prelude::*;
 use slots::{ClockRole, InheritedRole};
-use slots::Encoding;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 

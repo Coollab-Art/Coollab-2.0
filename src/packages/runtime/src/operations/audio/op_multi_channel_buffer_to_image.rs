@@ -43,11 +43,13 @@ impl Execute for OpMultiChannelBufferToImage {
             .frame
             .write_texture(&texture, &pixel_data, bytes_per_row as u32, size)?;
 
-        Ok(ExecuteOutcome::Ready(vec![Data::Image(ImageData::from_gpu(
-            ctx.output_key(0),
-            texture,
-            Encoding::Number(FloatWidth::F32),
-        ))]))
+        Ok(ExecuteOutcome::Ready(vec![Data::Image(
+            ImageData::from_gpu(
+                ctx.output_key(0),
+                texture,
+                Encoding::Number(FloatWidth::F32),
+            ),
+        )]))
     }
 }
 

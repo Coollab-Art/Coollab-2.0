@@ -5,15 +5,20 @@
 
 use crate::data_graph::DataNode;
 use crate::ir::{DtnConstant, DtnConvertImageEncoding, IrGraph, IrNode};
-use slots::prelude::ImageEncodingValue;
-use crate::pin::{InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, TypedAtConstruction};
-use slots::prelude::ColorValue;
+use crate::pin::{
+    InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec,
+    TypedAtConstruction,
+};
+use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{Encoding, EncodingConversion, Produces, Shape, TypeKind};
+use std::collections::HashMap;
 use utils::{OptionExt, Result, unsupported_error};
 
 /// Inserts the conversions `graph` needs: one before each input receiving a
-/// colour image in an encoding it does not accept.
+/// colour image in an encoding it does not accept, shared by every input
+/// needing the same conversion of the same image.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
+    let mut conversions: HashMap<Rewire, OutputPin<TypedAtConstruction>> = HashMap::new();
     // Only the nodes present before the pass: the conversions it adds accept
     // whatever arrives.
     let original_count = graph.nodes.len();
@@ -30,13 +35,15 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
                 }
             }
         }
-        for (pin_index, Rewire { from, target, also_accepted }) in rewires {
-            let target_pin = graph.add_atomic(DtnConstant::new(ImageEncodingValue(target)));
-            let mut conversion = DtnConvertImageEncoding::new();
-            conversion.image.connect_dyn(from)?;
-            conversion.target.connect(target_pin);
-            conversion.also_accepted = also_accepted;
-            let converted = graph.add_atomic(conversion);
+        for (pin_index, rewire) in rewires {
+            let converted = match conversions.get(&rewire) {
+                Some(converted) => converted.clone(),
+                None => {
+                    let converted = add_conversion(graph, &rewire)?;
+                    conversions.insert(rewire, converted.clone());
+                    converted
+                }
+            };
             let node = graph
                 .nodes
                 .get_mut(consumer)
@@ -45,19 +52,30 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
             let pin = pins
                 .get_mut(pin_index)
                 .internal_context("an input pin out of its node")?;
-            pin.connect_dyn(converted.into_output_pin())?;
+            pin.connect_dyn(converted)?;
         }
     }
     Ok(())
 }
 
 /// A conversion to insert before an input.
+#[derive(PartialEq, Eq, Hash)]
 struct Rewire {
-    from: OutputPin<TypedAtConstruction>,
+    from: OutputPinAddress,
     target: Encoding,
     /// Passed through as they are: an image known only at runtime may already
     /// be in another encoding the input accepts.
     also_accepted: Vec<Encoding>,
+}
+
+fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<TypedAtConstruction>> {
+    let image = OutputPin::new_typed(rewire.from, spec_at(graph, rewire.from)?.data_type);
+    let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(rewire.target)));
+    let mut conversion = DtnConvertImageEncoding::new();
+    conversion.image.connect_dyn(image)?;
+    conversion.target.connect(target);
+    conversion.also_accepted = rewire.also_accepted.clone();
+    Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
 /// The conversion `pin` needs, when it reads a colour image in an encoding it
@@ -67,65 +85,74 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
     let (Some(accepts), Some(from)) = (pin.accepts(), pin.from()) else {
         return Ok(None);
     };
-    let Some(simple) = pin.data_type().as_slot().and_then(|slot_type| slot_type.as_simple().cloned())
+    let Some(simple) = pin
+        .data_type()
+        .as_slot()
+        .and_then(|slot_type| slot_type.as_simple().cloned())
     else {
         return Ok(None);
     };
-    // TODO(Slots) read what each producer's output spec declares
-    // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
-    // wires, instead of knowing a few node kinds: a pass, a resize and a
-    // conversion know theirs too, and are checked at runtime until then.
     let kind = simple.kind();
     if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
         return Ok(None);
     }
-    let is_image = simple.shape() == Shape::Image;
-    let incoming = if is_image {
-        produced_encoding(graph, from)?
-    } else {
-        Some(ColorValue::ENCODING)
-    };
-    let (target, also_accepted) = match accepts.conversion(kind, incoming.as_ref()) {
-        EncodingConversion::Accepted => return Ok(None),
-        EncodingConversion::To(target) => (target, Vec::new()),
-        EncodingConversion::AtRuntime => match accepts.listed(kind) {
-            Some(listed) => {
-                let (&best, others) = listed.split_first().with_internal_context(|| {
-                    format!("the input `{}` accepts no {kind:?} encoding", pin.name())
-                })?;
-                (best, others.to_vec())
+    if simple.shape() != Shape::Image {
+        return match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
+            // A value's width narrows at a uniform's write, nowhere else.
+            EncodingConversion::To(target)
+                if !ColorValue::ENCODING.has_same_space_and_alpha(&target) =>
+            {
+                Err(unsupported_error!(
+                    "converting a colour value from {:?} to {target:?}",
+                    ColorValue::ENCODING
+                ))
             }
-            None => return Err(unsupported_error!("an input whose encoding is another input's")),
-        },
-    };
-    if is_image {
-        return Ok(Some(Rewire {
-            from: producer_at(graph, from)?,
-            target,
-            also_accepted,
-        }));
+            EncodingConversion::Accepted | EncodingConversion::To(_) => Ok(None),
+            EncodingConversion::AtRuntime => Err(unsupported_error!(
+                "a colour value whose encoding is another input's"
+            )),
+        };
     }
-    match incoming {
-        Some(incoming) if !incoming.has_same_space_and_alpha(&target) => Err(unsupported_error!(
-            "converting a colour value from {incoming:?} to {target:?}"
-        )),
-        // A value's width narrows at a uniform's write, nowhere else.
-        Some(_) | None => Ok(None),
-    }
+    // TODO(Slots) read what each producer's output spec declares
+    // (`OutputPinSpec::produces`), following `SameAs` and `NamedBy` along the
+    // wires, instead of knowing a few node kinds: a pass, a resize and a
+    // conversion know theirs too, and are checked at runtime until then.
+    let (target, also_accepted) =
+        match accepts.conversion(kind, produced_encoding(graph, from)?.as_ref()) {
+            EncodingConversion::Accepted => return Ok(None),
+            EncodingConversion::To(target) => (target, Vec::new()),
+            EncodingConversion::AtRuntime => match accepts.listed(kind) {
+                Some(listed) => {
+                    let (&best, others) = listed.split_first().with_internal_context(|| {
+                        format!("the input `{}` accepts no {kind:?} encoding", pin.name())
+                    })?;
+                    (best, others.to_vec())
+                }
+                None => {
+                    return Err(unsupported_error!(
+                        "an input whose encoding is another input's"
+                    ));
+                }
+            },
+        };
+    Ok(Some(Rewire {
+        from,
+        target,
+        also_accepted,
+    }))
 }
 
-/// The producer at `from`, with the data type it declares.
-fn producer_at(graph: &IrGraph, from: OutputPinAddress) -> Result<OutputPin<TypedAtConstruction>> {
+/// The spec of the output `from` names.
+fn spec_at(graph: &IrGraph, from: OutputPinAddress) -> Result<OutputPinSpec> {
     let NodeIndex(index) = from.node;
-    let spec = graph
+    graph
         .nodes
         .get(index)
         .internal_context("a pin wired to a node out of the graph")?
         .output_pin_specs()
         .into_iter()
         .nth(from.output)
-        .internal_context("a wire from an output out of its node")?;
-    Ok(OutputPin::new_typed(from, spec.data_type))
+        .internal_context("a wire from an output out of its node")
 }
 
 /// The encoding what `from` produces is in, when the compiler knows it;
@@ -139,17 +166,10 @@ fn produced_encoding(graph: &IrGraph, from: OutputPinAddress) -> Result<Option<E
     Ok(match node {
         IrNode::UninitializedImage(image) => Some(image.encoding),
         IrNode::FlatColorImage(_) => Some(Encoding::SRGB_U8_STRAIGHT),
-        IrNode::Call(_) => {
-            let spec = node
-                .output_pin_specs()
-                .into_iter()
-                .nth(from.output)
-                .internal_context("a call's output out of its outputs")?;
-            match spec.produces {
-                Some(Produces::Fixed(encoding)) => Some(encoding),
-                Some(_) | None => None,
-            }
-        }
+        IrNode::Call(_) => match spec_at(graph, from)?.produces {
+            Some(Produces::Fixed(encoding)) => Some(encoding),
+            Some(_) | None => None,
+        },
         // What every other node makes is known from its data alone: a file
         // decoded, a pass rendering into what its attachment holds.
         _ => None,
@@ -183,9 +203,15 @@ mod tests {
             let image = graph.add_node(image);
             let mut resized = DtnResizeImage::new();
             resized.image.connect(image);
-            resized.placement.connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
-            resized.filter.connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
-            resized.target_size.connect(graph.test_render_size_parameter());
+            resized
+                .placement
+                .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+            resized
+                .filter
+                .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+            resized
+                .target_size
+                .connect(graph.test_render_size_parameter());
             let resized = graph.add_node(resized);
             graph.set_output(resized);
             insert_conversions(&mut graph).unwrap();

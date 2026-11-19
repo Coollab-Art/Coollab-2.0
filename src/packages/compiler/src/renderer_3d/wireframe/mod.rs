@@ -7,11 +7,11 @@ use runtime::operations::prelude::{
     DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMatrix4, DtyVector3,
 };
 use runtime::operations::wgpu;
+use slots::Encoding;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
 use utils::OptionExt;
 use utils::Result;
-use slots::Encoding;
 
 const COLOR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 

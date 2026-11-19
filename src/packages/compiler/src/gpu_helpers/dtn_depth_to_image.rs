@@ -4,8 +4,8 @@ use crate::ir::*;
 use crate::pin::*;
 use runtime::operations::prelude::{DataType, DtyDepthImage, DtyImage};
 use runtime::operations::wgpu;
-use utils::Result;
 use slots::Encoding;
+use utils::Result;
 
 /// Visualizes a depth texture as a grayscale color image, so depth can be
 /// inspected / snapshot-tested / fed into an image consumer (a depth texture

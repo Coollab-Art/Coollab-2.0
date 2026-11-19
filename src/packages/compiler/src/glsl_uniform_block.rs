@@ -143,7 +143,13 @@ impl GlslUniformBlock {
             })?;
             // Its role decides how an integer narrows into it: a frame
             // index wraps.
-            self.add_field(graph, builtin.encoding(), name, producer, Some(Role::Inherited(role)))?;
+            self.add_field(
+                graph,
+                builtin.encoding(),
+                name,
+                producer,
+                Some(Role::Inherited(role)),
+            )?;
         }
         Ok(())
     }

@@ -184,12 +184,20 @@ mod tests {
             vec![AlphaEncoding::Premultiplied],
             vec![NormalizedWidth::F16],
         );
-        let arriving = sdr(ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied, NormalizedWidth::F16);
+        let arriving = sdr(
+            ColorSpace::LinearSrgb,
+            AlphaEncoding::Premultiplied,
+            NormalizedWidth::F16,
+        );
         assert_eq!(
             accepts.conversion(&TypeKind::Color, Some(&arriving)),
             EncodingConversion::Accepted
         );
-        let unorm = sdr(ColorSpace::Srgb, AlphaEncoding::Premultiplied, NormalizedWidth::U8);
+        let unorm = sdr(
+            ColorSpace::Srgb,
+            AlphaEncoding::Premultiplied,
+            NormalizedWidth::U8,
+        );
         assert_ne!(
             accepts.conversion(&TypeKind::Color, Some(&unorm)),
             EncodingConversion::Accepted
@@ -209,7 +217,11 @@ mod tests {
             alphas: Part::List(vec![AlphaEncoding::Straight]),
             widths: Part::List(vec![NormalizedWidth::F32]),
         });
-        let incoming = sdr(ColorSpace::Srgb, AlphaEncoding::Straight, NormalizedWidth::F32);
+        let incoming = sdr(
+            ColorSpace::Srgb,
+            AlphaEncoding::Straight,
+            NormalizedWidth::F32,
+        );
         assert_eq!(
             from_slot.conversion(&TypeKind::SdrColor, Some(&incoming)),
             EncodingConversion::AtRuntime

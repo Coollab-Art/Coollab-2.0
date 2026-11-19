@@ -9,11 +9,11 @@ use runtime::operations::prelude::{
     SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
+use runtime::texture_format_of;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
-use runtime::texture_format_of;
-use utils::Result;
 use slots::{AlphaEncoding, ColorSpace, Encoding, NormalizedWidth};
+use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
 const COLOR_ENCODING: Encoding = Encoding::SdrColor {

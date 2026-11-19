@@ -74,5 +74,9 @@ fn decode(bytes: &[u8], key: Key) -> Result<ImageData> {
         },
         _ => Encoding::SRGB_U8_STRAIGHT,
     };
-    Ok(ImageData::from_cpu(key, CpuImage(Arc::new(image)), encoding))
+    Ok(ImageData::from_cpu(
+        key,
+        CpuImage(Arc::new(image)),
+        encoding,
+    ))
 }

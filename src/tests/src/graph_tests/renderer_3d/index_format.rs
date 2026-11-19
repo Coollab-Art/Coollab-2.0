@@ -15,8 +15,8 @@ use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use runtime::operations::prelude::IndexData;
 use runtime::operations::wgpu;
-use slots::prelude::*;
 use slots::Encoding;
+use slots::prelude::*;
 
 /// The six indices fit in either width, so the two sources differ in nothing but
 /// the format the buffer declares.

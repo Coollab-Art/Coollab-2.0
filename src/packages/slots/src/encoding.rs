@@ -1,6 +1,6 @@
 use crate::{ClockRole, InheritedRole, Role, TypeKind};
-use utils::{Result, internal_error, user_error};
 use serde::{Deserialize, Serialize};
+use utils::{Result, internal_error, user_error};
 
 /// How a value of one kind is stored: its width and that kind's own
 /// parameters (a unit, a colour space). One variant per kind, so an encoding
@@ -196,6 +196,11 @@ pub enum Narrowing {
 impl Encoding {
     /// An 8-bit sRGB colour with straight alpha: what a PNG holds, and what a
     /// shader reading raw texture bytes sees.
+    pub const SRGB_U8_PREMULTIPLIED: Encoding = Encoding::SdrColor {
+        width: NormalizedWidth::U8,
+        space: ColorSpace::Srgb,
+        alpha: AlphaEncoding::Premultiplied,
+    };
     pub const SRGB_U8_STRAIGHT: Encoding = Encoding::SdrColor {
         width: NormalizedWidth::U8,
         space: ColorSpace::Srgb,
@@ -212,8 +217,10 @@ impl Encoding {
         width: NormalizedWidth,
     ) -> Result<Encoding> {
         if space == ColorSpace::LinearSrgb && width == NormalizedWidth::U8 {
-            return Err(user_error!("a linear colour in 8 bits bands its dark tones")
-                .fix("store it in 16 bits, or as sRGB"));
+            return Err(
+                user_error!("a linear colour in 8 bits bands its dark tones")
+                    .fix("store it in 16 bits, or as sRGB"),
+            );
         }
         match kind {
             TypeKind::SdrColor => Ok(Encoding::SdrColor {
@@ -267,9 +274,15 @@ impl Encoding {
             return true;
         }
         match (self, other) {
-            (Encoding::SdrColor { width, space, alpha }, Encoding::Color { .. }) => {
-                Encoding::color(&TypeKind::Color, *space, *alpha, *width).is_ok_and(|read| read == *other)
-            }
+            (
+                Encoding::SdrColor {
+                    width,
+                    space,
+                    alpha,
+                },
+                Encoding::Color { .. },
+            ) => Encoding::color(&TypeKind::Color, *space, *alpha, *width)
+                .is_ok_and(|read| read == *other),
             _ => false,
         }
     }
@@ -390,7 +403,10 @@ impl Narrowing {
         match self {
             #[expect(clippy::cast_possible_truncation, reason = "wrapped into range first")]
             Narrowing::Wrap => value.rem_euclid(1 << 31) as i32,
-            #[expect(clippy::cast_possible_truncation, reason = "the high half is mixed in first")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "the high half is mixed in first"
+            )]
             Narrowing::Fold => (value ^ (value >> 32)) as i32,
             #[expect(clippy::cast_possible_truncation, reason = "clamped into range first")]
             Narrowing::Clamp => value.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32,
@@ -399,11 +415,19 @@ impl Narrowing {
 
     pub fn to_u32(self, value: i64) -> u32 {
         match self {
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "wrapped into range first")]
+            #[expect(clippy::cast_possible_truncation, reason = "wrapped into range first")]
             Narrowing::Wrap => value.rem_euclid(1 << 32) as u32,
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the high half is mixed in first")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "the high half is mixed in first"
+            )]
             Narrowing::Fold => (value ^ (value >> 32)) as u32,
-            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped into range first")]
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "clamped into range first"
+            )]
             Narrowing::Clamp => value.clamp(0, i64::from(u32::MAX)) as u32,
         }
     }
@@ -430,11 +454,51 @@ mod tests {
     #[test]
     fn a_colour_encoding_refuses_what_cannot_hold_it() {
         let straight = AlphaEncoding::Straight;
-        assert!(Encoding::color(&TypeKind::SdrColor, ColorSpace::LinearSrgb, straight, NormalizedWidth::U8).is_err());
-        assert!(Encoding::color(&TypeKind::SdrColor, ColorSpace::LinearSrgb, straight, NormalizedWidth::U16).is_ok());
-        assert!(Encoding::color(&TypeKind::Color, ColorSpace::Srgb, straight, NormalizedWidth::U8).is_err());
-        assert!(Encoding::color(&TypeKind::Color, ColorSpace::LinearSrgb, straight, NormalizedWidth::F16).is_ok());
-        assert!(Encoding::color(&TypeKind::Number, ColorSpace::Srgb, straight, NormalizedWidth::F32).is_err());
+        assert!(
+            Encoding::color(
+                &TypeKind::SdrColor,
+                ColorSpace::LinearSrgb,
+                straight,
+                NormalizedWidth::U8
+            )
+            .is_err()
+        );
+        assert!(
+            Encoding::color(
+                &TypeKind::SdrColor,
+                ColorSpace::LinearSrgb,
+                straight,
+                NormalizedWidth::U16
+            )
+            .is_ok()
+        );
+        assert!(
+            Encoding::color(
+                &TypeKind::Color,
+                ColorSpace::Srgb,
+                straight,
+                NormalizedWidth::U8
+            )
+            .is_err()
+        );
+        assert!(
+            Encoding::color(
+                &TypeKind::Color,
+                ColorSpace::LinearSrgb,
+                straight,
+                NormalizedWidth::F16
+            )
+            .is_ok()
+        );
+        assert!(
+            Encoding::color(
+                &TypeKind::Number,
+                ColorSpace::Srgb,
+                straight,
+                NormalizedWidth::F32
+            )
+            .is_err()
+        );
     }
 
     /// A counter wraps, a seed folds, the rest clamps.
@@ -458,7 +522,10 @@ mod tests {
         assert_eq!(Narrowing::Clamp.to_i32(past_i32), i32::MAX);
         assert_eq!(Narrowing::Clamp.to_i32(-past_i32), i32::MIN);
         assert_eq!(Narrowing::Clamp.to_u32(-1), 0);
-        assert_ne!(Narrowing::Fold.to_i32(1), Narrowing::Fold.to_i32(1 + (1 << 32)));
+        assert_ne!(
+            Narrowing::Fold.to_i32(1),
+            Narrowing::Fold.to_i32(1 + (1 << 32))
+        );
         assert_eq!(Narrowing::Fold.to_i32(12), 12);
         assert_eq!(
             Narrowing::for_role(Some(&Role::Intensity)),

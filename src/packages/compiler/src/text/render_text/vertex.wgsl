@@ -18,6 +18,11 @@ fn main(
     var out: VertexOutput;
     out.clip_position = vec4f(position, 0.0, 1.0);
     out.uv = uv;
-    out.color = color;
+    // Decoded here, once per vertex: the fragment works in linear light.
+    out.color = vec4f(srgb_to_linear(color.rgb), color.a);
     return out;
+}
+
+fn srgb_to_linear(c: vec3f) -> vec3f {
+    return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
 }

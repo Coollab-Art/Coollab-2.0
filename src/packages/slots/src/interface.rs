@@ -1,7 +1,7 @@
 use crate::prelude::ValueMetadata;
 use crate::{
-    Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Role, Signature,
-    Produces, SlotId, SlotType,
+    Accepts, ArchetypePart, InheritedRole, InputSlotContract, OutputSlotContract, Produces, Role,
+    Signature, SlotId, SlotType,
 };
 use utils::{Result, ResultExt};
 
@@ -52,7 +52,8 @@ impl InputSlot {
     pub fn of_inherited_role(role: InheritedRole) -> Result<Self> {
         let id = SlotId::new(role.slot_id())
             .internal_context("an inherited role's slot id is not a valid slot id")?;
-        let contract = InputSlotContract::new(id, role.slot_type(), Accepts::only(role.driver_encoding()));
+        let contract =
+            InputSlotContract::new(id, role.slot_type(), Accepts::only(role.driver_encoding()));
         Ok(Self::new(contract.with_role(Role::Inherited(role))))
     }
 }
