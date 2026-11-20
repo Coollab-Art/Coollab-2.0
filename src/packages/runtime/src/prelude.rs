@@ -4,7 +4,8 @@ pub use crate::gpu::cache_store::{
 };
 pub use crate::gpu::frame_encoder::FrameEncoder;
 pub use crate::gpu::mipmap_pipeline::max_mip_levels;
-pub use crate::gpu::texture_blitter::{BlitSettings, TexelConversion, TexelReading};
+pub use crate::gpu::texel_conversion::{TexelConversion, TexelReading};
+pub use crate::gpu::texture_blitter::BlitSettings;
 pub use crate::gpu::wgpu_context::{GpuDevice, WgpuContext};
 pub use crate::graph::*;
 pub use crate::image_data::*;

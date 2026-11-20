@@ -10,5 +10,6 @@ pub(crate) mod memory_budget;
 pub mod mipmap_pipeline;
 pub(crate) mod readback;
 pub mod resource_report;
+pub mod texel_conversion;
 pub mod texture_blitter;
 pub mod wgpu_context;

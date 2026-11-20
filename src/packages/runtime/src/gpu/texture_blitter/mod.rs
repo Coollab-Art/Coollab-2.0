@@ -3,12 +3,7 @@
 // deterministic across platforms - hardware samplers quantize the bilinear
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
-mod texel_conversion;
-
-pub(crate) use texel_conversion::texel_conversion_shader;
-pub use texel_conversion::{PixelKindStep, TexelConversion, TexelReading, TexelSteps};
-
-use texel_conversion::TexelParams;
+use crate::gpu::texel_conversion::{TexelConversion, TexelParams, texel_conversion_shader};
 use utils::{ImageSize, Rect};
 use wgpu::{
     BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,

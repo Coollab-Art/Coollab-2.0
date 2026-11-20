@@ -103,7 +103,7 @@ impl TexelConversion {
     }
 
     /// What `texel_conversion.wgsl`'s `TexelParams` holds.
-    pub(super) fn params(self) -> TexelParams {
+    pub(crate) fn params(self) -> TexelParams {
         let [red, green, blue] = self.backdrop.in_linear_light();
         TexelParams {
             backdrop: [red, green, blue, 1.],
@@ -494,7 +494,7 @@ fn texel_conversion_wgsl() -> String {
     constants(&mut TexelSteps::default().steps().iter().map(|(name, _)| *name))
         + &constants(&mut READING_FLAGS.into_iter())
         + &format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
-        + include_str!("../texel_conversion.wgsl")
+        + include_str!("texel_conversion.wgsl")
 }
 
 #[cfg(test)]
@@ -506,7 +506,7 @@ mod tests {
     /// constant written for its flag.
     #[test]
     fn the_shader_reads_every_step_s_flag() {
-        let shader = include_str!("../texel_conversion.wgsl");
+        let shader = include_str!("texel_conversion.wgsl");
         let steps = TexelSteps::default().steps().map(|(name, _)| name);
         for name in steps.iter().chain(&READING_FLAGS) {
             assert!(

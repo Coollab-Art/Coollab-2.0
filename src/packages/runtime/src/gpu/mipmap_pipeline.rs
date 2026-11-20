@@ -1,5 +1,5 @@
 use crate::gpu::cache_store::PooledTexture;
-use crate::gpu::texture_blitter::{TexelConversion, texel_conversion_shader};
+use crate::gpu::texel_conversion::{TexelConversion, texel_conversion_shader};
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
