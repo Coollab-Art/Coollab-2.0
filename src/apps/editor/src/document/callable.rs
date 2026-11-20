@@ -273,8 +273,9 @@ impl Document {
     /// it). `None` when the one held is derived from the same: its source
     /// hash covers its graph and the source hash of each scene it runs, so
     /// it is derived again when one of those is. Its compile hash leaves out
-    /// the editing specs of its graph, which only its interface reads, so
-    /// editing one compiles nothing again (`CallableScenes::insert_keeping_compiles`).
+    /// what only its interface reads (`UiGraph::interface_only_hash`: its
+    /// editing specs, its Inputs' defaults), so editing one compiles
+    /// nothing again (`CallableScenes::insert_keeping_compiles`).
     fn derive_graph_scene_again(
         &self,
         id: SceneId,
@@ -321,17 +322,12 @@ impl Document {
                 }
             })
         };
-        // `UiGraph`'s hash leaves its editing specs out.
         let compile_hash = session_hash_with(|hasher| {
-            (&name, &ui_graph).hash(hasher);
+            (&name, ui_graph.compile_hash()).hash(hasher);
             hash_of_runs(CallableScene::compile_hash).hash(hasher);
         });
         let source_hash = session_hash_with(|hasher| {
-            compile_hash.hash(hasher);
-            ui_graph.editing_specs().for_each(|spec| spec.hash(hasher));
-            ui_graph
-                .input_defaults()
-                .for_each(|default| default.hash(hasher));
+            (compile_hash, ui_graph.interface_only_hash()).hash(hasher);
             hash_of_runs(CallableScene::source_hash).hash(hasher);
         });
         if is_known(source_hash) {

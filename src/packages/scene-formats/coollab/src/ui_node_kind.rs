@@ -14,18 +14,18 @@ use slots::{
     OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
-use std::hash::{Hash, Hasher};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 use utils::{Result, unsupported_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, except an editing spec,
-/// which its hash leaves out ([`InputDeclaration`]'s `Hash`). Not the value
+/// which only re-derives its interface ([`Self::interface_only_hash`]). Not the value
 /// a Value holds, nor an Input's default: each is the value set on an input
 /// of its own no wire feeds ([`VALUE_INPUT`]), kept with the values set on
 /// any UiNode's inputs.
-#[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum UiNodeKind {
     /// Runs a scene of the project: a copy of a library entry, a scene the
     /// user imported, or another graph.
@@ -275,32 +275,72 @@ impl UiNodeKind {
     }
 }
 
-/// What compiles of it, which a hash of a graph keys its compile by
-/// (`CallableScene::compile_hash`): not its editing spec, which only a UI
-/// reads, so editing a soft range compiles nothing again. What reads it
-/// hashes it apart ([`UiGraph::editing_specs`](crate::ui_graph::UiGraph::editing_specs)).
-impl Hash for InputDeclaration {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self {
-            id,
-            label,
-            slot_type,
-            editing_spec: _,
-        } = self;
-        (id, label, slot_type).hash(state);
+impl UiNodeKind {
+    /// What of it its graph compiles to, for one session: a change
+    /// recompiles the graph. All of it but what
+    /// [`Self::interface_only_hash`] covers.
+    pub fn compile_hash(&self) -> u64 {
+        split_hashes(|compiled, interface_only| self.hash_split(None, compiled, interface_only)).0
+    }
+
+    /// What of it only its graph's interface and its own Inspector read, for
+    /// one session, `own_value` being the value set on its [`VALUE_INPUT`]:
+    /// a change derives the graph's interface again and compiles nothing.
+    pub fn interface_only_hash(&self, own_value: Option<&Value>) -> u64 {
+        split_hashes(|compiled, interface_only| {
+            self.hash_split(own_value, compiled, interface_only);
+        })
+        .1
+    }
+
+    /// Feeds `compiled` what of it its graph compiles to, and
+    /// `interface_only` what only its graph's interface reads: its editing
+    /// spec, and an Input's default (`own_value`). The one place each field
+    /// is sorted into either: a new field of a declaration hashed whole
+    /// recompiles.
+    pub(crate) fn hash_split(
+        &self,
+        own_value: Option<&Value>,
+        compiled: &mut impl Hasher,
+        interface_only: &mut impl Hasher,
+    ) {
+        std::mem::discriminant(self).hash(compiled);
+        match self {
+            UiNodeKind::Scene(call) => call.hash(compiled),
+            UiNodeKind::InheritedInput(input) => input.hash(compiled),
+            UiNodeKind::Output(output) => output.hash(compiled),
+            UiNodeKind::Input(InputDeclaration {
+                id,
+                label,
+                slot_type,
+                editing_spec,
+            }) => {
+                (id, label, slot_type).hash(compiled);
+                (editing_spec, own_value).hash(interface_only);
+            }
+            // Its value is in neither: the compiled graph reads it from the
+            // value store, live.
+            UiNodeKind::Value(ValueDeclaration {
+                label,
+                slot_type,
+                editing_spec,
+            }) => {
+                (label, slot_type).hash(compiled);
+                editing_spec.hash(interface_only);
+            }
+        }
     }
 }
 
-/// As [`InputDeclaration`]'s.
-impl Hash for ValueDeclaration {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        let Self {
-            label,
-            slot_type,
-            editing_spec: _,
-        } = self;
-        (label, slot_type).hash(state);
-    }
+/// The two hashes `write` feeds: what compiles, and what only the interface
+/// reads.
+pub(crate) fn split_hashes(
+    write: impl FnOnce(&mut DefaultHasher, &mut DefaultHasher),
+) -> (u64, u64) {
+    let mut compiled = DefaultHasher::new();
+    let mut interface_only = DefaultHasher::new();
+    write(&mut compiled, &mut interface_only);
+    (compiled.finish(), interface_only.finish())
 }
 
 impl InheritedInputDeclaration {

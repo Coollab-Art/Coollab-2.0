@@ -94,6 +94,5 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)
 
-- A graph scene's interface declares each Input at its type's default, not at the default set on it: the interface is derived from the `UiGraph`, which leaves out every value set on a UiNode so that editing one recompiles nothing. Placing the scene copies the real defaults (`Document::defaults_copied_onto`), so only an Input added to a scene already placed elsewhere starts there at its type's default (`TODO(Editor)` on `InputDeclaration::interface_slot`). Derive the interface from the document, beside the compile's hash, rather than from the `UiGraph`?
 - The colour widget is egui's picker, which works in linear [0, 1]: an HDR colour above 1 comes back clamped once edited (`TODO(Color)` in `inspector.rs`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.
 - An `EditingSpec`'s soft range has both ends or none: an ISF input with a MIN and no MAX loses its MIN, and ISF's per-axis Point2D MIN/MAX became one range over both axes (`270-Editing Specs and Authored Defaults.md`). A one-sided range, or a range per component, if a widget needs one?

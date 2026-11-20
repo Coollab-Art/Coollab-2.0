@@ -52,7 +52,8 @@ type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
 
 /// What a [`CallableScene`] is derived from, as its holder hashes it, and
 /// the part of that its compile depends on: less for a graph scene, whose
-/// editing specs only its interface reads. Compared within a session only.
+/// editing specs and Input defaults only its interface reads. Compared
+/// within a session only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneHashes {
     /// What its holder makes it again from when that moves.

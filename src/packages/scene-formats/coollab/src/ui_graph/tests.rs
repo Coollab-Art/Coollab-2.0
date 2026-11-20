@@ -1426,8 +1426,8 @@ mod scenes_of_numbers {
             OutputDeclaration, ValueDeclaration, graph_interface,
         };
         use runtime::operations::TickRate;
-        use slots::prelude::Value;
-        use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole};
+        use slots::prelude::{NumberValue, Value};
+        use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole, ValueRange};
 
         const CHILD_ID: SceneId = SceneId::from_raw(30);
         const PREDICATE_ID: SceneId = SceneId::from_raw(31);
@@ -1486,6 +1486,38 @@ mod scenes_of_numbers {
                 scene,
             ));
             scenes
+        }
+
+        /// An Input's default and soft range re-derive the interface and
+        /// compile nothing again; its label recompiles.
+        #[test]
+        fn only_a_compiled_field_moves_the_compile_hash() {
+            let graph = child_graph();
+            let edited = |edit: &dyn Fn(&mut UiNode, &mut InputDeclaration)| {
+                let mut graph = child_graph();
+                let node = &mut graph.nodes[0];
+                let UiNodeKind::Input(mut input) = node.kind.clone() else {
+                    panic!("the first UiNode of the child graph is its Input");
+                };
+                edit(node, &mut input);
+                node.kind = UiNodeKind::Input(input);
+                graph
+            };
+            let interface_only_edits = [
+                edited(&|node, _| {
+                    node.input_default = Some(Value::Number(NumberValue(2.0)));
+                }),
+                edited(&|_, input| {
+                    input.editing_spec.soft_range = Some(ValueRange::new(-1.0, 1.0));
+                }),
+            ];
+            for edited in interface_only_edits {
+                assert_eq!(edited.compile_hash(), graph.compile_hash());
+                assert_ne!(edited.interface_only_hash(), graph.interface_only_hash());
+            }
+
+            let relabelled = edited(&|_, input| input.label = "renamed".to_owned());
+            assert_ne!(relabelled.compile_hash(), graph.compile_hash());
         }
 
         /// Its inputs and outputs, each sorted by label, keep their ids

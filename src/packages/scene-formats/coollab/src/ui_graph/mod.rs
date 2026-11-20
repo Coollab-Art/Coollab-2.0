@@ -54,6 +54,7 @@ mod place;
 mod tests;
 mod wiring;
 
+use crate::ui_node_kind::split_hashes;
 use crate::{OutputDeclaration, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
@@ -63,7 +64,7 @@ use runtime::NodeId;
 use runtime::operations::UpdateRate;
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::Value;
-use slots::{Conversion, EditingSpec, InheritedRole, Interface, Role, SlotId, SlotPath};
+use slots::{Conversion, InheritedRole, Interface, Role, SlotId, SlotPath};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -97,19 +98,20 @@ pub struct UiNode {
     pub input_default: Option<Value>,
 }
 
-/// What a graph scene compiles from: its default left out, which only its
-/// graph's interface reads, so setting it compiles nothing again.
-impl Hash for UiNode {
-    fn hash<H: Hasher>(&self, hasher: &mut H) {
+impl UiNode {
+    /// As [`UiNodeKind::hash_split`], its default only read by its graph's
+    /// interface.
+    fn hash_split(&self, compiled: &mut impl Hasher, interface_only: &mut impl Hasher) {
         let UiNode {
             instance_label,
             id,
             kind,
             update_rate,
             split_inputs,
-            input_default: _,
+            input_default,
         } = self;
-        (instance_label, id, kind, update_rate, split_inputs).hash(hasher);
+        (instance_label, id, update_rate, split_inputs).hash(compiled);
+        kind.hash_split(input_default.as_ref(), compiled, interface_only);
     }
 }
 
@@ -130,7 +132,7 @@ pub struct UiConnection {
     pub conversion: Option<Conversion>,
 }
 
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone)]
 pub struct UiGraph {
     /// The graph scene it is: what keys the values of its UiNodes' inputs
     /// left unwired, with each UiNode's id.
@@ -140,23 +142,33 @@ pub struct UiGraph {
 }
 
 impl UiGraph {
-    /// How the values of its Inputs and Values are edited, which its hash
-    /// leaves out (`InputDeclaration`'s `Hash`): what to hash besides for
-    /// what reads them, a graph scene's interface.
-    pub fn editing_specs(&self) -> impl Iterator<Item = &EditingSpec> {
-        self.nodes.iter().filter_map(|node| match &node.kind {
-            UiNodeKind::Input(input) => Some(&input.editing_spec),
-            UiNodeKind::Value(value) => Some(&value.editing_spec),
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
-        })
+    /// What of it its compiled module depends on, for one session: a change
+    /// recompiles it. All of it but what [`Self::interface_only_hash`]
+    /// covers.
+    pub fn compile_hash(&self) -> u64 {
+        self.hashes().0
     }
 
-    /// The defaults set on its Inputs, which its hash leaves out
-    /// ([`UiNode`]'s `Hash`): what to hash besides for its interface.
-    pub fn input_defaults(&self) -> impl Iterator<Item = &Value> {
-        self.nodes
-            .iter()
-            .filter_map(|node| node.input_default.as_ref())
+    /// What of it only its interface (as a scene, `graph_interface`) and
+    /// its UiNodes' Inspectors read, for one session: its Inputs' defaults
+    /// and its editing specs. A change derives the interface again and
+    /// compiles nothing.
+    pub fn interface_only_hash(&self) -> u64 {
+        self.hashes().1
+    }
+
+    fn hashes(&self) -> (u64, u64) {
+        let UiGraph {
+            scene,
+            nodes,
+            connections,
+        } = self;
+        split_hashes(|compiled, interface_only| {
+            (scene, connections).hash(compiled);
+            for node in nodes {
+                node.hash_split(compiled, interface_only);
+            }
+        })
     }
 
     /// Its Output UiNodes, and what each declares.

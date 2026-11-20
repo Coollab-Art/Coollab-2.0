@@ -14,7 +14,7 @@ use egui_noodle::{InPin, Wire};
 use slots::{Interface, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
-use utils::{Result, internal_error, session_hash};
+use utils::{Result, internal_error};
 
 impl Document {
     /// Projects what the Loro events since the last projection touched: the
@@ -480,10 +480,10 @@ impl Document {
 enum NodeChange {
     /// Its pins, so the wires the scene shows: rewired, then derived again.
     Pins,
-    /// What its graph compiles to, or the default set on an Input, which
-    /// its graph's interface gives, none of its pins: derived again.
+    /// What its graph compiles to, or what only its graph's interface reads
+    /// (the default set on an Input), none of its pins: derived again.
     Graph,
-    /// Nothing it compiles to: its position, a pin's value, a Value's
+    /// Nothing its graph reads: its position, a pin's value, a Value's
     /// value.
     Nothing,
 }
@@ -501,23 +501,26 @@ impl GraphSource {
     /// from changed. Returns what of its graph that changed: its pins when
     /// it is new, places another scene, declares other pins of its own or
     /// splits other inputs; the graph alone when only what its kind
-    /// compiles to did, or the default set on it, an Input
-    /// (`InputDeclaration::interface_slot`).
+    /// compiles to did (`UiNodeKind::compile_hash`), or what only its
+    /// graph's interface reads, an Input's default among it
+    /// (`UiNodeKind::interface_only_hash`).
     fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<NodeChange> {
         let split_pins = node.split_pins()?;
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
                 let pins_changed = pins_of(&existing.payload.kind) != pins_of(&node.kind);
-                // What a kind compiles to is what it hashes: a Value's
-                // value is not in it.
                 let compiled_changed =
-                    session_hash(&existing.payload.kind) != session_hash(&node.kind);
-                let default_changed = matches!(node.kind, UiNodeKind::Input(_))
-                    && existing.payload.pin_value(own_value_input())
-                        != node.pin_values.get(&own_value_input());
+                    existing.payload.kind.compile_hash() != node.kind.compile_hash();
+                let interface_changed = existing
+                    .payload
+                    .kind
+                    .interface_only_hash(existing.payload.pin_value(own_value_input()))
+                    != node
+                        .kind
+                        .interface_only_hash(node.pin_values.get(&own_value_input()));
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
-                    compiled_changed || default_changed,
+                    compiled_changed || interface_changed,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,
