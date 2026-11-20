@@ -1,0 +1,309 @@
+use super::{
+    COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE, SceneFields,
+    SourceFields, TABLE_SCENE, WITH_ALPHA, child_list, child_map, from_loro, new_scene, scene,
+    to_loro, write_fields,
+};
+use crate::document::{Origin, SceneId};
+use loro::{LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
+use runtime::ColumnId;
+use serde::{Deserialize, Serialize};
+use slots::{Role, TypeKind};
+use std::collections::BTreeMap;
+use table::{AuthoredTable, Column, Row, RowId};
+use utils::{OptionExt, Result, ResultExt};
+
+/// The fields of a column [`set_column`] writes, each on its own, which an
+/// undo keeps a teammate's change to.
+pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, WITH_ALPHA, ROLE];
+
+/// A column of an authored table, as its map holds it: its id is its key.
+#[derive(Serialize, Deserialize)]
+pub(super) struct ColumnFields {
+    name: String,
+    kind: TypeKind,
+    #[serde(default)]
+    with_alpha: bool,
+    #[serde(default)]
+    role: Option<Role>,
+    #[serde(default)]
+    creation_rank: u64,
+}
+
+impl ColumnFields {
+    fn of(column: &Column) -> Self {
+        Self {
+            name: column.name.clone(),
+            kind: column.kind,
+            with_alpha: column.with_alpha,
+            role: column.role.clone(),
+            creation_rank: column.creation_rank,
+        }
+    }
+}
+
+/// An authored table: its UiNodes name it.
+pub(in crate::document) fn insert_table_scene(
+    doc: &LoroDoc,
+    id: SceneId,
+    name: &str,
+    origin: Option<&Origin>,
+    table: &AuthoredTable,
+) -> Result<()> {
+    let scene = new_scene(doc, id, name)?;
+    scene
+        .insert(ORIGIN, to_loro(&origin)?)
+        .internal_context("could not write a scene")?;
+    write_table(&scene, table)
+}
+
+/// The scene at `id`, a table read from a CSV, holds `table` from now on:
+/// its name, tags and origin kept.
+pub(in crate::document) fn convert_to_authored_table(
+    doc: &LoroDoc,
+    id: SceneId,
+    table: &AuthoredTable,
+) -> Result<()> {
+    write_table(&scene(doc, id)?, table)
+}
+
+fn write_table(scene: &LoroMap, table: &AuthoredTable) -> Result<()> {
+    let context = "could not write a table";
+    scene.insert(KIND, TABLE_SCENE).internal_context(context)?;
+    scene.delete(SOURCE).internal_context(context)?;
+    let columns = scene
+        .insert_container(COLUMNS, LoroMap::new())
+        .internal_context(context)?;
+    let column_order = scene
+        .insert_container(COLUMN_ORDER, LoroMovableList::new())
+        .internal_context(context)?;
+    for (at, column) in table.columns.iter().enumerate() {
+        insert_column(&columns, &column_order, column, at)?;
+    }
+    let rows = scene
+        .insert_container(ROWS, LoroMap::new())
+        .internal_context(context)?;
+    let row_order = scene
+        .insert_container(ROW_ORDER, LoroMovableList::new())
+        .internal_context(context)?;
+    for (at, row) in table.rows.iter().enumerate() {
+        insert_row_in(&rows, &row_order, row, at)?;
+    }
+    Ok(())
+}
+
+fn insert_column(
+    columns: &LoroMap,
+    order: &LoroMovableList,
+    column: &Column,
+    at: usize,
+) -> Result<()> {
+    let key = column.id.to_string();
+    let map = columns
+        .insert_container(&key, LoroMap::new())
+        .internal_context("could not add a column")?;
+    write_fields(&map, &ColumnFields::of(column))?;
+    order
+        .insert(at, key)
+        .internal_context("could not add a column")
+}
+
+/// Its cells, each under its own key, so two people writing two cells of
+/// the row both keep theirs.
+fn insert_row_in(rows: &LoroMap, order: &LoroMovableList, row: &Row, at: usize) -> Result<()> {
+    let key = row.id.to_string();
+    let cells = rows
+        .insert_container(&key, LoroMap::new())
+        .internal_context("could not add a row")?;
+    for (column, text) in &row.cells {
+        cells
+            .insert(&column.to_string(), text.as_str())
+            .internal_context("could not add a row")?;
+    }
+    order
+        .insert(at, key)
+        .internal_context("could not add a row")
+}
+
+/// `column` at `at` among the columns of the table `scene`.
+pub(in crate::document) fn add_column(
+    doc: &LoroDoc,
+    scene: SceneId,
+    column: &Column,
+    at: usize,
+) -> Result<()> {
+    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    insert_column(&columns, &order, column, at)
+}
+
+/// The name, kind, alpha and role of `column`, each its own field, so two
+/// people changing two of them both keep theirs.
+pub(in crate::document) fn set_column(
+    doc: &LoroDoc,
+    scene: SceneId,
+    column: &Column,
+) -> Result<()> {
+    let (columns, _) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let map = child_map(&columns, &column.id.to_string())
+        .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
+    let values: [LoroValue; 4] = [
+        column.name.as_str().into(),
+        to_loro(&column.kind)?,
+        column.with_alpha.into(),
+        to_loro(&column.role)?,
+    ];
+    for (field, value) in COLUMN_FIELDS.into_iter().zip(values) {
+        map.insert(field, value)
+            .internal_context("could not write a column")?;
+    }
+    Ok(())
+}
+
+/// The column `column`, its cells left in the rows, ignored, for an undo to
+/// find.
+pub(in crate::document) fn remove_column(
+    doc: &LoroDoc,
+    scene: SceneId,
+    column: ColumnId,
+) -> Result<()> {
+    let (columns, order) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
+    let key = column.to_string();
+    columns
+        .delete(&key)
+        .internal_context("could not remove a column")?;
+    remove_from_order(&order, &key)
+}
+
+pub(in crate::document) fn insert_row(
+    doc: &LoroDoc,
+    scene: SceneId,
+    row: &Row,
+    at: usize,
+) -> Result<()> {
+    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    insert_row_in(&rows, &order, row, at)
+}
+
+pub(in crate::document) fn remove_row(doc: &LoroDoc, scene: SceneId, row: RowId) -> Result<()> {
+    let (rows, order) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let key = row.to_string();
+    rows.delete(&key)
+        .internal_context("could not remove a row")?;
+    remove_from_order(&order, &key)
+}
+
+/// One cell, as text; `None` puts it back to its column's start.
+pub(in crate::document) fn set_cell(
+    doc: &LoroDoc,
+    scene: SceneId,
+    row: RowId,
+    column: ColumnId,
+    text: Option<&str>,
+) -> Result<()> {
+    let (rows, _) = table_part(doc, scene, ROWS, ROW_ORDER)?;
+    let cells = child_map(&rows, &row.to_string())
+        .with_internal_context(|| format!("row {row} is not in table {scene}"))?;
+    let key = column.to_string();
+    match text {
+        Some(text) => cells.insert(&key, text),
+        None => cells.delete(&key),
+    }
+    .internal_context("could not write a cell")
+}
+
+/// A map of the table `scene` and the list ordering it.
+fn table_part(
+    doc: &LoroDoc,
+    scene: SceneId,
+    map: &str,
+    order: &str,
+) -> Result<(LoroMap, LoroMovableList)> {
+    let scene_map = self::scene(doc, scene)?;
+    let not_a_table = || format!("scene {scene} in the document is not a table");
+    let map = child_map(&scene_map, map).with_internal_context(not_a_table)?;
+    let order = child_list(&scene_map, order).with_internal_context(not_a_table)?;
+    Ok((map, order))
+}
+
+fn remove_from_order(order: &LoroMovableList, key: &str) -> Result<()> {
+    let wanted = LoroValue::from(key);
+    let position = (0..order.len())
+        .find(|&index| {
+            matches!(order.get(index), Some(ValueOrContainer::Value(value)) if value == wanted)
+        })
+        .with_internal_context(|| format!("'{key}' is not in its table's order"))?;
+    order
+        .delete(position, 1)
+        .internal_context("could not reorder a table")
+}
+
+/// The table `scene` as `scenes` reads it: `None` once it is not there, or
+/// not a table.
+pub(in crate::document) fn read_table(
+    doc: &LoroDoc,
+    scene: SceneId,
+) -> Result<Option<AuthoredTable>> {
+    let Some(map) = child_map(&doc.get_map(SCENES), &scene.to_string()) else {
+        return Ok(None);
+    };
+    match from_loro::<SceneFields>(map.get_deep_value())?.source {
+        SourceFields::Table {
+            columns,
+            column_order,
+            rows,
+            row_order,
+        } => Ok(Some(authored_table(
+            columns,
+            &column_order,
+            rows,
+            &row_order,
+        )?)),
+        SourceFields::Graph { .. } | SourceFields::File { .. } | SourceFields::Unread => Ok(None),
+    }
+}
+
+/// The columns and rows in their order. One no order lists - which no edit
+/// leaves - still shows, last, rather than being lost.
+pub(super) fn authored_table(
+    mut columns: BTreeMap<String, ColumnFields>,
+    column_order: &[String],
+    mut rows: BTreeMap<String, BTreeMap<String, String>>,
+    row_order: &[String],
+) -> Result<AuthoredTable> {
+    let mut ordered_columns: Vec<(String, ColumnFields)> = column_order
+        .iter()
+        .filter_map(|key| Some((key.clone(), columns.remove(key)?)))
+        .collect();
+    ordered_columns.extend(columns);
+    let mut ordered_rows: Vec<(String, BTreeMap<String, String>)> = row_order
+        .iter()
+        .filter_map(|key| Some((key.clone(), rows.remove(key)?)))
+        .collect();
+    ordered_rows.extend(rows);
+    Ok(AuthoredTable {
+        columns: ordered_columns
+            .into_iter()
+            .map(|(key, fields)| {
+                Ok(Column {
+                    id: key.parse()?,
+                    name: fields.name,
+                    kind: fields.kind,
+                    with_alpha: fields.with_alpha,
+                    role: fields.role,
+                    creation_rank: fields.creation_rank,
+                })
+            })
+            .collect::<Result<_>>()?,
+        rows: ordered_rows
+            .into_iter()
+            .map(|(key, cells)| {
+                Ok(Row {
+                    id: key.parse()?,
+                    cells: cells
+                        .into_iter()
+                        .map(|(column, text)| Ok((column.parse()?, text)))
+                        .collect::<Result<_>>()?,
+                })
+            })
+            .collect::<Result<_>>()?,
+    })
+}
