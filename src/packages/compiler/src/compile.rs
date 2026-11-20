@@ -3,15 +3,19 @@
 //! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
-use crate::encodings::insert_conversions;
+use crate::encodings::{image_conversion, insert_conversions};
 use crate::ir::{DtnConvertImage, IrGraph, codegen};
 use crate::pin::{OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
 };
-use slots::{InheritedRole, RadianceToColor, Shape, SimpleType, SlotType, TypeKind};
+use slots::{
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClampReason, ColorAccepts, ColorLosses,
+    ColorParts, ColorSpace, InheritedRole, NormalizedWidth, Part, RadianceToColor, Shape,
+    SimpleType, SlotType,
+};
 use tasks::TaskContext;
-use utils::{Error, Result, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error};
 
 /// What a driver renders, compiled: `root` through [`compile_unit`], each of
 /// its simple image outputs fitted, letterboxed, to the render size the
@@ -83,13 +87,7 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Er
     let outputs = graph.add_erased_node(root);
     for (name, output) in outputs.iter() {
         if is_image(&output.data_type()) {
-            let is_display_color = output
-                .data_type()
-                .as_slot()
-                .and_then(SlotType::as_simple)
-                .map(SimpleType::kind)
-                == Some(&TypeKind::Color);
-            let fitted = fitted_and_encoded(&mut graph, output.clone(), is_display_color)?;
+            let fitted = fitted_and_encoded(&mut graph, output.clone(), name)?;
             graph.add_output(name, fitted);
         } else {
             graph.add_output(name, output.clone());
@@ -109,16 +107,27 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
     }
 }
 
-/// `image` fitted to the render size, in the encoding its driver asks: a
-/// conversion alone when it already has that size, nothing when it is in
-/// that encoding too. Unless it `is_display_color`, light in it is shown
-/// through the tonemap where its driver asks a display colour, as a wire
-/// reads it by default (`271-Color and Radiance.md`).
+/// `image`, the output `name`, fitted to the render size, in the encoding
+/// its driver asks: a conversion alone when it already has that size,
+/// nothing when it is in that encoding too. What that encoding can't hold
+/// is lost as a sink reading it would (`display_sink`, through
+/// `image_conversion`): an image declared `Radiance` is tonemapped where
+/// its driver asks a `Color`, a `Color` never is.
 fn fitted_and_encoded(
     graph: &mut DataGraph,
     image: OutputPin<TypedAtConstruction>,
-    is_display_color: bool,
+    name: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
+    let data_type = image.data_type();
+    let declared_kind = data_type
+        .as_slot()
+        .and_then(SlotType::as_simple)
+        .map(SimpleType::kind)
+        .with_internal_context(|| format!("the output `{name}` is a {data_type:?}"))?;
+    // Its encoding is known only once expanded: the driver's is asked at
+    // each render.
+    let losses = image_conversion(declared_kind, &display_sink(), name, None)?
+        .map_or(ColorLosses::default(), |conversion| conversion.losses);
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
@@ -130,12 +139,33 @@ fn fitted_and_encoded(
         },
     );
     fitted.label = Some("Fit to the render size".into());
-    if !is_display_color {
-        fitted.losses.radiance = Some(RadianceToColor::Tonemap);
-    }
+    fitted.losses = losses;
     fitted.image.connect(image)?;
     fitted.target.connect(output_encoding);
     Ok(graph.add_node(fitted))
+}
+
+/// What a driver showing or saving the root's image reads: a `Color` in
+/// [0, 1], its clamp what it shows (`ClampReason::Display`), `Radiance`
+/// tonemapped. A driver asking `Radiance` (an extended-range window) gets
+/// it as it is: the tonemap applies only into a `Color`
+/// (`TexelSteps::between`).
+fn display_sink() -> Accepts {
+    Accepts::Color(ColorAccepts {
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::Srgb, ColorSpace::LinearSrgb]),
+            alphas: Part::List(vec![
+                AlphaEncoding::Premultiplied,
+                AlphaEncoding::Straight,
+                AlphaEncoding::Opaque,
+            ]),
+            widths: Part::List(vec![NormalizedWidth::U8, NormalizedWidth::F16]),
+            range: AcceptedRange::InRange(ClampReason::Display),
+        }),
+        radiance: None,
+        alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
+    })
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
@@ -205,12 +235,12 @@ pub(crate) fn verify_signature(
 mod tests {
     use super::*;
     use crate::image::flat_color_image;
-    use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage};
+    use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage, DtnUninitializedImage};
     use crate::pin::{NodeIndex, OutputPinAddress};
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
-    use slots::{Bundle, InheritedRole, Member, Role, SlotId};
+    use slots::{Bundle, Encoding, FloatWidth, InheritedRole, Member, RadianceUnit, Role, SlotId};
     use utils::ImageSize;
 
     /// An image root of its own size is fitted to the render size its
@@ -315,6 +345,41 @@ mod tests {
         };
         graph.set_output(bundle);
         assert!(fitted_to_render_size(Box::new(graph)).is_err());
+    }
+
+    /// The root shows an output declared `Radiance` tonemapped, as a sink
+    /// reading a `Color` does; one declared a `Color` it never tonemaps.
+    #[test]
+    fn the_root_tonemaps_a_radiance_output_and_passes_a_color_one() {
+        let shown_as = |encoding| {
+            let mut graph = DataGraph::new();
+            let size = graph.render_size();
+            let image = {
+                let mut image = DtnUninitializedImage::new(encoding).unwrap();
+                image.size.connect(size);
+                graph.add_node(image)
+            };
+            graph.set_output(image);
+            let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
+            module
+                .entry_function()
+                .operations
+                .iter()
+                .find_map(|operation| match operation {
+                    Operation::ConvertImage(convert) if convert.fitted.is_some() => {
+                        Some(convert.losses.radiance)
+                    }
+                    _ => None,
+                })
+                .expect("the root is fitted")
+        };
+        let radiance = Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            AlphaEncoding::Straight,
+        );
+        assert_eq!(shown_as(radiance), Some(RadianceToColor::Tonemap));
+        assert_eq!(shown_as(Encoding::SRGB_U8_STRAIGHT), None);
     }
 
     /// A 4x4 red image, whatever the render size.
