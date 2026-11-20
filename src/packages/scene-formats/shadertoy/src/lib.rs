@@ -17,8 +17,8 @@ use runtime::operations::{
 };
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, ColorAccepts, ColorSpace, Encoding,
-    FloatWidth, NormalizedWidth, Part, Produces,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, ColorAccepts, ColorSpace,
+    Encoding, FloatWidth, NormalizedWidth, Part, Produces,
 };
 use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;

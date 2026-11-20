@@ -1,8 +1,9 @@
 use crate::prelude::{ColorValue, RadianceValue};
 use crate::slot_type::MemberMatch;
 use crate::{
-    AlphaEncoding, BoolWidth, Bundle, ColorRange, ColorSpace, ColorWidth, ElementRole, Encoding, FloatWidth, IntWidth,
-    Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding, TypeKind,
+    AlphaEncoding, BoolWidth, Bundle, ColorRange, ColorSpace, ColorWidth, ElementRole, Encoding,
+    FloatWidth, IntWidth, Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding,
+    TypeKind,
 };
 use std::ops::Deref;
 use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};

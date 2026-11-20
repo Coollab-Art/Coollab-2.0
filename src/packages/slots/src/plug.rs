@@ -307,8 +307,8 @@ fn alpha_step(
 mod tests {
     use super::*;
     use crate::{
-        Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit,
-        NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, WireReading,
+        Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit, NormalizedToNumber,
+        RadianceToColor, Rounding, TimeUnit, WireReading,
     };
 
     fn single(kind: TypeKind) -> SlotType {

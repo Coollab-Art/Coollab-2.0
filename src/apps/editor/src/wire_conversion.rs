@@ -3,9 +3,8 @@
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit,
-    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, ValueRange,
-    WireReading,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit, FrequencyUnit,
+    NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, ValueRange, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.

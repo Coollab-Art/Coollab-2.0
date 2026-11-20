@@ -3,7 +3,8 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part, Produces,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth,
+    Part, Produces,
 };
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an

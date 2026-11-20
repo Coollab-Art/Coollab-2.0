@@ -93,7 +93,10 @@ pub enum Encoding {
 pub enum ColorWidth {
     U8,
     U16,
-    Float { width: FloatWidth, range: ColorRange },
+    Float {
+        width: FloatWidth,
+        range: ColorRange,
+    },
 }
 
 /// Which display colours a float encoding holds.
@@ -930,8 +933,13 @@ mod tests {
     #[test]
     fn an_8_bit_colour_never_overshoots() {
         use ColorSpace::{LinearSrgb, Srgb};
-        let u8_asked_to_overshoot =
-            color(TypeKind::Color, Srgb, NormalizedWidth::U8, ColorRange::Overshoot).unwrap();
+        let u8_asked_to_overshoot = color(
+            TypeKind::Color,
+            Srgb,
+            NormalizedWidth::U8,
+            ColorRange::Overshoot,
+        )
+        .unwrap();
         assert!(u8_asked_to_overshoot.is_in_range());
         let float = |range| color(TypeKind::Color, Srgb, NormalizedWidth::F16, range).unwrap();
         assert!(float(ColorRange::InRange).is_in_range());
@@ -970,7 +978,12 @@ mod tests {
         assert!(overshoot.holds_as(&light));
         assert!(!overshoot.holds_as(&in_range));
         assert!(!light.holds_as(&overshoot));
-        let srgb = color(TypeKind::Color, Srgb, NormalizedWidth::F16, ColorRange::Overshoot);
+        let srgb = color(
+            TypeKind::Color,
+            Srgb,
+            NormalizedWidth::F16,
+            ColorRange::Overshoot,
+        );
         assert!(!srgb.unwrap().holds_as(&light));
         assert!(overshoot.differs_only_in_storage(&light));
         assert!(!overshoot.differs_only_in_storage(&in_range), "a clamp");

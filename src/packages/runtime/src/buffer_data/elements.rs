@@ -64,10 +64,11 @@ macro_rules! with_element_type {
                 $body
             }
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Opaque,
             } => {
@@ -75,10 +76,11 @@ macro_rules! with_element_type {
                 $body
             }
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             } => {

@@ -594,7 +594,8 @@ mod tests {
     #[test]
     fn an_image_plugs_into_one_of_its_kind_or_whose_kind_is_erased() {
         use slots::{SimpleType, SlotType, TypeKind};
-        let image_of = |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
+        let image_of =
+            |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
 
         let mut light_pin = InputPin::new_typed("a", DataType::IMAGE);

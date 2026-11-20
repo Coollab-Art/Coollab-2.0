@@ -9,10 +9,10 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::ColorValue;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth, ColorAccepts,
-    ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract,
-    Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role,
-    Shape, SimpleType, SlotId, TypeKind,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
+    ColorAccepts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
+    InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part,
+    Produces, Role, Shape, SimpleType, SlotId, TypeKind,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};

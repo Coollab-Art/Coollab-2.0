@@ -23,7 +23,10 @@ const BRIGHT_RAMP: SceneId = SceneId::from_raw(1);
 const QUARTER: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
-    let ramp = ui_node("bright ramp", UiNodeKind::Scene(SceneCall::new(BRIGHT_RAMP)));
+    let ramp = ui_node(
+        "bright ramp",
+        UiNodeKind::Scene(SceneCall::new(BRIGHT_RAMP)),
+    );
     let quarter = ui_node("quarter", UiNodeKind::Scene(SceneCall::new(QUARTER)));
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
@@ -44,8 +47,8 @@ pub fn test() -> Result<Project> {
 
 /// The ISFs beside the test, as a project copies them from the library.
 fn scenes() -> Result<CallableScenes> {
-    let folder =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/graph/overshoot_between_isfs");
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/coollab_tests/graph/overshoot_between_isfs");
     let mut scenes = CallableScenes::new();
     for (id, name) in [(BRIGHT_RAMP, "bright_ramp"), (QUARTER, "quarter")] {
         let source = FormatSource::read(&folder.join(format!("{name}.fs")))?;

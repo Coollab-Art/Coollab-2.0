@@ -9,9 +9,9 @@ use crate::wire_conversion::ChoiceLabel;
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit,
-    EditingSpec, FrequencyUnit, NormalizedToNumber, Rounding, Tempo, TimeUnit, TypeKind,
-    RadianceToColor, ValueRange, WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit, EditingSpec,
+    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, Tempo, TimeUnit, TypeKind,
+    ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;

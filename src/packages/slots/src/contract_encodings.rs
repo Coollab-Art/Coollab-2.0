@@ -266,7 +266,11 @@ mod tests {
                 EncodingConversion::Accepted
             );
         }
-        let unorm = color(ColorSpace::Srgb, AlphaEncoding::Premultiplied, ColorWidth::U8);
+        let unorm = color(
+            ColorSpace::Srgb,
+            AlphaEncoding::Premultiplied,
+            ColorWidth::U8,
+        );
         assert_ne!(
             linear_f16(AcceptedRange::Overshoot).conversion(&TypeKind::Radiance, Some(&unorm)),
             EncodingConversion::Accepted
@@ -302,7 +306,10 @@ mod tests {
         );
         assert_eq!(required.in_range(&TypeKind::Color), Some(InRange::Required));
         let eight_bits = srgb(vec![NormalizedWidth::U8], AcceptedRange::Overshoot);
-        assert_eq!(eight_bits.in_range(&TypeKind::Color), Some(InRange::Storage));
+        assert_eq!(
+            eight_bits.in_range(&TypeKind::Color),
+            Some(InRange::Storage)
+        );
         let floats = srgb(
             vec![NormalizedWidth::U8, NormalizedWidth::F16],
             AcceptedRange::Overshoot,

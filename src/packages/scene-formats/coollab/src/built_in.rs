@@ -321,8 +321,7 @@ mod test_scenes {
     use slots::{
         Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorWidth, Encoding, FloatWidth,
         FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract,
-        Produces, QuickFix, Shape, SimpleType, SlotId, TypeKind,
+        OutputSlotContract, Produces, QuickFix, Shape, SimpleType, SlotId, TypeKind,
     };
     use utils::{Result, unsupported_error};
 

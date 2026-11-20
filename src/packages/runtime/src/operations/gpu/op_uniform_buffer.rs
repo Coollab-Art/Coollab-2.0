@@ -190,7 +190,12 @@ fn write_ubo_bytes(
             };
             write_floats(buffer, written.map(f64::from));
         }
-        (Encoding::Radiance { width: F32, unit, .. }, ValueRef::Radiance(light)) => {
+        (
+            Encoding::Radiance {
+                width: F32, unit, ..
+            },
+            ValueRef::Radiance(light),
+        ) => {
             let written = straight_color_written(
                 [light.r, light.g, light.b, light.a],
                 encoding,

@@ -23,8 +23,8 @@ mod conversions;
 mod produced;
 mod rebundle;
 
-pub(crate) use conversions::{ImageConversion, image_conversion};
 use conversions::clamp_warning;
+pub(crate) use conversions::{ImageConversion, image_conversion};
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
@@ -238,13 +238,13 @@ mod tests {
     use runtime::operations::prelude::{
         DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,
     };
-    use slots::{Accepts, Encoding, SlotType, TypeKind};
     use slots::{
-        AlphaEncoding, BoundTypes, BundleContract, ColorSpace, FloatWidth, InputSlot,
-        AcceptedRange, AlphaRemoval, ColorAccepts, ColorRange, ColorWidth, InRange,
-        InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces,
-        SimpleType, SlotId,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ColorAccepts,
+        ColorRange, ColorSpace, ColorWidth, FloatWidth, InRange, InputSlot, InputSlotContract,
+        Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces, SimpleType,
+        SlotId,
     };
+    use slots::{Accepts, Encoding, SlotType, TypeKind};
 
     /// An image arriving in an encoding its reader accepts goes straight in;
     /// another gets a conversion, and the graph still codegens.

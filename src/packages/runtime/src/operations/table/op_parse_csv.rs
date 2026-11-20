@@ -283,8 +283,7 @@ mod tests {
 
     #[test]
     fn a_colour_component_outside_0_to_1_is_a_user_error() {
-        let error =
-            parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::Color)]).unwrap_err();
+        let error = parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::Color)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 

@@ -341,11 +341,7 @@ mod tests {
             shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
             [
                 shape("tint", TypeKind::Color),
-                (
-                    "c".to_owned(),
-                    TypeKind::Color,
-                    Some(ColumnAlpha::Straight)
-                )
+                ("c".to_owned(), TypeKind::Color, Some(ColumnAlpha::Straight))
             ]
         );
     }

@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
     Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorWidth, EditingSpec, Encoding,
-    FloatWidth,
-    InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot,
-    OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
+    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
+    OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType,
+    TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};

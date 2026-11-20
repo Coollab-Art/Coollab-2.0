@@ -259,8 +259,8 @@ mod tests {
     };
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorRange,
-        ColorSpace, ColorWidth, CoordinateSpace,
-        DirectionStorage, Encoding, FloatWidth, NormalizedWidth, Part,
+        ColorSpace, ColorWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
+        NormalizedWidth, Part,
     };
     use utils::Result;
 

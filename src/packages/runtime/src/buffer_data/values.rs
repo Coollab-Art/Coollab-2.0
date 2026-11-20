@@ -5,8 +5,8 @@
 use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
 use slots::prelude::{
-    BoolValue, ColorValue, IntegerValue, NumberValue, TextValue, Value,
-    Vector2Value, Vector3Value, Vector4Value,
+    BoolValue, ColorValue, IntegerValue, NumberValue, TextValue, Value, Vector2Value, Vector3Value,
+    Vector4Value,
 };
 use slots::{BoolWidth, IntWidth};
 
@@ -16,9 +16,7 @@ impl BufferData {
     /// yet.
     pub fn element_value(&self, index: usize) -> Result<Value> {
         let srgb = |[r, g, b, a]: [f64; 4]| {
-            Value::Color(ColorValue::new(
-                r as f32, g as f32, b as f32, a as f32,
-            ))
+            Value::Color(ColorValue::new(r as f32, g as f32, b as f32, a as f32))
         };
         Ok(match self.encoding {
             Encoding::Number(FloatWidth::F64) => Value::Number(NumberValue(self.at(index)?)),
@@ -51,10 +49,11 @@ impl BufferData {
                 Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
             }
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Opaque,
             } => {
@@ -62,10 +61,11 @@ impl BufferData {
                 srgb([r, g, b, 1.0])
             }
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             } => {
@@ -148,10 +148,11 @@ impl BufferData {
                 column!(Value::Vector4(Vector4Value(vector)) => vector.to_array())
             }
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Opaque,
             } => column!(Value::Color(color) => OpaqueSrgbF64([
@@ -160,10 +161,11 @@ impl BufferData {
                 color.b.into(),
             ])),
             Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        range: ColorRange::InRange,
+                    },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             } => column!(Value::Color(color) => StraightSrgbF64([

@@ -145,10 +145,8 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     match value {
         Value::Color(color) => Ok(Value::Color(removed(color))),
         Value::Radiance(light) => {
-            let [r, g, b, a] = removal.removed_from(
-                [light.r, light.g, light.b, light.a],
-                ColorSpace::LinearSrgb,
-            );
+            let [r, g, b, a] =
+                removal.removed_from([light.r, light.g, light.b, light.a], ColorSpace::LinearSrgb);
             Ok(Value::Radiance(RadianceValue::new(r, g, b, a)))
         }
         other => Err(internal_error!(

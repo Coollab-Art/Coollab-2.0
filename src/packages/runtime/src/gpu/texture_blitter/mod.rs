@@ -807,14 +807,18 @@ mod tests {
             space: ColorSpace::LinearSrgb,
             alpha: premultiplied,
         };
-        let steps = TexelSteps::between(&overshoot, &linear_f16(premultiplied), OVER_BLACK).unwrap();
+        let steps =
+            TexelSteps::between(&overshoot, &linear_f16(premultiplied), OVER_BLACK).unwrap();
         assert!(steps.clamp_into_range && steps.unpremultiply && steps.premultiply);
         let in_range =
             TexelSteps::between(&linear_f16(premultiplied), &overshoot, OVER_BLACK).unwrap();
         assert_eq!(in_range, TexelSteps::default());
-        let into_8_bits =
-            TexelSteps::between(&light(RadianceUnit::Relative, premultiplied), &srgb_u8(premultiplied), OVER_BLACK)
-                .unwrap();
+        let into_8_bits = TexelSteps::between(
+            &light(RadianceUnit::Relative, premultiplied),
+            &srgb_u8(premultiplied),
+            OVER_BLACK,
+        )
+        .unwrap();
         assert!(into_8_bits.clamp_into_range && into_8_bits.encode_srgb);
     }
 

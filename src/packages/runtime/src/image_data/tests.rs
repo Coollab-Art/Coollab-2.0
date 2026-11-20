@@ -742,22 +742,24 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             (image, value, to, subtype)
         });
     // A display colour read as light, from its pixel in an sRGB image.
-    let lights = (3000..).zip([[0.6, 0.2, 0.05], [0.9, 0.5, 0.]]).map(|(key, linear)| {
-        let encoded = srgb(linear);
-        let image = ImageData::from_cpu(
-            Key::of(&key),
-            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
-                image::Rgba32FImage::from_vec(1, 1, vec![encoded.r, encoded.g, encoded.b, 1.])
-                    .unwrap(),
-            ))),
-            ColorValue::ENCODING,
-        );
-        let subtype = BoundReading {
-            kind: Some(KindStep::Subtype),
-            fit: None,
-        };
-        (image, Value::Color(encoded), DataType::RADIANCE, subtype)
-    });
+    let lights = (3000..)
+        .zip([[0.6, 0.2, 0.05], [0.9, 0.5, 0.]])
+        .map(|(key, linear)| {
+            let encoded = srgb(linear);
+            let image = ImageData::from_cpu(
+                Key::of(&key),
+                CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+                    image::Rgba32FImage::from_vec(1, 1, vec![encoded.r, encoded.g, encoded.b, 1.])
+                        .unwrap(),
+                ))),
+                ColorValue::ENCODING,
+            );
+            let subtype = BoundReading {
+                kind: Some(KindStep::Subtype),
+                fit: None,
+            };
+            (image, Value::Color(encoded), DataType::RADIANCE, subtype)
+        });
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     for (index, (image, value, to, bound)) in colours.chain(greys).chain(lights).enumerate() {
