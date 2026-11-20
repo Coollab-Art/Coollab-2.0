@@ -88,7 +88,7 @@ pub enum Encoding {
 }
 
 /// How a display colour is stored: a unorm width holds [0, 1], a float one
-/// says whether it holds more.
+/// says whether it holds more. See `271-Color and Radiance.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ColorWidth {
     U8,
@@ -110,7 +110,7 @@ pub enum ColorRange {
     Overshoot,
 }
 
-/// What light is measured in.
+/// What light is measured in. See `271-Color and Radiance.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum RadianceUnit {
     /// 1 is the reference white: what renderers and EXR files produce, and a

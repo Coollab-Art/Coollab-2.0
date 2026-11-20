@@ -39,7 +39,8 @@ pub enum AcceptedRange {
 }
 
 /// Why an input reads display colours in [0, 1] only, which decides whether
-/// the compiler's clamp of an overshoot is worth a warning.
+/// the compiler's clamp of an overshoot is worth a warning
+/// (`271-Color and Radiance.md`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InRange {
     /// Its effect needs [0, 1] (an invert, a LUT): the clamp is what it asks.

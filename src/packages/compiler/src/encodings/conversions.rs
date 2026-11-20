@@ -273,7 +273,8 @@ fn other_color_kind(kind: TypeKind) -> Option<TypeKind> {
 /// The warning `pending`, before `pin`, deserves: an overshoot - a display
 /// colour past 1, or light - clamped into a reader in [0, 1] only by its
 /// storage (`InRange::Storage`), which loses what it held. One whose effect
-/// needs [0, 1], or a sink, asks the clamp: silent.
+/// needs [0, 1], or a sink, asks the clamp: silent. See
+/// `271-Color and Radiance.md`.
 pub(super) fn clamp_warning(
     graph: &IrGraph,
     known: &mut ProducedEncodings,

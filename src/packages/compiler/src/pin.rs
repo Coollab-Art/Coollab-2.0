@@ -258,7 +258,7 @@ pub fn connects(produced: &DataType, expected: &DataType) -> bool {
 /// colour by the user is shown through a wire's reading before it gets
 /// here (`slots::plug`).
 // TODO(Color) each DataNode declaring the kind of the image it outputs
-// would make this needless.
+// would make this needless (`271-Color and Radiance.md`).
 fn is_erased_image_into(produced: &DataType, expected: &DataType) -> bool {
     let Some(SlotType::Simple(expected_image)) = expected.as_slot() else {
         return false;

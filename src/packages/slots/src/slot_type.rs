@@ -54,7 +54,8 @@ pub enum TypeKind {
     Enum,
     Event,
     /// A display colour: 1 is the display's white. It may overshoot
-    /// (additive accumulation, a feedback buffer).
+    /// (additive accumulation, a feedback buffer). It differs from `Radiance`
+    /// in meaning, not range: `271-Color and Radiance.md`.
     Color,
     /// Scene-referred light, unbounded and linear (a renderer's, a camera's,
     /// an HDR file's): 1 is the reference white.

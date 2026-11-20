@@ -224,7 +224,8 @@ fn surface_encoding(
         }
         // TODO(Color) what 1 is on an extended-range surface depends on the
         // platform (the SDR white on macOS, 80 nits in Windows' scRGB): nits,
-        // with a reference white setting, once a window presents to one.
+        // with a reference white setting, once a window presents to one
+        // (`271-Color and Radiance.md`).
         TextureFormat::Rgba16Float => Encoding::Radiance {
             width: FloatWidth::F16,
             unit: RadianceUnit::Relative,

@@ -13,7 +13,7 @@
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
 //! to codegen. A display colour overshooting read where only [0, 1] is held
 //! is clamped by its conversion, a warning where that loses what the
-//! overshoot held (`clamp_warning`). See `254-Encodings as Contracts.md`.
+//! overshoot held (`clamp_warning`, `271-Color and Radiance.md`). See `254-Encodings as Contracts.md`.
 //!
 //! A Bundle input's parts accept encodings each: the pass first rebuilds one
 //! a part of which needs a conversion member by member

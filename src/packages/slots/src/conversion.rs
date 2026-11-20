@@ -91,6 +91,7 @@ pub enum NormalizedToNumber {
     Remap(ValueRange),
 }
 
+/// See `271-Color and Radiance.md`.
 #[derive(
     Clone,
     Copy,
