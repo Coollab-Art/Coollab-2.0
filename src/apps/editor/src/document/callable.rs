@@ -12,7 +12,7 @@ use super::{Asset, AssetId, Document, NodeId, SceneId, SceneSource};
 use coollab_formats::GraphScene;
 use coollab_scenes::FormatSource;
 use runtime::TableId;
-use scene_format::{CallableScene, CallableScenes, FileOnDisk};
+use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
@@ -52,7 +52,7 @@ fn derive_scene(
     source_hash: u64,
 ) -> CallableScene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let scene = CallableScene::from_source(id, name, source_hash, on_disk);
+        let scene = CallableScene::from_source(id, name, SceneHashes::same(source_hash), on_disk);
         scene.interface()?;
         Ok(scene)
     });
@@ -261,7 +261,9 @@ impl Document {
     /// unloadable when it is in `cycle` ([`placement_path`] from it back to
     /// it). `None` when the one held is derived from the same: its source
     /// hash covers its graph and the source hash of each scene it runs, so
-    /// it is derived again when one of those is.
+    /// it is derived again when one of those is. Its compile hash leaves out
+    /// the editing specs of its graph, which only its interface reads, so
+    /// editing one compiles nothing again (`CallableScenes::insert`).
     fn derive_graph_scene_again(
         &self,
         id: SceneId,
@@ -296,26 +298,39 @@ impl Document {
             .iter()
             .flat_map(|node| node.kind.scenes())
             .collect();
-        let source_hash = session_hash_with(|hasher| {
-            name.hash(hasher);
-            ui_graph.hash(hasher);
-            for scene in &runs {
-                scene.hash(hasher);
-                self.callable_scenes
-                    .get(*scene)
-                    .ok()
-                    .map(CallableScene::source_hash)
-                    .hash(hasher);
-            }
+        let hash_of_runs = |hash_of: fn(&CallableScene) -> u64| {
+            session_hash_with(|hasher| {
+                for scene in &runs {
+                    scene.hash(hasher);
+                    self.callable_scenes
+                        .get(*scene)
+                        .ok()
+                        .map(hash_of)
+                        .hash(hasher);
+                }
+            })
+        };
+        // `UiGraph`'s hash leaves its editing specs out.
+        let compiled_from = session_hash_with(|hasher| {
+            (&name, &ui_graph).hash(hasher);
+            hash_of_runs(CallableScene::compile_hash).hash(hasher);
         });
-        if is_known(source_hash) {
+        let derived_from = session_hash_with(|hasher| {
+            compiled_from.hash(hasher);
+            ui_graph.editing_specs().for_each(|spec| spec.hash(hasher));
+            hash_of_runs(CallableScene::source_hash).hash(hasher);
+        });
+        if is_known(derived_from) {
             return Ok(None);
         }
         let source = GraphScene::new(ui_graph, self.callable_scenes.subset(runs));
         Ok(Some(CallableScene::from_source(
             id,
             name,
-            source_hash,
+            SceneHashes {
+                derived_from,
+                compiled_from,
+            },
             source,
         )))
     }

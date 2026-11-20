@@ -15,7 +15,7 @@ mod graph_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
-pub use built_in::{BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
+pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use ui_node_kind::{
     InheritedInputDeclaration, InputDeclaration, OWN_UI_NODE_PIN, OWN_VALUE_SLOT,

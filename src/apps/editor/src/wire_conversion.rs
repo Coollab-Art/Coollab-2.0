@@ -4,7 +4,7 @@
 
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Conversion, Domain, DomainFit,
-    Exposure, FrequencyUnit, NormalizedToNumber, Rounding, TimeUnit, ValueRange, WireReading,
+    FrequencyUnit, NormalizedToNumber, Rounding, TimeUnit, ValueRange, WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -44,11 +44,6 @@ fn reading_label(reading: &WireReading) -> String {
             format!("0 to 1 -> {}", range_label(*range))
         }
         WireReading::NormalizedToNumber(reading) => reading.label().to_owned(),
-        WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(exposure))
-            if *exposure != Exposure::NEUTRAL =>
-        {
-            format!("tonemap x{}", exposure.0.0)
-        }
         WireReading::ColorToSdrColor(reading) => reading.label().to_owned(),
         WireReading::ColorToNumber(reading) => reading.label().to_owned(),
         WireReading::DurationToNumber(TimeUnit::Beats(tempo))
@@ -89,7 +84,7 @@ impl ChoiceLabel for ColorToSdrColor {
     fn label(&self) -> &'static str {
         match self {
             ColorToSdrColor::Clamp => "clamp",
-            ColorToSdrColor::Tonemap(_) => "tonemap (ACES)",
+            ColorToSdrColor::Tonemap => "tonemap (ACES)",
         }
     }
 }
@@ -168,18 +163,5 @@ mod tests {
             "a negative bound reads apart: {label}"
         );
         assert_eq!(short_label(&Conversion::default(), None), None);
-    }
-
-    /// A tonemap's exposure shows only once it changes the light.
-    #[test]
-    fn a_tonemap_label_shows_its_exposure_unless_it_is_one() {
-        let tonemap = |exposure| Conversion {
-            kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
-                Exposure(utils::FloatBits(exposure)),
-            ))),
-            ..Conversion::default()
-        };
-        assert!(short_label(&tonemap(1.67), None).unwrap().contains("1.67"));
-        assert!(!short_label(&tonemap(1.), None).unwrap().contains('1'));
     }
 }

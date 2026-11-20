@@ -238,7 +238,8 @@ mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
-    use coollab_formats::{SceneCall, UiNodeKind};
+    use coollab_formats::{Audience, SceneCall, UiNodeKind};
+    use coollab_scenes::FormatSource;
     use runtime::NodeId;
     use runtime::operations::UpdateRate;
 
@@ -314,9 +315,21 @@ void main() { gl_FragColor = vec4(1.0); }
     /// through when it is placed on the canvas. Compilation ends at the
     /// module, so this needs no GPU. A shader that only breaks at
     /// instantiation is not covered - the snapshot suite is what does that.
+    /// Not the built-in scenes only tests place, which do not ship
+    /// (`Audience::Tests`): a stand-in among them does not compile.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
+        let for_tests: Vec<SceneInLibraryId> = scene_library
+            .entries()
+            .filter(|entry| match entry.source() {
+                FormatSource::BuiltIn(source) => {
+                    source.scene().unwrap().audience == Audience::Tests
+                }
+                FormatSource::Isf(_) | FormatSource::Image(_) | FormatSource::Table(_) => false,
+            })
+            .map(|entry| entry.id.clone())
+            .collect();
         let (document, placed) = placed_in_a_project(&scene_library);
         assert!(
             !placed.is_empty(),
@@ -329,6 +342,9 @@ void main() { gl_FragColor = vec4(1.0); }
             .run_and_wait("compile every shipped node", |task| async move {
                 let mut failures = Vec::new();
                 for (entry, scene) in placed {
+                    if for_tests.contains(&entry) {
+                        continue;
+                    }
                     // Only what is wired into it binds a generic scene, and
                     // only a pick a function slot: the built-in ones' own
                     // tests place them on a Table, their functions picked.

@@ -1026,8 +1026,13 @@ mod tests {
     #[test]
     fn a_cell_edit_changes_what_is_read_and_not_what_compiles() {
         let (mut document, scene) = table_document();
-        let key =
-            |document: &Document| document.callable_scenes().get(scene).unwrap().source_hash();
+        let key = |document: &Document| {
+            document
+                .callable_scenes()
+                .get(scene)
+                .unwrap()
+                .compile_hash()
+        };
         let before = key(&document);
         let changed_at = document.table_changed_at(scene);
         Edit::SetCell {

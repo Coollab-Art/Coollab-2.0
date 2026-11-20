@@ -10,13 +10,13 @@ use utils::{OptionExt, Result};
 
 impl Document {
     /// What compiling the graph scene `scene` reads, as a key: its
-    /// `CallableScene`'s source hash, which the projection keeps current -
-    /// its name, its UiGraph and the source hash of each scene it runs. Not
-    /// a pin's value, a Value's value or a UiNode's position, which the
-    /// runtime reads or nothing does: changing one recompiles nothing.
-    /// Within a session only.
+    /// `CallableScene`'s compile hash, which the projection keeps current -
+    /// its name, its UiGraph and the compile hash of each scene it runs. Not
+    /// a pin's value, a Value's value, an editing spec or a UiNode's
+    /// position, which the runtime or only the UI reads, or nothing does:
+    /// changing one recompiles nothing. Within a session only.
     pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {
-        Ok(self.callable_scenes.get(scene)?.source_hash())
+        Ok(self.callable_scenes.get(scene)?.compile_hash())
     }
 
     /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`

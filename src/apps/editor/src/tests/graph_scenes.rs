@@ -4,7 +4,7 @@
 
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
-    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetPinValue,
+    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetEditingSpec, SetPinValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
@@ -309,6 +309,69 @@ fn editing_the_default_of_the_shown_scene_s_input_does_not_recompile() {
     assert_eq!(previewed_number(&mut editor), 5.0);
     assert_eq!(compile_key_of(&editor, x), before);
     assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// How a value is edited is presentation only: a soft range set on a Value,
+/// or on the Input of a scene placed in the one shown, recompiles nothing,
+/// while the UiNode placing that scene edits its input in the new range.
+#[test]
+fn editing_a_soft_range_does_not_recompile() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let doubling = doubling_scene(&mut editor);
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(doubling)),
+        scene: parent,
+        pos: Pos2::ZERO,
+    });
+    let value = add_own(&mut editor, parent, "value.number", Pos2::new(0.0, 200.0));
+    wire_from_own(&mut editor, value, placed, "number");
+    set_number(&mut editor, value, 1.5);
+    editor
+        .run_command(preview::ShowNode { node: Some(placed) })
+        .unwrap();
+    assert_eq!(previewed_number(&mut editor), 3.0);
+    let input = editor
+        .document()
+        .scene_graph(doubling)
+        .unwrap()
+        .nodes()
+        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    let keys = |editor: &TestEditor| {
+        (
+            compile_key_of(editor, placed),
+            compile_key_of(editor, input),
+        )
+    };
+    let (before, compiles) = (keys(&editor), editor.compiles_ended());
+
+    for node in [value, input] {
+        editor
+            .run_command(SetEditingSpec {
+                node,
+                editing_spec: EditingSpec::ranged(0.0, 10.0),
+            })
+            .unwrap();
+    }
+    assert_eq!(previewed_number(&mut editor), 3.0);
+    assert_eq!(keys(&editor), before);
+    assert_eq!(editor.compiles_ended(), compiles);
+    let placed_input = editor
+        .document()
+        .node(placed)
+        .unwrap()
+        .payload
+        .interface()
+        .unwrap()
+        .positional_inputs()
+        .next()
+        .unwrap()
+        .editing_spec
+        .clone();
+    assert_eq!(placed_input, EditingSpec::ranged(0.0, 10.0));
 }
 
 /// Placing a graph scene copies the default of its Input onto the UiNode

@@ -14,7 +14,7 @@
 
 mod callable;
 
-pub use callable::{CallableScene, CallableScenes};
+pub use callable::{CallableScene, CallableScenes, SceneHashes};
 /// Defined in `runtime`, whose value store keys by it.
 pub use runtime::SceneId;
 

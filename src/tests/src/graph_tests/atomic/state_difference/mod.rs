@@ -14,7 +14,7 @@ use compiler::ir::*;
 use isf::IsfSource;
 use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DtyImage, StateId};
-use scene_format::{CallableScene, SceneId};
+use scene_format::{CallableScene, SceneHashes, SceneId};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use std::collections::BTreeMap;
@@ -60,7 +60,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let scene = CallableScene::from_source(
             SceneId::from_raw(0),
             "difference.fs",
-            0,
+            SceneHashes::same(0),
             IsfSource {
                 fragment: r#"
 /*{

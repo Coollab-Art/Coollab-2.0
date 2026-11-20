@@ -70,9 +70,9 @@ use runtime::{EntryDeclaration, NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, BoundConversion, BoundTypes, Bundle, Conversion, InheritedRole, InputSlotContract,
-    Interface, Member, OutputSlotContract, Placement, Plug, PlugEnd, PlugTo, Role, Shape,
-    SimpleType, SlotId, SlotPath, SlotType, plug, refusal,
+    Accepts, BoundConversion, BoundTypes, Bundle, Conversion, EditingSpec, InheritedRole,
+    InputSlotContract, Interface, Member, OutputSlotContract, Placement, Plug, PlugEnd, PlugTo,
+    Role, Shape, SimpleType, SlotId, SlotPath, SlotType, plug, refusal,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -129,6 +129,17 @@ pub struct UiGraph {
 }
 
 impl UiGraph {
+    /// How the values of its Inputs and Values are edited, which its hash
+    /// leaves out (`InputDeclaration`'s `Hash`): what to hash besides for
+    /// what reads them, a graph scene's interface.
+    pub fn editing_specs(&self) -> impl Iterator<Item = &EditingSpec> {
+        self.nodes.iter().filter_map(|node| match &node.kind {
+            UiNodeKind::Input(input) => Some(&input.editing_spec),
+            UiNodeKind::Value(value) => Some(&value.editing_spec),
+            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
+        })
+    }
+
     /// Its Output UiNodes, and what each declares.
     pub fn output_nodes(&self) -> impl Iterator<Item = (UiNodeIndex, &OutputDeclaration)> {
         self.nodes
@@ -1028,7 +1039,7 @@ mod tests {
     use glsl_utils::NAGA_STACK_SIZE;
     use isf::IsfSource;
     use runtime::operations::Module;
-    use scene_format::CallableScene;
+    use scene_format::{CallableScene, SceneHashes};
     use std::path::Path;
     use std::sync::Arc;
     use tasks::{Config, Tasks};
@@ -1126,7 +1137,12 @@ void main() {
             (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            scenes.insert(CallableScene::from_source(id, name, 0, isf));
+            scenes.insert(CallableScene::from_source(
+                id,
+                name,
+                SceneHashes::same(0),
+                isf,
+            ));
         }
         scenes
     }
@@ -1376,7 +1392,12 @@ void main() {
         let state_ids = |name: &str| {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
             let mut scenes = CallableScenes::new();
-            scenes.insert(CallableScene::from_source(TRAIL_ID, name, 0, isf));
+            scenes.insert(CallableScene::from_source(
+                TRAIL_ID,
+                name,
+                SceneHashes::same(0),
+                isf,
+            ));
             let previewed = Previewed {
                 graph: UiGraph {
                     scene: GRAPH_ID,
@@ -1787,7 +1808,12 @@ void main() {
                 ),
                 (TAKES_LEVEL_ID, "takes level", NumberScene::TakesLevel),
             ] {
-                scenes.insert(CallableScene::from_source(id, name, 0, scene));
+                scenes.insert(CallableScene::from_source(
+                    id,
+                    name,
+                    SceneHashes::same(0),
+                    scene,
+                ));
             }
             // Takes any Table, generic, and outputs its first rows: the
             // same Table.
@@ -1797,7 +1823,7 @@ void main() {
             scenes.insert(CallableScene::from_source(
                 FIRST_ROWS_ID,
                 "first rows",
-                0,
+                SceneHashes::same(0),
                 first_rows,
             ));
             // Calls a function picked for it, giving a number, on each row
@@ -1811,7 +1837,12 @@ void main() {
                 let source = BuiltInSource {
                     id: built_in.to_owned(),
                 };
-                scenes.insert(CallableScene::from_source(id, name, 0, source));
+                scenes.insert(CallableScene::from_source(
+                    id,
+                    name,
+                    SceneHashes::same(0),
+                    source,
+                ));
             }
             scenes
         }
@@ -2219,7 +2250,7 @@ void main() {
             scenes.insert(CallableScene::from_source(
                 GENERATOR_ID,
                 "generator.fs",
-                0,
+                SceneHashes::same(0),
                 generator,
             ));
             let previewed = Previewed {
@@ -2485,7 +2516,12 @@ void main() {
                 graph: UiGraph,
             ) -> CallableScenes {
                 let scene = GraphScene::new(graph, scenes.clone());
-                scenes.insert(CallableScene::from_source(id, "graph scene", 0, scene));
+                scenes.insert(CallableScene::from_source(
+                    id,
+                    "graph scene",
+                    SceneHashes::same(0),
+                    scene,
+                ));
                 scenes
             }
 
@@ -2836,7 +2872,12 @@ void main() {
                     let source = crate::BuiltInSource {
                         id: built_in.to_owned(),
                     };
-                    scenes.insert(CallableScene::from_source(id, built_in, 0, source));
+                    scenes.insert(CallableScene::from_source(
+                        id,
+                        built_in,
+                        SceneHashes::same(0),
+                        source,
+                    ));
                 }
                 let scenes = with_scene(scenes, PREDICATE_ID, predicate_graph());
 

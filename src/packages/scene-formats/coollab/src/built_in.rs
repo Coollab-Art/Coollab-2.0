@@ -34,6 +34,16 @@ pub struct BuiltInSource {
     pub id: String,
 }
 
+/// Who a built-in scene is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audience {
+    /// Every build lists it: it ships.
+    Users,
+    /// Only a build with tests (`test-support`) lists it: a scene tests
+    /// place, never shipped, which may not even compile (a stand-in).
+    Tests,
+}
+
 /// A scene this build defines in Rust: what the library lists it as, its
 /// interface, and the DataNode it is for what a placement binds.
 pub struct BuiltInScene {
@@ -49,6 +59,7 @@ pub struct BuiltInScene {
     /// The wires `slots::plug` refuses that placing it between their two
     /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
     pub quick_fixes: &'static [QuickFix],
+    pub audience: Audience,
     /// Its input pins are named as the interface's inputs, its outputs in
     /// the interface's order; each function picked for it, it calls.
     data_node: fn(&BoundSlots) -> Result<Box<dyn ErasedDataNode>>,
@@ -61,6 +72,7 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     category: "Rows",
     interface: keep_first_rows_interface,
     quick_fixes: &[],
+    audience: Audience::Users,
     data_node: |bound| {
         Ok(Box::new(DtnKeepFirstRows::new(bound_table(
             bound, "table",
@@ -75,6 +87,7 @@ const SORT: BuiltInScene = BuiltInScene {
     category: "Rows",
     interface: sort_interface,
     quick_fixes: &[],
+    audience: Audience::Users,
     data_node: |bound| Ok(Box::new(DtnSortRows::new(bound_table(bound, "table")?))),
 };
 
@@ -85,6 +98,7 @@ const FILTER: BuiltInScene = BuiltInScene {
     category: "Rows",
     interface: filter_interface,
     quick_fixes: &[],
+    audience: Audience::Users,
     data_node: |bound| {
         let predicate = bound.picked_function(&SlotId::new("predicate")?)?;
         Ok(Box::new(DtnFilterRows::new(
@@ -101,6 +115,7 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     category: "Columns",
     interface: add_columns_interface,
     quick_fixes: &[],
+    audience: Audience::Users,
     data_node: |bound| {
         Ok(Box::new(DtnAddColumns::new(
             bound_table(bound, "table")?,
@@ -297,7 +312,7 @@ fn add_columns_interface() -> Result<Interface> {
 /// the scene a quick fix inserts.
 #[cfg(any(test, feature = "test-support"))]
 mod test_scenes {
-    use super::{BuiltInScene, any_table, bound_table};
+    use super::{Audience, BuiltInScene, any_table, bound_table};
     use compiler::BoundSlots;
     use compiler::data_graph::ErasedDataNode;
     use compiler::ir::{DtnCompareNumbers, DtnMathExpression};
@@ -340,6 +355,7 @@ mod test_scenes {
         category: "Rows",
         interface: on_each_row_interface,
         quick_fixes: &[],
+        audience: Audience::Tests,
         data_node: on_each_row,
     };
 
@@ -350,6 +366,7 @@ mod test_scenes {
         category: "Functions",
         interface: || doubling_interface("x"),
         quick_fixes: &[],
+        audience: Audience::Tests,
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{x} * 2.0"))),
     };
 
@@ -360,6 +377,7 @@ mod test_scenes {
         category: "Functions",
         interface: || doubling_interface("z"),
         quick_fixes: &[],
+        audience: Audience::Tests,
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
     };
 
@@ -370,6 +388,7 @@ mod test_scenes {
         category: "Functions",
         interface: x_greater_than_y_interface,
         quick_fixes: &[],
+        audience: Audience::Tests,
         data_node: |_| Ok(Box::new(DtnCompareNumbers::new(Comparison::Greater))),
     };
 
@@ -383,6 +402,7 @@ mod test_scenes {
         category: "Quick fixes",
         interface: sample_image_interface,
         quick_fixes: &[QuickFix::SampleImage],
+        audience: Audience::Tests,
         data_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
     };
 
@@ -465,7 +485,7 @@ mod tests {
     use compiler::ir::{DtnConstant, DtnConstantDyn};
     use compiler::table::DtnLoadCsv;
     use runtime::operations::UpdateRate;
-    use scene_format::{CallableScene, SceneId};
+    use scene_format::{CallableScene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{Member, SlotType};
     use std::collections::BTreeSet;
@@ -527,7 +547,8 @@ mod tests {
             .find(|scene| scene.id == id)
             .unwrap()
             .source();
-        let scene = CallableScene::from_source(SceneId::from_raw(1), id, 0, source);
+        let scene =
+            CallableScene::from_source(SceneId::from_raw(1), id, SceneHashes::same(0), source);
         let interface = scene.interface().unwrap().clone();
         let mut graph = DataGraph::new();
         let table = {

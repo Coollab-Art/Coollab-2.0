@@ -27,7 +27,7 @@ use slots::prelude::{
 };
 use slots::{
     Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts, ColorSpace,
-    ColorToSdrColor, Conversion, CoordinateSpace, DirectionStorage, Encoding, Exposure, FloatWidth,
+    ColorToSdrColor, Conversion, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
     InheritedRole, LengthUnit, NormalizedWidth, Part, Plug, PlugEnd, PlugTo, SimpleType, SlotType,
     TypeKind, WireReading, plug,
 };
@@ -897,9 +897,7 @@ fn tonemapped(
         ));
     };
     let conversion = offer.bound(&Conversion {
-        kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
-            Exposure::NEUTRAL,
-        ))),
+        kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
         ..offer.default_choice()
     })?;
     let target = graph.add_node(DtnConstant::new(ImageEncodingValue(TONEMAPPED_ENCODING)));

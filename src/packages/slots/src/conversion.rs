@@ -90,39 +90,45 @@ pub enum NormalizedToNumber {
     Remap(ValueRange),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, schemars::JsonSchema)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
+)]
 pub enum ColorToSdrColor {
     #[default]
     Clamp,
-    /// ACES fitted (Stephen Hill's fit of the RRT and ODT), in linear light
-    /// first multiplied by the exposure.
+    /// ACES fitted (Stephen Hill's fit of the RRT and ODT), in linear light.
     // TODO(Color) other tonemap operators, as a parameter of this one.
-    Tonemap(Exposure),
+    Tonemap,
 }
 
-/// What linear light is multiplied by before a tonemap: 1 takes it as it is.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Exposure(pub FloatBits<f64>);
-
-/// How a [`ColorToSdrColor`] is stored: as it is, or a bare `"Tonemap"`,
-/// written before a tonemap had an exposure, which reads at 1.
+/// How a [`ColorToSdrColor`] is stored: as it is, or `{"Tonemap": <exposure>}`,
+/// written while a tonemap had an exposure, which reads as a plain tonemap.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum StoredColorToSdrColor {
     Current(CurrentColorToSdrColor),
-    WithoutExposure(ColorToSdrColorWithoutExposure),
+    WithExposure(ColorToSdrColorWithExposure),
 }
 
 /// [`ColorToSdrColor`]'s own form.
 #[derive(Deserialize)]
 enum CurrentColorToSdrColor {
     Clamp,
-    Tonemap(Exposure),
+    Tonemap,
 }
 
 #[derive(Deserialize)]
-enum ColorToSdrColorWithoutExposure {
-    Tonemap,
+enum ColorToSdrColorWithExposure {
+    Tonemap(serde::de::IgnoredAny),
 }
 
 impl<'de> Deserialize<'de> for ColorToSdrColor {
@@ -131,11 +137,9 @@ impl<'de> Deserialize<'de> for ColorToSdrColor {
     ) -> std::result::Result<Self, D::Error> {
         Ok(match StoredColorToSdrColor::deserialize(deserializer)? {
             StoredColorToSdrColor::Current(CurrentColorToSdrColor::Clamp) => ColorToSdrColor::Clamp,
-            StoredColorToSdrColor::Current(CurrentColorToSdrColor::Tonemap(exposure)) => {
-                ColorToSdrColor::Tonemap(exposure)
-            }
-            StoredColorToSdrColor::WithoutExposure(ColorToSdrColorWithoutExposure::Tonemap) => {
-                ColorToSdrColor::Tonemap(Exposure::NEUTRAL)
+            StoredColorToSdrColor::Current(CurrentColorToSdrColor::Tonemap)
+            | StoredColorToSdrColor::WithExposure(ColorToSdrColorWithExposure::Tonemap(_)) => {
+                ColorToSdrColor::Tonemap
             }
         })
     }
@@ -622,11 +626,6 @@ impl Affine {
     }
 }
 
-impl Exposure {
-    /// The light as it is: what a tonemap starts at.
-    pub const NEUTRAL: Exposure = Exposure(FloatBits(1.));
-}
-
 impl Tempo {
     /// What a wire reading beats starts at.
     pub const DEFAULT: Tempo = Tempo(FloatBits(120.));
@@ -802,28 +801,26 @@ mod tests {
         );
     }
 
-    /// A tonemap saved before it had an exposure reads at an exposure of 1;
-    /// one with an exposure reads back with it.
+    /// A tonemap saved while it had an exposure reads as a plain tonemap, the
+    /// exposure dropped.
     #[test]
-    fn a_tonemap_saved_without_an_exposure_reads_at_one() {
+    fn a_tonemap_saved_with_an_exposure_reads_without_it() {
         let read = |json| serde_json::from_str::<Conversion>(json).unwrap().kind;
+        let tonemap = Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap));
         assert_eq!(
-            read(r#"{"kind":{"ColorToSdrColor":"Tonemap"}}"#),
-            Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
-                Exposure::NEUTRAL
-            )))
+            read(r#"{"kind":{"ColorToSdrColor":{"Tonemap":1.67}}}"#),
+            tonemap
         );
+        assert_eq!(read(r#"{"kind":{"ColorToSdrColor":"Tonemap"}}"#), tonemap);
         assert_eq!(
             read(r#"{"kind":{"ColorToSdrColor":"Clamp"}}"#),
             Some(WireReading::ColorToSdrColor(ColorToSdrColor::Clamp))
         );
-        let brighter = Conversion {
-            kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
-                Exposure(FloatBits(1.67)),
-            ))),
+        let json = serde_json::to_string(&Conversion {
+            kind: tonemap,
             ..Conversion::default()
-        };
-        let json = serde_json::to_string(&brighter).unwrap();
-        assert_eq!(read(&json), brighter.kind);
+        })
+        .unwrap();
+        assert_eq!(read(&json), tonemap);
     }
 }

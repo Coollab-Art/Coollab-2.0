@@ -23,7 +23,7 @@ use egui_noodle::{InPin, Wire};
 use slots::prelude::*;
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Domain, DomainFit, EditingSpec,
-    Exposure, FrequencyUnit, NormalizedToNumber, Rounding, SlotPath, Tempo, TimeUnit, ValueRange,
+    FrequencyUnit, NormalizedToNumber, Rounding, SlotPath, Tempo, TimeUnit, ValueRange,
     WireReading,
 };
 use std::mem::discriminant;
@@ -617,30 +617,12 @@ fn reading_editor(
                 }
             }
         }
-        WireReading::ColorToSdrColor(reading) => {
-            let exposure = match reading {
-                ColorToSdrColor::Tonemap(exposure) => *exposure,
-                ColorToSdrColor::Clamp => Exposure::NEUTRAL,
-            };
-            variant_dropdown(
-                ui,
-                "Out of 0-1",
-                reading,
-                &[ColorToSdrColor::Clamp, ColorToSdrColor::Tonemap(exposure)],
-            );
-            if let ColorToSdrColor::Tonemap(Exposure(exposure)) = reading {
-                ui.horizontal(|ui| {
-                    ui.label("Exposure");
-                    let response = ui.add(
-                        egui::DragValue::new(&mut exposure.0)
-                            .speed(0.01)
-                            .range(0.0..=f64::INFINITY)
-                            .prefix("x"),
-                    );
-                    *released |= response.drag_stopped() || response.lost_focus();
-                });
-            }
-        }
+        WireReading::ColorToSdrColor(reading) => variant_dropdown(
+            ui,
+            "Out of 0-1",
+            reading,
+            &ColorToSdrColor::iter().collect::<Vec<_>>(),
+        ),
         WireReading::ColorToNumber(reading) => variant_dropdown(
             ui,
             "Read as",

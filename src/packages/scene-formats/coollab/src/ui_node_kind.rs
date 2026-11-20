@@ -13,15 +13,17 @@ use slots::{
     OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
+use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 use utils::{Result, unsupported_error};
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
-/// changing one recompiles the graph holding it. Not the value a Value
-/// holds, nor an Input's default: each is the value set on an input of its
-/// own no wire feeds ([`OWN_VALUE_SLOT`]), kept with the values set on any
-/// UiNode's inputs.
+/// changing one recompiles the graph holding it, except an editing spec,
+/// which its hash leaves out ([`InputDeclaration`]'s `Hash`). Not the value
+/// a Value holds, nor an Input's default: each is the value set on an input
+/// of its own no wire feeds ([`OWN_VALUE_SLOT`]), kept with the values set on
+/// any UiNode's inputs.
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub enum UiNodeKind {
     /// Runs a scene of the project: a copy of a library entry, a scene the
@@ -71,7 +73,7 @@ pub struct SceneCall {
 }
 
 /// An input of a graph, as its Input UiNode declares it.
-#[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputDeclaration {
     /// What the wires and values of the graphs placing it name it by:
     /// minted from the label when it is made (`SlotId::normalized_not_in`
@@ -95,7 +97,7 @@ pub struct InheritedInputDeclaration {
 }
 
 /// A value local to a graph, as its Value UiNode declares it.
-#[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ValueDeclaration {
     pub label: String,
     pub slot_type: SlotType,
@@ -269,6 +271,34 @@ impl UiNodeKind {
                 editing_spec: input.editing_spec.clone(),
             })
         })
+    }
+}
+
+/// What compiles of it, which a hash of a graph keys its compile by
+/// (`CallableScene::compile_hash`): not its editing spec, which only a UI
+/// reads, so editing a soft range compiles nothing again. What reads it
+/// hashes it apart ([`UiGraph::editing_specs`](crate::ui_graph::UiGraph::editing_specs)).
+impl Hash for InputDeclaration {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            id,
+            label,
+            slot_type,
+            editing_spec: _,
+        } = self;
+        (id, label, slot_type).hash(state);
+    }
+}
+
+/// As [`InputDeclaration`]'s.
+impl Hash for ValueDeclaration {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        let Self {
+            label,
+            slot_type,
+            editing_spec: _,
+        } = self;
+        (label, slot_type).hash(state);
     }
 }
 
