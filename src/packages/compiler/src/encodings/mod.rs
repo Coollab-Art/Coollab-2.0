@@ -1,0 +1,550 @@
+//! The pass making every input's declaration a contract the compiler
+//! satisfies: where what arrives at an input is not what it declares, it
+//! inserts an explicit conversion IrNode before it, one per producer and
+//! target, shared by every input needing it. An image arriving in an encoding
+//! the input does not accept - a colour in another space, a direction mapped
+//! into 8 bits where floats are read - is converted to the input's best
+//! accepted one; one a pass reads above level 0 gets a mip chain built in
+//! that encoding instead, which converts it too (`place_mip_chains`); a
+//! value arriving at a uniform field of another kind than the field stores (a
+//! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
+//! unit, after expansion and before codegen, in `compile_unit`, the only way
+//! to codegen. See `254-Encodings as Contracts.md`.
+//!
+//! A Bundle input's parts accept encodings each: the pass first rebuilds one
+//! a part of which needs a conversion member by member
+//! (`rebundle_per_member`), each part then converted like a simple input.
+
+mod conversions;
+mod produced;
+mod rebundle;
+
+pub(crate) use conversions::{ImageConversion, image_conversion};
+pub(crate) use produced::{ProducedEncodings, produced_encoding};
+
+use crate::convert::convert_to;
+use crate::data_graph::DataNode;
+use crate::ir::{IrGraph, IrNode, place_mip_chains};
+use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::uniform_field::authoring_data_type_of;
+use conversions::{
+    PendingConversion, add_conversion, pending_conversion_of, pending_conversion_to_leader,
+};
+use rebundle::rebundle_per_member;
+use runtime::operations::prelude::DataType;
+use std::collections::HashMap;
+use utils::{OptionExt, Result, internal_error};
+
+/// The pass the module's `//!` describes, on `graph`.
+pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
+    place_mip_chains(graph)?;
+    convert_encodings(graph)?;
+    convert_uniform_fields(graph)
+}
+
+/// The encoding half of [`insert_conversions`].
+fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
+    rebundle_per_member(graph)?;
+    let mut conversions: HashMap<PendingConversion, OutputPin<TypedAtConstruction>> =
+        HashMap::new();
+    let mut known = ProducedEncodings::default();
+    // Only the IrNodes present before the conversions: they accept whatever
+    // arrives.
+    let original_count = graph.nodes.len();
+    for consumer in 0..original_count {
+        let mut pending = Vec::new();
+        {
+            let node = graph
+                .nodes
+                .get(consumer)
+                .internal_context("an IrNode index out of the graph")?;
+            let pins = node.input_pins();
+            for (pin_index, pin) in pins.iter().enumerate() {
+                let shared_with = match node {
+                    IrNode::Call(call) => call.shares_encoding_with(pin.name()),
+                    _ => None,
+                };
+                let conversion = match shared_with {
+                    Some(leader) => {
+                        let leader = pins
+                            .iter()
+                            .find(|other| other.name() == leader)
+                            .with_internal_context(|| {
+                                format!("`{}` shares the encoding of `{leader}`, which it has no pin for", pin.name())
+                            })?;
+                        pending_conversion_to_leader(graph, &mut known, *pin, *leader)?
+                    }
+                    None => pending_conversion_of(graph, &mut known, *pin)?,
+                };
+                if let Some(conversion) = conversion {
+                    pending.push((pin_index, conversion));
+                }
+            }
+        }
+        if !pending.is_empty() {
+            // What its outputs produce follows its inputs, rewired now.
+            known = ProducedEncodings::default();
+        }
+        for (pin_index, conversion) in pending {
+            let converted = match conversions.get(&conversion) {
+                Some(converted) => converted.clone(),
+                None => {
+                    let converted = add_conversion(graph, &conversion)?;
+                    conversions.insert(conversion, converted.clone());
+                    converted
+                }
+            };
+            let node = graph
+                .nodes
+                .get_mut(consumer)
+                .internal_context("an IrNode index out of the graph")?;
+            let mut pins = node.input_pins_mut();
+            let pin = pins
+                .get_mut(pin_index)
+                .internal_context("an input pin out of its IrNode")?;
+            pin.connect_dyn(converted)?;
+        }
+    }
+    Ok(())
+}
+
+/// Feeds each uniform field taking another kind than it stores
+/// (`UboField::value_kind`: a shader has no type for a date or an enum, so a
+/// `vec4` or an `int` stores it) through a conversion to the kind it stores.
+/// The uniform write then only narrows a value to its field's width.
+// TODO(Compiler) an op-fusion pass would fold each conversion into the
+// uniform write it feeds (`Op Fusion.md`).
+fn convert_uniform_fields(graph: &mut IrGraph) -> Result<()> {
+    let mut to_convert = Vec::new();
+    for (buffer, node) in graph.nodes.iter().enumerate() {
+        let IrNode::UniformBuffer(uniform_buffer) = node else {
+            continue;
+        };
+        for (field, producer) in uniform_buffer.fields_to_convert() {
+            // Codegen refuses the unplugged pin.
+            let Some(producer) = producer else {
+                continue;
+            };
+            let stored = uniform_buffer
+                .layout
+                .fields
+                .get(field)
+                .internal_context("a uniform field out of its buffer")?
+                .encoding;
+            to_convert.push((buffer, field, producer, authoring_data_type_of(stored)));
+        }
+    }
+    let mut conversions: HashMap<(OutputPinAddress, DataType), OutputPin<TypedAtConstruction>> =
+        HashMap::new();
+    for (buffer, field, producer, target) in to_convert {
+        let key = (producer.address, target.clone());
+        let converted = match conversions.get(&key) {
+            Some(converted) => converted.clone(),
+            None => {
+                let converted = convert_to(graph, producer, target)?;
+                conversions.insert(key, converted.clone());
+                converted
+            }
+        };
+        let Some(IrNode::UniformBuffer(uniform_buffer)) = graph.nodes.get_mut(buffer) else {
+            return Err(internal_error!(
+                "a uniform buffer moved while its fields were converted"
+            ));
+        };
+        uniform_buffer.feed_converted(field, converted)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Callee;
+    use crate::data_graph::DataGraph;
+    use crate::ir::{DtnBundle, DtnBundleMember};
+    use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
+    use crate::pin::{InputPinView, IntoOutputPin};
+    use crate::test_utils::codegen_blocking;
+    use runtime::operations::UpdateRate;
+    use runtime::operations::prelude::Operand;
+    use runtime::operations::prelude::{
+        DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,
+    };
+    use slots::{Accepts, Encoding, SlotType, TypeKind};
+    use slots::{
+        AlphaEncoding, BoundTypes, BundleContract, ColorSpace, FloatWidth, InputSlot,
+        InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Produces,
+        SimpleType, SlotId,
+    };
+
+    /// An image arriving in an encoding its reader accepts goes straight in;
+    /// another gets a conversion, and the graph still codegens.
+    #[test]
+    fn a_conversion_is_inserted_only_on_a_mismatch() {
+        let linear_premultiplied = Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        for (arriving, converts) in [
+            (linear_premultiplied, false),
+            (Encoding::SRGB_U8_STRAIGHT, true),
+        ] {
+            let mut graph = IrGraph::new();
+            let mut image = DtnUninitializedImage::new(arriving).unwrap();
+            image.size.connect(graph.test_render_size_parameter());
+            let image = graph.add_node(image);
+            let mut resized = DtnResizeImage::new();
+            resized.image.connect(image);
+            resized
+                .placement
+                .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+            resized
+                .filter
+                .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+            resized
+                .target_size
+                .connect(graph.test_render_size_parameter());
+            let resized = graph.add_node(resized);
+            graph.set_output(resized);
+            let function = codegen_blocking(&graph).unwrap();
+            let has_conversion = function
+                .entry_function()
+                .operations
+                .iter()
+                .any(|operation| matches!(operation, Operation::ConvertImage(_)));
+            assert_eq!(has_conversion, converts);
+        }
+    }
+
+    /// Each part of a Bundle input is converted as its own contract says: of
+    /// two sRGB images, only the one read as linear light is converted.
+    #[test]
+    fn a_bundle_input_converts_each_part_as_it_accepts() {
+        let linear_premultiplied = Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        };
+        let image_member = |id: &str, accepted: Encoding| {
+            InputSlotContract::new(
+                SlotId::new(id).unwrap(),
+                SimpleType::IMAGE,
+                Accepts::List(vec![accepted]),
+            )
+        };
+        let images = BundleContract::new(
+            vec![
+                image_member("linear", linear_premultiplied),
+                image_member("srgb", Encoding::SRGB_U8_STRAIGHT),
+            ],
+            false,
+        )
+        .unwrap();
+        let SlotType::Bundle { bundle, .. } = images.slot_type() else {
+            panic!("a Bundle contract is a Bundle");
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let parameter = graph.add_node(DtnParameterDyn::new(
+                0,
+                DataType::Slot(SlotType::bundle(bundle.clone())),
+            ));
+            let mut linear =
+                DtnBundleMember::new(bundle.clone(), &SlotId::new("linear").unwrap()).unwrap();
+            linear.bundle.connect(parameter).unwrap();
+            let linear = graph.add_node(linear);
+            graph.set_output(linear);
+            Callee::compiling("reads its linear image", graph)
+        };
+        let interface = Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::bundle(
+                SlotId::new("images").unwrap(),
+                images,
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::IMAGE,
+                Produces::AtRuntime,
+            ))],
+            functions: Vec::new(),
+        };
+
+        let mut graph = IrGraph::new();
+        let mut produced = DtnBundle::new(bundle);
+        for id in ["linear", "srgb"] {
+            let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+            image.size.connect(graph.test_render_size_parameter());
+            produced
+                .input_pin(id)
+                .unwrap()
+                .connect(graph.add_node(image))
+                .unwrap();
+        }
+        let produced = graph.add_node(produced);
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.input_pin("images").unwrap().connect(produced).unwrap();
+        let call = graph.add_node(call);
+        graph.set_output(call.output_pin().unwrap());
+        let module = codegen_blocking(&graph).unwrap();
+        let conversions = module
+            .entry_function()
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
+            .count();
+        assert_eq!(conversions, 1);
+    }
+
+    fn linear_premultiplied() -> Encoding {
+        Encoding::SdrColor {
+            width: NormalizedWidth::F16,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Premultiplied,
+        }
+    }
+
+    fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<DtyImage> {
+        let mut resized = DtnResizeImage::new();
+        resized.image.connect_dyn(image.into_output_pin()).unwrap();
+        resized
+            .placement
+            .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
+        resized
+            .filter
+            .connect(graph.add_node(DtnConstant::new(InterpolationFilter::Linear)));
+        resized
+            .target_size
+            .connect(graph.test_render_size_parameter());
+        graph.add_node(resized)
+    }
+
+    fn image_conversions(graph: &IrGraph) -> usize {
+        codegen_blocking(graph)
+            .unwrap()
+            .entry_function()
+            .operations
+            .iter()
+            .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
+            .count()
+    }
+
+    /// A producer's declared encoding is followed along the wires: a resize
+    /// produces what it received once converted, so a second resize reading
+    /// it needs no conversion of its own, not even one checked at runtime.
+    #[test]
+    fn a_reader_of_what_a_producer_declares_gets_no_conversion() {
+        let mut graph = IrGraph::new();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(graph.test_render_size_parameter());
+        let image = graph.add_node(image);
+        let once = resized(&mut graph, image);
+        let twice = resized(&mut graph, once);
+        graph.set_output(twice);
+        assert_eq!(image_conversions(&graph), 1, "only the first is converted");
+    }
+
+    /// A callee's output declared the same as an input is what that input
+    /// received after its conversion.
+    #[test]
+    fn a_call_output_the_same_as_an_input_is_what_it_received() {
+        let input = InputSlotContract::new(
+            SlotId::new("image").unwrap(),
+            SimpleType::IMAGE,
+            Accepts::only(linear_premultiplied()),
+        );
+        let interface = Interface {
+            inputs: vec![InputSlot::new(input)],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::IMAGE,
+                Produces::SameAs(SlotId::new("image").unwrap()),
+            ))],
+            functions: Vec::new(),
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            graph.set_output(parameter);
+            Callee::compiling("passes its image", graph)
+        };
+        let mut graph = IrGraph::new();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(graph.test_render_size_parameter());
+        let image = graph.add_node(image);
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.input_pin("image").unwrap().connect(image).unwrap();
+        let call = graph.add_node(call).output_pin().unwrap();
+        let resized = resized(&mut graph, call);
+        graph.set_output(resized);
+        assert_eq!(
+            image_conversions(&graph),
+            1,
+            "only the call's input is converted"
+        );
+    }
+
+    /// An input sharing another's encoding is converted to what that one
+    /// receives, though it accepts what arrives.
+    #[test]
+    fn inputs_sharing_an_encoding_agree_on_the_first_ones() {
+        let accepts_both = Accepts::List(vec![linear_premultiplied(), Encoding::SRGB_U8_STRAIGHT]);
+        let mut second = InputSlotContract::new(
+            SlotId::new("second").unwrap(),
+            SimpleType::IMAGE,
+            accepts_both.clone(),
+        );
+        if let Some(simple) = second.simple_mut() {
+            simple.same_encoding_as = Some(SlotId::new("first").unwrap());
+        }
+        let interface = Interface {
+            inputs: vec![
+                InputSlot::new(InputSlotContract::new(
+                    SlotId::new("first").unwrap(),
+                    SimpleType::IMAGE,
+                    accepts_both,
+                )),
+                InputSlot::new(second),
+            ],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::IMAGE,
+                Produces::SameAs(SlotId::new("first").unwrap()),
+            ))],
+            functions: Vec::new(),
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let first = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            graph.add_node(DtnParameterDyn::new(1, DataType::IMAGE));
+            graph.set_output(first);
+            Callee::compiling("blends", graph)
+        };
+        let mut graph = IrGraph::new();
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        for (input, encoding) in [
+            ("first", linear_premultiplied()),
+            ("second", Encoding::SRGB_U8_STRAIGHT),
+        ] {
+            let mut image = DtnUninitializedImage::new(encoding).unwrap();
+            image.size.connect(graph.test_render_size_parameter());
+            call.input_pin(input)
+                .unwrap()
+                .connect(graph.add_node(image))
+                .unwrap();
+        }
+        let call = graph.add_node(call).output_pin().unwrap();
+        graph.set_output(call);
+        let module = codegen_blocking(&graph).unwrap();
+        let conversion = module
+            .entry_function()
+            .operations
+            .iter()
+            .find_map(|operation| match operation {
+                Operation::ConvertImage(conversion) => Some(conversion),
+                _ => None,
+            })
+            .expect("the second image is converted");
+        assert!(conversion.also_accepted.is_empty());
+    }
+
+    /// An optional Bundle input none of whose parts needs a conversion is
+    /// passed as it is, unrebuilt: one argument per part.
+    #[test]
+    fn an_optional_bundle_input_needing_no_conversion_passes_its_parts() {
+        let number = |id: &str| {
+            InputSlotContract::new(
+                SlotId::new(id).unwrap(),
+                SimpleType::single(TypeKind::Number),
+                Accepts::List(vec![Encoding::Number(FloatWidth::F32)]),
+            )
+        };
+        let numbers = BundleContract::new(vec![number("a"), number("b")], false)
+            .unwrap()
+            .optional();
+        let numbers_type = DataType::Slot(numbers.slot_type());
+        let SlotType::Bundle { bundle, .. } = numbers.slot_type() else {
+            panic!("a Bundle contract is a Bundle");
+        };
+        let callee = {
+            let mut graph = DataGraph::new();
+            let parameter = graph.add_node(DtnParameterDyn::new(0, numbers_type.clone()));
+            let mut a =
+                DtnBundleMember::with_optional(bundle, &SlotId::new("a").unwrap(), true).unwrap();
+            a.bundle.connect(parameter).unwrap();
+            let a = graph.add_node(a);
+            graph.set_output(a);
+            Callee::compiling("reads its a", graph)
+        };
+        let interface = Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::bundle(
+                SlotId::new("numbers").unwrap(),
+                numbers,
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("output").unwrap(),
+                SimpleType::single(TypeKind::Number).optional(),
+                Produces::Fixed(Encoding::Number(FloatWidth::F32)),
+            ))],
+            functions: Vec::new(),
+        };
+
+        let mut graph = IrGraph::new();
+        let numbers = graph.add_node(DtnParameterDyn::new(0, numbers_type));
+        let mut call = DtnCall::new(
+            "call",
+            &interface,
+            &BoundTypes::default(),
+            callee,
+            UpdateRate::EveryFrame,
+        )
+        .unwrap();
+        call.input_pin("numbers").unwrap().connect(numbers).unwrap();
+        let call = graph.add_node(call);
+        graph.set_output(call.output_pin().unwrap());
+        let mut converted = graph.clone();
+        insert_conversions(&mut converted).unwrap();
+        assert_eq!(
+            converted.nodes.len(),
+            graph.nodes.len(),
+            "nothing is rebuilt"
+        );
+        let module = codegen_blocking(&graph).unwrap();
+        let call = module
+            .entry_function()
+            .operations
+            .iter()
+            .find_map(|operation| match operation {
+                Operation::Call(call) => Some(call),
+                _ => None,
+            })
+            .unwrap();
+        let arguments: Vec<Operand> = call
+            .arguments
+            .iter()
+            .map(|argument| argument.from)
+            .collect();
+        assert_eq!(arguments, [Operand::Parameter(0), Operand::Parameter(1)]);
+    }
+}
