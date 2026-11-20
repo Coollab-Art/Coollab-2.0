@@ -1,7 +1,9 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
+use slots::{
+    BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, REFERENCE_WHITE_IN_NITS, TimeEncoding,
+};
 use std::collections::BTreeMap;
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -170,30 +172,40 @@ fn write_ubo_bytes(
         (Encoding::Integer(width), ValueRef::Integer(value)) => {
             return write_ints(buffer, [value.0], *width, narrowing);
         }
-        (Encoding::Color { width: F32, .. }, ValueRef::Color(color))
-        | (
-            Encoding::SdrColor {
-                width: NormalizedWidth::F32,
+        (
+            Encoding::Color {
+                width: ColorWidth::Float { width: F32, range },
                 ..
             },
-            ValueRef::SdrColor(SdrColorValue(color)),
+            ValueRef::Color(color),
         ) => {
-            // A value holds its colour straight: a field without alpha
-            // holds it composited over black, the one way a value loses its
-            // alpha (`leaf_conversion`, in the compiler).
-            let straight = [color.r, color.g, color.b, color.a];
-            let space = encoding
-                .color_space()
-                .filter(|space| Some(*space) == ColorValue::ENCODING.color_space())
-                .ok_or_else(mismatch)?;
-            let written = match encoding.alpha() {
-                Some(AlphaEncoding::Opaque) => {
-                    AlphaRemoval::default().removed_from(straight, space)
-                }
-                _ if encoding.has_same_space_and_alpha(&ColorValue::ENCODING) => straight,
-                _ => return Err(mismatch()),
+            let written =
+                straight_color_written(color_channels(color), encoding, &ColorValue::ENCODING)
+                    .ok_or_else(mismatch)?;
+            // Clamped into the range the field holds, as the compiler narrows
+            // an image's overshoot (`ColorRange`).
+            let written = match range {
+                ColorRange::InRange => written.map(|channel| channel.clamp(0., 1.)),
+                ColorRange::Overshoot => written,
             };
             write_floats(buffer, written.map(f64::from));
+        }
+        (Encoding::Radiance { width: F32, unit, .. }, ValueRef::Radiance(light)) => {
+            let written = straight_color_written(
+                [light.r, light.g, light.b, light.a],
+                encoding,
+                &RadianceValue::ENCODING,
+            )
+            .ok_or_else(mismatch)?;
+            let [red, green, blue, alpha] = written;
+            let scale = match unit {
+                RadianceUnit::Relative => 1.,
+                RadianceUnit::Nits => REFERENCE_WHITE_IN_NITS,
+            };
+            write_floats(
+                buffer,
+                [red * scale, green * scale, blue * scale, alpha].map(f64::from),
+            );
         }
         // GLSL forbids `bool` in a uniform block: it is stored as a `uint`.
         (Encoding::Bool(BoolWidth::U32), ValueRef::Bool(value)) => {
@@ -235,6 +247,29 @@ fn write_ubo_bytes(
         _ => return Err(mismatch()),
     }
     Ok(None)
+}
+
+/// A colour value's channels, straight as `held_in` holds them, as a field
+/// of `encoding` holds them: composited over black for a field without
+/// alpha, the one way a value loses its alpha (`leaf_conversion`, in the
+/// compiler). `None` for a field in another space or alpha.
+fn straight_color_written(
+    straight: [f32; 4],
+    encoding: &Encoding,
+    held_in: &Encoding,
+) -> Option<[f32; 4]> {
+    let space = encoding
+        .color_space()
+        .filter(|space| Some(*space) == held_in.color_space())?;
+    match encoding.alpha() {
+        Some(AlphaEncoding::Opaque) => Some(AlphaRemoval::default().removed_from(straight, space)),
+        _ if encoding.has_same_space_and_alpha(held_in) => Some(straight),
+        _ => None,
+    }
+}
+
+fn color_channels(color: &ColorValue) -> [f32; 4] {
+    [color.r, color.g, color.b, color.a]
 }
 
 fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
@@ -376,7 +411,10 @@ mod tests {
     fn a_colour_without_alpha_is_written_composited_over_black() {
         let color = Value::Color(ColorValue::new(1., 0., 1., 0.5));
         let opaque = Encoding::Color {
-            width: FloatWidth::F32,
+            width: ColorWidth::Float {
+                width: FloatWidth::F32,
+                range: ColorRange::Overshoot,
+            },
             space: ColorSpace::Srgb,
             alpha: AlphaEncoding::Opaque,
         };

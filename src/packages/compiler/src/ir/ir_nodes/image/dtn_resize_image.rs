@@ -3,7 +3,7 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part, Produces,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth, Part, Produces,
 };
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an
@@ -34,6 +34,7 @@ impl Default for DtnResizeImage {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
             widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+            range: AcceptedRange::Overshoot,
             alpha_removal: AlphaRemoval::default(),
         }));
         node

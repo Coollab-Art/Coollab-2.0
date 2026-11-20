@@ -219,8 +219,11 @@ fn an_image_is_resampled_in_linear_light() {
 fn a_16_bit_image_is_uploaded_in_halves() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let halves = Encoding::SdrColor {
-        width: NormalizedWidth::F16,
+    let halves = Encoding::Color {
+        width: ColorWidth::Float {
+            width: FloatWidth::F16,
+            range: ColorRange::InRange,
+        },
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };
@@ -403,8 +406,8 @@ fn rgba8_image(pixels: Vec<u8>, encoding: Encoding) -> ImageData {
 }
 
 fn srgb_u8_opaque() -> Encoding {
-    Encoding::SdrColor {
-        width: NormalizedWidth::U8,
+    Encoding::Color {
+        width: ColorWidth::U8,
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Opaque,
     }
@@ -455,9 +458,9 @@ fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
     assert_eq!(black, [0, 0, 0, 255]);
 }
 
-const LINEAR_F32: Encoding = Encoding::Color {
+const LINEAR_F32: Encoding = Encoding::Radiance {
     width: FloatWidth::F32,
-    space: ColorSpace::LinearSrgb,
+    unit: RadianceUnit::Relative,
     alpha: AlphaEncoding::Straight,
 };
 
@@ -528,17 +531,17 @@ fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
 /// grey darkens.
 #[test]
 fn an_hdr_image_is_tonemapped_per_pixel() {
-    use slots::{ColorToSdrColor, WireReading};
+    use slots::{RadianceToColor, WireReading};
     let tonemapped = read_hdr(
         [4., 0.18],
-        WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
+        WireReading::RadianceToColor(RadianceToColor::Tonemap),
     );
     let [highlight, grey] = [tonemapped[0], tonemapped[1]];
     assert!(highlight[0].abs_diff(244) <= 2, "{highlight:?}");
     assert!(grey[0] < 118, "darker than an untouched 0.18: {grey:?}");
     let clamped = read_hdr(
         [4., 0.18],
-        WireReading::ColorToSdrColor(ColorToSdrColor::Clamp),
+        WireReading::RadianceToColor(RadianceToColor::Clamp),
     );
     assert_eq!(clamped[0], [255, 255, 255, 255]);
 }
@@ -551,11 +554,11 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     use crate::operations::OpConvert;
     use crate::operations::input_pin::UntypedInputPin;
     use slots::prelude::{
-        ColorValue, IntegerValue, NormalizedValue, NumberValue, SdrColorValue, Value,
+        ColorValue, IntegerValue, NormalizedValue, NumberValue, RadianceValue, Value,
     };
     use slots::{
-        Bound, BoundConversion, BoundFit, BoundReading, ColorToNumber, ColorToSdrColor, Domain,
-        DomainFit, KindStep, NormalizedToNumber, Rounding, TypeKind, ValueRange, WireReading,
+        Bound, BoundConversion, BoundFit, BoundReading, ColorToNumber, Domain, DomainFit, KindStep,
+        NormalizedToNumber, RadianceToColor, Rounding, TypeKind, ValueRange, WireReading,
     };
     let fit = |fit, domain: Domain, kind| Some(BoundFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
@@ -679,19 +682,28 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
         ),
         (
             [2., 0.5, 0.1],
-            Value::Color(srgb([2., 0.5, 0.1])),
-            DataType::SDR_COLOR,
+            Value::Radiance(RadianceValue::new(2., 0.5, 0.1, 1.)),
+            DataType::COLOR,
             BoundReading {
-                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
+                kind: reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
                 fit: None,
             },
         ),
         (
             [1.5, 0.5, -0.2],
-            Value::Color(srgb([1.5, 0.5, -0.2])),
-            DataType::SDR_COLOR,
+            Value::Radiance(RadianceValue::new(1.5, 0.5, -0.2, 1.)),
+            DataType::COLOR,
             BoundReading {
-                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Clamp)),
+                kind: reading(WireReading::RadianceToColor(RadianceToColor::Clamp)),
+                fit: None,
+            },
+        ),
+        (
+            [0.6, 0.2, 0.05],
+            Value::Radiance(RadianceValue::new(0.6, 0.2, 0.05, 1.)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
                 fit: None,
             },
         ),
@@ -712,7 +724,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 0.25,
                 Encoding::Normalized(NormalizedWidth::F32),
                 Value::Normalized(NormalizedValue(0.25)),
-                DataType::SDR_COLOR,
+                DataType::COLOR,
             ),
         ])
         .map(|(key, (level, encoding, value, to))| {
@@ -729,9 +741,26 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             };
             (image, value, to, subtype)
         });
+    // A display colour read as light, from its pixel in an sRGB image.
+    let lights = (3000..).zip([[0.6, 0.2, 0.05], [0.9, 0.5, 0.]]).map(|(key, linear)| {
+        let encoded = srgb(linear);
+        let image = ImageData::from_cpu(
+            Key::of(&key),
+            CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+                image::Rgba32FImage::from_vec(1, 1, vec![encoded.r, encoded.g, encoded.b, 1.])
+                    .unwrap(),
+            ))),
+            ColorValue::ENCODING,
+        );
+        let subtype = BoundReading {
+            kind: Some(KindStep::Subtype),
+            fit: None,
+        };
+        (image, Value::Color(encoded), DataType::RADIANCE, subtype)
+    });
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    for (index, (image, value, to, bound)) in colours.chain(greys).enumerate() {
+    for (index, (image, value, to, bound)) in colours.chain(greys).chain(lights).enumerate() {
         let op = OpConvert {
             label: None,
             input: UntypedInputPin {
@@ -748,10 +777,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 [number as f32; 3]
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
-            Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => {
-                [color.r, color.g, color.b]
-                    .map(|channel| ColorSpace::Srgb.channel_to_linear(channel))
-            }
+            Value::Color(color) => [color.r, color.g, color.b]
+                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel)),
+            Value::Radiance(light) => [light.r, light.g, light.b],
             other => panic!("case {index}: a {other:?} out"),
         };
         let pull = u64::try_from(index).unwrap() + 1;
@@ -764,6 +792,73 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             );
         }
     }
+}
+
+/// The first pixel of `image` converted to `target`, its numbers as they
+/// are stored, read back in 8 bits.
+fn stored_after_conversion(image: &ImageData, target: &Encoding) -> [u8; 4] {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    in_frame(&runtime, &store, 1, |ctx| {
+        let converted = image
+            .converted_to(target, AlphaRemoval::default(), Key::of(&2u8), ctx)
+            .unwrap();
+        converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0
+    })
+}
+
+/// A one-pixel float image of `pixel`, held as `encoding`.
+fn float_pixel(pixel: [f32; 4], encoding: Encoding) -> ImageData {
+    ImageData::from_cpu(
+        Key::of(&pixel.map(f32::to_bits)),
+        CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+            image::Rgba32FImage::from_vec(1, 1, pixel.to_vec()).unwrap(),
+        ))),
+        encoding,
+    )
+}
+
+/// Light converted to nits is scaled by the reference white.
+#[test]
+fn light_is_scaled_into_nits() {
+    let relative = float_pixel([0.002, 0.001, 0., 1.], LINEAR_F32);
+    let nits = Encoding::Radiance {
+        width: FloatWidth::F32,
+        unit: RadianceUnit::Nits,
+        alpha: AlphaEncoding::Straight,
+    };
+    let [red, green, ..] = stored_after_conversion(&relative, &nits);
+    let expected = |relative: f32| relative * slots::REFERENCE_WHITE_IN_NITS * 255.;
+    assert!((f32::from(red) - expected(0.002)).abs() <= 1., "{red}");
+    assert!((f32::from(green) - expected(0.001)).abs() <= 1., "{green}");
+}
+
+/// A display colour overshooting, read where only [0, 1] is, is clamped in
+/// straight light, then premultiplied: half-transparent red at 2 is half
+/// red, not a full red its premultiplication would reach unclamped. The CPU
+/// clamps a value the same way at a uniform's write.
+#[test]
+fn an_overshoot_is_clamped_into_an_encoding_in_range() {
+    let linear = |range, alpha| Encoding::Color {
+        width: ColorWidth::Float {
+            width: FloatWidth::F32,
+            range,
+        },
+        space: ColorSpace::LinearSrgb,
+        alpha,
+    };
+    let overshooting = float_pixel(
+        [2., 0.5, -1., 0.5],
+        linear(ColorRange::Overshoot, AlphaEncoding::Straight),
+    );
+    let [red, green, blue, alpha] = stored_after_conversion(
+        &overshooting,
+        &linear(ColorRange::InRange, AlphaEncoding::Premultiplied),
+    );
+    assert!(red.abs_diff(128) <= 1, "{red}");
+    assert!(green.abs_diff(64) <= 1, "{green}");
+    assert_eq!(blue, 0);
+    assert!(alpha.abs_diff(128) <= 1, "{alpha}");
 }
 
 /// Dropping a straight alpha keeps the colour where alpha was 0.
@@ -798,8 +893,11 @@ fn a_mip_level_without_alpha_averages_plainly() {
 fn a_mipmapped_image_is_in_its_target_encoding() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let linear = Encoding::SdrColor {
-        width: NormalizedWidth::F16,
+    let linear = Encoding::Color {
+        width: ColorWidth::Float {
+            width: FloatWidth::F16,
+            range: ColorRange::InRange,
+        },
         space: ColorSpace::LinearSrgb,
         alpha: AlphaEncoding::Premultiplied,
     };

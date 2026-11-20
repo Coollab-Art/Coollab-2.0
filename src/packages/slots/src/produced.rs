@@ -70,7 +70,7 @@ fn resolve_part<T: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlphaEncoding, ColorProduces, ColorSpace, NormalizedWidth};
+    use crate::{AlphaEncoding, ColorProduces, ColorRange, ColorSpace, ColorWidth, FloatWidth};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -105,19 +105,25 @@ mod tests {
         let produces = Produces::Color(ColorProduces {
             space: Produced::SameAs(id("image")),
             alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(NormalizedWidth::F16),
+            width: Produced::Fixed(ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::Overshoot,
+            }),
         });
         let resolved = resolve_produced(
             &produces,
-            Some(&TypeKind::SdrColor),
+            Some(&TypeKind::Color),
             &MemberPath::root(),
             &mut inputs,
         )
         .unwrap();
         assert_eq!(
             resolved,
-            Some(Encoding::SdrColor {
-                width: NormalizedWidth::F16,
+            Some(Encoding::Color {
+                width: ColorWidth::Float {
+                    width: FloatWidth::F16,
+                    range: ColorRange::Overshoot,
+                },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Premultiplied,
             })
@@ -126,12 +132,15 @@ mod tests {
         let picked = Produces::Color(ColorProduces {
             space: Produced::NamedBy(id("space")),
             alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(NormalizedWidth::F16),
+            width: Produced::Fixed(ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::Overshoot,
+            }),
         });
         assert_eq!(
             resolve_produced(
                 &picked,
-                Some(&TypeKind::SdrColor),
+                Some(&TypeKind::Color),
                 &MemberPath::root(),
                 &mut inputs
             )

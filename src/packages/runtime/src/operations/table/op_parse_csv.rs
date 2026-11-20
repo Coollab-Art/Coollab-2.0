@@ -262,9 +262,9 @@ mod tests {
     #[test]
     fn a_colour_column_holds_its_alpha_only_when_declared_with_it() {
         let csv = "color r,color g,color b,color a\n1,0.5,0,0.25\n";
-        let opaque = column("color", TypeKind::SdrColor);
+        let opaque = column("color", TypeKind::Color);
         let straight = CsvColumn {
-            encoding: SimpleType::single(TypeKind::SdrColor)
+            encoding: SimpleType::single(TypeKind::Color)
                 .with_alpha()
                 .column_encoding()
                 .unwrap(),
@@ -284,7 +284,7 @@ mod tests {
     #[test]
     fn a_colour_component_outside_0_to_1_is_a_user_error() {
         let error =
-            parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::SdrColor)]).unwrap_err();
+            parse("c r,c g,c b\n255,0,0\n", &[column("c", TypeKind::Color)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
 

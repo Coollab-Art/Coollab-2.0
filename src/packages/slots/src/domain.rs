@@ -93,8 +93,8 @@ impl Domain {
             | TypeKind::ImageEncoding
             | TypeKind::Enum
             | TypeKind::Event
-            | TypeKind::SdrColor
             | TypeKind::Color
+            | TypeKind::Radiance
             | TypeKind::Position2D
             | TypeKind::Position3D
             | TypeKind::Displacement2D

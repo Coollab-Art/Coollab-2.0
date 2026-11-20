@@ -319,8 +319,9 @@ mod test_scenes {
     use compiler::table::DtnCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        Accepts, AlphaEncoding, ColorSpace, Encoding, FloatWidth, FunctionConstraint, FunctionSlot,
-        InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract,
+        Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorWidth, Encoding, FloatWidth,
+        FunctionConstraint, FunctionSlot, InputSlot, InputSlotContract, Interface, OutputSlot,
+        OutputSlotContract,
         Produces, QuickFix, Shape, SimpleType, SlotId, TypeKind,
     };
     use utils::{Result, unsupported_error};
@@ -336,7 +337,10 @@ mod test_scenes {
                     &TypeKind::Color,
                     ColorSpace::LinearSrgb,
                     AlphaEncoding::Opaque,
-                    NormalizedWidth::F16,
+                    ColorWidth::Float {
+                        width: FloatWidth::F16,
+                        range: ColorRange::Overshoot,
+                    },
                 )?),
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(

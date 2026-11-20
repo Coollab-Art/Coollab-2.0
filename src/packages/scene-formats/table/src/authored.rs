@@ -411,7 +411,7 @@ star,1,2.5,1,0,0.5,0.25
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let tint = Column {
             alpha: Some(ColumnAlpha::Straight),
-            ..column(1, "tint", TypeKind::SdrColor, 0)
+            ..column(1, "tint", TypeKind::Color, 0)
         };
         assert_eq!(tint.initial_cell_text().unwrap(), "0 0 0 1");
     }

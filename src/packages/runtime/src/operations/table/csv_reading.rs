@@ -10,7 +10,7 @@ pub fn csv_components(encoding: &Encoding) -> Option<&'static [&'static str]> {
         Encoding::Vector2(_) => Some(&["x", "y"]),
         Encoding::Vector3(_) => Some(&["x", "y", "z"]),
         Encoding::Vector4(_) => Some(&["x", "y", "z", "w"]),
-        Encoding::SdrColor { alpha, .. } => match alpha.has_alpha() {
+        Encoding::Color { alpha, .. } => match alpha.has_alpha() {
             true => Some(&["r", "g", "b", "a"]),
             false => Some(&["r", "g", "b"]),
         },
@@ -42,7 +42,7 @@ pub fn initial_cell_text(encoding: &Encoding) -> &'static str {
         Encoding::Vector2(_) => "0 0",
         Encoding::Vector3(_) => "0 0 0",
         Encoding::Vector4(_) => "0 0 0 0",
-        Encoding::SdrColor { alpha, .. } => match alpha.has_alpha() {
+        Encoding::Color { alpha, .. } => match alpha.has_alpha() {
             true => "0 0 0 1",
             false => "0 0 0",
         },
@@ -128,7 +128,10 @@ fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusiv
         Encoding::Vector2(_) | Encoding::Vector3(_) | Encoding::Vector4(_) => {
             Some((csv_components(encoding)?.len(), None))
         }
-        Encoding::SdrColor { .. } => Some((csv_components(encoding)?.len(), Some(0.0..=1.0))),
+        Encoding::Color { .. } => Some((
+            csv_components(encoding)?.len(),
+            encoding.is_in_range().then_some(0.0..=1.0),
+        )),
         _ => None,
     }
 }

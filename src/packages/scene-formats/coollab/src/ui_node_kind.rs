@@ -9,7 +9,8 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, AlphaEncoding, ClockRole, ColorSpace, EditingSpec, Encoding, FloatWidth,
+    Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorWidth, EditingSpec, Encoding,
+    FloatWidth,
     InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot,
     OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
@@ -638,9 +639,15 @@ pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
         AlphaEncoding::Opaque
     };
     match simple.kind() {
-        kind @ (TypeKind::Color | TypeKind::SdrColor) => {
-            Encoding::color(kind, ColorSpace::LinearSrgb, alpha, NormalizedWidth::F16)
-        }
+        kind @ (TypeKind::Color | TypeKind::Radiance) => Encoding::color(
+            kind,
+            ColorSpace::LinearSrgb,
+            alpha,
+            ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::Overshoot,
+            },
+        ),
         TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(

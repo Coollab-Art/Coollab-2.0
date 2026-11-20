@@ -96,7 +96,7 @@ pub const COLUMN_KINDS: [TypeKind; 8] = [
     TypeKind::Vector2,
     TypeKind::Vector3,
     TypeKind::Vector4,
-    TypeKind::SdrColor,
+    TypeKind::Color,
 ];
 
 /// How each colour of a colour column relates to its alpha, as a
@@ -115,7 +115,7 @@ impl ColumnAlpha {
     /// opaque when it declares none; none for any other kind.
     pub fn for_kind(kind: TypeKind, declared: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
         match kind {
-            TypeKind::SdrColor => Some(declared.unwrap_or(ColumnAlpha::Opaque)),
+            TypeKind::Color => Some(declared.unwrap_or(ColumnAlpha::Opaque)),
             _ => None,
         }
     }
@@ -366,7 +366,7 @@ mod tests {
         );
         assert_eq!(
             members[1].slot_type,
-            SlotType::Simple(column_type(TypeKind::SdrColor, Some(ColumnAlpha::Straight)))
+            SlotType::Simple(column_type(TypeKind::Color, Some(ColumnAlpha::Straight)))
         );
     }
 
@@ -375,11 +375,11 @@ mod tests {
     #[test]
     fn a_colour_column_stores_the_alpha_it_declares() {
         let stored_alpha = |alpha| {
-            let declared = ColumnAlpha::for_kind(TypeKind::SdrColor, alpha);
-            let encoding = column_type(TypeKind::SdrColor, declared)
+            let declared = ColumnAlpha::for_kind(TypeKind::Color, alpha);
+            let encoding = column_type(TypeKind::Color, declared)
                 .column_encoding()
                 .unwrap();
-            let Encoding::SdrColor { alpha, .. } = encoding else {
+            let Encoding::Color { alpha, .. } = encoding else {
                 panic!("a colour column stores colours");
             };
             alpha
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn a_column_of_a_kind_no_csv_holds_is_left_out_with_a_warning() {
         let mut declared = columns("word,weight\nstar,1\n");
-        declared[0].kind = TypeKind::Color;
+        declared[0].kind = TypeKind::Radiance;
         assert_eq!(column_ids(&source(declared)), (vec!["weight".into()], 1));
     }
 

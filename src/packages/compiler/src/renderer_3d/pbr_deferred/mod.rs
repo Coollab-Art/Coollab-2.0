@@ -26,17 +26,21 @@ use slots::prelude::{
     PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion, ColorAccepts,
-    ColorSpace, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit,
-    NormalizedWidth, Part, SimpleType, SlotType, TypeKind,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
+    ColorAccepts, ColorRange, ColorSpace, ColorWidth, CoordinateSpace, DirectionStorage, Encoding,
+    FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceUnit, SimpleType,
+    SlotType, TypeKind,
 };
 use utils::OptionExt;
 use utils::Result;
 
 /// The surface's colour, linear: 8 bits would band it. A masked surface's
-/// alpha only decides whether it is drawn.
-const ALBEDO_ENCODING: Encoding = Encoding::SdrColor {
-    width: NormalizedWidth::F16,
+/// alpha only decides whether it is drawn. A reflectance, in [0, 1].
+const ALBEDO_ENCODING: Encoding = Encoding::Color {
+    width: ColorWidth::Float {
+        width: FloatWidth::F16,
+        range: ColorRange::InRange,
+    },
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Opaque,
 };
@@ -47,18 +51,21 @@ const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
     space: CoordinateSpace::World,
 };
 const ROUGHNESS_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
-/// The lit image the composite writes: linear light.
-const COMPOSITE_ENCODING: Encoding = Encoding::Color {
+/// The lit image the composite writes: light.
+const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
     width: FloatWidth::F16,
-    space: ColorSpace::LinearSrgb,
+    unit: RadianceUnit::Relative,
     alpha: AlphaEncoding::Straight,
 };
 /// What the renderer outputs: the composite tonemapped (`tonemapped`).
-pub(crate) const SDR_IMAGE: SimpleType = SimpleType::image(TypeKind::SdrColor).with_alpha();
+pub(crate) const DISPLAY_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
 /// The tonemapped composite, still linear: the root converts it to the
 /// encoding its caller asks.
-const TONEMAPPED_ENCODING: Encoding = Encoding::SdrColor {
-    width: NormalizedWidth::F16,
+const TONEMAPPED_ENCODING: Encoding = Encoding::Color {
+    width: ColorWidth::Float {
+        width: FloatWidth::F16,
+        range: ColorRange::InRange,
+    },
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
@@ -74,9 +81,9 @@ const OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
 const AMBIENT_OCCLUSION_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::U8);
 /// What the image-based lighting precomputes from the environment: light,
 /// with no alpha.
-const IBL_ENCODING: Encoding = Encoding::Color {
+const IBL_ENCODING: Encoding = Encoding::Radiance {
     width: FloatWidth::F16,
-    space: ColorSpace::LinearSrgb,
+    unit: RadianceUnit::Relative,
     alpha: AlphaEncoding::Opaque,
 };
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -132,7 +139,7 @@ impl DtnPbrDeferredRenderer {
 
 impl DynOutputNode for DtnPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SDR_IMAGE))
+        DataType::Slot(SlotType::Simple(DISPLAY_IMAGE))
     }
 }
 
@@ -882,9 +889,9 @@ fn skybox_pass(
     graph.add_node(pass)
 }
 
-/// The lit image read as an SDR colour the way a wire from a colour into an
-/// SDR colour reads it when it chooses to tonemap: the same conversion, and
-/// the same ACES curve, as everywhere else.
+/// The lit image shown as a display colour the way a wire from light into a
+/// display colour shows it by default: the same conversion, and the same
+/// ACES curve, as everywhere else.
 fn tonemapped(
     graph: &mut IrGraph,
     lit_image: OutputPin<TypedAtConstruction>,
@@ -893,7 +900,7 @@ fn tonemapped(
         graph,
         lit_image,
         BoundConversion::tonemap(),
-        SDR_IMAGE,
+        DISPLAY_IMAGE,
         TONEMAPPED_ENCODING,
     )
 }
@@ -1256,6 +1263,7 @@ fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> Acc
         spaces: Part::List(vec![ColorSpace::LinearSrgb]),
         alphas: Part::List(vec![alpha]),
         widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+        range: AcceptedRange::Overshoot,
         alpha_removal,
     })
 }

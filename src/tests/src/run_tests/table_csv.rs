@@ -64,8 +64,7 @@ fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         Value::Integer(integer) => integer.0.to_string(),
         Value::Bool(bool) => bool_cell_text(bool.0).to_owned(),
         Value::Text(text) => text.0.clone(),
-        Value::SdrColor(color) => {
-            let color = &color.0;
+        Value::Color(color) => {
             let components = [color.r, color.g, color.b, color.a].map(f64::from);
             match csv_components(encoding) {
                 Some(names) => joined(&components[..names.len()]),

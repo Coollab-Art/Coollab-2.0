@@ -1,5 +1,5 @@
-//! An HDR photo wired into an input reading SDR colours, its wire tonemapping
-//! it (ACES fitted), per pixel: beside `atomic/load_hdr_image`, which shows
+//! An HDR photo, light, wired into an input reading display colours, its wire
+//! tonemapping it (ACES fitted), per pixel: beside `atomic/load_hdr_image`, which shows
 //! the same light clipped, the bright sky keeps its gradient instead of
 //! burning out to white, and the midtones are darker and more contrasted.
 
@@ -8,7 +8,7 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use slots::prelude::*;
-use slots::{ColorToSdrColor, Encoding, KindStep, SimpleType, TypeKind, WireReading};
+use slots::{Encoding, KindStep, RadianceToColor, SimpleType, TypeKind, WireReading};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -33,10 +33,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
-        tonemapped.reading.kind = Some(KindStep::Reading(WireReading::ColorToSdrColor(
-            ColorToSdrColor::Tonemap,
+        tonemapped.reading.kind = Some(KindStep::Reading(WireReading::RadianceToColor(
+            RadianceToColor::Tonemap,
         )));
-        tonemapped.output_type = SimpleType::image(TypeKind::SdrColor).with_alpha();
+        tonemapped.output_type = SimpleType::image(TypeKind::Color).with_alpha();
         graph.add_node(tonemapped)
     };
     graph.set_output(tonemapped);

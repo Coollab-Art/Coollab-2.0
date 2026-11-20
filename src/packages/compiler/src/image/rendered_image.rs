@@ -13,8 +13,7 @@ pub fn rendered_image_slot(format: TextureFormat) -> Result<(SimpleType, Encodin
 }
 
 /// The type of an image stored in `encoding`: an image of its kind, a
-/// colour's with alpha where it stores one - an 8-bit unorm target only
-/// holds [0, 1], so it renders an SDR image.
+/// colour's with alpha where it stores one.
 pub fn image_type_of(encoding: &Encoding) -> SimpleType {
     SimpleType::storing(encoding, Shape::Image)
 }

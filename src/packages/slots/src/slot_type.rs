@@ -53,10 +53,12 @@ pub enum TypeKind {
     /// (`InputSlotContract::options`).
     Enum,
     Event,
-    /// A colour in [0, 1].
-    SdrColor,
-    /// A colour of any range.
+    /// A display colour: 1 is the display's white. It may overshoot
+    /// (additive accumulation, a feedback buffer).
     Color,
+    /// Scene-referred light, unbounded and linear (a renderer's, a camera's,
+    /// an HDR file's): 1 is the reference white.
+    Radiance,
     Angle,
     /// A position in a cycle, in [0, 1).
     Phase,
@@ -132,7 +134,7 @@ pub(crate) enum MemberMatch<'a> {
 }
 
 impl SlotType {
-    /// What an image is: a colour with alpha.
+    /// What an image is when nothing says more (`SimpleType::IMAGE`).
     pub const IMAGE: SlotType = SlotType::Simple(SimpleType::IMAGE);
 
     /// One value of `kind`, with no wrapper.
@@ -726,8 +728,9 @@ impl fmt::Display for SlotType {
 }
 
 impl SimpleType {
-    /// What an image is: a colour with alpha.
-    pub const IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
+    /// What an image is when nothing says more: light with alpha, the widest
+    /// colour kind, which every colour image is a subtype of.
+    pub const IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
 
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
@@ -973,8 +976,8 @@ impl TypeKind {
             TypeKind::Path => "Path",
             TypeKind::Enum => "Enum",
             TypeKind::Event => "Event",
-            TypeKind::SdrColor => "SDR Color",
             TypeKind::Color => "Color",
+            TypeKind::Radiance => "Radiance",
             TypeKind::Angle => "Angle",
             TypeKind::Phase => "Phase",
             TypeKind::Length => "Length",
@@ -1018,8 +1021,8 @@ impl TypeKind {
             TypeKind::Path => "path",
             TypeKind::Enum => "enum",
             TypeKind::Event => "event",
-            TypeKind::SdrColor => "sdr_color",
             TypeKind::Color => "color",
+            TypeKind::Radiance => "radiance",
             TypeKind::Angle => "angle",
             TypeKind::Phase => "phase",
             TypeKind::Length => "length",
@@ -1054,9 +1057,9 @@ impl TypeKind {
         crate::Domain::of_kind(self).is_some()
     }
 
-    /// A colour, of any range.
+    /// A display colour or light: what a colour encoding stores.
     pub fn is_color(&self) -> bool {
-        matches!(self, TypeKind::SdrColor | TypeKind::Color)
+        matches!(self, TypeKind::Color | TypeKind::Radiance)
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
@@ -1076,13 +1079,16 @@ impl TypeKind {
 }
 
 /// The kinds `kind` converts into with a single sensible reading: a value kept
-/// (`Integer` into `Number`), a greyscale read as grey (`Normalized` into
-/// `SdrColor`), a meaningful vector read as a generic one.
+/// (`Integer` into `Number`), a greyscale read as grey (`Number` into
+/// `Color`), a display colour read as light (1 is the reference white), a
+/// meaningful vector read as a generic one.
 fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
     match kind {
         TypeKind::Integer => &[TypeKind::Number],
-        TypeKind::Normalized => &[TypeKind::SdrColor],
-        TypeKind::Number | TypeKind::SdrColor => &[TypeKind::Color],
+        // `Normalized` into `Number` has two readings (as is, remapped), so
+        // its grey is a step of its own.
+        TypeKind::Normalized | TypeKind::Number => &[TypeKind::Color],
+        TypeKind::Color => &[TypeKind::Radiance],
         TypeKind::Text => &[TypeKind::RichText],
         TypeKind::ImageSize => &[TypeKind::Size2D, TypeKind::IntVector2],
         TypeKind::Position2D
@@ -1098,7 +1104,7 @@ fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
         | TypeKind::Path
         | TypeKind::Enum
         | TypeKind::Event
-        | TypeKind::Color
+        | TypeKind::Radiance
         | TypeKind::Angle
         | TypeKind::Phase
         | TypeKind::Length
@@ -1434,17 +1440,17 @@ mod tests {
     fn subkinds_follow_the_single_sensible_conversions() {
         let subkind = |kind: TypeKind, of: TypeKind| kind.is_subkind_of(&of);
         assert!(subkind(TypeKind::Integer, TypeKind::Number));
-        assert!(subkind(TypeKind::SdrColor, TypeKind::Color));
-        assert!(subkind(TypeKind::Normalized, TypeKind::SdrColor));
-        assert!(subkind(TypeKind::Normalized, TypeKind::Color));
         assert!(subkind(TypeKind::Number, TypeKind::Color));
+        assert!(subkind(TypeKind::Color, TypeKind::Radiance));
+        assert!(subkind(TypeKind::Number, TypeKind::Radiance));
+        assert!(subkind(TypeKind::Normalized, TypeKind::Color));
         assert!(subkind(TypeKind::ImageSize, TypeKind::Size2D));
         assert!(subkind(TypeKind::ImageSize, TypeKind::Vector2));
         assert!(subkind(TypeKind::Position2D, TypeKind::Vector2));
         assert!(subkind(TypeKind::Text, TypeKind::RichText));
         // Two readings, so a wire policy, never a subtype.
         assert!(!subkind(TypeKind::Normalized, TypeKind::Number));
-        assert!(!subkind(TypeKind::Color, TypeKind::SdrColor));
+        assert!(!subkind(TypeKind::Radiance, TypeKind::Color));
         assert!(!subkind(TypeKind::Vector2, TypeKind::Position2D));
         assert!(!subkind(TypeKind::Number, TypeKind::Integer));
     }

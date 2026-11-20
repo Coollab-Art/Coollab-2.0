@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{DtnOrbitCamera, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;
-use crate::renderer_3d::pbr_deferred::{DtnPbrDeferredRenderer, SDR_IMAGE};
+use crate::renderer_3d::pbr_deferred::{DtnPbrDeferredRenderer, DISPLAY_IMAGE};
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
@@ -75,7 +75,7 @@ impl DtnScene {
 
 impl DynOutputNode for DtnScene {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SDR_IMAGE))
+        DataType::Slot(SlotType::Simple(DISPLAY_IMAGE))
     }
 }
 

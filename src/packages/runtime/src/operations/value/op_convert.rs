@@ -2,8 +2,8 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    BoundConversion, BoundFit, ColorToNumber, ColorToSdrColor, FrequencyUnit, KindStep,
-    NormalizedToNumber, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
+    BoundConversion, BoundFit, ColorToNumber, FrequencyUnit, KindStep, NormalizedToNumber,
+    RadianceToColor, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
 };
 use utils::ImageSize;
 
@@ -144,7 +144,13 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     };
     match value {
         Value::Color(color) => Ok(Value::Color(removed(color))),
-        Value::SdrColor(SdrColorValue(color)) => Ok(Value::SdrColor(SdrColorValue(removed(color)))),
+        Value::Radiance(light) => {
+            let [r, g, b, a] = removal.removed_from(
+                [light.r, light.g, light.b, light.a],
+                ColorSpace::LinearSrgb,
+            );
+            Ok(Value::Radiance(RadianceValue::new(r, g, b, a)))
+        }
         other => Err(internal_error!(
             "a {:?} value has no alpha to remove",
             DataType::of_value(other)
@@ -189,31 +195,23 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
             ),
             _ => None,
         },
-        WireReading::ColorToSdrColor(reading) => {
-            let Value::Color(color) = widened_to(value, TypeKind::Color)? else {
+        WireReading::RadianceToColor(reading) => {
+            let Value::Radiance(light) = widened_to(value, TypeKind::Radiance)? else {
                 return Err(internal_error!("a colour widened into something else"));
             };
-            let [r, g, b] = match reading {
-                ColorToSdrColor::Clamp => {
-                    [color.r, color.g, color.b].map(|channel| channel.clamp(0., 1.))
-                }
-                ColorToSdrColor::Tonemap => {
-                    let linear = [color.r, color.g, color.b]
-                        .map(|channel| ColorSpace::Srgb.channel_to_linear(channel));
-                    aces_fitted(linear).map(|channel| ColorSpace::Srgb.channel_from_linear(channel))
-                }
+            let linear = [light.r, light.g, light.b];
+            let shown = match reading {
+                RadianceToColor::Tonemap => aces_fitted(linear),
+                RadianceToColor::Clamp => linear.map(|channel| channel.clamp(0., 1.)),
             };
-            Some(Value::SdrColor(SdrColorValue(ColorValue::new(
-                r, g, b, color.a,
-            ))))
+            let [r, g, b] = shown.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
+            Some(Value::Color(ColorValue::new(r, g, b, light.a)))
         }
         WireReading::ColorToNumber(reading) => {
-            let color = match value {
-                Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => *color,
+            let [r, g, b] = match widened_to(value, TypeKind::Radiance)? {
+                Value::Radiance(light) => [light.r, light.g, light.b],
                 _ => return Err(internal_error!("only a colour is read as a number")),
             };
-            let [r, g, b] = [color.r, color.g, color.b]
-                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel));
             let number = match reading {
                 ColorToNumber::Luminance => 0.2126 * r + 0.7152 * g + 0.0722 * b,
                 ColorToNumber::Average => (r + g + b) / 3.,
@@ -294,11 +292,14 @@ fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
         (Value::Integer(IntegerValue(integer)), TypeKind::Number) => {
             Value::Number(NumberValue(*integer as f64))
         }
-        (Value::Normalized(NormalizedValue(level)), TypeKind::SdrColor) => {
-            Value::SdrColor(SdrColorValue(grey(*level as f32)))
+        (Value::Normalized(NormalizedValue(level)), TypeKind::Color)
+        | (Value::Number(NumberValue(level)), TypeKind::Color) => Value::Color(grey(*level as f32)),
+        // The light it shows, 1 being the reference white.
+        (Value::Color(color), TypeKind::Radiance) => {
+            let [r, g, b] = [color.r, color.g, color.b]
+                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel));
+            Value::Radiance(RadianceValue::new(r, g, b, color.a))
         }
-        (Value::Number(NumberValue(level)), TypeKind::Color) => Value::Color(grey(*level as f32)),
-        (Value::SdrColor(SdrColorValue(color)), TypeKind::Color) => Value::Color(*color),
         (Value::Text(TextValue(text)), TypeKind::RichText) => Value::RichText(RichTextValue(
             text.chars()
                 .map(|character| RichChar {
@@ -688,17 +689,53 @@ mod tests {
         let [bright, ..] = aces_fitted([100., 100., 100.]);
         assert!(bright > 0.99 && bright <= 1.);
         let tonemap = reading_op(
-            DataType::SDR_COLOR,
-            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
+            DataType::COLOR,
+            WireReading::RadianceToColor(RadianceToColor::Tonemap),
         );
-        let Value::SdrColor(SdrColorValue(color)) = tonemap
-            .converted(&Value::Color(ColorValue::new(4., 0., 0., 0.5)))
+        let Value::Color(color) = tonemap
+            .converted(&Value::Radiance(RadianceValue::new(4., 0., 0., 0.5)))
             .unwrap()
         else {
-            panic!("an SDR colour")
+            panic!("a display colour")
         };
         assert!(color.r > 0. && color.r <= 1.);
         assert_eq!(color.a, 0.5, "its alpha untouched");
+    }
+
+    /// A display colour read as light is the light it shows: sRGB decoded,
+    /// 1 staying 1, an overshoot kept.
+    #[test]
+    fn a_display_colour_widens_into_the_light_it_shows() {
+        let Value::Radiance(light) = implicit(
+            Value::Color(ColorValue::new(0.5, 1., 2., 0.25)),
+            DataType::RADIANCE,
+        )
+        .unwrap() else {
+            panic!("light")
+        };
+        assert!((light.r - 0.214).abs() < 1e-3, "{light:?}");
+        assert!((light.g - 1.).abs() < 1e-6);
+        assert!(light.b > 1., "an overshoot is kept");
+        assert_eq!(light.a, 0.25);
+    }
+
+    /// Clamped, light keeps its in-range channels as they are, encoded, and
+    /// clips the others, unlike the tonemap.
+    #[test]
+    fn light_clamped_into_a_display_colour_clips() {
+        let clamp = reading_op(
+            DataType::COLOR,
+            WireReading::RadianceToColor(RadianceToColor::Clamp),
+        );
+        let Value::Color(color) = clamp
+            .converted(&Value::Radiance(RadianceValue::new(4., 0.5, 0., 1.)))
+            .unwrap()
+        else {
+            panic!("a display colour")
+        };
+        assert!((color.r - 1.).abs() < 1e-6, "{color:?}");
+        assert!((color.g - 0.735).abs() < 1e-3, "{color:?}");
+        assert_eq!([color.b, color.a], [0., 1.]);
     }
 
     #[test]

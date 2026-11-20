@@ -187,11 +187,11 @@ mod tests {
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let cells = cells(&[(WORD, &["star"])]);
         let straight = TableColumn {
-            encoding: SimpleType::single(TypeKind::SdrColor)
+            encoding: SimpleType::single(TypeKind::Color)
                 .with_alpha()
                 .column_encoding()
                 .unwrap(),
-            ..column(WEIGHT, TypeKind::SdrColor)
+            ..column(WEIGHT, TypeKind::Color)
         };
         let columns = read(&cells, &[straight]).unwrap();
         assert_eq!(

@@ -418,7 +418,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "tint".to_owned(),
-            kind: TypeKind::SdrColor,
+            kind: TypeKind::Color,
             alpha: Some(ColumnAlpha::Straight),
         })
         .unwrap();
@@ -426,7 +426,7 @@ fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
         .run_command(table::AddColumn {
             scene: Some(scene),
             name: "shade".to_owned(),
-            kind: TypeKind::SdrColor,
+            kind: TypeKind::Color,
             alpha: None,
         })
         .unwrap();

@@ -24,12 +24,12 @@ pub struct SetColumn {
     /// What the user calls it from now on: its name again keeps it.
     pub name: String,
     /// One of `table::COLUMN_KINDS`: `"Number"`, `"Integer"`, `"Text"`,
-    /// `"Bool"`, `"Vector2"`, `"Vector3"`, `"Vector4"` or `"SdrColor"`. A
+    /// `"Bool"`, `"Vector2"`, `"Vector3"`, `"Vector4"` or `"Color"`. A
     /// vector's or a colour's cell holds its components separated by spaces
     /// (`0.5 1`), a Bool's `true` or `false`.
     #[schemars(with = "String")]
     pub kind: TypeKind,
-    /// An `"SdrColor"`'s: `"Straight"`, its alpha after its red, green and
+    /// A `"Color"`'s: `"Straight"`, its alpha after its red, green and
     /// blue, or `"Opaque"`, without, when left out. Refused on another kind.
     #[serde(default)]
     pub alpha: Option<ColumnAlpha>,

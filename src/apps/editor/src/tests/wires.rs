@@ -134,8 +134,8 @@ fn a_conversion_of_other_types_is_refused() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
-        kind: Some(WireReading::ColorToSdrColor(
-            slots::ColorToSdrColor::Tonemap,
+        kind: Some(WireReading::RadianceToColor(
+            slots::RadianceToColor::Tonemap,
         )),
         ..Conversion::default()
     };

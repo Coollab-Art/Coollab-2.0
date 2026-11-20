@@ -24,8 +24,12 @@ impl ParsedCells {
             | Encoding::Vector2(FloatWidth::F64)
             | Encoding::Vector3(FloatWidth::F64)
             | Encoding::Vector4(FloatWidth::F64)
-            | Encoding::SdrColor {
-                width: NormalizedWidth::F64,
+            | Encoding::Color {
+                width:
+                    ColorWidth::Float {
+                        width: FloatWidth::F64,
+                        ..
+                    },
                 ..
             } => Ok(ParsedCells::Floats {
                 encoding,

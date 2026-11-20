@@ -176,7 +176,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
         return Plug::Refused(Refusal::Types(
             match (from_type.shape(), from_type.kind()) {
-                (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
+                (Shape::Image, TypeKind::Color | TypeKind::Radiance) => {
                     vec![QuickFix::SampleImage, QuickFix::AverageColor]
                 }
                 (Shape::Image, _) => vec![QuickFix::SampleImage],
@@ -246,18 +246,13 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
 }
 
 /// The values a source can send: the domain it declares, or its kind's. A
-/// kind with no domain sends anything once read as a number (an HDR colour's
-/// luminance), except an SDR colour, whose channels are in [0, 1].
+/// kind with no domain sends anything once read as a number (light's
+/// luminance, a display colour's past 1).
 fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
-    let kind = slot_type.kind();
     declared
         .copied()
-        .or_else(|| Domain::of_kind(kind))
-        .unwrap_or(if kind.is_subkind_of(&TypeKind::SdrColor) {
-            Domain::UNIT
-        } else {
-            Domain::UNBOUNDED
-        })
+        .or_else(|| Domain::of_kind(slot_type.kind()))
+        .unwrap_or(Domain::UNBOUNDED)
 }
 
 /// The kind step and the alpha step between the two types alone, wrappers
@@ -299,7 +294,7 @@ fn alpha_step(
     }
     let is_composited = matches!(
         to.kind(),
-        TypeKind::Color | TypeKind::SdrColor | TypeKind::Number | TypeKind::Normalized
+        TypeKind::Color | TypeKind::Radiance | TypeKind::Number | TypeKind::Normalized
     );
     Some(if is_composited {
         alpha_removal
@@ -312,8 +307,8 @@ fn alpha_step(
 mod tests {
     use super::*;
     use crate::{
-        Backdrop, ColorToNumber, ColorToSdrColor, Conversion, DomainFit, FrequencyUnit,
-        NormalizedToNumber, Rounding, TimeUnit, WireReading,
+        Backdrop, ColorToNumber, Conversion, DomainFit, FrequencyUnit,
+        NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, WireReading,
     };
 
     fn single(kind: TypeKind) -> SlotType {
@@ -372,6 +367,8 @@ mod tests {
         for (from, to) in [
             (TypeKind::Integer, TypeKind::Number),
             (TypeKind::Normalized, TypeKind::Color),
+            (TypeKind::Number, TypeKind::Radiance),
+            (TypeKind::Color, TypeKind::Radiance),
         ] {
             let offer = allowed(plugged(from, to));
             assert_eq!(offer.kind_step(), Some(KindStep::Subtype));
@@ -429,19 +426,23 @@ mod tests {
             reading(WireReading::NumberToInteger(Rounding::Round))
         );
         assert_eq!(
-            kind_of(plugged(TypeKind::Color, TypeKind::SdrColor)),
-            reading(WireReading::ColorToSdrColor(ColorToSdrColor::Clamp))
+            kind_of(plugged(TypeKind::Radiance, TypeKind::Color)),
+            reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
         );
-        let sdr_luminance = plugged(TypeKind::SdrColor, TypeKind::Normalized);
+        let luminance = plugged(TypeKind::Color, TypeKind::Normalized);
         assert_eq!(
-            kind_of(sdr_luminance.clone()),
+            kind_of(luminance.clone()),
             reading(WireReading::ColorToNumber(ColorToNumber::Luminance))
         );
-        assert_eq!(fit_of(sdr_luminance), None);
         assert_eq!(
-            fit_of(plugged(TypeKind::Color, TypeKind::Normalized)),
+            fit_of(luminance),
             Some(Domain::UNIT),
-            "an HDR luminance can exceed 1"
+            "a display colour can overshoot"
+        );
+        assert_eq!(
+            fit_of(plugged(TypeKind::Radiance, TypeKind::Normalized)),
+            Some(Domain::UNIT),
+            "light's luminance can exceed 1"
         );
         let integer = plugged(TypeKind::Integer, TypeKind::Normalized);
         assert_eq!(kind_of(integer.clone()), Some(KindStep::Narrowed));

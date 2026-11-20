@@ -46,14 +46,16 @@ impl FilePixels {
             FileDepth::Float => FloatWidth::F32,
         };
         match self {
-            // An HDR file holds linear light.
-            FilePixels::Color if depth == FileDepth::Float => Encoding::Color {
+            // An HDR file holds linear light, relative to the reference
+            // white.
+            FilePixels::Color if depth == FileDepth::Float => Encoding::Radiance {
                 width: FloatWidth::F32,
-                space: ColorSpace::LinearSrgb,
+                unit: RadianceUnit::Relative,
                 alpha: AlphaEncoding::Straight,
             },
-            FilePixels::Color => Encoding::SdrColor {
-                width: normalized_width,
+            // In range even as floats: a 16-bit file holds [0, 1].
+            FilePixels::Color => Encoding::Color {
+                width: ColorWidth::new(normalized_width, ColorRange::InRange),
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             },

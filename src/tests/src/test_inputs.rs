@@ -297,9 +297,9 @@ fn apply_json_to_value(
         Value::Duration(value) => {
             *value = DurationValue::from_seconds_f64(number(json_value, "duration")?);
         }
-        Value::SdrColor(value) => {
-            let [r, g, b, a] = floats(json_value, "SdrColor")?;
-            value.0 = ColorValue::new(r as f32, g as f32, b as f32, a as f32);
+        Value::Radiance(value) => {
+            let [r, g, b, a] = floats(json_value, "Radiance")?;
+            *value = RadianceValue::new(r as f32, g as f32, b as f32, a as f32);
         }
         Value::Bool(value) => {
             value.0 = json_value

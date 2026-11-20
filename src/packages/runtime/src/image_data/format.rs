@@ -24,13 +24,13 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
     };
     let format = match encoding {
         // A linear colour in 8 bits would band: `Encoding::color` refuses it.
-        Encoding::SdrColor {
-            width: NormalizedWidth::U8,
+        Encoding::Color {
+            width: ColorWidth::U8,
             space: ColorSpace::LinearSrgb,
             ..
         } => None,
-        Encoding::SdrColor { width, .. } => four_channels(*width),
-        Encoding::Color { width, .. } | Encoding::Vector4(width) => four_floats(*width),
+        Encoding::Color { width, .. } => four_channels(width.storage()),
+        Encoding::Radiance { width, .. } | Encoding::Vector4(width) => four_floats(*width),
         Encoding::Direction3D { storage, .. } => match storage {
             DirectionStorage::Mapped(width) => four_channels(*width),
             DirectionStorage::Float(width) => four_floats(*width),
@@ -54,12 +54,16 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
 /// What a texture of `format` holds when its maker declares no more: a
 /// storage texture reflected from a shader, an ISF pass's target. A
 /// four-channel format is taken as a colour, the display values a shader
-/// writes - sRGB with straight alpha - and a one-channel one as numbers: a
-/// maker writing anything else (a direction, a position) declares it.
+/// writes - sRGB with straight alpha, past 1 in a float format - and a
+/// one-channel one as numbers: a maker writing anything else (a direction, a
+/// position) declares it.
 pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
     use wgpu::TextureFormat;
     let srgb = |width| Encoding::Color {
-        width,
+        width: ColorWidth::Float {
+            width,
+            range: ColorRange::Overshoot,
+        },
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };

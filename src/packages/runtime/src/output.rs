@@ -189,7 +189,9 @@ impl Output for WindowOutput {
 /// root's conversion), so a transparent pixel shows black rather than its
 /// colour. Otherwise premultiplied, but for a compositor that multiplies
 /// itself. An `*Srgb` format encodes in hardware, so it is handed linear
-/// light; one of extended range (`Rgba16Float`) holds linear light too.
+/// light. A display colour is clamped into [0, 1] on the way (the window is a
+/// sink, `InRange::Display`); one of extended range (`Rgba16Float`) holds
+/// light.
 fn surface_encoding(
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
@@ -202,23 +204,30 @@ fn surface_encoding(
         | wgpu::CompositeAlphaMode::PreMultiplied
         | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
     };
-    let sdr = |width, space| Encoding::SdrColor {
+    let in_range = |width, space| Encoding::Color {
         width,
         space,
         alpha,
     };
+    let halves = ColorWidth::Float {
+        width: FloatWidth::F16,
+        range: ColorRange::InRange,
+    };
     Ok(match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
-            sdr(NormalizedWidth::U8, ColorSpace::Srgb)
+            in_range(ColorWidth::U8, ColorSpace::Srgb)
         }
         // More than 8 bits: rendered in halves, narrowed by the copy.
-        TextureFormat::Rgb10a2Unorm => sdr(NormalizedWidth::F16, ColorSpace::Srgb),
+        TextureFormat::Rgb10a2Unorm => in_range(halves, ColorSpace::Srgb),
         TextureFormat::Rgba8UnormSrgb | TextureFormat::Bgra8UnormSrgb => {
-            sdr(NormalizedWidth::F16, ColorSpace::LinearSrgb)
+            in_range(halves, ColorSpace::LinearSrgb)
         }
-        TextureFormat::Rgba16Float => Encoding::Color {
+        // TODO(Color) what 1 is on an extended-range surface depends on the
+        // platform (the SDR white on macOS, 80 nits in Windows' scRGB): nits,
+        // with a reference white setting, once a window presents to one.
+        TextureFormat::Rgba16Float => Encoding::Radiance {
             width: FloatWidth::F16,
-            space: ColorSpace::LinearSrgb,
+            unit: RadianceUnit::Relative,
             alpha,
         },
         format => {

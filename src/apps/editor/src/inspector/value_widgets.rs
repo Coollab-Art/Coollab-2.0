@@ -29,7 +29,8 @@ pub(super) fn value_widget(
         match &mut edited {
             Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
             Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
-            Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => color_picker(ui, color),
+            Value::Color(color) => color_picker(ui, color),
+            Value::Radiance(light) => light_editor(ui, light),
             Value::Enum(selected) => enum_dropdown(ui, id, selected, spec.options()),
             // A number or a vector of them, edited above, or a type no
             // widget edits yet.
@@ -82,8 +83,8 @@ fn drag_speed(range: ValueRange) -> f64 {
 /// The picker's colour is linear, a colour value sRGB with straight alpha
 /// (`ColorValue::ENCODING`): converted on the way in and out. Whether the
 /// gesture ended ([`color_button_gesture`]).
-// TODO(Color) the picker clamps to [0, 1]: an HDR colour above it comes back
-// clamped once edited.
+// TODO(Color) the picker clamps to [0, 1]: a display colour typed past 1 (by
+// a command, a script) comes back clamped once edited with it.
 fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
     let space = ColorSpace::Srgb;
     let mut linear = [
@@ -104,6 +105,35 @@ fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
         );
     }
     ended
+}
+
+/// Light, which a picker can't show past 1, edited as a colour - its
+/// brightest channel 1 - and an intensity in stops: each one doubles it.
+/// Whether the gesture ended.
+fn light_editor(ui: &mut Ui, light: &mut RadianceValue) -> bool {
+    let brightest = light.r.max(light.g).max(light.b);
+    let (mut stops, scale) = if brightest > 0. {
+        (brightest.log2(), brightest)
+    } else {
+        (0., 1.)
+    };
+    let mut hue = [light.r / scale, light.g / scale, light.b / scale, light.a];
+    ui.horizontal(|ui| {
+        let (picked, picker_ended) =
+            color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut hue));
+        let dragged = ui.add(
+            egui::DragValue::new(&mut stops)
+                .speed(0.05)
+                .suffix(" stops"),
+        );
+        if picked.changed() || dragged.changed() {
+            let intensity = stops.exp2();
+            let [r, g, b, a] = hue;
+            *light = RadianceValue::new(r * intensity, g * intensity, b * intensity, a);
+        }
+        picker_ended || dragged.drag_stopped() || dragged.lost_focus()
+    })
+    .inner
 }
 
 /// Shows `button`, one of egui's colour buttons, which edits in a popup and

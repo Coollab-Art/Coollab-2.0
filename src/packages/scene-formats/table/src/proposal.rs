@@ -17,7 +17,7 @@ use utils::Result;
 /// `position_z`, `positionW`, any case - merge into one column `<stem>`
 /// when its components are complete and every cell of theirs reads as
 /// one: `x y` a Vector2, `x y z` a Vector3, `x y z w` a Vector4, `r g b`
-/// an SdrColor, `r g b a` one with alpha. A header naming an element role
+/// a Color, `r g b a` one with alpha. A header naming an element role
 /// (`position`, `color`, `colour`), merged or not, plays it.
 pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let mut csv = CsvRows::read(bytes)?;
@@ -94,8 +94,8 @@ fn merged_types() -> [SimpleType; 5] {
         SimpleType::single(TypeKind::Vector4),
         SimpleType::single(TypeKind::Vector3),
         SimpleType::single(TypeKind::Vector2),
-        SimpleType::single(TypeKind::SdrColor).with_alpha(),
-        SimpleType::single(TypeKind::SdrColor),
+        SimpleType::single(TypeKind::Color).with_alpha(),
+        SimpleType::single(TypeKind::Color),
     ]
 }
 
@@ -340,10 +340,10 @@ mod tests {
         assert_eq!(
             shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
             [
-                shape("tint", TypeKind::SdrColor),
+                shape("tint", TypeKind::Color),
                 (
                     "c".to_owned(),
-                    TypeKind::SdrColor,
+                    TypeKind::Color,
                     Some(ColumnAlpha::Straight)
                 )
             ]

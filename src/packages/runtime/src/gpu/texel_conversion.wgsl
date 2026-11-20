@@ -1,9 +1,10 @@
 // `TexelSteps`' flags, applied in the order `converted` lists them: their
 // constants (`UNPREMULTIPLY`, ...) are written before this file by
 // `texel_conversion_wgsl`, from the Rust that sets them, as are
-// `TexelReading`'s (`READ_GREY`, ...). `TexelConversion::flags` puts the steps
-// done to each texel in the low sixteen bits, those done after filtering in
-// the next sixteen. Only the value filtered is read (`apply_reading`).
+// `TexelReading`'s (`READ_GREY`, ...) and `REFERENCE_WHITE_IN_NITS`.
+// `TexelConversion::flags` puts the steps done to each texel in the low
+// sixteen bits, those done after filtering in the next sixteen. Only the
+// value filtered is read (`apply_reading`).
 
 // `TexelConversion::params`: the backdrop a colour is composited over, in
 // linear light, and what a filtered texel is read with.
@@ -50,8 +51,17 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
         // A zero vector - a target cleared where nothing was drawn - stays zero.
         texel = vec4<f32>(texel.xyz / max(length(texel.xyz), 1e-20), texel.w);
     }
+    if ((steps & FROM_NITS) != 0u) {
+        texel = vec4<f32>(texel.rgb / REFERENCE_WHITE_IN_NITS, texel.a);
+    }
     if (is_after_filtering) {
         texel = vec4<f32>(apply_reading(texel.rgb, params), texel.a);
+    }
+    if ((steps & TO_NITS) != 0u) {
+        texel = vec4<f32>(texel.rgb * REFERENCE_WHITE_IN_NITS, texel.a);
+    }
+    if ((steps & CLAMP_INTO_RANGE) != 0u) {
+        texel = vec4<f32>(clamp(texel.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), texel.a);
     }
     if ((steps & ENCODE_SRGB) != 0u) {
         texel = vec4<f32>(linear_to_srgb(texel.r), linear_to_srgb(texel.g), linear_to_srgb(texel.b), texel.a);

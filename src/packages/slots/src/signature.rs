@@ -1084,8 +1084,8 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{
-        BoolWidth, ClockRole, ColorAccepts, ColorSpace, ElementRole, FloatWidth, IntWidth,
-        NormalizedWidth,
+        AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorSpace, ColorWidth, ElementRole,
+        FloatWidth, IntWidth, NormalizedWidth,
     };
 
     fn id(text: &str) -> SlotId {
@@ -1139,14 +1139,10 @@ mod tests {
     }
 
     fn image_output(name: &str) -> OutputSlotContract {
-        let encoding = Encoding::SdrColor {
-            width: NormalizedWidth::U8,
-            space: ColorSpace::Srgb,
-            alpha: AlphaEncoding::Straight,
-        };
+        let encoding = Encoding::SRGB_U8_STRAIGHT;
         OutputSlotContract::new(
             id(name),
-            SimpleType::image(TypeKind::SdrColor).with_alpha(),
+            SimpleType::image(TypeKind::Color).with_alpha(),
             Produces::Fixed(encoding),
         )
     }
@@ -1194,8 +1190,8 @@ mod tests {
         InputSlotContract::new(
             id("tint"),
             slot_type,
-            Accepts::only(Encoding::SdrColor {
-                width: NormalizedWidth::U8,
+            Accepts::only(Encoding::Color {
+                width: ColorWidth::U8,
                 space: ColorSpace::Srgb,
                 alpha,
             }),
@@ -1205,7 +1201,7 @@ mod tests {
     /// A colour without alpha has nothing to premultiply by.
     #[test]
     fn a_colour_without_alpha_is_never_premultiplied() {
-        let without_alpha = SimpleType::single(TypeKind::SdrColor);
+        let without_alpha = SimpleType::single(TypeKind::Color);
         let premultiplied = tint(without_alpha.clone(), AlphaEncoding::Premultiplied);
         assert!(signature(vec![premultiplied]).verify().is_err());
         let opaque = tint(without_alpha, AlphaEncoding::Opaque);
@@ -1215,7 +1211,7 @@ mod tests {
     /// An encoding without alpha would lose a colour's.
     #[test]
     fn a_colour_with_alpha_is_never_stored_opaque() {
-        let with_alpha = SimpleType::single(TypeKind::SdrColor).with_alpha();
+        let with_alpha = SimpleType::single(TypeKind::Color).with_alpha();
         let opaque = tint(with_alpha.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![opaque]).verify().is_err());
         let premultiplied = tint(with_alpha, AlphaEncoding::Premultiplied);
@@ -1234,11 +1230,12 @@ mod tests {
                     spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                     alphas: Part::List(vec![alpha]),
                     widths: Part::List(vec![NormalizedWidth::F16]),
+                    range: AcceptedRange::Overshoot,
                     alpha_removal: AlphaRemoval::Drop,
                 }),
             )
         };
-        let image = SimpleType::image(TypeKind::SdrColor);
+        let image = SimpleType::image(TypeKind::Color);
         let without_alpha = dropping(image.clone(), AlphaEncoding::Opaque);
         assert!(signature(vec![without_alpha]).verify().is_ok());
         let with_alpha = dropping(image.with_alpha(), AlphaEncoding::Straight);

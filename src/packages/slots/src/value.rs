@@ -34,10 +34,10 @@ use crate::val_path::*;
 use crate::val_phase::*;
 use crate::val_position2d::*;
 use crate::val_position3d::*;
+use crate::val_radiance::*;
 use crate::val_relative_depth::*;
 use crate::val_rich_text::*;
 use crate::val_rotation2d::*;
-use crate::val_sdr_color::*;
 use crate::val_signed_normalized::*;
 use crate::val_size2d::*;
 use crate::val_text::*;
@@ -88,9 +88,9 @@ macro_rules! for_each_value_variant {
             Phase => PhaseValue;
             Position2D => Position2DValue;
             Position3D => Position3DValue;
+            Radiance => RadianceValue;
             RelativeDepth => RelativeDepthValue;
             Rotation2D => Rotation2DValue;
-            SdrColor => SdrColorValue;
             SignedNormalized => SignedNormalizedValue;
             Size2D => Size2DValue;
             TimePoint => TimePointValue;
@@ -215,7 +215,7 @@ impl Value {
             | Value::Matrix3(_)
             | Value::Matrix4(_)
             | Value::Color(_)
-            | Value::SdrColor(_)
+            | Value::Radiance(_)
             | Value::Date(_)
             | Value::Text(_)
             | Value::RichText(_)
@@ -259,7 +259,7 @@ impl Value {
             | Value::Matrix3(_)
             | Value::Matrix4(_)
             | Value::Color(_)
-            | Value::SdrColor(_)
+            | Value::Radiance(_)
             | Value::Date(_)
             | Value::Text(_)
             | Value::RichText(_)
@@ -337,7 +337,7 @@ impl Value {
             TypeKind::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
             TypeKind::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
             TypeKind::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
-            TypeKind::SdrColor => Value::SdrColor(SdrColorValue(ColorValue::BLACK)),
+            TypeKind::Radiance => Value::Radiance(RadianceValue::BLACK),
             TypeKind::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
             TypeKind::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
             TypeKind::TimePoint => Value::TimePoint(TimePointValue(0)),
@@ -418,7 +418,7 @@ pub fn hash_value<'a>(value: impl Into<ValueRef<'a>>, hasher: &mut dyn Hasher) {
         | ValueRef::Duration(DurationValue(nanoseconds)) => {
             hasher.write(bytemuck::bytes_of(nanoseconds))
         }
-        ValueRef::SdrColor(value) => hasher.write(bytemuck::bytes_of(&value.0)),
+        ValueRef::Radiance(value) => hasher.write(bytemuck::bytes_of(value)),
     }
 }
 
@@ -466,7 +466,7 @@ pub fn value_as_f64<'a>(value: impl Into<ValueRef<'a>>) -> Result<f64> {
         | ValueRef::Matrix3(_)
         | ValueRef::Matrix4(_)
         | ValueRef::Color(_)
-        | ValueRef::SdrColor(_)
+        | ValueRef::Radiance(_)
         | ValueRef::Position2D(_)
         | ValueRef::Displacement2D(_)
         | ValueRef::Direction2D(_)

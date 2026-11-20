@@ -21,7 +21,10 @@ use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use slots::prelude::Value;
-use slots::{Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, SlotId};
+use slots::{
+    Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, SimpleType, SlotId,
+    SlotType,
+};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
@@ -236,13 +239,36 @@ fn connect_checked<K: PinKind>(
 }
 
 /// Whether a producer of `produced` may be connected to a pin of
-/// `expected`: one that plugs in as it is (`DataType::plugs_into`), or a
+/// `expected`: one that plugs in as it is (`DataType::plugs_into`), a
 /// single value of a subtype, which `insert_conversions` converts
-/// (`is_subtype_conversion`). The compiler's half of `slots::plug`: what it
+/// (`is_subtype_conversion`), or an image whose kind is erased
+/// (`is_erased_image_into`). The compiler's half of `slots::plug`: what it
 /// connects without a conversion DataNode spelled out, an
 /// `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
-    produced.plugs_into(expected) || is_subtype_conversion(produced, expected)
+    produced.plugs_into(expected)
+        || is_subtype_conversion(produced, expected)
+        || is_erased_image_into(produced, expected)
+}
+
+/// Whether `produced` is an image typed only as one (`DataType::IMAGE`, an
+/// IR image pin, whose colour kind is erased) going into an image of a
+/// colour kind: its encoding says what it holds, and `insert_conversions`
+/// converts it into what its reader accepts. Light wired into a display
+/// colour by the user is shown through a wire's reading before it gets
+/// here (`slots::plug`).
+// TODO(Color) each DataNode declaring the kind of the image it outputs
+// would make this needless.
+fn is_erased_image_into(produced: &DataType, expected: &DataType) -> bool {
+    let Some(SlotType::Simple(expected_image)) = expected.as_slot() else {
+        return false;
+    };
+    let kind = expected_image.kind();
+    *produced == DataType::IMAGE
+        && expected_image.shape() == Shape::Image
+        && kind.is_color()
+        && DataType::Slot(SlotType::Simple(SimpleType::image(*kind).with_alpha()))
+            .plugs_into(expected)
 }
 
 /// Whether a single value of `produced` reaches a pin of `expected` through
@@ -561,27 +587,33 @@ mod tests {
         assert!(mismatching.connect(producer).is_err());
     }
 
-    /// An SDR image is a colour image, but a colour image may hold values
-    /// out of [0, 1], so only the first plugs into the second.
+    /// A display colour image is light, so it plugs into an image typed only
+    /// as one; that one, its kind erased, connects into an image of display
+    /// colours, its encoding saying what it holds; an image of vectors does
+    /// not.
     #[test]
-    fn an_image_of_a_subtype_plugs_in_and_not_the_reverse() {
+    fn an_image_plugs_into_one_of_its_kind_or_whose_kind_is_erased() {
         use slots::{SimpleType, SlotType, TypeKind};
-        let sdr_image = DataType::Slot(SlotType::Simple(
-            SimpleType::image(TypeKind::SdrColor).with_alpha(),
-        ));
+        let image_of = |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
 
-        let mut color_pin = InputPin::new_typed("a", DataType::IMAGE);
+        let mut light_pin = InputPin::new_typed("a", DataType::IMAGE);
         assert!(
-            color_pin
-                .connect(OutputPin::new_typed(address, sdr_image.clone()))
+            light_pin
+                .connect(OutputPin::new_typed(address, image_of(TypeKind::Color)))
                 .is_ok()
         );
 
-        let mut sdr_pin = InputPin::new_typed("b", sdr_image);
+        let mut color_pin = InputPin::new_typed("b", image_of(TypeKind::Color));
         assert!(
-            sdr_pin
+            color_pin
                 .connect(OutputPin::new_typed(address, DataType::IMAGE))
+                .is_ok()
+        );
+        let vectors = DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Vector4)));
+        assert!(
+            color_pin
+                .connect(OutputPin::new_typed(address, vectors))
                 .is_err()
         );
     }

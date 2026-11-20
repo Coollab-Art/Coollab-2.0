@@ -1,11 +1,13 @@
 use super::produced::{ProducedEncodings, produced_encoding};
+use crate::data_graph::DataNode;
 use crate::ir::{DtnConstant, DtnConvertImage, IrGraph, output_spec};
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
-use slots::prelude::{ColorValue, ImageEncodingValue};
+use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, Encoding, EncodingConversion, Shape, SimpleType, SlotType, TypeKind,
+    Accepts, AlphaRemoval, Encoding, EncodingConversion, InRange, Shape, SimpleType, SlotType,
+    TypeKind,
 };
-use utils::{OptionExt, Result, internal_error, unsupported_error};
+use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
 /// A conversion to insert before an input.
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -149,19 +151,20 @@ pub(super) fn leaf_conversion(
     if simple.shape() == Shape::Image {
         return image_conversion(kind, accepts, name, produced_encoding()?.as_ref());
     }
-    if !kind.is_color() {
-        return Ok(None);
-    }
-    match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
-        // A value's width narrows, and its alpha is composited over black,
-        // at a uniform's write, nowhere else.
+    let held = match kind {
+        TypeKind::Color => ColorValue::ENCODING,
+        TypeKind::Radiance => RadianceValue::ENCODING,
+        _ => return Ok(None),
+    };
+    match accepts.conversion(kind, Some(&held)) {
+        // A value's width narrows - into [0, 1], into nits - and its alpha is
+        // composited over black, at a uniform's write, nowhere else.
         EncodingConversion::To(target)
-            if ColorValue::ENCODING.color_space() != target.color_space()
-                || (ColorValue::ENCODING.alpha() != target.alpha() && target.has_alpha()) =>
+            if held.color_space() != target.color_space()
+                || (held.alpha() != target.alpha() && target.has_alpha()) =>
         {
             Err(unsupported_error!(
-                "converting a colour value from {:?} to {target:?}",
-                ColorValue::ENCODING
+                "converting a colour value from {held:?} to {target:?}"
             ))
         }
         // TODO(Color) a value without alpha of its own, or a wire policy
@@ -180,22 +183,20 @@ pub(super) fn leaf_conversion(
 /// The conversion an image input named `name` accepting `accepts` needs when
 /// what arrives - an image of `produced_kind` in `produced`, `None` when
 /// known only at runtime - is not accepted; `None` when it is. The input
-/// reads images of its accepted encodings' kind (a colour of what arrives'
-/// range for one accepted part by part): an image of another kind is our
-/// wiring bug.
+/// reads images of its accepted encodings' kind (for a colour accepted part
+/// by part, `read_kind`): an image of another kind is our wiring bug.
 pub(crate) fn image_conversion(
     produced_kind: &TypeKind,
     accepts: &Accepts,
     name: &str,
     produced: Option<&Encoding>,
 ) -> Result<Option<ImageConversion>> {
-    // A colour accepted part by part is read in the range of what arrives:
-    // an SDR colour, which 8 bits hold, where one arrives, though every IR
-    // image pin is typed a colour of any range (`DtyImage`).
     let kind = match (accepts, produced) {
         (Accepts::List(listed), _) => listed.first().map_or(*produced_kind, Encoding::kind),
-        (Accepts::Color(_), Some(produced)) if produced.kind().is_color() => produced.kind(),
-        (Accepts::Color(_), _) if produced_kind.is_color() => *produced_kind,
+        (Accepts::Color(_), Some(produced)) if produced.kind().is_color() => {
+            read_kind(accepts, produced.kind())
+        }
+        (Accepts::Color(_), _) if produced_kind.is_color() => read_kind(accepts, *produced_kind),
         (Accepts::Color(_), _) => TypeKind::Color,
     };
     if let Some(produced) = produced
@@ -211,17 +212,29 @@ pub(crate) fn image_conversion(
         EncodingConversion::Accepted => return Ok(None),
         EncodingConversion::To(target) => (target, Vec::new()),
         EncodingConversion::AtRuntime => match accepts.listed(&kind) {
-            Some(listed) => {
-                let (&best, others) = listed.split_first().with_internal_context(|| {
-                    format!("the input `{name}` accepts no {kind:?} encoding")
-                })?;
-                let mut also_accepted = others.to_vec();
-                // What arrives may be an SDR colour, which passes in an
-                // encoding of its own range, 8 bits included.
-                if let (Accepts::Color(_), TypeKind::Color) = (accepts, kind) {
-                    also_accepted.extend(accepts.listed(&TypeKind::SdrColor).unwrap_or_default());
+            Some(mut accepted) => {
+                // What arrives may be either colour kind, in range or not:
+                // it is converted to the first encoding accepted that keeps
+                // an overshoot, any other accepted passing as it is.
+                let mut best = 0;
+                if let (Accepts::Color(_), Some(other)) = (accepts, other_color_kind(kind)) {
+                    for encoding in accepts.listed(&other).unwrap_or_default() {
+                        if !accepted.contains(&encoding) {
+                            accepted.push(encoding);
+                        }
+                    }
+                    best = accepted
+                        .iter()
+                        .position(|encoding| !encoding.is_in_range())
+                        .unwrap_or(0);
                 }
-                (best, also_accepted)
+                if best >= accepted.len() {
+                    return Err(internal_error!(
+                        "the input `{name}` accepts no {kind:?} encoding"
+                    ));
+                }
+                let best = accepted.remove(best);
+                (best, accepted)
             }
             None => {
                 return Err(unsupported_error!(
@@ -235,4 +248,66 @@ pub(crate) fn image_conversion(
         also_accepted,
         alpha_removal: accepts.alpha_removal(),
     }))
+}
+
+/// The kind an input accepting colours part by part reads one of `kind` as:
+/// its own, unless it lists no encoding of it (light, where only sRGB is
+/// read) - then a display colour, which keeps light's numbers in a float
+/// width. Every IR image pin is typed light (`DtyImage`), whatever arrives.
+fn read_kind(accepts: &Accepts, kind: TypeKind) -> TypeKind {
+    match accepts.listed(&kind) {
+        Some(listed) if listed.is_empty() => TypeKind::Color,
+        Some(_) | None => kind,
+    }
+}
+
+/// The colour kind that is not `kind`, for a colour.
+fn other_color_kind(kind: TypeKind) -> Option<TypeKind> {
+    match kind {
+        TypeKind::Color => Some(TypeKind::Radiance),
+        TypeKind::Radiance => Some(TypeKind::Color),
+        _ => None,
+    }
+}
+
+/// The warning `pending`, before `pin`, deserves: an overshoot - a display
+/// colour past 1, or light - clamped into a reader in [0, 1] only by its
+/// storage (`InRange::Storage`), which loses what it held. One whose effect
+/// needs [0, 1], or a sink, asks the clamp: silent.
+pub(super) fn clamp_warning(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    reader: &dyn DataNode,
+    pin: &dyn InputPinView,
+    pending: &PendingConversion,
+) -> Result<Option<Error>> {
+    let Some(accepts) = pin.root_accepts() else {
+        return Ok(None);
+    };
+    let target = &pending.conversion.target;
+    let Some(produced) = produced_encoding(graph, known, pending.from)? else {
+        return Ok(None);
+    };
+    let loses_an_overshoot = produced.kind().is_color()
+        && !produced.is_in_range()
+        && target.is_in_range()
+        && accepts.in_range(&TypeKind::Color) == Some(InRange::Storage);
+    if !loses_an_overshoot {
+        return Ok(None);
+    }
+    let producer = graph
+        .nodes
+        .get(pending.from.node.0)
+        .and_then(DataNode::label)
+        .unwrap_or("a node");
+    let reader = reader.label().unwrap_or("a node");
+    Ok(Some(
+        user_error!(
+            "'{reader}' reads its '{}' in 8 bits or as [0, 1]: what '{producer}' makes past 1 is clamped",
+            pin.name()
+        )
+        .fix(format!(
+            "bring what '{producer}' makes into [0, 1] first, or read it where floats are kept"
+        )),
+    ))
 }

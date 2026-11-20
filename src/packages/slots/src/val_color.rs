@@ -1,7 +1,8 @@
-use crate::{AlphaEncoding, ColorSpace, Encoding, FloatWidth};
+use crate::{AlphaEncoding, ColorRange, ColorSpace, ColorWidth, Encoding, FloatWidth};
 use serde::{Deserialize, Serialize};
 
-/// A colour as a picker shows it, in `ColorValue::ENCODING`.
+/// A display colour as a picker shows it, in `ColorValue::ENCODING`: it may
+/// overshoot, typed past 1.
 #[derive(
     Serialize,
     Deserialize,
@@ -27,7 +28,10 @@ impl ColorValue {
     /// How every colour value holds its colour: there is no conversion of a
     /// value yet, so this is the one a slot reading a colour value accepts.
     pub const ENCODING: Encoding = Encoding::Color {
-        width: FloatWidth::F32,
+        width: ColorWidth::Float {
+            width: FloatWidth::F32,
+            range: ColorRange::Overshoot,
+        },
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };

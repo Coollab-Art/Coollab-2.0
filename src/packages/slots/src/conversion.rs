@@ -31,8 +31,9 @@ pub struct Conversion {
 pub enum WireReading {
     NumberToInteger(Rounding),
     NormalizedToNumber(NormalizedToNumber),
-    ColorToSdrColor(ColorToSdrColor),
-    /// A colour, SDR or not, read as one number.
+    /// Light shown on a display: a creative choice, tonemapped by default.
+    RadianceToColor(RadianceToColor),
+    /// A display colour or light read as one number.
     ColorToNumber(ColorToNumber),
     DurationToNumber(TimeUnit),
     TimePointToNumber(TimeUnit),
@@ -103,12 +104,13 @@ pub enum NormalizedToNumber {
     schemars::JsonSchema,
     strum::EnumIter,
 )]
-pub enum ColorToSdrColor {
-    #[default]
-    Clamp,
+pub enum RadianceToColor {
     /// ACES fitted (Stephen Hill's fit of the RRT and ODT), in linear light.
     // TODO(Color) other tonemap operators, as a parameter of this one.
+    #[default]
     Tonemap,
+    /// Each channel into [0, 1], a highlight's hue shifting as it clips.
+    Clamp,
 }
 
 /// Read in linear light.
@@ -409,10 +411,10 @@ impl BoundConversion {
         Self::of_kind_step(KindStep::Reading(reading))
     }
 
-    /// A colour read as an SDR colour through the tonemap, as a wire
-    /// choosing it reads it.
+    /// Light shown as a display colour through the tonemap, as a wire
+    /// reads it by default.
     pub fn tonemap() -> Self {
-        Self::of_reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap))
+        Self::of_reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
     }
 }
 
@@ -432,7 +434,7 @@ impl KindStep {
                 WireReading::NormalizedToNumber(NormalizedToNumber::default())
             }
             TypeKind::Number | TypeKind::Normalized
-                if reaches(TypeKind::Color) && !reaches(TypeKind::Number) =>
+                if reaches(TypeKind::Radiance) && !reaches(TypeKind::Number) =>
             {
                 WireReading::ColorToNumber(ColorToNumber::default())
             }
@@ -440,8 +442,8 @@ impl KindStep {
             TypeKind::Integer if reaches(TypeKind::Number) => {
                 WireReading::NumberToInteger(Rounding::default())
             }
-            TypeKind::SdrColor if reaches(TypeKind::Color) => {
-                WireReading::ColorToSdrColor(ColorToSdrColor::default())
+            TypeKind::Color if reaches(TypeKind::Radiance) => {
+                WireReading::RadianceToColor(RadianceToColor::default())
             }
             TypeKind::Number if reaches(TypeKind::Duration) => {
                 WireReading::DurationToNumber(TimeUnit::default())
@@ -774,22 +776,42 @@ mod tests {
     }
 
     /// What renders tonemapped without a wire (the 3D renderer) converts as
-    /// a wire from a colour image into an SDR one does once it chooses the
-    /// tonemap.
+    /// a wire from light into a display colour does by default.
     #[test]
-    fn the_tonemap_is_what_a_wire_choosing_it_converts_by() {
+    fn the_tonemap_is_what_a_wire_from_light_converts_by_default() {
         use crate::{Plug, PlugEnd, PlugTo, SimpleType, SlotType, plug};
-        let sdr_image = SlotType::Simple(SimpleType::image(TypeKind::SdrColor).with_alpha());
-        let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&sdr_image))
+        let color_image = SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
+        let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&color_image))
         else {
-            panic!("a colour image plugs into an SDR one");
+            panic!("light plugs into a display colour");
         };
-        let chosen = offer
-            .bound(&Conversion {
-                kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
-                ..offer.default_choice()
-            })
-            .unwrap();
+        let chosen = offer.bound(&offer.default_choice()).unwrap();
         assert_eq!(chosen, BoundConversion::tonemap());
+    }
+
+    /// `Number < Color < Radiance`; light reaches a display colour only
+    /// through a reading, the tonemap by default, a clamp on request.
+    #[test]
+    fn light_into_a_display_colour_is_read_not_a_subtype() {
+        assert_eq!(
+            KindStep::between(&TypeKind::Number, &TypeKind::Radiance),
+            Some(KindStep::Subtype)
+        );
+        assert_eq!(
+            KindStep::between(&TypeKind::Color, &TypeKind::Radiance),
+            Some(KindStep::Subtype)
+        );
+        assert_eq!(
+            KindStep::between(&TypeKind::Radiance, &TypeKind::Color),
+            Some(KindStep::Reading(WireReading::RadianceToColor(
+                RadianceToColor::Tonemap
+            )))
+        );
+        assert_eq!(
+            KindStep::between(&TypeKind::Radiance, &TypeKind::Number),
+            Some(KindStep::Reading(WireReading::ColorToNumber(
+                ColorToNumber::Luminance
+            )))
+        );
     }
 }

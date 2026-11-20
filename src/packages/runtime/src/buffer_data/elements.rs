@@ -63,16 +63,22 @@ macro_rules! with_element_type {
                 type $element = [f64; 4];
                 $body
             }
-            Encoding::SdrColor {
-                width: NormalizedWidth::F64,
+            Encoding::Color {
+                width: ColorWidth::Float {
+                    width: FloatWidth::F64,
+                    range: ColorRange::InRange,
+                },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Opaque,
             } => {
                 type $element = OpaqueSrgbF64;
                 $body
             }
-            Encoding::SdrColor {
-                width: NormalizedWidth::F64,
+            Encoding::Color {
+                width: ColorWidth::Float {
+                    width: FloatWidth::F64,
+                    range: ColorRange::InRange,
+                },
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             } => {
@@ -134,13 +140,19 @@ impl_buffer_element! {
     [f64; 2] => Encoding::Vector2(FloatWidth::F64), made_of f64;
     [f64; 3] => Encoding::Vector3(FloatWidth::F64), made_of f64;
     [f64; 4] => Encoding::Vector4(FloatWidth::F64), made_of f64;
-    OpaqueSrgbF64 => Encoding::SdrColor {
-        width: NormalizedWidth::F64,
+    OpaqueSrgbF64 => Encoding::Color {
+        width: ColorWidth::Float {
+            width: FloatWidth::F64,
+            range: ColorRange::InRange,
+        },
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Opaque,
     }, made_of f64;
-    StraightSrgbF64 => Encoding::SdrColor {
-        width: NormalizedWidth::F64,
+    StraightSrgbF64 => Encoding::Color {
+        width: ColorWidth::Float {
+            width: FloatWidth::F64,
+            range: ColorRange::InRange,
+        },
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     }, made_of f64;

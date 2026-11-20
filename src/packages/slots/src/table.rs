@@ -1,7 +1,7 @@
-use crate::prelude::ColorValue;
+use crate::prelude::{ColorValue, RadianceValue};
 use crate::slot_type::MemberMatch;
 use crate::{
-    AlphaEncoding, BoolWidth, Bundle, ColorSpace, ElementRole, Encoding, FloatWidth, IntWidth,
+    AlphaEncoding, BoolWidth, Bundle, ColorRange, ColorSpace, ColorWidth, ElementRole, Encoding, FloatWidth, IntWidth,
     Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding, TypeKind,
 };
 use std::ops::Deref;
@@ -152,7 +152,19 @@ impl SimpleType {
     // need a form of in text.
     pub fn column_encoding(&self) -> Result<Encoding> {
         match self.kind() {
-            kind @ (TypeKind::Color
+            // What a CSV's colours usually are, as a picker shows them.
+            TypeKind::Color => Ok(Encoding::Color {
+                width: ColorWidth::Float {
+                    width: FloatWidth::F64,
+                    range: ColorRange::InRange,
+                },
+                space: ColorSpace::Srgb,
+                alpha: match self.wrappers().with_alpha {
+                    true => AlphaEncoding::Straight,
+                    false => AlphaEncoding::Opaque,
+                },
+            }),
+            kind @ (TypeKind::Radiance
             | TypeKind::Normalized
             | TypeKind::TimePoint
             | TypeKind::Duration
@@ -168,9 +180,9 @@ impl SimpleType {
     // TODO(Slots) every kind, once each has the form its values are held in
     // (a unit, a space).
     pub fn value_encoding(&self) -> Result<Encoding> {
-        let with_alpha = self.wrappers().with_alpha;
         let encoding = match self.kind() {
             TypeKind::Color => return Ok(ColorValue::ENCODING),
+            TypeKind::Radiance => return Ok(RadianceValue::ENCODING),
             TypeKind::Normalized => Encoding::Normalized(NormalizedWidth::F64),
             TypeKind::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
             TypeKind::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
@@ -182,20 +194,9 @@ impl SimpleType {
             TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
             TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
             TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
-            // What a CSV's colours usually are, as a picker shows them.
-            TypeKind::SdrColor => {
-                return Ok(Encoding::SdrColor {
-                    width: NormalizedWidth::F64,
-                    space: ColorSpace::Srgb,
-                    alpha: match with_alpha {
-                        true => AlphaEncoding::Straight,
-                        false => AlphaEncoding::Opaque,
-                    },
-                });
-            }
             kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
-        match with_alpha {
+        match self.wrappers().with_alpha {
             true => Err(unsupported_error!(
                 "a single value of {:?} with alpha",
                 self.kind()

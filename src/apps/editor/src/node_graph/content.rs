@@ -278,7 +278,7 @@ fn pin_color_for(slot_type: &SlotType) -> Color32 {
         TypeKind::Bool => BOOL_PIN_COLOR,
         TypeKind::Integer => INTEGER_PIN_COLOR,
         TypeKind::Vector2 => VECTOR2_PIN_COLOR,
-        TypeKind::Color => COLOR_PIN_COLOR,
+        TypeKind::Color | TypeKind::Radiance => COLOR_PIN_COLOR,
         _ => OTHER_PIN_COLOR,
     }
 }

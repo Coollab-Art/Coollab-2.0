@@ -51,8 +51,10 @@ pub(crate) async fn compile_expanded(
     mut graph: IrGraph,
     task: &TaskContext,
 ) -> Result<(Module, Vec<Error>)> {
-    insert_conversions(&mut graph)?;
-    codegen(graph, task).await
+    let mut warnings = insert_conversions(&mut graph)?;
+    let (module, codegen_warnings) = codegen(graph, task).await?;
+    warnings.extend(codegen_warnings);
+    Ok((module, warnings))
 }
 
 /// `root`, each image it outputs fitted to the render size, its own inputs

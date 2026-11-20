@@ -3,8 +3,9 @@
 //! the Inspector's dropdowns show too.
 
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Conversion, Domain, DomainFit,
-    FrequencyUnit, NormalizedToNumber, Rounding, TimeUnit, ValueRange, WireReading,
+    AlphaRemoval, Backdrop, ColorToNumber, Conversion, Domain, DomainFit,
+    FrequencyUnit, NormalizedToNumber, RadianceToColor, Rounding, TimeUnit, ValueRange,
+    WireReading,
 };
 
 /// A choice of a conversion's part, named for a user.
@@ -44,7 +45,7 @@ fn reading_label(reading: &WireReading) -> String {
             format!("0 to 1 -> {}", range_label(*range))
         }
         WireReading::NormalizedToNumber(reading) => reading.label().to_owned(),
-        WireReading::ColorToSdrColor(reading) => reading.label().to_owned(),
+        WireReading::RadianceToColor(reading) => reading.label().to_owned(),
         WireReading::ColorToNumber(reading) => reading.label().to_owned(),
         WireReading::DurationToNumber(TimeUnit::Beats(tempo))
         | WireReading::TimePointToNumber(TimeUnit::Beats(tempo)) => {
@@ -80,11 +81,11 @@ impl ChoiceLabel for NormalizedToNumber {
     }
 }
 
-impl ChoiceLabel for ColorToSdrColor {
+impl ChoiceLabel for RadianceToColor {
     fn label(&self) -> &'static str {
         match self {
-            ColorToSdrColor::Clamp => "clamp",
-            ColorToSdrColor::Tonemap => "tonemap (ACES)",
+            RadianceToColor::Tonemap => "tonemap (ACES)",
+            RadianceToColor::Clamp => "clamp",
         }
     }
 }

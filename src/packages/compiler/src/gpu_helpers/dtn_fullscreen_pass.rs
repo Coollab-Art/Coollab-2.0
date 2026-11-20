@@ -258,7 +258,8 @@ mod tests {
         ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorSpace, CoordinateSpace,
+        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorRange,
+        ColorSpace, ColorWidth, CoordinateSpace,
         DirectionStorage, Encoding, FloatWidth, NormalizedWidth, Part,
     };
     use utils::Result;
@@ -555,8 +556,11 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     /// as it is stored a chain in sRGB.
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
-        let linear = |alpha| Encoding::SdrColor {
-            width: NormalizedWidth::F16,
+        let linear = |alpha| Encoding::Color {
+            width: ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::Overshoot,
+            },
             space: ColorSpace::LinearSrgb,
             alpha,
         };
@@ -598,6 +602,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 spaces: Part::List(vec![ColorSpace::LinearSrgb]),
                 alphas: Part::List(vec![AlphaEncoding::Opaque]),
                 widths: Part::List(vec![NormalizedWidth::F16]),
+                range: AcceptedRange::Overshoot,
                 alpha_removal,
             })
         };

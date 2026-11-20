@@ -9,16 +9,17 @@ use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
 use slots::prelude::ColorValue;
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth, ColorAccepts,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth, ColorAccepts,
     ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract,
     Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role,
-    Shape, SimpleType, SlotId,
+    Shape, SimpleType, SlotId, TypeKind,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// What an image input accepts: what a shader reads raw from its texture, as
-/// VVISF-GL uploads it, sRGB with straight alpha, at any width.
+/// VVISF-GL uploads it, sRGB with straight alpha, at any width, an overshoot
+/// kept in a float one (a FLOAT feedback buffer).
 pub(super) fn image_accepts() -> Accepts {
     Accepts::Color(ColorAccepts {
         spaces: Part::List(vec![ColorSpace::Srgb]),
@@ -29,6 +30,7 @@ pub(super) fn image_accepts() -> Accepts {
             NormalizedWidth::F16,
             NormalizedWidth::F32,
         ]),
+        range: AcceptedRange::Overshoot,
         alpha_removal: AlphaRemoval::default(),
     })
 }
@@ -70,7 +72,8 @@ pub(crate) fn interface_of(
         let last_pass = determine_passes(isf)
             .pop()
             .with_internal_context(|| "an ISF has at least one pass".to_owned())?;
-        // ISF shaders output display colours, stored as they come.
+        // ISF shaders output display colours, stored as they come: past 1
+        // in a FLOAT or PERSISTENT pass, in [0, 1] in an 8-bit one.
         let (image_type, encoding) = rendered_image_slot(pass_output_format(&last_pass))?;
         OutputSlotContract::new(output_id, image_type, Produces::Fixed(encoding))
             .with_role(Role::Archetype(output_part(archetype)))
@@ -143,8 +146,12 @@ fn input_slot(
 ) -> Result<Option<InputSlot>> {
     let (slot_type, accepts, default, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
+        // A display colour: light wired in is shown first, tonemapped by
+        // default.
+        // TODO(Color) a filter's output follows its first image input, light
+        // staying light (step 13b of the slots plan).
         isf::InputType::Image {} => (
-            SimpleType::IMAGE,
+            SimpleType::image(TypeKind::Color).with_alpha(),
             image_accepts(),
             None,
             EditingSpec::default(),

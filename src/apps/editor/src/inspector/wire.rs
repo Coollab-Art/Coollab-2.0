@@ -9,9 +9,9 @@ use crate::wire_conversion::ChoiceLabel;
 use egui::{RichText, Ui};
 use egui_noodle::Wire;
 use slots::{
-    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, ColorToSdrColor, Domain, DomainFit,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, Domain, DomainFit,
     EditingSpec, FrequencyUnit, NormalizedToNumber, Rounding, Tempo, TimeUnit, TypeKind,
-    ValueRange, WireReading,
+    RadianceToColor, ValueRange, WireReading,
 };
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
@@ -136,11 +136,11 @@ fn reading_editor(
                 }
             }
         }
-        WireReading::ColorToSdrColor(reading) => variant_dropdown(
+        WireReading::RadianceToColor(reading) => variant_dropdown(
             ui,
-            "Out of 0-1",
+            "Shown as",
             reading,
-            &ColorToSdrColor::iter().collect::<Vec<_>>(),
+            &RadianceToColor::iter().collect::<Vec<_>>(),
         ),
         WireReading::ColorToNumber(reading) => variant_dropdown(
             ui,

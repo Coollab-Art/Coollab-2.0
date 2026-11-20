@@ -4,9 +4,10 @@
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorSpace,
-    ColorToNumber, ColorToSdrColor, DirectionStorage, Encoding, FloatWidth, KindStep,
-    NormalizedToNumber, NormalizedWidth, Rounding, TypeKind, WireReading,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorRange, ColorSpace,
+    ColorToNumber, ColorWidth, DirectionStorage, Encoding, FloatWidth, KindStep,
+    NormalizedToNumber, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, Rounding,
+    WireReading,
 };
 use utils::{ImageSize, Rect, Result, internal_error, unsupported_error};
 use wgpu::{
@@ -95,7 +96,10 @@ impl TexelConversion {
         // A number read as a grey is a level of linear light, which the
         // reading copies from its first channel into the others.
         let grey_source = Encoding::Color {
-            width: FloatWidth::F32,
+            width: ColorWidth::Float {
+                width: FloatWidth::F32,
+                range: ColorRange::Overshoot,
+            },
             space: ColorSpace::LinearSrgb,
             alpha: AlphaEncoding::Opaque,
         };
@@ -251,11 +255,12 @@ fn affine_params(affine: Affine) -> [f32; 4] {
 }
 
 /// What `step` does to each pixel of an image encoded as `from`: nothing
-/// where only its type changes, and nothing to an SDR image clamped or
+/// where only its type changes (a display colour read as light is decoded
+/// by its encoding conversion), and nothing to an image clamped or
 /// tonemapped into [0, 1], its encoding showing it is there already. Errs on
 /// a step no image is converted by.
 fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindStep>> {
-    let is_sdr = from.kind() == TypeKind::SdrColor;
+    let is_in_range = from.is_in_range();
     Ok(match step {
         KindStep::Subtype => (!from.kind().is_color()).then_some(PixelKindStep::Grey),
         KindStep::ShaderStorage => {
@@ -268,11 +273,11 @@ fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindS
             WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
                 Some(PixelKindStep::Remap(range.from_unit()))
             }
-            WireReading::ColorToSdrColor(ColorToSdrColor::Clamp) => {
-                (!is_sdr).then_some(PixelKindStep::ClampUnit)
+            WireReading::RadianceToColor(RadianceToColor::Clamp) => {
+                (!is_in_range).then_some(PixelKindStep::ClampUnit)
             }
-            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap) => {
-                (!is_sdr).then_some(PixelKindStep::Tonemap)
+            WireReading::RadianceToColor(RadianceToColor::Tonemap) => {
+                (!is_in_range).then_some(PixelKindStep::Tonemap)
             }
             WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelKindStep::Luminance),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelKindStep::Average),
@@ -305,12 +310,22 @@ pub(crate) struct TexelParams {
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
 /// once averaged (`TexelSteps::between`); plain numbers as they are. Its
 /// width is the formats'. A colour composited over its backdrop is too, its
-/// alpha set to 1 once there.
+/// alpha set to 1 once there. Light is filtered relative to the reference
+/// white, with all it holds: an average, or a composite over a backdrop in
+/// range, of colours in [0, 1] stays there, and anything else is clamped
+/// after, if its target is in range.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
     let keeps_alpha = to.has_alpha() || is_composited_into(from, to, alpha_removal);
     match to {
-        Encoding::SdrColor { .. } | Encoding::Color { .. } => Encoding::SdrColor {
-            width: NormalizedWidth::F32,
+        Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
+            width: ColorWidth::Float {
+                width: FloatWidth::F32,
+                range: if from.is_in_range() {
+                    ColorRange::InRange
+                } else {
+                    ColorRange::Overshoot
+                },
+            },
             space: ColorSpace::LinearSrgb,
             alpha: if keeps_alpha {
                 AlphaEncoding::Premultiplied
@@ -334,7 +349,9 @@ fn is_composited_into(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemova
 
 /// What is done to a texel, in this order: unpremultiply, set its alpha to
 /// 1, decode sRGB to linear, unmap a direction out of [0, 1], normalise it,
-/// encode linear to sRGB, map a direction into [0, 1], premultiply.
+/// take light out of nits, read it (after filtering), put it in nits, clamp
+/// a colour into [0, 1], encode linear to sRGB, map a direction into [0, 1],
+/// premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
     pub unpremultiply: bool,
@@ -350,6 +367,14 @@ pub struct TexelSteps {
     pub decode_srgb: bool,
     pub unmap_direction: bool,
     pub normalize: bool,
+    /// Light from nits to relative to the reference white
+    /// (`REFERENCE_WHITE_IN_NITS`).
+    pub from_nits: bool,
+    /// Light from relative to the reference white to nits.
+    pub to_nits: bool,
+    /// A display colour's channels into [0, 1], in straight light: what
+    /// the compiler narrows an overshoot into an encoding in range by.
+    pub clamp_into_range: bool,
     pub encode_srgb: bool,
     pub map_direction: bool,
     pub premultiply: bool,
@@ -367,8 +392,8 @@ impl TexelSteps {
     pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
         match (from, to) {
             (
-                Encoding::SdrColor { .. } | Encoding::Color { .. },
-                Encoding::SdrColor { .. } | Encoding::Color { .. },
+                Encoding::Color { .. } | Encoding::Radiance { .. },
+                Encoding::Color { .. } | Encoding::Radiance { .. },
             ) => Self::between_colors(from, to, alpha_removal),
             (
                 Encoding::Direction3D {
@@ -426,25 +451,32 @@ impl TexelSteps {
                 "{from:?} composited over its backdrop into {to:?} without going through linear premultiplied light"
             ));
         }
+        // An overshoot read where only [0, 1] is: clamped, in straight light.
+        let clamps = to.is_in_range() && !from.is_in_range();
+        let is_nits = |encoding: &Encoding| encoding.light_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
-        // changing space is unpremultiplied first, and premultiplied after.
-        // Dropping an alpha keeps the straight colour.
+        // changing space, or clamped, is unpremultiplied first, and
+        // premultiplied after. Dropping an alpha keeps the straight colour.
+        // A scale is the same premultiplied or not.
         Ok(Self {
             unpremultiply: premultiplied(from_alpha)
-                && (alpha_changes || space_changes)
+                && (alpha_changes || space_changes || clamps)
                 && !composites,
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             composite: composites,
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
+            from_nits: is_nits(from) && !is_nits(to),
+            to_nits: is_nits(to) && !is_nits(from),
+            clamp_into_range: clamps,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
-            premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
+            premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes || clamps),
             ..Self::default()
         })
     }
 
     /// Each step, by the name the shaders know its flag by, the flag being
     /// the bit at its index.
-    fn steps(self) -> [(&'static str, bool); 9] {
+    fn steps(self) -> [(&'static str, bool); 12] {
         [
             ("UNPREMULTIPLY", self.unpremultiply),
             ("DECODE_SRGB", self.decode_srgb),
@@ -455,6 +487,9 @@ impl TexelSteps {
             ("PREMULTIPLY", self.premultiply),
             ("MAKE_OPAQUE", self.make_opaque),
             ("COMPOSITE", self.composite),
+            ("FROM_NITS", self.from_nits),
+            ("TO_NITS", self.to_nits),
+            ("CLAMP_INTO_RANGE", self.clamp_into_range),
         ]
     }
 
@@ -490,6 +525,7 @@ fn texel_conversion_wgsl() -> String {
     };
     constants(&mut TexelSteps::default().steps().iter().map(|(name, _)| *name))
         + &constants(&mut READING_FLAGS.into_iter())
+        + &format!("const REFERENCE_WHITE_IN_NITS: f32 = {REFERENCE_WHITE_IN_NITS:?};\n")
         + include_str!("../texel_conversion.wgsl")
 }
 
@@ -680,7 +716,7 @@ impl TextureBlitter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::CoordinateSpace;
+    use slots::{CoordinateSpace, NormalizedWidth};
 
     /// The shader applies every step the Rust sets, under the name of the
     /// constant written for its flag.
@@ -704,8 +740,11 @@ mod tests {
             encode_srgb: true,
             map_direction: true,
             premultiply: true,
+            from_nits: true,
+            to_nits: true,
+            clamp_into_range: true,
         };
-        assert_eq!(all.flags(), 0x1FF, "one bit per step");
+        assert_eq!(all.flags(), 0xFFF, "one bit per step");
     }
 
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
@@ -728,19 +767,95 @@ mod tests {
     }
 
     fn srgb_u8(alpha: AlphaEncoding) -> Encoding {
-        Encoding::SdrColor {
-            width: NormalizedWidth::U8,
+        Encoding::Color {
+            width: ColorWidth::U8,
             space: ColorSpace::Srgb,
             alpha,
         }
     }
 
     fn linear_f16(alpha: AlphaEncoding) -> Encoding {
-        Encoding::SdrColor {
-            width: NormalizedWidth::F16,
+        Encoding::Color {
+            width: ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::InRange,
+            },
             space: ColorSpace::LinearSrgb,
             alpha,
         }
+    }
+
+    fn light(unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {
+        Encoding::Radiance {
+            width: FloatWidth::F16,
+            unit,
+            alpha,
+        }
+    }
+
+    /// An overshoot read where only [0, 1] is is clamped, in straight light:
+    /// a premultiplied one unpremultiplied around it. Nothing clamps what is
+    /// in range already.
+    #[test]
+    fn an_overshoot_is_clamped_into_an_encoding_in_range() {
+        let premultiplied = AlphaEncoding::Premultiplied;
+        let overshoot = Encoding::Color {
+            width: ColorWidth::Float {
+                width: FloatWidth::F16,
+                range: ColorRange::Overshoot,
+            },
+            space: ColorSpace::LinearSrgb,
+            alpha: premultiplied,
+        };
+        let steps = TexelSteps::between(&overshoot, &linear_f16(premultiplied), OVER_BLACK).unwrap();
+        assert!(steps.clamp_into_range && steps.unpremultiply && steps.premultiply);
+        let in_range =
+            TexelSteps::between(&linear_f16(premultiplied), &overshoot, OVER_BLACK).unwrap();
+        assert_eq!(in_range, TexelSteps::default());
+        let into_8_bits =
+            TexelSteps::between(&light(RadianceUnit::Relative, premultiplied), &srgb_u8(premultiplied), OVER_BLACK)
+                .unwrap();
+        assert!(into_8_bits.clamp_into_range && into_8_bits.encode_srgb);
+    }
+
+    /// Light changing unit is scaled by the reference white, either way,
+    /// and filtered relative to it.
+    #[test]
+    fn light_is_scaled_between_units() {
+        let straight = AlphaEncoding::Straight;
+        let (relative, nits) = (
+            light(RadianceUnit::Relative, straight),
+            light(RadianceUnit::Nits, straight),
+        );
+        let to_nits = TexelSteps::between(&relative, &nits, OVER_BLACK).unwrap();
+        assert!(to_nits.to_nits && !to_nits.from_nits && !to_nits.clamp_into_range);
+        let from_nits = TexelSteps::between(&nits, &relative, OVER_BLACK).unwrap();
+        assert!(from_nits.from_nits && !from_nits.to_nits);
+        let resampled = TexelConversion::through_filtering(&nits, &nits, OVER_BLACK).unwrap();
+        assert!(resampled.per_texel.from_nits && resampled.after_filtering.to_nits);
+    }
+
+    /// Light is tonemapped into a display colour, which an image in range
+    /// already is not.
+    #[test]
+    fn only_what_may_overshoot_is_tonemapped() {
+        let tonemap = KindStep::Reading(WireReading::RadianceToColor(RadianceToColor::Tonemap));
+        let reading = |from: &Encoding| {
+            TexelReading::new(
+                &BoundReading {
+                    kind: Some(tonemap),
+                    fit: None,
+                },
+                from,
+            )
+            .unwrap()
+            .kind
+        };
+        assert_eq!(
+            reading(&light(RadianceUnit::Relative, AlphaEncoding::Straight)),
+            Some(PixelKindStep::Tonemap)
+        );
+        assert_eq!(reading(&Encoding::SRGB_U8_STRAIGHT), None);
     }
 
     const OVER_BLACK: AlphaRemoval = AlphaRemoval::CompositeOver(Backdrop::BLACK);
