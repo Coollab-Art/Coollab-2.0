@@ -8,8 +8,8 @@
 
 use crate::operations::prelude::*;
 use crate::value_store::StoredRead;
-use slots::Role;
 use slots::prelude::Value;
+use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error};
 
@@ -52,6 +52,10 @@ impl Parameter {
             role: None,
             name: None,
         }
+    }
+
+    pub fn inherited_role(&self) -> Option<&InheritedRole> {
+        self.role.as_ref()?.inherited()
     }
 
     /// The input named `name`.

@@ -1650,26 +1650,23 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// A call at a rate of its own reads its rate from its pin, which must be
-/// wired, and the parts of the clock its rate reads from the graph holding
-/// it, which forwards them.
+/// A call at a rate of its own reads its rate from its pin, and the parts
+/// of the clock its rate reads from the graph holding it, which forwards
+/// them.
 #[test]
 fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
     let (scene, interface) = red_scene();
-    let codegen_call = |update_rate: UpdateRate, wire_the_rate: bool| {
+    let codegen_call = |update_rate: fn(OutputPin<DtyFrequency>) -> UpdateRate| {
         let mut graph = DataGraph::new();
-        let mut call = DtnCall::new(
+        let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
+        let call = DtnCall::new(
             "red",
             &interface,
             &BoundTypes::default(),
             scene.clone(),
-            update_rate,
+            update_rate(rate),
         )
         .unwrap();
-        if wire_the_rate {
-            let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
-            call.rate_pin().unwrap().connect(rate);
-        }
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
         let module = compile_blocking(Box::new(graph))?;
@@ -1684,11 +1681,46 @@ fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
             .expect("expected a Call operation");
         Ok::<_, Error>(rate)
     };
-    let at_least = codegen_call(UpdateRate::AtLeast, true);
-    assert!(matches!(at_least, Ok(CallRate::AtLeast(_))), "{at_least:?}");
-    let fixed = codegen_call(UpdateRate::FIXED, true);
+    let min = codegen_call(UpdateRate::Min);
+    assert!(matches!(min, Ok(CallRate::Min(_))), "{min:?}");
+    let fixed = codegen_call(UpdateRate::fixed_with_default_cap);
     assert!(matches!(fixed, Ok(CallRate::Fixed(_))), "{fixed:?}");
-    assert!(codegen_call(UpdateRate::AtLeast, false).is_err());
+}
+
+/// A callee's inputs named as a call's own pins are - its rate, the parts
+/// of the clock its rate reads - still give pins of their own: no two pins
+/// of the call share a name, which `input_pin` would confuse.
+#[test]
+fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
+    let (scene, mut interface) = red_scene();
+    for id in [
+        "update_rate",
+        "rate",
+        "current_time",
+        "frame_delta",
+        "time_jump",
+    ] {
+        interface.inputs.push(input_slot(
+            id,
+            DataType::NUMBER,
+            Encoding::Number(FloatWidth::F32),
+        ));
+    }
+    let mut graph = DataGraph::new();
+    let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
+    let call = DtnCall::new(
+        "red",
+        &interface,
+        &BoundTypes::default(),
+        scene,
+        UpdateRate::Min(rate),
+    )
+    .unwrap();
+    let mut names: Vec<&str> = call.input_pins().iter().map(|pin| pin.name()).collect();
+    let pin_count = names.len();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), pin_count, "{names:?}");
 }
 
 /// An image carries its encoding: a callee returning a display colour image

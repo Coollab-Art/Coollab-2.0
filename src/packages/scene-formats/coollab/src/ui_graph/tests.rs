@@ -139,7 +139,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         instance_label: instance_label.into(),
         id: NodeId::new(0, utils::stable_hash(instance_label)),
         kind,
-        update_rate: UiUpdateRate::EveryFrame,
+        update_rate: UpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
     }
 }
@@ -1717,8 +1717,8 @@ mod scenes_of_numbers {
 
         /// The inherited inputs a graph declares are those its lowering
         /// reads, whatever reads them - a Time Input, a placed scene's
-        /// role input or its image input left unwired, a UiNode at a
-        /// fixed rate - and only for what its Output depends on.
+        /// role input or its image input left unwired, a UiNode at a rate
+        /// of its own - and only for what its Output depends on.
         #[test]
         fn a_graph_declares_each_inherited_input_its_lowering_reads() {
             let image_output = || {
@@ -1731,17 +1731,15 @@ mod scenes_of_numbers {
             };
             let at_fixed_rate = || {
                 let mut node = ui_node(GENERATOR_ID, "generator");
-                node.update_rate = UiUpdateRate::Fixed {
+                node.update_rate = UpdateRate::Fixed {
                     rate: FrequencyValue(10.0),
                     max_ticks_per_frame: None,
                 };
                 node
             };
-            let at_least_at_a_rate = || {
+            let at_a_min_rate = || {
                 let mut node = ui_node(GENERATOR_ID, "generator");
-                node.update_rate = UiUpdateRate::AtLeast {
-                    min_rate: FrequencyValue(240.0),
-                };
+                node.update_rate = UpdateRate::Min(FrequencyValue(240.0));
                 node
             };
             let time = InheritedRole::Clock(ClockRole::CurrentTime);
@@ -1769,8 +1767,8 @@ mod scenes_of_numbers {
                     ],
                 ),
                 (
-                    "a scene every frame, at least at a rate",
-                    vec![at_least_at_a_rate(), image_output()],
+                    "a scene every frame, at a minimum rate",
+                    vec![at_a_min_rate(), image_output()],
                     vec![into_output(0, "image", 1)],
                     vec![
                         time.clone(),

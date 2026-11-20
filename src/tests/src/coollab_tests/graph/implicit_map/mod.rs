@@ -11,7 +11,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::UiUpdateRate;
+use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     BuiltInSource, GRAPH_UI_NODE_PIN, SceneCall, UiNodeKind, ValueDeclaration,
@@ -99,7 +99,7 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,
-        update_rate: UiUpdateRate::EveryFrame,
+        update_rate: UpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
     }
 }

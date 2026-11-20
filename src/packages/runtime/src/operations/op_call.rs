@@ -3,8 +3,8 @@ use crate::clock::Clock;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use slots::prelude::{DurationValue, FrequencyValue, NormalizedValue, TimePointValue, Value};
-use slots::{ClockRole, InheritedRole, Role};
+use slots::prelude::{FrequencyValue, NormalizedValue, TimePointValue, Value};
+use slots::{ClockRole, InheritedRole};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -35,17 +35,117 @@ pub struct OpCall {
 pub enum CallRate {
     /// Once per step of its caller.
     EveryFrame,
-    /// Once per step of its caller, in substeps of at most one over a rate.
-    AtLeast(#[input_pins] Substeps),
+    /// Once per step of its caller, cut into substeps no longer than one
+    /// period of a minimum rate.
+    Min(#[input_pins] MinRate),
+    /// At a fixed rate, on its caller's clock.
     Fixed(#[input_pins] FixedRate),
+}
+
+/// A call stepping its callee every frame, cut into substeps no longer than
+/// one period of a minimum rate: each frame, a step of its callee's step
+/// half per substep, on the substep's clock (`SubstepRate::substeps`), then
+/// its output on the frame's. Nothing is left over between two frames, so
+/// it gives no `tick_progress`.
+#[derive(Debug, Clone, Hash, InputPins)]
+pub struct MinRate {
+    /// Read each frame (`SubstepRate::new`).
+    pub rate: InputPin<DtyFrequency>,
+    /// The caller's clock, which each frame's substeps are cut from.
+    pub current_time: InputPin<DtyTimePoint>,
+    pub frame_delta: InputPin<DtyDuration>,
+    pub frame_rate: InputPin<DtyFrequency>,
+    pub time_jump: InputPin<DtyEvent>,
+}
+
+/// A call stepping its callee at a fixed rate: each frame, the ticks due on
+/// its caller's clock, each a step of its callee's step half on the tick's
+/// clock - given to the callee's parameters playing a part of the clock -
+/// then its output on the frame's, with its `tick_progress`
+/// (`251-Fixed-Rate Calls.md`).
+#[derive(Debug, Clone, Hash, InputPins)]
+pub struct FixedRate {
+    /// Read each frame (`TickRate::new`).
+    pub rate: InputPin<DtyFrequency>,
+    /// How many ticks a live frame runs at most (`TickRate`).
+    pub max_ticks_per_frame: Option<NonZeroU32>,
+    /// The caller's clock, which the ticks are scheduled on.
+    pub current_time: InputPin<DtyTimePoint>,
+    pub time_jump: InputPin<DtyEvent>,
+}
+
+/// The minimum rate a call substeps its callee at: what a [`MinRate`] reads
+/// from its pin, each frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubstepRate {
+    /// The longest a substep lasts, rounded up to whole nanoseconds, so a
+    /// frame delta rounded up - a 60th of a second - takes no extra substep.
+    longest_substep: Duration,
+}
+
+impl SubstepRate {
+    pub fn new(rate: FrequencyValue) -> Result<Self> {
+        Ok(Self {
+            longest_substep: Duration::from_nanos(
+                period_in_nanoseconds(rate, f64::ceil)?.unsigned_abs(),
+            ),
+        })
+    }
+
+    /// Cuts `frame` into the fewest equal substeps no longer than one period
+    /// of the rate - at least one - each its clock, indexed from
+    /// `first_index`. Only the first carries the frame's jump, and each runs
+    /// at the frame's rate times their count (`272-Substepped Calls.md`).
+    fn substeps(&self, frame: &CallerFrame, first_index: i64) -> Result<Vec<Clock>> {
+        // In nanoseconds, a frame delta coming from a time fits an `i64`.
+        let delta = i64::try_from(frame.delta.as_nanos())
+            .internal_context("a frame lasts longer than a time holds")?;
+        let longest = self.longest_substep.as_nanos() as u64;
+        // A frame of no delta - frame 0, a pause - is one substep of none.
+        let count = delta.unsigned_abs().div_ceil(longest).max(1);
+        // Where each substep starts, then where the last ends, from the
+        // frame's start, exact in `i128`.
+        let bounds: Vec<i64> = (0..=count)
+            .map(|part| (i128::from(delta) * i128::from(part) / i128::from(count)) as i64)
+            .collect();
+        bounds
+            .iter()
+            .zip(bounds.iter().skip(1))
+            .zip(0..)
+            .map(|((start, end), offset)| {
+                Ok(Clock {
+                    current_time_in_nanoseconds: frame
+                        .end_in_nanoseconds
+                        .checked_sub(delta - end)
+                        .internal_context("a frame starts before the earliest time")?,
+                    frame_delta: Duration::from_nanos((end - start).unsigned_abs()),
+                    frame_index: first_index + offset,
+                    frame_rate_in_hertz: frame.rate_in_hertz * count as f64,
+                    time_jump: frame.time_jump && offset == 0,
+                })
+            })
+            .collect()
+    }
+}
+
+/// What a call at a minimum rate reads of its caller's frame, which it cuts
+/// into substeps.
+#[derive(Debug, Clone, Copy)]
+struct CallerFrame {
+    /// The frame's current time.
+    end_in_nanoseconds: i64,
+    delta: Duration,
+    rate_in_hertz: f64,
+    time_jump: bool,
 }
 
 /// A fixed rate a call ticks its callee at, on its caller's clock: what a
 /// [`FixedRate`] reads from its pin, each frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TickRate {
-    /// Between two ticks: one over the rate. Never zero.
-    period: Duration,
+    /// Between two ticks, rounded to the nearest whole nanosecond, as a
+    /// driver's frame delta is.
+    period_in_nanoseconds: i64,
     /// How many ticks a live frame runs at most, falling behind past it -
     /// time slows - rather than taking ever longer; `None` runs every tick
     /// due. Every tick due runs when awaited (exports, tests).
@@ -53,35 +153,15 @@ pub struct TickRate {
 }
 
 impl TickRate {
-    pub fn new(period: Duration, max_ticks_per_frame: Option<NonZeroU32>) -> Result<Self> {
-        if period.is_zero() {
-            return Err(internal_error!("a fixed rate ticks a period of zero apart"));
-        }
+    pub fn new(rate: FrequencyValue, max_ticks_per_frame: Option<NonZeroU32>) -> Result<Self> {
         Ok(Self {
-            period,
+            period_in_nanoseconds: period_in_nanoseconds(rate, f64::round)?,
             max_ticks_per_frame,
         })
     }
 
-    /// `rate` ticks per second.
-    pub fn of_rate(
-        FrequencyValue(rate_in_hertz): FrequencyValue,
-        max_ticks_per_frame: Option<NonZeroU32>,
-    ) -> Result<Self> {
-        let period = Duration::try_from_secs_f64(1.0 / verified_rate(rate_in_hertz)?)
-            .ok()
-            .filter(|period| !period.is_zero())
-            .with_context(|| format!("an update rate of {rate_in_hertz} Hz is not supported"))
-            .fix("give another rate")?;
-        Self::new(period, max_ticks_per_frame)
-    }
-
-    pub fn period(&self) -> Duration {
-        self.period
-    }
-
-    fn period_in_nanoseconds(&self) -> i64 {
-        DurationValue::from_duration(self.period).0
+    fn period(&self) -> Duration {
+        Duration::from_nanos(self.period_in_nanoseconds.unsigned_abs())
     }
 
     /// The ticks due by `now_in_nanoseconds`, each its clock, and the
@@ -99,8 +179,7 @@ impl TickRate {
             ModeKind::Live => self.max_ticks_per_frame,
             ModeKind::Await => None,
         };
-        let period_in_nanoseconds = self.period_in_nanoseconds();
-        let frame_rate_in_hertz = 1.0 / self.period.as_secs_f64();
+        let frame_rate_in_hertz = 1.0 / self.period().as_secs_f64();
         let mut schedule = match schedule {
             Some(schedule) if !jumped => schedule,
             _ => TickSchedule {
@@ -115,12 +194,12 @@ impl TickRate {
             let first = schedule.next_frame_index == 0;
             due.push(Clock {
                 current_time_in_nanoseconds: schedule.next_tick_in_nanoseconds,
-                frame_delta: if first { Duration::ZERO } else { self.period },
+                frame_delta: if first { Duration::ZERO } else { self.period() },
                 frame_index: schedule.next_frame_index,
                 frame_rate_in_hertz,
                 time_jump: jumped && due.is_empty(),
             });
-            schedule.next_tick_in_nanoseconds += period_in_nanoseconds;
+            schedule.next_tick_in_nanoseconds += self.period_in_nanoseconds;
             schedule.next_frame_index += 1;
         }
         // The ticks dropped: the next one falls now, already due, and the
@@ -137,108 +216,33 @@ impl TickRate {
         let Some(schedule) = schedule else {
             return Clock::FULLY_ADVANCED_TICK_PROGRESS.0;
         };
-        let period_in_nanoseconds = self.period_in_nanoseconds();
-        let last_tick = schedule.next_tick_in_nanoseconds - period_in_nanoseconds;
-        ((now_in_nanoseconds - last_tick) as f64 / period_in_nanoseconds as f64).clamp(0.0, 1.0)
+        let last_tick = schedule.next_tick_in_nanoseconds - self.period_in_nanoseconds;
+        ((now_in_nanoseconds - last_tick) as f64 / self.period_in_nanoseconds as f64)
+            .clamp(0.0, 1.0)
     }
 }
 
-/// The least rate a call substeps its callee at, every frame: what a
-/// [`Substeps`] reads from its pin, each frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct MinRate {
-    rate_in_hertz: f64,
-}
-
-impl MinRate {
-    pub fn new(FrequencyValue(rate_in_hertz): FrequencyValue) -> Result<Self> {
-        Ok(Self {
-            rate_in_hertz: verified_rate(rate_in_hertz)?,
-        })
-    }
-
-    /// The substeps `frame` is cut into, each its clock: as few as keep each
-    /// at most one over the rate long, at least one, in equal parts of its
-    /// delta, each at the time its part ends - the last at the frame's. Their
-    /// index counts on from `first_index`, the frame's own unread; the first
-    /// carries the frame's jump. A frame of no delta - frame 0, a pause - is
-    /// one substep of none (`272-Substepped Calls.md`).
-    fn substeps(&self, frame: &Clock, first_index: i64) -> Vec<Clock> {
-        let delta_in_nanoseconds = DurationValue::from_duration(frame.frame_delta).0;
-        // A delta rounded to whole nanoseconds - a 60th of a second - must
-        // not add a substep: the nanosecond rounding may have added is cut.
-        let count = (self.rate_in_hertz * (delta_in_nanoseconds - 1) as f64 / 1e9)
-            .ceil()
-            .max(1.0) as i64;
-        let start_in_nanoseconds = frame.current_time_in_nanoseconds - delta_in_nanoseconds;
-        let end_of = |part: i64| {
-            let elapsed = i128::from(delta_in_nanoseconds) * i128::from(part) / i128::from(count);
-            start_in_nanoseconds.saturating_add(i64::try_from(elapsed).unwrap_or(i64::MAX))
-        };
-        (1..=count)
-            .map(|part| {
-                let end = end_of(part);
-                Clock {
-                    current_time_in_nanoseconds: end,
-                    frame_delta: Duration::from_nanos(
-                        u64::try_from(end - end_of(part - 1)).unwrap_or(0),
-                    ),
-                    frame_index: first_index + part - 1,
-                    frame_rate_in_hertz: frame.frame_rate_in_hertz * count as f64,
-                    time_jump: frame.time_jump && part == 1,
-                }
-            })
-            .collect()
-    }
-}
-
-/// A rate a call reads from its pin, in hertz: a user error at 0, negative
-/// or not finite.
-fn verified_rate(rate_in_hertz: f64) -> Result<f64> {
-    if rate_in_hertz.is_finite() && rate_in_hertz > 0.0 {
-        Ok(rate_in_hertz)
-    } else {
-        Err(
+/// One over a rate a call reads from its pin, in whole nanoseconds as
+/// `round` rounds them: a user error unless the rate is between 1 nHz and
+/// 1 GHz, so the period is never zero nor longer than a time holds.
+fn period_in_nanoseconds(
+    FrequencyValue(rate_in_hertz): FrequencyValue,
+    round: fn(f64) -> f64,
+) -> Result<i64> {
+    let period = 1e9 / rate_in_hertz;
+    // A rate of 0, negative or not finite gives a period out of the range
+    // too, a NaN included.
+    if !(1.0..i64::MAX as f64).contains(&period) {
+        return Err(
             user_error!("an update rate of {rate_in_hertz} Hz is not supported")
-                .fix("give a rate above 0 Hz"),
-        )
+                .fix("give a rate between 1 nHz and 1 GHz"),
+        );
     }
-}
-
-/// A call stepping its callee at a rate of its own: each frame, the ticks
-/// due on its caller's clock, each a step of its callee's step half on the
-/// tick's clock - given to the callee's parameters playing a part of the
-/// clock - then its output on the frame's, with its `tick_progress`
-/// (`251-Fixed-Rate Calls.md`).
-#[derive(Debug, Clone, Hash, InputPins)]
-pub struct FixedRate {
-    /// Read each frame (`TickRate::of_rate`).
-    pub rate: InputPin<DtyFrequency>,
-    /// How many ticks a live frame runs at most (`TickRate`).
-    pub max_ticks_per_frame: Option<NonZeroU32>,
-    /// The caller's clock, which the ticks are scheduled on.
-    pub current_time: InputPin<DtyTimePoint>,
-    pub time_jump: InputPin<DtyEvent>,
-}
-
-/// A call stepping its callee every frame, in substeps of at most one over
-/// its least rate: each frame, as many steps of its callee's step half as
-/// that takes, each on its substep's clock (`MinRate::substeps`), then its
-/// output on the frame's. Nothing is left over between two frames, so it
-/// gives no `tick_progress`.
-#[derive(Debug, Clone, Hash, InputPins)]
-pub struct Substeps {
-    /// Read each frame (`MinRate::new`).
-    pub min_rate: InputPin<DtyFrequency>,
-    /// The caller's clock, which each frame's substeps are cut from.
-    pub current_time: InputPin<DtyTimePoint>,
-    pub frame_delta: InputPin<DtyDuration>,
-    pub frame_rate: InputPin<DtyFrequency>,
-    pub time_jump: InputPin<DtyEvent>,
+    Ok(round(period) as i64)
 }
 
 /// When a fixed-rate call ticks next, kept with its callee's steps
-/// (`CallSteps`), carried over a recompile.
+/// (`CallSteps`), carried over a recompile that keeps it at a fixed rate.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TickSchedule {
     /// When the next tick falls, on the caller's clock.
@@ -265,15 +269,15 @@ impl OpCall {
     }
 
     /// Its one call, its arguments read from its pins - and at a rate of its
-    /// own, in a step, the steps of its callee before it: at a fixed rate, the
-    /// ticks due, its output then made on the frame's clock with how far it
-    /// falls between two ticks; at a least rate, the frame's substeps, its
-    /// output then made on the frame's clock.
+    /// own, in a step, the steps of its callee before it, its output then
+    /// made on the frame's clock: at a fixed rate, the ticks due, with how
+    /// far the frame falls between two ticks; at a minimum rate, the frame's
+    /// substeps.
     fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         let pins: Vec<PlannedArgument> = (0..self.arguments.len())
             .map(PlannedArgument::Pin)
             .collect();
-        let (ticks, output_arguments) = match &self.rate {
+        let (callee_steps, output_arguments) = match &self.rate {
             CallRate::EveryFrame => {
                 return Ok(CallPlan::calls(
                     Key::of(&()),
@@ -281,13 +285,7 @@ impl OpCall {
                     Some(0),
                 ));
             }
-            CallRate::AtLeast(substeps) => {
-                let ticks = match ctx.pull_kind() {
-                    PullKind::Step => self.plan_substeps(substeps, ctx, &pins)?,
-                    PullKind::Render => Vec::new(),
-                };
-                (ticks, pins)
-            }
+            CallRate::Min(min_rate) => self.plan_min_rate(min_rate, ctx, pins)?,
             CallRate::Fixed(fixed_rate) => self.plan_fixed_rate(fixed_rate, ctx, pins)?,
         };
         let output = PlannedCall {
@@ -295,9 +293,39 @@ impl OpCall {
             arguments: output_arguments,
             half: CallHalf::Output,
         };
-        let mut plan = CallPlan::calls(Key::of(&()), vec![output], Some(0));
-        plan.ticks = ticks;
-        Ok(plan)
+        Ok(CallPlan {
+            callee_steps,
+            ..CallPlan::calls(Key::of(&()), vec![output], Some(0))
+        })
+    }
+
+    /// In a step, the frame's substeps, unless this step already ran them;
+    /// and its output's arguments, `pins`.
+    fn plan_min_rate(
+        &self,
+        min_rate: &MinRate,
+        ctx: &mut PlanContext<'_>,
+        pins: Vec<PlannedArgument>,
+    ) -> Result<(Vec<PlannedCall>, Vec<PlannedArgument>)> {
+        if ctx.pull_kind() == PullKind::Render || !ctx.first_to_substep()? {
+            return Ok((Vec::new(), pins));
+        }
+        let rate = SubstepRate::new(ctx.resolve(&min_rate.rate)?)
+            .with_context(|| self.rate_error_context())?;
+        let frame = CallerFrame {
+            end_in_nanoseconds: ctx.resolve(&min_rate.current_time)?.0,
+            delta: ctx
+                .resolve(&min_rate.frame_delta)?
+                .try_to_duration()
+                .with_context(|| self.rate_error_context())
+                .fix("wire a frame delta of at least 0 into the scene")?,
+            rate_in_hertz: ctx.resolve(&min_rate.frame_rate)?.0,
+            time_jump: ctx.resolve(&min_rate.time_jump)?.triggered(),
+        };
+        let first_index =
+            i64::try_from(ctx.callee_step_count()?).internal_context("too many steps to index")?;
+        let clocks = rate.substeps(&frame, first_index)?;
+        Ok((callee_step_calls(ctx, &pins, &clocks)?, pins))
     }
 
     /// In a step, the ticks due, which it keeps the schedule of; and its
@@ -308,11 +336,11 @@ impl OpCall {
         ctx: &mut PlanContext<'_>,
         pins: Vec<PlannedArgument>,
     ) -> Result<(Vec<PlannedCall>, Vec<PlannedArgument>)> {
-        let rate = TickRate::of_rate(
+        let rate = TickRate::new(
             ctx.resolve(&fixed_rate.rate)?,
             fixed_rate.max_ticks_per_frame,
         )
-        .with_context(|| self.rate_context())?;
+        .with_context(|| self.rate_error_context())?;
         let TimePointValue(now_in_nanoseconds) = ctx.resolve(&fixed_rate.current_time)?;
         let (ticks, schedule) = match ctx.pull_kind() {
             PullKind::Step => {
@@ -320,7 +348,7 @@ impl OpCall {
                 let (clocks, next) =
                     rate.ticks_due(ctx.tick_schedule()?, now_in_nanoseconds, jumped, ctx.mode());
                 ctx.set_tick_schedule(next)?;
-                (tick_calls(ctx, &pins, &clocks)?, Some(next))
+                (callee_step_calls(ctx, &pins, &clocks)?, Some(next))
             }
             PullKind::Render => (Vec::new(), ctx.tick_schedule()?),
         };
@@ -331,49 +359,14 @@ impl OpCall {
             .callee_parameters(Self::FUNCTION_CALLEE)?
             .iter()
             .filter(|(_, parameter)| {
-                parameter.role.as_ref().and_then(Role::inherited)
-                    == Some(&InheritedRole::TickProgress)
+                parameter.inherited_role() == Some(&InheritedRole::TickProgress)
             })
             .map(|(&index, _)| (index, progress.clone()));
         let output_arguments = with_values(&pins, tick_progress_parameters)?;
         Ok((ticks, output_arguments))
     }
 
-    /// The frame's substeps, unless this step already ran them - a step
-    /// finishing one that was pending is the same step - which it keeps the
-    /// index of.
-    fn plan_substeps(
-        &self,
-        substeps: &Substeps,
-        ctx: &mut PlanContext<'_>,
-        pins: &[PlannedArgument],
-    ) -> Result<Vec<PlannedCall>> {
-        let rate =
-            MinRate::new(ctx.resolve(&substeps.min_rate)?).with_context(|| self.rate_context())?;
-        let Some(first_index) = ctx.substeps_to_run()? else {
-            return Ok(Vec::new());
-        };
-        let DurationValue(delta_in_nanoseconds) = ctx.resolve(&substeps.frame_delta)?;
-        let frame_delta = u64::try_from(delta_in_nanoseconds)
-            .map(Duration::from_nanos)
-            .ok()
-            .with_context(|| format!("a frame delta of {delta_in_nanoseconds} ns is negative"))
-            .with_context(|| self.rate_context())?;
-        let frame = Clock {
-            current_time_in_nanoseconds: ctx.resolve(&substeps.current_time)?.0,
-            frame_delta,
-            // Unread: the substeps count their own.
-            frame_index: 0,
-            frame_rate_in_hertz: ctx.resolve(&substeps.frame_rate)?.0,
-            time_jump: ctx.resolve(&substeps.time_jump)?.triggered(),
-        };
-        let clocks = rate.substeps(&frame, first_index);
-        ctx.ran_substeps(clocks.len())?;
-        tick_calls(ctx, pins, &clocks)
-    }
-
-    /// What a rate refused is the error of.
-    fn rate_context(&self) -> String {
+    fn rate_error_context(&self) -> String {
         match &self.label {
             Some(label) => format!("the update rate of '{label}'"),
             None => "the update rate of a scene".to_owned(),
@@ -383,7 +376,7 @@ impl OpCall {
 
 /// A call of the callee's step half per clock, giving its parameters playing
 /// a part of the clock that clock's.
-fn tick_calls(
+fn callee_step_calls(
     ctx: &PlanContext<'_>,
     pins: &[PlannedArgument],
     clocks: &[Clock],
@@ -391,12 +384,10 @@ fn tick_calls(
     let clock_parameters: Vec<(usize, ClockRole)> = ctx
         .callee_parameters(OpCall::FUNCTION_CALLEE)?
         .iter()
-        .filter_map(
-            |(&index, parameter)| match parameter.role.as_ref().and_then(Role::inherited) {
-                Some(InheritedRole::Clock(role)) => Some((index, *role)),
-                _ => None,
-            },
-        )
+        .filter_map(|(&index, parameter)| match parameter.inherited_role() {
+            Some(InheritedRole::Clock(role)) => Some((index, *role)),
+            _ => None,
+        })
         .collect();
     clocks
         .iter()
@@ -407,7 +398,7 @@ fn tick_calls(
             Ok(PlannedCall {
                 callee: OpCall::FUNCTION_CALLEE,
                 arguments: with_values(pins, clock_values)?,
-                half: CallHalf::Tick,
+                half: CallHalf::StepHalf,
             })
         })
         .collect()
@@ -448,12 +439,13 @@ impl OpTraits for OpCall {
             forwarded_roles: |_| None,
             // A fixed rate's schedule moves only with its current time and
             // its jump, which key it already, and reaches its output call's
-            // key through the tick progress it gives; a least rate's substep
-            // index reaches only its ticks, which run in every step.
+            // key through the tick progress it gives; a minimum rate's
+            // substeps, indexed by its callee's steps, reach only its
+            // callee's step half, which runs in every step.
             reads_state: false,
             plan_changes_state: |op| match op.rate {
                 CallRate::EveryFrame => false,
-                CallRate::AtLeast(_) | CallRate::Fixed(_) => true,
+                CallRate::Min(_) | CallRate::Fixed(_) => true,
             },
             plan: |op, ctx| op.plan(ctx),
         }),
@@ -499,13 +491,8 @@ mod tests {
 
     const PERIOD_IN_NANOSECONDS: i64 = 100_000_000;
 
-    /// 10 Hz.
     fn ten_hertz() -> TickRate {
-        TickRate::new(
-            Duration::from_nanos(PERIOD_IN_NANOSECONDS as u64),
-            NonZeroU32::new(4),
-        )
-        .unwrap()
+        TickRate::new(FrequencyValue(10.0), NonZeroU32::new(4)).unwrap()
     }
 
     fn schedule(next_tick_in_nanoseconds: i64, next_frame_index: i64) -> Option<TickSchedule> {
@@ -556,7 +543,11 @@ mod tests {
                 .collect::<Vec<_>>(),
             [1, 2]
         );
-        assert!(ticks.iter().all(|tick| tick.frame_delta == rate.period));
+        assert!(
+            ticks
+                .iter()
+                .all(|tick| tick.frame_delta == Duration::from_nanos(PERIOD_IN_NANOSECONDS as u64))
+        );
         assert_eq!(next.next_tick_in_nanoseconds, 300_000_000);
     }
 
@@ -595,32 +586,35 @@ mod tests {
     /// A 60th of a second, rounded to whole nanoseconds.
     const SIXTIETH: Duration = Duration::from_nanos(16_666_667);
 
-    fn at_least(rate_in_hertz: f64) -> MinRate {
-        MinRate::new(FrequencyValue(rate_in_hertz)).unwrap()
+    fn substep_rate(rate_in_hertz: f64) -> SubstepRate {
+        SubstepRate::new(FrequencyValue(rate_in_hertz)).unwrap()
     }
 
-    fn frame(current_time_in_nanoseconds: i64, frame_delta: Duration) -> Clock {
-        Clock {
-            current_time_in_nanoseconds,
-            frame_delta,
-            frame_index: 99,
-            frame_rate_in_hertz: 60.0,
+    fn frame(end_in_nanoseconds: i64, delta: Duration) -> CallerFrame {
+        CallerFrame {
+            end_in_nanoseconds,
+            delta,
+            rate_in_hertz: 60.0,
             time_jump: false,
         }
     }
 
-    /// As few substeps as keep each at most one over the rate long - not one
-    /// more for the nanosecond a 60th of a second is rounded up by.
+    /// As few substeps as keep each no longer than one period of the rate -
+    /// not one more for the nanosecond a 60th of a second is rounded up by,
+    /// whichever way one period of the rate rounds.
     #[test]
-    fn a_frame_is_cut_into_as_few_substeps_as_its_least_rate_allows() {
+    fn a_frame_is_cut_into_as_few_substeps_as_its_minimum_rate_allows() {
         for (rate, delta, count) in [
             (240.0, SIXTIETH, 4),
             (120.0, SIXTIETH, 2),
+            (60.0, SIXTIETH, 1),
             (30.0, SIXTIETH, 1),
             (240.0, Duration::from_millis(50), 12),
             (100.0, Duration::from_millis(25), 3),
         ] {
-            let substeps = at_least(rate).substeps(&frame(1_000_000_000, delta), 0);
+            let substeps = substep_rate(rate)
+                .substeps(&frame(1_000_000_000, delta), 0)
+                .unwrap();
             assert_eq!(substeps.len(), count, "{rate} Hz, {delta:?}");
         }
     }
@@ -630,7 +624,9 @@ mod tests {
     #[test]
     fn substeps_cut_the_frame_evenly_up_to_its_time() {
         let now = 1_000_000_000;
-        let substeps = at_least(40.0).substeps(&frame(now, Duration::from_millis(100)), 0);
+        let substeps = substep_rate(40.0)
+            .substeps(&frame(now, Duration::from_millis(100)), 0)
+            .unwrap();
         assert_eq!(
             times(&substeps),
             [now - 75_000_000, now - 50_000_000, now - 25_000_000, now]
@@ -650,7 +646,9 @@ mod tests {
     /// Frame 0, or a paused one, is one substep of no delta, at its time.
     #[test]
     fn a_frame_of_no_delta_is_one_substep_of_none() {
-        let substeps = at_least(240.0).substeps(&frame(5, Duration::ZERO), 0);
+        let substeps = substep_rate(240.0)
+            .substeps(&frame(5, Duration::ZERO), 0)
+            .unwrap();
         assert_eq!(times(&substeps), [5]);
         assert_eq!(
             (substeps[0].frame_index, substeps[0].frame_delta),
@@ -658,15 +656,15 @@ mod tests {
         );
     }
 
-    /// The substeps count on from the index given, not from the frame's own,
-    /// and only the first tells of the frame's jump.
+    /// The substeps count on from the index given, and only the first tells
+    /// of the frame's jump.
     #[test]
     fn substeps_count_on_and_the_first_tells_the_jump() {
-        let jumped = Clock {
+        let jumped = CallerFrame {
             time_jump: true,
             ..frame(1_000_000_000, SIXTIETH)
         };
-        let substeps = at_least(240.0).substeps(&jumped, 7);
+        let substeps = substep_rate(240.0).substeps(&jumped, 7).unwrap();
         assert_eq!(
             substeps
                 .iter()
@@ -676,14 +674,12 @@ mod tests {
         );
     }
 
+    /// Its period would be zero, or longer than a time holds.
     #[test]
-    fn a_rate_of_zero_negative_or_not_finite_is_refused() {
-        for rate in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert!(MinRate::new(FrequencyValue(rate)).is_err(), "{rate}");
-            assert!(
-                TickRate::of_rate(FrequencyValue(rate), None).is_err(),
-                "{rate}"
-            );
+    fn a_rate_of_zero_negative_not_finite_or_out_of_range_is_refused() {
+        for rate in [0.0, -1.0, f64::NAN, f64::INFINITY, 2e9, 1e-11] {
+            assert!(SubstepRate::new(FrequencyValue(rate)).is_err(), "{rate}");
+            assert!(TickRate::new(FrequencyValue(rate), None).is_err(), "{rate}");
         }
     }
 }

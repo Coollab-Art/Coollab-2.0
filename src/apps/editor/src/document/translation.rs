@@ -2,7 +2,7 @@
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId, UiNodeKind};
-use coollab_formats::ui_graph::UiUpdateRate;
+use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use slots::Side;
 use std::collections::BTreeMap;
@@ -50,7 +50,7 @@ impl Document {
                 kind: node.payload.kind().clone(),
                 // TODO(Time) the UiNode's inspector sets it, saved in the
                 // document.
-                update_rate: UiUpdateRate::EveryFrame,
+                update_rate: UpdateRate::EveryFrame,
                 split_inputs: node
                     .payload
                     .split_pins()

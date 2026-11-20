@@ -489,6 +489,17 @@ pub fn connected_pin<K: StaticPinKind, P: ConnectInto<K>>(
     (pin, result)
 }
 
+/// A value holding input pins of its own, which depend on it - an enum, each
+/// variant its own pins - in a DataNode field marked
+/// `#[data_node(pin_group)]`, so `#[derive(DataNode)]` enumerates them. Its
+/// derive lists each variant's `InputPin` fields.
+pub trait InputPinGroup {
+    fn input_pins(&self) -> Vec<&dyn InputPinView>;
+    fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
+}
+
+pub use ir_derive::InputPinGroup;
+
 /// Object-safe view of an IR input pin, so the editor can iterate a DataNode's pins
 /// uniformly (`Vec<&dyn InputPinView>` / `&mut`) regardless of their data types.
 /// Wire through the view with `connect` (the generic method on `dyn

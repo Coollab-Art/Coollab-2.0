@@ -20,15 +20,14 @@ use std::num::NonZeroUsize;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let mut call = DtnCall::new(
+    let rate = graph.add_node(DtnConstant::new(FrequencyValue(10.0)));
+    let call = DtnCall::new(
         "ticking",
         &interface()?,
         &BoundTypes::default(),
         Callee::compiling("a ticking scene", scene()),
-        UpdateRate::FIXED,
+        UpdateRate::fixed_with_default_cap(rate),
     )?;
-    call.rate_pin()?
-        .connect(graph.add_node(DtnConstant::new(FrequencyValue(10.0))));
     let call = graph.add_node(call);
     graph.set_output(call.output_pin()?);
     Ok(Box::new(graph))

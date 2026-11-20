@@ -417,9 +417,9 @@ impl Operation {
         inputs
     }
 
-    /// The calls it makes this pull (`Planner::plan`), each - its ticks too -
-    /// passed the role pins it forwards to that body after what the plan
-    /// gives.
+    /// The calls it makes this pull (`Planner::plan`), each - the steps of
+    /// its callee too - passed the role pins it forwards to that body after
+    /// what the plan gives.
     pub(crate) fn plan(&self, ctx: &mut PlanContext<'_>) -> Result<CallPlan> {
         for_each_operation!(self, op => match op.traits().keying {
             Keying::Plan(planner) => {
@@ -430,7 +430,7 @@ impl Operation {
                 {
                     // After the planner's own, as `argument_pins` lists them.
                     let planner_pin_count = (planner.argument_pins)(op).len();
-                    for call in calls.iter_mut().chain(&mut plan.ticks) {
+                    for call in calls.iter_mut().chain(&mut plan.callee_steps) {
                         call.arguments
                             .extend(roles.arguments_of(call.callee.body(), planner_pin_count)?);
                     }

@@ -1,6 +1,6 @@
 //! A stiff damped spring, integrated explicitly (forward Euler), placed every
-//! frame in substeps of at least `min_rate` - an input of the test's root,
-//! wired into the call's rate. The integration only stays bounded below a
+//! frame in substeps at a minimum rate of `min_rate` - an input of the
+//! test's root, wired into the call's rate. The integration only stays bounded below a
 //! step of 1/100 s: at 240 Hz the spring has nearly settled after a second,
 //! the same at 30 and at 60 frames per second, since both cut it into
 //! substeps of 1/240 s; at 30 Hz - one substep per frame at 30 frames per
@@ -27,14 +27,13 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         Value::Frequency(FrequencyValue(240.0)),
         EditingSpec::default(),
     );
-    let mut call = DtnCall::new(
+    let call = DtnCall::new(
         "spring",
         &interface()?,
         &BoundTypes::default(),
         Callee::compiling("a stiff spring", spring()),
-        UpdateRate::AtLeast,
+        UpdateRate::Min(min_rate),
     )?;
-    call.rate_pin()?.connect(min_rate);
     let position = graph.add_node(call).output_pin()?;
     let mut text = DtnFloatToText::new(FloatTextFormat::Decimals(4));
     text.float.connect(position)?;

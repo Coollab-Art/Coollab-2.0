@@ -1,52 +1,152 @@
 use crate::Callee;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction};
+use crate::pin::{
+    InputPin, InputPinGroup, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
+    TypedAtConstruction,
+};
 use runtime::NodeId;
 use runtime::operations::prelude::{DataType, DtyDuration, DtyEvent, DtyFrequency, DtyTimePoint};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use std::num::NonZeroU32;
-use utils::{Error, OptionExt, Result};
+use utils::{Error, Result};
 
-/// How often a call steps its callee: its mode, the rate itself coming on the
-/// call's rate pin (`DtnCall::rate_pin`), read at run time
-/// (`runtime::operations::CallRate`). A UI presents "every frame, at least R
-/// Hz" as an option of "every frame" (`272-Substepped Calls.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum UpdateRate {
+/// How often a call steps its callee, at the rate `Rate` gives: the producer
+/// a `DtnCall` wires into its rate pin, or the value a UI sets. The rate is
+/// read when the call is planned, so a scene input can drive it
+/// (`runtime::operations::CallRate`, `272-Substepped Calls.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
+pub enum UpdateRate<Rate = OutputPin<DtyFrequency>> {
     /// Once per step of its caller.
     EveryFrame,
-    /// Once per step of its caller, in substeps of at most one over the rate.
-    AtLeast,
+    /// Once per step of its caller, cut into substeps no longer than one
+    /// period of the rate, a minimum rate.
+    Min(Rate),
     /// At the rate, each frame running the ticks due; live, at most
     /// `max_ticks_per_frame` of them (`None`: every one).
     Fixed {
+        rate: Rate,
         max_ticks_per_frame: Option<NonZeroU32>,
     },
 }
 
-impl UpdateRate {
+impl<Rate> UpdateRate<Rate> {
     /// A fixed rate running at most 4 ticks per live frame.
     // TODO(Time) the cap is a guess: measure it.
-    pub const FIXED: Self = Self::Fixed {
-        max_ticks_per_frame: NonZeroU32::new(4),
-    };
+    pub fn fixed_with_default_cap(rate: Rate) -> Self {
+        Self::Fixed {
+            rate,
+            max_ticks_per_frame: NonZeroU32::new(4),
+        }
+    }
+
+    /// `None` every frame.
+    pub fn rate(&self) -> Option<&Rate> {
+        match self {
+            Self::EveryFrame => None,
+            Self::Min(rate) | Self::Fixed { rate, .. } => Some(rate),
+        }
+    }
+
+    /// The same mode, its rate `convert`ed.
+    pub fn map<T>(&self, convert: impl FnOnce(&Rate) -> T) -> UpdateRate<T> {
+        match self {
+            Self::EveryFrame => UpdateRate::EveryFrame,
+            Self::Min(rate) => UpdateRate::Min(convert(rate)),
+            &Self::Fixed {
+                ref rate,
+                max_ticks_per_frame,
+            } => UpdateRate::Fixed {
+                rate: convert(rate),
+                max_ticks_per_frame,
+            },
+        }
+    }
 
     /// The parts of its caller's clock a call at this rate reads itself, to
     /// step its callee: what the graph placing it forwards to its clock
     /// pins.
-    pub fn clock_roles(&self) -> &'static [ClockRole] {
-        match self {
-            Self::EveryFrame => &[],
-            Self::AtLeast => &[
-                ClockRole::CurrentTime,
-                ClockRole::FrameDelta,
-                ClockRole::FrameRate,
-                ClockRole::TimeJump,
-            ],
-            Self::Fixed { .. } => &[ClockRole::CurrentTime, ClockRole::TimeJump],
+    pub fn clock_roles(&self) -> Vec<ClockRole> {
+        RatePins::new(self.map(|_| None))
+            .input_pins()
+            .iter()
+            .filter_map(|pin| match pin.role()?.inherited()? {
+                InheritedRole::Clock(role) => Some(*role),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// A call's pins of its rate, mirroring `runtime::operations::CallRate`.
+#[derive(Debug, Clone, InputPinGroup)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a DtnCall holds one, and its IrNode boxes the DtnCall"
+)]
+pub(crate) enum RatePins {
+    EveryFrame,
+    Min {
+        rate: InputPin<DtyFrequency>,
+        current_time: InputPin<DtyTimePoint>,
+        frame_delta: InputPin<DtyDuration>,
+        frame_rate: InputPin<DtyFrequency>,
+        time_jump: InputPin<DtyEvent>,
+    },
+    Fixed {
+        rate: InputPin<DtyFrequency>,
+        max_ticks_per_frame: Option<NonZeroU32>,
+        current_time: InputPin<DtyTimePoint>,
+        time_jump: InputPin<DtyEvent>,
+    },
+}
+
+impl RatePins {
+    /// The rate pin wired from the producer `update_rate` gives, if any, and
+    /// the pins of the caller's clock its mode reads, each playing its role.
+    fn new(update_rate: UpdateRate<Option<OutputPin<DtyFrequency>>>) -> Self {
+        match update_rate {
+            UpdateRate::EveryFrame => Self::EveryFrame,
+            UpdateRate::Min(rate) => Self::Min {
+                rate: rate_pin(rate),
+                current_time: clock_pin(ClockRole::CurrentTime),
+                frame_delta: clock_pin(ClockRole::FrameDelta),
+                frame_rate: clock_pin(ClockRole::FrameRate),
+                time_jump: clock_pin(ClockRole::TimeJump),
+            },
+            UpdateRate::Fixed {
+                rate,
+                max_ticks_per_frame,
+            } => Self::Fixed {
+                rate: rate_pin(rate),
+                max_ticks_per_frame,
+                current_time: clock_pin(ClockRole::CurrentTime),
+                time_jump: clock_pin(ClockRole::TimeJump),
+            },
         }
     }
+}
+
+/// A call's rate pin, wired from `producer` when there is one.
+fn rate_pin(producer: Option<OutputPin<DtyFrequency>>) -> InputPin<DtyFrequency> {
+    let mut pin = InputPin::new(own_pin_name("rate"));
+    if let Some(producer) = producer {
+        pin.connect(producer);
+    }
+    pin
+}
+
+/// The pin of the caller's clock playing `role`, named after it.
+fn clock_pin<T: StaticPinKind>(role: ClockRole) -> InputPin<T> {
+    let role = InheritedRole::Clock(role);
+    InputPin::new(own_pin_name(role.slot_id().as_str())).with_role(Role::Inherited(role))
+}
+
+/// The name of a call's own pin, `update_rate.<field>`: a slot id - which an
+/// argument's pin is named after - holds no `.` (`slots::SlotId`), so the
+/// two never collide.
+fn own_pin_name(field: &str) -> String {
+    format!("update_rate.{field}")
 }
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
@@ -74,20 +174,10 @@ pub struct DtnCall {
     /// (`SimpleInput::same_encoding_as`), and that one, by pin name: the
     /// compiler converts it to what that one receives.
     shared_encodings: Vec<(String, String)>,
-    update_rate: UpdateRate,
-    /// The rate, but every frame: what must be wired.
-    #[data_node(no_setter)]
-    rate: Option<InputPin<DtyFrequency>>,
-    /// The parts of the caller's clock its rate reads
+    /// Its rate pin, and the parts of the caller's clock its rate reads
     /// (`UpdateRate::clock_roles`), which the graph it is added to forwards.
-    #[data_node(no_setter)]
-    rate_current_time: Option<InputPin<DtyTimePoint>>,
-    #[data_node(no_setter)]
-    rate_frame_delta: Option<InputPin<DtyDuration>>,
-    #[data_node(no_setter)]
-    rate_frame_rate: Option<InputPin<DtyFrequency>>,
-    #[data_node(no_setter)]
-    rate_time_jump: Option<InputPin<DtyEvent>>,
+    #[data_node(pin_group)]
+    update_rate: RatePins,
 }
 
 impl DtnCall {
@@ -104,7 +194,7 @@ impl DtnCall {
     /// `interface` declares, its generic slots bound as `bound_types` says (the
     /// callee compiled for those types), one input pin per input and one
     /// output per output, each named after its slot, stepping it at
-    /// `update_rate`.
+    /// `update_rate`, its rate pin wired from the producer it gives.
     pub fn new(
         label: impl Into<String>,
         interface: &Interface,
@@ -143,39 +233,16 @@ impl DtnCall {
             outputs,
             output_roles,
             shared_encodings,
-            update_rate,
-            rate: match update_rate {
-                UpdateRate::EveryFrame => None,
-                UpdateRate::AtLeast | UpdateRate::Fixed { .. } => Some(InputPin::new(RATE_PIN)),
-            },
-            rate_current_time: clock_pin(update_rate, ClockRole::CurrentTime),
-            rate_frame_delta: clock_pin(update_rate, ClockRole::FrameDelta),
-            rate_frame_rate: clock_pin(update_rate, ClockRole::FrameRate),
-            rate_time_jump: clock_pin(update_rate, ClockRole::TimeJump),
+            update_rate: RatePins::new(update_rate.map(|&rate| Some(rate))),
         })
     }
 
-    pub fn update_rate(&self) -> UpdateRate {
-        self.update_rate
+    pub fn updates_every_frame(&self) -> bool {
+        matches!(self.update_rate, RatePins::EveryFrame)
     }
 
-    /// The pin its rate is wired into, but every frame.
-    pub fn rate_pin(&mut self) -> Result<&mut InputPin<DtyFrequency>> {
-        self.rate.as_mut().with_internal_context(|| {
-            format!("'{}' updates every frame: it has no rate", self.label)
-        })
-    }
-
-    /// Its rate pin, and the pins of the caller's clock its rate reads, by
-    /// role (`UpdateRate::clock_roles`): `None` for one it does not read.
-    pub(crate) fn rate_pins(&self) -> RatePins<'_> {
-        RatePins {
-            rate: self.rate.as_ref(),
-            current_time: self.rate_current_time.as_ref(),
-            frame_delta: self.rate_frame_delta.as_ref(),
-            frame_rate: self.rate_frame_rate.as_ref(),
-            time_jump: self.rate_time_jump.as_ref(),
-        }
+    pub(crate) fn rate_pins(&self) -> &RatePins {
+        &self.update_rate
     }
 
     pub fn callee(&self) -> &Callee {
@@ -216,27 +283,6 @@ impl IntoIrNode for DtnCall {
     fn into_node(self) -> IrNode {
         IrNode::Call(Box::new(self))
     }
-}
-
-/// What a call's rate pin is named.
-const RATE_PIN: &str = "update_rate";
-
-/// The pins of a call's rate (`DtnCall::rate_pins`).
-pub(crate) struct RatePins<'a> {
-    pub rate: Option<&'a InputPin<DtyFrequency>>,
-    pub current_time: Option<&'a InputPin<DtyTimePoint>>,
-    pub frame_delta: Option<&'a InputPin<DtyDuration>>,
-    pub frame_rate: Option<&'a InputPin<DtyFrequency>>,
-    pub time_jump: Option<&'a InputPin<DtyEvent>>,
-}
-
-/// The pin of the caller's clock playing `role`, when a call at
-/// `update_rate` reads it, named after it.
-fn clock_pin<T: StaticPinKind>(update_rate: UpdateRate, role: ClockRole) -> Option<InputPin<T>> {
-    update_rate.clock_roles().contains(&role).then(|| {
-        let role = InheritedRole::Clock(role);
-        InputPin::new(format!("rate_{}", role.slot_id())).with_role(Role::Inherited(role))
-    })
 }
 
 /// The output a call gives for `slot`, and what each of its parts produces,

@@ -308,7 +308,7 @@ impl<'a> CallPull<'a> {
                 // The output half of a call at a rate of its own renders:
                 // its plans change nothing.
                 state: match self.scope {
-                    PullScope::Step | PullScope::Tick => state.reborrow(),
+                    PullScope::Step | PullScope::StepHalf => state.reborrow(),
                     PullScope::Render => StateAccess::Render(state.read()),
                 },
                 function: &self.function.function,
@@ -324,13 +324,15 @@ impl<'a> CallPull<'a> {
         let CallPlan {
             choice,
             planned,
-            ticks,
+            callee_steps,
         } = match plan {
             Ok(plan) => plan,
             Err(error) => return Ok((OpStatus::Failed(error), None)),
         };
         self.ops[op.0].plan_warnings = warnings;
-        if let Err(error) = self.run_ticks(module, op, ticks, state.reborrow(), shared) {
+        if let Err(error) =
+            self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
+        {
             return Ok((OpStatus::Failed(error), None));
         }
         let (calls, output) = match planned {
@@ -521,48 +523,48 @@ impl<'a> CallPull<'a> {
         })
     }
 
-    /// Runs `ticks`, the steps of its callee `op` makes before its calls are
-    /// decided, one after the other: each decided as a pull of its own, then
-    /// run at once, so the next one reads the state it wrote
-    /// (`251-Fixed-Rate Calls.md`).
-    // TODO(Runtime) a tick pending is not run again when its step is
-    // finished (`Await`): its sinks skipped, it writes no state.
-    fn run_ticks(
+    /// Runs `callee_steps`, the steps of its callee `op` makes before its
+    /// calls are decided - its ticks or its substeps - one after the other:
+    /// each decided as a pull of its own, then run at once, so the next one
+    /// reads the state it wrote (`251-Fixed-Rate Calls.md`).
+    // TODO(Runtime) a step of the callee pending is not run again when its
+    // step is finished (`Await`): its sinks skipped, it writes no state.
+    fn run_callee_steps(
         &mut self,
         module: &'a LoadedModule,
         op: OpIndex,
-        ticks: Vec<PlannedCall>,
+        callee_steps: Vec<PlannedCall>,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        if ticks.is_empty() {
+        if callee_steps.is_empty() {
             return Ok(());
         }
-        // The ticks read their arguments' data: computed first.
+        // The steps read their arguments' data: computed first.
         let producers = self.function.analysis.argument_pins[op.0]
             .iter()
             .filter_map(Operand::op);
         self.materialize(module, producers, state.reborrow(), shared)?;
-        for tick in ticks {
-            let outer = state.changeable()?.enter_tick();
-            let ran = self.run_tick(module, op, tick, state.reborrow(), shared);
-            state.changeable()?.exit_tick(outer);
+        for callee_step in callee_steps {
+            let outer = state.changeable()?.enter_callee_step();
+            let ran = self.run_callee_step(module, op, callee_step, state.reborrow(), shared);
+            state.changeable()?.exit_callee_step(outer);
             ran?;
         }
         Ok(())
     }
 
-    /// Decides `tick`, then runs it at once.
-    fn run_tick(
+    /// Decides `callee_step`, then runs it at once.
+    fn run_callee_step(
         &mut self,
         module: &'a LoadedModule,
         op: OpIndex,
-        tick: PlannedCall,
+        callee_step: PlannedCall,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        // A tick returns nothing: what it computes is its sinks'.
-        let call = self.to_decide(op, tick, CallOutputsRead::Every)?;
+        // A step half returns nothing: what it computes is its sinks..
+        let call = self.to_decide(op, callee_step, CallOutputsRead::Every)?;
         let mut decided =
             [self.decide_call(module, op, call, &mut [], state.reborrow(), shared)?];
         let made = {

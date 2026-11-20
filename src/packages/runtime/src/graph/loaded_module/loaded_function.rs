@@ -129,8 +129,8 @@ pub(super) struct PullMasks {
     /// what it wants.
     pub(super) decided: Box<[bool]>,
     /// By op, whether it is a root the pull wants: a step wants the sinks
-    /// and the ops of the wanted outputs, a tick the sinks alone, a render
-    /// those outputs' ops alone.
+    /// and the ops of the wanted outputs, a step half the sinks alone, a
+    /// render those outputs' ops alone.
     pub(super) wanted_roots: Box<[bool]>,
 }
 
@@ -150,14 +150,16 @@ impl OutputReach {
         &self,
         scope: PullScope,
         wanted: WantedOutputs,
-        reachable_in_tick: &[bool],
+        reachable_in_step_half: &[bool],
     ) -> PullMasks {
         let (mut decided, mut wanted_roots) = match scope {
-            PullScope::Step | PullScope::Tick => (reachable_in_tick.to_vec(), self.sinks.clone()),
+            PullScope::Step | PullScope::StepHalf => {
+                (reachable_in_step_half.to_vec(), self.sinks.clone())
+            }
             PullScope::Render => (vec![false; self.sinks.len()], vec![false; self.sinks.len()]),
         };
-        // A tick returns nothing.
-        if scope != PullScope::Tick {
+        // A step half returns nothing.
+        if scope != PullScope::StepHalf {
             for output in wanted.indices() {
                 if let Some(reachable) = self.reachable_by_output.get(output) {
                     for (decides, &by_output) in decided.iter_mut().zip(reachable) {
@@ -201,10 +203,11 @@ pub(super) struct FunctionAnalysis {
     /// The step half or the output half: what a whole step may run.
     pub(super) reachable_in_step: Vec<bool>,
     /// The step half: what feeds a sink, an op whose plan changes the state
-    /// (a switcher's selection, the ticks of a call at a rate of its own),
-    /// or a call of a function with a step half of its own - what a tick runs
-    /// (`CallHalf::Tick`, `251-Fixed-Rate Calls.md`).
-    pub(super) reachable_in_tick: Vec<bool>,
+    /// (a switcher's selection, the steps of the callee of a call at a rate
+    /// of its own), or a call of a function with a step half of its own -
+    /// what a tick or a substep runs (`CallHalf::StepHalf`,
+    /// `251-Fixed-Rate Calls.md`).
+    pub(super) reachable_in_step_half: Vec<bool>,
     /// Its step half runs something: stepping it is no empty work.
     pub(super) has_step_half: bool,
     output_reach: OutputReach,
@@ -510,15 +513,15 @@ impl FunctionAnalysis {
     // of the callee would leave both out.
     pub(super) fn masks(&self, scope: PullScope, wanted: WantedOutputs) -> Arc<PullMasks> {
         let every_output = WantedOutputs::all(self.output_reach.reachable_by_output.len());
-        // A tick wants no output.
-        if scope == PullScope::Tick || wanted == every_output {
+        // A step half wants no output.
+        if scope == PullScope::StepHalf || wanted == every_output {
             return Arc::clone(&self.every_output_masks[scope_index(scope)]);
         }
         let mut partial = lock(&self.partial_masks);
         let masks = partial.entry((scope, wanted)).or_insert_with(|| {
             Arc::new(
                 self.output_reach
-                    .masks(scope, wanted, &self.reachable_in_tick),
+                    .masks(scope, wanted, &self.reachable_in_step_half),
             )
         });
         Arc::clone(masks)
@@ -564,10 +567,12 @@ impl FunctionAnalysis {
                         .any(|callee| callee.analysis.has_step_half)
             })
             .collect();
-        let reachable_in_tick = reachable_ops(function, &step_roots);
+        let reachable_in_step_half = reachable_ops(function, &step_roots);
         let every_output = WantedOutputs::all(function.outputs.len());
-        let every_output_masks = [PullScope::Step, PullScope::Tick, PullScope::Render]
-            .map(|scope| Arc::new(output_reach.masks(scope, every_output, &reachable_in_tick)));
+        let every_output_masks =
+            [PullScope::Step, PullScope::StepHalf, PullScope::Render].map(|scope| {
+                Arc::new(output_reach.masks(scope, every_output, &reachable_in_step_half))
+            });
         let reachable = every_output_masks[scope_index(PullScope::Step)]
             .decided
             .to_vec();
@@ -624,8 +629,8 @@ impl FunctionAnalysis {
             reads_files: file_reading_ops(function, &operands),
             operands,
             reachable_in_step: reachable,
-            has_step_half: reachable_in_tick.contains(&true),
-            reachable_in_tick,
+            has_step_half: reachable_in_step_half.contains(&true),
+            reachable_in_step_half,
             output_reach,
             every_output_masks,
             partial_masks: Mutex::new(HashMap::new()),
@@ -649,7 +654,7 @@ impl FunctionAnalysis {
 fn scope_index(scope: PullScope) -> usize {
     match scope {
         PullScope::Step => 0,
-        PullScope::Tick => 1,
+        PullScope::StepHalf => 1,
         PullScope::Render => 2,
     }
 }

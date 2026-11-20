@@ -1,5 +1,6 @@
 use crate::val_time_point::{nanoseconds_of_seconds, seconds_of_nanoseconds};
 use serde::{Deserialize, Serialize};
+use utils::{Result, user_error};
 
 /// A length of time, in nanoseconds.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
@@ -13,6 +14,13 @@ impl DurationValue {
     /// Saturating at the longest duration a value holds, past 292 years.
     pub fn from_duration(duration: std::time::Duration) -> Self {
         Self(i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX))
+    }
+
+    /// A user error when negative, which no `Duration` holds.
+    pub fn try_to_duration(&self) -> Result<std::time::Duration> {
+        u64::try_from(self.0)
+            .map(std::time::Duration::from_nanos)
+            .map_err(|_| user_error!("a duration of {} ns is negative", self.0))
     }
 
     pub fn in_seconds_f64(&self) -> f64 {

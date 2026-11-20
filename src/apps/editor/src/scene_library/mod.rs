@@ -237,7 +237,7 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
-    use coollab_formats::ui_graph::UiUpdateRate;
+    use compiler::ir::UpdateRate;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
     use coollab_scenes::FormatSource;
@@ -360,7 +360,7 @@ void main() { gl_FragColor = vec4(1.0); }
                             instance_label: entry.name.clone(),
                             id: NodeId::new(0, 0),
                             kind: UiNodeKind::Scene(SceneCall::new(scene)),
-                            update_rate: UiUpdateRate::EveryFrame,
+                            update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
                             input_default: None,
                         }],

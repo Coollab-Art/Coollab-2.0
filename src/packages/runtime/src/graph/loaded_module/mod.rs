@@ -20,7 +20,6 @@ use crate::value_store::ValueStore;
 use crate::{ArgumentProvider, EntryParameter};
 use call_pull::{CallPull, PullScope, StoreAccess};
 use loaded_function::LoadedFunction;
-use slots::Role;
 use std::collections::BTreeMap;
 use utils::ignore_poison;
 
@@ -49,7 +48,7 @@ pub(crate) struct PulledOutput {
 #[derive(Debug)]
 pub(crate) enum Pulled {
     /// One per output of the function, those its caller does not read - and
-    /// every one of a tick's - `None`.
+    /// every one of a step half's - `None`.
     Ready(Vec<Option<PulledOutput>>),
     /// An output it computes waits on a job, and nothing stands in for it.
     Pending,
@@ -229,7 +228,7 @@ impl LoadedModule {
                         data: None,
                     });
                 };
-                let asked = match (parameter.role.as_ref().and_then(Role::inherited), &parameter.name) {
+                let asked = match (parameter.inherited_role(), &parameter.name) {
                     (Some(role), _) => EntryParameter::Role(role),
                     (None, Some(name)) => EntryParameter::Input(name),
                     (None, None) => {

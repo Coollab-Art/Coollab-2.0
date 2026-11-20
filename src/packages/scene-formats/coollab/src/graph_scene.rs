@@ -133,7 +133,7 @@ fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Vec<In
         let Some(scene) = node.kind.scene() else {
             continue;
         };
-        for &role in node.update_rate.update_rate().clock_roles() {
+        for role in node.update_rate.clock_roles() {
             add(InheritedRole::Clock(role));
         }
         let Some(interface) = scenes.interface(scene) else {

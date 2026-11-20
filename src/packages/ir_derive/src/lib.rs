@@ -33,6 +33,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// `Vec`), so its pins never enumerate - which the editor and `input_pin(name)`
 /// experience as the pins not existing. See `149-Bind Group Slots on Pins.md`.
 ///
+/// A field whose pins depend on its value - an enum, each variant its own
+/// pins - is marked `#[data_node(pin_group)]`, its type deriving
+/// `InputPinGroup`; its pins are named where it builds them.
+///
 /// So that no pin name is ever written by hand, it also generates:
 /// - a `Default` naming each plain pin from its field identifier
 ///   (`color: InputPin::new("color")`), for any DataNode that has such a pin - opt
@@ -178,16 +182,18 @@ fn pin_enumeration(
     pin_fields: &[(&syn::Field, PinShape)],
     access: Access,
 ) -> Vec<proc_macro2::TokenStream> {
-    let (reference, cast, vec_iter) = match access {
+    let (reference, cast, vec_iter, group_pins) = match access {
         Access::Shared => (
             quote!(&),
             quote!(&dyn ::compiler::pin::InputPinView),
             quote!(iter),
+            quote!(input_pins),
         ),
         Access::Mutable => (
             quote!(&mut),
             quote!(&mut dyn ::compiler::pin::InputPinView),
             quote!(iter_mut),
+            quote!(input_pins_mut),
         ),
     };
     pin_fields
@@ -206,6 +212,9 @@ fn pin_enumeration(
             PinShape::ManyNested { pin_field } => quote! {
                 pins.extend(self.#field.#vec_iter().map(|element| #reference element.#pin_field as #cast));
             },
+            PinShape::Group => quote! {
+                pins.extend(::compiler::pin::InputPinGroup::#group_pins(#reference self.#field));
+            },
         })
         .collect()
 }
@@ -223,7 +232,7 @@ fn with_pins_initializers(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_ma
                 let ident = &field.ident;
                 Some(quote! { #ident: ::core::option::Option::None })
             }
-            PinShape::Many | PinShape::ManyNested { .. } => None,
+            PinShape::Many | PinShape::ManyNested { .. } | PinShape::Group => None,
         })
         .collect()
 }
@@ -264,7 +273,7 @@ fn inherited_role(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Expr>> {
 fn declared_pin_names(pin_fields: &[(&syn::Field, PinShape)]) -> Vec<proc_macro2::TokenStream> {
     pin_fields
         .iter()
-        .filter(|(_, shape)| !matches!(shape, PinShape::Many | PinShape::ManyNested { .. }))
+        .filter(|(_, shape)| matches!(shape, PinShape::One | PinShape::Optional))
         .map(|(field, _)| {
             let ident = &field.ident;
             quote! { stringify!(#ident) }
@@ -401,10 +410,10 @@ fn lowering_impl(
             Some(PinShape::One) => quote! { codegen.lower_pin(&self.#ident)? },
             Some(PinShape::Optional) => quote! { codegen.lower_optional_pin(&self.#ident)? },
             Some(PinShape::Many) => quote! { codegen.lower_pins(&self.#ident)? },
-            Some(PinShape::ManyNested { .. }) => {
+            Some(PinShape::ManyNested { .. } | PinShape::Group) => {
                 return syn::Error::new_spanned(
                     field,
-                    "a node with `pin_in` pins has logic of its own: implement `Lower` by hand",
+                    "a node with `pin_in` or `pin_group` pins has logic of its own: implement `Lower` by hand",
                 )
                 .to_compile_error();
             }
@@ -554,6 +563,70 @@ pub fn derive_static_outputs(input: TokenStream) -> TokenStream {
     .into()
 }
 
+/// Implements `InputPinGroup` for an enum: each variant's pins are its
+/// `InputPin` fields, in declaration order; its other fields are config, but
+/// a field of another pin shape is refused, rather than silently not
+/// enumerated.
+#[proc_macro_derive(InputPinGroup)]
+pub fn derive_input_pin_group(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+    let Data::Enum(data) = &input.data else {
+        return syn::Error::new_spanned(name, "this derive only applies to enums")
+            .to_compile_error()
+            .into();
+    };
+    let arms = |cast: proc_macro2::TokenStream| -> Vec<proc_macro2::TokenStream> {
+        data.variants
+            .iter()
+            .map(|variant| {
+                let variant_name = &variant.ident;
+                let mut pins: Vec<&syn::Ident> = Vec::new();
+                for field in &variant.fields {
+                    match field_pin_shape(field) {
+                        Some(PinShape::One) => pins.extend(field.ident.as_ref()),
+                        Some(_) => {
+                            return syn::Error::new_spanned(
+                                field,
+                                "a pin group takes plain `InputPin` fields only",
+                            )
+                            .to_compile_error();
+                        }
+                        None => {}
+                    }
+                }
+                match &variant.fields {
+                    Fields::Named(_) => quote! {
+                        Self::#variant_name { #( #pins, )* .. } => ::std::vec![#( #pins as #cast ),*],
+                    },
+                    Fields::Unit => quote! {
+                        Self::#variant_name => ::std::vec::Vec::new(),
+                    },
+                    Fields::Unnamed(_) => syn::Error::new_spanned(
+                        variant,
+                        "this derive requires named fields or none",
+                    )
+                    .to_compile_error(),
+                }
+            })
+            .collect()
+    };
+    let shared = arms(quote!(&dyn ::compiler::pin::InputPinView));
+    let mutable = arms(quote!(&mut dyn ::compiler::pin::InputPinView));
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    quote! {
+        impl #impl_generics ::compiler::pin::InputPinGroup for #name #ty_generics #where_clause {
+            fn input_pins(&self) -> ::std::vec::Vec<&dyn ::compiler::pin::InputPinView> {
+                match self { #( #shared )* }
+            }
+            fn input_pins_mut(&mut self) -> ::std::vec::Vec<&mut dyn ::compiler::pin::InputPinView> {
+                match self { #( #mutable )* }
+            }
+        }
+    }
+    .into()
+}
+
 /// How many pins a field holds, or `None` when the field isn't a pin at all.
 enum PinShape {
     One,
@@ -565,13 +638,20 @@ enum PinShape {
     ManyNested {
         pin_field: syn::Ident,
     },
+    /// A value holding pins of its own, marked `#[data_node(pin_group)]`,
+    /// whose type implements `InputPinGroup`.
+    Group,
 }
 
-/// `pin_shape` plus the field's attributes: `pin_in` overrides the type-shape
-/// scan, since a `Vec<Element>` is otherwise indistinguishable from plain config.
+/// `pin_shape` plus the field's attributes: `pin_in` and `pin_group` override
+/// the type-shape scan, since a `Vec<Element>` or an enum is otherwise
+/// indistinguishable from plain config.
 fn field_pin_shape(field: &syn::Field) -> Option<PinShape> {
     if let Some(pin_field) = nested_pin_field(&field.attrs) {
         return Some(PinShape::ManyNested { pin_field });
+    }
+    if has_data_node_flag(&field.attrs, "pin_group") {
+        return Some(PinShape::Group);
     }
     pin_shape(&field.ty)
 }

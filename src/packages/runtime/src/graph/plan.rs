@@ -30,8 +30,8 @@ pub(crate) struct Planner<Op> {
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
     /// Its plan changes the simulation's state in a step (a switcher's
-    /// selection, the ticks of a call at a rate of its own): it is of its
-    /// function's step half, which a tick runs.
+    /// selection, the steps of the callee of a call at a rate of its own): it
+    /// is of its function's step half, which a tick or a substep runs.
     pub plan_changes_state: fn(&Op) -> bool,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
 }
@@ -47,9 +47,9 @@ pub(crate) struct CallPlan {
     pub planned: Planned,
     /// The steps of its callee to run before its calls are decided, one after
     /// the other, each a pull of the callee's step half made as it is
-    /// decided: a call stepping its callee at a rate of its own, its ticks
-    /// at a fixed rate or its substeps at a least one.
-    pub ticks: Vec<PlannedCall>,
+    /// decided: a call at a rate of its own, its ticks at a fixed rate or its
+    /// substeps at a minimum rate.
+    pub callee_steps: Vec<PlannedCall>,
 }
 
 #[derive(Debug)]
@@ -71,7 +71,7 @@ impl CallPlan {
         Self {
             choice,
             planned: Planned::Calls { calls, output },
-            ticks: Vec::new(),
+            callee_steps: Vec::new(),
         }
     }
 
@@ -79,7 +79,7 @@ impl CallPlan {
         Self {
             choice,
             planned: Planned::Outputs(outputs),
-            ticks: Vec::new(),
+            callee_steps: Vec::new(),
         }
     }
 }
@@ -107,16 +107,17 @@ impl PlannedCall {
 /// What of its callee a call pulls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallHalf {
-    /// All of it, as its caller is pulled: in a step - or a tick - its sinks
-    /// and its output, its state stepped once; in a render, or the output
-    /// half of a call at a rate of its own, its output alone.
+    /// All of it, as its caller is pulled: in a step - or a step half - its
+    /// sinks and its output, its state stepped once; in a render, or the
+    /// output half of a call at a rate of its own, its output alone.
     Whole,
-    /// Its step half alone (`FunctionAnalysis::reachable_in_tick`): one tick
-    /// of a call stepping its callee at a rate of its own - at a least rate,
-    /// a substep (`251-Fixed-Rate Calls.md`).
-    Tick,
+    /// Its step half alone (`FunctionAnalysis::reachable_in_step_half`): one
+    /// step of the callee of a call at a rate of its own, a tick at a fixed
+    /// rate or a substep at a minimum rate (`251-Fixed-Rate Calls.md`,
+    /// `272-Substepped Calls.md`).
+    StepHalf,
     /// Its output alone, its state not stepped: the output of a call at a
-    /// rate of its own, its ticks run.
+    /// rate of its own, its callee's steps run.
     Output,
 }
 
@@ -169,8 +170,7 @@ impl PlanContext<'_> {
     }
 
     /// The output half of a call at a rate of its own, pulled in a step,
-    /// renders
-    /// (`CallHalf::Output`).
+    /// renders (`CallHalf::Output`).
     pub(crate) fn pull_kind(&self) -> PullKind {
         self.state.pull_kind()
     }
@@ -221,7 +221,7 @@ impl PlanContext<'_> {
 
     /// When the fixed-rate call ticks next, `None` before its first step:
     /// kept with its callee's steps, under its callee's path, which a
-    /// recompile finds again.
+    /// recompile keeping it at a fixed rate finds again.
     pub(crate) fn tick_schedule(&self) -> Result<Option<TickSchedule>> {
         let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
         Ok(self.state.read().tick_schedule_of(&path))
@@ -235,20 +235,20 @@ impl PlanContext<'_> {
         Ok(())
     }
 
-    /// The index of the first substep the call stepping every frame in
-    /// substeps runs now, `None` when this step already ran them: kept with
-    /// its callee's steps, like a fixed rate's schedule.
-    pub(crate) fn substeps_to_run(&self) -> Result<Option<i64>> {
+    /// Whether this step is the first to run the substeps of the call at a
+    /// minimum rate, which it then has: a step resumed after a pending job is
+    /// the same step, and must not run them twice. A step's work, an error
+    /// in a render.
+    pub(crate) fn first_to_substep(&mut self) -> Result<bool> {
         let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
-        Ok(self.state.read().substeps_to_run(&path))
+        Ok(self.state.changeable()?.first_to_substep(path))
     }
 
-    /// The call ran `count` substeps: a step's work, an error in a render.
-    pub(crate) fn ran_substeps(&mut self, count: usize) -> Result<()> {
+    /// How many steps the callee of the call ran, its substeps' and ticks'
+    /// included.
+    pub(crate) fn callee_step_count(&self) -> Result<u64> {
         let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
-        let count = i64::try_from(count).internal_context("too many substeps to count")?;
-        self.state.changeable()?.ran_substeps(path, count);
-        Ok(())
+        Ok(self.state.read().steps_of(&path))
     }
 
     fn callee_path(&self, callee: CallIndex) -> Result<(FunctionId, CallPath)> {

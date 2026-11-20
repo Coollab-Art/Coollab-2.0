@@ -213,16 +213,11 @@ fn place_scene(
         wire.producer.data_type().as_slot().cloned()
     })?;
     let bound = bound_slots_of(scenes, scene_call, interface, &placement)?;
-    let (mut node, mut warnings) = scene.place(
-        &ui_node.instance_label,
-        &bound,
-        ui_node.update_rate.update_rate(),
-    )?;
+    let update_rate = ui_node
+        .update_rate
+        .map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
+    let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
     node.placed_by = Some(ui_node.id);
-    if let Some(rate) = ui_node.update_rate.rate() {
-        let rate = graph.add_node(DtnConstant::new(rate.clone()));
-        node.rate_pin()?.connect(rate);
-    }
 
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node

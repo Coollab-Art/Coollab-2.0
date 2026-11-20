@@ -106,11 +106,12 @@ struct RunReaders {
 pub(super) enum PullScope {
     /// The outputs and the sinks, the state stepped once.
     Step,
-    /// The step half alone (`FunctionAnalysis::reachable_in_tick`), the
-    /// state stepped once: a tick of a call at a rate of its own.
-    Tick,
+    /// The step half alone (`FunctionAnalysis::reachable_in_step_half`), the
+    /// state stepped once: a step of the callee of a call at a rate of its
+    /// own - a tick or a substep.
+    StepHalf,
     /// The outputs alone, the state untouched: a render, or the output half
-    /// of a call at a rate of its own, its ticks run.
+    /// of a call at a rate of its own, its callee's steps run.
     Render,
 }
 
@@ -124,13 +125,13 @@ impl PullScope {
     }
 
     /// The scope of a call its caller, pulled in this scope, makes of `half`
-    /// of its callee: a whole call steps its callee in a tick as in a step -
-    /// its output may be read there (a state's initial value).
+    /// of its callee: a whole call steps its callee in a step half as in a
+    /// step - its output may be read there (a state's initial value).
     pub(super) fn of_call(self, half: CallHalf) -> Self {
         match (half, self) {
-            (CallHalf::Tick, _) => PullScope::Tick,
+            (CallHalf::StepHalf, _) => PullScope::StepHalf,
             (CallHalf::Output, _) | (CallHalf::Whole, PullScope::Render) => PullScope::Render,
-            (CallHalf::Whole, PullScope::Step | PullScope::Tick) => PullScope::Step,
+            (CallHalf::Whole, PullScope::Step | PullScope::StepHalf) => PullScope::Step,
         }
     }
 }
@@ -354,9 +355,9 @@ impl<'a> CallPull<'a> {
                     .push(self.path.outermost_placed_by()),
             }
         }
-        // A tick makes no output.
+        // A step half makes no output.
         let output = ran.and_then(|()| match self.scope {
-            PullScope::Tick => Ok(Pulled::Ready(vec![
+            PullScope::StepHalf => Ok(Pulled::Ready(vec![
                 None;
                 self.function.function.outputs.len()
             ])),
@@ -945,9 +946,9 @@ impl<'a> CallPull<'a> {
                 read == output
                     && match reader {
                         OutputReader::Op(reader) => self.masks.decided[reader.0],
-                        // A tick returns nothing.
+                        // A step half returns nothing.
                         OutputReader::FunctionOutput(index) => {
-                            self.scope != PullScope::Tick && self.wanted_outputs.contains(index)
+                            self.scope != PullScope::StepHalf && self.wanted_outputs.contains(index)
                         }
                     }
             })

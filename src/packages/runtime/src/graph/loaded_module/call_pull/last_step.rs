@@ -157,8 +157,8 @@ impl CallPull<'_> {
     }
 
     /// It pulls the whole call as its store access does: not one of the
-    /// halves of a call at a rate of its own - a tick, or its output in a
-    /// step.
+    /// halves of a call at a rate of its own - a step half, or its output
+    /// in a step.
     fn is_whole(&self) -> bool {
         matches!(
             (self.scope, self.store_access),

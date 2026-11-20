@@ -3,7 +3,7 @@
 
 use super::state::{CallLink, CallPath, CallSite, SimulationState};
 use crate::graph::StateStore;
-use crate::operations::{FunctionId, Module};
+use crate::operations::{CallRate, FunctionId, Module};
 use crate::prelude::*;
 use std::mem::discriminant;
 use utils::ignore_poison;
@@ -27,11 +27,12 @@ impl SimulationState {
         }
         let mut resolver = CallPathResolver::new(previous_module, module);
         // A call's steps, where the call still is: its states' pasts are
-        // counted in them, and the ticks of one at a rate of its own
-        // scheduled or counted with them.
+        // counted in them, and the ticks of one still at a fixed rate
+        // scheduled with them.
         for (path, steps) in &previous.call_steps {
-            if resolver.resolve(path)?.is_some() {
-                self.call_steps.insert(path.clone(), *steps);
+            if let Some(resolved) = resolver.resolve(path)? {
+                self.call_steps
+                    .insert(path.clone(), steps.carried_over(resolved.rate));
             }
         }
         // A state is kept where its call still is and still declares it of
@@ -78,13 +79,16 @@ impl SimulationState {
 struct CallPathResolver<'a> {
     previous: &'a Module,
     current: &'a Module,
-    resolved: HashMap<CallPath, Option<ResolvedCall>>,
+    resolved: HashMap<CallPath, Option<ResolvedCall<'a>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct ResolvedCall {
+struct ResolvedCall<'a> {
     previous: FunctionId,
     current: FunctionId,
+    /// The rate it is made at in the new module: `None` for the entry, and
+    /// for a call no `OpCall` makes.
+    rate: Option<&'a CallRate>,
 }
 
 impl<'a> CallPathResolver<'a> {
@@ -97,11 +101,12 @@ impl<'a> CallPathResolver<'a> {
     }
 
     /// `None` when the new module makes no such call.
-    fn resolve(&mut self, path: &CallPath) -> Result<Option<ResolvedCall>> {
+    fn resolve(&mut self, path: &CallPath) -> Result<Option<ResolvedCall<'a>>> {
         let Some(link) = path.last_link() else {
             return Ok(Some(ResolvedCall {
                 previous: self.previous.entry(),
                 current: self.current.entry(),
+                rate: None,
             }));
         };
         if let Some(resolved) = self.resolved.get(path) {
@@ -118,9 +123,13 @@ impl<'a> CallPathResolver<'a> {
     /// What the call `link` makes from `caller` runs, `None` when the new
     /// caller makes no such call: no op at its site, or an op of another
     /// kind there (a call site by index now holding a different op).
-    fn resolve_link(&self, caller: ResolvedCall, link: &CallLink) -> Result<Option<ResolvedCall>> {
+    fn resolve_link(
+        &self,
+        caller: ResolvedCall<'a>,
+        link: &CallLink,
+    ) -> Result<Option<ResolvedCall<'a>>> {
         let previous_caller = self.previous.function(caller.previous)?;
-        let current_caller = self.current.function(caller.current)?;
+        let current_caller: &'a Function = self.current.function(caller.current)?;
         let (Some(previous_op), Some(current_op)) = (
             operation_at(link.site, previous_caller),
             operation_at(link.site, current_caller),
@@ -134,9 +143,17 @@ impl<'a> CallPathResolver<'a> {
             .callees(previous_caller)?
             .function_at(link.callee);
         let current = current_op.callees(current_caller)?.function_at(link.callee);
+        let rate = match current_op {
+            Operation::Call(call) => Some(&call.rate),
+            _ => None,
+        };
         Ok(previous
             .zip(current)
-            .map(|(previous, current)| ResolvedCall { previous, current }))
+            .map(|(previous, current)| ResolvedCall {
+                previous,
+                current,
+                rate,
+            }))
     }
 }
 

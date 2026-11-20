@@ -9,7 +9,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
-use coollab_formats::ui_graph::UiUpdateRate;
+use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{SceneCall, UiNodeKind};
 use coollab_scenes::FormatSource;
@@ -60,7 +60,7 @@ fn placing_words() -> UiGraph {
             instance_label: "words".to_owned(),
             id: NodeId::new(0, 0),
             kind: UiNodeKind::Scene(SceneCall::new(WORDS)),
-            update_rate: UiUpdateRate::EveryFrame,
+            update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
         }],
         connections: Vec::new(),

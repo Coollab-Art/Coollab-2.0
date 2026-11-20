@@ -2,7 +2,7 @@ use super::loaded_function::{LoadedFunction, WantedOutputs};
 use crate::NodeId;
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{FunctionId, SwitcherState, TickSchedule};
+use crate::operations::{CallRate, FunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::any::Any;
 use std::collections::HashSet;
@@ -176,9 +176,9 @@ pub(crate) struct SimulationState {
     /// step does not pull - a scene the switcher hides - does not step, and
     /// finds its past as it left it (`251-Fixed-Rate Calls.md`).
     pub(super) call_steps: HashMap<CallPath, CallSteps>,
-    /// The step a call pulled now steps in: the simulation's, or a tick of a
-    /// call at a rate of its own within it. A call counts one step per
-    /// generation (`count_step`).
+    /// The step a call pulled now steps in: the simulation's, or a step of
+    /// the callee of a call at a rate of its own within it. A call counts one
+    /// step per generation (`count_step`).
     pub(super) step_generation: u64,
     /// Hands each generation a fresh id.
     pub(super) generations_begun: u64,
@@ -256,25 +256,25 @@ impl SimulationState {
         ignore_poison(self.working_set.get_mut()).clear();
     }
 
-    /// Counts a step of the call at `path`, once per generation: a step
-    /// finishing one that was pending is the same step.
+    /// Counts a step of the call at `path`, once per generation.
     pub(super) fn count_step(&mut self, path: &CallPath) {
         let steps = self.call_steps.entry(path.clone()).or_default();
-        if steps.counted_in != Some(self.step_generation) {
+        if steps.counted.first_in(self.step_generation) {
             steps.count += 1;
-            steps.counted_in = Some(self.step_generation);
         }
     }
 
-    /// Enters a tick of a call at a rate of its own, in which what it pulls
-    /// steps again: the generation to exit it to (`exit_tick`).
-    pub(super) fn enter_tick(&mut self) -> u64 {
-        let tick = self.begin_generation();
-        std::mem::replace(&mut self.step_generation, tick)
+    /// Enters a step of the callee of a call at a rate of its own - a tick
+    /// or a substep - in which what it pulls steps again: the generation to
+    /// exit it to (`exit_callee_step`).
+    pub(super) fn enter_callee_step(&mut self) -> u64 {
+        let callee_step = self.begin_generation();
+        std::mem::replace(&mut self.step_generation, callee_step)
     }
 
-    /// Exits a tick, back to the generation `enter_tick` gave.
-    pub(super) fn exit_tick(&mut self, outer: u64) {
+    /// Exits a step of a callee, back to the generation `enter_callee_step`
+    /// gave.
+    pub(super) fn exit_callee_step(&mut self, outer: u64) {
         self.step_generation = outer;
     }
 
@@ -283,32 +283,31 @@ impl SimulationState {
         self.generations_begun
     }
 
-    /// When the call at `path`, stepped at a fixed rate, ticks next.
+    /// When the callee at `path`, stepped at a fixed rate, ticks next.
     pub(crate) fn tick_schedule_of(&self, path: &CallPath) -> Option<TickSchedule> {
-        self.call_steps.get(path)?.tick_schedule
+        match self.call_steps.get(path)?.rate_state? {
+            RateState::Ticks(schedule) => Some(schedule),
+            RateState::Substeps(_) => None,
+        }
     }
 
     pub(crate) fn set_tick_schedule(&mut self, path: CallPath, schedule: TickSchedule) {
-        self.call_steps.entry(path).or_default().tick_schedule = Some(schedule);
+        self.call_steps.entry(path).or_default().rate_state = Some(RateState::Ticks(schedule));
     }
 
-    /// The index of the first substep the call at `path`, stepped every
-    /// frame in substeps, runs now: `None` when the current generation
-    /// already ran them, a step finishing one that was pending being the
-    /// same step (`272-Substepped Calls.md`).
-    pub(crate) fn substeps_to_run(&self, path: &CallPath) -> Option<i64> {
-        let Some(steps) = self.call_steps.get(path) else {
-            return Some(0);
-        };
-        (steps.substepped_in != Some(self.step_generation)).then_some(steps.next_substep_index)
-    }
-
-    /// The call at `path` ran `count` substeps in the current generation.
-    pub(crate) fn ran_substeps(&mut self, path: CallPath, count: i64) {
+    /// Whether the current generation is the first to run the substeps of
+    /// the callee at `path`, stepped at a minimum rate, which it then has
+    /// (`272-Substepped Calls.md`).
+    pub(crate) fn first_to_substep(&mut self, path: CallPath) -> bool {
         let generation = self.step_generation;
         let steps = self.call_steps.entry(path).or_default();
-        steps.next_substep_index += count;
-        steps.substepped_in = Some(generation);
+        let mut substepped = match steps.rate_state {
+            Some(RateState::Substeps(substepped)) => substepped,
+            Some(RateState::Ticks(_)) | None => OncePerGeneration::default(),
+        };
+        let first = substepped.first_in(generation);
+        steps.rate_state = Some(RateState::Substeps(substepped));
+        first
     }
 
     /// How many steps the call at `path` ran, the current one included.
@@ -375,16 +374,56 @@ pub enum PullKind {
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CallSteps {
     pub count: u64,
-    /// The generation that counted the last one
-    /// (`SimulationState::step_generation`).
-    pub counted_in: Option<u64>,
-    /// When it ticks next, stepped at a fixed rate (`FixedRate`).
-    pub tick_schedule: Option<TickSchedule>,
-    /// The index of its next substep, stepped every frame in substeps
-    /// (`Substeps`).
-    pub next_substep_index: i64,
-    /// The generation that ran its last substeps.
-    pub substepped_in: Option<u64>,
+    counted: OncePerGeneration,
+    /// What it keeps between frames, stepped at a rate of its own.
+    rate_state: Option<RateState>,
+}
+
+impl CallSteps {
+    /// What a recompile keeps of them, the call now stepped at `rate` (`None`
+    /// for a call no `OpCall` makes): its count, and what its rate keeps
+    /// where its call is still at that rate. What only a generation of the
+    /// previous simulation meant is dropped.
+    pub(super) fn carried_over(&self, rate: Option<&CallRate>) -> Self {
+        let rate_state = match (self.rate_state, rate) {
+            (Some(RateState::Ticks(schedule)), Some(CallRate::Fixed(_))) => {
+                Some(RateState::Ticks(schedule))
+            }
+            (Some(RateState::Ticks(_) | RateState::Substeps(_)) | None, _) => None,
+        };
+        Self {
+            count: self.count,
+            rate_state,
+            ..Self::default()
+        }
+    }
+}
+
+/// What a call at a rate of its own keeps between frames, of its mode.
+#[derive(Debug, Clone, Copy)]
+enum RateState {
+    /// At a fixed rate (`FixedRate`): when it ticks next.
+    Ticks(TickSchedule),
+    /// At a minimum rate (`MinRate`): the generation that ran its last
+    /// substeps.
+    Substeps(OncePerGeneration),
+}
+
+/// What happens once per generation (`SimulationState::step_generation`): a
+/// step resumed after a pending job is the same generation, and must not do
+/// it again.
+#[derive(Debug, Clone, Copy, Default)]
+struct OncePerGeneration {
+    last: Option<u64>,
+}
+
+impl OncePerGeneration {
+    /// Whether `generation` is the first to ask, which it then is.
+    fn first_in(&mut self, generation: u64) -> bool {
+        let first = self.last != Some(generation);
+        self.last = Some(generation);
+        first
+    }
 }
 
 /// The simulation's state as a pull reaches it: a step changes it, a render

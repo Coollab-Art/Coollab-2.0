@@ -6,7 +6,7 @@ use crate::data_graph::DynOutputNode;
 use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::wgpu;
-use runtime::operations::{CallRate, FixedRate, Substeps};
+use runtime::operations::{CallRate, FixedRate, MinRate};
 use slots::{Narrowing, SlotType, Table};
 use utils::unsupported_error;
 
@@ -506,19 +506,10 @@ impl Lower for DtnCall {
             function: codegen.builder.link(&compiled.module),
             arguments,
             placed_by: self.placed_by,
-            rate: self.lower_rate(codegen)?,
+            rate: self.rate_pins().lower(codegen)?,
         };
         Ok(codegen.add_operation(Operation::Call(operation)))
     }
-}
-
-/// A pin a call at `rate` has, `name` saying which.
-fn rate_pin<'a, K: PinKind>(
-    pin: Option<&'a GraphInputPin<K>>,
-    rate: UpdateRate,
-    name: &str,
-) -> Result<&'a GraphInputPin<K>> {
-    pin.with_internal_context(|| format!("a call updating at {rate:?} has no {name} pin"))
 }
 
 impl DtnCall {
@@ -551,38 +542,6 @@ impl DtnCall {
             ));
         }
         Ok(())
-    }
-
-    /// Its rate, and the parts of the caller's clock its rate reads.
-    fn lower_rate(&self, codegen: &mut Codegen<'_>) -> Result<CallRate> {
-        let pins = self.rate_pins();
-        let rate = self.update_rate();
-        Ok(match rate {
-            UpdateRate::EveryFrame => CallRate::EveryFrame,
-            UpdateRate::AtLeast => CallRate::AtLeast(Substeps {
-                min_rate: codegen.lower_pin(rate_pin(pins.rate, rate, "rate")?)?,
-                current_time: codegen.lower_pin(rate_pin(
-                    pins.current_time,
-                    rate,
-                    "current time",
-                )?)?,
-                frame_delta: codegen.lower_pin(rate_pin(pins.frame_delta, rate, "frame delta")?)?,
-                frame_rate: codegen.lower_pin(rate_pin(pins.frame_rate, rate, "frame rate")?)?,
-                time_jump: codegen.lower_pin(rate_pin(pins.time_jump, rate, "time jump")?)?,
-            }),
-            UpdateRate::Fixed {
-                max_ticks_per_frame,
-            } => CallRate::Fixed(FixedRate {
-                rate: codegen.lower_pin(rate_pin(pins.rate, rate, "rate")?)?,
-                max_ticks_per_frame,
-                current_time: codegen.lower_pin(rate_pin(
-                    pins.current_time,
-                    rate,
-                    "current time",
-                )?)?,
-                time_jump: codegen.lower_pin(rate_pin(pins.time_jump, rate, "time jump")?)?,
-            }),
-        })
     }
 
     /// `error`, of its callee, as the error of the UiNode that placed the call:
@@ -844,4 +803,37 @@ impl Lower for DtnParameterDyn {
 
 fn pin_names<K: PinKind>(pins: &[GraphInputPin<K>]) -> Vec<&str> {
     pins.iter().map(|pin| pin.name.as_str()).collect()
+}
+
+impl RatePins {
+    /// Its rate, and the parts of the caller's clock its rate reads.
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<CallRate> {
+        Ok(match self {
+            RatePins::EveryFrame => CallRate::EveryFrame,
+            RatePins::Min {
+                rate,
+                current_time,
+                frame_delta,
+                frame_rate,
+                time_jump,
+            } => CallRate::Min(MinRate {
+                rate: codegen.lower_pin(rate)?,
+                current_time: codegen.lower_pin(current_time)?,
+                frame_delta: codegen.lower_pin(frame_delta)?,
+                frame_rate: codegen.lower_pin(frame_rate)?,
+                time_jump: codegen.lower_pin(time_jump)?,
+            }),
+            RatePins::Fixed {
+                rate,
+                max_ticks_per_frame,
+                current_time,
+                time_jump,
+            } => CallRate::Fixed(FixedRate {
+                rate: codegen.lower_pin(rate)?,
+                max_ticks_per_frame: *max_ticks_per_frame,
+                current_time: codegen.lower_pin(current_time)?,
+                time_jump: codegen.lower_pin(time_jump)?,
+            }),
+        })
+    }
 }
