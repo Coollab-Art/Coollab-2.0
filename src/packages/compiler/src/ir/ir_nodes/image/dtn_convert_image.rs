@@ -2,7 +2,10 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, BoundReading, Encoding, MemberPath, Produces, SimpleType, SlotType};
+use slots::{
+    AlphaRemoval, BoundConversion, BoundReading, Encoding, MemberPath, Produces, SimpleType,
+    SlotType,
+};
 
 /// `image` in the `target` encoding, passed through when it already is: what
 /// the compiler inserts before a reader that accepts another
@@ -55,6 +58,17 @@ impl DtnConvertImage {
                 target_size: size,
                 behaviour: fit,
             }),
+            ..Self::default()
+        }
+    }
+
+    /// Converts as a wire does: `conversion` applied per pixel, which makes
+    /// it an image of `output_type`.
+    pub fn with_conversion(conversion: BoundConversion, output_type: SimpleType) -> Self {
+        Self {
+            alpha_removal: conversion.alpha.unwrap_or_default(),
+            reading: conversion.reading,
+            output_type,
             ..Self::default()
         }
     }

@@ -36,9 +36,6 @@
 - Whatever LoadModel outputs has to be **bakeable into the project file**, because the [[Player]] can never call [[Assimp]] : it's C++ and only builds for wasm through emscripten, so it can't link into the `wasm32-unknown-unknown` target a wgpu/winit web build uses. Import happens in the editor, the player replays baked `MeshData`. That also sidesteps the 223ms-per-import cost at playback.
 - When loading two models, how do we join them together into one scene ? Both renderings need to share a color buffer and a depth buffer. What about transparents? How to order them across different models ? Maybe `DtnScene` needs to be given all the models at once ?
 
-
-- [[Skybox]] : `pbr_deferred/skybox_vertex.wgsl` and `skybox_fragment.wgsl` exist but `DtnPbrDeferredRenderer` never builds the pass. The old `compile_scene` registered `renderSkybox` (Bool) and `lighting` (Path) as variables nothing read; since a declaration now rides on the node that reads it (see [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)), an unread variable cannot be declared at all - so the 9 test configs overriding `renderSkybox` fail with "does not match any registered variable". Either drop those overrides (the knob controls nothing today) or implement the pass so the variable is genuinely consumed. Left as-is for now, it's work in progress.
-
 ### Performance
 
 - **Rendering a model costs far more than importing it, and it isn't the pixels.** The old `--benchmark` (now `cargo bench -p tests`) on `flight_helmet`: 223ms to import 47 MB through [[Assimp]], then **13 s** to render a single 128x96 frame. `mosquito_in_amber` 11.5s, `antique_camera` 3.4s, against ~45ms for `triangle`. So the cost tracks the model's mesh/material count, not its file size and not the render size - it's building a pipeline and compiling its shaders per pass.

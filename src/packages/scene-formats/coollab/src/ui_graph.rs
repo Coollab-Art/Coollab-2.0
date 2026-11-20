@@ -814,14 +814,9 @@ fn converted_image(
         None => image_working_encoding(to_simple)?,
     };
     let encoding = graph.add_node(DtnConstant::new(ImageEncodingValue(encoding)));
-    let mut converted = DtnConvertImage::new();
+    let mut converted = DtnConvertImage::with_conversion(conversion, to_simple.clone());
     converted.image.connect(wire.producer.clone())?;
     converted.target.connect(encoding);
-    if let Some(alpha) = conversion.alpha {
-        converted.alpha_removal = alpha;
-    }
-    converted.reading = conversion.reading;
-    converted.output_type = to_simple.clone();
     Ok(graph.add_node(converted))
 }
 

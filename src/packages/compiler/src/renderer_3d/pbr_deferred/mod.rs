@@ -1,12 +1,13 @@
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
     DtnInitialDepthStencilAttachment, DtnMeshPass, NO_ANISOTROPY, TextureReads,
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{
-    DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
-    DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph, default_depth_stencil_state,
+    DtnColorAttachment, DtnConstant, DtnConvertImage, DtnDecodeImage, DtnDepthStencilAttachment,
+    DtnEmbeddedFile, DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph,
+    default_depth_stencil_state,
 };
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
@@ -21,16 +22,17 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{
-    ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue, NumberValue,
-    PathValue, Vector4Value,
+    ColorValue, Direction3DValue, ImageEncodingValue, ImageSizeValue, IntegerValue,
+    NormalizedValue, NumberValue, PathValue, Vector4Value,
 };
 use slots::{
     Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts, ColorSpace,
-    CoordinateSpace, DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit,
-    NormalizedWidth, Part,
+    ColorToSdrColor, Conversion, CoordinateSpace, DirectionStorage, Encoding, Exposure, FloatWidth,
+    InheritedRole, LengthUnit, NormalizedWidth, Part, Plug, PlugEnd, PlugTo, SimpleType, SlotType,
+    TypeKind, WireReading, plug,
 };
 use utils::OptionExt;
-use utils::Result;
+use utils::{Result, internal_error};
 
 /// The surface's colour, linear: 8 bits would band it. A masked surface's
 /// alpha only decides whether it is drawn.
@@ -49,6 +51,15 @@ const ROUGHNESS_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
 /// The lit image the composite writes: linear light.
 const COMPOSITE_ENCODING: Encoding = Encoding::Color {
     width: FloatWidth::F16,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
+/// What the renderer outputs: the composite tonemapped (`tonemapped`).
+pub(crate) const SDR_IMAGE: SimpleType = SimpleType::image(TypeKind::SdrColor).with_alpha();
+/// The tonemapped composite, still linear: the root converts it to the
+/// encoding its caller asks.
+const TONEMAPPED_ENCODING: Encoding = Encoding::SdrColor {
+    width: NormalizedWidth::F16,
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
@@ -88,7 +99,8 @@ struct IblResources {
 
 /// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing its targets
 /// (`TARGETS`) plus depth, followed by SSAO compute and blur passes, then a single
-/// `DtnFullscreenPass` accumulating light into the composite target. Outputs the lit image.
+/// `DtnFullscreenPass` accumulating light into the composite target, and the
+/// skybox. Outputs the lit image, tonemapped as a wire tonemaps.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
@@ -115,13 +127,19 @@ impl DtnPbrDeferredRenderer {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", self.data_type())]
+    }
+}
+
+impl DynOutputNode for DtnPbrDeferredRenderer {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(SDR_IMAGE))
     }
 }
 
 impl TypedDataNode for DtnPbrDeferredRenderer {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
         let view_proj = self.view_proj.require_producer()?;
         let eye_pos = self.eye_pos.require_producer()?;
@@ -765,7 +783,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             render_skybox,
         )?;
 
-        tonemapping_pass(graph, render_size, skybox_image.into_output_pin())
+        tonemapped(graph, skybox_image.into_output_pin())
     }
 }
 
@@ -865,30 +883,31 @@ fn skybox_pass(
     graph.add_node(pass)
 }
 
-fn tonemapping_pass(
+/// The lit image read as an SDR colour the way a wire from a colour into an
+/// SDR colour reads it when it chooses to tonemap: the same conversion, and
+/// the same ACES curve, as everywhere else.
+fn tonemapped(
     graph: &mut IrGraph,
-    render_size: OutputPin<DtyImageSize>,
-    linear_image: OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<DtyImage>> {
-    let mut pass = DtnFullscreenPass::new(
-        include_str!("./tonemap_fragment.wgsl"),
-        texture_format_of(&COMPOSITE_ENCODING)?,
-        TextureReads::All(linear_light()),
-    )?;
-    pass.label = Some("Tonemapping".into());
-    pass.input_pin("t_linear")?.connect(linear_image)?;
-
-    let composite = {
-        let mut initial = DtnInitialColorAttachment::new(COMPOSITE_ENCODING);
-        initial.size.connect(render_size);
-        initial
-            .clear_color
-            .connect(graph.add_node(DtnConstant::new(ColorValue::TRANSPARENT)));
-        graph.add_node(initial)?
+    lit_image: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let sdr_image = SlotType::Simple(SDR_IMAGE);
+    let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&sdr_image)) else {
+        return Err(internal_error!(
+            "a colour image does not plug into an SDR colour one"
+        ));
     };
-    pass.color_attachment.connect(composite);
-
-    graph.add_node(pass)
+    let conversion = offer.bound(&Conversion {
+        kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
+            Exposure::NEUTRAL,
+        ))),
+        ..offer.default_choice()
+    })?;
+    let target = graph.add_node(DtnConstant::new(ImageEncodingValue(TONEMAPPED_ENCODING)));
+    let mut tonemapped = DtnConvertImage::with_conversion(conversion, SDR_IMAGE);
+    tonemapped.label = Some("Tonemapping".into());
+    tonemapped.image.connect(lit_image)?;
+    tonemapped.target.connect(target);
+    Ok(graph.add_node(tonemapped))
 }
 
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into

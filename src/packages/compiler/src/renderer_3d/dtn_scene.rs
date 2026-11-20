@@ -1,18 +1,18 @@
-use crate::data_graph::{DataNode, TypedDataNode};
+use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{DtnOrbitCamera, IrGraph};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::renderer_3d::model_parsing::parse_model;
-use crate::renderer_3d::pbr_deferred::DtnPbrDeferredRenderer;
+use crate::renderer_3d::pbr_deferred::{DtnPbrDeferredRenderer, SDR_IMAGE};
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
+    DataType, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
-use slots::InheritedRole;
 use slots::prelude::{BoolMetadata, NumberMetadata, PathMetadata, ValueMetadata, Vector3Metadata};
+use slots::{InheritedRole, SlotType};
 use std::path::PathBuf;
 use utils::Result;
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
-/// Outputs the lit image. The camera pins are left for the caller to feed - see
+/// Outputs the lit image, tonemapped. The camera pins are left for the caller to feed - see
 /// `156-Scene Node.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
@@ -80,13 +80,19 @@ impl DtnScene {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", self.data_type())]
+    }
+}
+
+impl DynOutputNode for DtnScene {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(SDR_IMAGE))
     }
 }
 
 impl TypedDataNode for DtnScene {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let render_size = self.render_size.require_producer()?;
         let orbit = self.orbit.require_producer()?;
         let target = self.target.require_producer()?;

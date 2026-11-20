@@ -197,9 +197,10 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
                 ColorToSdrColor::Clamp => {
                     [color.r, color.g, color.b].map(|channel| channel.clamp(0., 1.))
                 }
-                ColorToSdrColor::Tonemap => {
-                    let linear = [color.r, color.g, color.b]
-                        .map(|channel| ColorSpace::Srgb.channel_to_linear(channel));
+                ColorToSdrColor::Tonemap(exposure) => {
+                    let linear = [color.r, color.g, color.b].map(|channel| {
+                        ColorSpace::Srgb.channel_to_linear(channel) * exposure.0.0 as f32
+                    });
                     aces_fitted(linear).map(|channel| ColorSpace::Srgb.channel_from_linear(channel))
                 }
             };
@@ -497,8 +498,9 @@ fn enum_as_int(value: &EnumValue) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, ValueRange};
+    use slots::{Backdrop, BoundReading, Domain, DomainFit, Exposure, Tempo, ValueRange};
     use strum::IntoEnumIterator;
+    use utils::FloatBits;
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
         OpConvert {
@@ -716,7 +718,7 @@ mod tests {
         assert!(bright > 0.99 && bright <= 1.);
         let tonemap = reading_op(
             DataType::SDR_COLOR,
-            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
+            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(Exposure::NEUTRAL)),
         );
         let Value::SdrColor(SdrColorValue(color)) = tonemap
             .converted(&Value::Color(ColorValue::new(4., 0., 0., 0.5)))
@@ -726,6 +728,25 @@ mod tests {
         };
         assert!(color.r > 0. && color.r <= 1.);
         assert_eq!(color.a, 0.5, "its alpha untouched");
+    }
+
+    /// An exposure of 2 makes a linear grey of 0.5 the white of 1 that ACES
+    /// fitted maps to about 0.62.
+    #[test]
+    fn the_exposure_multiplies_the_light_before_the_curve() {
+        let tonemap = reading_op(
+            DataType::SDR_COLOR,
+            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(Exposure(FloatBits(2.)))),
+        );
+        let half = ColorSpace::Srgb.channel_from_linear(0.5);
+        let Value::SdrColor(SdrColorValue(color)) = tonemap
+            .converted(&Value::Color(ColorValue::new(half, half, half, 1.)))
+            .unwrap()
+        else {
+            panic!("an SDR colour")
+        };
+        let linear = ColorSpace::Srgb.channel_to_linear(color.r);
+        assert!((linear - 0.619).abs() < 1e-3, "{linear}");
     }
 
     #[test]

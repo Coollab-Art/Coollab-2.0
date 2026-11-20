@@ -9,7 +9,7 @@
 // linear light, and what a filtered texel is read with.
 struct TexelParams {
     backdrop: vec4<f32>,
-    // `READ_KIND_AFFINE`'s scale and offset.
+    // `READ_KIND_AFFINE`'s scale and offset, or `READ_TONEMAP`'s exposure.
     kind: vec4<f32>,
     // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or `FIT_AFFINE`'s
     // scale and offset.
@@ -83,7 +83,7 @@ fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
         rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
     }
     if ((steps & READ_TONEMAP) != 0u) {
-        rgb = aces_fitted(rgb);
+        rgb = aces_fitted(rgb * params.kind.x);
     }
     if ((steps & READ_KIND_AFFINE) != 0u) {
         rgb = rgb * params.kind.x + params.kind.y;

@@ -528,10 +528,10 @@ fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
 /// grey darkens.
 #[test]
 fn an_hdr_image_is_tonemapped_per_pixel() {
-    use slots::{ColorToSdrColor, WireReading};
+    use slots::{ColorToSdrColor, Exposure, WireReading};
     let tonemapped = read_hdr(
         [4., 0.18],
-        WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
+        WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(Exposure::NEUTRAL)),
     );
     let [highlight, grey] = [tonemapped[0], tonemapped[1]];
     assert!(highlight[0].abs_diff(244) <= 2, "{highlight:?}");
@@ -555,8 +555,10 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     };
     use slots::{
         Bound, BoundConversion, BoundFit, BoundReading, ColorToNumber, ColorToSdrColor, Domain,
-        DomainFit, KindStep, NormalizedToNumber, Rounding, TypeKind, ValueRange, WireReading,
+        DomainFit, Exposure, KindStep, NormalizedToNumber, Rounding, TypeKind, ValueRange,
+        WireReading,
     };
+    use utils::FloatBits;
     let fit = |fit, domain: Domain, kind| Some(BoundFit::new(fit, &domain, kind).unwrap());
     let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
     let middle = Domain::inclusive(0.25, 0.75).unwrap();
@@ -682,7 +684,20 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             Value::Color(srgb([2., 0.5, 0.1])),
             DataType::SDR_COLOR,
             BoundReading {
-                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
+                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
+                    Exposure::NEUTRAL,
+                ))),
+                fit: None,
+            },
+        ),
+        (
+            [0.6, 0.3, 0.05],
+            Value::Color(srgb([0.6, 0.3, 0.05])),
+            DataType::SDR_COLOR,
+            BoundReading {
+                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(
+                    Exposure(FloatBits(1.67)),
+                ))),
                 fit: None,
             },
         ),

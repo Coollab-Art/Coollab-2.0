@@ -5,7 +5,7 @@
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorSpace,
-    ColorToNumber, ColorToSdrColor, DirectionStorage, Encoding, FloatWidth, KindStep,
+    ColorToNumber, ColorToSdrColor, DirectionStorage, Encoding, Exposure, FloatWidth, KindStep,
     NormalizedToNumber, NormalizedWidth, Rounding, TypeKind, WireReading,
 };
 use utils::{ImageSize, Rect, Result, internal_error, unsupported_error};
@@ -105,7 +105,7 @@ impl TexelConversion {
                 PixelKindStep::Luminance
                 | PixelKindStep::Average
                 | PixelKindStep::ClampUnit
-                | PixelKindStep::Tonemap
+                | PixelKindStep::Tonemap(_)
                 | PixelKindStep::Remap(_)
                 | PixelKindStep::Round(_),
             )
@@ -159,7 +159,7 @@ pub enum PixelKindStep {
     Luminance,
     Average,
     ClampUnit,
-    Tonemap,
+    Tonemap(Exposure),
     Remap(Affine),
     Round(Rounding),
 }
@@ -200,7 +200,7 @@ impl TexelReading {
             PixelKindStep::Luminance => "READ_LUMINANCE",
             PixelKindStep::Average => "READ_AVERAGE",
             PixelKindStep::ClampUnit => "READ_CLAMP_UNIT",
-            PixelKindStep::Tonemap => "READ_TONEMAP",
+            PixelKindStep::Tonemap(_) => "READ_TONEMAP",
             PixelKindStep::Remap(_) => "READ_KIND_AFFINE",
             PixelKindStep::Round(Rounding::Round) => "READ_ROUND",
             PixelKindStep::Round(Rounding::Floor) => "READ_FLOOR",
@@ -218,16 +218,16 @@ impl TexelReading {
             .fold(0, |flags, bit| flags | 1 << bit)
     }
 
-    /// `READ_KIND_AFFINE`'s scale and offset.
+    /// `READ_KIND_AFFINE`'s scale and offset, or `READ_TONEMAP`'s exposure.
     fn kind_params(self) -> [f32; 4] {
         match self.kind {
             Some(PixelKindStep::Remap(affine)) => affine_params(affine),
+            Some(PixelKindStep::Tonemap(exposure)) => [exposure.0.0 as f32, 0., 0., 0.],
             Some(
                 PixelKindStep::Grey
                 | PixelKindStep::Luminance
                 | PixelKindStep::Average
                 | PixelKindStep::ClampUnit
-                | PixelKindStep::Tonemap
                 | PixelKindStep::Round(_),
             )
             | None => [0.; 4],
@@ -271,8 +271,10 @@ fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindS
             WireReading::ColorToSdrColor(ColorToSdrColor::Clamp) => {
                 (!is_sdr).then_some(PixelKindStep::ClampUnit)
             }
-            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap) => {
-                (!is_sdr).then_some(PixelKindStep::Tonemap)
+            // TODO(Color) an SDR image keeps its pixels whatever the exposure,
+            // where `OpConvert` tonemaps an SDR value, exposed: which one is right?
+            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap(exposure)) => {
+                (!is_sdr).then_some(PixelKindStep::Tonemap(*exposure))
             }
             WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelKindStep::Luminance),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelKindStep::Average),
