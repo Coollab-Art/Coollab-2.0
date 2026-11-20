@@ -122,7 +122,10 @@ impl ColorAccepts {
             Part::NamedBy(_) => Vec::new(),
         };
         let color = self.color.iter().flat_map(|color| listed(&color.alphas));
-        let radiance = self.radiance.iter().flat_map(|radiance| listed(&radiance.alphas));
+        let radiance = self
+            .radiance
+            .iter()
+            .flat_map(|radiance| listed(&radiance.alphas));
         color.chain(radiance).collect()
     }
 }

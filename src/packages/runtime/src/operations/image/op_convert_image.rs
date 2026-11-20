@@ -67,12 +67,7 @@ impl Execute for OpConvertImage {
                     {
                         return Ok(ExecuteOutcome::Ready(vec![Data::Image(image)]));
                     }
-                    image.converted_to(
-                        &target,
-                        self.losses,
-                        key,
-                        &mut ctx.frame_context(),
-                    )?
+                    image.converted_to(&target, self.losses, key, &mut ctx.frame_context())?
                 }
             }
         };

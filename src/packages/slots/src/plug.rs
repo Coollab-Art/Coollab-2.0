@@ -285,9 +285,9 @@ fn type_conversion(
         None
     } else {
         Some(match KindStep::between(from.kind(), to.kind())? {
-            KindStep::Reading(WireReading::RadianceToColor(_)) => KindStep::Reading(
-                WireReading::RadianceToColor(reader.radiance_to_color),
-            ),
+            KindStep::Reading(WireReading::RadianceToColor(_)) => {
+                KindStep::Reading(WireReading::RadianceToColor(reader.radiance_to_color))
+            }
             step => step,
         })
     };

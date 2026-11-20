@@ -351,12 +351,7 @@ fn a_mip_level_of_directions_is_renormalised() {
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
-            .mipmapped(
-                Key::of(&2u8),
-                &mapped,
-                ColorLosses::default(),
-                ctx,
-            )
+            .mipmapped(Key::of(&2u8), &mapped, ColorLosses::default(), ctx)
             .unwrap();
         let [x, y, z, _] = level_one_pixel(&mipmapped, ctx);
         assert!(x.abs_diff(218) <= 2 && y.abs_diff(218) <= 2, "{x} {y}");
@@ -934,12 +929,7 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
     };
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = red(1)
-            .mipmapped(
-                Key::of(&2u8),
-                &linear,
-                ColorLosses::default(),
-                ctx,
-            )
+            .mipmapped(Key::of(&2u8), &linear, ColorLosses::default(), ctx)
             .unwrap();
         assert_eq!(mipmapped.encoding(), &linear);
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();

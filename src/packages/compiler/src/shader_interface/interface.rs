@@ -253,7 +253,8 @@ impl ShaderInterface {
                 "'{name}' is no write-only storage texture, whose format would say it holds `Radiance`"
             ));
         };
-        written.data_type = DataType::Slot(SlotType::Simple(radiance_image_type_of_format(format)?));
+        written.data_type =
+            DataType::Slot(SlotType::Simple(radiance_image_type_of_format(format)?));
         Ok(())
     }
 

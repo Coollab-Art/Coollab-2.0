@@ -16,8 +16,7 @@ use crate::renderer_3d::model_parsing::{
 };
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyPath, DtySampler,
-    DtyVector3, FilePixels,
-    MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    DtyVector3, FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use runtime::texture_format_of;

@@ -229,6 +229,7 @@ fn convert_uniform_fields(
 mod tests {
     use super::*;
     use crate::Callee;
+    use crate::convert_image_with;
     use crate::data_graph::DataGraph;
     use crate::image::DtnLoadImage;
     use crate::ir::UpdateRate;
@@ -248,7 +249,6 @@ mod tests {
         InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
         Produces, RadianceToColor, SimpleType, SlotId,
     };
-    use crate::convert_image_with;
     use slots::{
         Accepts, BoundConversion, BoundReading, Encoding, RadianceUnit, SlotType, TypeKind,
         WireReading,

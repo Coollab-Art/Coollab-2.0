@@ -6,8 +6,8 @@ use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, Typed
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion,
-    RadianceToColor, Shape, SimpleType, SlotType, TypeKind,
+    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion, RadianceToColor,
+    Shape, SimpleType, SlotType, TypeKind,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 

@@ -81,11 +81,9 @@ fn color_of_kind(
     match kind {
         TypeKind::Color => Encoding::color(space, alpha, storage),
         TypeKind::Radiance => match (space, storage) {
-            (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => Ok(Encoding::radiance(
-                width,
-                RadianceUnit::Relative,
-                alpha,
-            )),
+            (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => {
+                Ok(Encoding::radiance(width, RadianceUnit::Relative, alpha))
+            }
             _ => Err(internal_error!(
                 "`Radiance` is linear in a float width, never {space:?} in {storage:?}"
             )),

@@ -231,7 +231,11 @@ impl Encoding {
 
     /// A `Color` stored as given. Refuses a linear one in 8 bits, which
     /// bands its dark tones.
-    pub fn color(space: ColorSpace, alpha: AlphaEncoding, storage: ColorStorage) -> Result<Encoding> {
+    pub fn color(
+        space: ColorSpace,
+        alpha: AlphaEncoding,
+        storage: ColorStorage,
+    ) -> Result<Encoding> {
         if space == ColorSpace::LinearSrgb && storage == ColorStorage::U8 {
             return Err(
                 user_error!("a linear colour in 8 bits bands its dark tones")
@@ -507,7 +511,8 @@ mod tests {
     #[test]
     fn a_colour_is_in_range_as_its_storage_says_and_radiance_never_is() {
         use ColorSpace::Srgb;
-        let u8_asked_to_overshoot = color(Srgb, NormalizedWidth::U8, ColorRange::Overshoot).unwrap();
+        let u8_asked_to_overshoot =
+            color(Srgb, NormalizedWidth::U8, ColorRange::Overshoot).unwrap();
         assert!(u8_asked_to_overshoot.is_in_range());
         let float = |range| color(Srgb, NormalizedWidth::F16, range).unwrap();
         assert!(float(ColorRange::InRange).is_in_range());

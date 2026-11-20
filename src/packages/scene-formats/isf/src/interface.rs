@@ -11,9 +11,8 @@ use slots::prelude::ColorValue;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
     ColorAccepts, ColorParts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole,
-    InputSlot, RadianceToColor,
-    InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part,
-    Produces, Role, Shape, SimpleType, SlotId,
+    InputSlot, InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot,
+    OutputSlotContract, Part, Produces, RadianceToColor, Role, Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
