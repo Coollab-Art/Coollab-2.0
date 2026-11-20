@@ -24,7 +24,7 @@ use variables::prelude::*;
 // shares `UNNAMED_SCOPE`) produce colliding variable IDs. Within one compilation
 // unit codegen now catches it; across units it still reaches
 // `Blackboard::register`'s debug_assert. Needs a real per-DataNode identity, as
-// a call's state has (`AuthoredId`, `229-State Across Recompiles.md`).
+// a call's state has (`runtime::NodeId`, `229-State Across Recompiles.md`).
 /// The scope a DataNode with no label of its own gets. Every such DataNode
 /// shares it, which is the collision the TODO above is about.
 const UNNAMED_SCOPE: &str = "<unnamed>";

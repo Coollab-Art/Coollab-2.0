@@ -20,7 +20,7 @@ mod tests;
 use super::*;
 use crate::Callee;
 use crate::pin::{self, TypedAtConstruction};
-use runtime::operations::AuthoredId;
+use runtime::NodeId;
 use slots::{Role, SlotType, leaf_ranges};
 // The generated, thin pin - not the compiler's fat `pin::InputPin` (see
 // `116-Ir Prefix and Pin Type Naming.md`).
@@ -183,7 +183,7 @@ pub(crate) struct Codegen<'a> {
     declared_states: HashMap<StateId, StateSpecDyn>,
     /// The UiNodes that placed the unit's calls: each places one, which its
     /// callee's state is kept under.
-    placed_calls: HashSet<AuthoredId>,
+    placed_calls: HashSet<NodeId>,
 }
 
 /// What an IrNode lowered to. An operation's outputs are indexed on its one

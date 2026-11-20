@@ -627,12 +627,12 @@ mod tests {
         let post = place(&mut document, &mut minter, "post.fs");
         add_wire(&mut document, wire(generator, post, "input_image"));
 
-        let (ui_graph, ids) = document
+        let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
-        assert_eq!(ids[ui_graph.connections[0].to.0], post);
+        assert_eq!(ui_graph.nodes[ui_graph.connections[0].to.0].id, post);
     }
 
     /// The bug the positional translation had: editing a shader so its inputs
@@ -646,7 +646,7 @@ mod tests {
 
         update_copy(&mut document, "float_then_image.fs", POST_PROCESS_REORDERED);
 
-        let (ui_graph, _) = document
+        let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
@@ -670,7 +670,7 @@ mod tests {
         );
 
         assert!(document.graph().wires().is_empty());
-        let (ui_graph, _) = document
+        let ui_graph = document
             .to_ui_graph(document.scene_of(post).unwrap())
             .unwrap();
         assert!(ui_graph.connections.is_empty());
@@ -711,7 +711,7 @@ mod tests {
         place(&mut document, &mut minter, "generator.fs");
         let second = place(&mut document, &mut minter, "generator.fs");
 
-        let (ui_graph, _) = document
+        let ui_graph = document
             .to_ui_graph(document.scene_of(second).unwrap())
             .unwrap();
         assert_ne!(

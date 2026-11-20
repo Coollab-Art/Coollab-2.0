@@ -3,7 +3,6 @@
 //! `237-Node Costs.md`).
 
 use crate::document::{Document, NodeId};
-use runtime::operations::AuthoredId;
 use runtime::{
     OpProfiler, OpSample, OpStatistics, PullGpuTime, PullKind, PullOutcome, PullProfile, Runtime,
 };
@@ -20,7 +19,7 @@ pub struct PreviewProfile {
     profiler: OpProfiler,
     /// Each UiNode's time in each of the last frames counted, the latest last:
     /// zero in a frame it did not run in.
-    recent_node_times: HashMap<AuthoredId, VecDeque<Duration>>,
+    recent_node_times: HashMap<NodeId, VecDeque<Duration>>,
     /// The latest step and render pulls seen, by their index: what tells a
     /// frame's pulls from the earlier ones.
     last_seen: (Option<u64>, Option<u64>),
@@ -133,23 +132,20 @@ impl PreviewProfile {
     /// The few UiNodes of `document` that cost the preview the most
     /// (`costliest`), the costliest first, with their names and times.
     pub fn costliest_nodes(&self, document: &Document) -> Vec<(NodeId, String, DurationSummary)> {
-        let timings: Vec<(AuthoredId, DurationSummary)> = self
+        let timings: Vec<(NodeId, DurationSummary)> = self
             .recent_node_times
             .keys()
             .filter_map(|node| Some((*node, self.node_timing(*node)?)))
             .collect();
-        let mut nodes = nodes_by_authored_id(document);
+        let mut names = node_names(document);
         costliest(&timings)
             .into_iter()
-            .filter_map(|(authored, timing)| {
-                let (id, name) = nodes.remove(&authored)?;
-                Some((id, name, timing))
-            })
+            .filter_map(|(node, timing)| Some((node, names.remove(&node)?, timing)))
             .collect()
     }
 
     /// Over the last frames counted.
-    pub fn node_timing(&self, node: AuthoredId) -> Option<DurationSummary> {
+    pub fn node_timing(&self, node: NodeId) -> Option<DurationSummary> {
         DurationSummary::of(self.recent_node_times.get(&node)?.iter().copied().collect())
     }
 
@@ -160,7 +156,7 @@ impl PreviewProfile {
         let node_costs: Vec<serde_json::Value> = document
             .nodes()
             .filter_map(|(id, node)| {
-                let timing = self.node_timing(id.authored_id())?;
+                let timing = self.node_timing(id)?;
                 let name = node.payload.name(document.callable_scenes());
                 Some(serde_json::json!({ "node": id, "name": name, "timing": timing }))
             })
@@ -217,26 +213,28 @@ impl PreviewProfile {
         } else {
             PullOutcome::Ran
         };
-        let mut nodes = nodes_by_authored_id(document);
+        let mut names = node_names(document);
         let rows = pulls
             .iter()
             .flat_map(|pull_profile| {
                 pull_profile.samples.iter().map(|sample| OpRow {
                     pull: pull_profile.kind,
                     sample,
-                    node: sample.placed_by.and_then(|node| nodes.get(&node).cloned()),
+                    node: sample
+                        .placed_by
+                        .and_then(|node| Some((node, names.get(&node)?.clone()))),
                     cpu: self.profiler.cpu_statistics(&sample.id),
                     gpu: self.profiler.gpu_statistics(&sample.id),
                 })
             })
             .collect();
-        let reused: BTreeSet<AuthoredId> = pulls
+        let reused: BTreeSet<NodeId> = pulls
             .iter()
             .flat_map(|pull_profile| pull_profile.reused_calls.iter().flatten().copied())
             .collect();
         let reused_nodes = reused
             .into_iter()
-            .filter_map(|node| nodes.remove(&node))
+            .filter_map(|node| Some((node, names.remove(&node)?)))
             .collect();
         Some(LastFrame {
             outcome,
@@ -277,7 +275,7 @@ impl PreviewProfile {
 
     /// One frame into every UiNode's recent times, zero for a UiNode not in it;
     /// a UiNode whose kept frames are all zeros is forgotten.
-    fn count_frame(&mut self, mut frame: HashMap<AuthoredId, Duration>) {
+    fn count_frame(&mut self, mut frame: HashMap<NodeId, Duration>) {
         for (node, times) in &mut self.recent_node_times {
             times.push_back(frame.remove(node).unwrap_or_default());
             if times.len() > KEPT_FRAMES {
@@ -321,16 +319,11 @@ fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSumma
     kept
 }
 
-/// Each UiNode of `document`, and its name, by the id its ops carry.
-fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, String)> {
+/// The name of each UiNode of `document`.
+fn node_names(document: &Document) -> HashMap<NodeId, String> {
     document
         .nodes()
-        .map(|(id, node)| {
-            (
-                id.authored_id(),
-                (id, node.payload.name(document.callable_scenes())),
-            )
-        })
+        .map(|(id, node)| (id, node.payload.name(document.callable_scenes())))
         .collect()
 }
 
@@ -338,8 +331,8 @@ fn nodes_by_authored_id(document: &Document) -> HashMap<AuthoredId, (NodeId, Str
 fn node_times<'a>(
     pulls: impl Iterator<Item = &'a PullProfile>,
     timed: bool,
-) -> HashMap<AuthoredId, Duration> {
-    let mut times: HashMap<AuthoredId, Duration> = HashMap::new();
+) -> HashMap<NodeId, Duration> {
+    let mut times: HashMap<NodeId, Duration> = HashMap::new();
     for pull in pulls {
         for (node, cost) in pull.cost_by_node() {
             let time = if timed {

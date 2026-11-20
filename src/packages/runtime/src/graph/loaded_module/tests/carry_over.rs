@@ -2,7 +2,7 @@
 //! call it still makes (`SimulationState::carry_over`).
 
 use super::*;
-use crate::operations::AuthoredId;
+use crate::NodeId;
 
 const STATE: StateId = StateId(7);
 
@@ -30,7 +30,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
         .map(|_| flat_color(color, size))
         .collect();
     for node in placed_by {
-        operations.push(call(scene, vec![], Some(AuthoredId(*node))));
+        operations.push(call(scene, vec![], Some(NodeId::new(0, *node))));
     }
     let placements = (unrelated_ops_before..operations.len())
         .map(output_of)
@@ -47,7 +47,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<AuthoredId>) -> Operation {
+fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<NodeId>) -> Operation {
     Operation::Call(OpCall {
         label: None,
         function,
@@ -67,7 +67,7 @@ fn path_placed_by(module: &Module, node: u64) -> CallPath {
         .operations
         .iter()
         .position(|operation| {
-            matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == AuthoredId(node))
+            matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == NodeId::new(0, node))
         })
         .unwrap();
     CallPath::entry().child(entry, OpIndex(op), CallIndex::Fixed(0))

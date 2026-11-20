@@ -11,9 +11,9 @@ mod gpu_timing;
 pub(crate) use gpu_timing::FrameTimer;
 pub use gpu_timing::PassTimestamps;
 
+use crate::NodeId;
 use crate::gpu::wgpu_context::DeviceGeneration;
 use crate::graph::{CallPath, PullKind};
-use crate::operations::AuthoredId;
 use crate::operations::FunctionId;
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
@@ -73,7 +73,7 @@ pub struct OpSample {
     /// The UiNode it serves: the UiNode that placed the outermost placed call
     /// on its path, or that placed it, for a call op no call holds. `None`
     /// for the plumbing between the UiNodes.
-    pub placed_by: Option<AuthoredId>,
+    pub placed_by: Option<NodeId>,
     /// The time in its `execute`, the calls it makes left out; zero unless it
     /// ran.
     pub self_cpu_time: Duration,
@@ -94,7 +94,7 @@ pub struct PullProfile {
     /// [`OpSample::placed_by`]: a reused call's output came from its memory,
     /// nothing in it decided, so its ops have no sample
     /// (`244-Keys Kept Across Pulls.md`).
-    pub reused_calls: Vec<Option<AuthoredId>>,
+    pub reused_calls: Vec<Option<NodeId>>,
     /// The whole pull, what runs between the ops included.
     pub total_cpu_time: Duration,
     /// Every pass of the pull, an op's or not.
@@ -151,8 +151,8 @@ impl PullProfile {
 
     /// What each UiNode cost this pull (`OpSample::placed_by`); the plumbing
     /// between the UiNodes is left out.
-    pub fn cost_by_node(&self) -> BTreeMap<AuthoredId, NodeCost> {
-        let mut costs: BTreeMap<AuthoredId, NodeCost> = BTreeMap::new();
+    pub fn cost_by_node(&self) -> BTreeMap<NodeId, NodeCost> {
+        let mut costs: BTreeMap<NodeId, NodeCost> = BTreeMap::new();
         for sample in &self.samples {
             let Some(node) = sample.placed_by else {
                 continue;
@@ -171,7 +171,7 @@ impl PullProfile {
 #[derive(Debug, Default)]
 pub(crate) struct OpSamples {
     pub samples: Vec<OpSample>,
-    pub reused_calls: Vec<Option<AuthoredId>>,
+    pub reused_calls: Vec<Option<NodeId>>,
     /// The pull's outcome when it did not fail ([`PullOutcome::Reused`]).
     pub entry_reused: bool,
     /// The time the ops the running one called spent in their `execute`:

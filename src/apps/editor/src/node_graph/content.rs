@@ -194,7 +194,7 @@ impl NodeContent for GraphContent<'_> {
                 .on_hover_text(what.as_str());
             }
             if let Some(badges) = &self.performance_badges
-                && let Some(timing) = badges.profile.node_timing(id.authored_id())
+                && let Some(timing) = badges.profile.node_timing(id)
             {
                 show_performance_badge(ui, timing, badges.frame_budget);
             }

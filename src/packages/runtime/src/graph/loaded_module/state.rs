@@ -1,7 +1,8 @@
 use super::loaded_function::{LoadedFunction, WantedOutputs};
+use crate::NodeId;
 use crate::gpu::cache_store::KeyAsked;
 use crate::jobs::JobHandle;
-use crate::operations::{AuthoredId, FunctionId, SwitcherState, TickSchedule};
+use crate::operations::{FunctionId, SwitcherState, TickSchedule};
 use crate::prelude::*;
 use std::any::Any;
 use std::collections::HashSet;
@@ -84,11 +85,11 @@ impl CallPath {
     /// The UiNode that placed the outermost placed call on this route: the
     /// UiNode the route's work counts against. `None` when no UiNode placed any
     /// call on it.
-    pub fn outermost_placed_by(&self) -> Option<AuthoredId> {
+    pub fn outermost_placed_by(&self) -> Option<NodeId> {
         let mut outermost = None;
         let mut path = self;
         while let Some(link) = path.last_link() {
-            if let CallSite::Authored(node) = link.site {
+            if let CallSite::Placed(node) = link.site {
                 outermost = Some(node);
             }
             path = &link.caller;
@@ -129,7 +130,7 @@ impl std::fmt::Debug for CallPath {
 /// across a recompile), else by its index (a state read).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum CallSite {
-    Authored(AuthoredId),
+    Placed(NodeId),
     Op(OpIndex),
 }
 
@@ -137,7 +138,7 @@ impl CallSite {
     /// Where `op`, one of `function`'s ops, makes its calls.
     fn of(function: &Function, op: OpIndex) -> Self {
         match function.operations.get(op.0).and_then(Operation::placed_by) {
-            Some(node) => Self::Authored(node),
+            Some(node) => Self::Placed(node),
             None => Self::Op(op),
         }
     }
@@ -145,7 +146,7 @@ impl CallSite {
     /// The op of `function` at this site, if it still has one.
     pub(crate) fn op_in(self, function: &Function) -> Option<OpIndex> {
         match self {
-            CallSite::Authored(node) => function
+            CallSite::Placed(node) => function
                 .operations
                 .iter()
                 .position(|operation| operation.placed_by() == Some(node))

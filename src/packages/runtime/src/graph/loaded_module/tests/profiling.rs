@@ -1,5 +1,5 @@
 use super::*;
-use crate::operations::AuthoredId;
+use crate::NodeId;
 use crate::{
     Counter, OpCallId, OpOutcome, OpProfiler, OpSample, OperationKind, PullGpuTime, PullOutcome,
     PullProfile,
@@ -186,10 +186,10 @@ fn each_placed_scene_costs_its_node() {
     let costs = profile.cost_by_node();
     assert_eq!(
         costs.keys().copied().collect::<Vec<_>>(),
-        [AuthoredId(11), AuthoredId(22)]
+        [NodeId::new(0, 11), NodeId::new(0, 22)]
     );
     // Each UiNode's own call op, in the entry, is its, as are its scene's ops.
-    for node in [AuthoredId(11), AuthoredId(22)] {
+    for node in [NodeId::new(0, 11), NodeId::new(0, 22)] {
         let placed: Vec<&OpSample> = profile
             .samples
             .iter()
@@ -226,7 +226,7 @@ fn a_reused_call_is_named_by_the_profile() {
                 arguments: vec![UntypedInputPin {
                     from: Operand::Parameter(0),
                 }],
-                placed_by: Some(AuthoredId(7)),
+                placed_by: Some(NodeId::new(0, 7)),
                 fixed_rate: None,
             }),
             Operation::ImageSize(OpImageSize {
@@ -279,5 +279,5 @@ fn a_reused_call_is_named_by_the_profile() {
     let moved = step_with_tint(1.0);
     assert_eq!(moved.outcome, PullOutcome::Ran);
     assert!(moved.has_executed_any());
-    assert_eq!(moved.reused_calls, [Some(AuthoredId(7))]);
+    assert_eq!(moved.reused_calls, [Some(NodeId::new(0, 7))]);
 }

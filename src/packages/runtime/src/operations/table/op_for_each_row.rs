@@ -1,5 +1,5 @@
 use super::row_pairing::{RowTable, paired_rows};
-use crate::operations::AuthoredId;
+use crate::NodeId;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::Value;
@@ -30,7 +30,7 @@ pub struct OpForEachRow {
     pub columns: Vec<Encoding>,
     /// The UiNode applied to every row, if one is: what each row's state is
     /// kept under, across a recompile, as a call's.
-    pub placed_by: Option<AuthoredId>,
+    pub placed_by: Option<NodeId>,
 }
 
 /// What one parameter of a body called per row gets.

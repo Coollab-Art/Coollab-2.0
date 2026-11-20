@@ -27,6 +27,7 @@ mod image_data;
 mod index_buffer_data;
 mod jobs;
 pub mod midi;
+mod node_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
 mod blackboard;
@@ -69,6 +70,7 @@ pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
     Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
 };
+pub use node_id::NodeId;
 pub use op_profiler::{
     NodeCost, OpCallId, OpOutcome, OpProfiler, OpSample, OpStatistics, PullGpuTime, PullOutcome,
     PullProfile,

@@ -16,7 +16,6 @@ use coollab_formats::built_in_scenes;
 use coollab_scenes::SceneInLibraryId;
 use egui::Pos2;
 use runtime::Data;
-use runtime::operations::AuthoredId;
 use slots::prelude::{NumberValue, Value};
 use utils::ErrorKind;
 
@@ -159,7 +158,7 @@ fn a_picked_scene_is_called_on_each_row() {
     // Nothing picked yet: the compile says so, on the UiNode.
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.authored_id()));
+    assert_eq!(error.find::<NodeId>(), Some(&on_each_row));
 
     let compiles = editor.compiles_ended();
     pick(&mut editor, on_each_row, built_in("test.double_x").into());
@@ -194,7 +193,7 @@ fn a_picked_scene_gone_is_an_error_on_its_node() {
     editor.settle();
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
-    assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.authored_id()));
+    assert_eq!(error.find::<NodeId>(), Some(&on_each_row));
 }
 
 /// Filter, built in, on a table of `x` and `y`: its dropdown lists the

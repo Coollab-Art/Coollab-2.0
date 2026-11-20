@@ -20,9 +20,8 @@ impl Document {
     }
 
     /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`
-    /// compiles, and its UiNodes, `ids[index]` the one at `UiNodeIndex(index)`:
-    /// what an error pointing at one by its `AuthoredId` is looked up among.
-    pub fn to_ui_graph(&self, scene: SceneId) -> Result<(UiGraph, Vec<NodeId>)> {
+    /// compiles.
+    pub fn to_ui_graph(&self, scene: SceneId) -> Result<UiGraph> {
         let source = self
             .scene(scene)
             .and_then(|scene| scene.graph_source())
@@ -47,7 +46,7 @@ impl Document {
             .nodes()
             .map(|(id, node)| ui_graph::UiNode {
                 instance_label: node.payload.instance_label().to_owned(),
-                authored_id: id.authored_id(),
+                id,
                 kind: node.payload.kind().clone(),
                 // TODO(Time) the UiNode's inspector sets it, saved in the
                 // document.
@@ -85,12 +84,9 @@ impl Document {
             });
         }
 
-        Ok((
-            UiGraph {
-                nodes: ui_nodes,
-                connections,
-            },
-            ids,
-        ))
+        Ok(UiGraph {
+            nodes: ui_nodes,
+            connections,
+        })
     }
 }

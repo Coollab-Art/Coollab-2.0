@@ -538,7 +538,7 @@ impl DtnCall {
             && !codegen.placed_calls.insert(node)
         {
             return Err(internal_error!(
-                "the UiNode {node:?} placed two calls in one function: their states would be one"
+                "the UiNode {node} placed two calls in one function: their states would be one"
             ));
         }
         Ok(())

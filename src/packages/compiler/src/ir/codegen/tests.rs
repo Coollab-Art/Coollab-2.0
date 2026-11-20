@@ -4,6 +4,7 @@ use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
+use runtime::NodeId;
 use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
@@ -1786,7 +1787,7 @@ fn two_calls_placed_by_one_node_are_refused() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.placed_by = Some(AuthoredId(1));
+        call.placed_by = Some(NodeId::new(0, 1));
         call
     };
     let mut graph = DataGraph::new();
@@ -1812,12 +1813,12 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.placed_by = Some(AuthoredId(7));
+    call.placed_by = Some(NodeId::new(0, 7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
     let error = compile_blocking(Box::new(graph)).unwrap_err();
-    assert_eq!(error.find::<AuthoredId>(), Some(&AuthoredId(7)));
+    assert_eq!(error.find::<NodeId>(), Some(&NodeId::new(0, 7)));
 }
 
 /// What a callee compiled degraded is a warning of the compile calling it,
@@ -1840,7 +1841,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.placed_by = Some(AuthoredId(7));
+    call.placed_by = Some(NodeId::new(0, 7));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
     graph.set_output(call.output_pin().unwrap());
@@ -1848,7 +1849,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
     let [warning] = warnings.as_slice() else {
         panic!("expected one warning, got {warnings:?}");
     };
-    assert_eq!(warning.find::<AuthoredId>(), Some(&AuthoredId(7)));
+    assert_eq!(warning.find::<NodeId>(), Some(&NodeId::new(0, 7)));
 }
 
 /// A body nested in a body compiles in a task of its own, started once the

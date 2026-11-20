@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::Clock;
-use crate::operations::{AuthoredId, FixedRate, TickRate};
+use crate::NodeId;
+use crate::operations::{FixedRate, TickRate};
 use slots::{ClockRole, SlotType};
 use std::time::Duration;
 
@@ -29,7 +30,7 @@ fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
                 label: None,
                 function: scene,
                 arguments: vec![],
-                placed_by: Some(AuthoredId(1)),
+                placed_by: Some(NodeId::new(0, 1)),
                 fixed_rate: Some(FixedRate {
                     rate: TickRate::new(Duration::from_millis(100), None).unwrap(),
                     current_time: InputPin::new(Operand::Parameter(0)),

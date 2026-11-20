@@ -5,12 +5,12 @@
 //! and inter-operation edges are referenced via `Operand`. See
 //! `85-IrGraph and OpList.md`.
 
+use crate::NodeId;
 use crate::graph::{
     CallPlan, Execute, ExecuteJob, ExternalLeaf, Key, KeyKind, Keying, OpTraits, PlanContext,
     Planned,
 };
 use crate::jobs::Placeholder;
-use crate::operations::AuthoredId;
 use crate::operations::prelude::*;
 use utils::{Result, internal_error};
 
@@ -259,7 +259,7 @@ impl Operation {
 
     /// The UiNode that placed it, if one did: a call's, or a UiNode's
     /// applied to every row. What the calls it makes keep their state under.
-    pub fn placed_by(&self) -> Option<AuthoredId> {
+    pub fn placed_by(&self) -> Option<NodeId> {
         match self {
             Operation::Call(op) => op.placed_by,
             Operation::ForEachRow(op) => op.placed_by,

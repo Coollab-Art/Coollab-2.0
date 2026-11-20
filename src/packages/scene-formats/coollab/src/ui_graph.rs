@@ -58,8 +58,9 @@ use compiler::{
     BoundFunction, BoundSlots, convert_implicitly, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_variables,
 };
+use runtime::NodeId;
+use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
-use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue, ValueMetadata};
 use slots::{
@@ -84,8 +85,8 @@ pub struct UiNode {
     /// produce colliding variable IDs - see `Node Identity.md`.
     pub instance_label: String,
     /// Which UiNode it is, across every edit: what its scene's state is kept
-    /// under.
-    pub authored_id: AuthoredId,
+    /// under, and what its errors and warnings point at.
+    pub id: NodeId,
     pub kind: UiNodeKind,
     /// How often it steps its scene.
     pub update_rate: UpdateRate,
@@ -158,7 +159,7 @@ struct Lowered {
 /// with black, value pins with a blackboard variable the user can then drive.
 /// Also what each UiNode's scene loaded differently from what it asked for.
 /// Every error and warning of a UiNode, here or in the compile, carries the
-/// UiNode's `AuthoredId`, for a UI to point at it.
+/// UiNode's `NodeId`, for a UI to point at it.
 pub fn build_scene_graph(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
@@ -273,7 +274,7 @@ fn lower(
         let at_node = |error: Error| match node_at(ui_graph, index) {
             Ok(node) => error
                 .context(format!("the node '{}'", node.instance_label))
-                .attach(node.authored_id),
+                .attach(node.id),
             Err(_) => error.context("the node '?'"),
         };
         let node_warnings =
@@ -475,7 +476,7 @@ fn place_scene(
     let bound = bound_slots_of(scenes, scene_call, interface, &placement)?;
     let (mut node, mut warnings) =
         scene.place(&ui_node.instance_label, &bound, ui_node.update_rate)?;
-    node.placed_by = Some(ui_node.authored_id);
+    node.placed_by = Some(ui_node.id);
 
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node
@@ -1120,7 +1121,7 @@ void main() {
     fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         UiNode {
             instance_label: instance_label.into(),
-            authored_id: AuthoredId(utils::stable_hash(instance_label)),
+            id: NodeId::new(0, utils::stable_hash(instance_label)),
             kind,
             update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
@@ -1356,10 +1357,7 @@ void main() {
             shown: UiNodeIndex(0),
         };
         let error = compile_against(&previewed, &scenes()).unwrap_err();
-        assert_eq!(
-            error.find::<AuthoredId>(),
-            Some(&previewed.graph.nodes[1].authored_id)
-        );
+        assert_eq!(error.find::<NodeId>(), Some(&previewed.graph.nodes[1].id));
     }
 
     /// A scene that compiles degraded warns on the UiNode placing it.
@@ -1376,10 +1374,7 @@ void main() {
         let [warning] = warnings.as_slice() else {
             panic!("expected one warning, got {warnings:?}");
         };
-        assert_eq!(
-            warning.find::<AuthoredId>(),
-            Some(&previewed.graph.nodes[0].authored_id)
-        );
+        assert_eq!(warning.find::<NodeId>(), Some(&previewed.graph.nodes[0].id));
     }
 
     #[test]
@@ -1776,8 +1771,8 @@ void main() {
                 let error = build_preview(&previewed, &number_scenes()).unwrap_err();
                 assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
                 assert_eq!(
-                    error.find::<AuthoredId>(),
-                    Some(&previewed.graph.nodes[1].authored_id),
+                    error.find::<NodeId>(),
+                    Some(&previewed.graph.nodes[1].id),
                     "{picked:?}"
                 );
             }
@@ -1886,10 +1881,7 @@ void main() {
                 panic!("one UiNode is applied to every row");
             };
             assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
-            assert_eq!(
-                per_row.placed_by,
-                Some(previewed.graph.nodes[1].authored_id)
-            );
+            assert_eq!(per_row.placed_by, Some(previewed.graph.nodes[1].id));
         }
 
         /// The input wired one value gives it to every row.
@@ -2466,10 +2458,7 @@ void main() {
                     build_scene_graph(&graph, &number_scenes(), &interface, &BoundSlots::default())
                         .unwrap_err();
                 assert_eq!(error.kind(), utils::ErrorKind::User);
-                assert_eq!(
-                    error.find::<AuthoredId>(),
-                    Some(&graph.nodes[1].authored_id)
-                );
+                assert_eq!(error.find::<NodeId>(), Some(&graph.nodes[1].id));
             }
 
             fn number_value(label: &str, value: f64) -> UiNode {

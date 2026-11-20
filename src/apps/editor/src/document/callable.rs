@@ -290,7 +290,7 @@ impl Document {
                 error,
             )));
         }
-        let (ui_graph, _) = self.to_ui_graph(id)?;
+        let ui_graph = self.to_ui_graph(id)?;
         let runs: BTreeSet<SceneId> = ui_graph
             .nodes
             .iter()
@@ -530,8 +530,14 @@ mod tests {
         /// What the preview of `node` compiles to, built against the
         /// document's scenes.
         fn compile_preview(document: &Document, node: NodeId) -> utils::Result<()> {
-            let (ui_graph, ids) = document.to_ui_graph(document.scene_of(node).unwrap())?;
-            let previewed = UiNodeIndex(ids.iter().position(|id| *id == node).unwrap());
+            let ui_graph = document.to_ui_graph(document.scene_of(node).unwrap())?;
+            let previewed = UiNodeIndex(
+                ui_graph
+                    .nodes
+                    .iter()
+                    .position(|placed| placed.id == node)
+                    .unwrap(),
+            );
             let (graph, _) = build_preview_graph(&ui_graph, previewed, document.callable_scenes())?;
             let tasks = Tasks::new(Config {
                 worker_stack_size: Some(NAGA_STACK_SIZE),

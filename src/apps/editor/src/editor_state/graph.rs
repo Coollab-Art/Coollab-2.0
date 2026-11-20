@@ -19,7 +19,6 @@ use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
-use runtime::operations::AuthoredId;
 use runtime::{
     Clock, Data, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation,
     seeded_blackboard,
@@ -39,14 +38,16 @@ use variables::prelude::VariableStore;
 use web_time::Instant;
 
 /// The UiNode of `node_ids` an error or a warning points at, by the
-/// `AuthoredId` the build or the compile attached, if it points at one. The
+/// `NodeId` the build or the compile attached, if it points at one. The
 /// outermost first: a scene's own UiNodes, attached inside it, are not the
 /// graph's.
 fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
-    let authored_ids = error.find_all::<AuthoredId>();
-    authored_ids.into_iter().rev().find_map(|authored_id| {
-        (node_ids.iter().copied()).find(|node| node.authored_id() == *authored_id)
-    })
+    let attached = error.find_all::<NodeId>();
+    attached
+        .into_iter()
+        .rev()
+        .find(|node| node_ids.contains(node))
+        .copied()
 }
 
 /// The preview's compile in flight.
@@ -181,10 +182,11 @@ impl EditorState {
             .scene_of(previewed)
             .with_internal_context(|| format!("previewing node {previewed}, which is in no scene"))
             .and_then(|scene| self.document.to_ui_graph(scene));
-        let (ui_graph, node_ids) = match translated {
+        let ui_graph = match translated {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
         let Some(index) = node_ids.iter().position(|id| *id == previewed) else {
             let error = internal_error!("node {previewed} is not in the graph of its scene");
             return self.fail_to_start_compile(error, None);
@@ -250,7 +252,7 @@ impl EditorState {
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
             // TODO(Compiler) only a build error and a scene's compile error
-            // carry the UiNode's `AuthoredId`: an error lowering the root graph
+            // carry the UiNode's `NodeId`: an error lowering the root graph
             // itself, or one `runtime.instantiate` raises - an ISF that parses
             // but fails naga or wgpu validation - points at no UiNode. The
             // callee's ops are shared by every placement, so the call's label
@@ -763,5 +765,25 @@ pub(crate) fn role_values(
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scene's own UiNode, attached inside it, is not the graph's: the
+    /// error points at the graph's UiNode placing the scene, attached
+    /// around it, and at none when only another graph's UiNode is attached.
+    #[test]
+    fn an_error_points_at_the_outermost_of_the_graph_s_ui_nodes() {
+        let (inside, placing, other) = (NodeId::new(1, 0), NodeId::new(1, 1), NodeId::new(2, 0));
+        let graph = [placing, other];
+        let error = user_error!("broken")
+            .attach(inside)
+            .context("the scene")
+            .attach(placing);
+        assert_eq!(node_of(&error, &graph), Some(placing));
+        assert_eq!(node_of(&user_error!("broken").attach(inside), &graph), None);
     }
 }

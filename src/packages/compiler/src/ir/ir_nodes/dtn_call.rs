@@ -2,8 +2,9 @@ use crate::Callee;
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, StaticPinKind, TypedAtConstruction};
+use runtime::NodeId;
 use runtime::operations::prelude::{DataType, DtyEvent, DtyTimePoint};
-use runtime::operations::{AuthoredId, TickRate, UpdateRate};
+use runtime::operations::{TickRate, UpdateRate};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
 use utils::Result;
 
@@ -21,7 +22,7 @@ pub struct DtnCall {
     /// The UiNode that placed it, if one did: what its callee's state is kept
     /// under, across a recompile, and what its callee's errors and warnings
     /// point at.
-    pub placed_by: Option<AuthoredId>,
+    pub placed_by: Option<NodeId>,
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.

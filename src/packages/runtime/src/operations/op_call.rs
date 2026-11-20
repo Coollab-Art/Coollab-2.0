@@ -1,3 +1,4 @@
+use crate::NodeId;
 use crate::clock::Clock;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
@@ -6,12 +7,6 @@ use slots::prelude::{DurationValue, NormalizedValue, TimePointValue, Value};
 use slots::{ClockRole, InheritedRole, Role};
 use std::num::NonZeroU32;
 use std::time::Duration;
-
-/// A UiNode, by an identity that survives every edit: what a
-/// call keeps its state under across a recompile (`CallPath`). Opaque - the
-/// app derives it from its own UiNode identity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct AuthoredId(pub u64);
 
 /// Calls `function` with its arguments, each read from a pin: a scene placed
 /// in a graph, whose code is a function of the module rather than pasted into
@@ -27,7 +22,7 @@ pub struct OpCall {
     /// under. Part of the function holding it, so two scenes of identical
     /// code placing calls by two different UiNodes stay two functions, but not
     /// of its configuration's key (`229-State Across Recompiles.md`).
-    pub placed_by: Option<AuthoredId>,
+    pub placed_by: Option<NodeId>,
     /// `None` steps its callee once per step of its caller.
     #[input_pins]
     pub fixed_rate: Option<FixedRate>,
@@ -334,7 +329,7 @@ mod tests {
                 label: None,
                 function: scene,
                 arguments: vec![],
-                placed_by: Some(AuthoredId(node)),
+                placed_by: Some(NodeId::new(0, node)),
                 fixed_rate: None,
             })
         };
