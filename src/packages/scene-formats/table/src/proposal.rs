@@ -4,7 +4,7 @@
 //! and the headers of a vector's or a colour's components merged into one
 //! column.
 
-use crate::ColumnDeclaration;
+use crate::{ColumnAlpha, ColumnDeclaration};
 use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
@@ -165,7 +165,11 @@ fn stem_of(header: &str) -> &str {
 /// A column `id` of `encoding`, labelled `label` when it is not `id`.
 fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaration {
     ColumnDeclaration {
-        with_alpha: encoding.has_alpha(),
+        // A CSV holds straight colours, as a picker shows them.
+        alpha: ColumnAlpha::of(
+            encoding.kind(),
+            encoding.has_alpha().then_some(ColumnAlpha::Straight),
+        ),
         role: element_role_named(&id),
         label: (label != id.as_str()).then(|| label.to_owned()),
         ..ColumnDeclaration::new(id, encoding.kind())
@@ -192,15 +196,15 @@ mod tests {
     }
 
     /// Each column's id, kind and alpha.
-    fn shapes(csv: &str) -> Vec<(String, TypeKind, bool)> {
+    fn shapes(csv: &str) -> Vec<(String, TypeKind, Option<ColumnAlpha>)> {
         columns(csv)
             .into_iter()
-            .map(|column| (column.id.to_string(), column.kind, column.with_alpha))
+            .map(|column| (column.id.to_string(), column.kind, column.alpha))
             .collect()
     }
 
-    fn shape(id: &str, kind: TypeKind) -> (String, TypeKind, bool) {
-        (id.to_owned(), kind, false)
+    fn shape(id: &str, kind: TypeKind) -> (String, TypeKind, Option<ColumnAlpha>) {
+        (id.to_owned(), kind, ColumnAlpha::of(kind, None))
     }
 
     #[test]
@@ -337,7 +341,11 @@ mod tests {
             shapes("tint r,tint g,tint b,c r,c g,c b,c a\n1,0.5,0,0,0,1,0.5\n"),
             [
                 shape("tint", TypeKind::SdrColor),
-                ("c".to_owned(), TypeKind::SdrColor, true)
+                (
+                    "c".to_owned(),
+                    TypeKind::SdrColor,
+                    Some(ColumnAlpha::Straight)
+                )
             ]
         );
     }

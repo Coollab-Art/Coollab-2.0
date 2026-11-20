@@ -1,6 +1,6 @@
 use super::{
-    COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE, SceneFields,
-    SourceFields, TABLE_SCENE, WITH_ALPHA, child_list, child_map, from_loro, new_scene, scene,
+    ALPHA, COLUMN_ORDER, COLUMNS, KIND, NAME, ORIGIN, ROLE, ROW_ORDER, ROWS, SCENES, SOURCE,
+    SceneFields, SourceFields, TABLE_SCENE, child_list, child_map, from_loro, new_scene, scene,
     to_loro, write_fields,
 };
 use crate::document::{Origin, SceneId};
@@ -9,20 +9,21 @@ use runtime::ColumnId;
 use serde::{Deserialize, Serialize};
 use slots::{Role, TypeKind};
 use std::collections::BTreeMap;
-use table::{AuthoredTable, Column, Row, RowId};
+use table::{AuthoredTable, Column, ColumnAlpha, Row, RowId};
 use utils::{OptionExt, Result, ResultExt};
 
 /// The fields of a column [`set_column`] writes, each on its own, which an
 /// undo keeps a teammate's change to.
-pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, WITH_ALPHA, ROLE];
+pub(super) const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, ALPHA, ROLE];
 
 /// A column of an authored table, as its map holds it: its id is its key.
 #[derive(Serialize, Deserialize)]
 pub(super) struct ColumnFields {
     name: String,
     kind: TypeKind,
+    /// A colour's: a column written without one reads as opaque.
     #[serde(default)]
-    with_alpha: bool,
+    alpha: Option<ColumnAlpha>,
     #[serde(default)]
     role: Option<Role>,
     #[serde(default)]
@@ -34,7 +35,7 @@ impl ColumnFields {
         Self {
             name: column.name.clone(),
             kind: column.kind,
-            with_alpha: column.with_alpha,
+            alpha: column.alpha,
             role: column.role.clone(),
             creation_rank: column.creation_rank,
         }
@@ -148,7 +149,7 @@ pub(in crate::document) fn set_column(
     let values: [LoroValue; 4] = [
         column.name.as_str().into(),
         to_loro(&column.kind)?,
-        column.with_alpha.into(),
+        to_loro(&column.alpha)?,
         to_loro(&column.role)?,
     ];
     for (field, value) in COLUMN_FIELDS.into_iter().zip(values) {
@@ -287,7 +288,7 @@ pub(super) fn authored_table(
                     id: key.parse()?,
                     name: fields.name,
                     kind: fields.kind,
-                    with_alpha: fields.with_alpha,
+                    alpha: fields.alpha,
                     role: fields.role,
                     creation_rank: fields.creation_rank,
                 })
@@ -306,4 +307,26 @@ pub(super) fn authored_table(
             })
             .collect::<Result<_>>()?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A column written before its alpha was a field of its own still reads,
+    /// as opaque.
+    #[test]
+    fn a_column_written_with_an_older_alpha_field_reads_as_opaque() {
+        let written = serde_json::json!({
+            "name": "tint",
+            "kind": "SdrColor",
+            "with_alpha": true,
+            "role": null,
+            "creation_rank": 0,
+        });
+        let fields: ColumnFields = serde_json::from_value(written).unwrap();
+        let columns = [(ColumnId::from_raw(1).to_string(), fields)].into();
+        let table = authored_table(columns, &[], BTreeMap::new(), &[]).unwrap();
+        assert!(!table.columns[0].column_type().wrappers().with_alpha);
+    }
 }

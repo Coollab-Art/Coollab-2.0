@@ -36,7 +36,7 @@ impl Command for New {
                     id: ColumnId::from_raw(new_id()?),
                     name: name.to_owned(),
                     kind: TypeKind::Number,
-                    with_alpha: false,
+                    alpha: None,
                     role: None,
                     creation_rank,
                 })

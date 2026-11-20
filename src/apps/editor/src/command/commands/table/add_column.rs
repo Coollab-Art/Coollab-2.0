@@ -8,7 +8,7 @@ use runtime::ColumnId;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::TypeKind;
-use table::Column;
+use table::{Column, ColumnAlpha};
 use utils::Result;
 
 /// Add a column to a table, last, each of its cells at the column's start -
@@ -27,8 +27,9 @@ pub struct AddColumn {
     /// (`0.5 1`), a Bool's `true` or `false`. `"Number"` when left out.
     #[schemars(with = "String")]
     pub kind: TypeKind,
-    /// An `"SdrColor"`'s: its alpha after its red, green and blue.
-    pub with_alpha: bool,
+    /// An `"SdrColor"`'s: `"Straight"`, its alpha after its red, green and
+    /// blue, or `"Opaque"`, without, when left out. Refused on another kind.
+    pub alpha: Option<ColumnAlpha>,
 }
 
 /// What the Table tab's button adds, for the user to rename and retype from
@@ -39,7 +40,7 @@ impl Default for AddColumn {
             scene: None,
             name: "column".to_owned(),
             kind: TypeKind::Number,
-            with_alpha: false,
+            alpha: None,
         }
     }
 }
@@ -52,7 +53,7 @@ impl Command for AddColumn {
             id: ColumnId::from_raw(new_id()?),
             name: self.name,
             kind: self.kind,
-            with_alpha: self.with_alpha,
+            alpha: ColumnAlpha::of(self.kind, self.alpha),
             role: None,
             creation_rank: table.next_creation_rank(),
         };
@@ -62,7 +63,7 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_column_type(self.kind, self.with_alpha).and_then(|| require_table(ctx, self.scene))
+        require_column_type(self.kind, self.alpha).and_then(|| require_table(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

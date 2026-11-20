@@ -12,7 +12,7 @@ use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
 use crate::project::PlaceAt;
 use crate::test_harness::TestEditor;
-use ::table::{AuthoredTable, CsvCells};
+use ::table::{AuthoredTable, ColumnAlpha, CsvCells};
 use coollab_formats::built_in_scenes;
 use coollab_scenes::{FormatSource, SceneInLibraryId};
 use egui::Pos2;
@@ -187,7 +187,7 @@ fn a_column_added_changes_the_schema() {
             scene: Some(scene),
             name: "Size".to_owned(),
             kind: TypeKind::Integer,
-            with_alpha: false,
+            alpha: None,
         })
         .unwrap();
     editor.settle();
@@ -200,7 +200,7 @@ fn a_column_added_changes_the_schema() {
             column: id("size"),
             name: "count".to_owned(),
             kind: TypeKind::Number,
-            with_alpha: false,
+            alpha: None,
             role: None,
         })
         .unwrap();
@@ -229,7 +229,7 @@ fn a_name_two_columns_share_is_told_apart_when_read() {
             scene: Some(scene),
             name: "x".to_owned(),
             kind: TypeKind::Number,
-            with_alpha: false,
+            alpha: None,
         })
         .unwrap();
     assert_eq!(interface_columns(&editor, scene), ["x", "y", "x_2"]);
@@ -381,7 +381,7 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
         (member.slot_type, member.role)
     };
     let merged = (
-        SlotType::Simple(::table::column_type(TypeKind::Vector2, false)),
+        SlotType::Simple(::table::column_type(TypeKind::Vector2, None)),
         Some(Role::Element(ElementRole::Position)),
     );
     assert_eq!(position(&editor), merged);
@@ -403,6 +403,58 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
         .unwrap();
     editor.settle();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), CSV);
+}
+
+/// A colour column's alpha is stored, read back after a restart, and dropped
+/// when the column is retyped: only a colour has one.
+#[test]
+fn a_colour_column_keeps_its_alpha_and_only_a_colour_has_one() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    let alpha_of = |editor: &TestEditor, column: &str| {
+        authored(editor, scene).columns_by_slot_id()[&id(column)].alpha
+    };
+    editor
+        .run_command(table::AddColumn {
+            scene: Some(scene),
+            name: "tint".to_owned(),
+            kind: TypeKind::SdrColor,
+            alpha: Some(ColumnAlpha::Straight),
+        })
+        .unwrap();
+    editor
+        .run_command(table::AddColumn {
+            scene: Some(scene),
+            name: "shade".to_owned(),
+            kind: TypeKind::SdrColor,
+            alpha: None,
+        })
+        .unwrap();
+    assert!(matches!(
+        editor.run_command(table::AddColumn {
+            scene: Some(scene),
+            name: "size".to_owned(),
+            kind: TypeKind::Number,
+            alpha: Some(ColumnAlpha::Opaque),
+        }),
+        Ok(CommandCompletion::Unavailable { .. })
+    ));
+    let mut editor = editor.restart();
+    assert_eq!(alpha_of(&editor, "tint"), Some(ColumnAlpha::Straight));
+    assert_eq!(alpha_of(&editor, "shade"), Some(ColumnAlpha::Opaque));
+    assert_eq!(cell(&editor, scene, 0, "tint"), "0 0 0 1");
+
+    editor
+        .run_command(table::SetColumn {
+            scene,
+            column: id("tint"),
+            name: "tint".to_owned(),
+            kind: TypeKind::Vector4,
+            alpha: None,
+            role: None,
+        })
+        .unwrap();
+    assert_eq!(alpha_of(&editor, "tint"), None);
 }
 
 /// The project holds the table's cells: they are there again after a
@@ -727,7 +779,7 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
             column: id("x"),
             name: "amount".to_owned(),
             kind: TypeKind::Number,
-            with_alpha: false,
+            alpha: None,
             role: None,
         })
         .unwrap();

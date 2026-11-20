@@ -102,7 +102,7 @@ const COLUMN_ORDER: &str = "column_order";
 const ROWS: &str = "rows";
 const ROW_ORDER: &str = "row_order";
 const ROLE: &str = "role";
-const WITH_ALPHA: &str = "with_alpha";
+const ALPHA: &str = "alpha";
 /// Where a wire comes from: a UiNode, and its output.
 const WIRE_NODE: &str = "node";
 const WIRE_OUTPUT: &str = "output";

@@ -39,7 +39,9 @@ use crate::random::random_u64;
 use coollab_scenes::FormatSource;
 use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
-use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, RowsLocation, TableSource, column_type};
+use table::{
+    AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha, RowId, RowsLocation, TableSource, column_type,
+};
 use utils::{Result, ResultExt, user_error};
 
 // Why a command acting on a table defaults to the one shown:
@@ -155,8 +157,8 @@ fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability
 }
 
 /// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]),
-/// with alpha `with_alpha`.
-fn require_column_type(kind: TypeKind, with_alpha: bool) -> Availability {
+/// with alpha `alpha`, which only a colour has.
+fn require_column_type(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Availability {
     if !COLUMN_KINDS.contains(&kind) {
         return Availability::Unavailable {
             reason: format!(
@@ -164,7 +166,12 @@ fn require_column_type(kind: TypeKind, with_alpha: bool) -> Availability {
             ),
         };
     }
-    Availability::from(&column_type(kind, with_alpha).column_encoding())
+    if alpha.is_some() && ColumnAlpha::of(kind, alpha).is_none() {
+        return Availability::Unavailable {
+            reason: format!("a column of {kind:?} has no alpha: leave `alpha` out"),
+        };
+    }
+    Availability::from(&column_type(kind, alpha).column_encoding())
 }
 
 /// A fresh id for a column or a row, drawn at random so two people adding

@@ -696,9 +696,42 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             },
         ),
     ];
+    let colours = (1000..)
+        .zip(cases)
+        .map(|(key, (pixel, value, to, bound))| (hdr_image(key, &[pixel]), value, to, bound));
+    // A number read as a grey, from its pixel in an image of numbers.
+    let greys = (2000..)
+        .zip([
+            (
+                0.5,
+                Encoding::Number(FloatWidth::F32),
+                Value::Number(NumberValue(0.5)),
+                DataType::COLOR,
+            ),
+            (
+                0.25,
+                Encoding::Normalized(NormalizedWidth::F32),
+                Value::Normalized(NormalizedValue(0.25)),
+                DataType::SDR_COLOR,
+            ),
+        ])
+        .map(|(key, (level, encoding, value, to))| {
+            let image = ImageData::from_cpu(
+                Key::of(&key),
+                CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+                    image::Rgba32FImage::from_vec(1, 1, vec![level, 0., 0., 1.]).unwrap(),
+                ))),
+                encoding,
+            );
+            let subtype = BoundReading {
+                kind: Some(KindStep::Subtype),
+                fit: None,
+            };
+            (image, value, to, subtype)
+        });
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    for (index, (pixel, value, to, bound)) in cases.into_iter().enumerate() {
+    for (index, (image, value, to, bound)) in colours.chain(greys).enumerate() {
         let op = OpConvert {
             label: None,
             input: UntypedInputPin {
@@ -715,12 +748,13 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
                 [number as f32; 3]
             }
             Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
-            Value::SdrColor(SdrColorValue(color)) => [color.r, color.g, color.b]
-                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel)),
+            Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => {
+                [color.r, color.g, color.b]
+                    .map(|channel| ColorSpace::Srgb.channel_to_linear(channel))
+            }
             other => panic!("case {index}: a {other:?} out"),
         };
         let pull = u64::try_from(index).unwrap() + 1;
-        let image = hdr_image(1000 + u32::try_from(index).unwrap(), &[pixel]);
         let on_pixel = read_as_rgba8(&runtime, &store, pull, &image, &LINEAR_F32, &bound)[0];
         for channel in 0..3 {
             let read = f32::from(on_pixel[channel]) / 255.;

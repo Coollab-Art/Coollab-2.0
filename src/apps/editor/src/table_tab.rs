@@ -16,7 +16,7 @@ use runtime::operations::{bool_cell_text, parse_bool_cell};
 use slots::{ElementRole, Role, SlotId, TypeKind};
 use std::str::FromStr;
 use strum::IntoEnumIterator;
-use table::{AuthoredTable, COLUMN_KINDS, Column};
+use table::{AuthoredTable, COLUMN_KINDS, Column, ColumnAlpha};
 
 pub fn show_table_tab(
     ui: &mut Ui,
@@ -122,7 +122,7 @@ fn show_header(
         name,
         kind,
         // Only a colour has alpha: retyped, a column drops it.
-        with_alpha: column.with_alpha && kind == TypeKind::SdrColor,
+        alpha: ColumnAlpha::of(kind, column.alpha),
         role,
     };
     ui.menu_button(&column.name, |ui| {

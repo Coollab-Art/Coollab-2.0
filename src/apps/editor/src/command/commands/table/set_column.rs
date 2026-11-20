@@ -7,7 +7,7 @@ use crate::document::{Edit, SceneId};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::{Role, SlotId, TypeKind};
-use table::Column;
+use table::{Column, ColumnAlpha};
 use utils::Result;
 
 /// Declare a column of a table again: rename it (its cells stay, its pin's
@@ -29,9 +29,10 @@ pub struct SetColumn {
     /// (`0.5 1`), a Bool's `true` or `false`.
     #[schemars(with = "String")]
     pub kind: TypeKind,
-    /// An `"SdrColor"`'s: its alpha after its red, green and blue.
+    /// An `"SdrColor"`'s: `"Straight"`, its alpha after its red, green and
+    /// blue, or `"Opaque"`, without, when left out. Refused on another kind.
     #[serde(default)]
-    pub with_alpha: bool,
+    pub alpha: Option<ColumnAlpha>,
     /// The part it plays in each row - `{"Element": "Position"}` - or none.
     #[serde(default)]
     #[schemars(with = "Option<serde_json::Value>")]
@@ -43,7 +44,7 @@ impl Command for SetColumn {
         let column = Column {
             name: self.name,
             kind: self.kind,
-            with_alpha: self.with_alpha,
+            alpha: ColumnAlpha::of(self.kind, self.alpha),
             role: self.role,
             ..column_of(ctx.document, self.scene, &self.column)?.clone()
         };
@@ -55,7 +56,7 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        require_column_type(self.kind, self.with_alpha)
+        require_column_type(self.kind, self.alpha)
             .and_then(|| require_column(ctx, self.scene, &self.column))
     }
 

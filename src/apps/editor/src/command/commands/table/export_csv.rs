@@ -142,7 +142,7 @@ pub(super) mod task {
                 id: ColumnId::from_raw(1),
                 name: "x".to_owned(),
                 kind: slots::TypeKind::Number,
-                with_alpha: false,
+                alpha: None,
                 role: None,
                 creation_rank: 0,
             };

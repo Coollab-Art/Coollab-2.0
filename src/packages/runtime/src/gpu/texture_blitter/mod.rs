@@ -92,6 +92,25 @@ impl TexelConversion {
         alpha_removal: AlphaRemoval,
         reading: TexelReading,
     ) -> Result<Self> {
+        // A number read as a grey is a level of linear light, which the
+        // reading copies from its first channel into the others.
+        let grey_source = Encoding::Color {
+            width: FloatWidth::F32,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Opaque,
+        };
+        let from = match reading.kind {
+            Some(PixelKindStep::Grey) => &grey_source,
+            Some(
+                PixelKindStep::Luminance
+                | PixelKindStep::Average
+                | PixelKindStep::ClampUnit
+                | PixelKindStep::Tonemap
+                | PixelKindStep::Remap(_)
+                | PixelKindStep::Round(_),
+            )
+            | None => from,
+        };
         let mut conversion = Self::through_filtering(from, to, alpha_removal)?;
         let filtered = filtered_in(from, to, alpha_removal);
         if filtered.alpha() == Some(AlphaEncoding::Premultiplied)

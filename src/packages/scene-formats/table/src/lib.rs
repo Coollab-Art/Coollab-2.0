@@ -71,9 +71,9 @@ pub enum RowsLocation<Location> {
 pub struct ColumnDeclaration {
     pub id: SlotId,
     pub kind: TypeKind,
-    /// A colour's: its alpha beside it.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub with_alpha: bool,
+    /// A colour's ([`ColumnAlpha::of`]): none reads as opaque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<ColumnAlpha>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub role: Option<Role>,
     /// The header or the name it was declared from, when it differs from
@@ -98,12 +98,36 @@ pub const COLUMN_KINDS: [TypeKind; 8] = [
     TypeKind::SdrColor,
 ];
 
-/// A column's type: a buffer of `kind`, its alpha beside it `with_alpha`.
-pub fn column_type(kind: TypeKind, with_alpha: bool) -> SimpleType {
+/// How each colour of a colour column relates to its alpha, as a
+/// [`slots::AlphaEncoding`] says it: straight, as a CSV and a picker hold a
+/// colour, or opaque. Never premultiplied: nobody writes a cell that way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub enum ColumnAlpha {
+    /// Its alpha beside it.
+    Straight,
+    /// No alpha.
+    Opaque,
+}
+
+impl ColumnAlpha {
+    /// The alpha a column of `kind` declared with `alpha` has: a colour's,
+    /// opaque when it declares none; none for any other kind.
+    pub fn of(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
+        match kind {
+            TypeKind::SdrColor => Some(alpha.unwrap_or(ColumnAlpha::Opaque)),
+            _ => None,
+        }
+    }
+}
+
+/// A column's type: a buffer of `kind`, its alpha beside it when straight. A
+/// colour declaring none is opaque; an alpha on another kind is no type a
+/// column holds (`SimpleType::column_encoding` errs).
+pub fn column_type(kind: TypeKind, alpha: Option<ColumnAlpha>) -> SimpleType {
     let column = SimpleType::shaped(kind, Shape::Buffer);
-    match with_alpha {
-        true => column.with_alpha(),
-        false => column,
+    match alpha {
+        Some(ColumnAlpha::Straight) => column.with_alpha(),
+        Some(ColumnAlpha::Opaque) | None => column,
     }
 }
 
@@ -168,14 +192,14 @@ impl ColumnDeclaration {
         Self {
             id,
             kind,
-            with_alpha: false,
+            alpha: ColumnAlpha::of(kind, None),
             role: None,
             label: None,
         }
     }
 
     pub fn column_type(&self) -> SimpleType {
-        column_type(self.kind, self.with_alpha)
+        column_type(self.kind, self.alpha)
     }
 
     /// Errs on a kind a table column can't hold yet.
@@ -288,7 +312,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::SlotType;
+    use slots::{AlphaEncoding, Encoding, SlotType};
 
     fn columns(csv: &str) -> Vec<ColumnDeclaration> {
         propose_columns(csv.as_bytes()).unwrap()
@@ -333,7 +357,7 @@ mod tests {
         let members = bundle.members();
         assert_eq!(
             members[0].slot_type,
-            SlotType::Simple(column_type(TypeKind::Vector2, false))
+            SlotType::Simple(column_type(TypeKind::Vector2, None))
         );
         assert_eq!(
             members[0].role,
@@ -341,8 +365,45 @@ mod tests {
         );
         assert_eq!(
             members[1].slot_type,
-            SlotType::Simple(column_type(TypeKind::SdrColor, true))
+            SlotType::Simple(column_type(TypeKind::SdrColor, Some(ColumnAlpha::Straight)))
         );
+    }
+
+    /// A colour column's values are stored with the alpha it declares, a
+    /// colour declaring none as opaque.
+    #[test]
+    fn a_colour_column_stores_the_alpha_it_declares() {
+        let stored_alpha = |alpha| {
+            let declared = ColumnAlpha::of(TypeKind::SdrColor, alpha);
+            let encoding = column_type(TypeKind::SdrColor, declared)
+                .column_encoding()
+                .unwrap();
+            let Encoding::SdrColor { alpha, .. } = encoding else {
+                panic!("a colour column stores colours");
+            };
+            alpha
+        };
+        assert_eq!(
+            stored_alpha(Some(ColumnAlpha::Straight)),
+            AlphaEncoding::Straight
+        );
+        assert_eq!(
+            stored_alpha(Some(ColumnAlpha::Opaque)),
+            AlphaEncoding::Opaque
+        );
+        assert_eq!(stored_alpha(None), AlphaEncoding::Opaque);
+    }
+
+    /// Only a colour has an alpha: on another kind it is no type a column
+    /// holds.
+    #[test]
+    fn an_alpha_on_another_kind_is_refused() {
+        assert_eq!(
+            ColumnAlpha::of(TypeKind::Number, Some(ColumnAlpha::Straight)),
+            None
+        );
+        let typed = column_type(TypeKind::Number, Some(ColumnAlpha::Straight));
+        assert!(typed.column_encoding().is_err());
     }
 
     #[test]

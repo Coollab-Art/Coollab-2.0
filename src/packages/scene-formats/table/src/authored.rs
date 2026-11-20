@@ -3,7 +3,7 @@
 //! one renames a column while the other adds a row. What the editor's
 //! document holds, and the tables store is filled from.
 
-use crate::{ColumnDeclaration, CsvCells, RowsLocation, TableSource, column_type};
+use crate::{ColumnAlpha, ColumnDeclaration, CsvCells, RowsLocation, TableSource, column_type};
 use runtime::operations::csv_components;
 use runtime::{ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
@@ -33,9 +33,9 @@ pub struct Column {
     pub name: String,
     #[schemars(with = "String")]
     pub kind: TypeKind,
-    /// A colour's: its alpha beside it.
-    #[serde(default)]
-    pub with_alpha: bool,
+    /// A colour's ([`ColumnAlpha::of`]): none reads as opaque.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alpha: Option<ColumnAlpha>,
     #[schemars(with = "Option<serde_json::Value>")]
     pub role: Option<Role>,
     /// Its rank among the columns made in its table, ties broken by id: which
@@ -55,7 +55,7 @@ pub struct Row {
 
 impl Column {
     pub fn column_type(&self) -> SimpleType {
-        column_type(self.kind, self.with_alpha)
+        column_type(self.kind, self.alpha)
     }
 
     /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
@@ -93,7 +93,7 @@ impl AuthoredTable {
             .map(|(column, id)| ColumnDeclaration {
                 label: (column.name != id.as_str()).then(|| column.name.clone()),
                 kind: column.kind,
-                with_alpha: column.with_alpha,
+                alpha: column.alpha,
                 role: column.role.clone(),
                 id,
             })
@@ -175,7 +175,7 @@ impl AuthoredTable {
                     .clone()
                     .unwrap_or_else(|| declaration.id.to_string()),
                 kind: declaration.kind,
-                with_alpha: declaration.with_alpha,
+                alpha: declaration.alpha,
                 role: declaration.role.clone(),
                 creation_rank,
             });
@@ -263,7 +263,7 @@ mod tests {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind,
-            with_alpha: false,
+            alpha: ColumnAlpha::of(kind, None),
             role: None,
             creation_rank,
         }
@@ -393,7 +393,7 @@ star,1,2.5,1,0,0.5,0.25
             "1 2.5"
         );
         let tint = columns[&SlotId::new("tint").unwrap()];
-        assert!(tint.with_alpha);
+        assert_eq!(tint.alpha, Some(ColumnAlpha::Straight));
         assert_eq!(
             AuthoredTable::cell(&table.rows[0], tint).unwrap(),
             "1 0 0.5 0.25"
@@ -408,7 +408,7 @@ star,1,2.5,1,0,0.5,0.25
     #[test]
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let tint = Column {
-            with_alpha: true,
+            alpha: Some(ColumnAlpha::Straight),
             ..column(1, "tint", TypeKind::SdrColor, 0)
         };
         assert_eq!(tint.initial_cell_text().unwrap(), "0 0 0 1");

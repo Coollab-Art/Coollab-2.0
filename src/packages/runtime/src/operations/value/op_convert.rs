@@ -287,7 +287,13 @@ fn widened(value: Value, kind: TypeKind) -> Option<Value> {
 /// (`TypeKind::superkinds`, which a test keeps in step with it): `None` for
 /// any other.
 fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
-    let grey = |level: f32| ColorValue::new(level, level, level, 1.);
+    // A level of linear light, as a pixel read as a grey is
+    // (`PixelKindStep::Grey`), encoded as a colour value holds it.
+    // TODO(Color) a perceptual space (Oklab) would space the greys more evenly.
+    let grey = |level: f32| {
+        let encoded = ColorSpace::Srgb.channel_from_linear(level);
+        ColorValue::new(encoded, encoded, encoded, 1.)
+    };
     let converted = match (value, superkind) {
         (Value::Integer(IntegerValue(integer)), TypeKind::Number) => {
             Value::Number(NumberValue(*integer as f64))
@@ -556,14 +562,19 @@ mod tests {
         );
     }
 
-    /// A subtype two steps up still converts: an integer read as a grey.
+    /// A subtype two steps up still converts: an integer read as a grey, 1
+    /// as white.
     #[test]
     fn a_subtype_converts_through_every_step() {
         assert!(is_convertible(&DataType::INTEGER, &DataType::COLOR));
-        assert_eq!(
-            implicit(Value::Integer(IntegerValue(1)), DataType::COLOR).unwrap(),
-            Value::Color(ColorValue::new(1., 1., 1., 1.))
-        );
+        let Value::Color(white) =
+            implicit(Value::Integer(IntegerValue(1)), DataType::COLOR).unwrap()
+        else {
+            panic!("an integer read as a colour is one");
+        };
+        for channel in [white.r, white.g, white.b, white.a] {
+            assert!((channel - 1.).abs() < 1e-6, "{white:?}");
+        }
     }
 
     /// Every superkind a kind declares, which the compiler converts it to
