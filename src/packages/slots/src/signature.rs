@@ -61,7 +61,7 @@ impl Feeding {
 /// members are inputs of their own.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum InputContent {
-    Simple(SimpleInput),
+    Simple(Box<SimpleInput>),
     Bundle(BundleContract<InputSlotContract>),
 }
 
@@ -182,13 +182,13 @@ impl InputSlotContract {
     pub fn new(id: SlotId, slot_type: SimpleType, accepts: Accepts) -> Self {
         Self::with_content(
             id,
-            InputContent::Simple(SimpleInput {
+            InputContent::Simple(Box::new(SimpleInput {
                 slot_type,
                 accepts,
                 same_encoding_as: None,
                 domain: None,
                 options: Vec::new(),
-            }),
+            })),
         )
     }
 
@@ -251,7 +251,7 @@ impl InputSlotContract {
     /// `None` for a Bundle.
     pub fn simple(&self) -> Option<&SimpleInput> {
         match &self.content {
-            InputContent::Simple(simple) => Some(simple),
+            InputContent::Simple(simple) => Some(simple.as_ref()),
             InputContent::Bundle(_) => None,
         }
     }
@@ -259,7 +259,7 @@ impl InputSlotContract {
     /// `None` for a Bundle.
     pub fn simple_mut(&mut self) -> Option<&mut SimpleInput> {
         match &mut self.content {
-            InputContent::Simple(simple) => Some(simple),
+            InputContent::Simple(simple) => Some(simple.as_mut()),
             InputContent::Bundle(_) => None,
         }
     }
@@ -291,7 +291,7 @@ impl SlotTree for InputSlotContract {
     type Member = InputSlotContract;
     fn split(&self) -> Split<'_, Self> {
         match &self.content {
-            InputContent::Simple(simple) => Split::Leaf(simple),
+            InputContent::Simple(simple) => Split::Leaf(simple.as_ref()),
             InputContent::Bundle(bundle) => Split::Bundle {
                 members: &bundle.members,
                 optional: bundle.optional,
