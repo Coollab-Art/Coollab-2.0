@@ -9,7 +9,7 @@ use compiler::data_graph::DataGraph;
 use coollab_formats::BuiltInSource;
 use image_file::ImageSource;
 use isf::IsfSource;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::convert::Infallible;
@@ -17,7 +17,7 @@ use std::path::Path;
 use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
 use table::TableSource;
 use tasks::TaskContext;
-use utils::{Error, Result, StableHasher, user_error};
+use utils::{Error, Result, StableHasher, internal_error, user_error};
 
 /// A scene's source, by format: the closed set of formats Coollab reads files
 /// of, and the scenes it defines in Rust, which read none. Each variant's
@@ -99,7 +99,8 @@ impl Format {
             Format::Isf => IsfSource::<FileOnDisk>::recognizes(path),
             Format::Image => ImageSource::<FileOnDisk>::recognizes(path),
             Format::Table => TableSource::<FileOnDisk>::recognizes(path),
-            Format::BuiltIn => BuiltInSource::recognizes(path),
+            // A built-in scene is no file.
+            Format::BuiltIn => false,
         }
     }
 
@@ -116,7 +117,7 @@ impl Format {
 
 /// Dispatches to the format of the file: `FormatSource` reads any format
 /// Coollab knows.
-impl SceneFormat for FormatSource<FileOnDisk> {
+impl FileFormat for FormatSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         Self::format_of(path).is_some()
     }
@@ -131,10 +132,17 @@ impl SceneFormat for FormatSource<FileOnDisk> {
             Format::Isf => FormatSource::Isf(IsfSource::read(path)?),
             Format::Image => FormatSource::Image(ImageSource::read(path)?),
             Format::Table => FormatSource::Table(TableSource::read(path)?),
-            Format::BuiltIn => FormatSource::BuiltIn(BuiltInSource::read(path)?),
+            Format::BuiltIn => {
+                return Err(internal_error!(
+                    "'{}' read as a built-in scene, which no file holds",
+                    path.display()
+                ));
+            }
         })
     }
+}
 
+impl SceneFormat for FormatSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         match self {
             FormatSource::Isf(isf) => isf.interface(),

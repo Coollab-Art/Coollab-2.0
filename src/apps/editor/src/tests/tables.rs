@@ -487,7 +487,7 @@ pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
         .document()
         .graph()
         .nodes()
-        .find(|(_, node)| node.payload.scene() == scene)
+        .find(|(_, node)| node.payload.scene() == Some(scene))
         .unwrap()
         .0
 }

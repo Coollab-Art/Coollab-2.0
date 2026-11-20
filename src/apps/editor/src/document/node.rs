@@ -1,5 +1,6 @@
-//! A UiNode the user placed - what they authored and the pins of the scene it
-//! places - and the pin ids and helpers the commands place UiNodes with.
+//! A UiNode the user placed - what kind it is, what they authored on it, and
+//! its pins: those of the scene it places, or an Input's or Output's own -
+//! and the pin ids and helpers the commands place UiNodes with.
 //!
 //! A *slot* is one of the scene's inputs or outputs; a *pin* is what the
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
@@ -7,6 +8,7 @@
 
 use super::{NodeId, SceneId};
 use compiler::variable_id_of_unwired_pin;
+pub use coollab_formats::{SceneNode, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
@@ -21,24 +23,26 @@ use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 use variables::prelude::VariableId;
 
-/// A UiNode the user placed: what they authored on it, and the slots of the
-/// scene it places, drawn as its pins.
+/// A UiNode the user placed: what kind it is and what they authored on it,
+/// and its slots, drawn as its pins. The document's record of what
+/// `coollab_formats::ui_graph::UiNode` is to the graph format.
 #[derive(Clone, Debug)]
-pub struct GraphNode {
-    pub(super) authored: AuthoredNode,
+pub struct UiNode {
+    pub(super) kind: UiNodeKind,
     /// The values the user set on the UiNode's value pins, keyed by input, only
-    /// where they differ from the pin's default. Beside `authored` rather than
+    /// where they differ from the pin's default. Beside `kind` rather than
     /// in it: setting one changes nothing the UiNode compiles to, so it never
     /// recompiles. The blackboard is filled from these, see
     /// `210-Authored and Live Values.md`. A value whose pin is gone after a
     /// reload stays, like a wire into a missing input.
     pub(super) pin_values: BTreeMap<InputId, Value>,
     /// The Bundle pins the user split, each drawn with its members' pins
-    /// under it. Beside `authored`, in a map of its own in the document, so
+    /// under it. Beside `kind`, in a map of its own in the document, so
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
-    /// The slots of the scene it places. Derived, never edited: taken from
+    /// The slots of the scene it places, or an Input's or Output's own
+    /// (`UiNodeKind::own_interface`). Derived, never edited: taken from
     /// the same `CallableScene` compilation places, so the pins drawn and the
     /// pins compiled cannot disagree. `None` while the scene is missing or
     /// does not load (its source no longer parses), which callers must read
@@ -58,62 +62,7 @@ pub struct GraphNode {
     pub(super) instance_label: String,
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum AuthoredNode {
-    /// Runs a scene of the project: a copy of a library entry, or a scene the
-    /// user imported.
-    Scene(SceneNode),
-    // Future: Gradient, ImagePreview, ScriptBlock, ...
-}
-
-impl AuthoredNode {
-    /// The project's scenes it runs: the one it places, and those picked
-    /// for its function slots.
-    pub fn scenes(&self) -> Vec<SceneId> {
-        match self {
-            AuthoredNode::Scene(node) => std::iter::once(node.scene)
-                .chain(node.picks.values().copied())
-                .collect(),
-        }
-    }
-
-    /// The same UiNode, running the scenes `rename` maps its own to: what
-    /// moving it to another project does, where the scenes have other ids.
-    pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
-        match &mut self {
-            AuthoredNode::Scene(node) => {
-                node.scene = rename(node.scene);
-                for picked in node.picks.values_mut() {
-                    *picked = rename(*picked);
-                }
-            }
-        }
-        self
-    }
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct SceneNode {
-    pub scene: SceneId,
-    /// The scene picked for each function slot of its scene
-    /// (`slots::FunctionSlot`), which it calls: authored, so picking
-    /// another recompiles. One its scene no longer declares stays, like a
-    /// wire into a missing input.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub picks: BTreeMap<SlotId, SceneId>,
-}
-
-impl SceneNode {
-    /// Placing `scene`, no scene picked yet.
-    pub fn new(scene: SceneId) -> Self {
-        Self {
-            scene,
-            picks: BTreeMap::new(),
-        }
-    }
-}
-
-/// Which pin of a UiNode: its side and its path. In `GraphNode::split_pins`,
+/// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
 /// a Bundle pin split into its members' pins, drawn under it. A split input
 /// takes each member from the wire into that member's pin, the others from
 /// the wire into its own pin, its *rest*; a split output still gives the
@@ -174,23 +123,23 @@ pub struct Pin<Id> {
     pub is_split: bool,
 }
 
-impl GraphNode {
+impl UiNode {
     /// `id` is what separates two placements of one scene - it becomes the
     /// instance label, which is the variable-ID scope.
-    pub fn new(scenes: &CallableScenes, authored: AuthoredNode, id: NodeId) -> Self {
-        let mut node = Self::without_interface(authored, BTreeMap::new(), BTreeSet::new());
+    pub fn new(scenes: &CallableScenes, kind: UiNodeKind, id: NodeId) -> Self {
+        let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
         node.refresh_from_scene(scenes, id);
         node
     }
 
     /// For the projection, which reads its interface later.
     pub(super) fn without_interface(
-        authored: AuthoredNode,
+        kind: UiNodeKind,
         pin_values: BTreeMap<InputId, Value>,
         split_pins: BTreeSet<PinAddress>,
     ) -> Self {
         Self {
-            authored,
+            kind,
             pin_values,
             split_pins,
             interface: None,
@@ -200,25 +149,33 @@ impl GraphNode {
     }
 
     /// Reads its interface and instance label again, from the scene it
-    /// places as `scenes` now holds it.
+    /// places as `scenes` now holds it, or from its own kind. An Input or
+    /// Output whose pins cannot be drawn (a Bundle) has none known: the
+    /// compile says why.
     pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.interface = scenes.interface(self.scene()).cloned();
+        self.interface = match self.kind.scene() {
+            Some(scene) => scenes.interface(scene).cloned(),
+            None => self.kind.own_interface().and_then(Result::ok).map(Arc::new),
+        };
         self.placement = match &self.interface {
             Some(interface) => interface.unbound_placement(),
             None => Placement::default(),
         };
     }
 
-    /// What the UiNode is called: its scene's name.
+    /// What the UiNode is called: its scene's name, or an Input's or
+    /// Output's label.
     pub fn name(&self, scenes: &CallableScenes) -> String {
-        match &self.authored {
-            AuthoredNode::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
+        match &self.kind {
+            UiNodeKind::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
+            UiNodeKind::Input(input) => input.label.clone(),
+            UiNodeKind::Output(output) => output.label.clone(),
         }
     }
 
-    /// The interface of the scene it places; `None` while it is missing or
-    /// does not load.
+    /// The interface of the scene it places, or its own; `None` while it is
+    /// missing or does not load.
     pub fn interface(&self) -> Option<&Interface> {
         self.interface.as_deref()
     }
@@ -227,8 +184,8 @@ impl GraphNode {
         &self.instance_label
     }
 
-    pub fn authored(&self) -> &AuthoredNode {
-        &self.authored
+    pub fn kind(&self) -> &UiNodeKind {
+        &self.kind
     }
 
     /// The value set on `input`; `None` when it is at its default.
@@ -276,22 +233,23 @@ impl GraphNode {
         variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.contract.id.as_str())
     }
 
-    /// The project's scenes it runs: see [`AuthoredNode::scenes`].
+    /// The project's scenes it runs: see [`UiNodeKind::scenes`].
     pub fn scenes(&self) -> Vec<SceneId> {
-        self.authored.scenes()
+        self.kind.scenes()
     }
 
-    /// The scene it places.
-    pub fn scene(&self) -> SceneId {
-        match &self.authored {
-            AuthoredNode::Scene(node) => node.scene,
-        }
+    /// The scene it places; `None` for an Input or an Output.
+    pub fn scene(&self) -> Option<SceneId> {
+        self.kind.scene()
     }
 
-    /// The scene picked for each function slot of its scene.
+    /// The scene picked for each function slot of its scene; none for an
+    /// Input or an Output.
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
-        match &self.authored {
-            AuthoredNode::Scene(node) => &node.picks,
+        static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
+        match &self.kind {
+            UiNodeKind::Scene(node) => &node.picks,
+            UiNodeKind::Input(_) | UiNodeKind::Output(_) => &NO_PICKS,
         }
     }
 
@@ -486,7 +444,7 @@ pub fn output_id(name: &str) -> OutputId {
 
 /// Where a wire dropped on a UiNode *about to be placed* would land, for the
 /// `interface` of the scene it would place. A placed one answers for itself -
-/// see [`GraphNode::primary_image_input`].
+/// see [`UiNode::primary_image_input`].
 ///
 /// The input its archetype modifies (an effect's input, a transition's
 /// "from"), else its first image input: a post-process's image is what a wire

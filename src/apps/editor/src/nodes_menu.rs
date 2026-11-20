@@ -1,6 +1,6 @@
 use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
-use crate::document::Document;
+use crate::document::{Document, SceneId};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
 use coollab_scenes::SceneLibrary;
 
@@ -10,7 +10,7 @@ enum Source {
     /// What can be brought into the project: ours and the user's.
     #[default]
     Library,
-    /// What the user brought in.
+    /// The project's own graphs, and what the user brought in.
     Project,
 }
 
@@ -53,8 +53,14 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
 }
 
 /// The grid of every scene, from the library or the project, as the user
-/// picks at the top. Returns the scene the user picked, if any.
-fn nodes_menu(ui: &mut egui::Ui, library: &SceneLibrary, document: &Document) -> Option<Placing> {
+/// picks at the top, to place in the graph scene `into`. Returns the scene
+/// the user picked, if any.
+fn nodes_menu(
+    ui: &mut egui::Ui,
+    library: &SceneLibrary,
+    document: &Document,
+    into: SceneId,
+) -> Option<Placing> {
     // The menu's choice, kept while it is closed.
     let source_id = ui.id().with("nodes_menu_source");
     let mut source: Source = ui.data(|data| data.get_temp(source_id)).unwrap_or_default();
@@ -66,28 +72,42 @@ fn nodes_menu(ui: &mut egui::Ui, library: &SceneLibrary, document: &Document) ->
     ui.separator();
     match source {
         Source::Library => library_menu(ui, library),
-        Source::Project => project_menu(ui, document),
+        Source::Project => project_menu(ui, document, into),
     }
 }
 
-/// The scenes the user brought into the project.
-fn project_menu(ui: &mut egui::Ui, document: &Document) -> Option<Placing> {
+/// The project's graphs that may be placed in the graph scene `into`, then
+/// the scenes the user brought into the project.
+fn project_menu(ui: &mut egui::Ui, document: &Document, into: SceneId) -> Option<Placing> {
+    let graphs: Vec<(&str, Placing)> = document
+        .graphs_placeable_in(into)
+        .into_iter()
+        .map(|(id, scene)| (scene.name(), Placing::Scene(id)))
+        .collect();
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
         .map(|(id, scene)| (scene.name(), Placing::Scene(id)))
         .collect();
-    if imported.is_empty() {
-        ui.weak("Nothing imported yet: File > Import files..., or drop files on the canvas.");
-        return None;
-    }
-    let mut picked = None;
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_project_scroll")
         .show(ui, |ui| {
-            picked = node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
-        });
-    picked
+            let mut picked = None;
+            if !graphs.is_empty() {
+                ui.heading("Scenes");
+                picked = node_grid(ui, egui::Id::new("nodes_menu_project_graphs"), graphs);
+                ui.heading("Imported");
+            }
+            if imported.is_empty() {
+                ui.weak(
+                    "Nothing imported yet: File > Import files..., or drop files on the canvas.",
+                );
+                return picked;
+            }
+            let clicked = node_grid(ui, egui::Id::new("nodes_menu_project_grid"), imported);
+            picked.or(clicked)
+        })
+        .inner
 }
 
 /// `nodes` as a grid, three a row; the one clicked, if any.
@@ -169,11 +189,14 @@ pub fn show_nodes_menu_modal(
     }
     let size = ctx.content_rect().size() * SCREEN_FRACTION;
 
+    let Some(into) = request.as_ref().map(|request| request.scene) else {
+        return;
+    };
     let mut picked = None;
     let response = egui::Modal::new(egui::Id::new("nodes_menu_modal")).show(ctx, |ui| {
         ui.set_width(size.x);
         ui.set_height(size.y);
-        if let Some(placing) = nodes_menu(ui, scene_library, document) {
+        if let Some(placing) = nodes_menu(ui, scene_library, document, into) {
             picked = Some(placing);
             ui.close();
         }

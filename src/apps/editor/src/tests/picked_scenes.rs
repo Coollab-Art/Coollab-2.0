@@ -76,17 +76,13 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
 
 /// What the dropdown of the function slot of `node` lists, by name.
 fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
+    let id = node;
     let node = editor.document().node(node).unwrap();
     let slot = node.payload.function_slots().next().unwrap();
-    scenes_fitting(
-        editor.document(),
-        editor.scene_library(),
-        &node.payload,
-        slot,
-    )
-    .into_iter()
-    .map(|(name, _)| name)
-    .collect()
+    scenes_fitting(editor.document(), editor.scene_library(), id, slot)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
 }
 
 /// Picks `scene` for the function slot of `node`: what the command
@@ -178,12 +174,7 @@ fn a_picked_scene_is_called_on_each_row() {
     let copy = picked(&editor, on_each_row);
     let node = editor.document().node(on_each_row).unwrap();
     let slot = node.payload.function_slots().next().unwrap();
-    let fitting = scenes_fitting(
-        editor.document(),
-        editor.scene_library(),
-        &node.payload,
-        slot,
-    );
+    let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, slot);
     assert_eq!(fitting.len(), 1);
     assert_eq!(fitting[0].1, Placing::Scene(copy));
 }

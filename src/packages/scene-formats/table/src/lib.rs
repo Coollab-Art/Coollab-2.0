@@ -22,7 +22,7 @@ use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableId};
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
@@ -196,7 +196,7 @@ impl ColumnDeclaration {
     }
 }
 
-impl SceneFormat for TableSource<FileOnDisk> {
+impl FileFormat for TableSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         utils::extension_lowercase(path).as_deref() == Some("csv")
     }
@@ -223,7 +223,9 @@ impl SceneFormat for TableSource<FileOnDisk> {
             }),
         })
     }
+}
 
+impl SceneFormat for TableSource<FileOnDisk> {
     /// A column of a kind a table can't hold (none of `COLUMN_KINDS`, from a
     /// project written by hand) is left out, with a warning: the others still
     /// load.

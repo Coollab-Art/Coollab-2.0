@@ -4,7 +4,7 @@
 //! reads at assets of the project, so nothing it reads stays where it came
 //! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, GraphNode, NodeId, ProjectedPlug};
+use super::{AssetId, NodeId, ProjectedPlug, UiNode};
 use coollab_scenes::{FormatSource, SceneInLibrary, SceneInLibraryId};
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
@@ -48,7 +48,7 @@ pub enum SceneSource<G = GraphSource> {
 pub struct GraphSource {
     /// Where it sits among the graphs: listed by increasing order.
     pub(super) order: f64,
-    pub(super) graph: Graph<GraphNode, NodeId>,
+    pub(super) graph: Graph<UiNode, NodeId>,
     /// Every wire the document holds in the scene, those the graph hides
     /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
@@ -175,7 +175,7 @@ impl GraphSource {
     }
 
     /// Read-only. Every change goes through an [`Edit`](super::Edit).
-    pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
+    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         &self.graph
     }
 

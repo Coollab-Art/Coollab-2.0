@@ -8,7 +8,7 @@ pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 use coollab_scenes::{Library, SceneInLibrary, SceneInLibraryId, SceneLibrary};
 use isf::IsfSource;
 use runtime::operations::image_file_extensions;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use utils::{Error, OptionExt, Result, foldwatch};
@@ -237,7 +237,8 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
-    use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_data_graph};
+    use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
+    use coollab_formats::{SceneNode, UiNodeKind};
     use runtime::operations::{AuthoredId, UpdateRate};
 
     const GENERATOR: &str = r#"/*
@@ -339,15 +340,14 @@ void main() { gl_FragColor = vec4(1.0); }
                         nodes: vec![UiNode {
                             instance_label: entry.name.clone(),
                             authored_id: AuthoredId(0),
-                            scene,
+                            kind: UiNodeKind::Scene(SceneNode::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
-                            picks: Default::default(),
                         }],
                         connections: vec![],
-                        root: UiNodeIndex(0),
                     };
-                    let compiled = match build_data_graph(&ui_graph, &scenes) {
+                    let built = build_preview_graph(&ui_graph, UiNodeIndex(0), &scenes);
+                    let compiled = match built {
                         Ok((graph, _)) => compiler::compile_root(Box::new(graph), &task).await,
                         Err(error) => Err(error),
                     };

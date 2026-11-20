@@ -35,8 +35,8 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, AuthoredNode, Edit, NewVersion, NodeId, PortableAsset,
-    PortableNodes, PortableScene, SceneId, SceneNode, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
+    PortableScene, SceneId, SceneNode, UiNodeKind, new_scene_id,
 };
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
@@ -237,11 +237,11 @@ fn add_format_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Sc
 
 /// What placing `placing` puts in the graph: a UiNode running the project's
 /// copy of a library entry, or a scene of the project.
-fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<AuthoredNode> {
+fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<UiNodeKind> {
     placing
         .interface(ctx)
         .with_context(|| format!("{} is gone", placing.name()))?;
-    Ok(AuthoredNode::Scene(SceneNode::new(placing.scene(ctx)?)))
+    Ok(UiNodeKind::Scene(SceneNode::new(placing.scene(ctx)?)))
 }
 
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin
@@ -309,6 +309,7 @@ fn add_portable_nodes(
         let authored = node
             .authored
             .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
+        let authored = ctx.document.with_slot_id_free_in(scene, authored);
         ctx.apply(Edit::AddNode {
             id,
             scene,

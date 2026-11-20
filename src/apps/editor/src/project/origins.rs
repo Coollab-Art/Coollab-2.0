@@ -8,7 +8,7 @@
 use crate::document::{AssetFile, AssetId, Document, NewVersion, Origin, SceneId};
 use crate::editor_state::EditorState;
 use coollab_scenes::{FormatSource, SceneLibrary};
-use scene_format::SceneFormat;
+use scene_format::FileFormat;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Weak;

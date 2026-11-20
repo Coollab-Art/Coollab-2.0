@@ -52,7 +52,7 @@ use egui_noodle::{Graph, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
-use slots::Interface;
+use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -73,9 +73,10 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each UiNode as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What the UiNodes placing each format scene call - derived,
-    /// never stored: when its scene or one of its assets changes, or off the
-    /// UI thread when the project opens (`derive_callable_scenes`).
+    /// What the UiNodes placing each scene call - derived, never stored:
+    /// when its scene or one of its assets changes, or off the UI thread
+    /// when the project opens (`derive_callable_scenes`); a graph's, after
+    /// each projection (`Self::refresh_graph_scenes`).
     callable_scenes: CallableScenes,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
@@ -273,7 +274,8 @@ impl Document {
             .find(|person| person.machine_id == machine_id)
     }
 
-    /// The scenes UiNodes run: read from files, and authored tables.
+    /// The scenes UiNodes run but the graphs: read from files, built in, and
+    /// authored tables.
     pub fn called_scenes(&self) -> impl Iterator<Item = (SceneId, &SceneInProject)> {
         self.scenes
             .iter()
@@ -305,6 +307,34 @@ impl Document {
         imported
     }
 
+    /// The graphs a UiNode of the graph scene `into` may place, and that
+    /// load: every other, but those placing `into`, directly or through
+    /// others. Sorted by name.
+    pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &SceneInProject)> {
+        let mut graphs: Vec<_> = self
+            .graph_scenes()
+            .filter(|(id, _, _)| {
+                self.interface(*id).is_some() && self.verify_places_no_cycle(into, &[*id]).is_ok()
+            })
+            .map(|(id, scene, _)| (id, scene))
+            .collect();
+        graphs.sort_by_key(|(_, scene)| scene.name());
+        graphs
+    }
+
+    /// `kind`, the id of an Input or Output minted again when the graph
+    /// scene `scene` holds another of that id: a parent's wires name it by
+    /// that id, so two in one scene would be one.
+    pub fn with_slot_id_free_in(&self, scene: SceneId, kind: UiNodeKind) -> UiNodeKind {
+        let taken: Vec<SlotId> = self
+            .scene_graph(scene)
+            .into_iter()
+            .flat_map(|graph| graph.nodes())
+            .filter_map(|(_, node)| node.payload.kind().slot_id().cloned())
+            .collect();
+        kind.with_slot_id_not_in(&taken)
+    }
+
     pub fn graph_scene_count(&self) -> usize {
         self.graph_scenes().count()
     }
@@ -331,7 +361,7 @@ impl Document {
 
     /// The graph of `scene`; `None` for a format scene or an authored table,
     /// or one that is not there.
-    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
+    pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<UiNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }
 
@@ -351,7 +381,7 @@ impl Document {
 
     /// The graph of the document's one graph scene, for a test that made one.
     #[cfg(test)]
-    pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
+    pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         let mut graphs = self.graph_scenes();
         let (_, _, graph) = graphs.next().expect("the test expects one graph scene");
         assert!(graphs.next().is_none(), "the test expects one graph scene");
@@ -364,11 +394,11 @@ impl Document {
     }
 
     /// The graph the UiNode `node` is in.
-    pub fn graph_of(&self, node: NodeId) -> Option<&Graph<GraphNode, NodeId>> {
+    pub fn graph_of(&self, node: NodeId) -> Option<&Graph<UiNode, NodeId>> {
         self.scene_graph(self.scene_of(node)?)
     }
 
-    pub fn node(&self, id: NodeId) -> Option<&Node<GraphNode>> {
+    pub fn node(&self, id: NodeId) -> Option<&Node<UiNode>> {
         self.graph_of(id)?.node(id)
     }
 
@@ -377,7 +407,7 @@ impl Document {
     }
 
     /// Every UiNode, of every scene.
-    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<GraphNode>)> {
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, &Node<UiNode>)> {
         self.scenes
             .values()
             .filter_map(SceneInProject::graph_source)
@@ -560,10 +590,12 @@ mod tests {
         let post = place(&mut document, &mut minter, "post.fs");
         add_wire(&mut document, wire(generator, post, "input_image"));
 
-        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
+        let (ui_graph, ids) = document
+            .to_ui_graph(document.scene_of(post).unwrap())
+            .unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
-        assert_eq!(ui_graph.root, ui_graph.connections[0].to);
+        assert_eq!(ids[ui_graph.connections[0].to.0], post);
     }
 
     /// The bug the positional translation had: editing a shader so its inputs
@@ -577,7 +609,9 @@ mod tests {
 
         update_copy(&mut document, "float_then_image.fs", POST_PROCESS_REORDERED);
 
-        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
+        let (ui_graph, _) = document
+            .to_ui_graph(document.scene_of(post).unwrap())
+            .unwrap();
         assert_eq!(ui_graph.connections.len(), 1);
         assert_eq!(ui_graph.connections[0].to_input.to_string(), "input_image");
     }
@@ -599,7 +633,9 @@ mod tests {
         );
 
         assert!(document.graph().wires().is_empty());
-        let (ui_graph, _) = document.to_ui_graph(post).unwrap();
+        let (ui_graph, _) = document
+            .to_ui_graph(document.scene_of(post).unwrap())
+            .unwrap();
         assert!(ui_graph.connections.is_empty());
 
         update_copy(
@@ -638,7 +674,9 @@ mod tests {
         place(&mut document, &mut minter, "generator.fs");
         let second = place(&mut document, &mut minter, "generator.fs");
 
-        let (ui_graph, _) = document.to_ui_graph(second).unwrap();
+        let (ui_graph, _) = document
+            .to_ui_graph(document.scene_of(second).unwrap())
+            .unwrap();
         assert_ne!(
             ui_graph.nodes[0].instance_label,
             ui_graph.nodes[1].instance_label
@@ -704,7 +742,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            authored: AuthoredNode::Scene(SceneNode::new(image)),
+            authored: UiNodeKind::Scene(SceneNode::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

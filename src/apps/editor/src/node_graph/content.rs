@@ -9,7 +9,7 @@
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
+use crate::document::{Document, NewVersion, NodeId, SceneId, SceneInProject, UiNode};
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -67,11 +67,11 @@ impl<'a> GraphContent<'a> {
 }
 
 impl NodeContent for GraphContent<'_> {
-    type Node = GraphNode;
+    type Node = UiNode;
     type Id = NodeId;
 
     /// A split input's own pin is its rest, which its members' pins override.
-    fn inputs(&mut self, node: &GraphNode) -> Vec<InputSpec> {
+    fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
         node.input_pins()
             .into_iter()
             .map(|pin| InputSpec {
@@ -86,7 +86,7 @@ impl NodeContent for GraphContent<'_> {
             .collect()
     }
 
-    fn outputs(&mut self, node: &GraphNode) -> Vec<OutputSpec> {
+    fn outputs(&mut self, node: &UiNode) -> Vec<OutputSpec> {
         node.output_pins()
             .into_iter()
             .map(|pin| OutputSpec {
@@ -97,14 +97,14 @@ impl NodeContent for GraphContent<'_> {
             .collect()
     }
 
-    fn title(&mut self, node: &GraphNode) -> String {
+    fn title(&mut self, node: &UiNode) -> String {
         node.name(self.document.callable_scenes())
     }
 
     /// The title, a badge when something is wrong on the UiNode, a button when
     /// the library has another version of what it runs, and an outline while
     /// an error toast points at it.
-    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
+    fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
         let title = self.title(node);
         let scenes = node.scenes();
         let outdated: Vec<SceneId> = scenes
@@ -206,7 +206,7 @@ impl NodeContent for GraphContent<'_> {
 
     /// A UiNode dropped on a wire takes the wire into its image input and hands
     /// its image on. A UiNode with no image input cannot sit on a wire.
-    fn splice_pins(&mut self, node: &GraphNode) -> Option<(InputId, OutputId)> {
+    fn splice_pins(&mut self, node: &UiNode) -> Option<(InputId, OutputId)> {
         Some((node.primary_image_input()?, node.image_output()?))
     }
 }

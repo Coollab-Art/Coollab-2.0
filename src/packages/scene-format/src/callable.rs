@@ -263,46 +263,23 @@ mod tests {
     use compiler::pin::{OutputPin, TypedAtConstruction};
     use compiler::table::{DtnKeepFirstRows, DtnLoadCsv};
     use runtime::operations::prelude::DtyInteger;
-    use serde::{Deserialize, Serialize};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
         Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Member,
         OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
     };
-    use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tasks::{Config, TaskContext, Tasks};
 
     /// A format whose compile counts its calls, into a counter every clone
     /// shares: a constant, or the first rows of any Table, generic.
-    #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+    #[derive(Debug, Clone, Default)]
     struct Counted {
-        #[serde(skip)]
         compiles: Arc<AtomicUsize>,
         keeps_first_rows: bool,
     }
 
-    impl PartialEq for Counted {
-        fn eq(&self, _: &Self) -> bool {
-            true
-        }
-    }
-
-    impl Eq for Counted {}
-
-    impl std::hash::Hash for Counted {
-        fn hash<H: std::hash::Hasher>(&self, _: &mut H) {}
-    }
-
     impl SceneFormat for Counted {
-        fn recognizes(_: &Path) -> bool {
-            false
-        }
-
-        fn read(_: &Path) -> Result<Self> {
-            Ok(Self::default())
-        }
-
         fn interface(&self) -> Result<(Interface, Vec<Error>)> {
             if self.keeps_first_rows {
                 return Ok((first_rows_interface(), Vec::new()));

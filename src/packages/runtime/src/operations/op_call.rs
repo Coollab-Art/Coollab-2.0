@@ -34,7 +34,7 @@ pub struct OpCall {
 }
 
 /// How often a call steps its callee.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateRate {
     /// Once per step of its caller.
     EveryFrame,

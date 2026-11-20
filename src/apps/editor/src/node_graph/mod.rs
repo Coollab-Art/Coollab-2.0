@@ -17,7 +17,7 @@ pub use content::{GraphContent, PerformanceBadges};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, GraphNode, NodeId, Pin, SceneId, WirePlug};
+use crate::document::{Document, NodeId, Pin, SceneId, UiNode, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
@@ -98,7 +98,7 @@ impl NodeGraphState {
     }
 
     /// The graph of the scene the canvas shows.
-    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<GraphNode, NodeId>> {
+    pub fn shown_graph<'a>(&self, document: &'a Document) -> Option<&'a Graph<UiNode, NodeId>> {
         document.scene_graph(self.shown_scene(document)?)
     }
 

@@ -8,7 +8,7 @@ use crate::command::commands::graph::{ResetWireConversion, scenes_fitting};
 use crate::command::commands::{Placing, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
-use crate::document::{Document, GraphNode, NodeId, WirePlug, input_id};
+use crate::document::{Document, NodeId, UiNode, WirePlug, input_id};
 use crate::node_graph::NodeGraphState;
 use crate::wire_conversion::ChoiceLabel;
 use coollab_scenes::SceneLibrary;
@@ -117,7 +117,7 @@ fn show_picks(
     document: &Document,
     library: &SceneLibrary,
     id: NodeId,
-    node: &GraphNode,
+    node: &UiNode,
     commands: &mut CommandQueue,
 ) {
     for slot in node.function_slots() {
@@ -134,7 +134,7 @@ fn show_picks(
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
                     // Listed only while open: it reads every scene's interface.
-                    let fitting = scenes_fitting(document, library, node, slot);
+                    let fitting = scenes_fitting(document, library, id, slot);
                     if fitting.is_empty() {
                         ui.label("No scene fits");
                     }

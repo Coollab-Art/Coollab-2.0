@@ -1341,9 +1341,11 @@ dependencies = [
  "scene-format",
  "schemars",
  "serde",
+ "serde_json",
  "slots",
  "tasks",
  "utils",
+ "variables",
 ]
 
 [[package]]

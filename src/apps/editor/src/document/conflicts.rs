@@ -5,11 +5,14 @@
 //! winner (`207-Project Document and Sync.md`). Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{AuthoredNode, Document, Edit, NodeId, PinAddress, SceneId, session_name, store};
+use super::{Document, Edit, NodeId, PinAddress, SceneId, UiNodeKind, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
-use loro::{ContainerID, Frontiers, ID, Index, LoroValue, PeerID, ValueOrContainer, VersionVector};
+use loro::{
+    Container, ContainerID, Frontiers, ID, Index, LoroDoc, LoroValue, PeerID, ValueOrContainer,
+    VersionVector,
+};
 use slots::prelude::Value;
 use std::collections::HashMap;
 use utils::{OptionExt, Result, ResultExt};
@@ -38,8 +41,11 @@ pub struct Conflict {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
     NodePosition(NodeId),
-    /// What the UiNode is: what it runs, what is authored on it.
+    /// What the UiNode is, whole: written before kinds were maps.
     Node(NodeId),
+    /// One field of what the UiNode is (`UiNodeKind`), by its key: its
+    /// variant (`kind`), what it runs, an Input's label...
+    NodeKind(NodeId, String),
     PinValue(NodeId, InputId),
     /// Whether the pin is split.
     SplitPin(NodeId, PinAddress),
@@ -61,9 +67,14 @@ impl Conflict {
     }
 }
 
-/// The edit that gives `field` the value `value`; `None` for a field no edit
-/// sets.
-fn edit_setting(field: &Field, value: LoroValue) -> Result<Option<Edit>> {
+/// The edit that gives `field`, at `path` in `loro`, the value `value`;
+/// `None` for a field no edit sets.
+fn edit_setting(
+    loro: &LoroDoc,
+    field: &Field,
+    path: &[Index],
+    value: LoroValue,
+) -> Result<Option<Edit>> {
     Ok(Some(match field {
         Field::NodePosition(id) => Edit::MoveNode {
             id: *id,
@@ -71,8 +82,21 @@ fn edit_setting(field: &Field, value: LoroValue) -> Result<Option<Edit>> {
         },
         Field::Node(id) => Edit::SetAuthored {
             id: *id,
-            authored: store::from_loro::<AuthoredNode>(value)?,
+            authored: store::from_loro::<UiNodeKind>(value)?,
         },
+        // What the UiNode is now, that field set to `value`.
+        Field::NodeKind(id, key) => {
+            let kind_path = path.get(..path.len().saturating_sub(1)).unwrap_or_default();
+            let Some(ValueOrContainer::Container(Container::Map(kind))) =
+                loro.get_by_path(kind_path)
+            else {
+                return Ok(None);
+            };
+            Edit::SetAuthored {
+                id: *id,
+                authored: store::kind_with_field(kind.get_deep_value(), key, value)?,
+            }
+        }
         Field::PinValue(id, input) => Edit::SetPinValue {
             id: *id,
             input: *input,
@@ -189,7 +213,7 @@ impl Document {
                     false => mine_value.clone(),
                 };
                 conflicts.push(Conflict {
-                    use_other: edit_setting(&field, not_kept)?,
+                    use_other: edit_setting(&self.loro, &field, &path, not_kept)?,
                     field,
                     other: other.to_owned(),
                     kept_mine,

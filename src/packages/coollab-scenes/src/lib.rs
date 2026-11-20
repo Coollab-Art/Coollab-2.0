@@ -18,7 +18,7 @@ pub use source::{Format, FormatSource};
 
 use coollab_formats::{BuiltInScene, built_in_scenes};
 use isf::IsfSource;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

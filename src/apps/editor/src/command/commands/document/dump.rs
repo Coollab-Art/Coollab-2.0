@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Document, GraphNode, NodeId};
+use crate::document::{Document, NodeId, UiNode, UiNodeKind};
 use crate::node_graph::NodeGraphState;
 use egui_noodle::Node;
 use schemars::JsonSchema;
@@ -74,9 +74,11 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
     })
 }
 
-fn node_json(id: NodeId, node: &Node<GraphNode>) -> serde_json::Value {
-    let payload = match node.payload.authored() {
-        AuthoredNode::Scene(node) => json!({ "scene": node.scene }),
+fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
+    let payload = match node.payload.kind() {
+        UiNodeKind::Scene(node) => json!({ "scene": node.scene }),
+        UiNodeKind::Input(input) => json!({ "input": input.id, "label": input.label }),
+        UiNodeKind::Output(output) => json!({ "output": output.id, "label": output.label }),
     };
     // By pin name; a value whose pin is gone shows its input id.
     let pin_values: serde_json::Map<String, serde_json::Value> = node

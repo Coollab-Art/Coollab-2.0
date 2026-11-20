@@ -32,7 +32,7 @@ pub use set_cell::SetCell;
 pub use set_column::SetColumn;
 
 use crate::command::{Availability, CommandCompletion, CommandContext};
-use crate::document::{AssetId, AuthoredNode, Document, SceneId};
+use crate::document::{AssetId, Document, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
@@ -48,8 +48,7 @@ use utils::{Result, ResultExt, user_error};
 /// renders, when it places a table, authored or read from a CSV file.
 pub fn shown_table(document: &Document, node_graph: &NodeGraphState) -> Option<SceneId> {
     let node = node_graph.preview_root(document)?;
-    let AuthoredNode::Scene(placed) = document.node(node)?.payload.authored();
-    let scene = placed.scene;
+    let scene = document.node(node)?.payload.scene()?;
     let is_table =
         document.scene(scene)?.table().is_some() || csv_table_of(document, scene).is_ok();
     is_table.then_some(scene)

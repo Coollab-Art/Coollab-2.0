@@ -4,7 +4,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Edit, SceneNode, new_scene_id};
+use crate::document::{Edit, SceneNode, UiNodeKind, new_scene_id};
 use crate::project::PlaceAt;
 use runtime::ColumnId;
 use schemars::JsonSchema;
@@ -68,7 +68,7 @@ impl Command for New {
             ctx.apply(Edit::AddNode {
                 id,
                 scene: place_at.scene,
-                authored: AuthoredNode::Scene(SceneNode::new(scene)),
+                authored: UiNodeKind::Scene(SceneNode::new(scene)),
                 pos: place_at.at,
             })?;
             ctx.node_graph.show_scene(place_at.scene);

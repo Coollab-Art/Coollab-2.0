@@ -607,8 +607,15 @@ impl DtnCall {
         for ((name, data_type), returned) in outputs.iter().zip(&entry.outputs) {
             // A scene may declare its image more precisely than the runtime
             // types the image it returns (an 8-bit SDR render is returned as
-            // an image).
-            if !data_type.plugs_into(&returned.data_type) {
+            // an image), or less: an image carries its encoding, so one of a
+            // subtype is one of the type declared (a graph's Output giving
+            // an SDR image as a colour one).
+            let is_optional =
+                |data_type: &DataType| data_type.as_slot().is_some_and(SlotType::is_optional);
+            let is_image_of_a_subtype = data_type.is_image()
+                && returned.data_type.plugs_into(data_type)
+                && is_optional(data_type) == is_optional(&returned.data_type);
+            if !data_type.plugs_into(&returned.data_type) && !is_image_of_a_subtype {
                 return Err(internal_error!(
                     "the call '{}' outputs {data_type:?} in '{name}', but its function returns {:?} there",
                     self.label,

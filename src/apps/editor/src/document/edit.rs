@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, AuthoredNode, Document, NodeId, Origin, Person, PinAddress, PortableScene,
-    SceneId, store,
+    Asset, AssetId, Document, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
+    UiNodeKind, store,
 };
 use coollab_scenes::FormatSource;
 use egui::Pos2;
@@ -135,11 +135,12 @@ pub enum Edit {
         follows: bool,
     },
     /// The UiNode arrives isolated, at its pins' defaults: its wires and its
-    /// pin values are separate edits.
+    /// pin values are separate edits. A user error when it places, directly
+    /// or through others, the scene it is added to.
     AddNode {
         id: NodeId,
         scene: SceneId,
-        authored: AuthoredNode,
+        authored: UiNodeKind,
         pos: Pos2,
     },
     /// With every wire touching it, those the graph hides included - into an
@@ -166,10 +167,11 @@ pub enum Edit {
     /// Replaces what the UiNode is - everything authored on it besides its
     /// position and the values set on its pins, which it keeps: those change
     /// through `SetPinValue` only. One variant covers every authored field,
-    /// present and future.
+    /// present and future. A user error when it places, directly or through
+    /// others, the scene it is in.
     SetAuthored {
         id: NodeId,
-        authored: AuthoredNode,
+        authored: UiNodeKind,
     },
     /// The value of one of the UiNode's pins; `None` puts it back to its
     /// default. Recompiles nothing: a pin value is not part of what the UiNode
@@ -386,6 +388,7 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
+                document.verify_places_no_cycle(scene, &authored.scenes())?;
                 store::insert_node(loro, scene, id, &authored, pos)?;
             }
             Edit::RemoveNode(id) => {
@@ -464,7 +467,9 @@ impl Edit {
                 store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
             }
             Edit::SetAuthored { id, authored } => {
-                store::set_authored(loro, scene_of(id, "editing")?, id, &authored)?;
+                let scene = scene_of(id, "editing")?;
+                document.verify_places_no_cycle(scene, &authored.scenes())?;
+                store::set_kind(loro, scene, id, &authored)?;
             }
             Edit::SetPinValue { id, input, value } => {
                 let scene = scene_of(id, "setting a pin value on")?;

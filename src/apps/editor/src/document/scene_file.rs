@@ -6,8 +6,8 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, AuthoredNode, Document, NodeId, Origin, PinAddress, PortableScene,
-    SceneId,
+    Asset, AssetFile, AssetId, Document, NodeId, Origin, PinAddress, PortableScene, SceneId,
+    UiNodeKind,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -72,7 +72,7 @@ pub struct PortableAsset {
 #[serde(deny_unknown_fields)]
 pub struct PortableNode {
     pub id: NodeId,
-    pub authored: AuthoredNode,
+    pub authored: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     #[serde(default)]
@@ -108,7 +108,7 @@ impl PortableNodes {
                 let node = document.node(*id)?;
                 Some(PortableNode {
                     id: *id,
-                    authored: node.payload.authored.clone(),
+                    authored: node.payload.kind.clone(),
                     pos: node.pos,
                     pin_values: node.payload.pin_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
@@ -124,6 +124,9 @@ impl PortableNodes {
             .flat_map(|scene| scene.stored_wires.iter().copied())
             .filter(|wire| nodes.contains(&wire.from.node) && nodes.contains(&wire.to.node))
             .collect();
+        // TODO(Editor) a graph scene a UiNode places travels with nothing of
+        // it: pasted into another project, the UiNode places a scene that
+        // project lacks.
         let scenes: BTreeSet<SceneId> = portable
             .iter()
             .flat_map(|node| node.authored.scenes())

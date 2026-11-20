@@ -5,7 +5,7 @@
 use super::library_copies::render;
 use super::undo;
 use crate::command::commands::{project, scene, user_settings};
-use crate::document::{ASSETS_FOLDER, AssetFile, AuthoredNode, NodeId, SceneId};
+use crate::document::{ASSETS_FOLDER, AssetFile, NodeId, SceneId, UiNodeKind};
 use crate::errors::StatusKey;
 use crate::project::ImportMode;
 use crate::test_harness::TestEditor;
@@ -191,7 +191,7 @@ fn a_dropped_file_is_placed_where_it_lands() {
         .document()
         .nodes()
         .find(|(_, node)| {
-            matches!(node.payload.authored(), AuthoredNode::Scene(node) if node.scene == image)
+            matches!(node.payload.kind(), UiNodeKind::Scene(node) if node.scene == image)
         })
         .unwrap();
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));

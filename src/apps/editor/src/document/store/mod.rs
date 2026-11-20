@@ -7,8 +7,13 @@
 //! chosen on it, a key per part, so a peer changing its source and another
 //! its conversion both keep theirs; one written before conversions existed
 //! is a plain value of its source, made a map once edited. A UiNode is a map
-//! of what was authored, its position and, created with it, a map of its pin
-//! values and one of its split pins, keyed by `PinAddress::key`. A format
+//! of what it is, its position and, created with it, a map of its pin
+//! values and one of its split pins, keyed by `PinAddress::key`. What it is
+//! (`UiNodeKind`) is a map of its variant's name, under `kind`, and of each
+//! of the variant's fields, which an edit writes only when they change, so
+//! two peers editing two fields of one UiNode both keep theirs; one written
+//! before kinds were maps is the kind as one value, made a map once edited.
+//! A format
 //! scene holds its source, with its files located at assets, as one value,
 //! which an update replaces whole. An authored table holds a map of its
 //! columns keyed by id - each a map of its name, kind, alpha, role and rank -
@@ -34,8 +39,8 @@ mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use nodes::{
-    StoredNode, insert_node, node_read, parse_node, remove_node, set_authored, set_pin_value,
-    set_pos, set_split,
+    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_kind,
+    set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_row, insert_table_scene, read_table,
@@ -306,6 +311,10 @@ pub(super) fn field_at(path: &[Index]) -> Field {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
         [SCENES, _, NODES, node, AUTHORED] => node.parse().ok().map(Field::Node),
+        [SCENES, _, NODES, node, AUTHORED, key] => node
+            .parse()
+            .ok()
+            .map(|node| Field::NodeKind(node, (*key).to_owned())),
         [SCENES, _, NODES, node, PIN_VALUES, input] => node
             .parse()
             .ok()

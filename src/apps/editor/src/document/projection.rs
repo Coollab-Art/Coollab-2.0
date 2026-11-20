@@ -7,7 +7,7 @@ use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
+    Changes, Document, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, UiNode, store,
 };
 use egui_noodle::{InPin, Wire};
 use slots::Placement;
@@ -84,11 +84,16 @@ impl Document {
         // walks every wire of the scene at each commit, so a paste of N UiNodes
         // into a scene of W wires is O(N*W) - fine at the sizes measured
         // (`paste_and_undo_of_a_large_graph`), wants an index by UiNode beyond.
-        for scene in scenes_to_rewire {
+        for &scene in &scenes_to_rewire {
             changes
                 .nodes
                 .extend(self.graph_source_mut(scene)?.project_wires_and_bindings()?);
         }
+        // TODO(Editor) builds the whole `UiGraph` of each scene rewired, to
+        // hash it: O(UiNodes + wires) a commit, as the rewiring above.
+        changes
+            .nodes
+            .extend(self.refresh_graph_scenes(Some(&scenes_to_rewire))?);
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
@@ -170,7 +175,8 @@ impl Document {
     /// Brings the scenes in line with the Loro document read whole, changing
     /// only what differs so the graphs' revisions only move for a real
     /// change. A format scene whose source or assets changed is
-    /// derived again, and the UiNodes placing it read their pins anew.
+    /// derived again, and the UiNodes placing it read their pins anew; then
+    /// each graph scene, from its graph (`Self::refresh_graph_scenes`).
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
         self.revision += 1;
@@ -254,6 +260,7 @@ impl Document {
                 },
             );
         }
+        changes.nodes.extend(self.refresh_graph_scenes(None)?);
         Ok(changes)
     }
 
@@ -352,7 +359,7 @@ type SceneWires = (
 #[cfg(test)]
 type SceneNodes = (
     SceneId,
-    Vec<(NodeId, egui::Pos2, super::AuthoredNode, String, bool)>,
+    Vec<(NodeId, egui::Pos2, super::UiNodeKind, String, bool)>,
 );
 
 /// A scene's own fields, for a test to compare: its name, tags, whether it
@@ -406,7 +413,7 @@ impl Document {
                             (
                                 node,
                                 shown.pos,
-                                payload.authored.clone(),
+                                payload.kind.clone(),
                                 pin_values_and_split_pins,
                                 has_interface,
                             )
@@ -457,8 +464,8 @@ impl GraphSource {
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
                 let mut pins_may_change = existing.payload.split_pins != split_pins;
-                if existing.payload.authored != node.authored {
-                    existing.payload.authored = node.authored;
+                if existing.payload.kind != node.kind {
+                    existing.payload.kind = node.kind;
                     existing.payload.interface = None;
                     pins_may_change = true;
                 }
@@ -470,8 +477,7 @@ impl GraphSource {
                 pins_may_change
             }
             None => {
-                let payload =
-                    GraphNode::without_interface(node.authored, node.pin_values, split_pins);
+                let payload = UiNode::without_interface(node.kind, node.pin_values, split_pins);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
@@ -485,7 +491,7 @@ impl GraphSource {
     /// of a generic output only shows once its UiNode is bound. Then what
     /// each wire takes to plug. Returns the UiNodes whose wires or pins
     /// changed.
-    fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
+    pub(super) fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
         let mut touched = self.project_wires()?;
         let order = self.dependency_order();
         // Each round settles at least one more UiNode down a chain.

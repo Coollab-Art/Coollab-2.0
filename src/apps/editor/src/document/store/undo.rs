@@ -27,8 +27,14 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
             (child_map(&old_scene, NODES), child_map(&scene, NODES))
         {
             for (old_node, node) in common_children(&old_nodes, &nodes) {
-                for field in [AUTHORED, POS] {
-                    keep_other_change(&old_node, &node, field, me)?;
+                keep_other_change(&old_node, &node, POS, me)?;
+                // What it is, field by field; whole, written before kinds
+                // were maps. Made a map by the undo or by the teammate, it
+                // is left as the undo leaves it.
+                match (child_map(&old_node, AUTHORED), child_map(&node, AUTHORED)) {
+                    (Some(old_kind), Some(kind)) => keep_other_changes_in(&old_kind, &kind, me)?,
+                    (None, None) => keep_other_change(&old_node, &node, AUTHORED, me)?,
+                    (Some(_), None) | (None, Some(_)) => {}
                 }
                 for child in [PIN_VALUES, SPLIT_PINS] {
                     if let (Some(old_child), Some(child)) =

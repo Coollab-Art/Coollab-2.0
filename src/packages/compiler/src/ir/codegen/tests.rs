@@ -1645,6 +1645,45 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
+/// An image carries its encoding: a callee returning an SDR image fits a
+/// call declaring a colour one, as a graph's Output does - but not one
+/// declaring an optional image, which is held otherwise.
+#[test]
+fn a_callee_returning_an_image_of_a_subtype_fits_its_call() {
+    let sdr_image = {
+        let mut graph = DataGraph::new();
+        let size = graph.render_size();
+        let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
+        image.size.connect(size);
+        let image = graph.add_node(image);
+        graph.set_output(image);
+        Callee::compiling("an SDR image", graph)
+    };
+    let codegen_call = |output: DataType| {
+        let interface = Interface {
+            inputs: vec![render_size_slot()],
+            outputs: vec![output_slot("output", output)],
+            functions: Vec::new(),
+        };
+        let mut graph = IrGraph::new();
+        let call = graph.add_forwarding(
+            DtnCall::new(
+                "an SDR image",
+                &interface,
+                &BoundTypes::default(),
+                sdr_image.clone(),
+                UpdateRate::EveryFrame,
+            )
+            .unwrap(),
+        );
+        graph.set_output(call.output_pin().unwrap());
+        codegen_blocking(&graph)
+    };
+    assert!(codegen_call(DataType::IMAGE).is_ok());
+    let optional = DataType::Slot(SlotType::IMAGE.optional());
+    assert!(codegen_call(optional).is_err());
+}
+
 /// A scene called from two places is one function of the module, linked
 /// once: the module holds the entry and the scene.
 #[test]

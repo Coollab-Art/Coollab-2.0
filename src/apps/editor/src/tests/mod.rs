@@ -11,6 +11,7 @@ mod debug_options;
 mod errors;
 mod export_dialog;
 mod feedback;
+mod graph_scenes;
 mod history;
 mod import;
 mod keymap;

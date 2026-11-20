@@ -1,10 +1,11 @@
-//! The contract every scene format implements ([`SceneFormat`]), and what the
+//! The contract every scene format implements ([`SceneFormat`], and
+//! [`FileFormat`] for one whose scenes are files), and what the
 //! formats, the library and a project share: a scene's id, a file a scene
 //! reads ([`FileOnDisk`]), and a scene ready to be placed in a graph
 //! ([`CallableScene`]), compiled once to a `Module` of its own that every
 //! placement calls - once per [`BoundSlots`]: the types its generic inputs
 //! are bound to, the scenes picked for its function slots. A format - an
-//! ISF, an image file, a DataNode built in, Coollab's own graph one day - is
+//! ISF, an image file, a DataNode built in, Coollab's own graph - is
 //! the implementation detail behind a scene, which the user sees as a black
 //! box with inputs and outputs. A format hands out its scene's graph;
 //! compiling it is the compiler's, through `compiler::compile_unit` like
@@ -27,25 +28,14 @@ use tasks::TaskContext;
 use utils::{Error, OptionExt, Result};
 
 /// Implemented by a format's source type: a value holding one scene of the
-/// format, its files located on disk - what a library reads and what
-/// compiling is handed. [`Self::recognizes`] and [`Self::read`] are the
-/// format-level half, about files of the format; [`Self::interface`] and
-/// [`Self::build_graph`] are about the scene a value holds.
+/// format - what compiling is handed. A format whose scenes are files also
+/// implements [`FileFormat`].
 ///
 /// A source names the files it reads by name, each located as its holder
 /// locates it - the library at the file beside the scene's, a project at its
 /// asset - so a scene never depends on where it came from
 /// (`208-Project Assets.md`).
-pub trait SceneFormat:
-    Sized + Clone + std::fmt::Debug + std::hash::Hash + Eq + Serialize + DeserializeOwned
-{
-    /// Whether `path` is a file of this format, by its name.
-    fn recognizes(path: &Path) -> bool;
-
-    /// The file at `path`, with the files it reads found beside it and
-    /// hashed.
-    fn read(path: &Path) -> Result<Self>;
-
+pub trait SceneFormat: Sized + std::fmt::Debug {
     /// What `self` takes and gives: cheap - an ISF parses its header, no code. Also
     /// what loaded differently from what the source asked for, for the app
     /// to show.
@@ -68,6 +58,20 @@ pub trait SceneFormat:
         bound: &BoundSlots,
         task: &TaskContext,
     ) -> impl Future<Output = Result<(DataGraph, Vec<Error>)>> + Send;
+}
+
+/// A [`SceneFormat`] whose scenes are files: what a library reads, and a
+/// project copies and saves. The file-level half: [`Self::recognizes`] and
+/// [`Self::read`] are about files of the format.
+pub trait FileFormat:
+    SceneFormat + Clone + std::hash::Hash + Eq + Serialize + DeserializeOwned
+{
+    /// Whether `path` is a file of this format, by its name.
+    fn recognizes(path: &Path) -> bool;
+
+    /// The file at `path`, with the files it reads found beside it and
+    /// hashed.
+    fn read(path: &Path) -> Result<Self>;
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

@@ -7,7 +7,7 @@ use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::BTreeMap;
@@ -105,7 +105,7 @@ impl IsfSource<FileOnDisk> {
     }
 }
 
-impl SceneFormat for IsfSource<FileOnDisk> {
+impl FileFormat for IsfSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         utils::extension_lowercase(path).as_deref() == Some("fs")
     }
@@ -131,7 +131,9 @@ impl SceneFormat for IsfSource<FileOnDisk> {
             .with_internal_context(|| format!("'{}' is in no folder", path.display()))?;
         Self::read_beside(folder, &file_name, &fragment)
     }
+}
 
+impl SceneFormat for IsfSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         let isf = parse_isf(&self.fragment)?;
         let stages = ParsedStages::parse(isf.code, self.vertex.as_deref())?;

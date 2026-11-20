@@ -1,11 +1,11 @@
 use super::{
-    AUTHORED, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child, to_loro,
+    AUTHORED, KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child, to_loro,
 };
-use crate::document::{AuthoredNode, NodeId, PinAddress, SceneId};
+use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use egui::Pos2;
 use egui_noodle::InputId;
-use loro::{Container, LoroDoc, LoroMap, ValueOrContainer};
-use serde::Deserialize;
+use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
+use serde::{Deserialize, Deserializer};
 use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -13,7 +13,8 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// A UiNode as the document holds it.
 #[derive(Deserialize)]
 pub(in crate::document) struct StoredNode {
-    pub authored: AuthoredNode,
+    #[serde(rename = "authored", deserialize_with = "stored_kind")]
+    pub kind: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     /// By `PinAddress::key`: read with [`Self::split_pins`].
@@ -33,13 +34,13 @@ pub(in crate::document) fn insert_node(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    authored: &AuthoredNode,
+    kind: &UiNodeKind,
     pos: Pos2,
 ) -> Result<()> {
     let node = scene_child(doc, scene, NODES)?
         .insert_container(&id.to_string(), LoroMap::new())
         .internal_context("could not add a node to the document")?;
-    write_authored(&node, authored)?;
+    write_kind(&node, kind)?;
     write_pos(&node, pos)?;
     node.insert_container(PIN_VALUES, LoroMap::new())
         .internal_context("could not write a node's pin values")?;
@@ -63,13 +64,13 @@ pub(in crate::document) fn set_pos(
     write_pos(&node(doc, scene, id)?, pos)
 }
 
-pub(in crate::document) fn set_authored(
+pub(in crate::document) fn set_kind(
     doc: &LoroDoc,
     scene: SceneId,
     id: NodeId,
-    authored: &AuthoredNode,
+    kind: &UiNodeKind,
 ) -> Result<()> {
-    write_authored(&node(doc, scene, id)?, authored)
+    write_kind(&node(doc, scene, id)?, kind)
 }
 
 pub(in crate::document) fn set_pin_value(
@@ -127,9 +128,98 @@ fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }
 
-fn write_authored(node: &LoroMap, authored: &AuthoredNode) -> Result<()> {
-    node.insert(AUTHORED, to_loro(authored)?)
-        .internal_context("could not write a node")
+/// `kind` as a map of its variant, under `kind`, and of each of its fields,
+/// writing only the fields that changed: two peers editing two fields of one
+/// UiNode both keep theirs. One written as a single value, before kinds were
+/// maps, becomes a map.
+fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
+    let (variant, fields) = kind_fields(kind)?;
+    let map = match child_map(node, AUTHORED) {
+        Some(map) => map,
+        None => node
+            .insert_container(AUTHORED, LoroMap::new())
+            .internal_context("could not write a node")?,
+    };
+    let mut written: Vec<(String, LoroValue)> = vec![(KIND.to_owned(), variant.into())];
+    for (key, value) in fields {
+        written.push((key, to_loro(&value)?));
+    }
+    for (key, value) in &written {
+        let unchanged =
+            matches!(map.get(key), Some(ValueOrContainer::Value(held)) if held == *value);
+        if !unchanged {
+            map.insert(key, value.clone())
+                .internal_context("could not write a node")?;
+        }
+    }
+    let gone: Vec<String> = map
+        .keys()
+        .map(|key| key.to_string())
+        .filter(|key| !written.iter().any(|(written, _)| written == key))
+        .collect();
+    for key in gone {
+        map.delete(&key)
+            .internal_context("could not write a node")?;
+    }
+    Ok(())
+}
+
+/// The name of `kind`'s variant, and its fields.
+fn kind_fields(kind: &UiNodeKind) -> Result<(String, serde_json::Map<String, serde_json::Value>)> {
+    let serde_json::Value::Object(variant) =
+        serde_json::to_value(kind).internal_context("could not serialize a node's kind")?
+    else {
+        return Err(internal_error!("a node's kind does not serialize as a map"));
+    };
+    let mut variant = variant.into_iter();
+    let (Some((name, serde_json::Value::Object(fields))), None) = (variant.next(), variant.next())
+    else {
+        return Err(internal_error!(
+            "a node's kind does not serialize as one variant of fields"
+        ));
+    };
+    Ok((name, fields))
+}
+
+/// What [`write_kind`] wrote, as `UiNodeKind` deserializes: `{"Scene": {..}}`.
+/// One written before kinds were maps is that already.
+fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind> {
+    match stored {
+        serde_json::Value::Object(mut fields) if fields.contains_key(KIND) => {
+            let variant = fields.remove(KIND).unwrap_or_default();
+            let variant = variant.as_str().unwrap_or_default().to_owned();
+            serde_json::from_value(serde_json::Value::Object(
+                [(variant, serde_json::Value::Object(fields))]
+                    .into_iter()
+                    .collect(),
+            ))
+        }
+        stored => serde_json::from_value(stored),
+    }
+}
+
+fn stored_kind<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<UiNodeKind, D::Error> {
+    let stored = serde_json::Value::deserialize(deserializer)?;
+    kind_from_stored(stored).map_err(serde::de::Error::custom)
+}
+
+/// The kind `stored` holds - [`write_kind`]'s map, as Loro reads it - its
+/// field `key` set to `value`: what one side of a conflict on that field
+/// makes of it.
+pub(in crate::document) fn kind_with_field(
+    stored: LoroValue,
+    key: &str,
+    value: LoroValue,
+) -> Result<UiNodeKind> {
+    let mut fields: serde_json::Map<String, serde_json::Value> = from_loro(stored)?;
+    match value {
+        LoroValue::Null => fields.remove(key),
+        value => fields.insert(key.to_owned(), from_loro(value)?),
+    };
+    kind_from_stored(serde_json::Value::Object(fields))
+        .internal_context("a node's kind in the document is malformed")
 }
 
 fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {
@@ -145,4 +235,40 @@ fn write_pin_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> R
         None => values.delete(&key),
     }
     .internal_context("could not write a pin value")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::insert_scene;
+    use super::*;
+    use crate::document::SceneNode;
+
+    /// A UiNode written before kinds were maps holds its kind as one value:
+    /// it still reads, and an edit makes it a map.
+    #[test]
+    fn a_kind_written_as_one_value_reads_and_becomes_a_map() {
+        let doc = LoroDoc::new();
+        let scene = SceneId::from_raw(1);
+        insert_scene(&doc, scene, "Scene 1", 0.0).unwrap();
+        let id: NodeId = "1:0".parse().unwrap();
+        let kind = UiNodeKind::Scene(SceneNode::new(SceneId::from_raw(2)));
+        let node = scene_child(&doc, scene, NODES)
+            .unwrap()
+            .insert_container(&id.to_string(), LoroMap::new())
+            .unwrap();
+        node.insert(AUTHORED, to_loro(&kind).unwrap()).unwrap();
+        write_pos(&node, Pos2::ZERO).unwrap();
+        for child in [PIN_VALUES, SPLIT_PINS] {
+            node.insert_container(child, LoroMap::new()).unwrap();
+        }
+        let read = |doc: &LoroDoc| {
+            parse_node(node_read(doc, scene, id).unwrap().unwrap())
+                .unwrap()
+                .kind
+        };
+        assert_eq!(read(&doc), kind);
+        set_kind(&doc, scene, id, &kind).unwrap();
+        assert!(child_map(&node, AUTHORED).is_some());
+        assert_eq!(read(&doc), kind);
+    }
 }

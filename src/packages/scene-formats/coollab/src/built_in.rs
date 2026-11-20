@@ -24,9 +24,8 @@ use slots::{
     IntWidth, Interface, OutputSlot, OutputSlotContract, QuickFix, SimpleType, SlotId, Table,
     TypeKind,
 };
-use std::path::Path;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, internal_error, user_error};
+use utils::{Error, OptionExt, Result, user_error};
 
 /// A built-in scene, by its id ([`BuiltInScene::id`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
@@ -166,18 +165,6 @@ impl BuiltInSource {
 }
 
 impl SceneFormat for BuiltInSource {
-    /// A built-in scene is no file.
-    fn recognizes(_: &Path) -> bool {
-        false
-    }
-
-    fn read(path: &Path) -> Result<Self> {
-        Err(internal_error!(
-            "'{}' read as a built-in scene, which no file holds",
-            path.display()
-        ))
-    }
-
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         Ok((self.scene()?.interface()?, Vec::new()))
     }

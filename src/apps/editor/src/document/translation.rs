@@ -1,9 +1,8 @@
-//! What compilation reads of the document: the graph upstream of a UiNode, in
-//! the form `coollab-formats` compiles, and the keys that tell whether it
-//! changed.
+//! What compilation reads of the document: a graph scene, in the form
+//! `coollab-formats` compiles, and the keys that tell whether it changed.
 
-use super::{Document, NodeId};
-use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use super::{Document, NodeId, SceneId};
+use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use runtime::operations::UpdateRate;
 use slots::Side;
 use std::collections::BTreeMap;
@@ -24,7 +23,7 @@ impl Document {
         session_hash_with(|hasher| {
             for (id, node) in self.nodes() {
                 id.hash(hasher);
-                node.payload.authored().hash(hasher);
+                node.payload.kind().hash(hasher);
                 for split in node.payload.split_pins() {
                     if split.side == Side::Input {
                         split.path.hash(hasher);
@@ -32,7 +31,8 @@ impl Document {
                 }
             }
             // What the UiNodes run: each format scene, and the
-            // revisions of its files, and each authored table's columns.
+            // revisions of its files, each authored table's columns, and
+            // each graph scene, its own scenes' included.
             for (id, source_hash) in self.callable_scenes.source_hashes() {
                 id.hash(hasher);
                 source_hash.hash(hasher);
@@ -52,14 +52,14 @@ impl Document {
         })
     }
 
-    /// The graph upstream of `root`, in the UI-agnostic form `coollab-formats`
-    /// compiles, and its UiNodes: what an error pointing at one by its
-    /// `AuthoredId` is looked up among.
-    pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
+    /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`
+    /// compiles, and its UiNodes, `ids[index]` the one at `UiNodeIndex(index)`:
+    /// what an error pointing at one by its `AuthoredId` is looked up among.
+    pub fn to_ui_graph(&self, scene: SceneId) -> Result<(UiGraph, Vec<NodeId>)> {
         let source = self
-            .scene_of(root)
-            .and_then(|scene| self.scene(scene)?.graph_source())
-            .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;
+            .scene(scene)
+            .and_then(|scene| scene.graph_source())
+            .with_internal_context(|| format!("compiling scene {scene}, which is no graph"))?;
         let graph = source.graph();
         // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
         // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
@@ -78,10 +78,10 @@ impl Document {
 
         let ui_nodes = graph
             .nodes()
-            .map(|(id, node)| UiNode {
+            .map(|(id, node)| ui_graph::UiNode {
                 instance_label: node.payload.instance_label().to_owned(),
                 authored_id: id.authored_id(),
-                scene: node.payload.scene(),
+                kind: node.payload.kind().clone(),
                 // TODO(Time) the UiNode's inspector sets it, saved in the
                 // document.
                 update_rate: UpdateRate::EveryFrame,
@@ -92,7 +92,6 @@ impl Document {
                     .filter(|pin| pin.side == Side::Input)
                     .map(|pin| pin.path.clone())
                     .collect(),
-                picks: node.payload.picks().clone(),
             })
             .collect();
 
@@ -123,7 +122,6 @@ impl Document {
             UiGraph {
                 nodes: ui_nodes,
                 connections,
-                root: index_of(root)?,
             },
             ids,
         ))

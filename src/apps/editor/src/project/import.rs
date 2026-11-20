@@ -8,7 +8,7 @@ use crate::command::schema;
 use crate::document::{Asset, AssetFile, AssetId, SceneId};
 use coollab_scenes::{Format, FormatSource};
 use egui::Pos2;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;

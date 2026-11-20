@@ -16,7 +16,7 @@ use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
-use coollab_formats::ui_graph::{UiGraph, build_data_graph};
+use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::operations::AuthoredId;
@@ -34,7 +34,7 @@ use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskEnd, TaskHandle, TaskKey,
     UserCancel, Visibility, WhenUnwanted,
 };
-use utils::{Error, ImageSize, Result, internal_error, user_error};
+use utils::{Error, ImageSize, OptionExt, Result, internal_error, user_error};
 use variables::prelude::VariableStore;
 use web_time::Instant;
 
@@ -74,6 +74,8 @@ impl Compiling {
 /// its UiNode.
 pub(super) struct PreviewCompile {
     ui_graph: UiGraph,
+    /// The UiNode of `ui_graph` the preview shows.
+    previewed: UiNodeIndex,
     /// A clone of the document's: each scene's compile is shared with it.
     callable_scenes: CallableScenes,
     runtime: RuntimeHandle,
@@ -141,9 +143,10 @@ impl Task for PreviewCompile {
         // Timed by its scopes, and the compile and the instantiation by theirs
         // (`guidelines/profiling.md`); the whole task by its kind's statistics.
         let (graph, mut warnings) = {
-            let _scope = tracing::info_span!("build_data_graph", nodes = self.ui_graph.nodes.len())
-                .entered();
-            build_data_graph(&self.ui_graph, &self.callable_scenes)?
+            let _scope =
+                tracing::info_span!("build_preview_graph", nodes = self.ui_graph.nodes.len())
+                    .entered();
+            build_preview_graph(&self.ui_graph, self.previewed, &self.callable_scenes)?
         };
         task.checkpoint()?;
         let (module, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
@@ -167,9 +170,20 @@ impl EditorState {
             self.show_scene_warnings(Vec::new(), &[]);
             return;
         };
-        let (ui_graph, node_ids) = match self.document.to_ui_graph(root) {
+        // TODO(Editor) the scene's output, a "preview this UiNode" action
+        // inspecting another (the plan's step 10b, item 7).
+        let translated = self
+            .document
+            .scene_of(root)
+            .with_internal_context(|| format!("previewing node {root}, which is in no scene"))
+            .and_then(|scene| self.document.to_ui_graph(scene));
+        let (ui_graph, node_ids) = match translated {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
+        };
+        let Some(previewed) = node_ids.iter().position(|id| *id == root) else {
+            let error = internal_error!("node {root} is not in the graph of its scene");
+            return self.fail_to_start_compile(error, None);
         };
         if FAULT_COMPILE.is_on() {
             let error = user_error!("a pretend compile error, from the Debug menu")
@@ -178,6 +192,7 @@ impl EditorState {
         }
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
+            previewed: UiNodeIndex(previewed),
             callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });

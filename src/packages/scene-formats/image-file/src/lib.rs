@@ -7,7 +7,7 @@ use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use runtime::operations::is_image_file;
-use scene_format::{FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{Interface, Produces, SimpleType};
@@ -43,7 +43,7 @@ impl<Location> ImageSource<Location> {
     }
 }
 
-impl SceneFormat for ImageSource<FileOnDisk> {
+impl FileFormat for ImageSource<FileOnDisk> {
     fn recognizes(path: &Path) -> bool {
         is_image_file(path)
     }
@@ -53,7 +53,9 @@ impl SceneFormat for ImageSource<FileOnDisk> {
             image: FileOnDisk::hashed(path.to_owned())?,
         })
     }
+}
 
+impl SceneFormat for ImageSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         // A file's encoding is known only once it is read.
         Ok((

@@ -6,6 +6,12 @@
 //! what feeds the pins the user left alone - happens here, so it is testable
 //! without a UI.
 //!
+//! A graph is a scene (`GraphScene`): its Input UiNodes are its inputs, each
+//! a parameter of the graph it is built into ([`build_scene_graph`]), and
+//! its Output UiNodes its outputs, each giving what is wired into it. Shown
+//! on its own ([`build_preview_graph`]), nothing feeds its inputs: each
+//! gives its default, as a pin left unwired does.
+//!
 //! A Bundle pin the user split shows its members as pins of their own. A
 //! wire from a member of an output reads that member alone (a
 //! `DtnBundleMember`, which costs nothing at runtime: codegen picks the
@@ -37,33 +43,39 @@
 //! conversion DataNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
+use crate::graph_scene::graph_interface;
+use crate::ui_node_kind::float_encoding;
+use crate::{InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind};
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow};
-use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
+use compiler::ir::{
+    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow, DtnVariableDyn,
+};
+use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
-    BoundFunction, BoundSlots, convert_with, plug_unwired_image_inputs_with,
-    plug_unwired_value_inputs_with_variables,
+    BoundFunction, BoundSlots, convert_implicitly, convert_with, plug_unwired_image_inputs_with,
+    plug_unwired_value_inputs_with_variables, variable_id_of_unwired_pin,
 };
 use runtime::operations::prelude::DataType;
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, AlphaEncoding, BoundConversion, BoundTypes, Bundle, ColorSpace, Conversion, Encoding,
-    FloatWidth, InputSlotContract, Interface, Member, NormalizedWidth, OutputSlotContract,
-    Placement, Plug, PlugEnd, PlugTo, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
-    plug, refusal,
+    Accepts, BoundConversion, BoundTypes, Bundle, Conversion, InputSlotContract, Interface, Member,
+    OutputSlotContract, Placement, Plug, PlugEnd, PlugTo, Shape, SimpleType, SlotId, SlotPath,
+    SlotType, plug, refusal,
 };
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
+use variables::prelude::NamedVariable;
 
 /// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct UiNodeIndex(pub usize);
 
-/// One scene the user placed on the canvas.
-#[derive(Debug, Clone)]
+/// One UiNode the user placed on the canvas.
+#[derive(Debug, Clone, Hash)]
 pub struct UiNode {
     /// Distinguishes two placements of the same scene. It becomes the
     /// variable-ID scope of the pins left unwired, so two UiNodes sharing one
@@ -72,8 +84,7 @@ pub struct UiNode {
     /// Which UiNode it is, across every edit: what its scene's state is kept
     /// under.
     pub authored_id: AuthoredId,
-    /// The scene it places.
-    pub scene: SceneId,
+    pub kind: UiNodeKind,
     /// How often it steps its scene.
     pub update_rate: UpdateRate,
     /// The Bundle inputs, and members of them, the user split into their
@@ -81,9 +92,6 @@ pub struct UiNode {
     /// rest wired is plugged as an unwired input is. One its scene no longer
     /// declares, or no longer as a Bundle, is read as not split.
     pub split_inputs: BTreeSet<SlotPath>,
-    /// The scene picked for each of its scene's function slots, which it
-    /// calls. One its scene no longer declares is ignored.
-    pub picks: BTreeMap<SlotId, SceneId>,
 }
 
 /// A wire, from an output of a UiNode, or a member of one, to an input of
@@ -91,7 +99,7 @@ pub struct UiNode {
 /// and the input by `SlotPath`, never by position: an index breaks as soon
 /// as the scene gains a pin, silently re-pointing every wire after it
 /// (`173-Editor Graph Preview.md`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct UiConnection {
     pub from: UiNodeIndex,
     pub from_output: SlotPath,
@@ -103,16 +111,34 @@ pub struct UiConnection {
     pub conversion: Option<Conversion>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Hash)]
 pub struct UiGraph {
     pub nodes: Vec<UiNode>,
     pub connections: Vec<UiConnection>,
-    /// What the graph produces. Only the UiNodes upstream of it are compiled.
-    pub root: UiNodeIndex,
 }
 
-/// Build the `DataGraph` for the sub-graph feeding `ui_graph.root`. UiNodes the
-/// root does not depend on are ignored rather than compiled and discarded.
+/// Where a graph's Input UiNodes take what they give from.
+enum InputsFrom {
+    /// The graph's parameters, by input id: a graph placed in another.
+    Parameters(BTreeMap<SlotId, OutputPin<TypedAtConstruction>>),
+    /// Their defaults: a graph shown on its own.
+    Defaults,
+}
+
+/// What lowering some UiNodes built: the graph, the outputs of each UiNode
+/// built, and the warnings of the UiNodes' scenes and wires.
+struct Lowered {
+    graph: DataGraph,
+    producers: HashMap<UiNodeIndex, OutputPins>,
+    warnings: Vec<Error>,
+}
+
+/// The `DataGraph` of `ui_graph` as a scene, compiled for `bound`: a
+/// parameter per input of its interface (`graph_interface`), in order, read
+/// by its Input UiNode; an output per output, what is wired into its Output
+/// UiNode. UiNodes no output depends on are ignored rather than compiled and
+/// discarded. A user error for a graph with no Output UiNode, or one with
+/// nothing wired into it.
 ///
 /// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
@@ -121,15 +147,96 @@ pub struct UiGraph {
 /// Also what each UiNode's scene loaded differently from what it asked for.
 /// Every error and warning of a UiNode, here or in the compile, carries the
 /// UiNode's `AuthoredId`, for a UI to point at it.
-pub fn build_data_graph(
+pub fn build_scene_graph(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
+    bound: &BoundSlots,
 ) -> Result<(DataGraph, Vec<Error>)> {
+    let interface = graph_interface(ui_graph, scenes)?;
+    let mut graph = DataGraph::new();
+    // Its inherited roles too, first, in the interface's order: what a call
+    // passes them by.
+    let (parameters, _) = graph.declare_parameters(&interface.inputs, &bound.types)?;
+    let parameters = interface
+        .positional_inputs()
+        .map(|input| input.contract.id.clone())
+        .zip(parameters)
+        .collect();
+    let outputs: BTreeMap<&SlotId, UiNodeIndex> = ui_graph
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, node)| match &node.kind {
+            UiNodeKind::Output(output) => Some((&output.id, UiNodeIndex(index))),
+            UiNodeKind::Scene(_) | UiNodeKind::Input(_) => None,
+        })
+        .collect();
+    if outputs.is_empty() {
+        return Err(user_error!("the scene has no Output node")
+            .fix("add an Output node, and wire what the scene makes into it"));
+    }
+    let wanted: Vec<UiNodeIndex> = outputs.values().copied().collect();
+    let mut lowered = lower(
+        ui_graph,
+        scenes,
+        &wanted,
+        graph,
+        &InputsFrom::Parameters(parameters),
+    )?;
+    for output in &interface.outputs {
+        let index = outputs.get(&output.contract.id).with_internal_context(|| {
+            format!("no Output node declares '{}'", output.contract.id)
+        })?;
+        let producer = lowered
+            .producers
+            .get(index)
+            .internal_context("an Output node was not built")?
+            .output_pin()?;
+        lowered
+            .graph
+            .add_output(output.contract.id.as_str(), producer);
+    }
+    Ok((lowered.graph, lowered.warnings))
+}
+
+/// The `DataGraph` showing what the UiNode `previewed` of `ui_graph` gives,
+/// its Input UiNodes at their defaults: the graph shown on its own. Only
+/// what `previewed` depends on is built. As [`build_scene_graph`] otherwise.
+pub fn build_preview_graph(
+    ui_graph: &UiGraph,
+    previewed: UiNodeIndex,
+    scenes: &CallableScenes,
+) -> Result<(DataGraph, Vec<Error>)> {
+    let mut lowered = lower(
+        ui_graph,
+        scenes,
+        &[previewed],
+        DataGraph::new(),
+        &InputsFrom::Defaults,
+    )?;
+    // TODO(Editor) the previewed UiNode's only output is what the graph
+    // outputs: a scene of several outputs can be placed, but not previewed.
+    let output = lowered
+        .producers
+        .get(&previewed)
+        .internal_context("the previewed node was not built")?
+        .output_pin()?;
+    lowered.graph.set_output(output);
+    Ok((lowered.graph, lowered.warnings))
+}
+
+/// The UiNodes `wanted` depend on, built into `graph`, producers first.
+fn lower(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    wanted: &[UiNodeIndex],
+    mut graph: DataGraph,
+    inputs: &InputsFrom,
+) -> Result<Lowered> {
     // Dependency-first, so a UiNode's producers already have an address by the
     // time it is added: a `DataGraph` child may only reference earlier children.
-    let order = upstream_of_root(ui_graph)?;
+    let order = upstream_of(ui_graph, wanted)?;
 
-    let mut graph = DataGraph::new();
     let mut producers: HashMap<UiNodeIndex, OutputPins> = HashMap::new();
     let mut warnings = Vec::new();
     for index in order {
@@ -139,33 +246,152 @@ pub fn build_data_graph(
                 .attach(node.authored_id),
             Err(_) => error.context("the node '?'"),
         };
-        let node_warnings = place_ui_node(ui_graph, scenes, &mut graph, &mut producers, index)
-            .map_err(|error| at_node(error.context("building it")))?;
+        let node_warnings =
+            place_ui_node(ui_graph, scenes, &mut graph, &mut producers, index, inputs)
+                .map_err(|error| at_node(error.context("building it")))?;
         warnings.extend(node_warnings.into_iter().map(at_node));
     }
-
-    // TODO(Editor) the root's only output is what the graph outputs: a scene
-    // of several outputs can be placed, but not previewed.
-    let root = producers
-        .get(&ui_graph.root)
-        .internal_context("the graph has no output node")?
-        .output_pin()?;
-    graph.set_output(root);
-    Ok((graph, warnings))
+    Ok(Lowered {
+        graph,
+        producers,
+        warnings,
+    })
 }
 
-/// One UiNode into the graph, its inputs wired or filled in, and its scene's
-/// interface warnings.
+/// One UiNode into the graph, its outputs recorded in `producers`, and its
+/// warnings.
 fn place_ui_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
     producers: &mut HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
+    inputs: &InputsFrom,
 ) -> Result<Vec<Error>> {
     let ui_node = node_at(ui_graph, index)?;
-    let scene = scenes.get(ui_node.scene)?;
-    // No UiNode name in these errors: `build_data_graph` adds it.
+    let (outputs, warnings) = match &ui_node.kind {
+        UiNodeKind::Scene(scene_node) => place_scene(
+            ui_graph, scenes, graph, producers, index, ui_node, scene_node,
+        )?,
+        UiNodeKind::Input(input) => {
+            let producer = match inputs {
+                InputsFrom::Parameters(parameters) => parameters
+                    .get(&input.id)
+                    .cloned()
+                    .with_internal_context(|| {
+                        format!("the input '{}' has no parameter", input.id)
+                    })?,
+                InputsFrom::Defaults => input_default(graph, ui_node, input)?,
+            };
+            (
+                OutputPins::new(vec![(PIN.to_owned(), producer)]),
+                Vec::new(),
+            )
+        }
+        UiNodeKind::Output(output) => {
+            place_output(ui_graph, scenes, graph, producers, index, output)?
+        }
+    };
+    producers.insert(index, outputs);
+    Ok(warnings)
+}
+
+/// What `input` gives with nothing to feed it: its default, as a pin left
+/// unwired takes it - an image black, a value a blackboard variable of its
+/// default, scoped by its UiNode's label.
+fn input_default(
+    graph: &mut DataGraph,
+    ui_node: &UiNode,
+    input: &InputDeclaration,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    if input.slot_type.is_image() {
+        let size = graph.render_size();
+        return Ok(flat_color_image(graph, size, ColorValue::BLACK).into_output_pin());
+    }
+    let metadata = input.editing_spec.as_ref().ok_or_else(|| {
+        user_error!("the input '{}' has no default value", input.label)
+            .fix("set its default in the Inspector")
+    })?;
+    let variable = DtnVariableDyn::declared(
+        variable_id_of_unwired_pin(&ui_node.instance_label, &input.label, PIN),
+        DataType::Slot(input.slot_type.clone()),
+        NamedVariable {
+            name: input.label.clone(),
+            value: metadata.with_default_value(),
+        },
+    );
+    Ok(graph.add_node(variable).into_output_pin())
+}
+
+/// What the Output UiNode at `index`, declaring `output`, gives: what is
+/// wired into it, plugged as a wire into an input of its type is. A user
+/// error when nothing is.
+fn place_output(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    graph: &mut DataGraph,
+    producers: &HashMap<UiNodeIndex, OutputPins>,
+    index: UiNodeIndex,
+    output: &OutputDeclaration,
+) -> Result<(OutputPins, Vec<Error>)> {
+    let wired = wires_into(ui_graph, scenes, graph, producers, index)?;
+    let path = SlotPath::of_slot(SlotId::new(PIN)?);
+    let Some(wire) = wired.get(&path) else {
+        return Err(
+            user_error!("nothing is wired into the output '{}'", output.label)
+                .fix("wire what the scene gives into it, or delete it"),
+        );
+    };
+    let interface = interface_of(&node_at(ui_graph, index)?.kind, scenes)?;
+    let accepts = match output.slot_type.as_simple() {
+        Some(simple) if simple.shape() == Shape::Image => {
+            Some(Accepts::only(float_encoding(simple)?))
+        }
+        _ => None,
+    };
+    let target = Target {
+        slot_type: &output.slot_type,
+        contract: interface.input_contract_at(&path),
+        accepts,
+    };
+    let (mut producer, warning) = converted_producer(graph, wire, &target, &path)?;
+    // A value of a subtype plugs as it is, the compiler converting it where
+    // an input reads it: none reads a graph's output, so it is converted
+    // here, to the type the output declares. An image of a subtype is
+    // returned as it is: it carries its encoding.
+    let declared = DataType::Slot(output.slot_type.clone());
+    if !output.slot_type.is_image() && producer.data_type() != declared {
+        producer = convert_implicitly(graph, producer, declared)?;
+    }
+    Ok((
+        OutputPins::new(vec![(PIN.to_owned(), producer)]),
+        warning.into_iter().collect(),
+    ))
+}
+
+/// The pins of a UiNode of `kind`: those of the scene it places, or its own.
+fn interface_of<'a>(kind: &UiNodeKind, scenes: &'a CallableScenes) -> Result<Cow<'a, Interface>> {
+    match kind.scene() {
+        Some(scene) => Ok(Cow::Borrowed(scenes.get(scene)?.interface()?.as_ref())),
+        None => Ok(Cow::Owned(kind.own_interface().internal_context(
+            "a node placing no scene has pins of its own",
+        )??)),
+    }
+}
+
+/// The UiNode at `index`, placing `scene_node`, into the graph, its inputs
+/// wired or filled in: its outputs, and its scene's interface warnings.
+fn place_scene(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    graph: &mut DataGraph,
+    producers: &HashMap<UiNodeIndex, OutputPins>,
+    index: UiNodeIndex,
+    ui_node: &UiNode,
+    scene_node: &SceneNode,
+) -> Result<(OutputPins, Vec<Error>)> {
+    let scene = scenes.get(scene_node.scene)?;
+    // No UiNode name in these errors: `lower` adds it.
     let wired = wires_into(ui_graph, scenes, graph, producers, index)?;
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
@@ -174,7 +400,7 @@ fn place_ui_node(
         let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
         wire.producer.data_type().as_slot().cloned()
     })?;
-    let bound = bound_slots_of(scenes, ui_node, interface, &placement)?;
+    let bound = bound_slots_of(scenes, scene_node, interface, &placement)?;
     let (mut node, mut warnings) =
         scene.place(&ui_node.instance_label, &bound, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
@@ -200,20 +426,20 @@ fn place_ui_node(
         warnings.extend(connect_and_plug(graph, &mut node, &wiring)?);
         graph.add_node(node)
     };
-    producers.insert(index, outputs);
-    Ok(warnings)
+    Ok((outputs, warnings))
 }
 
-/// What `ui_node`, placing a scene of `interface` as `placement` says, binds
-/// it to: its types, and the scene picked for each of its function slots.
+/// What `scene_node`, placing a scene of `interface` as `placement` says,
+/// binds it to: its types, and the scene picked for each of its function
+/// slots.
 fn bound_slots_of(
     scenes: &CallableScenes,
-    ui_node: &UiNode,
+    scene_node: &SceneNode,
     interface: &Interface,
     placement: &Placement,
 ) -> Result<BoundSlots> {
     Ok(BoundSlots {
-        functions: picked_functions(scenes, &ui_node.picks, interface, &placement.bound_types)?,
+        functions: picked_functions(scenes, &scene_node.picks, interface, &placement.bound_types)?,
         types: placement.bound_types.clone(),
     })
 }
@@ -275,21 +501,21 @@ fn connect_and_plug(
 /// What a wire into a UiNode carries: its producer, what the output it
 /// comes from declares, and the conversion chosen on it.
 #[derive(Debug, Clone)]
-struct Wire<'a> {
+struct Wire {
     producer: OutputPin<TypedAtConstruction>,
-    from_contract: Option<&'a OutputSlotContract>,
+    from_contract: Option<OutputSlotContract>,
     conversion: Option<Conversion>,
 }
 
 /// What each wire into the UiNode at `index` carries, by the input or member
 /// it plugs into.
-fn wires_into<'a>(
+fn wires_into(
     ui_graph: &UiGraph,
-    scenes: &'a CallableScenes,
+    scenes: &CallableScenes,
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
-) -> Result<BTreeMap<SlotPath, Wire<'a>>> {
+) -> Result<BTreeMap<SlotPath, Wire>> {
     let mut wired = BTreeMap::new();
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         let outputs = producers
@@ -297,14 +523,14 @@ fn wires_into<'a>(
             .internal_context("it is fed by a node that has not been built yet")?;
         let producer = output_at(graph, outputs, &connection.from_output)
             .with_context(|| format!("reading the wire into '{}'", connection.to_input))?;
-        let from_interface = scenes
-            .get(node_at(ui_graph, connection.from)?.scene)?
-            .interface()?;
+        let from_interface = interface_of(&node_at(ui_graph, connection.from)?.kind, scenes)?;
         wired.insert(
             connection.to_input.clone(),
             Wire {
                 producer,
-                from_contract: from_interface.output_contract_at(&connection.from_output),
+                from_contract: from_interface
+                    .output_contract_at(&connection.from_output)
+                    .cloned(),
                 conversion: connection.conversion,
             },
         );
@@ -396,7 +622,7 @@ struct Wiring<'a> {
     /// Its scene's: what each input and member declares of the values it
     /// takes.
     interface: &'a Interface,
-    wired: &'a BTreeMap<SlotPath, Wire<'a>>,
+    wired: &'a BTreeMap<SlotPath, Wire>,
     composed: &'a BTreeSet<SlotPath>,
 }
 
@@ -434,7 +660,7 @@ fn converted_producer(
     if !matches!(to_simple.shape(), Shape::Single | Shape::Image) {
         return unchanged;
     }
-    let from = PlugEnd::of_output(&from_type, wire.from_contract);
+    let from = PlugEnd::of_output(&from_type, wire.from_contract.as_ref());
     let to = PlugTo::of_input(target.slot_type, target.contract);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
@@ -487,7 +713,7 @@ fn converted_image(
         .and_then(|listed| listed.first().copied());
     let encoding = match listed {
         Some(encoding) => encoding,
-        None => working_encoding(to_simple)?,
+        None => float_encoding(to_simple)?,
     };
     let encoding = graph.add_node(DtnConstant::new(ImageEncodingValue(encoding)));
     let mut converted = DtnConvertImage::new();
@@ -499,26 +725,6 @@ fn converted_image(
     converted.reading = conversion.reading;
     converted.output_type = to_simple.clone();
     Ok(graph.add_node(converted))
-}
-
-/// A float encoding of an image of `simple`, in linear light: what a
-/// conversion writes where its reader lists nothing.
-fn working_encoding(simple: &SimpleType) -> Result<Encoding> {
-    let alpha = if simple.wrappers().with_alpha {
-        AlphaEncoding::Premultiplied
-    } else {
-        AlphaEncoding::Opaque
-    };
-    match simple.kind() {
-        kind @ (TypeKind::Color | TypeKind::SdrColor) => {
-            Encoding::color(kind, ColorSpace::LinearSrgb, alpha, NormalizedWidth::F16)
-        }
-        TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
-        TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
-        kind => Err(unsupported_error!(
-            "a wire's conversion into an image of {kind:?}"
-        )),
-    }
 }
 
 /// The Bundle at `path`, composed from its members: each from the wire into
@@ -693,10 +899,10 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
         .with_internal_context(|| format!("no node at index {}", index.0))
 }
 
-/// The UiNodes `root` depends on, dependency-first (a post-order walk up the
-/// wires). Errors on a cycle, which a `DataGraph` cannot express.
-fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
-    let (order, cycle_at) = utils::producers_first([ui_graph.root], |index| {
+/// The UiNodes `wanted` depend on, dependency-first (a post-order walk up
+/// the wires). Errors on a cycle, which a `DataGraph` cannot express.
+fn upstream_of(ui_graph: &UiGraph, wanted: &[UiNodeIndex]) -> Result<Vec<UiNodeIndex>> {
+    let (order, cycle_at) = utils::producers_first(wanted.iter().copied(), |index| {
         ui_graph
             .connections
             .iter()
@@ -821,14 +1027,28 @@ void main() {
         scenes
     }
 
+    /// A graph, and the UiNode of it shown.
+    struct Previewed {
+        graph: UiGraph,
+        root: UiNodeIndex,
+    }
+
+    /// `previewed` built as the preview shows it.
+    fn build(previewed: &Previewed, scenes: &CallableScenes) -> Result<(DataGraph, Vec<Error>)> {
+        build_preview_graph(&previewed.graph, previewed.root, scenes)
+    }
+
     fn ui_node(scene: SceneId, instance_label: &str) -> UiNode {
+        ui_node_of(UiNodeKind::Scene(SceneNode::new(scene)), instance_label)
+    }
+
+    fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         UiNode {
             instance_label: instance_label.into(),
             authored_id: AuthoredId(utils::stable_hash(instance_label)),
-            scene,
+            kind,
             update_rate: UpdateRate::EveryFrame,
             split_inputs: BTreeSet::new(),
-            picks: BTreeMap::new(),
         }
     }
 
@@ -856,12 +1076,12 @@ void main() {
     /// The graph is only worth anything if it reaches an executable module, so
     /// every case goes all the way through the compiler rather than inspecting
     /// the `DataGraph` (whose shape nobody depends on).
-    fn compile(ui_graph: &UiGraph) -> Result<()> {
+    fn compile(ui_graph: &Previewed) -> Result<()> {
         compile_against(ui_graph, &scenes())?;
         Ok(())
     }
 
-    fn compile_against(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Module> {
+    fn compile_against(ui_graph: &Previewed, scenes: &CallableScenes) -> Result<Module> {
         Ok(compile_with_warnings(ui_graph, scenes)?.0)
     }
 
@@ -869,10 +1089,15 @@ void main() {
     /// with the stack naga needs. Also the warnings of the build and of the
     /// compile.
     fn compile_with_warnings(
-        ui_graph: &UiGraph,
+        ui_graph: &Previewed,
         scenes: &CallableScenes,
     ) -> Result<(Module, Vec<Error>)> {
-        let (graph, mut warnings) = build_data_graph(ui_graph, scenes)?;
+        let (graph, warnings) = build(ui_graph, scenes)?;
+        compile_graph(graph, warnings)
+    }
+
+    /// `graph` compiled as the app compiles it, `warnings` the build's.
+    fn compile_graph(graph: DataGraph, mut warnings: Vec<Error>) -> Result<(Module, Vec<Error>)> {
         let tasks = Tasks::new(Config {
             worker_stack_size: Some(NAGA_STACK_SIZE),
             ..Config::default()
@@ -888,9 +1113,11 @@ void main() {
 
     #[test]
     fn single_generator_compiles() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(GENERATOR_ID, "generator")],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(GENERATOR_ID, "generator")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         compile(&ui_graph).unwrap();
@@ -902,21 +1129,26 @@ void main() {
     /// see `Node Identity.md`.
     #[test]
     fn two_placements_of_the_same_scene_compile() {
-        let ui_graph = UiGraph {
-            nodes: vec![
-                ui_node(GENERATOR_ID, "generator 1"),
-                ui_node(POST_ID, "post"),
-                ui_node(GENERATOR_ID, "generator 2"),
-            ],
-            connections: vec![wire(0, 1, "input_image")],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![
+                    ui_node(GENERATOR_ID, "generator 1"),
+                    ui_node(POST_ID, "post"),
+                    ui_node(GENERATOR_ID, "generator 2"),
+                ],
+                connections: vec![wire(0, 1, "input_image")],
+            },
             root: UiNodeIndex(1),
         };
         // UiNode 2 is not upstream of the root, so it must not even be built -
         // but the two labels are what keeps the first two from colliding.
         compile(&ui_graph).unwrap();
 
-        let both_upstream = UiGraph {
-            connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
+        let both_upstream = Previewed {
+            graph: UiGraph {
+                connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
+                ..ui_graph.graph
+            },
             ..ui_graph
         };
         compile(&both_upstream).unwrap();
@@ -924,13 +1156,15 @@ void main() {
 
     #[test]
     fn two_instances_sharing_a_label_are_rejected() {
-        let ui_graph = UiGraph {
-            nodes: vec![
-                ui_node(GENERATOR_ID, "same"),
-                ui_node(POST_ID, "post"),
-                ui_node(GENERATOR_ID, "same"),
-            ],
-            connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![
+                    ui_node(GENERATOR_ID, "same"),
+                    ui_node(POST_ID, "post"),
+                    ui_node(GENERATOR_ID, "same"),
+                ],
+                connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
+            },
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -940,9 +1174,11 @@ void main() {
     /// own is a valid graph rather than a compile error.
     #[test]
     fn unwired_post_process_compiles() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(POST_ID, "post")],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(POST_ID, "post")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         compile(&ui_graph).unwrap();
@@ -954,14 +1190,18 @@ void main() {
     #[test]
     fn two_placements_of_a_stateful_scene_call_one_function() {
         let scenes = scenes();
-        let alone = UiGraph {
-            nodes: vec![ui_node(TRAIL_ID, "trail")],
-            connections: vec![],
+        let alone = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(TRAIL_ID, "trail")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
-        let twice = UiGraph {
-            nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
-            connections: vec![wire(0, 1, "input_image")],
+        let twice = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
+                connections: vec![wire(0, 1, "input_image")],
+            },
             root: UiNodeIndex(1),
         };
         let function_count = |ui_graph| {
@@ -983,9 +1223,11 @@ void main() {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
             let mut scenes = CallableScenes::new();
             scenes.insert(CallableScene::from_source(TRAIL_ID, name, 0, isf));
-            let ui_graph = UiGraph {
-                nodes: vec![ui_node(TRAIL_ID, "trail")],
-                connections: vec![],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![ui_node(TRAIL_ID, "trail")],
+                    connections: vec![],
+                },
                 root: UiNodeIndex(0),
             };
             let module = compile_against(&ui_graph, &scenes).unwrap();
@@ -1004,9 +1246,11 @@ void main() {
     #[test]
     fn a_scene_compiles_once_across_builds() {
         let scenes = scenes();
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(GENERATOR_ID, "generator")],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(GENERATOR_ID, "generator")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         let module = || {
@@ -1029,24 +1273,28 @@ void main() {
     /// though the scenes compile together.
     #[test]
     fn a_scene_that_does_not_compile_points_at_its_node() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
-            connections: vec![wire(1, 0, "input_image")],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
+                connections: vec![wire(1, 0, "input_image")],
+            },
             root: UiNodeIndex(0),
         };
         let error = compile_against(&ui_graph, &scenes()).unwrap_err();
         assert_eq!(
             error.find::<AuthoredId>(),
-            Some(&ui_graph.nodes[1].authored_id)
+            Some(&ui_graph.graph.nodes[1].authored_id)
         );
     }
 
     /// A scene that compiles degraded warns on the UiNode placing it.
     #[test]
     fn a_scene_s_warning_points_at_its_node() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(READS_EARLY_ID, "reads early")],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(READS_EARLY_ID, "reads early")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         let (_, warnings) = compile_with_warnings(&ui_graph, &scenes()).unwrap();
@@ -1055,15 +1303,17 @@ void main() {
         };
         assert_eq!(
             warning.find::<AuthoredId>(),
-            Some(&ui_graph.nodes[0].authored_id)
+            Some(&ui_graph.graph.nodes[0].authored_id)
         );
     }
 
     #[test]
     fn unknown_scene_is_an_error() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(MISSING_ID, "missing")],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(MISSING_ID, "missing")],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
@@ -1071,9 +1321,11 @@ void main() {
 
     #[test]
     fn unknown_input_name_is_an_error() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
-            connections: vec![wire(0, 1, "nope")],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
+                connections: vec![wire(0, 1, "nope")],
+            },
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -1081,9 +1333,11 @@ void main() {
 
     #[test]
     fn a_cycle_is_an_error() {
-        let ui_graph = UiGraph {
-            nodes: vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
-            connections: vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
+                connections: vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
+            },
             root: UiNodeIndex(1),
         };
         assert!(compile(&ui_graph).is_err());
@@ -1091,9 +1345,11 @@ void main() {
 
     #[test]
     fn a_dangling_root_is_an_error() {
-        let ui_graph = UiGraph {
-            nodes: vec![],
-            connections: vec![],
+        let ui_graph = Previewed {
+            graph: UiGraph {
+                nodes: vec![],
+                connections: vec![],
+            },
             root: UiNodeIndex(0),
         };
         assert!(compile(&ui_graph).is_err());
@@ -1159,14 +1415,6 @@ void main() {
         const TAKES_LEVEL_ID: SceneId = SceneId::from_raw(21);
 
         impl SceneFormat for NumberScene {
-            fn recognizes(_: &Path) -> bool {
-                false
-            }
-
-            fn read(_: &Path) -> Result<Self> {
-                unimplemented!("a test scene has no file")
-            }
-
             fn interface(&self) -> Result<(Interface, Vec<Error>)> {
                 let interface = match self {
                     NumberScene::Pair => Interface {
@@ -1414,14 +1662,17 @@ void main() {
 
         /// Rows of a number `x` and an integer `n` into Call on each row,
         /// `picked` for its function.
-        fn rows_on_each_row(picked: Option<SceneId>) -> UiGraph {
-            let mut on_each_row = ui_node(ON_EACH_ROW_ID, "on each row");
+        fn rows_on_each_row(picked: Option<SceneId>) -> Previewed {
+            let mut on_each_row = SceneNode::new(ON_EACH_ROW_ID);
             on_each_row
                 .picks
                 .extend(picked.map(|picked| (id("function"), picked)));
-            UiGraph {
-                nodes: vec![ui_node(ROWS_ID, "rows"), on_each_row],
-                connections: vec![connection(0, "rows", 1, "table")],
+            let on_each_row = ui_node_of(UiNodeKind::Scene(on_each_row), "on each row");
+            Previewed {
+                graph: UiGraph {
+                    nodes: vec![ui_node(ROWS_ID, "rows"), on_each_row],
+                    connections: vec![connection(0, "rows", 1, "table")],
+                },
                 root: UiNodeIndex(1),
             }
         }
@@ -1447,11 +1698,11 @@ void main() {
         fn a_missing_gone_or_misfit_pick_is_an_error_on_its_ui_node() {
             for picked in [None, Some(MISSING_ID), Some(DOUBLE_Z_ID), Some(PAIR_ID)] {
                 let ui_graph = rows_on_each_row(picked);
-                let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+                let error = build(&ui_graph, &number_scenes()).unwrap_err();
                 assert_eq!(error.kind(), utils::ErrorKind::User, "{picked:?}");
                 assert_eq!(
                     error.find::<AuthoredId>(),
-                    Some(&ui_graph.nodes[1].authored_id),
+                    Some(&ui_graph.graph.nodes[1].authored_id),
                     "{picked:?}"
                 );
             }
@@ -1462,7 +1713,7 @@ void main() {
 
         /// `graph` compiled: its entry function, and each call in it, by
         /// the label of the UiNode placing it.
-        fn calls(ui_graph: &UiGraph) -> Result<(Arc<Function>, CallsByLabel)> {
+        fn calls(ui_graph: &Previewed) -> Result<(Arc<Function>, CallsByLabel)> {
             let module = compile_against(ui_graph, &number_scenes())?;
             let function = module.entry_function().clone();
             let calls = function
@@ -1496,20 +1747,22 @@ void main() {
         /// first rows, the Table comes out of the type it went in.
         #[test]
         fn a_generic_input_is_bound_through_a_chain_of_ui_nodes() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(FIRST_ROWS_ID, "first"),
-                    ui_node(FIRST_ROWS_ID, "second"),
-                ],
-                connections: vec![
-                    connection(0, "rows", 1, "table"),
-                    connection(1, "kept", 2, "table"),
-                ],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(FIRST_ROWS_ID, "first"),
+                        ui_node(FIRST_ROWS_ID, "second"),
+                    ],
+                    connections: vec![
+                        connection(0, "rows", 1, "table"),
+                        connection(1, "kept", 2, "table"),
+                    ],
+                },
                 root: UiNodeIndex(2),
             };
             let scenes = number_scenes();
-            let (graph, _) = build_data_graph(&ui_graph, &scenes).unwrap();
+            let (graph, _) = build(&ui_graph, &scenes).unwrap();
             let rows_type = scenes.interface(ROWS_ID).unwrap().outputs[0]
                 .contract
                 .slot_type();
@@ -1521,7 +1774,7 @@ void main() {
         }
 
         /// The calls per row of a compiled graph's entry function, in order.
-        fn per_row_ops(ui_graph: &UiGraph) -> Result<Vec<OpForEachRow>> {
+        fn per_row_ops(ui_graph: &Previewed) -> Result<Vec<OpForEachRow>> {
             let module = compile_against(ui_graph, &number_scenes())?;
             Ok(module
                 .entry_function()
@@ -1539,15 +1792,17 @@ void main() {
         /// is a column, one number per row.
         #[test]
         fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(TAKES_NUMBER_ID, "takes number"),
-                ],
-                connections: vec![connection(0, "rows", 1, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(TAKES_NUMBER_ID, "takes number"),
+                    ],
+                    connections: vec![connection(0, "rows", 1, "x")],
+                },
                 root: UiNodeIndex(1),
             };
-            let (graph, _) = build_data_graph(&ui_graph, &number_scenes()).unwrap();
+            let (graph, _) = build(&ui_graph, &number_scenes()).unwrap();
             let [output] = &graph.output_pin_specs()[..] else {
                 panic!("the graph has one output");
             };
@@ -1556,22 +1811,24 @@ void main() {
                 panic!("one UiNode is applied to every row");
             };
             assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
-            assert_eq!(per_row.placed_by, Some(ui_graph.nodes[1].authored_id));
+            assert_eq!(per_row.placed_by, Some(ui_graph.graph.nodes[1].authored_id));
         }
 
         /// The input wired one value gives it to every row.
         #[test]
         fn an_input_wired_one_value_is_shared_by_every_row() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes number and factor"),
-                ],
-                connections: vec![
-                    connection(0, "rows", 2, "x"),
-                    connection(1, "n", 2, "factor"),
-                ],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes number and factor"),
+                    ],
+                    connections: vec![
+                        connection(0, "rows", 2, "x"),
+                        connection(1, "n", 2, "factor"),
+                    ],
+                },
                 root: UiNodeIndex(2),
             };
             let [per_row] = &per_row_ops(&ui_graph).unwrap()[..] else {
@@ -1588,12 +1845,14 @@ void main() {
         /// when it is not applied per row.
         #[test]
         fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_variable() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-                ],
-                connections: vec![connection(0, "rows", 1, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                    ],
+                    connections: vec![connection(0, "rows", 1, "x")],
+                },
                 root: UiNodeIndex(1),
             };
             let module = compile_against(&ui_graph, &number_scenes()).unwrap();
@@ -1611,13 +1870,15 @@ void main() {
         /// next UiNode taking one value to every row in turn.
         #[test]
         fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(TAKES_NUMBER_ID, "first"),
-                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "second"),
-                ],
-                connections: vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(TAKES_NUMBER_ID, "first"),
+                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "second"),
+                    ],
+                    connections: vec![connection(0, "rows", 1, "x"), connection(1, "out", 2, "x")],
+                },
                 root: UiNodeIndex(2),
             };
             assert_eq!(per_row_ops(&ui_graph).unwrap().len(), 2);
@@ -1628,54 +1889,62 @@ void main() {
         #[test]
         fn a_table_with_no_column_for_the_input_is_an_error() {
             for input in ["factor", "x"] {
-                let ui_graph = UiGraph {
-                    nodes: vec![
-                        ui_node(ROWS_ID, "rows"),
-                        ui_node(FIRST_ROWS_ID, "first"),
-                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-                    ],
-                    connections: vec![
-                        connection(0, "rows", 1, "table"),
-                        connection(1, "kept.n", 2, input),
-                    ],
+                let ui_graph = Previewed {
+                    graph: UiGraph {
+                        nodes: vec![
+                            ui_node(ROWS_ID, "rows"),
+                            ui_node(FIRST_ROWS_ID, "first"),
+                            ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                        ],
+                        connections: vec![
+                            connection(0, "rows", 1, "table"),
+                            connection(1, "kept.n", 2, input),
+                        ],
+                    },
                     root: UiNodeIndex(2),
                 };
-                let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+                let error = build(&ui_graph, &number_scenes()).unwrap_err();
                 assert_eq!(error.kind(), utils::ErrorKind::User, "{input}");
             }
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(ROWS_ID, "rows"),
-                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
-                ],
-                connections: vec![connection(0, "rows", 1, "factor")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(ROWS_ID, "rows"),
+                        ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                    ],
+                    connections: vec![connection(0, "rows", 1, "factor")],
+                },
                 root: UiNodeIndex(1),
             };
-            let error = build_data_graph(&ui_graph, &number_scenes()).unwrap_err();
+            let error = build(&ui_graph, &number_scenes()).unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
         }
 
         /// A generic input wired nothing has no type to be bound to.
         #[test]
         fn a_generic_input_wired_nothing_is_an_error() {
-            let ui_graph = UiGraph {
-                nodes: vec![ui_node(FIRST_ROWS_ID, "first")],
-                connections: vec![],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![ui_node(FIRST_ROWS_ID, "first")],
+                    connections: vec![],
+                },
                 root: UiNodeIndex(0),
             };
-            assert!(build_data_graph(&ui_graph, &number_scenes()).is_err());
+            assert!(build(&ui_graph, &number_scenes()).is_err());
         }
 
         /// A wire from the member `a` of a split output reads that member's
         /// output of the call alone.
         #[test]
         fn a_wire_from_an_output_member_reads_that_member_alone() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(PAIR_ID, "pair"),
-                    ui_node(TAKES_NUMBER_ID, "takes number"),
-                ],
-                connections: vec![connection(0, "pair.a", 1, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(PAIR_ID, "pair"),
+                        ui_node(TAKES_NUMBER_ID, "takes number"),
+                    ],
+                    connections: vec![connection(0, "pair.a", 1, "x")],
+                },
                 root: UiNodeIndex(1),
             };
             let (_, calls) = calls(&ui_graph).unwrap();
@@ -1684,7 +1953,7 @@ void main() {
         }
 
         /// The conversion op feeding the argument of the call `label`.
-        fn conversion_into(ui_graph: &UiGraph, label: &str) -> OpConvert {
+        fn conversion_into(ui_graph: &Previewed, label: &str) -> OpConvert {
             let (function, calls) = calls(ui_graph).unwrap();
             let Operand::Op { op, .. } = arguments(&calls[label].1)[0] else {
                 panic!("the argument is an op's output");
@@ -1699,12 +1968,14 @@ void main() {
         /// the compiled graph widens it explicitly.
         #[test]
         fn an_integer_wired_into_a_number_input_is_widened() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(PAIR_ID, "pair"),
-                    ui_node(TAKES_NUMBER_ID, "takes number"),
-                ],
-                connections: vec![connection(0, "pair.b", 1, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(PAIR_ID, "pair"),
+                        ui_node(TAKES_NUMBER_ID, "takes number"),
+                    ],
+                    connections: vec![connection(0, "pair.b", 1, "x")],
+                },
                 root: UiNodeIndex(1),
             };
             let widened = conversion_into(&ui_graph, "takes number");
@@ -1712,15 +1983,17 @@ void main() {
             assert_eq!(widened.to, DataType::NUMBER);
         }
 
-        fn number_into_level(conversion: Option<Conversion>) -> UiGraph {
+        fn number_into_level(conversion: Option<Conversion>) -> Previewed {
             let mut wire = connection(0, "n", 1, "level");
             wire.conversion = conversion;
-            UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(TAKES_LEVEL_ID, "takes level"),
-                ],
-                connections: vec![wire],
+            Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(TAKES_LEVEL_ID, "takes level"),
+                    ],
+                    connections: vec![wire],
+                },
                 root: UiNodeIndex(1),
             }
         }
@@ -1778,15 +2051,17 @@ void main() {
                 0,
                 generator,
             ));
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(GENERATOR_ID, "generator"),
-                    ui_node(TAKES_NUMBER_ID, "takes number"),
-                ],
-                connections: vec![wire(0, 1, "x")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(GENERATOR_ID, "generator"),
+                        ui_node(TAKES_NUMBER_ID, "takes number"),
+                    ],
+                    connections: vec![wire(0, 1, "x")],
+                },
                 root: UiNodeIndex(1),
             };
-            let Err(error) = build_data_graph(&ui_graph, &scenes) else {
+            let Err(error) = build(&ui_graph, &scenes) else {
                 panic!("an image does not plug into a number");
             };
             assert_eq!(error.kind(), utils::ErrorKind::User);
@@ -1798,16 +2073,18 @@ void main() {
         fn a_split_input_is_composed_from_the_wires_into_its_members() {
             let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
             takes_pair.split_inputs.insert(path("pair"));
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(PAIR_ID, "pair"),
-                    takes_pair,
-                ],
-                connections: vec![
-                    connection(0, "n", 2, "pair.a"),
-                    connection(1, "pair.b", 2, "pair.b"),
-                ],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(PAIR_ID, "pair"),
+                        takes_pair,
+                    ],
+                    connections: vec![
+                        connection(0, "n", 2, "pair.a"),
+                        connection(1, "pair.b", 2, "pair.b"),
+                    ],
+                },
                 root: UiNodeIndex(2),
             };
             let (_, calls) = calls(&ui_graph).unwrap();
@@ -1825,16 +2102,18 @@ void main() {
         fn the_rest_supplies_the_members_left_unwired() {
             let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
             takes_pair.split_inputs.insert(path("pair"));
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(PAIR_ID, "pair"),
-                    takes_pair,
-                ],
-                connections: vec![
-                    connection(0, "n", 2, "pair.a"),
-                    connection(1, "pair", 2, "pair"),
-                ],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(PAIR_ID, "pair"),
+                        takes_pair,
+                    ],
+                    connections: vec![
+                        connection(0, "n", 2, "pair.a"),
+                        connection(1, "pair", 2, "pair"),
+                    ],
+                },
                 root: UiNodeIndex(2),
             };
             let (_, calls) = calls(&ui_graph).unwrap();
@@ -1852,9 +2131,11 @@ void main() {
         fn an_unwired_value_member_is_plugged_with_a_variable() {
             let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
             takes_pair.split_inputs.insert(path("pair"));
-            let ui_graph = UiGraph {
-                nodes: vec![takes_pair],
-                connections: Vec::new(),
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![takes_pair],
+                    connections: Vec::new(),
+                },
                 root: UiNodeIndex(0),
             };
             let (function, calls) = calls(&ui_graph).unwrap();
@@ -1871,12 +2152,14 @@ void main() {
         /// member left unwired is plugged.
         #[test]
         fn a_wire_into_a_member_composes_its_input() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(TAKES_PAIR_ID, "takes pair"),
-                ],
-                connections: vec![connection(0, "n", 1, "pair.a")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(TAKES_PAIR_ID, "takes pair"),
+                    ],
+                    connections: vec![connection(0, "n", 1, "pair.a")],
+                },
                 root: UiNodeIndex(1),
             };
             let (_, calls) = calls(&ui_graph).unwrap();
@@ -1891,17 +2174,19 @@ void main() {
             let mut takes_nested = ui_node(TAKES_NESTED_ID, "takes nested");
             takes_nested.split_inputs.insert(path("nested"));
             takes_nested.split_inputs.insert(path("nested.pair"));
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(PAIR_ID, "pair"),
-                    takes_nested,
-                ],
-                connections: vec![
-                    connection(0, "n", 2, "nested.pair.a"),
-                    connection(1, "pair", 2, "nested.pair"),
-                    connection(0, "n", 2, "nested.c"),
-                ],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(PAIR_ID, "pair"),
+                        takes_nested,
+                    ],
+                    connections: vec![
+                        connection(0, "n", 2, "nested.pair.a"),
+                        connection(1, "pair", 2, "nested.pair"),
+                        connection(0, "n", 2, "nested.c"),
+                    ],
+                },
                 root: UiNodeIndex(2),
             };
             let (_, calls) = calls(&ui_graph).unwrap();
@@ -1920,9 +2205,11 @@ void main() {
             let mut takes_number = ui_node(TAKES_NUMBER_ID, "takes number");
             takes_number.split_inputs.insert(path("gone"));
             takes_number.split_inputs.insert(path("x"));
-            let ui_graph = UiGraph {
-                nodes: vec![takes_number],
-                connections: Vec::new(),
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![takes_number],
+                    connections: Vec::new(),
+                },
                 root: UiNodeIndex(0),
             };
             calls(&ui_graph).unwrap();
@@ -1932,15 +2219,232 @@ void main() {
         /// fix, as one into an input the UiNode does not have is.
         #[test]
         fn a_wire_into_a_missing_member_is_an_error() {
-            let ui_graph = UiGraph {
-                nodes: vec![
-                    ui_node(FIVE_ID, "five"),
-                    ui_node(TAKES_PAIR_ID, "takes pair"),
-                ],
-                connections: vec![connection(0, "n", 1, "pair.c")],
+            let ui_graph = Previewed {
+                graph: UiGraph {
+                    nodes: vec![
+                        ui_node(FIVE_ID, "five"),
+                        ui_node(TAKES_PAIR_ID, "takes pair"),
+                    ],
+                    connections: vec![connection(0, "n", 1, "pair.c")],
+                },
                 root: UiNodeIndex(1),
             };
             assert!(calls(&ui_graph).is_err());
+        }
+
+        /// Graphs as scenes: their Input and Output UiNodes are their
+        /// interface, and a graph places another.
+        mod graph_scenes {
+            use super::*;
+            use crate::{GraphScene, InputDeclaration, OutputDeclaration, PIN, graph_interface};
+            use slots::BoundTypes;
+            use slots::prelude::{NumberMetadata, ValueMetadata};
+
+            const CHILD_ID: SceneId = SceneId::from_raw(30);
+            const PREDICATE_ID: SceneId = SceneId::from_raw(31);
+            const FILTER_ID: SceneId = SceneId::from_raw(32);
+            const X_GREATER_THAN_Y_ID: SceneId = SceneId::from_raw(33);
+
+            fn number_input(label: &str, id: &str) -> UiNode {
+                let input = InputDeclaration {
+                    id: super::id(id),
+                    label: label.to_owned(),
+                    slot_type: SlotType::single(TypeKind::Number),
+                    editing_spec: Some(ValueMetadata::Number(NumberMetadata::default())),
+                };
+                ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
+            }
+
+            fn output(label: &str, kind: TypeKind) -> UiNode {
+                let output = OutputDeclaration {
+                    id: super::id(label),
+                    label: label.to_owned(),
+                    slot_type: SlotType::single(kind),
+                };
+                ui_node_of(UiNodeKind::Output(output), &format!("{label} output"))
+            }
+
+            /// A wire from the one pin of an Input UiNode, or into that of an
+            /// Output UiNode.
+            fn from_input(from: usize, to: usize, input: &str) -> UiConnection {
+                connection(from, PIN, to, input)
+            }
+
+            fn into_output(from: usize, output: &str, to: usize) -> UiConnection {
+                connection(from, output, to, PIN)
+            }
+
+            /// Takes a number `x`, which it gives on as `out`, through
+            /// Takes number.
+            fn child_graph() -> UiGraph {
+                UiGraph {
+                    nodes: vec![
+                        number_input("x", "x"),
+                        ui_node(TAKES_NUMBER_ID, "takes number"),
+                        output("out", TypeKind::Number),
+                    ],
+                    connections: vec![from_input(0, 1, "x"), into_output(1, "out", 2)],
+                }
+            }
+
+            fn with_scene(
+                mut scenes: CallableScenes,
+                id: SceneId,
+                graph: UiGraph,
+            ) -> CallableScenes {
+                let scene = GraphScene::new(graph, scenes.clone());
+                scenes.insert(CallableScene::from_source(id, "graph scene", 0, scene));
+                scenes
+            }
+
+            /// Its inputs and outputs, each sorted by label, keep their ids
+            /// when relabelled: a parent's wires name them by those.
+            #[test]
+            fn a_graph_declares_its_input_and_output_ui_nodes_sorted_by_label() {
+                let mut graph = UiGraph {
+                    nodes: vec![
+                        number_input("speed", "speed"),
+                        ui_node(FIVE_ID, "five"),
+                        number_input("amount", "amount"),
+                        output("out", TypeKind::Number),
+                    ],
+                    connections: Vec::new(),
+                };
+                let ids = |graph: &UiGraph| -> Vec<String> {
+                    graph_interface(graph, &number_scenes())
+                        .unwrap()
+                        .inputs
+                        .iter()
+                        .map(|input| input.contract.id.to_string())
+                        .collect()
+                };
+                assert_eq!(ids(&graph), ["amount", "speed"]);
+                let UiNodeKind::Input(speed) = &mut graph.nodes[0].kind else {
+                    panic!("the first UiNode is an Input");
+                };
+                speed.label = "a speed".to_owned();
+                assert_eq!(ids(&graph), ["speed", "amount"]);
+                let interface = graph_interface(&graph, &number_scenes()).unwrap();
+                assert_eq!(interface.inputs[0].label(), "a speed");
+                assert_eq!(interface.outputs[0].contract.id.as_str(), "out");
+            }
+
+            /// Placed in another graph, the child is called with what is
+            /// wired into its input, which its Input UiNode gives on.
+            #[test]
+            fn a_graph_placed_in_another_compiles_and_its_input_reaches_the_child() {
+                let scenes = with_scene(number_scenes(), CHILD_ID, child_graph());
+                let parent = Previewed {
+                    graph: UiGraph {
+                        nodes: vec![ui_node(FIVE_ID, "five"), ui_node(CHILD_ID, "child")],
+                        connections: vec![connection(0, "n", 1, "x")],
+                    },
+                    root: UiNodeIndex(1),
+                };
+                let module = compile_against(&parent, &scenes).unwrap();
+                let function = module.entry_function();
+                let call_labelled = |function: &Function, label: &str| {
+                    function
+                        .operations
+                        .iter()
+                        .enumerate()
+                        .find_map(|(index, operation)| match operation {
+                            Operation::Call(call) if call.label.as_deref() == Some(label) => {
+                                Some((OpIndex(index), call.clone()))
+                            }
+                            _ => None,
+                        })
+                        .unwrap()
+                };
+                let (five, _) = call_labelled(function, "five");
+                let (_, child) = call_labelled(function, "child");
+                assert_eq!(arguments(&child), [output_of(five, 0)]);
+
+                let compiled = scenes
+                    .get(CHILD_ID)
+                    .unwrap()
+                    .callee_for(&BoundSlots::default());
+                let child_module = &compiled.compiled().unwrap().module;
+                let (_, takes_number) =
+                    call_labelled(child_module.entry_function(), "takes number");
+                assert_eq!(arguments(&takes_number), [Operand::Parameter(0)]);
+            }
+
+            /// Built as a scene, an Output UiNode nothing is wired into is the
+            /// user's to fix, on it.
+            #[test]
+            fn an_output_with_nothing_wired_into_it_is_an_error_on_its_ui_node() {
+                let graph = UiGraph {
+                    nodes: vec![number_input("x", "x"), output("out", TypeKind::Number)],
+                    connections: Vec::new(),
+                };
+                let error = build_scene_graph(&graph, &number_scenes(), &BoundSlots::default())
+                    .unwrap_err();
+                assert_eq!(error.kind(), utils::ErrorKind::User);
+                assert_eq!(
+                    error.find::<AuthoredId>(),
+                    Some(&graph.nodes[1].authored_id)
+                );
+            }
+
+            /// Whether a row's `x` is greater than itself: a predicate a
+            /// Filter of a Table holding a number `x` picks.
+            fn predicate_graph() -> UiGraph {
+                UiGraph {
+                    nodes: vec![
+                        number_input("x", "x"),
+                        ui_node(X_GREATER_THAN_Y_ID, "x greater than y"),
+                        output("keep", TypeKind::Bool),
+                    ],
+                    connections: vec![
+                        from_input(0, 1, "x"),
+                        from_input(0, 1, "y"),
+                        into_output(1, "passes", 2),
+                    ],
+                }
+            }
+
+            /// A graph of number inputs giving a Bool fits a Filter's
+            /// predicate, and the Filter calls it on each row.
+            #[test]
+            fn a_graph_giving_a_bool_is_a_filters_predicate() {
+                let mut scenes = number_scenes();
+                for (id, built_in) in [
+                    (FILTER_ID, "table.filter"),
+                    (X_GREATER_THAN_Y_ID, "test.x_greater_than_y"),
+                ] {
+                    let source = crate::BuiltInSource {
+                        id: built_in.to_owned(),
+                    };
+                    scenes.insert(CallableScene::from_source(id, built_in, 0, source));
+                }
+                let scenes = with_scene(scenes, PREDICATE_ID, predicate_graph());
+
+                let predicate = scenes.interface(PREDICATE_ID).unwrap();
+                let filter = scenes.interface(FILTER_ID).unwrap();
+                let rows = scenes.interface(ROWS_ID).unwrap().outputs[0]
+                    .contract
+                    .slot_type();
+                let bound = BoundTypes::binding(id("table"), rows);
+                filter.functions[0]
+                    .constraint
+                    .verify_fit(predicate, &bound)
+                    .unwrap();
+
+                let mut filter_node = SceneNode::new(FILTER_ID);
+                filter_node.picks.insert(id("predicate"), PREDICATE_ID);
+                let filtered = Previewed {
+                    graph: UiGraph {
+                        nodes: vec![
+                            ui_node(ROWS_ID, "rows"),
+                            ui_node_of(UiNodeKind::Scene(filter_node), "filter"),
+                        ],
+                        connections: vec![connection(0, "rows", 1, "table")],
+                    },
+                    root: UiNodeIndex(1),
+                };
+                compile_against(&filtered, &scenes).unwrap();
+            }
         }
     }
 }
