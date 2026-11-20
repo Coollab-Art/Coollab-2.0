@@ -1253,7 +1253,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "utils",
- "variables",
 ]
 
 [[package]]
@@ -1346,7 +1345,6 @@ dependencies = [
  "strum",
  "tasks",
  "utils",
- "variables",
 ]
 
 [[package]]
@@ -1961,7 +1959,6 @@ dependencies = [
  "trash",
  "ureq",
  "utils",
- "variables",
  "walkdir",
  "web-time",
  "wgpu",
@@ -7306,7 +7303,6 @@ dependencies = [
  "tasks",
  "tempfile",
  "utils",
- "variables",
 ]
 
 [[package]]

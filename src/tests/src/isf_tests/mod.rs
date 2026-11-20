@@ -3,6 +3,7 @@
 //! `shader.vs`, `config.json5`, assets). See `test_discovery`.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_value_key;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
@@ -10,7 +11,7 @@ use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use compiler::{
-    BoundSlots, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_variables,
+    BoundSlots, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads,
 };
 use isf::IsfSource;
 use runtime::operations::UpdateRate;
@@ -45,8 +46,8 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// The ISF placed as the editor places a scene, a call of its own module,
 /// compiled as the editor compiles it. Every image input pin is wired to its
 /// own `DtnLoadImage` (see `test_image_for` for which picture); every value
-/// input pin becomes a blackboard variable, so the config json5's per-variant
-/// overrides reach it.
+/// input pin reads an entry of the simulation's value store, so the config
+/// json5's per-variant overrides reach it.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path
@@ -63,7 +64,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     // The only scene of the test: any id does.
     let scene = CallableScene::from_source(SceneId::from_raw(0), &file_name, 0, isf);
-    // Labelled after the file, which names the variables of its unwired pins.
+    // Labelled after the file.
     let (mut node, _) = scene
         .place(isf_stem, &BoundSlots::default(), UpdateRate::EveryFrame)
         .context("Loading failed")?;
@@ -80,7 +81,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
             .connect(parent.add_node(DtnConstant::new(PathValue::new(image))));
         parent.add_node(load)
     })?;
-    plug_unwired_value_inputs_with_variables(&mut parent, &mut node)?;
+    plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, test_value_key)?;
     let output = parent.add_node(node).output_pin()?;
     parent.set_output(output);
 

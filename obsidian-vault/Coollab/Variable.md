@@ -42,7 +42,7 @@
 - Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names.
 - Handle duplicate variable IDs properly (silently rename with unique suffix).
 - Clear variables when switching shader?
-- Long-term: a "VariableManager" that wraps the Blackboard and handles MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Time and Date no longer go through variables (role parameters, `250-Clock Roles.md`), yet `Runtime::step` still takes `&mut dyn VariableStore` - ideally `&dyn VariableStore` (read-only). Scripting graphs do need write access though, so the trait stays as the right boundary.
+- Long-term: a "VariableManager" that wraps the Blackboard and handles MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Time and Date no longer go through variables (role parameters, `250-Clock Roles.md`), and each `Simulation` now owns its value store, written only through `ValueStore::set` (step 7 of the slots plan): a scripting graph writing a value would go through that same write path.
 
 - [ ] When compiling for standalone exe we can choose to hardcode some variables in the shader code and remove them from the runtime. And the other ones will be left available to be modified by OSC at runtime. Also we should choose if (the Runtime)/(the system next to it) can receive Midi, OSC, etc. There is no need to open a OSC port in projects that don't use it.
   
@@ -91,5 +91,3 @@
 	- Doesn't need two UI technologies (a web-tech editor was considered and set aside): the split is in the data model, and the same Variable widgets edit both.
 - Build the performed-values layer above the Blackboard, with [[Perform Mode]] and [[MIDI]] (`210-Authored and Live Values.md`); and move the Blackboard projection from every frame to the document's change events once it has them.
 
-- Two functions declaring one variable id are taken to declare one variable: `Module::all_variables` keeps the first (`TODO(Variables)`, [[Node Identity]]).
-- A render takes its variables from its caller, who must pass the ones the last step ran with (`Runtime::render`; the editor's export reads the lane's blackboard for that). To decide in this redesign: whether the `Simulation` keeps the variables its last step ran with and a render takes none, so that it reproduces its step by construction (`223-Step and Render.md`).

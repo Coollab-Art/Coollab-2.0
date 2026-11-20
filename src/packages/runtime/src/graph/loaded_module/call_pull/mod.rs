@@ -1027,7 +1027,7 @@ impl<'a> CallPull<'a> {
             || matches!(self.ops[op.0].status, OpStatus::Placeholder(_))
     }
 
-    /// What the pull's ops read, the variables and render size `shared` has.
+    /// What the pull's ops read, the stored values `shared` has among them.
     fn inputs<'b, 's: 'b>(&'b self, shared: &SharedContext<'s>) -> PinResolver<'b> {
         PinResolver {
             transients: &self.transients,
@@ -1035,9 +1035,9 @@ impl<'a> CallPull<'a> {
             ops: &self.ops,
             constants: &self.function.function.constants,
             constant_keys: &self.function.constant_keys,
-            variables_read: &self.function.function.variables_read,
+            stored_reads: &self.function.function.stored_reads,
             arguments: &self.arguments,
-            variables: shared.variables,
+            values: shared.values,
         }
     }
 
@@ -1099,7 +1099,7 @@ impl<'a> CallPull<'a> {
                     warnings: outputs.warnings.clone(),
                 })
             }
-            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Stored(_) => {
                 Some(PulledOutput {
                     data: self.inputs(shared).resolve_keyed(from)?,
                     warnings: Vec::new(),
@@ -1191,7 +1191,7 @@ pub(super) fn warmable_ops(
             && operation.inputs().iter().all(|from| match from {
                 Operand::Op { op, .. } => warmable[op.0],
                 Operand::Constant(_) => true,
-                Operand::Parameter(_) | Operand::Variable(_) => false,
+                Operand::Parameter(_) | Operand::Stored(_) => false,
             });
     }
     warmable

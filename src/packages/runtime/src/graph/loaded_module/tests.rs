@@ -10,7 +10,10 @@ use crate::operations::{
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
-use crate::{OpProfiler, OpSample, Runtime, Simulation};
+use crate::{
+    EntryDeclaration, NodeId, OpProfiler, OpSample, Origin, Runtime, SceneId, Simulation,
+    StoredRead, ValueKey,
+};
 use slots::prelude::*;
 use slots::{BoundConversion, KindStep, Rounding, WireReading};
 use slots::{InheritedRole, Role};
@@ -18,7 +21,6 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use utils::{internal_error, lock};
-use variables::prelude::*;
 
 mod authored_tables;
 mod call_outputs;
@@ -44,9 +46,8 @@ fn shader_module_function(code: &str) -> Function {
         })],
         constants: vec![],
         parameters: BTreeMap::from([]),
-        variables_read: vec![],
+        stored_reads: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     }
 }
@@ -127,7 +128,7 @@ fn color_at_render_size(color: Value) -> Function {
     Function {
         operations: vec![flat_color(color, Operand::Parameter(0))],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
@@ -203,7 +204,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
         Function {
             operations: vec![flat_color(color, size)],
             constants: pool.constants,
-            variables_read: pool.variables_read,
+            stored_reads: pool.stored_reads,
             parameters: BTreeMap::new(),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
             ..Function::default()
@@ -227,12 +228,12 @@ fn a_shader_the_gpu_rejects_fails_instantiate_on_a_worker_thread() {
     assert!(instantiated.is_err());
 }
 
-/// The constants and variables a function under test reads, gathered while
-/// its ops are built.
+/// The constants and stored values a function under test reads, gathered
+/// while its ops are built.
 #[derive(Default)]
 struct Pool {
     constants: Vec<Value>,
-    variables_read: Vec<VariableId>,
+    stored_reads: Vec<StoredRead>,
 }
 
 fn constant(pool: &mut Pool, value: Value) -> Operand {
@@ -240,23 +241,43 @@ fn constant(pool: &mut Pool, value: Value) -> Operand {
     Operand::Constant(ConstantIndex(pool.constants.len() - 1))
 }
 
-fn variable(pool: &mut Pool, id: &str) -> Operand {
-    pool.variables_read.push(VariableId(id.to_owned()));
-    Operand::Variable(VariableIndex(pool.variables_read.len() - 1))
+/// A read of the value `id`, of `data_type`, at its type's default until
+/// [`set`].
+fn stored(pool: &mut Pool, id: &str, data_type: DataType) -> Operand {
+    pool.stored_reads.push(declared(id, data_type));
+    Operand::Stored(StoredIndex(pool.stored_reads.len() - 1))
 }
 
-/// Gives the variable `id` `value`, registering it the first time.
-fn set(blackboard: &mut Blackboard, id: &str, value: ValueWithMetadata) {
-    match blackboard.get_mut(VariableIdRef::new(id)) {
-        Some(variable) => variable.value = value,
-        None => blackboard.register(
-            VariableId(id.to_owned()),
-            NamedVariable {
-                name: id.to_owned(),
-                value,
-            },
-        ),
+/// What a read of the value `id`, of `data_type`, declares: its type's
+/// default.
+fn declared(id: &str, data_type: DataType) -> StoredRead {
+    let editing_spec = data_type.default_metadata().unwrap();
+    StoredRead {
+        key: value_key(id),
+        declaration: EntryDeclaration {
+            default: editing_spec.default_value(),
+            editing_spec,
+            data_type,
+            label: id.to_owned(),
+        },
     }
+}
+
+/// What a test names the value `id` by.
+fn value_key(id: &str) -> ValueKey {
+    ValueKey::UnwiredNodeInput {
+        scene: SceneId::from_raw(0),
+        node: NodeId::new(0, 0),
+        slot: slots::SlotPath::of_slot(slots::SlotId::new(id).unwrap()),
+    }
+}
+
+/// Writes `value` into the value `id` of `simulation`, for its next step.
+fn set(simulation: &mut Simulation, id: &str, value: Value) {
+    simulation
+        .values_mut()
+        .set(value_key(id), value, Origin::Test)
+        .unwrap();
 }
 
 /// Every op that ran since the last step began, whatever call it ran in.
@@ -264,13 +285,13 @@ fn executed_anywhere(simulation: &Simulation) -> usize {
     lock(&simulation.state.executed).len()
 }
 
-/// An int computed by an op from the float variable `id`: what only the
-/// pull computes.
+/// An int computed by an op from the number `id`: what only the pull
+/// computes.
 fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
     Operation::Convert(OpConvert {
         label: None,
         input: UntypedInputPin {
-            from: variable(pool, id),
+            from: stored(pool, id, DataType::NUMBER),
         },
         to: DataType::INTEGER,
         conversion: BoundConversion::of_kind_step(KindStep::Reading(WireReading::NumberToInteger(
@@ -279,20 +300,12 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
     })
 }
 
-fn set_float(blackboard: &mut Blackboard, id: &str, value: f64) {
-    set(
-        blackboard,
-        id,
-        ValueWithMetadata::Number(NumberValue(value), NumberMetadata::default()),
-    );
+fn set_float(simulation: &mut Simulation, id: &str, value: f64) {
+    set(simulation, id, Value::Number(NumberValue(value)));
 }
 
-fn set_int(blackboard: &mut Blackboard, id: &str, value: i64) {
-    set(
-        blackboard,
-        id,
-        ValueWithMetadata::Integer(IntegerValue(value), IntegerMetadata::default()),
-    );
+fn set_int(simulation: &mut Simulation, id: &str, value: i64) {
+    set(simulation, id, Value::Integer(IntegerValue(value)));
 }
 
 fn first_pixel(runtime: &mut Runtime, image: &ImageData) -> [u8; 4] {
@@ -375,7 +388,7 @@ fn load_image(
             .add(Function {
                 operations: vec![flat_color(color, pixel)],
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
@@ -401,20 +414,16 @@ fn load_image(
 }
 
 /// Steps and renders one frame; the ops that ran.
-fn frame(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
-) -> Vec<OpIndex> {
-    step_and_render(runtime, simulation, blackboard);
+fn frame(runtime: &mut Runtime, simulation: &mut Simulation) -> Vec<OpIndex> {
+    step_and_render(runtime, simulation);
     simulation.state.executed_ops()
 }
 
 /// Steps one 16 ms frame at `size()`, awaiting what it needs: the inline
 /// spawner leaves nothing pending.
-fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
+fn step(runtime: &mut Runtime, simulation: &mut Simulation) {
     runtime
-        .step::<Await>(simulation, blackboard, &roles_at(size()), None)
+        .step::<Await>(simulation, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap();
@@ -424,11 +433,10 @@ fn step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Bla
 fn profiled_step<'a>(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     profiler: &'a mut OpProfiler,
 ) -> &'a [OpSample] {
     runtime
-        .step::<Await>(simulation, blackboard, &roles_at(size()), Some(profiler))
+        .step::<Await>(simulation, &roles_at(size()), Some(profiler))
         .unwrap()
         .into_done()
         .unwrap();
@@ -436,15 +444,10 @@ fn profiled_step<'a>(
 }
 
 /// Renders the simulation as its last step left it, at `render_size`.
-fn render_at(
-    runtime: &mut Runtime,
-    simulation: &Simulation,
-    blackboard: &Blackboard,
-    render_size: ImageSize,
-) -> ImageData {
+fn render_at(runtime: &mut Runtime, simulation: &Simulation, render_size: ImageSize) -> ImageData {
     only_image(
         runtime
-            .render::<Await>(simulation, blackboard, &roles_at(render_size), None)
+            .render::<Await>(simulation, &roles_at(render_size), None)
             .unwrap()
             .into_done()
             .unwrap(),
@@ -452,13 +455,9 @@ fn render_at(
 }
 
 /// [`step`], then [`render_at`] the step's size: the frame's output.
-fn step_and_render(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
-) -> ImageData {
-    step(runtime, simulation, blackboard);
-    render_at(runtime, simulation, blackboard, size())
+fn step_and_render(runtime: &mut Runtime, simulation: &mut Simulation) -> ImageData {
+    step(runtime, simulation);
+    render_at(runtime, simulation, size())
 }
 
 /// What the runtime counted over `pull`, and what it gave.
@@ -490,18 +489,16 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let function = Function {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    let mut blackboard = Blackboard::default();
-    assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
-    assert_eq!(frame(&mut runtime, &mut simulation, &mut blackboard), []);
+    assert_eq!(frame(&mut runtime, &mut simulation), []);
+    assert_eq!(frame(&mut runtime, &mut simulation), []);
 }
 
 /// `0` constant, `1` its size, `2` a color read from a variable at that
@@ -512,7 +509,7 @@ fn constant_size_variable_color() -> Function {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let tint = variable(&mut pool, "tint");
+    let tint = stored(&mut pool, "tint", DataType::COLOR);
     Function {
         operations: vec![
             flat_color(color, size),
@@ -523,10 +520,9 @@ fn constant_size_variable_color() -> Function {
             flat_color(tint, output_of(1)),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        variables: vec![],
         states: BTreeMap::new(),
     }
 }
@@ -541,7 +537,7 @@ fn an_output_is_published_when_a_reader_depends_on_more_than_it() {
 #[test]
 fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let mut pool = Pool::default();
-    let tint = variable(&mut pool, "tint");
+    let tint = stored(&mut pool, "tint", DataType::COLOR);
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let color = constant(&mut pool, red());
     let function = Function {
@@ -554,10 +550,9 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
             flat_color(color, output_of(1)),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
@@ -598,22 +593,20 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
             as_number(1),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![
             FunctionOutput::untyped(output_of(1)),
             FunctionOutput::untyped(output_of(2)),
         ],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = Blackboard::default();
     for _ in 0..3 {
         let mut simulation = runtime.instantiate(module_of(function.clone())).unwrap();
-        step(&mut runtime, &mut simulation, &mut blackboard);
+        step(&mut runtime, &mut simulation);
         let outputs = runtime
-            .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
+            .render::<Await>(&simulation, &roles_at(size()), None)
             .unwrap()
             .into_done()
             .unwrap();
@@ -644,90 +637,87 @@ fn a_second_simulation_of_a_module_warms_nothing() {
 }
 
 /// The output is published once its key is asked for again, so a recompile
-/// of the same code, or another simulation of it, reuses it.
+/// of the same code, or another simulation of it, reuses it: a stored value
+/// is keyed by what it holds, so the same value set in each keys alike.
 #[test]
 fn a_recompiled_function_runs_nothing_once_its_key_is_asked_for_again() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = Blackboard::default();
-    blackboard.register(
-        VariableId("tint".to_owned()),
-        NamedVariable {
-            name: "tint".to_owned(),
-            value: ValueWithMetadata::Color(
-                ColorValue {
-                    r: 0.0,
-                    g: 1.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-                ColorMetadata::default(),
-            ),
-        },
-    );
     let mut first = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    assert_eq!(
-        frame(&mut runtime, &mut first, &mut blackboard),
-        [OpIndex(2)]
-    );
-    assert_eq!(frame(&mut runtime, &mut first, &mut blackboard), []);
+    set(&mut first, "tint", green());
+    assert_eq!(frame(&mut runtime, &mut first), [OpIndex(2)]);
+    assert_eq!(frame(&mut runtime, &mut first), []);
     let mut recompiled = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    assert_eq!(frame(&mut runtime, &mut recompiled, &mut blackboard), []);
+    set(&mut recompiled, "tint", green());
+    assert_eq!(frame(&mut runtime, &mut recompiled), []);
 }
 
 #[test]
-fn a_variable_change_reruns_only_its_consumers() {
+fn a_stored_value_change_reruns_only_its_consumers() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    blackboard.register(
-        VariableId("tint".to_owned()),
-        NamedVariable {
-            name: "tint".to_owned(),
-            value: ValueWithMetadata::Color(
-                ColorValue {
-                    r: 0.0,
-                    g: 1.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-                ColorMetadata::default(),
-            ),
-        },
+    set(&mut simulation, "tint", green());
+    assert_eq!(frame(&mut runtime, &mut simulation), [OpIndex(2)]);
+    set(
+        &mut simulation,
+        "tint",
+        Value::Color(ColorValue {
+            r: 0.0,
+            g: 1.0,
+            b: 1.0,
+            a: 1.0,
+        }),
     );
-    assert_eq!(
-        frame(&mut runtime, &mut simulation, &mut blackboard),
-        [OpIndex(2)]
-    );
-    let ValueWithMetadata::Color(tint, _) = &mut blackboard
-        .get_mut(VariableIdRef::new("tint"))
-        .unwrap()
-        .value
-    else {
-        panic!("the tint is a color");
-    };
-    tint.b = 1.0;
-    assert_eq!(
-        frame(&mut runtime, &mut simulation, &mut blackboard),
-        [OpIndex(2)]
-    );
+    assert_eq!(frame(&mut runtime, &mut simulation), [OpIndex(2)]);
+}
+
+/// A value written after a step reaches the next step, never the renders
+/// before it: an export between two frames shows the values the preview
+/// shows.
+#[test]
+fn a_render_reads_the_values_its_step_ran_with() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(constant_size_variable_color()))
+        .unwrap();
+    set(&mut simulation, "tint", green());
+    step(&mut runtime, &mut simulation);
+    set(&mut simulation, "tint", red());
+    let rendered = render_at(&mut runtime, &simulation, size());
+    assert_eq!(first_pixel(&mut runtime, &rendered), [0, 255, 0, 255]);
+    let stepped = step_and_render(&mut runtime, &mut simulation);
+    assert_eq!(first_pixel(&mut runtime, &stepped), [255, 0, 0, 255]);
+}
+
+/// Restarting starts the states over, never the values set.
+#[test]
+fn a_restart_keeps_the_values() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(module_of(constant_size_variable_color()))
+        .unwrap();
+    set(&mut simulation, "tint", green());
+    step(&mut runtime, &mut simulation);
+    simulation.restart();
+    let restarted = step_and_render(&mut runtime, &mut simulation);
+    assert_eq!(first_pixel(&mut runtime, &restarted), [0, 255, 0, 255]);
 }
 
 /// A switcher showing one of two scenes with the same code, a scene with a
-/// state, by the variable `scene`, which the blackboard has at 0.
-fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
+/// state, by the value `scene`, at 0.
+fn switching_between_two_states() -> (Runtime, Simulation) {
     let mut scenes = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut scenes);
     let scene = scenes.add(scene).unwrap();
     let again = scene_with_a_state(&mut scenes);
     assert_eq!(scenes.add(again).unwrap(), scene);
     let mut pool = Pool::default();
-    let selected = variable(&mut pool, "scene");
+    let selected = stored(&mut pool, "scene", DataType::INTEGER);
     let function = Function {
         operations: vec![Operation::Switcher(OpSwitcher {
             label: None,
@@ -737,28 +727,25 @@ fn switching_between_two_states() -> (Runtime, Simulation, Blackboard) {
             roles: ForwardedRoles::default(),
         })],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     let simulation = runtime
         .instantiate(Arc::new(scenes.finish(function).unwrap()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    set_int(&mut blackboard, "scene", 0);
-    (runtime, simulation, blackboard)
+    (runtime, simulation)
 }
 
 /// One function called from two places keeps a state per call.
 #[test]
 fn the_same_function_called_from_two_places_keeps_two_states() {
-    let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
-    frame(&mut runtime, &mut simulation, &mut blackboard);
-    set_int(&mut blackboard, "scene", 1);
-    frame(&mut runtime, &mut simulation, &mut blackboard);
+    let (mut runtime, mut simulation) = switching_between_two_states();
+    frame(&mut runtime, &mut simulation);
+    set_int(&mut simulation, "scene", 1);
+    frame(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 
@@ -766,12 +753,12 @@ fn the_same_function_called_from_two_places_keeps_two_states() {
 /// step: what a step does not pull holds no GPU memory.
 #[test]
 fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
-    let (mut runtime, mut simulation, mut blackboard) = switching_between_two_states();
-    frame(&mut runtime, &mut simulation, &mut blackboard);
-    set_int(&mut blackboard, "scene", 1);
-    frame(&mut runtime, &mut simulation, &mut blackboard);
+    let (mut runtime, mut simulation) = switching_between_two_states();
+    frame(&mut runtime, &mut simulation);
+    set_int(&mut simulation, "scene", 1);
+    frame(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.calls.len(), 3);
-    frame(&mut runtime, &mut simulation, &mut blackboard);
+    frame(&mut runtime, &mut simulation);
     let scene_0 = {
         let entry = simulation.module().entry_function();
         CallPath::entry().child(entry, OpIndex(0), CallIndex::Fixed(0))
@@ -797,10 +784,9 @@ fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
             }),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     declare_image_state(functions, &mut scene, StateId(7), red());
@@ -818,10 +804,9 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
         Function {
             operations: vec![flat_color(color, size)],
             constants: pool.constants,
-            variables_read: pool.variables_read,
+            stored_reads: pool.stored_reads,
             parameters: BTreeMap::new(),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            variables: vec![],
             states: BTreeMap::new(),
         }
     };
@@ -835,10 +820,9 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
         Function {
             operations: load_image(&mut scenes, path, None).into(),
             constants: pool.constants,
-            variables_read: pool.variables_read,
+            stored_reads: pool.stored_reads,
             parameters: BTreeMap::new(),
             outputs: vec![FunctionOutput::untyped(output_of(1))],
-            variables: vec![],
             states: BTreeMap::new(),
         }
     };
@@ -855,10 +839,9 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
             roles: ForwardedRoles::default(),
         })],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     (Arc::new(scenes.finish(function).unwrap()), hidden)
@@ -870,9 +853,8 @@ fn an_unselected_switcher_scene_never_executes() {
     let mut simulation = runtime
         .instantiate(switcher_hiding_a_missing_file().0)
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    frame(&mut runtime, &mut simulation, &mut blackboard);
-    frame(&mut runtime, &mut simulation, &mut blackboard);
+    frame(&mut runtime, &mut simulation);
+    frame(&mut runtime, &mut simulation);
 }
 
 /// This crate's manifest, read with `content_hash`.
@@ -887,10 +869,9 @@ fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
             content_hash,
         })],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     })
 }
@@ -924,14 +905,13 @@ fn an_unhashed_file_is_read_once_for_every_instance_and_again_once_it_changed() 
 fn a_running_simulation_reads_a_changed_file_again() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
-    let mut blackboard = Blackboard::default();
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    step(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.executed_ops(), []);
     simulation.restart();
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    step(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.executed_ops(), []);
     runtime.files_changed([manifest_path()]);
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    step(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.executed_ops(), [OpIndex(0)]);
 }
 
@@ -942,7 +922,7 @@ fn reading_a_variables_path(
 ) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
-    let path = variable(&mut pool, "path");
+    let path = stored(&mut pool, "path", DataType::PATH);
     let operations = operations(&mut functions, path);
     let output = output_of(operations.len() - 1);
     Arc::new(
@@ -950,7 +930,7 @@ fn reading_a_variables_path(
             .finish(Function {
                 operations,
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output)],
                 ..Function::default()
@@ -1024,11 +1004,10 @@ fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
     runtime.set_spawner(spawner.clone());
     runtime.set_files_root(roots[0].path());
     let mut simulation = runtime.instantiate(module).unwrap();
-    let mut blackboard = Blackboard::default();
     set(
-        &mut blackboard,
+        &mut simulation,
         "path",
-        ValueWithMetadata::Path(PathValue::new("a.txt"), PathMetadata::default()),
+        Value::Path(PathValue::new("a.txt")),
     );
     let mut reads = Vec::new();
     for change in 0..4 {
@@ -1039,7 +1018,7 @@ fn reads_of_a_file(module: Arc<Module>) -> (Vec<bool>, Vec<PathBuf>) {
             runtime.files_changed([roots[1].path().join("a.txt")]);
         }
         let spawned = spawner.0.load(std::sync::atomic::Ordering::Relaxed);
-        step(&mut runtime, &mut simulation, &mut blackboard);
+        step(&mut runtime, &mut simulation);
         reads.push(spawner.0.load(std::sync::atomic::Ordering::Relaxed) > spawned);
     }
     let read = runtime
@@ -1094,7 +1073,7 @@ fn a_file_with_no_content_hash_warmed_at_instantiation_is_not_read_again_by_the_
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(load_manifest(None)).unwrap();
     assert_eq!(simulation.loaded.warmed_ops(), [OpIndex(0)]);
-    step(&mut runtime, &mut simulation, &mut Blackboard::default());
+    step(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.executed_ops(), []);
 }
 
@@ -1112,19 +1091,18 @@ fn a_forward_operand_reference_is_refused() {
             flat_color(color, size),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     assert!(loaded_module_of(&runtime, function).is_err());
 }
 
-/// A body reading a variable, which the op calling it does not see among
-/// its inputs: the variable moving still re-runs it. The body's output is
-/// the variable itself, an operand.
+/// A body reading a stored value, which the op calling it does not see
+/// among its inputs: the value moving still re-runs it. The body's output is
+/// the value itself, an operand.
 #[test]
 fn a_call_reruns_when_what_its_callee_reads_moves() {
     let mut functions = ModuleBuilder::new();
@@ -1133,9 +1111,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            variables_read: vec![VariableId("gain".to_owned())],
-            outputs: vec![FunctionOutput::untyped(Operand::Variable(VariableIndex(0)))],
-            variables: vec![],
+            stored_reads: vec![declared("gain", DataType::NUMBER)],
+            outputs: vec![FunctionOutput::untyped(Operand::Stored(StoredIndex(0)))],
             states: BTreeMap::new(),
         })
         .unwrap();
@@ -1143,9 +1120,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         operations: vec![call(body, Operand::Parameter(0))],
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-        variables_read: vec![],
+        stored_reads: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
@@ -1158,25 +1134,28 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     )
     .unwrap();
     let mut state = SimulationState::new();
-    let mut blackboard = Blackboard::default();
-    blackboard.register(
-        VariableId("gain".to_owned()),
-        NamedVariable {
-            name: "gain".to_owned(),
-            value: ValueWithMetadata::Number(NumberValue(0.5), NumberMetadata::default()),
-        },
-    );
+    let mut values = ValueStore::seeded(loaded.module()).unwrap();
+    let set_gain = |values: &mut ValueStore, gain: f64| {
+        values
+            .set(
+                value_key("gain"),
+                Value::Number(NumberValue(gain)),
+                Origin::Test,
+            )
+            .unwrap();
+        values.apply_queued_writes();
+    };
     let audio = KeyedData {
         key: Key::of(&1u64),
         data: Data::Buffer(BufferData::from_cpu(Key::of(&0u8), vec![0.0f32; 4])),
     };
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
-    let mut gain_out = |blackboard: &Blackboard| {
+    let mut gain_out = |values: &ValueStore| {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
-            variables: blackboard,
+            values,
             frame: &mut frame,
             store: &store,
             audio_capture: None,
@@ -1195,16 +1174,10 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
         };
         gain
     };
-    assert_eq!(gain_out(&blackboard), 0.5);
-    let ValueWithMetadata::Number(gain, _) = &mut blackboard
-        .get_mut(VariableIdRef::new("gain"))
-        .unwrap()
-        .value
-    else {
-        panic!("the gain is a float");
-    };
-    gain.0 = 0.25;
-    assert_eq!(gain_out(&blackboard), 0.25);
+    set_gain(&mut values, 0.5);
+    assert_eq!(gain_out(&values), 0.5);
+    set_gain(&mut values, 0.25);
+    assert_eq!(gain_out(&values), 0.25);
 }
 
 /// A function called with another argument recomputes, and with the same
@@ -1218,22 +1191,21 @@ fn a_call_with_another_argument_recomputes() {
         })],
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-        variables_read: vec![],
+        stored_reads: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let module = loaded_module_of(&runtime, function).unwrap();
     let mut state = SimulationState::new();
-    let no_variables = Blackboard::default();
+    let no_values = ValueStore::default();
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
     let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
-        variables: &no_variables,
+        values: &no_values,
         frame: &mut frame,
         store: &store,
         audio_capture: None,
@@ -1289,10 +1261,9 @@ fn render_size_feedback() -> Arc<Module> {
             }),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     declare_image_state(&mut functions, &mut entry, StateId(3), red());
@@ -1303,14 +1274,13 @@ fn render_size_feedback() -> Arc<Module> {
 /// frames, with an export at `export_size` rendered after each step.
 fn shown_keys(runtime: &mut Runtime, export_size: Option<ImageSize>) -> Vec<Key> {
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = Blackboard::default();
     (0..3)
         .map(|_| {
-            step(runtime, &mut simulation, &mut blackboard);
+            step(runtime, &mut simulation);
             if let Some(export_size) = export_size {
-                render_at(runtime, &simulation, &blackboard, export_size);
+                render_at(runtime, &simulation, export_size);
             }
-            render_at(runtime, &simulation, &blackboard, size()).key()
+            render_at(runtime, &simulation, size()).key()
         })
         .collect()
 }
@@ -1327,10 +1297,9 @@ fn an_export_between_two_frames_leaves_the_next_one_as_it_would_have_been() {
 fn a_render_at_the_size_of_the_step_runs_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(render_size_feedback()).unwrap();
-    let mut blackboard = Blackboard::default();
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    step(&mut runtime, &mut simulation);
     let stepped = simulation.state.executed_ops();
-    render_at(&mut runtime, &simulation, &blackboard, size());
+    render_at(&mut runtime, &simulation, size());
     assert_eq!(simulation.state.executed_ops(), stepped);
 }
 
@@ -1345,11 +1314,10 @@ fn two_functions_reading_one_state_with_two_initials_show_two_values() {
     let mut green = runtime
         .instantiate(reading_a_state(green(), None, 1))
         .unwrap();
-    let mut blackboard = Blackboard::default();
     // Twice: a key asked for in a second step is published.
-    pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
-    let red_shown = pixel_of_a_frame(&mut runtime, &mut red, &mut blackboard);
-    let green_shown = pixel_of_a_frame(&mut runtime, &mut green, &mut blackboard);
+    pixel_of_a_frame(&mut runtime, &mut red);
+    let red_shown = pixel_of_a_frame(&mut runtime, &mut red);
+    let green_shown = pixel_of_a_frame(&mut runtime, &mut green);
     assert_ne!(red_shown, green_shown);
 }
 
@@ -1362,9 +1330,8 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
     let mut simulation = runtime
         .instantiate(reading_a_state(red(), Some(green()), 2))
         .unwrap();
-    let mut blackboard = Blackboard::default();
     for _ in 0..3 {
-        let shown = pixel_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
+        let shown = pixel_of_a_frame(&mut runtime, &mut simulation);
         assert_eq!(shown, [255, 0, 0, 255]);
         assert!(!simulation.warnings().is_empty());
     }
@@ -1376,7 +1343,7 @@ fn a_read_past_the_depth_shows_the_initial_and_warns() {
 #[test]
 fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
     let mut pool = Pool::default();
-    let count = variable(&mut pool, "count");
+    let count = stored(&mut pool, "count", DataType::INTEGER);
     let function = Function {
         operations: vec![Operation::UniformBuffer(OpUniformBuffer {
             label: None,
@@ -1390,18 +1357,16 @@ fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
             }],
         })],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
-    let mut blackboard = Blackboard::default();
     let mut warnings_at = |count: i64| {
-        set_int(&mut blackboard, "count", count);
-        step(&mut runtime, &mut simulation, &mut blackboard);
+        set_int(&mut simulation, "count", count);
+        step(&mut runtime, &mut simulation);
         simulation.warnings()
     };
     let too_big = i64::from(i32::MAX) + 1;
@@ -1449,7 +1414,7 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         ..Function::default()
     };
@@ -1458,12 +1423,8 @@ fn reading_a_state(initial: Value, written: Option<Value>, steps_ago: i64) -> Ar
 }
 
 /// Steps and renders one frame; its output's first pixel.
-fn pixel_of_a_frame(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
-) -> [u8; 4] {
-    let output = step_and_render(runtime, simulation, blackboard);
+fn pixel_of_a_frame(runtime: &mut Runtime, simulation: &mut Simulation) -> [u8; 4] {
+    let output = step_and_render(runtime, simulation);
     first_pixel(runtime, &output)
 }
 
@@ -1475,33 +1436,16 @@ fn an_animated_output_leaves_nothing_in_the_store() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    blackboard.register(
-        VariableId("tint".to_owned()),
-        NamedVariable {
-            name: "tint".to_owned(),
-            value: ValueWithMetadata::Color(
-                ColorValue {
-                    r: 0.0,
-                    g: 0.0,
-                    b: 0.0,
-                    a: 1.0,
-                },
-                ColorMetadata::default(),
-            ),
-        },
-    );
     let mut ram_after_each_frame = Vec::new();
     for frame_index in 0..4 {
-        let ValueWithMetadata::Color(tint, _) = &mut blackboard
-            .get_mut(VariableIdRef::new("tint"))
-            .unwrap()
-            .value
-        else {
-            panic!("the tint is a color");
+        let tint = ColorValue {
+            r: 0.0,
+            g: frame_index as f32 / 4.0,
+            b: 0.0,
+            a: 1.0,
         };
-        tint.g = frame_index as f32 / 4.0;
-        frame(&mut runtime, &mut simulation, &mut blackboard);
+        set(&mut simulation, "tint", Value::Color(tint));
+        frame(&mut runtime, &mut simulation);
         ram_after_each_frame.push(runtime.memory_caps_and_use().1.ram);
     }
     assert_eq!(ram_after_each_frame[1], ram_after_each_frame[3]);
@@ -1521,9 +1465,8 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                 (0, Parameter::new(DataType::IMAGE)),
                 (1, Parameter::new(DataType::IMAGE)),
             ]),
-            variables_read: vec![],
+            stored_reads: vec![],
             outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            variables: vec![],
             states: BTreeMap::new(),
         })
         .unwrap();
@@ -1547,9 +1490,8 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         ],
         constants: vec![],
         parameters: BTreeMap::from([]),
-        variables_read: vec![],
+        stored_reads: vec![],
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        variables: vec![],
         states: BTreeMap::new(),
     };
     Arc::new(functions.finish(entry).unwrap())
@@ -1559,7 +1501,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
 fn two_calls_of_one_function_keep_two_states() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
-    frame(&mut runtime, &mut simulation, &mut Blackboard::default());
+    frame(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.states.history_count(), 2);
 }
 
@@ -1611,10 +1553,9 @@ fn the_workgroup_count_chain_divides_exactly() {
                 }),
             ],
             constants: pool.constants,
-            variables_read: pool.variables_read,
+            stored_reads: pool.stored_reads,
             parameters: BTreeMap::new(),
             outputs: vec![FunctionOutput::untyped(output_of(2))],
-            variables: vec![],
             states: BTreeMap::new(),
         };
         let Data::Value(Value::Integer(IntegerValue(count))) = pull_entry(function).data.data
@@ -1641,13 +1582,13 @@ fn pull_entry(function: Function) -> PulledOutput {
     let store = CacheStore::default();
     let module = loaded_module_of(&runtime, function).unwrap();
     let mut state = SimulationState::new();
-    let no_variables = Blackboard::default();
+    let no_values = ValueStore::default();
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Await);
     let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
     let mut shared = SharedContext {
         gpu: runtime.gpu(),
-        variables: &no_variables,
+        values: &no_values,
         frame: &mut frame,
         store: &store,
         audio_capture: None,
@@ -1669,7 +1610,6 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
         .unwrap();
     let stepped = runtime.step::<Await>(
         &mut simulation,
-        &mut Blackboard::default(),
         &|role: &InheritedRole| Err(internal_error!("no {role}")),
         None,
     );
@@ -1684,16 +1624,15 @@ fn a_lost_device_is_recovered_by_the_next_pull() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let mut blackboard = Blackboard::default();
     runtime.gpu().device.destroy();
     // The loss is told on the device's next poll.
     let _ = runtime.poll_device();
-    let lost = runtime.step::<Await>(&mut simulation, &mut blackboard, &roles_at(size()), None);
+    let lost = runtime.step::<Await>(&mut simulation, &roles_at(size()), None);
     assert!(lost.unwrap_err().find::<crate::DeviceLost>().is_some());
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let image = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
 }
 
@@ -1714,16 +1653,15 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
-    let mut blackboard = Blackboard::default();
     let no_role = |role: &InheritedRole| Err(internal_error!("asked for the {role}"));
     runtime
-        .step::<Await>(&mut simulation, &mut blackboard, &no_role, None)
+        .step::<Await>(&mut simulation, &no_role, None)
         .unwrap()
         .into_done()
         .unwrap();
     let image = only_image(
         runtime
-            .render::<Await>(&simulation, &blackboard, &no_role, None)
+            .render::<Await>(&simulation, &no_role, None)
             .unwrap()
             .into_done()
             .unwrap(),

@@ -85,6 +85,7 @@ impl Document {
         }
 
         Ok(UiGraph {
+            scene,
             nodes: ui_nodes,
             connections,
         })

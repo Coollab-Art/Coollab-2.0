@@ -775,27 +775,28 @@ impl Lower for DtnConstantDyn {
     }
 }
 
-impl Lower for DtnVariableDyn {
+impl Lower for DtnStoredReadDyn {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        // Two IrNodes declaring one variable is a compiler bug: a producer
-        // fans out to many consumers, so a second read IrNode is never needed.
-        // (Across units it is legitimate - each has its own function - so this
-        // only checks within one.)
-        if codegen.out.variables.iter().any(|(id, _)| *id == self.id) {
+        // Two IrNodes reading one value is a compiler bug: a producer fans out
+        // to many consumers, so a second read IrNode is never needed. (Across
+        // units it is legitimate - each has its own function - so this only
+        // checks within one.)
+        if codegen
+            .out
+            .stored_reads
+            .iter()
+            .any(|read| read.key == self.read.key)
+        {
             return Err(internal_error!(
-                "the variable '{}' is declared twice in one compilation unit - connect the existing node's producer to both consumers instead",
-                self.id
+                "the value {} is read twice in one compilation unit - connect the existing node's producer to both consumers instead",
+                self.read.key
             ));
         }
-        codegen
-            .out
-            .variables
-            .push((self.id.clone(), (*self.variable).clone()));
         Ok(GeneratedNode::Operand(
-            codegen.out.add_variable_read(self.id.clone()),
+            codegen.out.add_stored_read((*self.read).clone()),
         ))
     }
 }

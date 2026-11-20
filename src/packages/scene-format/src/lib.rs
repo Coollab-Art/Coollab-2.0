@@ -13,10 +13,10 @@
 //! `224-Scenes as Called Functions.md`.
 
 mod callable;
-mod scene_id;
 
 pub use callable::{CallableScene, CallableScenes};
-pub use scene_id::SceneId;
+/// Defined in `runtime`, whose value store keys by it.
+pub use runtime::SceneId;
 
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;

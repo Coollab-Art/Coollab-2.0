@@ -16,6 +16,7 @@ use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::simulation::{DeviceLost, Simulation};
 use crate::tables::AuthoredTables;
+use crate::value_store::ValueStore;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use slots::InheritedRole;
 use slots::prelude::*;
@@ -23,7 +24,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::time::SystemTime;
 use utils::ImageSize;
-use variables::prelude::*;
 use wgpu::util::StagingBelt;
 
 /// What every simulation shares: the GPU device and the caches on it, the
@@ -140,7 +140,7 @@ impl Runtime {
     }
 
     /// Every file a graph read without a content hash under the current
-    /// files root, a path a variable or a pin gives included: resolved, with
+    /// files root, a path a stored value or a pin gives included: resolved, with
     /// when it was last read. A file changed since is to be said changed
     /// ([`Self::files_changed`]).
     pub fn files_read(&self) -> Vec<(PathBuf, SystemTime)> {
@@ -369,15 +369,16 @@ impl Runtime {
     /// and its output, given what `roles` gives (the frame of the clock its
     /// driver runs it on, `Clock`), which a render given the same then finds
     /// done. The one call that changes a simulation: once per frame, before
-    /// rendering it. Under [`Await`], a step after one that was pending
-    /// finishes it instead, so its driver gives the same frame again
+    /// rendering it. It begins by applying the values written to the
+    /// simulation since its last step (`ValueStore::set`), which its renders
+    /// read until the next one. Under [`Await`], a step after one that was
+    /// pending finishes it instead, so its driver gives the same frame again
     /// (`M::is_pending`). With a `profiler`, what became of each op is
     /// measured into it. See `223-Step and Render.md`.
     #[instrument(skip_all)]
     pub fn step<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
-        variables: &mut dyn VariableStore,
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
@@ -385,6 +386,7 @@ impl Runtime {
         if begins {
             // A failed step leaves no warning of the last one standing.
             simulation.warnings.clear();
+            simulation.values.apply_queued_writes();
             self.store.begin_step();
         }
         let generation = simulation.generation;
@@ -394,11 +396,12 @@ impl Runtime {
                 state,
                 warnings,
                 tables,
+                values,
                 ..
             } = &mut *simulation;
             self.checked_pull::<M, ()>(
                 generation,
-                &*variables,
+                values,
                 tables,
                 PullProfiling {
                     kind: PullKind::Step,
@@ -429,8 +432,8 @@ impl Runtime {
         evaluation
     }
 
-    /// Renders `simulation` as its last step left it, given what `roles`
-    /// gives (an export answers the render size with its own): its outputs as
+    /// Renders `simulation` as its last step left it - its values included,
+    /// whatever was written since - given what `roles` gives (an export answers the render size with its own): its outputs as
     /// they are, in order, each image of a root graph fitted to the render
     /// size by the graph itself (`253-Root Fitted to the Render Size.md`) -
     /// none for a graph with no output - or,
@@ -447,13 +450,12 @@ impl Runtime {
     pub fn render<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
-        variables: &dyn VariableStore,
         roles: RoleProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Vec<Data>>> {
         let (evaluation, held) = self.checked_pull::<M, Vec<Data>>(
             simulation.generation,
-            variables,
+            &simulation.values,
             &simulation.tables,
             PullProfiling {
                 kind: PullKind::Render,
@@ -496,7 +498,7 @@ impl Runtime {
     fn checked_pull<M: EvaluationMode, T>(
         &mut self,
         generation: DeviceGeneration,
-        variables: &dyn VariableStore,
+        values: &ValueStore,
         tables: &AuthoredTables,
         profiling: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
@@ -524,7 +526,7 @@ impl Runtime {
         }
 
         let (result, held) =
-            self.pull_in_frame::<M, T>(variables, tables, profiling, pull, finish_outputs);
+            self.pull_in_frame::<M, T>(values, tables, profiling, pull, finish_outputs);
         // Catch errors produced during this frame's execution (e.g. invalid pipeline in a draw call).
         if let Some(error) = self.wgpu.take_uncaptured_error() {
             return (Err(error), Some(held));
@@ -536,7 +538,7 @@ impl Runtime {
     /// What became of each op goes to the profiler, when there is one.
     fn pull_in_frame<M: EvaluationMode, T>(
         &mut self,
-        variables: &dyn VariableStore,
+        values: &ValueStore,
         tables: &AuthoredTables,
         PullProfiling { kind, mut profiler }: PullProfiling<'_>,
         pull: impl FnOnce(&mut SharedContext<'_>) -> Result<Pulled>,
@@ -560,7 +562,7 @@ impl Runtime {
             let jobs = PullJobs::new(&runtime.jobs, &*runtime.spawner, M::KIND);
             let pulled = pull(&mut SharedContext {
                 gpu: &runtime.wgpu.gpu,
-                variables,
+                values,
                 frame,
                 store: &runtime.store,
                 audio_capture: runtime.audio.capture(),

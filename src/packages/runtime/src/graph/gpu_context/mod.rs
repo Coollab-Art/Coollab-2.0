@@ -13,8 +13,8 @@ use crate::jobs::PullJobs;
 use crate::op_profiler::OpSamples;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
+use crate::value_store::ValueStore;
 use utils::lock;
-use variables::prelude::VariableStore;
 
 /// What records into the frame and allocates from the store, in an op
 /// (`GpuContext::frame_context`) or outside a pull (`Runtime::with_frame`).
@@ -121,7 +121,8 @@ impl FrameContext<'_> {
 /// What a pull runs in, shared by every op and every function it calls.
 pub struct SharedContext<'a> {
     pub gpu: &'a GpuDevice,
-    pub variables: &'a dyn VariableStore,
+    /// The simulation's values, as its last step left them.
+    pub values: &'a ValueStore,
     /// Where every GPU command of the pull is recorded: an op never creates
     /// an encoder or calls `queue.write_*` itself.
     pub frame: &'a mut FrameEncoder,
@@ -145,7 +146,7 @@ impl SharedContext<'_> {
     pub fn reborrow(&mut self) -> SharedContext<'_> {
         SharedContext {
             gpu: self.gpu,
-            variables: self.variables,
+            values: self.values,
             frame: self.frame,
             store: self.store,
             audio_capture: self.audio_capture,

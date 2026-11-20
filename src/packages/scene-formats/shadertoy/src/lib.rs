@@ -50,8 +50,8 @@ const SHADERTOY_BUILTINS: &[(BuiltinUniform, &str)] = &[
 
 /// A Shadertoy-style shader (a `mainImage(out vec4, in vec2)` GLSL fragment) as
 /// a DataNode: its pins are the roles it reads (the render size, the date for
-/// `iDate`), which its graph forwards (the builtin `iTime`/`iFrame`/...
-/// uniforms are still blackboard variables); one image output.
+/// `iDate`, the clock for `iTime`/`iFrame`/...), which its graph forwards;
+/// one image output.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnShadertoy {

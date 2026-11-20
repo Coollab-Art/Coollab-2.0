@@ -12,8 +12,8 @@
 //!
 //! See `85-IrGraph and OpList.md`, `92-IR Layer in Compiler.md`,
 //! `105-Graph as Node and Ir Wrapper.md` (the graph-as-DataNode model; its `Ir`
-//! wrapper is gone - a unit's blackboard declarations now ride on the
-//! `DtnVariable` nodes that read them, and land on its `Function`),
+//! wrapper is gone - a unit's stored values are declared by the
+//! `DtnStoredRead` nodes that read them, and land on its `Function`),
 //! `108-Pin-Model Overhaul.md`, and `125-Multi-Output Operations.md`.
 
 mod codegen;
@@ -134,7 +134,7 @@ pub enum IrNode {
     // you can `add_node` when the data type is only known at runtime.
     // See `139-Dynamically-Typed Source Nodes.md`.
     Constant(DtnConstantDyn),
-    Variable(DtnVariableDyn),
+    StoredRead(DtnStoredReadDyn),
     Parameter(DtnParameterDyn),
 }
 
@@ -206,7 +206,7 @@ macro_rules! with_node {
             IrNode::BundleMember($node) => $body,
             IrNode::VideoPlayer($node) => $body,
             IrNode::Constant($node) => $body,
-            IrNode::Variable($node) => $body,
+            IrNode::StoredRead($node) => $body,
             IrNode::Parameter($node) => $body,
         }
     };
@@ -289,7 +289,7 @@ impl IrNode {
             | IrNode::Bundle(_)
             | IrNode::BundleMember(_)
             | IrNode::Constant(_)
-            | IrNode::Variable(_)
+            | IrNode::StoredRead(_)
             | IrNode::Parameter(_) => Vec::new(),
         }
     }
@@ -488,7 +488,7 @@ impl IrGraph {
     /// composite - returning that DataNode's own `Outputs`: an `OutputPin<T>` for a
     /// single statically-typed output, `()` for a sink, `OutputPins` when the
     /// output set is build-time-variable, `Result<..>` for a composite. Sources
-    /// whose data type is value-dependent are built with `DtnVariable::<T>::new`,
+    /// whose data type is value-dependent are built with `DtnStoredRead::<T>::new`,
     /// `DtnParameterDyn::new` or `DtnConstant::new` - never by hand-rolling the
     /// erased `IrNode::*Source` payload. See `94-Typed Node Creation.md` and
     /// `108-Pin-Model Overhaul.md`.

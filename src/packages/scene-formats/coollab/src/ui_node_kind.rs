@@ -3,22 +3,21 @@
 //! (`graph_scene`), or a value local to its graph. What the document stores
 //! of it, and what the lowering matches on.
 
-use compiler::variable_id_of_unwired_pin;
 use runtime::operations::prelude::DataType;
+use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::ValueMetadata;
 use slots::{
     Accepts, AlphaEncoding, ClockRole, ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Produces, Shape,
-    SimpleType, SlotId, SlotType, TypeKind,
+    SimpleType, SlotId, SlotPath, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 use utils::{Result, unsupported_error};
-use variables::prelude::VariableId;
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
 /// changing one recompiles the graph holding it, but a Value's value (see
@@ -296,12 +295,6 @@ impl InheritedInputDeclaration {
 }
 
 impl ValueDeclaration {
-    /// The variable its graph reads its value through
-    /// ([`own_ui_node_variable`]).
-    pub fn variable(&self, instance_label: &str) -> VariableId {
-        own_ui_node_variable(instance_label, &self.label)
-    }
-
     fn ui_node_pin(&self) -> Result<OutputSlot> {
         output_slot(own_ui_node_pin_id(), &self.label, &self.slot_type)
     }
@@ -324,12 +317,6 @@ impl InputDeclaration {
         Ok(slot)
     }
 
-    /// The variable its graph, shown on its own, reads its default through
-    /// ([`own_ui_node_variable`]): the same as the Value it converts to.
-    pub fn default_variable(&self, instance_label: &str) -> VariableId {
-        own_ui_node_variable(instance_label, &self.label)
-    }
-
     fn ui_node_pin(&self) -> Result<OutputSlot> {
         output_slot(own_ui_node_pin_id(), &self.label, &self.slot_type)
     }
@@ -345,11 +332,19 @@ impl OutputDeclaration {
     }
 }
 
-/// The variable a graph reads the value of its UiNode of its own labelled
-/// `label`, of `instance_label`, through: scoped as an unwired pin's is,
-/// so converting a Value to an Input and back keeps it.
-fn own_ui_node_variable(instance_label: &str, label: &str) -> VariableId {
-    variable_id_of_unwired_pin(instance_label, label, OWN_UI_NODE_PIN)
+/// The entry of the value store the graph scene `scene` reads the value of
+/// its Value UiNode `node` through, or the default of its Input UiNode
+/// `node` while shown on its own: one per UiNode, so converting a Value to an
+/// Input and back keeps it.
+// TODO(Variables) keyed as an input of its own pin left unwired while how a
+// Value's value and an Input's default are keyed and stored waits for a
+// decision (step 7 of the slots plan).
+pub fn own_ui_node_value_key(scene: SceneId, node: NodeId) -> ValueKey {
+    ValueKey::UnwiredNodeInput {
+        scene,
+        node,
+        slot: SlotPath::of_slot(own_ui_node_pin_id()),
+    }
 }
 
 /// An input `id` of type `slot_type`, labelled `label`: an input of a
@@ -593,20 +588,6 @@ mod tests {
             listed.dedup();
             assert_eq!(listed.len(), count);
         }
-    }
-
-    /// Converting a Value to an Input and back keeps its variable, so the
-    /// preview keeps the value it holds.
-    #[test]
-    fn a_value_converted_to_an_input_reads_the_same_variable() {
-        let Some(UiNodeKind::Value(value)) = own_ui_node("value.number").map(|entry| &entry.kind)
-        else {
-            panic!("a Number Value is offered");
-        };
-        let Some(UiNodeKind::Input(input)) = UiNodeKind::Value(value.clone()).to_input(&[]) else {
-            panic!("a Value converts to an Input");
-        };
-        assert_eq!(input.default_variable("n"), value.variable("n"));
     }
 
     /// Each conversion goes one way only: an Input is no Value to make an

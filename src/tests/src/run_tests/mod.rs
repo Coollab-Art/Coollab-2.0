@@ -13,7 +13,7 @@ mod variant;
 pub use outcome::TestsSummary;
 pub(crate) use produced::{advance, clock_of_test_frame};
 pub(crate) use source::compile_source;
-pub(crate) use variant::build_test_blackboard;
+pub(crate) use variant::instantiate_variant;
 
 use crate::RunMode;
 use crate::test_definition::TestDef;

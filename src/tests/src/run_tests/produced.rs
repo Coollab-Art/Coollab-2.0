@@ -14,7 +14,6 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, user_error};
-use variables::prelude::*;
 
 /// One frame's worth of output, in whichever form its test produces.
 pub(super) enum Produced {
@@ -48,7 +47,6 @@ pub(crate) fn clock_of_test_frame(frame: u32) -> Clock {
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     inputs: &TestInputs,
     current_frame: &mut u32,
     target_frame: u32,
@@ -58,7 +56,6 @@ pub(super) fn produce_up_to_target_frame(
         advance(
             runtime,
             simulation,
-            blackboard,
             inputs,
             &clock_of_test_frame(*current_frame),
             None,
@@ -73,7 +70,7 @@ pub(super) fn produce_up_to_target_frame(
         .context("capturing the frame")?;
     let before = runtime.counter_snapshot();
     let clock = clock_of_test_frame(target_frame);
-    let frame = advance(runtime, simulation, blackboard, inputs, &clock, None)?;
+    let frame = advance(runtime, simulation, inputs, &clock, None)?;
     let counted = runtime.counter_snapshot().since(&before);
     // Ended before the readback, which is not the frame's.
     if let Some(frame_capture) = frame_capture {
@@ -125,7 +122,6 @@ pub(crate) enum Frame {
 pub(crate) fn advance(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     inputs: &TestInputs,
     clock: &Clock,
     mut profiler: Option<&mut OpProfiler>,
@@ -133,11 +129,11 @@ pub(crate) fn advance(
     let render_size = inputs.render_size;
     let roles = |role: &InheritedRole| inputs.role_value(role, clock);
     runtime
-        .step::<Await>(simulation, blackboard, &roles, profiler.as_deref_mut())
+        .step::<Await>(simulation, &roles, profiler.as_deref_mut())
         .and_then(|step| step.into_done())
         .context("Failed to step")?;
     let outputs = runtime
-        .render::<Await>(simulation, blackboard, &roles, profiler)
+        .render::<Await>(simulation, &roles, profiler)
         .and_then(|render| render.into_done())
         .context("Failed to render")?;
     // A test compares one reference.

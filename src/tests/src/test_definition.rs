@@ -10,7 +10,6 @@ use slots::{Encoding, InheritedRole};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use utils::{ImageSize, OptionExt, ResultExt, number_of_digits};
-use variables::prelude::VariableId;
 
 /// What a test's graph produces, and so what its reference file is. Not declared
 /// by the test: it is read off the root node's output pin before compiling
@@ -52,7 +51,7 @@ pub struct TestDef {
     /// one - see `Source`. Most tests have exactly one.
     pub sources: Vec<Source>,
     /// Variants to render (resolution + frames + variable overrides). Per-variant
-    /// variation is applied to the blackboard at render time, not by rebuilding
+    /// variation is written into each simulation's values, not by rebuilding
     /// the graph - so each source is compiled once and its module reused for every
     /// variant.
     ///
@@ -126,7 +125,7 @@ pub struct Variant {
     #[serde(default = "default_frames")]
     pub frames: Vec<u32>,
     #[serde(default)]
-    pub variables: HashMap<VariableId, serde_json::Value>,
+    pub variables: HashMap<String, serde_json::Value>,
     /// What the test driver gives the scene for the roles it reads, by the
     /// role's slot id. The render size is `width` and `height`.
     #[serde(default)]
@@ -154,7 +153,7 @@ pub struct Soak {
     pub every: u32,
     /// The variables each cycle sets, in turn.
     #[serde(default)]
-    pub variables: Vec<HashMap<VariableId, serde_json::Value>>,
+    pub variables: Vec<HashMap<String, serde_json::Value>>,
     /// The render sizes of an image test's cycles, in turn.
     #[serde(default)]
     pub sizes: Vec<ImageSize>,

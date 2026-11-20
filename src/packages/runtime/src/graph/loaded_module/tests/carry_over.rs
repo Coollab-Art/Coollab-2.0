@@ -40,7 +40,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         ..Function::default()
     };
@@ -77,10 +77,9 @@ fn path_placed_by(module: &Module, node: u64) -> CallPath {
 /// taking its state.
 fn recompiled(before: Arc<Module>, steps: usize, after: Arc<Module>) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = Blackboard::default();
     let mut previous = runtime.instantiate(before).unwrap();
     for _ in 0..steps {
-        step(&mut runtime, &mut previous, &mut blackboard);
+        step(&mut runtime, &mut previous);
     }
     let mut simulation = runtime.instantiate(after).unwrap();
     simulation.take_state_from(previous).unwrap();
@@ -100,7 +99,7 @@ fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
     assert_eq!(simulation.state.step_count, 3);
     // The call's own steps too, which its state's past is counted in.
     assert_ne!(simulation.state.steps_of(&path), 0);
-    step(&mut runtime, &mut simulation, &mut Blackboard::default());
+    step(&mut runtime, &mut simulation);
     assert_eq!(simulation.state.step_count, 4);
 }
 
@@ -161,7 +160,7 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
             .finish(Function {
                 operations: vec![caller],
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
@@ -170,9 +169,9 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     )
 }
 
-/// Shows scene 0 of `scenes`, then whatever the `active` variable selects.
+/// Shows scene 0 of `scenes`, then whatever the value `active` selects.
 fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> Operation {
-    let active = variable(pool, "active");
+    let active = stored(pool, "active", DataType::INTEGER);
     Operation::Switcher(OpSwitcher {
         label: None,
         active_scene: InputPin::new(active),
@@ -211,7 +210,7 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<M
             .finish(Function {
                 operations,
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
@@ -220,19 +219,12 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<M
     )
 }
 
-/// A blackboard whose `active` variable selects scene 1.
-fn selecting_scene_1() -> Blackboard {
-    let mut blackboard = Blackboard::default();
-    set_int(&mut blackboard, "active", 1);
-    blackboard
-}
-
 #[test]
 fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = selecting_scene_1();
     let mut previous = runtime.instantiate(switching([red(), green()], 0)).unwrap();
-    step(&mut runtime, &mut previous, &mut blackboard);
+    set_int(&mut previous, "active", 1);
+    step(&mut runtime, &mut previous);
     let selected = |simulation: &Simulation| {
         simulation
             .state
@@ -246,4 +238,22 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
     let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
     simulation.take_state_from(previous).unwrap();
     assert_eq!(selected(&simulation), before);
+}
+
+/// A recompile keeps the values set, those written since the last step
+/// included, and its first step shows them.
+#[test]
+fn a_recompile_keeps_the_values() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime.instantiate(switching([red(), green()], 0)).unwrap();
+    step(&mut runtime, &mut previous);
+    set_int(&mut previous, "active", 1);
+    let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
+    simulation.take_state_from(previous).unwrap();
+    assert_eq!(
+        simulation.values().value(&value_key("active")),
+        Some(&Value::Integer(IntegerValue(1)))
+    );
+    let shown = step_and_render(&mut runtime, &mut simulation);
+    assert_eq!(first_pixel(&mut runtime, &shown), [0, 255, 0, 255]);
 }

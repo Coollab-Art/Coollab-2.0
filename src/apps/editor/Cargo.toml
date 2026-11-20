@@ -61,7 +61,6 @@ profiling = {workspace = true, features = ["profile-with-tracing"]}
 tasks = {path = "../../packages/tasks"}
 utils = {path = "../../packages/utils"}
 slots = {path = "../../packages/slots"}
-variables = {path = "../../packages/variables"}
 # External
 egui = {workspace = true, features = ["serde"]}
 egui-wgpu = {workspace = true}

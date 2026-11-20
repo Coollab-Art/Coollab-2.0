@@ -5,11 +5,10 @@
 
 use crate::audio::AudioCapture;
 use crate::files::Files;
-use crate::graph::pin_resolver::variable_key;
 use crate::prelude::*;
 use crate::tables::{AuthoredTables, TableId};
+use crate::value_store::ValueKey;
 use std::hash::Hash;
-use variables::prelude::VariableId;
 
 /// What keying an op reads. Its inputs hold the keys decided so far: every
 /// operand's, since operands come first.
@@ -71,7 +70,8 @@ pub(crate) enum Leaf {
 /// function's set of them hashes the same on every load.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ExternalLeaf {
-    Variable(VariableId),
+    /// An entry of the simulation's value store.
+    Stored(ValueKey),
     /// The call's state, which each of its steps moves.
     State,
     AudioCapture,
@@ -87,10 +87,10 @@ pub(crate) enum ExternalLeaf {
 
 impl ExternalLeaf {
     /// Whether only a frame provides it: a module's warm-up, which has no
-    /// variables, state, audio or tables, cannot.
+    /// stored values, state, audio or tables, cannot.
     pub(crate) fn is_provided_by_a_frame(&self) -> bool {
         match self {
-            ExternalLeaf::Variable(_)
+            ExternalLeaf::Stored(_)
             | ExternalLeaf::State
             | ExternalLeaf::AudioCapture
             | ExternalLeaf::AuthoredTables => true,
@@ -105,7 +105,7 @@ impl KeyContext<'_> {
     /// call is still never disagree (`244-Keys Kept Across Pulls.md`).
     pub(crate) fn leaf_key(&self, leaf: &ExternalLeaf) -> Result<Key> {
         match leaf {
-            ExternalLeaf::Variable(id) => variable_key(self.inputs.variables, id),
+            ExternalLeaf::Stored(key) => Ok(self.inputs.values.read(key)?.1),
             ExternalLeaf::State => Ok(Key::of(&self.steps_of_call)),
             ExternalLeaf::AudioCapture => {
                 Ok(Key::of(&self.audio_capture.map(AudioCapture::version)))

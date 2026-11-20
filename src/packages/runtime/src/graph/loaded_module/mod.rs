@@ -17,12 +17,12 @@ use crate::operations::{FunctionId, Module};
 use crate::prelude::*;
 use crate::runtime_handle::RuntimeHandle;
 use crate::tables::AuthoredTables;
+use crate::value_store::ValueStore;
 use call_pull::{CallPull, PullScope, StoreAccess};
 use loaded_function::LoadedFunction;
 use slots::Role;
 use std::collections::BTreeMap;
 use utils::ignore_poison;
-use variables::prelude::Blackboard;
 
 /// A `Module` ready to run: each function planned, its constant ops warmed.
 /// How a pull runs is on `CallPull`.
@@ -130,9 +130,9 @@ impl LoadedModule {
         runtime: &RuntimeHandle,
         state: &mut SimulationState,
     ) -> Result<Vec<(FunctionId, OpIndex)>> {
-        // These ops read nothing a frame provides: no variables, no render
+        // These ops read nothing a frame provides: no stored value, no render
         // size, no state.
-        let no_variables = Blackboard::default();
+        let no_values = ValueStore::default();
         let no_tables = AuthoredTables::default();
         // Its slow ops' jobs run on the instantiating thread.
         let table = JobTable::default();
@@ -142,7 +142,7 @@ impl LoadedModule {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), runtime.store().clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
-            variables: &no_variables,
+            values: &no_values,
             frame: &mut frame,
             store: runtime.store(),
             audio_capture: None,

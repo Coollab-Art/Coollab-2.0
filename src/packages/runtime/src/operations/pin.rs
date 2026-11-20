@@ -9,9 +9,9 @@ pub struct OpIndex(pub usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ConstantIndex(pub usize);
 
-/// Index of a variable in `Function::variables_read`.
+/// Index of a read in `Function::stored_reads`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct VariableIndex(pub usize);
+pub struct StoredIndex(pub usize);
 
 /// Everything a pin of an op can read: the output of an op before it, or a
 /// value that enters the function from elsewhere, resolved on reference and
@@ -30,8 +30,9 @@ pub enum Operand {
     /// for the entry function, what the driver gives for the parameter's
     /// role, the render size among them.
     Parameter(usize),
-    /// The current value of a blackboard variable.
-    Variable(VariableIndex),
+    /// The current value of an entry of the simulation's value store
+    /// (`Function::stored_reads`).
+    Stored(StoredIndex),
 }
 
 impl Operand {
@@ -39,7 +40,7 @@ impl Operand {
     pub fn op(&self) -> Option<OpIndex> {
         match self {
             Operand::Op { op, .. } => Some(*op),
-            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => None,
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Stored(_) => None,
         }
     }
 }

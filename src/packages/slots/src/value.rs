@@ -168,6 +168,13 @@ macro_rules! define_value_types {
                 }
             }
 
+            /// Its value and its metadata, apart.
+            pub fn into_parts(self) -> (Value, ValueMetadata) {
+                match self {
+                    $(Self::$variant(value, meta) => (Value::$variant(value), ValueMetadata::$variant(meta)),)*
+                }
+            }
+
             pub fn value_mut(&mut self) -> ValueMutRef<'_> {
                 match self {
                     $(Self::$variant(value, _) => ValueMutRef::$variant(value),)*

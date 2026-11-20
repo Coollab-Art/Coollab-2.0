@@ -2,8 +2,9 @@
 //!
 //! Compiled DataNodes expose their value inputs (ISF INPUTS, ...) as input pins
 //! and never decide who feeds them - that's the caller's call: an upstream DataNode,
-//! a constant, or (via this helper) a blackboard variable the user can edit /
-//! drive with MIDI/OSC. See `133-ISF Inputs as Boundary Ports.md`.
+//! a constant, or (via this helper) a read of an entry of the simulation's
+//! value store, which the user can edit and drive with MIDI/OSC. See
+//! `133-ISF Inputs as Boundary Ports.md`.
 //!
 //! **A frontend calls these; no compiler phase may.** Reading an unwired pin as
 //! "the user wants to drive this themselves" is a policy about what authoring
@@ -14,42 +15,24 @@
 //! rule today; a `compiler-helpers` crate would.
 
 use crate::data_graph::{DataGraph, DataNode};
-use crate::ir::DtnVariableDyn;
+use crate::ir::DtnStoredReadDyn;
 use crate::pin::OutputPin;
 use runtime::operations::prelude::DtyImage;
+use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
-use variables::prelude::*;
 
-// TODO(Variables) two DataNodes with the same label (every DataNode without one
-// shares `UNNAMED_SCOPE`) produce colliding variable IDs. Within one compilation
-// unit codegen now catches it; across units it still reaches
-// `Blackboard::register`'s debug_assert. Needs a real per-DataNode identity, as
-// a call's state has (`runtime::NodeId`, `229-State Across Recompiles.md`).
-/// The scope a DataNode with no label of its own gets. Every such DataNode
-/// shares it, which is the collision the TODO above is about.
-const UNNAMED_SCOPE: &str = "<unnamed>";
-
-/// The variable `plug_unwired_value_inputs_with_variables` gives a pin, from
-/// the three things it is derived from: the DataNode's label, the pin's display
-/// label and the pin's name. Public because an app that *writes* one of these
-/// variables - the editor, pushing the value the user set on a pin they left
-/// unwired - has to name the same id, and deriving it twice is how the two
-/// drift apart.
-pub fn variable_id_of_unwired_pin(node_label: &str, pin_label: &str, pin_name: &str) -> VariableId {
-    VariableId::stable(pin_label, node_label, pin_name)
-}
-
-/// Plug every still-unwired value input of `node` with a blackboard variable
-/// DataNode added to `graph` - the DataNode carries the variable's declaration,
-/// so it reaches the function of whatever unit it lands in. Call before
-/// appending `node` to the graph. Pins without metadata are left alone: non-value pins (Image,
-/// Buffer, ...) never carry any, and value pins carry their kind's defaults
-/// from construction unless explicitly cleared.
-pub fn plug_unwired_value_inputs_with_variables(
+/// Plug every still-unwired value input of `node` with a read of the entry
+/// `key_of` gives for the pin's name, a DataNode added to `graph` - it
+/// carries the entry's declaration (the pin's type, label and metadata), so
+/// it reaches the function of whatever unit it lands in. Call before
+/// appending `node` to the graph. Pins without metadata are left alone:
+/// non-value pins (Image, Buffer, ...) never carry any, and value pins carry
+/// their kind's defaults from construction unless explicitly cleared.
+pub fn plug_unwired_value_inputs_with_stored_reads(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
+    key_of: impl Fn(&str) -> Result<ValueKey>,
 ) -> Result<()> {
-    let scope = node.label().unwrap_or(UNNAMED_SCOPE).to_owned();
     for pin in node.input_pins_mut() {
         // An inherited role's pin is its caller's to fill (`DataGraph::add_node`).
         if pin.from().is_some() || pin.is_inherited() {
@@ -58,14 +41,13 @@ pub fn plug_unwired_value_inputs_with_variables(
         let Some(metadata) = pin.metadata() else {
             continue;
         };
-        let value = metadata.with_default_value();
-        let label = pin.label().to_owned();
-        let variable_id = variable_id_of_unwired_pin(&scope, &label, pin.name());
-        let producer = graph.add_node(DtnVariableDyn::declared(
-            variable_id,
-            pin.data_type(),
-            NamedVariable { name: label, value },
-        ));
+        let declaration = EntryDeclaration {
+            data_type: pin.data_type(),
+            label: pin.label().to_owned(),
+            default: metadata.default_value(),
+            editing_spec: metadata.clone(),
+        };
+        let producer = graph.add_node(DtnStoredReadDyn::new(key_of(pin.name())?, declaration));
         pin.connect(producer)?;
     }
     Ok(())
@@ -96,7 +78,18 @@ mod tests {
     use crate::ir::{IrGraph, IrNode};
     use crate::pin::{InputPin, TypedAtConstruction};
     use runtime::operations::prelude::DataType;
+    use runtime::{NodeId, SceneId, StoredRead};
     use slots::prelude::*;
+    use slots::{SlotId, SlotPath};
+
+    /// Each pin's own entry, as a UiNode's unwired input is keyed.
+    fn key_of(pin: &str) -> Result<ValueKey> {
+        Ok(ValueKey::UnwiredNodeInput {
+            scene: SceneId::from_raw(1),
+            node: NodeId::new(0, 1),
+            slot: SlotPath::of_slot(SlotId::new(pin)?),
+        })
+    }
 
     /// A DataNode exposing the given input pins, labeled "test node".
     fn node_with_ports(pins: impl IntoIterator<Item = InputPin<TypedAtConstruction>>) -> DataGraph {
@@ -106,23 +99,23 @@ mod tests {
         graph
     }
 
-    /// The variables a graph declares, read off the `DtnVariable` nodes the
-    /// plugger added (which is where a declaration lives).
-    fn declared_variables(graph: DataGraph) -> Vec<(VariableId, NamedVariable)> {
+    /// The values a graph reads, off the `DtnStoredRead` nodes the plugger
+    /// added (which is where a declaration lives).
+    fn declared_reads(graph: DataGraph) -> Vec<StoredRead> {
         let mut target = IrGraph::new();
         target.add_node(graph).unwrap();
         target
             .nodes
             .iter()
             .filter_map(|node| match node {
-                IrNode::Variable(source) => Some((source.id.clone(), (*source.variable).clone())),
+                IrNode::StoredRead(source) => Some((*source.read).clone()),
                 _ => None,
             })
             .collect()
     }
 
     #[test]
-    fn value_port_with_metadata_gets_a_variable_with_that_metadata() {
+    fn value_port_with_metadata_gets_a_read_with_that_metadata() {
         let metadata = NumberMetadata {
             default: 0.25,
             min: Some(-1.0),
@@ -134,18 +127,18 @@ mod tests {
             .with_metadata(ValueMetadata::Number(metadata.clone()))]);
 
         let mut parent = DataGraph::new();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
             "pin should be plugged"
         );
-        let (id, variable) = &declared_variables(parent)[0];
-        assert_eq!(variable.name, "Amount");
-        assert!(id.as_str().starts_with("Amount@"));
+        let read = &declared_reads(parent)[0];
+        assert_eq!(read.key, key_of("amount").unwrap());
+        assert_eq!(read.declaration.label, "Amount");
         assert_eq!(
-            variable.value,
-            ValueWithMetadata::Number(NumberValue(0.25), metadata)
+            read.declaration.editing_spec,
+            ValueMetadata::Number(metadata)
         );
     }
 
@@ -154,28 +147,31 @@ mod tests {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::NUMBER)]);
 
         let mut parent = DataGraph::new();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
         assert!(
             node.input_pins()[0].from().is_some(),
             "pin should be plugged"
         );
-        let (_, variable) = &declared_variables(parent)[0];
-        assert_eq!(variable.name, "threshold"); // label falls back to the name
-        assert!(matches!(variable.value, ValueWithMetadata::Number(..)));
+        let read = &declared_reads(parent)[0];
+        assert_eq!(read.declaration.label, "threshold"); // label falls back to the name
+        assert!(matches!(
+            read.declaration.editing_spec,
+            ValueMetadata::Number(..)
+        ));
     }
 
     /// A bare `DataType::ENUM` pin has no options (its domain is unknowable from
-    /// the data type alone), so it must NOT become a variable - codegen will
+    /// the data type alone), so it must NOT become a stored value - codegen will
     /// error on the unplugged pin instead of the user getting an empty dropdown.
     #[test]
     fn enum_port_without_metadata_is_not_exposed() {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::ENUM)]);
 
         let mut parent = DataGraph::new();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
-        assert!(declared_variables(parent).is_empty());
+        assert!(declared_reads(parent).is_empty());
         assert!(node.input_pins()[0].from().is_none());
     }
 
@@ -222,9 +218,9 @@ mod tests {
         };
 
         let mut parent = DataGraph::new();
-        plug_unwired_value_inputs_with_variables(&mut parent, &mut node).unwrap();
+        plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
 
-        assert!(declared_variables(parent).is_empty());
+        assert!(declared_reads(parent).is_empty());
         assert!(
             node.input_pins()[0].from().is_none(),
             "image pin stays unwired"

@@ -4,6 +4,7 @@ use crate::graph::{LoadedModule, SimulationState};
 use crate::jobs::HeldJobs;
 use crate::prelude::*;
 use crate::tables::AuthoredTables;
+use crate::value_store::ValueStore;
 use utils::{ignore_poison, lock};
 
 /// The GPU device a simulation was built for was lost since: the module
@@ -13,8 +14,8 @@ pub struct DeviceLost;
 
 /// A module the `Runtime` runs, with everything that is its own and not the
 /// runtime's: the module loaded, its state (its states' past values, each call's
-/// last outputs), the audio it leases, and which GPU device it was built
-/// for. Owned by whoever renders it - the preview, an export, a test -
+/// last outputs), the values it reads, the audio it leases, and which GPU
+/// device it was built for. Owned by whoever renders it - the preview, an export, a test -
 /// which steps it and renders it through the `Runtime`, on its driver's
 /// clock (`Clock`), which a recompile keeps: a step moves it, a render only
 /// reads it (`216-Shared Runtime and Simulation.md`,
@@ -29,6 +30,9 @@ pub struct Simulation {
     /// The authored tables its module reads, which its owner fills and
     /// updates (`OpReadTable`).
     pub(crate) tables: AuthoredTables,
+    /// The values its module reads (`Operand::Stored`), which its owner
+    /// writes, and its steps apply.
+    pub(crate) values: ValueStore,
     /// Held for as long as the module reads audio.
     _audio: Option<AudioLease>,
     /// The last step was pending (`AwaitedEvaluation::Pending`): the next one finishes it, with
@@ -37,10 +41,12 @@ pub struct Simulation {
 }
 
 impl Simulation {
-    /// `state` is the one `loaded`'s warm-up ran for.
+    /// `state` is the one `loaded`'s warm-up ran for; `values` has an entry
+    /// for each value its module reads.
     pub(crate) fn new(
         loaded: LoadedModule,
         state: SimulationState,
+        values: ValueStore,
         generation: DeviceGeneration,
         audio: Option<AudioLease>,
     ) -> Self {
@@ -50,6 +56,7 @@ impl Simulation {
             warnings: Vec::new(),
             generation,
             tables: AuthoredTables::new(),
+            values,
             _audio: audio,
             unfinished_step: false,
         }
@@ -66,9 +73,10 @@ impl Simulation {
         lock(&self.state.jobs).extend(held);
     }
 
-    /// Takes the authored tables of `previous`, as they are. Takes nothing
-    /// else from a simulation of another device, whose allocations are
-    /// gone. Otherwise takes what of `previous` - the simulation this
+    /// Takes the authored tables of `previous`, as they are, and the values
+    /// of the entries both read alike (`ValueStore::take_values_from`).
+    /// Takes nothing else from a simulation of another device, whose
+    /// allocations are gone. Otherwise takes what of `previous` - the simulation this
     /// one replaces, its graph edited and compiled again - still has a place
     /// in this one, not stepped yet: the states of the calls it still makes
     /// and the steps those calls ran, its jobs in flight, and its step count.
@@ -80,9 +88,11 @@ impl Simulation {
             state,
             generation,
             tables,
+            values,
             ..
         } = previous;
         self.tables = tables;
+        self.values.take_values_from(values);
         if generation != self.generation {
             return Ok(());
         }
@@ -92,8 +102,8 @@ impl Simulation {
 
     /// Starts over on the same module: its states and its step count as at
     /// instantiation. The jobs it holds go on, for a step still wanting them,
-    /// and so do its tables.
-    /// Its clock and its variables are the caller's to restart.
+    /// and so do its tables and its values. Its clock is the caller's to
+    /// restart.
     pub fn restart(&mut self) {
         let jobs = std::mem::take(&mut self.state.jobs);
         self.state = SimulationState::new();
@@ -118,5 +128,16 @@ impl Simulation {
     /// one changes, never every frame.
     pub fn tables_mut(&mut self) -> &mut AuthoredTables {
         &mut self.tables
+    }
+
+    /// The values its module reads, as its last step read them.
+    pub fn values(&self) -> &ValueStore {
+        &self.values
+    }
+
+    /// Where its owner writes the values its module reads
+    /// (`ValueStore::set`), which its next step applies.
+    pub fn values_mut(&mut self) -> &mut ValueStore {
+        &mut self.values
     }
 }

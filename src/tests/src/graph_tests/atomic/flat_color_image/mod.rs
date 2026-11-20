@@ -2,24 +2,19 @@
 //! a variant drives through a `color` variable.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
-use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let color = graph.add_node(DtnVariable::<DtyColor>::new(
-        VariableId("color".to_owned()),
-        NamedVariable {
-            name: "color".to_owned(),
-            value: ValueWithMetadata::Color(
-                ColorValue::new(1., 0.5, 0., 1.),
-                ColorMetadata::default(),
-            ),
-        },
+    let color = graph.add_node(test_stored_read::<DtyColor>(
+        "color",
+        "color",
+        ValueWithMetadata::Color(ColorValue::new(1., 0.5, 0., 1.), ColorMetadata::default()),
     ));
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();

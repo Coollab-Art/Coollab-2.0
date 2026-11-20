@@ -7,6 +7,8 @@ use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blockin
 use runtime::NodeId;
 use runtime::operations::UpdateRate;
 use runtime::operations::wgpu;
+use runtime::{EntryDeclaration, SceneId, ValueKey};
+use slots::SlotPath;
 use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
@@ -15,7 +17,6 @@ use slots::{
 };
 use std::num::NonZeroUsize;
 use std::sync::Arc;
-use variables::prelude::VariableId;
 
 /// A minimal render pass writing into `attachment_images` (one color
 /// attachment per producer, in order), returning its `OutputPins`. Shader
@@ -166,7 +167,7 @@ fn shared_producer_feeds_all_consumers_directly() {
 #[test]
 fn convert_node_codegens_with_its_target_type() {
     let mut graph = IrGraph::new();
-    let producer = graph.add_node(test_variable("s", DataType::IMAGE_SIZE));
+    let producer = graph.add_node(test_read("s", DataType::IMAGE_SIZE));
     let mut convert = DtnConvertTo::<DtyVector2>::new_from(DataType::IMAGE_SIZE);
     convert.input.connect(producer).unwrap();
     let converted: OutputPin<DtyVector2> = graph.add_node(convert);
@@ -188,7 +189,7 @@ fn convert_node_codegens_with_its_target_type() {
 #[test]
 fn unsupported_conversion_fails_to_codegen() {
     let mut graph = IrGraph::new();
-    let producer = graph.add_node(test_variable("x", DataType::NUMBER));
+    let producer = graph.add_node(test_read("x", DataType::NUMBER));
     let mut convert = DtnConvertTo::<DtyMatrix4>::new_from(DataType::NUMBER);
     convert.input.connect(producer).unwrap();
     let converted = graph.add_node(convert);
@@ -196,22 +197,27 @@ fn unsupported_conversion_fails_to_codegen() {
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// A declared variable of `data_type`, at its type's default value - for
-/// tests that just need a value producer. Returns the DataNode rather than
-/// inserting it, so either graph type can take it.
-fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
-    let value = data_type
-        .default_metadata()
-        .expect("a value data type")
-        .with_default_value();
-    DtnVariableDyn::declared(
-        VariableId(id.to_owned()),
+/// A read of the stored value `id`, of `data_type`, at its type's default
+/// value - for tests that just need a value producer. Returns the DataNode
+/// rather than inserting it, so either graph type can take it.
+fn test_read(id: &str, data_type: DataType) -> DtnStoredReadDyn {
+    let editing_spec = data_type.default_metadata().expect("a value data type");
+    let declaration = EntryDeclaration {
         data_type,
-        variables::prelude::NamedVariable {
-            name: id.to_owned(),
-            value,
-        },
-    )
+        label: id.to_owned(),
+        default: editing_spec.default_value(),
+        editing_spec,
+    };
+    DtnStoredReadDyn::new(test_key(id), declaration)
+}
+
+/// What a test names the stored value `id` by.
+fn test_key(id: &str) -> ValueKey {
+    ValueKey::UnwiredNodeInput {
+        scene: SceneId::from_raw(0),
+        node: NodeId::new(0, 0),
+        slot: SlotPath::of_slot(SlotId::new(id).unwrap()),
+    }
 }
 
 /// The point of `AddressedOutputs` taking the DataNode: a dynamically-typed
@@ -220,7 +226,7 @@ fn test_variable(id: &str, data_type: DataType) -> DtnVariableDyn {
 /// alone can't say what type it is.
 #[test]
 fn a_dyn_source_gets_the_same_handle_from_either_graph() {
-    let node = test_variable("v", DataType::COLOR);
+    let node = test_read("v", DataType::COLOR);
 
     let mut ir_graph = IrGraph::new();
     let from_ir_graph = ir_graph.add_node(node.clone());
@@ -264,14 +270,14 @@ fn a_dyn_constant_matches_its_typed_form() {
     );
 }
 
-/// A scene: a flat colour of the named variable, filling the render size.
-fn scene_declaring(variable: &str) -> DataGraph {
+/// A scene: a flat colour of the named stored value, filling the render size.
+fn scene_declaring(value: &str) -> DataGraph {
     let mut scene = DataGraph::new();
     let mut flat_color = DtnFlatColorImage::new();
     flat_color.size.connect(scene.render_size());
     flat_color.color.connect(
         scene
-            .add_node(test_variable(variable, DataType::COLOR))
+            .add_node(test_read(value, DataType::COLOR))
             .try_typed::<DtyColor>()
             .unwrap(),
     );
@@ -281,7 +287,7 @@ fn scene_declaring(variable: &str) -> DataGraph {
 }
 
 /// A switcher with its control pins plugged, ready for a caller to add
-/// scenes and a transition. The pins are constants rather than variables:
+/// scenes and a transition. The pins are constants rather than stored values:
 /// what a graph wires into them is the frontend's business, and a test of
 /// codegen should not depend on that policy.
 fn switcher_in(graph: &mut DataGraph) -> DtnSwitcher {
@@ -379,13 +385,13 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 }
 
 /// The regression the declaration-on-the-DataNode design exists to prevent: a
-/// *gated* unit's body may declare variables, and they land on that unit's
+/// *gated* unit's body may read stored values, and they land on that unit's
 /// own function - reachable from the root, but not hoisted into it.
 #[test]
-fn a_gated_units_variables_land_on_its_own_function() {
+fn a_gated_units_stored_reads_land_on_its_own_function() {
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("scene color")));
+    switcher.add_scene(Box::new(scene_declaring("scene_color")));
     let switcher = graph.add_node(switcher);
     graph.set_output(switcher);
 
@@ -394,23 +400,23 @@ fn a_gated_units_variables_land_on_its_own_function() {
 
     assert!(
         !function
-            .variables
+            .stored_reads
             .iter()
-            .any(|(id, _)| id.as_str() == "scene color"),
-        "the scene's variable belongs to the scene's unit, not the parent's"
+            .any(|read| read.key == test_key("scene_color")),
+        "the scene's read belongs to the scene's unit, not the parent's"
     );
     assert!(
         module
-            .all_variables()
+            .stored_reads()
             .unwrap()
             .iter()
-            .any(|(id, _)| id.as_str() == "scene color"),
-        "and it is reachable from the root, for seeding the blackboard"
+            .any(|read| read.key == test_key("scene_color")),
+        "and it is reachable from the root, for seeding the value store"
     );
 }
 
 /// A transition is a gated unit like a scene: compiled separately, and its
-/// variables stay on its own function rather than being hoisted into the
+/// stored reads stay on its own function rather than being hoisted into the
 /// parent's. What it is *handed* - two images and a progress - is enforced
 /// by `verify_signature`, which the next test covers.
 #[test]
@@ -439,8 +445,8 @@ fn a_transition_compiles_to_its_own_unit() {
         "the transition compiled into a unit of its own"
     );
     assert!(
-        function.variables.is_empty(),
-        "neither the scenes' nor the transition's variables reach the parent"
+        function.stored_reads.is_empty(),
+        "neither the scenes' nor the transition's stored reads reach the parent"
     );
 }
 
@@ -451,12 +457,12 @@ fn a_transition_compiles_to_its_own_unit() {
 fn a_transition_with_the_wrong_signature_is_rejected() {
     let mut graph = DataGraph::new();
     let mut switcher = switcher_in(&mut graph);
-    switcher.add_scene(Box::new(scene_declaring("only scene")));
+    switcher.add_scene(Box::new(scene_declaring("only_scene")));
     // A scene, not a transition: it takes no parameters at all.
     with_transition(
         &mut switcher,
         &mut graph,
-        Box::new(scene_declaring("wrong shape")),
+        Box::new(scene_declaring("wrong_shape")),
     )
     .unwrap();
     let switcher = graph.add_node(switcher);
@@ -494,21 +500,21 @@ fn transition_body() -> DataGraph {
     transition
 }
 
-/// Two DataNodes declaring one variable in the same unit is a compiler bug - one
+/// Two DataNodes reading one stored value in the same unit is a compiler bug - one
 /// producer fans out to both consumers instead.
 #[test]
-fn declaring_one_variable_twice_in_a_unit_errors() {
+fn reading_one_stored_value_twice_in_a_unit_errors() {
     let mut graph = IrGraph::new();
-    let first = flat_color_of_variable(&mut graph, "dup");
-    flat_color_of_variable(&mut graph, "dup");
+    let first = flat_color_of_stored_value(&mut graph, "dup");
+    flat_color_of_stored_value(&mut graph, "dup");
     graph.set_output(first);
     assert!(codegen_blocking(&graph).is_err());
 }
 
-/// A flat-color image driven by a colour variable named `id` - an operation
-/// (so codegen always visits it) that reads exactly one variable.
-fn flat_color_of_variable(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
-    let color = graph.add_node(test_variable(id, DataType::COLOR));
+/// A flat-color image driven by the colour stored as `id` - an operation
+/// (so codegen always visits it) that reads exactly one stored value.
+fn flat_color_of_stored_value(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
+    let color = graph.add_node(test_read(id, DataType::COLOR));
     let size = graph.test_render_size_parameter();
     let mut flat = DtnFlatColorImage::new();
     flat.color.connect(color).unwrap();
@@ -1276,8 +1282,8 @@ fn binding_depth_vs_color_texture_kind_is_checked() {
 #[test]
 fn codegens_uniform_buffer_matching_fields_by_name() {
     let mut graph = IrGraph::new();
-    let float_var = graph.add_node(test_variable("a", DataType::NUMBER));
-    let vec4_var = graph.add_node(test_variable("b", DataType::VECTOR4));
+    let float_var = graph.add_node(test_read("a", DataType::NUMBER));
+    let vec4_var = graph.add_node(test_read("b", DataType::VECTOR4));
 
     let layout = UboLayout {
         size: 32,
@@ -1327,11 +1333,11 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
             .uniforms
             .iter()
             .map(|uniform| {
-                let Operand::Variable(index) = uniform.value.from else {
-                    panic!("each field reads a variable");
+                let Operand::Stored(index) = uniform.value.from else {
+                    panic!("each field reads a stored value");
                 };
-                let id = &function.variables_read[index.0];
-                (uniform.offset_in_bytes, id.0.as_str())
+                let read = &function.stored_reads[index.0];
+                (uniform.offset_in_bytes, read.declaration.label.as_str())
             })
             .collect::<Vec<_>>(),
         vec![(0, "a"), (16, "b")]
@@ -1344,7 +1350,7 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
 #[test]
 fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
     let mut graph = IrGraph::new();
-    let date = graph.add_node(test_variable("date", DataType::DATE));
+    let date = graph.add_node(test_read("date", DataType::DATE));
     let mut layout = UboLayout {
         size: 16,
         fields: vec![UboField {
@@ -1407,7 +1413,7 @@ fn codegens_math_expression_to_source_fed_pins() {
         as_float.input.connect(pixels).unwrap();
         graph.add_node(as_float)
     };
-    let scale = graph.add_node(test_variable("scale", DataType::NUMBER));
+    let scale = graph.add_node(test_read("scale", DataType::NUMBER));
 
     let expression = {
         let mut expression = DtnMathExpression::new("{WIDTH} * {scale}");
@@ -1449,10 +1455,7 @@ fn codegens_math_expression_to_source_fed_pins() {
         matches!(math_expression.inputs[0].from, Operand::Op { .. }),
         "{{WIDTH}} is fed by the split size, not read ambiently"
     );
-    assert!(matches!(
-        math_expression.inputs[1].from,
-        Operand::Variable(_)
-    ));
+    assert!(matches!(math_expression.inputs[1].from, Operand::Stored(_)));
 }
 
 /// A malformed template derives no pins, so nothing complains before
@@ -1516,7 +1519,7 @@ fn codegens_an_image_size_split_and_rebuilt() {
 #[test]
 fn a_subtype_connects_and_is_converted_explicitly() {
     let mut graph = IrGraph::new();
-    let count = graph.add_node(test_variable("count", DataType::INTEGER));
+    let count = graph.add_node(test_read("count", DataType::INTEGER));
     let halved = {
         let mut halved = DtnMathExpression::new("{count} / 2");
         halved.input_pin("count").unwrap().connect(count).unwrap();
@@ -1545,7 +1548,7 @@ fn a_subtype_connects_and_is_converted_explicitly() {
 #[test]
 fn a_number_does_not_connect_into_an_integer() {
     let mut graph = IrGraph::new();
-    let scale = graph.add_node(test_variable("scale", DataType::NUMBER));
+    let scale = graph.add_node(test_read("scale", DataType::NUMBER));
     let mut split = DtnImageSizeFromComponents::new();
     let refused = split.width.connect(scale);
     assert!(refused.is_err());
@@ -1860,7 +1863,7 @@ fn a_body_nested_in_a_body_compiles() {
     let inner = {
         let mut inner_graph = DataGraph::new();
         let mut inner = switcher_in(&mut inner_graph);
-        inner.add_scene(Box::new(scene_declaring("inner scene")));
+        inner.add_scene(Box::new(scene_declaring("inner_scene")));
         let inner = inner_graph.add_node(inner);
         inner_graph.set_output(inner);
         inner_graph
@@ -1873,10 +1876,10 @@ fn a_body_nested_in_a_body_compiles() {
     let module = compile_blocking(Box::new(graph)).unwrap();
     assert!(
         module
-            .all_variables()
+            .stored_reads()
             .unwrap()
             .iter()
-            .any(|(id, _)| id.as_str() == "inner scene")
+            .any(|read| read.key == test_key("inner_scene"))
     );
 }
 

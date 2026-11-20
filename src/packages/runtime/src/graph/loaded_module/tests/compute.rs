@@ -14,22 +14,22 @@ use std::num::NonZeroUsize;
 
 const VALUE_COUNT: i64 = 4;
 
-/// The second dispatch adds to the first values the variable `count` says:
+/// The second dispatch adds to the first values the value `count` says:
 /// changed between two frames, the second frame shows what a simulation
 /// starting with it shows - the second dispatch accumulates onto what the
 /// first wrote this frame, never onto what it wrote itself last frame.
 #[test]
 fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_gives() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = Blackboard::default();
-    set_int(&mut blackboard, "count", 1);
     let mut simulation = runtime.instantiate(accumulating_module()).unwrap();
-    let first = pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
-    set_int(&mut blackboard, "count", 2);
-    let second = pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard);
+    set_int(&mut simulation, "count", 1);
+    let first = pixels_of_a_frame(&mut runtime, &mut simulation);
+    set_int(&mut simulation, "count", 2);
+    let second = pixels_of_a_frame(&mut runtime, &mut simulation);
 
     let mut cold_simulation = runtime.instantiate(accumulating_module()).unwrap();
-    let cold = pixels_of_a_frame(&mut runtime, &mut cold_simulation, &mut blackboard);
+    set_int(&mut cold_simulation, "count", 2);
+    let cold = pixels_of_a_frame(&mut runtime, &mut cold_simulation);
 
     assert_eq!(second, cold);
     // Both dispatches added to value 0, only the first to value 3; the second
@@ -47,7 +47,7 @@ fn accumulating_module() -> Arc<Module> {
     let mut pool = Pool::default();
     let render_size = Operand::Parameter(0);
     let value_count = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
-    let count = variable(&mut pool, "count");
+    let count = stored(&mut pool, "count", DataType::INTEGER);
     let mut operations = vec![
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
@@ -64,10 +64,9 @@ fn accumulating_module() -> Arc<Module> {
     module_of(Function {
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(10))],
-        variables: vec![],
         states: BTreeMap::new(),
     })
 }
@@ -139,10 +138,9 @@ fn draw(
 #[test]
 fn a_buffer_state_accumulates_across_steps() {
     let mut runtime = Runtime::new_headless().unwrap();
-    let mut blackboard = Blackboard::default();
     let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
     let reds: Vec<u8> = (0..3)
-        .map(|_| pixels_of_a_frame(&mut runtime, &mut simulation, &mut blackboard)[0])
+        .map(|_| pixels_of_a_frame(&mut runtime, &mut simulation)[0])
         .collect();
     // A quarter per unit: 1, 2 and 3 quarters of full red.
     assert!(reds[0].abs_diff(64) <= 1, "{reds:?}");
@@ -163,15 +161,9 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
     {
         return; // Profiles have CPU times only on such a device.
     }
-    let mut blackboard = Blackboard::default();
     let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
     let mut profiler = OpProfiler::new();
-    profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut blackboard,
-        &mut profiler,
-    );
+    profiled_step(&mut runtime, &mut simulation, &mut profiler);
     runtime.wait_until_idle().unwrap();
     runtime.poll_profiles(&mut profiler).unwrap();
     let profile = profiler.latest(PullKind::Step).unwrap();
@@ -193,17 +185,9 @@ fn a_profiled_dispatch_gets_its_gpu_time() {
 fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
     let mut runtime = Runtime::new_headless().unwrap();
     let shown = |runtime: &mut Runtime, export_size: Option<ImageSize>| {
-        let mut blackboard = Blackboard::default();
         let mut simulation = runtime.instantiate(buffer_state_module()).unwrap();
         (0..3)
-            .map(|_| {
-                pixels_of_a_frame_exported_at(
-                    runtime,
-                    &mut simulation,
-                    &mut blackboard,
-                    export_size,
-                )
-            })
+            .map(|_| pixels_of_a_frame_exported_at(runtime, &mut simulation, export_size))
             .collect::<Vec<_>>()
     };
     let without_export = shown(&mut runtime, None);
@@ -228,7 +212,7 @@ fn buffer_state_module() -> Arc<Module> {
                     length: InputPin::new(length),
                 })],
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
                 ..Function::default()
@@ -260,10 +244,9 @@ fn buffer_state_module() -> Arc<Module> {
     let entry = Function {
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(10))],
-        variables: vec![],
         states: BTreeMap::from([(
             STATE,
             StateDeclaration {
@@ -361,12 +344,8 @@ fn add_one(values: Operand, count: Operand) -> Operation {
 
 /// The red of the first row's pixels after one frame: value N, a quarter per
 /// unit, at pixel N.
-fn pixels_of_a_frame(
-    runtime: &mut Runtime,
-    simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
-) -> Vec<u8> {
-    pixels_of_a_frame_exported_at(runtime, simulation, blackboard, None)
+fn pixels_of_a_frame(runtime: &mut Runtime, simulation: &mut Simulation) -> Vec<u8> {
+    pixels_of_a_frame_exported_at(runtime, simulation, None)
 }
 
 /// `pixels_of_a_frame`, with an export at `export_size`, if any, rendered
@@ -374,14 +353,13 @@ fn pixels_of_a_frame(
 fn pixels_of_a_frame_exported_at(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     export_size: Option<ImageSize>,
 ) -> Vec<u8> {
-    step(runtime, simulation, blackboard);
+    step(runtime, simulation);
     if let Some(export_size) = export_size {
-        render_at(runtime, simulation, blackboard, export_size);
+        render_at(runtime, simulation, export_size);
     }
-    let output = render_at(runtime, simulation, blackboard, size());
+    let output = render_at(runtime, simulation, size());
     let pixels = runtime.to_cpu_image_rgba8(&output).unwrap();
     (0..VALUE_COUNT as u32)
         .map(|x| pixels.get_pixel(x, 0).0[0])
@@ -449,10 +427,9 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             Function {
                 operations,
                 constants: pool.constants,
-                variables_read: pool.variables_read,
+                stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
                 outputs: vec![FunctionOutput::untyped(output_of(5))],
-                variables: vec![],
                 states: BTreeMap::new(),
             },
             StateId(7),
@@ -475,8 +452,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             })
             .unwrap();
     }
-    let mut blackboard = Blackboard::default();
-    let output = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let output = step_and_render(&mut runtime, &mut simulation);
     runtime
         .to_cpu_image_rgba8(&output)
         .unwrap()

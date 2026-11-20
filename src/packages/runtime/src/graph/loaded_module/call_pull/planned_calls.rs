@@ -765,7 +765,7 @@ impl<'a> CallPull<'a> {
                     | OpStatus::Placeholder(_) => DecidedOutputKey::Pending,
                 }
             }
-            Operand::Constant(_) | Operand::Parameter(_) | Operand::Variable(_) => {
+            Operand::Constant(_) | Operand::Parameter(_) | Operand::Stored(_) => {
                 match self.inputs(shared).input_key(from) {
                     Ok(key) => DecidedOutputKey::Keyed(key),
                     Err(error) => DecidedOutputKey::Failed(error),

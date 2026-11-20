@@ -59,7 +59,6 @@ fn step_and_render_frame(
     frame: u64,
     frame_delta: Duration,
 ) {
-    let mut blackboard = Blackboard::default();
     let clock = Clock::of_fixed_step(frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
     let at_size = roles_at(size());
     let roles = |role: &InheritedRole| match role {
@@ -67,13 +66,13 @@ fn step_and_render_frame(
         role => at_size(role),
     };
     runtime
-        .step::<Await>(simulation, &mut blackboard, &roles, None)
+        .step::<Await>(simulation, &roles, None)
         .unwrap()
         .into_done()
         .unwrap();
     let image = only_image(
         runtime
-            .render::<Await>(simulation, &blackboard, &roles, None)
+            .render::<Await>(simulation, &roles, None)
             .unwrap()
             .into_done()
             .unwrap(),

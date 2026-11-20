@@ -115,8 +115,8 @@ fn run_single_source(
     };
 
     // The source's node is built and compiled once, and the module reused for every
-    // variant; variants differ only by the variable overrides applied to the
-    // blackboard at render time. The phases are run separately so `--graph` can
+    // variant; variants differ only by the overrides written into each
+    // simulation's values. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let data_node = match (source.build_node)() {
         Ok(data_node) => data_node,

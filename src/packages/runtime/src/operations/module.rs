@@ -6,10 +6,10 @@
 
 use crate::graph::Key;
 use crate::operations::prelude::*;
+use crate::value_store::{StoredRead, ValueKey};
 use std::collections::HashMap;
 use std::sync::Arc;
 use utils::{OptionExt, Result, internal_error};
-use variables::prelude::{NamedVariable, VariableId};
 
 /// A function by its content: the same code is one function wherever it
 /// comes from, and two functions with the same id are the same code.
@@ -57,14 +57,12 @@ impl Module {
             .max()
     }
 
-    /// Every variable the module's functions declare, each id once, in an
-    /// order that does not change between runs: two functions may declare the
-    /// same one - two units compiled on their own, each with an unwired pin
-    /// of one UiNode label. An internal error when two declarations of one id
-    /// differ.
-    // TODO(Variables) two declarations of one id are taken to be one
-    // variable: a real per-scene identity would make them distinct.
-    pub fn all_variables(&self) -> Result<Vec<&(VariableId, NamedVariable)>> {
+    /// Every value the module's functions read from its simulation's store,
+    /// each key once, in an order that does not change between runs: two
+    /// functions may read the same one - two units compiled on their own,
+    /// each reading an unwired input of one UiNode. An internal error when
+    /// two reads of one key declare it differently.
+    pub fn stored_reads(&self) -> Result<Vec<&StoredRead>> {
         let mut others: Vec<_> = self
             .functions
             .iter()
@@ -73,22 +71,24 @@ impl Module {
         others.sort_by_key(|(id, _)| **id);
         let functions = std::iter::once(self.entry_function())
             .chain(others.into_iter().map(|(_, function)| function));
-        let mut declared: HashMap<&VariableId, &NamedVariable> = HashMap::new();
-        let mut variables = Vec::new();
-        for declaration in functions.flat_map(|function| function.variables.iter()) {
-            let (id, variable) = declaration;
-            let Some(first) = declared.get(id) else {
-                declared.insert(id, variable);
-                variables.push(declaration);
+        let mut declared: HashMap<&ValueKey, &StoredRead> = HashMap::new();
+        let mut reads = Vec::new();
+        for read in functions.flat_map(|function| function.stored_reads.iter()) {
+            let Some(first) = declared.get(&read.key) else {
+                declared.insert(&read.key, read);
+                reads.push(read);
                 continue;
             };
-            if *first != variable {
+            if first.declaration != read.declaration {
                 return Err(internal_error!(
-                    "two functions of the module declare the variable '{id}' differently: {first:?} and {variable:?}"
+                    "two functions of the module declare the value {} differently: {:?} and {:?}",
+                    read.key,
+                    first.declaration,
+                    read.declaration
                 ));
             }
         }
-        Ok(variables)
+        Ok(reads)
     }
 }
 
@@ -154,7 +154,10 @@ impl ModuleBuilder {
 mod tests {
     use super::*;
     use crate::operations::input_pin::{InputPin, UntypedInputPin};
-    use slots::prelude::{NumberMetadata, NumberValue, ValueWithMetadata};
+    use crate::value_store::EntryDeclaration;
+    use crate::{NodeId, SceneId};
+    use slots::prelude::{NumberMetadata, NumberValue, Value, ValueMetadata};
+    use slots::{SlotId, SlotPath};
     use std::collections::BTreeMap;
 
     fn calling(callee: FunctionId) -> Function {
@@ -179,44 +182,47 @@ mod tests {
         assert!(ModuleBuilder::new().add(calling(missing)).is_err());
     }
 
-    /// A module whose entry and one other function each declare the variable
-    /// `speed` of `trail.fs`, the other's named `other_name`.
-    fn declaring_speed_twice(other_name: &str) -> Module {
-        let speed = |name: &str| {
-            (
-                VariableId::stable("Speed", "trail.fs", "speed"),
-                NamedVariable {
-                    name: name.to_owned(),
-                    value: ValueWithMetadata::Number(NumberValue(1.0), NumberMetadata::default()),
-                },
-            )
+    /// A module whose entry and one other function each read the value
+    /// `speed` of one UiNode, the other labelling it `other_label`.
+    fn reading_speed_twice(other_label: &str) -> Module {
+        let speed = |label: &str| StoredRead {
+            key: ValueKey::UnwiredNodeInput {
+                scene: SceneId::from_raw(1),
+                node: NodeId::new(0, 1),
+                slot: SlotPath::of_slot(SlotId::new("speed").unwrap()),
+            },
+            declaration: EntryDeclaration {
+                data_type: DataType::NUMBER,
+                label: label.to_owned(),
+                default: Value::Number(NumberValue(0.0)),
+                editing_spec: ValueMetadata::Number(NumberMetadata::default()),
+            },
         };
         let mut module = ModuleBuilder::new();
         module
             .add(Function {
-                variables: vec![speed(other_name)],
+                stored_reads: vec![speed(other_label)],
                 ..Function::default()
             })
             .unwrap();
         let entry = Function {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            variables: vec![speed("Speed")],
+            stored_reads: vec![speed("Speed")],
             ..Function::default()
         };
         module.finish(entry).unwrap()
     }
 
-    /// A variable two functions declare is registered once, which a
-    /// blackboard requires.
+    /// A value two functions read is one entry of the store.
     #[test]
-    fn a_variable_two_functions_declare_is_one_variable() {
-        let module = declaring_speed_twice("Speed");
-        assert_eq!(module.all_variables().unwrap().len(), 1);
+    fn a_value_two_functions_read_is_one_value() {
+        let module = reading_speed_twice("Speed");
+        assert_eq!(module.stored_reads().unwrap().len(), 1);
     }
 
     #[test]
-    fn two_differing_declarations_of_one_variable_are_refused() {
-        assert!(declaring_speed_twice("Other").all_variables().is_err());
+    fn two_differing_declarations_of_one_value_are_refused() {
+        assert!(reading_speed_twice("Other").stored_reads().is_err());
     }
 
     #[test]

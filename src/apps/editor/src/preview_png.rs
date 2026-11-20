@@ -21,7 +21,7 @@ use utils::{AlreadyExists, internal_error, user_error};
 use utils::{ImageSize, Result};
 
 /// Renders the preview's simulation as its last step left it, with the
-/// variables it was stepped with, at `size`, on the Gpu lane, then
+/// values it was stepped with, at `size`, on the Gpu lane, then
 /// [`png_from_readback`]. A render changes nothing of the simulation, so the
 /// preview goes on as if no export happened (`223-Step and Render.md`). It
 /// shows only what is current: while a file it reads is loading, it awaits
@@ -41,7 +41,6 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                     let GpuLane {
                         runtime,
                         simulation,
-                        blackboard,
                         ..
                     } = lane;
                     let simulation = simulation.as_ref().ok_or_else(|| {
@@ -51,7 +50,6 @@ async fn render_preview_png(task: &TaskContext, size: ImageSize) -> Result<Vec<u
                     runtime
                         .render::<Await>(
                             simulation,
-                            blackboard,
                             // What a PNG holds.
                             &role_values(size, Encoding::SRGB_U8_STRAIGHT, date, clock),
                             None,

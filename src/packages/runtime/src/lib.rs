@@ -18,6 +18,7 @@ extern crate self as runtime;
 
 mod audio;
 mod buffer_data;
+mod clock;
 mod counters;
 mod executor;
 mod files;
@@ -30,8 +31,6 @@ pub mod midi;
 mod node_id;
 mod op_profiler;
 // Native only: loads the NDI runtime as a native library.
-mod blackboard;
-mod clock;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ndi;
 pub mod operations;
@@ -39,14 +38,15 @@ mod output;
 pub mod output_configuration;
 mod prelude;
 mod runtime_handle;
+mod scene_id;
 mod simulation;
 mod tables;
 mod text_data;
+mod value_store;
 mod vertex_buffer_data;
 mod wall_clock;
 
 pub use audio::AudioDeviceInfo;
-pub use blackboard::seeded_blackboard;
 pub use buffer_data::{
     BoolByte, BufferData, BufferElement, OpaqueSrgbF64, PendingBufferReadback, StraightSrgbF64,
     TextColumn, TextColumnBuilder, buffer_element_size_in_bytes,
@@ -78,8 +78,12 @@ pub use op_profiler::{
 pub use operations::prelude::OperationKind;
 pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
+pub use scene_id::SceneId;
 pub use simulation::{DeviceLost, Simulation};
 pub use tables::{AuthoredTables, ColumnId, TableCells, TableId};
+pub use value_store::{
+    BuiltInValue, EntryDeclaration, Origin, SharedValueId, StoredRead, ValueKey, ValueStore,
+};
 pub use wall_clock::wall_clock_date;
 
 /// Counts the unit tests' allocations, per thread too: what says the audio

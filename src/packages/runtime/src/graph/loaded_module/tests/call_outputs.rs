@@ -3,18 +3,18 @@
 
 use super::*;
 
-/// A scene of two outputs, each a flat color of a variable of its own:
-/// `first`, then `second`. Not warmed: it reads variables.
+/// A scene of two outputs, each a flat color of a stored value of its own:
+/// `first`, then `second`. Not warmed: it reads stored values.
 fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
     let mut pool = Pool::default();
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let first = variable(&mut pool, "first");
-    let second = variable(&mut pool, "second");
+    let first = stored(&mut pool, "first", DataType::COLOR);
+    let second = stored(&mut pool, "second", DataType::COLOR);
     functions
         .add(Function {
             operations: vec![flat_color(first, size), flat_color(second, size)],
             constants: pool.constants,
-            variables_read: pool.variables_read,
+            stored_reads: pool.stored_reads,
             outputs: vec![
                 FunctionOutput::untyped(output_of(0)),
                 FunctionOutput::untyped(output_of(1)),
@@ -51,28 +51,14 @@ fn reading_outputs(read: &[usize]) -> Arc<Module> {
     Arc::new(functions.finish(entry).unwrap())
 }
 
-/// `first` red, `second` green.
-fn colors() -> Blackboard {
-    let mut blackboard = Blackboard::default();
-    set_color(
-        &mut blackboard,
-        "first",
-        ColorValue::new(1.0, 0.0, 0.0, 1.0),
-    );
-    set_color(
-        &mut blackboard,
-        "second",
-        ColorValue::new(0.0, 1.0, 0.0, 1.0),
-    );
-    blackboard
+/// Sets `first` red, `second` green.
+fn set_colors(simulation: &mut Simulation) {
+    set_color(simulation, "first", ColorValue::new(1.0, 0.0, 0.0, 1.0));
+    set_color(simulation, "second", ColorValue::new(0.0, 1.0, 0.0, 1.0));
 }
 
-fn set_color(blackboard: &mut Blackboard, id: &str, color: ColorValue) {
-    set(
-        blackboard,
-        id,
-        ValueWithMetadata::Color(color, ColorMetadata::default()),
-    );
+fn set_color(simulation: &mut Simulation, id: &str, color: ColorValue) {
+    set(simulation, id, Value::Color(color));
 }
 
 /// The ops the calls ran since the last step began, the entry's left out.
@@ -92,8 +78,8 @@ fn a_call_runs_only_the_ops_of_the_outputs_its_caller_reads() {
     for (read, pixel) in [(0, [255, 0, 0, 255]), (1, [0, 255, 0, 255])] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime.instantiate(reading_outputs(&[read])).unwrap();
-        let mut blackboard = colors();
-        let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+        set_colors(&mut simulation);
+        let image = step_and_render(&mut runtime, &mut simulation);
         assert_eq!(executed_in_calls(&simulation), [OpIndex(read)]);
         assert_eq!(first_pixel(&mut runtime, &image), pixel);
     }
@@ -104,11 +90,11 @@ fn a_call_runs_only_the_ops_of_the_outputs_its_caller_reads() {
 fn a_call_read_at_each_output_runs_them_all() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(reading_outputs(&[1, 0])).unwrap();
-    let mut blackboard = colors();
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    set_colors(&mut simulation);
+    step(&mut runtime, &mut simulation);
     assert_eq!(executed_in_calls(&simulation), [OpIndex(0), OpIndex(1)]);
     let outputs = runtime
-        .render::<Await>(&simulation, &blackboard, &roles_at(size()), None)
+        .render::<Await>(&simulation, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap();
@@ -129,14 +115,14 @@ fn a_call_read_at_each_output_runs_them_all() {
 fn an_output_nobody_reads_moving_reruns_nothing() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(reading_outputs(&[0])).unwrap();
-    let mut blackboard = colors();
-    step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set_colors(&mut simulation);
+    step_and_render(&mut runtime, &mut simulation);
     set_color(
-        &mut blackboard,
+        &mut simulation,
         "second",
         ColorValue::new(0.0, 0.0, 1.0, 1.0),
     );
-    let image = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let image = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(executed_anywhere(&simulation), 0);
     assert_eq!(first_pixel(&mut runtime, &image), [255, 0, 0, 255]);
 }

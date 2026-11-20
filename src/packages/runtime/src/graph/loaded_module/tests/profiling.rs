@@ -21,34 +21,25 @@ fn a_frame_that_changed_nothing_runs_nothing_and_serves_its_output() {
     let mut simulation = runtime
         .instantiate(module_of(constant_size_variable_color()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
     set(
-        &mut blackboard,
+        &mut simulation,
         "tint",
-        ValueWithMetadata::Color(
-            ColorValue {
-                r: 1.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
-            ColorMetadata::default(),
-        ),
+        Value::Color(ColorValue {
+            r: 1.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        }),
     );
     let mut profiler = OpProfiler::new();
-    let first = profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut blackboard,
-        &mut profiler,
-    );
+    let first = profiled_step(&mut runtime, &mut simulation, &mut profiler);
     // The output ran, on the size the warm-up published.
     assert_eq!(outcome_of(first, 2), OpOutcome::Executed);
     assert_eq!(outcome_of(first, 1), OpOutcome::CacheHit);
     assert_eq!(outcome_of(first, 0), OpOutcome::NotPulled);
 
     let (counted, second) = counted(&mut runtime, |runtime| {
-        profiled_step(runtime, &mut simulation, &mut blackboard, &mut profiler)
+        profiled_step(runtime, &mut simulation, &mut profiler)
     });
     assert_eq!(counted.get(Counter::OpsExecuted), 0);
     assert!(counted.get(Counter::CacheHits) > 0);
@@ -73,12 +64,7 @@ fn a_scene_the_switcher_does_not_show_has_no_sample() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module).unwrap();
     let mut profiler = OpProfiler::new();
-    let samples = profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut Blackboard::default(),
-        &mut profiler,
-    );
+    let samples = profiled_step(&mut runtime, &mut simulation, &mut profiler);
     assert!(
         samples.iter().all(|sample| sample.id.function != hidden),
         "{samples:?}"
@@ -92,12 +78,7 @@ fn two_calls_of_one_function_give_two_samples() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(two_calls_of_one_scene()).unwrap();
     let mut profiler = OpProfiler::new();
-    let samples = profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut Blackboard::default(),
-        &mut profiler,
-    );
+    let samples = profiled_step(&mut runtime, &mut simulation, &mut profiler);
     let state_writes: Vec<&OpSample> = samples
         .iter()
         .filter(|sample| sample.kind == OperationKind::StateWrite)
@@ -114,7 +95,7 @@ fn the_resource_report_counts_what_a_frame_holds() {
     let mut simulation = runtime
         .instantiate(module_of(color_at_render_size(red())))
         .unwrap();
-    let image = step_and_render(&mut runtime, &mut simulation, &mut Blackboard::default());
+    let image = step_and_render(&mut runtime, &mut simulation);
     runtime.to_gpu_texture(&image).unwrap();
     let report = runtime.gpu_resource_report();
     // Not `textures`: some backends leave that count at zero.
@@ -130,22 +111,9 @@ fn keeping_only_device_objects_keeps_the_shader_and_drops_the_image() {
     ));
     let image = module_of(constant_size_variable_color());
     let _caches_the_shader = runtime.instantiate(shader.clone()).unwrap();
-    let mut blackboard = Blackboard::default();
-    set(
-        &mut blackboard,
-        "tint",
-        ValueWithMetadata::Color(
-            ColorValue {
-                r: 1.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
-            ColorMetadata::default(),
-        ),
-    );
     let mut with_image = runtime.instantiate(image.clone()).unwrap();
-    step_and_render(&mut runtime, &mut with_image, &mut blackboard);
+    set(&mut with_image, "tint", red());
+    step_and_render(&mut runtime, &mut with_image);
 
     runtime.keep_only_device_objects_in_cache();
     assert_eq!(runtime.instantiate(shader).unwrap().loaded.warmed_ops(), []);
@@ -167,13 +135,7 @@ fn each_placed_scene_costs_its_node() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module).unwrap();
     let mut profiler = OpProfiler::new();
-    let samples = profiled_step(
-        &mut runtime,
-        &mut simulation,
-        &mut Blackboard::default(),
-        &mut profiler,
-    )
-    .to_vec();
+    let samples = profiled_step(&mut runtime, &mut simulation, &mut profiler).to_vec();
     let profile = PullProfile {
         index: 0,
         kind: PullKind::Step,
@@ -217,7 +179,7 @@ fn a_reused_call_is_named_by_the_profile() {
     let mut functions = ModuleBuilder::new();
     let scene = functions.add(color_at_render_size(red())).unwrap();
     let mut pool = Pool::default();
-    let tinted = variable(&mut pool, "tint");
+    let tinted = stored(&mut pool, "tint", DataType::COLOR);
     let entry = Function {
         operations: vec![
             Operation::Call(OpCall {
@@ -236,7 +198,7 @@ fn a_reused_call_is_named_by_the_profile() {
             flat_color(tinted, output_of(1)),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
@@ -245,28 +207,19 @@ fn a_reused_call_is_named_by_the_profile() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
     let mut profiler = OpProfiler::new();
     let mut step_with_tint = |blue: f64| {
         set(
-            &mut blackboard,
-            "tint",
-            ValueWithMetadata::Color(
-                ColorValue {
-                    r: 1.0,
-                    g: 0.0,
-                    b: blue as f32,
-                    a: 1.0,
-                },
-                ColorMetadata::default(),
-            ),
-        );
-        profiled_step(
-            &mut runtime,
             &mut simulation,
-            &mut blackboard,
-            &mut profiler,
+            "tint",
+            Value::Color(ColorValue {
+                r: 1.0,
+                g: 0.0,
+                b: blue as f32,
+                a: 1.0,
+            }),
         );
+        profiled_step(&mut runtime, &mut simulation, &mut profiler);
         profiler.latest(PullKind::Step).unwrap().clone()
     };
     for _ in 0..3 {

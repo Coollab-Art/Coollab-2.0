@@ -15,15 +15,15 @@ use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
-use runtime::{Counter, CounterSnapshot, Runtime, seeded_blackboard};
+use runtime::{Counter, CounterSnapshot, Runtime, Simulation};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
+use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::ImageSize;
 use utils::ResultExt;
 use utils::user_error;
-use variables::prelude::*;
 
 /// Renders every frame of the variant, and returns their results.
 pub(super) fn run_single_variant(
@@ -66,14 +66,6 @@ pub(super) fn run_single_variant(
         },
     };
 
-    let mut blackboard = match build_test_blackboard(module, variant) {
-        Ok(blackboard) => blackboard,
-        Err(error) => {
-            results.push(failed(None, describe_error(&error)));
-            return results;
-        }
-    };
-
     // A count, or what a soak watches grow, must not depend on what the
     // tests before left in the store.
     if !variant.counters.is_empty() || variant.soak.is_some() || config.print_counters {
@@ -81,13 +73,10 @@ pub(super) fn run_single_variant(
     }
     // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before.
-    let mut simulation = match runtime.instantiate(module.clone()) {
+    let mut simulation = match instantiate_variant(runtime, module, variant) {
         Ok(simulation) => simulation,
         Err(error) => {
-            results.push(failed(
-                None,
-                format!("Failed to instantiate: {}", describe_error(&error)),
-            ));
+            results.push(failed(None, describe_error(&error)));
             return results;
         }
     };
@@ -153,7 +142,6 @@ pub(super) fn run_single_variant(
             && let Err(message) = run_soak(
                 runtime,
                 &mut simulation,
-                &mut blackboard,
                 &inputs,
                 soak,
                 &mut current_frame,
@@ -166,7 +154,6 @@ pub(super) fn run_single_variant(
         let (produced, counted) = match produce_up_to_target_frame(
             runtime,
             &mut simulation,
-            &mut blackboard,
             &inputs,
             &mut current_frame,
             target_frame,
@@ -318,14 +305,19 @@ fn render_size(
     })
 }
 
-/// The module's variables, then the variant's overrides of them.
-pub(crate) fn build_test_blackboard(module: &Module, variant: &Variant) -> Result<Blackboard> {
-    let mut blackboard = seeded_blackboard(module)?;
-
+/// A simulation of `module`, the variant's overrides written into its
+/// values for its first step.
+pub(crate) fn instantiate_variant(
+    runtime: &Runtime,
+    module: &Arc<Module>,
+    variant: &Variant,
+) -> Result<Simulation> {
+    let mut simulation = runtime
+        .instantiate(module.clone())
+        .context("Failed to instantiate")?;
     if !variant.variables.is_empty() {
-        apply_variable_overrides(&mut blackboard, &variant.variables)
+        apply_variable_overrides(&mut simulation, &variant.variables)
             .context("Failed to apply variable overrides")?;
     }
-
-    Ok(blackboard)
+    Ok(simulation)
 }

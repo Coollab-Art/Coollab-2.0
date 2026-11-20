@@ -1,13 +1,14 @@
 use super::EditorState;
 use crate::command::{Answer, Command, History, Palette, Reply};
-use crate::document::{Document, NodeId, input_id};
+use crate::document::{Document, NodeId};
 use crate::image_export_dialog::ImageExportDialog;
 use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
 use crate::quit::Quit;
 use coollab_scenes::SceneLibrary;
+use runtime::ValueKey;
 use slots::prelude::Value;
-use variables::prelude::VariableStore;
+use slots::{SlotId, SlotPath};
 
 /// What `test_harness` reads and does, which the editor itself never needs.
 #[cfg(any(test, feature = "test-support"))]
@@ -24,13 +25,17 @@ impl EditorState {
         &self.document
     }
 
-    /// The value of the variable the compiled graph reads `node`'s unwired
-    /// `pin` through. `None` while that pin is not compiled.
-    pub fn pin_variable(&self, node: NodeId, pin: &str) -> Option<Value> {
-        let placed = self.document.node(node)?;
-        let pin = placed.payload.scene_input(input_id(pin))?;
-        let variable = placed.payload.unwired_pin_variable(pin);
-        Some(self.gpu_lane.blackboard.get(&variable)?.value.to_value())
+    /// The value the preview's simulation reads `node`'s unwired `pin`
+    /// through, as its last step read it. `None` while that pin is not
+    /// compiled.
+    pub fn pin_value_read(&self, node: NodeId, pin: &str) -> Option<Value> {
+        let key = ValueKey::UnwiredNodeInput {
+            scene: self.document.scene_of(node)?,
+            node,
+            slot: SlotPath::of_slot(SlotId::new(pin).ok()?),
+        };
+        let simulation = self.gpu_lane.simulation.as_ref()?;
+        simulation.values().value(&key).cloned()
     }
 
     pub fn history(&self) -> &History {
@@ -117,7 +122,6 @@ impl EditorState {
         let super::GpuLane {
             runtime: executor,
             simulation,
-            blackboard,
             clock,
             ..
         } = &mut self.gpu_lane;
@@ -129,8 +133,8 @@ impl EditorState {
             clock.next(),
         );
         let rendered = executor
-            .step::<runtime::Live>(simulation, blackboard, &roles, None)
-            .and_then(|_| executor.render::<runtime::Live>(simulation, blackboard, &roles, None))
+            .step::<runtime::Live>(simulation, &roles, None)
+            .and_then(|_| executor.render::<runtime::Live>(simulation, &roles, None))
             .map(runtime::LiveEvaluation::into_value);
         Some(rendered)
     }

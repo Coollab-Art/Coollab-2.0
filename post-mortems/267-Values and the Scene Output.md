@@ -6,7 +6,7 @@ Building a scene needed values the user can set inside it and a preview of what 
 
 ## Alternatives considered
 
-**A Value is live, vs a constant the compiler folds.** A folded constant is the cheapest to run, but every edit of it recompiles and nothing outside the graph could ever drive it. A Value is read through a blackboard variable (`ValueDeclaration::variable`), the way an unwired pin's value already is, so MIDI or OSC can drive it once steps 7 and 8 exist. Folding stays a separate concept: only a slot declared `compile_time` may be folded, and a "bake this value" option may come later. Its menu name is its type ("Number"), not "Constant".
+**A Value is live, vs a constant the compiler folds.** A folded constant is the cheapest to run, but every edit of it recompiles and nothing outside the graph could ever drive it. A Value is read through ~~a blackboard variable (`ValueDeclaration::variable`)~~ an entry of the simulation's value store (`own_ui_node_value_key`, step 7 of the slots plan), the way an unwired pin's value already is, so MIDI or OSC can drive it once steps 7 and 8 exist. Folding stays a separate concept: only a slot declared `compile_time` may be folded, and a "bake this value" option may come later. Its menu name is its type ("Number"), not "Constant".
 
 **A Value's hash leaves its value out, vs hashing the whole declaration.** `Hash for ValueDeclaration` reads only its label and type, so editing the value moves neither the compile key nor the source hash of a graph scene holding it: the edit reaches the blackboard and nothing recompiles. An Input's default still recompiles its parents, since it is part of the interface they build their pins from (open in step 7).
 

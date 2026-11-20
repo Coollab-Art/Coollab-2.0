@@ -704,7 +704,7 @@ mod tests {
         );
     }
 
-    /// Two placements of one scene must not share a variable-ID scope.
+    /// Two placements of one scene are told apart where they are shown.
     #[test]
     fn each_placed_node_gets_its_own_instance_label() {
         let (mut document, mut minter) = document();

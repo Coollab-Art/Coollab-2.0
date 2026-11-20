@@ -338,6 +338,8 @@ void main() { gl_FragColor = vec4(1.0); }
                         continue;
                     }
                     let ui_graph = UiGraph {
+                        // The graph placing it: any does.
+                        scene: SceneId::from_raw(0),
                         nodes: vec![UiNode {
                             instance_label: entry.name.clone(),
                             id: NodeId::new(0, 0),

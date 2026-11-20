@@ -4,6 +4,7 @@
 //! magenta triangles; the config's sub-range overrides hide some of them.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
@@ -11,7 +12,6 @@ use compiler::ir::*;
 use runtime::operations::{prelude::DtyInteger, wgpu};
 use slots::Encoding;
 use slots::prelude::*;
-use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -71,16 +71,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// The json5 config overrides these per variant to render a sub-range.
-fn uint_variable(name: &str, default: u32) -> DtnVariable<DtyInteger> {
-    DtnVariable::<DtyInteger>::new(
-        VariableId(name.to_owned()),
-        NamedVariable {
-            name: name.to_owned(),
-            value: ValueWithMetadata::Integer(
-                IntegerValue(default.into()),
-                IntegerMetadata::default(),
-            ),
-        },
+fn uint_variable(name: &str, default: u32) -> DtnStoredRead<DtyInteger> {
+    test_stored_read::<DtyInteger>(
+        name,
+        name,
+        ValueWithMetadata::Integer(IntegerValue(default.into()), IntegerMetadata::default()),
     )
 }
 

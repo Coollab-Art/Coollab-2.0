@@ -194,16 +194,10 @@ fn the_last_reader_that_runs_writes_in_place() {
             STATE,
         ))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    step(&mut runtime, &mut simulation);
     // At another size than the step's: the render runs its passes again.
     let (counted, _) = counted(&mut runtime, |runtime| {
-        render_at(
-            runtime,
-            &simulation,
-            &blackboard,
-            ImageSize::new(8, 8).unwrap(),
-        )
+        render_at(runtime, &simulation, ImageSize::new(8, 8).unwrap())
     });
     assert!(counted.get(Counter::InPlaceWrites) > 0);
     assert_eq!(counted.get(Counter::TextureCopies), 0);
@@ -275,10 +269,9 @@ fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Func
     Function {
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(output_op))],
-        variables: vec![],
         states: BTreeMap::new(),
     }
 }
@@ -459,9 +452,8 @@ fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainT
         pooled.iter().map(|pooled| (**pooled).clone()).collect()
     };
     let bytes_before = runtime.memory_caps_and_use().1.vram;
-    let mut blackboard = Blackboard::default();
     let (counted, output) = counted(&mut runtime, |runtime| {
-        step_and_render(runtime, &mut simulation, &mut blackboard)
+        step_and_render(runtime, &mut simulation)
     });
     let state = simulation
         .state

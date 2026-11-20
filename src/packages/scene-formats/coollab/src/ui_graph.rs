@@ -12,8 +12,11 @@
 //! on its own ([`build_preview_graph`]), nothing feeds its inputs: each
 //! gives its default, as a pin left unwired does. Its Time, Date and Render
 //! Size Input UiNodes read the graph's inherited inputs, its role
-//! parameters; its Value UiNodes a blackboard variable each, which the app
-//! writes, so editing one never recompiles.
+//! parameters; its Value UiNodes an entry of the simulation's value store
+//! each, which the app writes, so editing one never recompiles. An input
+//! left unwired reads an entry of its own too, keyed by the graph scene,
+//! the UiNode and the input (`ValueKey::UnwiredNodeInput`): two placements
+//! of one scene keep separate values, and a rename keeps them.
 //!
 //! A Bundle pin the user split shows its members as pins of their own. A
 //! wire from a member of an output reads that member alone (a
@@ -47,20 +50,23 @@
 //! UiNodes that could bridge it.
 
 use crate::ui_node_kind::{image_working_encoding, own_ui_node_pin_id};
-use crate::{InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
+use crate::{
+    InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind,
+    own_ui_node_value_key,
+};
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
 use compiler::ir::{
-    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow, DtnVariableDyn,
+    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow, DtnStoredReadDyn,
 };
 use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
     BoundFunction, BoundSlots, convert_implicitly, convert_with, plug_unwired_image_inputs_with,
-    plug_unwired_value_inputs_with_variables,
+    plug_unwired_value_inputs_with_stored_reads,
 };
-use runtime::NodeId;
 use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
+use runtime::{EntryDeclaration, NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue, ValueMetadata};
 use slots::{
@@ -71,7 +77,6 @@ use slots::{
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
-use variables::prelude::{NamedVariable, VariableId};
 
 /// Addresses a UiNode within one [`UiGraph`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -80,12 +85,12 @@ pub struct UiNodeIndex(pub usize);
 /// One UiNode the user placed on the canvas.
 #[derive(Debug, Clone, Hash)]
 pub struct UiNode {
-    /// Distinguishes two placements of the same scene. It becomes the
-    /// variable-ID scope of the pins left unwired, so two UiNodes sharing one
-    /// produce colliding variable IDs - see `Node Identity.md`.
+    /// What errors and profiles call it. Display only: two UiNodes may
+    /// share one.
     pub instance_label: String,
     /// Which UiNode it is, across every edit: what its scene's state is kept
-    /// under, and what its errors and warnings point at.
+    /// under, what the values of its inputs left unwired are keyed by, and
+    /// what its errors and warnings point at.
     pub id: NodeId,
     pub kind: UiNodeKind,
     /// How often it steps its scene.
@@ -116,6 +121,9 @@ pub struct UiConnection {
 
 #[derive(Debug, Clone, Hash)]
 pub struct UiGraph {
+    /// The graph scene it is: what keys the values of its UiNodes' inputs
+    /// left unwired, with each UiNode's id.
+    pub scene: SceneId,
     pub nodes: Vec<UiNode>,
     pub connections: Vec<UiConnection>,
 }
@@ -156,7 +164,8 @@ struct Lowered {
 /// Each UiNode calls its scene, which compiles with the graph, the first time
 /// a compile reaches it, and once for every compile against the same
 /// `scenes`. Input pins the user left unwired are filled in here: image pins
-/// with black, value pins with a blackboard variable the user can then drive.
+/// with black, value pins with a read of their entry of the value store,
+/// which the user can then drive.
 /// Also what each UiNode's scene loaded differently from what it asked for.
 /// Every error and warning of a UiNode, here or in the compile, carries the
 /// UiNode's `NodeId`, for a UI to point at it.
@@ -312,7 +321,7 @@ fn place_ui_node(
                     .with_internal_context(|| {
                         format!("the input '{}' has no parameter", input.id)
                     })?,
-                InputsFrom::Defaults => input_default(graph, ui_node, input)?,
+                InputsFrom::Defaults => input_default(graph, ui_graph.scene, ui_node, input)?,
             };
             (
                 OutputPins::new(vec![(OWN_UI_NODE_PIN.to_owned(), producer)]),
@@ -331,9 +340,9 @@ fn place_ui_node(
         UiNodeKind::Value(value) => (
             OutputPins::new(vec![(
                 OWN_UI_NODE_PIN.to_owned(),
-                declared_variable(
+                stored_read(
                     graph,
-                    value.variable(&ui_node.instance_label),
+                    own_ui_node_value_key(ui_graph.scene, ui_node.id),
                     &value.label,
                     &value.slot_type,
                     &value.editing_spec,
@@ -349,11 +358,12 @@ fn place_ui_node(
     Ok(warnings)
 }
 
-/// What `input` gives with nothing to feed it: its default, as a pin left
-/// unwired takes it - an image black, a value a blackboard variable of its
-/// default, scoped by its UiNode's label.
+/// What `input`, of the graph scene `scene`, gives with nothing to feed it:
+/// its default, as a pin left unwired takes it - an image black, a value an
+/// entry of the value store of its own, at its default.
 fn input_default(
     graph: &mut DataGraph,
+    scene: SceneId,
     ui_node: &UiNode,
     input: &InputDeclaration,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -365,35 +375,34 @@ fn input_default(
         user_error!("the input '{}' has no default value", input.label)
             .fix("set its default in the Inspector")
     })?;
-    Ok(declared_variable(
+    Ok(stored_read(
         graph,
-        input.default_variable(&ui_node.instance_label),
+        own_ui_node_value_key(scene, ui_node.id),
         &input.label,
         &input.slot_type,
         metadata,
     ))
 }
 
-/// The blackboard variable `variable` named `label`, of `slot_type`,
-/// declared at the default of `spec`: what a Value UiNode gives, which the
-/// app writes again whenever it is edited - never a constant, so editing it
-/// never recompiles - or an Input's default.
-fn declared_variable(
+/// A read of the entry `key` of the value store, labelled `label`, of
+/// `slot_type`, at the default of `spec` until written: what a Value UiNode
+/// gives, which the app writes again whenever it is edited - never a
+/// constant, so editing it never recompiles - or an Input's default.
+fn stored_read(
     graph: &mut DataGraph,
-    variable: VariableId,
+    key: ValueKey,
     label: &str,
     slot_type: &SlotType,
     spec: &ValueMetadata,
 ) -> OutputPin<TypedAtConstruction> {
-    let variable = DtnVariableDyn::declared(
-        variable,
-        DataType::Slot(slot_type.clone()),
-        NamedVariable {
-            name: label.to_owned(),
-            value: spec.with_default_value(),
-        },
-    );
-    graph.add_node(variable).into_output_pin()
+    let declaration = EntryDeclaration {
+        data_type: DataType::Slot(slot_type.clone()),
+        label: label.to_owned(),
+        default: spec.default_value(),
+        editing_spec: spec.clone(),
+    };
+    let read = DtnStoredReadDyn::new(key, declaration);
+    graph.add_node(read).into_output_pin()
 }
 
 /// What the Output UiNode at `index`, declaring `output`, gives: what is
@@ -486,7 +495,8 @@ fn place_scene(
         .chain(wired.keys().flat_map(ancestors))
         .collect();
     let wiring = Wiring {
-        scope: &ui_node.instance_label,
+        scene: ui_graph.scene,
+        node: ui_node.id,
         interface,
         wired: &wired,
         composed: &composed,
@@ -567,7 +577,9 @@ fn connect_and_plug(
         let size = graph.render_size();
         flat_color_image(graph, size, ColorValue::BLACK)
     })?;
-    plug_unwired_value_inputs_with_variables(graph, node)?;
+    plug_unwired_value_inputs_with_stored_reads(graph, node, |pin| {
+        Ok(wiring.unwired_input_key(SlotPath::of_slot(SlotId::new(pin)?)))
+    })?;
     Ok(warnings)
 }
 
@@ -689,14 +701,27 @@ fn connect_inputs(
 /// by the input or member they plug into, and the inputs and members
 /// composed from their members.
 struct Wiring<'a> {
-    /// The UiNode's instance label: what scopes the variables plugging its
-    /// unwired members.
-    scope: &'a str,
+    /// The graph scene and the UiNode: what keys the values of its inputs
+    /// and members left unwired.
+    scene: SceneId,
+    node: NodeId,
     /// Its scene's: what each input and member declares of the values it
     /// takes.
     interface: &'a Interface,
     wired: &'a BTreeMap<SlotPath, Wire>,
     composed: &'a BTreeSet<SlotPath>,
+}
+
+impl Wiring<'_> {
+    /// The entry of the value store the input or member `slot` reads while
+    /// nothing is wired into it.
+    fn unwired_input_key(&self, slot: SlotPath) -> ValueKey {
+        ValueKey::UnwiredNodeInput {
+            scene: self.scene,
+            node: self.node,
+            slot,
+        }
+    }
 }
 
 /// The input or member a wire plugs into, as its conversion needs it.
@@ -803,7 +828,8 @@ fn converted_image(
 /// The Bundle at `path`, composed from its members: each from the wire into
 /// it, else from the rest - the wire into `path` itself, else `rest`, what
 /// the Bundle holding it takes it from. A value member with neither is
-/// plugged with a variable; any other is an error naming it.
+/// plugged with a read of its entry of the value store; any other is an
+/// error naming it.
 fn compose(
     graph: &mut DataGraph,
     wiring: &Wiring,
@@ -819,11 +845,6 @@ fn compose(
         .map(|wire| wire.producer.clone())
         .or(rest);
     let mut composed = DtnBundle::with_optional(bundle.clone(), optional);
-    // The scope of the variables plugging its unwired members, one per UiNode
-    // and member path.
-    // TODO(Slots) the editor sets no value on a member's pin yet: these
-    // variables stay at their defaults.
-    composed.label = Some(format!("{} {path}", wiring.scope));
     for member in bundle.members() {
         let member_path = path.then(&member.id);
         let wire = wiring.wired.get(&member_path).cloned();
@@ -876,7 +897,11 @@ fn compose(
                 ))?;
         }
     }
-    plug_unwired_value_inputs_with_variables(graph, &mut composed)?;
+    // TODO(Slots) the editor sets no value on a member's pin yet: these
+    // entries stay at their defaults.
+    plug_unwired_value_inputs_with_stored_reads(graph, &mut composed, |member| {
+        Ok(wiring.unwired_input_key(path.then(&SlotId::new(member)?)))
+    })?;
     // The pins are the members', in order.
     let unwired = bundle
         .members()
@@ -1029,8 +1054,8 @@ void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }
 "#;
 
     /// Feeds itself back through a `PERSISTENT` buffer and reads `TIME`: two
-    /// placements share its function and the variables it declares, and each
-    /// keeps its own state, under its own call path.
+    /// placements share its function, and each keeps its own state, under
+    /// its own call path.
     const TRAIL: &str = r#"/*
 {
   "DESCRIPTION": "trail",
@@ -1077,6 +1102,8 @@ void main() {
 }
 "#;
 
+    /// The graph scene a test builds, as the graph it places is.
+    const GRAPH_ID: SceneId = SceneId::from_raw(0);
     const GENERATOR_ID: SceneId = SceneId::from_raw(1);
     const POST_ID: SceneId = SceneId::from_raw(2);
     const MISSING_ID: SceneId = SceneId::from_raw(3);
@@ -1191,6 +1218,7 @@ void main() {
     fn single_generator_compiles() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(GENERATOR_ID, "generator")],
                 connections: vec![],
             },
@@ -1199,14 +1227,11 @@ void main() {
         compile(&previewed).unwrap();
     }
 
-    /// Two placements of one ISF share the variable-ID scope of their unwired
-    /// pins unless their labels differ, and codegen rejects the collision. The
-    /// editor gives each placed UiNode its own label precisely to avoid this -
-    /// see `Node Identity.md`.
     #[test]
     fn two_placements_of_the_same_scene_compile() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![
                     ui_node(GENERATOR_ID, "generator 1"),
                     ui_node(POST_ID, "post"),
@@ -1216,8 +1241,7 @@ void main() {
             },
             shown: UiNodeIndex(1),
         };
-        // UiNode 2 is not upstream of the previewed one, so it must not even be built -
-        // but the two labels are what keeps the first two from colliding.
+        // UiNode 2 is not upstream of the previewed one, so it must not even be built.
         compile(&previewed).unwrap();
 
         let both_upstream = Previewed {
@@ -1230,20 +1254,67 @@ void main() {
         compile(&both_upstream).unwrap();
     }
 
+    /// The UiNodes whose unwired inputs `module` reads, by input.
+    fn unwired_inputs_read(module: &Module) -> Vec<(NodeId, String)> {
+        module
+            .stored_reads()
+            .unwrap()
+            .into_iter()
+            .filter_map(|read| match &read.key {
+                ValueKey::UnwiredNodeInput { scene, node, slot } => {
+                    assert_eq!(*scene, GRAPH_ID);
+                    Some((*node, slot.to_string()))
+                }
+                ValueKey::Shared(_) | ValueKey::BuiltIn(_) => None,
+            })
+            .collect()
+    }
+
+    /// Two placements of one scene keep the values of their unwired inputs
+    /// apart, whatever their labels: each is keyed by its UiNode's id (the
+    /// collision `Node Identity.md` called a release blocker).
     #[test]
-    fn two_instances_sharing_a_label_are_rejected() {
+    fn two_placements_sharing_a_label_keep_separate_unwired_values() {
+        let first = ui_node(GENERATOR_ID, "same");
+        let mut second = ui_node(GENERATOR_ID, "same");
+        second.id = NodeId::new(1, 1);
         let previewed = Previewed {
             graph: UiGraph {
-                nodes: vec![
-                    ui_node(GENERATOR_ID, "same"),
-                    ui_node(POST_ID, "post"),
-                    ui_node(GENERATOR_ID, "same"),
-                ],
+                scene: GRAPH_ID,
+                nodes: vec![first.clone(), ui_node(POST_ID, "post"), second.clone()],
                 connections: vec![wire(0, 1, "input_image"), wire(2, 1, "input_image")],
             },
             shown: UiNodeIndex(1),
         };
-        assert!(compile(&previewed).is_err());
+        let module = compile_against(&previewed, &scenes()).unwrap();
+        let mut read = unwired_inputs_read(&module);
+        read.sort();
+        let mut expected = vec![
+            (first.id, "amount".to_owned()),
+            (second.id, "amount".to_owned()),
+        ];
+        expected.sort();
+        assert_eq!(read, expected);
+    }
+
+    /// A label is display only: renaming a UiNode and compiling again keeps
+    /// the entries its unwired inputs read.
+    #[test]
+    fn a_renamed_ui_node_keeps_the_keys_of_its_unwired_inputs() {
+        let read_with_label = |label: &str| {
+            let mut generator = ui_node(GENERATOR_ID, "generator");
+            generator.instance_label = label.to_owned();
+            let previewed = Previewed {
+                graph: UiGraph {
+                    scene: GRAPH_ID,
+                    nodes: vec![generator],
+                    connections: vec![],
+                },
+                shown: UiNodeIndex(0),
+            };
+            unwired_inputs_read(&compile_against(&previewed, &scenes()).unwrap())
+        };
+        assert_eq!(read_with_label("before"), read_with_label("after"));
     }
 
     /// An image pin the user left alone is filled in, so a post-process on its
@@ -1252,6 +1323,7 @@ void main() {
     fn unwired_post_process_compiles() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(POST_ID, "post")],
                 connections: vec![],
             },
@@ -1268,6 +1340,7 @@ void main() {
         let scenes = scenes();
         let alone = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(TRAIL_ID, "trail")],
                 connections: vec![],
             },
@@ -1275,6 +1348,7 @@ void main() {
         };
         let twice = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(TRAIL_ID, "trail 1"), ui_node(TRAIL_ID, "trail 2")],
                 connections: vec![wire(0, 1, "input_image")],
             },
@@ -1301,6 +1375,7 @@ void main() {
             scenes.insert(CallableScene::from_source(TRAIL_ID, name, 0, isf));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![ui_node(TRAIL_ID, "trail")],
                     connections: vec![],
                 },
@@ -1324,6 +1399,7 @@ void main() {
         let scenes = scenes();
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(GENERATOR_ID, "generator")],
                 connections: vec![],
             },
@@ -1351,6 +1427,7 @@ void main() {
     fn a_scene_that_does_not_compile_points_at_its_node() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(POST_ID, "post"), ui_node(BROKEN_ID, "broken")],
                 connections: vec![wire(1, 0, "input_image")],
             },
@@ -1365,6 +1442,7 @@ void main() {
     fn a_scene_s_warning_points_at_its_node() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(READS_EARLY_ID, "reads early")],
                 connections: vec![],
             },
@@ -1381,6 +1459,7 @@ void main() {
     fn unknown_scene_is_an_error() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(MISSING_ID, "missing")],
                 connections: vec![],
             },
@@ -1393,6 +1472,7 @@ void main() {
     fn unknown_input_name_is_an_error() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(GENERATOR_ID, "gen"), ui_node(POST_ID, "post")],
                 connections: vec![wire(0, 1, "nope")],
             },
@@ -1405,6 +1485,7 @@ void main() {
     fn a_cycle_is_an_error() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![ui_node(POST_ID, "a"), ui_node(POST_ID, "b")],
                 connections: vec![wire(0, 1, "input_image"), wire(1, 0, "input_image")],
             },
@@ -1417,6 +1498,7 @@ void main() {
     fn a_previewed_ui_node_not_in_the_graph_is_an_error() {
         let previewed = Previewed {
             graph: UiGraph {
+                scene: GRAPH_ID,
                 nodes: vec![],
                 connections: vec![],
             },
@@ -1740,6 +1822,7 @@ void main() {
             let on_each_row = ui_node_of(UiNodeKind::Scene(on_each_row), "on each row");
             Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![ui_node(ROWS_ID, "rows"), on_each_row],
                     connections: vec![connection(0, "rows", 1, "table")],
                 },
@@ -1819,6 +1902,7 @@ void main() {
         fn a_generic_input_is_bound_through_a_chain_of_ui_nodes() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(FIRST_ROWS_ID, "first"),
@@ -1864,6 +1948,7 @@ void main() {
         fn a_table_into_an_input_of_one_value_applies_the_ui_node_to_every_row() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(TAKES_NUMBER_ID, "takes number"),
@@ -1889,6 +1974,7 @@ void main() {
         fn an_input_wired_one_value_is_shared_by_every_row() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(FIVE_ID, "five"),
@@ -1911,12 +1997,12 @@ void main() {
         }
 
         /// An input left unwired on a UiNode applied to every row reads the
-        /// variable its pin sets, scoped by the UiNode's instance label as
-        /// when it is not applied per row.
+        /// entry its pin sets, keyed as when it is not applied per row.
         #[test]
-        fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_variable() {
+        fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_entry() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
@@ -1926,13 +2012,17 @@ void main() {
                 shown: UiNodeIndex(1),
             };
             let module = compile_against(&previewed, &number_scenes()).unwrap();
-            let factor = compiler::variable_id_of_unwired_pin("takes", "factor", "factor");
+            let factor = ValueKey::UnwiredNodeInput {
+                scene: GRAPH_ID,
+                node: previewed.graph.nodes[1].id,
+                slot: path("factor"),
+            };
             assert!(
                 module
-                    .all_variables()
+                    .stored_reads()
                     .unwrap()
                     .iter()
-                    .any(|(id, _)| *id == factor)
+                    .any(|read| read.key == factor)
             );
         }
 
@@ -1942,6 +2032,7 @@ void main() {
         fn a_column_out_of_one_ui_node_applied_per_row_feeds_the_next_per_row() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(TAKES_NUMBER_ID, "first"),
@@ -1961,6 +2052,7 @@ void main() {
             for input in ["factor", "x"] {
                 let previewed = Previewed {
                     graph: UiGraph {
+                        scene: GRAPH_ID,
                         nodes: vec![
                             ui_node(ROWS_ID, "rows"),
                             ui_node(FIRST_ROWS_ID, "first"),
@@ -1978,6 +2070,7 @@ void main() {
             }
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(ROWS_ID, "rows"),
                         ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
@@ -1995,6 +2088,7 @@ void main() {
         fn a_generic_input_wired_nothing_is_an_error() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![ui_node(FIRST_ROWS_ID, "first")],
                     connections: vec![],
                 },
@@ -2009,6 +2103,7 @@ void main() {
         fn a_wire_from_an_output_member_reads_that_member_alone() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(PAIR_ID, "pair"),
                         ui_node(TAKES_NUMBER_ID, "takes number"),
@@ -2040,6 +2135,7 @@ void main() {
         fn an_integer_wired_into_a_number_input_is_widened() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(PAIR_ID, "pair"),
                         ui_node(TAKES_NUMBER_ID, "takes number"),
@@ -2058,6 +2154,7 @@ void main() {
             wire.conversion = conversion;
             Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(TAKES_LEVEL_ID, "takes level"),
@@ -2123,6 +2220,7 @@ void main() {
             ));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(GENERATOR_ID, "generator"),
                         ui_node(TAKES_NUMBER_ID, "takes number"),
@@ -2145,6 +2243,7 @@ void main() {
             takes_pair.split_inputs.insert(path("pair"));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(PAIR_ID, "pair"),
@@ -2174,6 +2273,7 @@ void main() {
             takes_pair.split_inputs.insert(path("pair"));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(PAIR_ID, "pair"),
@@ -2195,14 +2295,15 @@ void main() {
             );
         }
 
-        /// A split input with nothing wired plugs each value member with a
-        /// variable of its own.
+        /// A split input with nothing wired plugs each value member with an
+        /// entry of its own.
         #[test]
-        fn an_unwired_value_member_is_plugged_with_a_variable() {
+        fn an_unwired_value_member_is_plugged_with_an_entry_of_its_own() {
             let mut takes_pair = ui_node(TAKES_PAIR_ID, "takes pair");
             takes_pair.split_inputs.insert(path("pair"));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![takes_pair],
                     connections: Vec::new(),
                 },
@@ -2213,9 +2314,17 @@ void main() {
             assert!(
                 arguments
                     .iter()
-                    .all(|argument| matches!(argument, Operand::Variable(_)))
+                    .all(|argument| matches!(argument, Operand::Stored(_)))
             );
-            assert_eq!(function.variables.len(), 2);
+            let slots: Vec<String> = function
+                .stored_reads
+                .iter()
+                .filter_map(|read| match &read.key {
+                    ValueKey::UnwiredNodeInput { slot, .. } => Some(slot.to_string()),
+                    ValueKey::Shared(_) | ValueKey::BuiltIn(_) => None,
+                })
+                .collect();
+            assert_eq!(slots, ["pair.a", "pair.b"]);
         }
 
         /// A wire into a member of an input composes it, split or not: the
@@ -2224,6 +2333,7 @@ void main() {
         fn a_wire_into_a_member_composes_its_input() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(TAKES_PAIR_ID, "takes pair"),
@@ -2246,6 +2356,7 @@ void main() {
             takes_nested.split_inputs.insert(path("nested.pair"));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(PAIR_ID, "pair"),
@@ -2277,6 +2388,7 @@ void main() {
             takes_number.split_inputs.insert(path("x"));
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![takes_number],
                     connections: Vec::new(),
                 },
@@ -2291,6 +2403,7 @@ void main() {
         fn a_wire_into_a_missing_member_is_an_error() {
             let previewed = Previewed {
                 graph: UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node(FIVE_ID, "five"),
                         ui_node(TAKES_PAIR_ID, "takes pair"),
@@ -2353,6 +2466,7 @@ void main() {
             /// Takes number.
             fn child_graph() -> UiGraph {
                 UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         number_input("x", "x"),
                         ui_node(TAKES_NUMBER_ID, "takes number"),
@@ -2377,6 +2491,7 @@ void main() {
             #[test]
             fn a_graph_declares_its_input_and_output_ui_nodes_sorted_by_label() {
                 let mut graph = UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         number_input("speed", "speed"),
                         ui_node(FIVE_ID, "five"),
@@ -2411,6 +2526,7 @@ void main() {
                 let scenes = with_scene(number_scenes(), CHILD_ID, child_graph());
                 let parent = Previewed {
                     graph: UiGraph {
+                        scene: GRAPH_ID,
                         nodes: vec![ui_node(FIVE_ID, "five"), ui_node(CHILD_ID, "child")],
                         connections: vec![connection(0, "n", 1, "x")],
                     },
@@ -2450,6 +2566,7 @@ void main() {
             #[test]
             fn an_output_with_nothing_wired_into_it_is_an_error_on_its_ui_node() {
                 let graph = UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![number_input("x", "x"), output("out", TypeKind::Number)],
                     connections: Vec::new(),
                 };
@@ -2480,13 +2597,14 @@ void main() {
                 ui_node_of(UiNodeKind::InheritedInput(input), "time input")
             }
 
-            /// A Value UiNode is read through a variable, declared at its
-            /// value, and its value is not in what keys the compile: editing
-            /// it recompiles nothing.
+            /// A Value UiNode is read through an entry of the value store,
+            /// declared at its value, and its value is not in what keys the
+            /// compile: editing it recompiles nothing.
             #[test]
-            fn a_value_is_read_through_a_variable_its_value_keying_nothing() {
+            fn a_value_is_read_through_an_entry_its_value_keying_nothing() {
                 let mut previewed = Previewed {
                     graph: UiGraph {
+                        scene: GRAPH_ID,
                         nodes: vec![
                             number_value("speed", 0.7),
                             ui_node(TAKES_NUMBER_ID, "takes"),
@@ -2496,13 +2614,10 @@ void main() {
                     shown: UiNodeIndex(1),
                 };
                 let module = compile_against(&previewed, &number_scenes()).unwrap();
-                let UiNodeKind::Value(value) = &previewed.graph.nodes[0].kind else {
-                    panic!("the first UiNode is a Value");
-                };
-                let variable = value.variable("speed value");
-                let variables = module.all_variables().unwrap();
-                let (_, declared) = variables.iter().find(|(id, _)| *id == variable).unwrap();
-                assert_eq!(declared.value.to_value(), Value::Number(NumberValue(0.7)));
+                let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id);
+                let reads = module.stored_reads().unwrap();
+                let read = reads.iter().find(|read| read.key == key).unwrap();
+                assert_eq!(read.declaration.default, Value::Number(NumberValue(0.7)));
 
                 let key = |graph: &UiGraph| utils::session_hash_with(|hasher| graph.hash(hasher));
                 let before = key(&previewed.graph);
@@ -2520,6 +2635,7 @@ void main() {
             /// `now`.
             fn clock_graph() -> UiGraph {
                 UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![time_input(), output("now", TypeKind::TimePoint)],
                     connections: vec![into_output(0, OWN_UI_NODE_PIN, 1)],
                 }
@@ -2539,6 +2655,7 @@ void main() {
 
                 let parent = Previewed {
                     graph: UiGraph {
+                        scene: GRAPH_ID,
                         nodes: vec![ui_node(CHILD_ID, "child")],
                         connections: Vec::new(),
                     },
@@ -2606,7 +2723,11 @@ void main() {
                     ),
                 ];
                 for (case, nodes, connections, mut expected) in cases {
-                    let graph = UiGraph { nodes, connections };
+                    let graph = UiGraph {
+                        scene: GRAPH_ID,
+                        nodes,
+                        connections,
+                    };
                     let interface = graph_interface(&graph, &scenes()).unwrap();
                     let mut declared: Vec<InheritedRole> = interface
                         .inputs
@@ -2648,6 +2769,7 @@ void main() {
                 };
                 let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
                 let parent = UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         ui_node_of(UiNodeKind::Value(now), "now"),
                         ui_node(CHILD_ID, "child"),
@@ -2670,6 +2792,7 @@ void main() {
             /// Filter of a Table holding a number `x` picks.
             fn predicate_graph() -> UiGraph {
                 UiGraph {
+                    scene: GRAPH_ID,
                     nodes: vec![
                         number_input("x", "x"),
                         ui_node(X_GREATER_THAN_Y_ID, "x greater than y"),
@@ -2714,6 +2837,7 @@ void main() {
                 filter_node.picks.insert(id("predicate"), PREDICATE_ID);
                 let filtered = Previewed {
                     graph: UiGraph {
+                        scene: GRAPH_ID,
                         nodes: vec![
                             ui_node(ROWS_ID, "rows"),
                             ui_node_of(UiNodeKind::Scene(filter_node), "filter"),

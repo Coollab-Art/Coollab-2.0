@@ -81,7 +81,7 @@ fn for_each_row(
     let entry = Function {
         operations,
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         outputs: (0..columns)
             .map(|index| FunctionOutput::untyped(output(at, index)))
             .collect(),
@@ -122,12 +122,11 @@ fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
 
 /// Steps a frame and renders it: each column's numbers.
 fn numbers(runtime: &mut Runtime, simulation: &mut Simulation) -> Result<Vec<Vec<f64>>> {
-    let mut blackboard = Blackboard::default();
     runtime
-        .step::<Await>(simulation, &mut blackboard, &roles_at(size()), None)?
+        .step::<Await>(simulation, &roles_at(size()), None)?
         .into_done()?;
     runtime
-        .render::<Await>(simulation, &blackboard, &roles_at(size()), None)?
+        .render::<Await>(simulation, &roles_at(size()), None)?
         .into_done()?
         .into_iter()
         .map(|data| match data {

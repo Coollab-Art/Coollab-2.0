@@ -12,7 +12,6 @@ tasks = {path = "../tasks"}
 utils = {path = "../utils"}
 slots = {path = "../slots"}
 glsl-utils = {path = "../glsl-utils"}
-variables = {path = "../variables"}
 # External
 derivative = {workspace = true}
 glam = {workspace = true}

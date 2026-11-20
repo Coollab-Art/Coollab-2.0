@@ -7,7 +7,6 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{NodeId, SceneId};
-use compiler::variable_id_of_unwired_pin;
 use coollab_formats::inherited_input_name;
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
@@ -22,7 +21,6 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
-use variables::prelude::VariableId;
 
 /// A UiNode the user placed: what kind it is and what they authored on it,
 /// and its slots, drawn as its pins. The document's record of what
@@ -33,7 +31,7 @@ pub struct UiNode {
     /// The values the user set on the UiNode's value pins, keyed by input, only
     /// where they differ from the pin's default. Beside `kind` rather than
     /// in it: setting one changes nothing the UiNode compiles to, so it never
-    /// recompiles. The blackboard is filled from these, see
+    /// recompiles. The preview's value store is written from these, see
     /// `210-Authored and Live Values.md`. A value whose pin is gone after a
     /// reload stays, like a wire into a missing input.
     pub(super) pin_values: BTreeMap<InputId, Value>,
@@ -58,8 +56,8 @@ pub struct UiNode {
     /// its pins showing the types they declare, while it does not place.
     /// Derived by the projection, from the wires shown.
     pub(super) placement: Placement,
-    /// What separates this UiNode from the other placements of its scene: the
-    /// variable-ID scope of its unwired pins. Set with `interface`.
+    /// What errors and profiles call it: its name and its id. Display only;
+    /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
 }
 
@@ -242,10 +240,30 @@ impl UiNode {
         }
     }
 
-    /// The variable the compiled graph reads `pin` through while nothing is
-    /// wired into it - the id `compiler::plug_inputs` declares it under.
-    pub fn unwired_pin_variable(&self, pin: &InputSlot) -> VariableId {
-        variable_id_of_unwired_pin(&self.instance_label, pin.label(), pin.contract.id.as_str())
+    /// What the compiled graph reads for its input `slot` while nothing is
+    /// wired into it - the value set on it, or its default - or, for a Value
+    /// or an Input, its own value (`slot` its own pin); and why a value set
+    /// no longer fits, when it does not. `None` where nothing is set: an input
+    /// only a wire can feed, a member of a split input.
+    pub fn authored_value(&self, slot: &SlotPath) -> Option<(Cow<'_, Value>, Option<Error>)> {
+        // TODO(Slots) the editor sets no value on a member's pin yet.
+        if !slot.member.is_root() {
+            return None;
+        }
+        match &self.kind {
+            // TODO(Variables) read through the key of their own pin while how
+            // a Value's value and an Input's default are keyed and stored
+            // waits for a decision (`coollab_formats::own_ui_node_value_key`).
+            UiNodeKind::Value(_) | UiNodeKind::Input(_) => {
+                Some((Cow::Owned(self.kind.editing_spec()?.default_value()), None))
+            }
+            UiNodeKind::Scene(_) => {
+                let pin = self.scene_input(input_id(slot.slot.as_str()))?;
+                let metadata = pin.editing_spec.as_ref()?;
+                Some(self.pin_value_or_default(pin, metadata))
+            }
+            UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
+        }
     }
 
     /// The project's scenes it runs: see [`UiNodeKind::scenes`].
@@ -304,18 +322,6 @@ impl UiNode {
             .iter()
             .flat_map(|interface| interface.inputs.iter())
             .filter(|input| input.contract.role.as_ref().is_some_and(Role::is_inherited))
-    }
-
-    /// The variable the compiled graph reads a Value UiNode's value through;
-    /// `None` for the other kinds.
-    pub fn value_variable(&self) -> Option<VariableId> {
-        match &self.kind {
-            UiNodeKind::Value(value) => Some(value.variable(&self.instance_label)),
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_) => None,
-        }
     }
 
     /// The outputs of its scene; none while its interface is unknown.
@@ -479,8 +485,7 @@ fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
 
 /// A pin is identified by nothing but its name, so its id is a stable hash of
 /// that: reordering a shader's inputs moves no wires, and the hash is FNV-1a,
-/// as `VariableId` uses, so it is the same across Rust versions and across a
-/// save and a load. Renaming a pin does break its wires - there is no
+/// so it is the same across Rust versions and across a save and a load. Renaming a pin does break its wires - there is no
 /// information to do better with. See `176-ISF Pin Identity.md`.
 pub fn input_id(name: &str) -> InputId {
     InputId(utils::stable_hash(name))

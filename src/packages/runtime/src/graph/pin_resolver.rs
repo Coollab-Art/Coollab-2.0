@@ -1,12 +1,12 @@
 use crate::graph::loaded_module::OpDecision;
 use crate::prelude::*;
-use slots::prelude::{Value, hash_value};
-use variables::prelude::{NamedVariable, VariableId, VariableStore};
+use crate::value_store::{StoredRead, ValueStore};
+use slots::prelude::Value;
 
 /// What an operation reads while it executes: the outputs of the ops before
 /// it (this pull's transients, the function's roots, the store's published
 /// entries the pull found under its keys), the function's constants and the
-/// variables it reads, and the arguments it was called with (its
+/// values it reads from its simulation's store, and the arguments it was called with (its
 /// parameters). An operation resolves its own typed pins against this via
 /// `GpuContext::resolve_*`.
 #[derive(Clone, Copy)]
@@ -18,11 +18,11 @@ pub struct PinResolver<'a> {
     pub(crate) constants: &'a [Value],
     /// The key of each of `constants`.
     pub(crate) constant_keys: &'a [Key],
-    pub(crate) variables_read: &'a [VariableId],
+    pub(crate) stored_reads: &'a [StoredRead],
     /// What the function was called with, as its parameters read it.
     pub(crate) arguments: &'a [CallArgument],
-    /// What an `Operand::Variable` reads this pull.
-    pub(crate) variables: &'a dyn VariableStore,
+    /// What an `Operand::Stored` reads this pull.
+    pub(crate) values: &'a ValueStore,
 }
 
 /// One argument of a call: its key, and its data once something needs it -
@@ -57,10 +57,13 @@ impl<'a> PinResolver<'a> {
         })
     }
 
-    fn variable_read(&self, index: VariableIndex) -> Result<&VariableId> {
-        self.variables_read
+    /// The value `index` reads, and its content hash.
+    fn stored(&self, index: StoredIndex) -> Result<(&'a Value, Key)> {
+        let read = self
+            .stored_reads
             .get(index.0)
-            .with_internal_context(|| format!("variable {index:?} out of range"))
+            .with_internal_context(|| format!("stored read {index:?} out of range"))?;
+        self.values.read(&read.key)
     }
 
     /// The argument the call passes for the parameter `parameter`.
@@ -85,7 +88,7 @@ impl<'a> PinResolver<'a> {
     /// The key of what feeds a pin this pull: the producing op's output's -
     /// two outputs of one op are keyed apart, so two ops configured alike
     /// reading one each are too - or that of the value entering, which is
-    /// its value's - a constant and a variable holding the same value key
+    /// its value's - a constant and a stored value holding the same value key
     /// the same, which is what lets a cache serve both.
     pub fn input_key(&self, from: Operand) -> Result<Key> {
         match from {
@@ -102,7 +105,7 @@ impl<'a> PinResolver<'a> {
                 .get(index.0)
                 .copied()
                 .with_internal_context(|| format!("constant {index:?} out of range")),
-            Operand::Variable(index) => variable_key(self.variables, self.variable_read(index)?),
+            Operand::Stored(index) => Ok(self.stored(index)?.1),
             Operand::Parameter(parameter) => self.argument_key(parameter),
         }
     }
@@ -116,7 +119,7 @@ impl<'a> PinResolver<'a> {
     }
 
     /// Resolve a pin to its current `Data`: a producing op's output, a
-    /// constant, a variable's current value, or a value this
+    /// constant, a stored value as the last step left it, or a value this
     /// unit was called with. Needs no GPU state. Prefer `resolve`, or
     /// `GpuContext::resolve` in an op, which also check the pin's type.
     pub fn resolve_data(&self, from: Operand) -> Result<Data> {
@@ -127,11 +130,7 @@ impl<'a> PinResolver<'a> {
                 .get(index.0)
                 .map(|value| Data::Value(value.clone()))
                 .with_internal_context(|| format!("constant {index:?} out of range")),
-            Operand::Variable(index) => Ok(Data::Value(
-                variable(self.variables, self.variable_read(index)?)?
-                    .value
-                    .to_value(),
-            )),
+            Operand::Stored(index) => Ok(Data::Value(self.stored(index)?.0.clone())),
             // A value this unit was called with - a transition's progress,
             // say. The caller supplies it per invocation.
             Operand::Parameter(parameter) => Ok(self.argument(parameter)?.clone()),
@@ -161,19 +160,6 @@ pub(crate) fn kept_outputs<'a>(
         .and_then(Option::as_ref)
         .filter(|outputs| outputs.key == key)
         .or_else(|| pulled.found.as_ref().filter(|found| found.key == key))
-}
-
-/// The key of `id`'s current value.
-pub(crate) fn variable_key(variables: &dyn VariableStore, id: &VariableId) -> Result<Key> {
-    let mut hasher = KeyHasher::new();
-    hash_value(variable(variables, id)?.value.value(), &mut hasher);
-    Ok(hasher.finish_key())
-}
-
-fn variable<'a>(variables: &'a dyn VariableStore, id: &VariableId) -> Result<&'a NamedVariable> {
-    variables
-        .get(id)
-        .with_internal_context(|| format!("value pin's variable '{id}' not found"))
 }
 
 /// `data`, resolved for `pin`, as the pin type's payload. The one place a pin

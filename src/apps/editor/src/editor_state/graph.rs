@@ -10,18 +10,16 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::pin_takes;
-use crate::document::{NodeId, input_id, table_id};
+use crate::document::{NodeId, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
-use egui_noodle::InPin;
 use runtime::DeviceLost;
 use runtime::{
-    Clock, Data, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle, Simulation,
-    seeded_blackboard,
+    Clock, Data, ImageData, Live, LiveEvaluation, Origin, Runtime, RuntimeHandle, Simulation,
+    ValueKey,
 };
 use scene_format::CallableScenes;
 use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
@@ -34,7 +32,6 @@ use tasks::{
     UserCancel, Visibility, WhenUnwanted,
 };
 use utils::{Error, ImageSize, OptionExt, Result, internal_error, user_error};
-use variables::prelude::VariableStore;
 use web_time::Instant;
 
 /// The UiNode of `node_ids` an error or a warning points at, by the
@@ -287,13 +284,13 @@ impl EditorState {
     }
 
     /// A simulation built for a device lost since is installed too: the
-    /// next render refuses it, and the graph compiles again. Nothing is
-    /// installed when its variables cannot be read. It takes the state of
-    /// the simulation it replaces - a feedback trail goes on across an edit -
-    /// or, when that fails, which is reported, starts over; and its tables,
-    /// or with none to take them from, is filled in at the next frame.
+    /// next render refuses it, and the graph compiles again. It takes the
+    /// state of the simulation it replaces - a feedback trail goes on across
+    /// an edit - or, when that fails, which is reported, starts over; its
+    /// tables and its values, or with none to take them from, the tables are
+    /// filled in at the next frame. The document's values are written into it
+    /// at the next frame either way.
     fn install_simulation(&mut self, mut simulation: Simulation) -> Result<()> {
-        let blackboard = seeded_blackboard(simulation.module())?;
         match self.gpu_lane.simulation.take() {
             Some(previous) => {
                 if let Err(error) = simulation.take_state_from(previous) {
@@ -309,7 +306,6 @@ impl EditorState {
             }
         }
         self.gpu_lane.simulation = Some(simulation);
-        self.gpu_lane.blackboard = blackboard;
         self.gpu_lane.authored_values_of = None;
         Ok(())
     }
@@ -332,67 +328,65 @@ impl EditorState {
         }
     }
 
-    /// Fills the variables the graph reads its unwired value pins and its
-    /// Value UiNodes through from the document: the value the user set on
-    /// the pin, or its default, and each Value's value.
-    /// The document is the only source, so an undo and a redo reach the
-    /// preview the same way as an edit. Asked every frame, it does something
-    /// only when the document's revision moved or the blackboard was seeded
-    /// afresh (`242-Projection from Change Events.md`).
+    /// Writes into the preview's simulation, for each value its graph reads,
+    /// what the document says it holds: the value the user set on an input
+    /// left unwired, or its default, and each Value's value. The document is
+    /// the only source, so an undo and a redo reach the preview the same way
+    /// as an edit. Asked every frame, it does something only when the
+    /// document's revision moved or a simulation landed
+    /// (`242-Projection from Change Events.md`); the store drops a write
+    /// that changes nothing.
     ///
     /// A value that no longer fits its pin - its shader changed the pin's type
     /// since - is reported on the UiNode, and the pin keeps its default.
     fn project_authored_values(&mut self) {
-        // Nothing moved since: the values are on the blackboard already.
+        let GpuLane {
+            simulation: Some(simulation),
+            authored_values_of,
+            ..
+        } = &mut self.gpu_lane
+        else {
+            return; // Nothing compiled yet: written once something is.
+        };
         let revision = self.document.revision();
-        if self.gpu_lane.authored_values_of == Some(revision) {
+        if *authored_values_of == Some(revision) {
             return;
         }
-        self.gpu_lane.authored_values_of = Some(revision);
+        *authored_values_of = Some(revision);
         let mut misfits = BTreeMap::new();
-        let nodes = self
-            .document
-            .graph_scenes()
-            .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
-        for (graph, (id, node)) in nodes {
-            // A Value's, declared at the value it held when compiled.
-            if let (Some(variable), Some(spec)) = (
-                node.payload.value_variable(),
-                node.payload.kind().editing_spec(),
-            ) && let Some(variable) = self.gpu_lane.blackboard.get_mut(&variable)
-                && let Err(error) = variable.value.set_value(&spec.default_value())
-            {
-                misfits.insert(id, error);
+        let keys: Vec<ValueKey> = simulation.values().keys().cloned().collect();
+        for key in keys {
+            let ValueKey::UnwiredNodeInput { scene, node, slot } = &key else {
+                continue; // None yet.
+            };
+            let Some((value, misfit)) = self
+                .document
+                .scene_graph(*scene)
+                .and_then(|graph| graph.node(*node))
+                .and_then(|placed| placed.payload.authored_value(slot))
+            else {
+                continue; // Gone from the document since it compiled.
+            };
+            if let Some(misfit) = misfit {
+                misfits.insert(*node, misfit);
             }
-            for pin in node.payload.scene_inputs() {
-                let Some(metadata) = &pin.editing_spec else {
-                    continue; // Only a wire can feed it.
-                };
-                let input = input_id(pin.contract.id.as_str());
-                if graph.sources_of(InPin { node: id, input }).next().is_some() {
-                    continue; // The wire drives it.
-                }
-                // Not compiled - upstream of nothing the preview shows.
-                let Some(variable) = self
-                    .gpu_lane
-                    .blackboard
-                    .get_mut(&node.payload.unwired_pin_variable(pin))
-                else {
-                    continue;
-                };
-                // A variable id names the pin, not its type: one compiled
-                // before the pin changed type waits for the compile already
-                // under way, which declares it anew.
-                if !pin_takes(pin, &variable.value.to_value()) {
-                    continue;
-                }
-                let (value, misfit) = node.payload.pin_value_or_default(pin, metadata);
-                if let Some(misfit) = misfit {
-                    misfits.insert(id, misfit);
-                }
-                if let Err(error) = variable.value.set_value(&value) {
-                    misfits.insert(id, error);
-                }
+            // A key names the input, not its type: one compiled before the
+            // input changed type waits for the compile already under way,
+            // which declares it anew.
+            let fits = simulation
+                .values()
+                .declaration(&key)
+                .is_some_and(|declaration| declaration.accepts(&value));
+            if !fits {
+                continue;
+            }
+            let node = *node;
+            if let Err(error) =
+                simulation
+                    .values_mut()
+                    .set(key, value.into_owned(), Origin::Document)
+            {
+                misfits.insert(node, error);
             }
         }
 
@@ -455,8 +449,8 @@ impl EditorState {
     }
 
     /// Render one frame of the graph and bind it into egui. The document's
-    /// values reach the blackboard first, even with no frame to render, so
-    /// a Gpu-lane export renders them too.
+    /// values are written into the simulation first, even with no frame to
+    /// render, which its next step applies.
     pub(super) fn render_preview(&mut self) -> Result<()> {
         self.project_authored_values();
         self.project_authored_tables();
@@ -471,7 +465,6 @@ impl EditorState {
         let GpuLane {
             runtime,
             simulation,
-            blackboard,
             clock,
             ..
         } = &mut self.gpu_lane;
@@ -494,9 +487,9 @@ impl EditorState {
             runtime::wall_clock_date(),
             clock,
         );
-        let stepped = runtime.step::<Live>(simulation, blackboard, &roles, Some(&mut *profiler));
+        let stepped = runtime.step::<Live>(simulation, &roles, Some(&mut *profiler));
         let rendered = stepped
-            .and_then(|_| runtime.render::<Live>(simulation, blackboard, &roles, Some(profiler)))
+            .and_then(|_| runtime.render::<Live>(simulation, &roles, Some(profiler)))
             .map(|rendered| rendered.map(first_image));
         self.preview_captures.after_frame(runtime, frame_capture);
         // A one-off: the frames go on, untimed.
@@ -616,14 +609,11 @@ impl EditorState {
 }
 
 impl GpuLane {
-    /// Starts the preview over on the module it runs, its variables seeded
-    /// afresh: the next frame projects the document's values onto them.
+    /// Starts the preview over on the module it runs, its values kept.
     pub(super) fn restart_preview(&mut self) -> Result<()> {
         let Some(simulation) = &mut self.simulation else {
             return Ok(()); // Nothing compiled yet.
         };
-        self.blackboard = seeded_blackboard(simulation.module())?;
-        self.authored_values_of = None;
         simulation.restart();
         self.clock = PreviewClock::default();
         Ok(())

@@ -11,10 +11,9 @@ use super::*;
 fn a_scene_the_switcher_hides_does_not_step() {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(switching([red(), green()], 0)).unwrap();
-    let mut blackboard = Blackboard::default();
     for active in [0, 0, 0, 1, 1] {
-        set_int(&mut blackboard, "active", active);
-        step(&mut runtime, &mut simulation, &mut blackboard);
+        set_int(&mut simulation, "active", active);
+        step(&mut runtime, &mut simulation);
     }
     let state = &simulation.state;
     let mut scene_steps: Vec<u64> = state

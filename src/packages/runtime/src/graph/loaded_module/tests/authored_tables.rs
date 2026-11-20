@@ -49,10 +49,9 @@ fn cells(x: &[&str], words: &[&str]) -> TableCells {
 
 /// Steps and renders: each column's buffer.
 fn columns(runtime: &mut Runtime, simulation: &mut Simulation) -> Vec<BufferData> {
-    let mut blackboard = Blackboard::default();
-    step(runtime, simulation, &mut blackboard);
+    step(runtime, simulation);
     runtime
-        .render::<Await>(simulation, &blackboard, &roles_at(size()), None)
+        .render::<Await>(simulation, &roles_at(size()), None)
         .unwrap()
         .into_done()
         .unwrap()

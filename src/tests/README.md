@@ -60,7 +60,7 @@ cargo bench -p tests --profile dev -- --memory-only --group atomic
 # IR and boxes the IrNodes by the composite they came from; the optional depth
 # limits how deep those boxes nest (no value = unlimited). --graph-ignore drops
 # entries by `IrNode` variant name or by composite name, and defaults to
-# "Constant, Variable, Parameter, OrbitCamera" - pass it empty to keep them.
+# "Constant, StoredRead, Parameter, OrbitCamera" - pass it empty to keep them.
 cargo run -p tests -- --test box_textured --graph
 cargo run -p tests -- --test box_textured --graph 2 --graph-ignore Constant
 ```
@@ -192,24 +192,22 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
 ### Parametrizing with variant variables
 
 For tests that need to exercise many combinations of the same graph (e.g.
-resize placements), declare the parameters as graph variables in the build
+resize placements), declare the parameters as stored values in the build
 function and let a JSON5 config override them per variant. The graph is built
-**once** and reused for every variant; each variant differs only by the variable
-overrides applied to the blackboard at render time (so the build function
-takes no arguments - see `atomic/resize_image/mod.rs`). A `DtnVariable` node carries
-the declaration of the variable it reads, so declaring and reading is one call;
-`codegen` collects the declarations onto the unit's `Function`, and the
-runner seeds the blackboard from `module.all_variables()`.
+**once** and reused for every variant; each variant differs only by the
+overrides written into its simulation's values (so the build function takes no
+arguments - see `atomic/resize_image/mod.rs`). A `DtnStoredRead` node carries
+the declaration of the value it reads, so declaring and reading is one call;
+`codegen` collects the declarations onto the unit's `Function`, and a
+simulation seeds its value store from `module.stored_reads()`.
 
 ```rust
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(
-        VariableId("placement".to_owned()),
-        NamedVariable {
-            name: "placement".to_owned(),
-            value: ResizePlacement::Fit.into(),
-        },
+    let placement = graph.add_node(test_stored_read::<DtyResizePlacement>(
+        "placement",
+        "placement",
+        ResizePlacement::Fit.into(),
     ));
     // …wire `placement` into the node under test…
     Ok(Box::new(graph))
@@ -258,10 +256,11 @@ All fields are optional:
 - `width`/`height`: render resolution (default: 128x96). Rejected on a text test,
   which renders nothing (see *What a test produces*).
 - `frames`: which frames to capture and compare (default: `[0]`).
-- `variables`: variable overrides applied before rendering. For ISF tests, the
-  key is an input's *display* name - its `LABEL` when it declares one, else its
-  `NAME` (so an input named `intensity` with `"LABEL": "Intensity"` is overridden
-  as `Intensity`). For graph tests, the
+- `variables`: overrides written into the simulation's values before rendering.
+  For ISF tests, the key is an input's slot id (its `NAME`, normalized) or its
+  *display* name - its `LABEL` when it declares one, else its `NAME` (so an
+  input named `intensity` with `"LABEL": "Intensity"` is overridden as
+  `intensity` or `Intensity`). For graph tests, the
   build function reads them at build time (see *Parametrizing* above). A key
   matching no variable is a hard error, and it has to match in *every* source
   (see *Sources*).

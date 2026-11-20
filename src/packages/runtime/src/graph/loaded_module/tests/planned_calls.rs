@@ -7,9 +7,9 @@ use super::*;
 use crate::jobs::Live;
 
 /// Steps one `Live` frame at `size()`.
-fn live_step(runtime: &mut Runtime, simulation: &mut Simulation, blackboard: &mut Blackboard) {
+fn live_step(runtime: &mut Runtime, simulation: &mut Simulation) {
     runtime
-        .step::<Live>(simulation, blackboard, &roles_at(size()), None)
+        .step::<Live>(simulation, &roles_at(size()), None)
         .unwrap();
 }
 
@@ -21,7 +21,7 @@ fn ignoring_its_argument() -> Function {
     Function {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
@@ -35,7 +35,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     let mut functions = ModuleBuilder::new();
     let callee = functions.add(ignoring_its_argument()).unwrap();
     let mut pool = Pool::default();
-    let argument = variable(&mut pool, "x");
+    let argument = stored(&mut pool, "x", DataType::INTEGER);
     let entry = Function {
         operations: vec![Operation::Call(OpCall {
             label: None,
@@ -45,7 +45,7 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
             fixed_rate: None,
         })],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
@@ -54,18 +54,17 @@ fn a_call_keeps_its_key_when_an_argument_its_callee_ignores_moves() {
     let mut simulation = runtime
         .instantiate(Arc::new(functions.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    set_int(&mut blackboard, "x", 1);
-    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
-    set_int(&mut blackboard, "x", 2);
-    let after = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
+    set_int(&mut simulation, "x", 1);
+    let before = step_and_render(&mut runtime, &mut simulation).key();
+    set_int(&mut simulation, "x", 2);
+    let after = step_and_render(&mut runtime, &mut simulation).key();
     assert_eq!(after, before);
     assert_eq!(executed_anywhere(&simulation), 0);
 }
 
-/// A switcher of two scenes selected by the variable `scene`, through an
-/// op: the switcher is op 1.
-fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
+/// A switcher of two scenes selected by the value `scene`, through an op:
+/// the switcher is op 1.
+fn switcher_selected_by_an_op() -> (Runtime, Simulation) {
     let mut scenes = ModuleBuilder::new();
     let red_scene = scenes.add(color_at_render_size(red())).unwrap();
     let green_scene = scenes.add(color_at_render_size(green())).unwrap();
@@ -83,28 +82,27 @@ fn switcher_selected_by_an_op() -> (Runtime, Simulation, Blackboard) {
             }),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(1))],
         ..Function::default()
     };
     let runtime = Runtime::new_headless().unwrap();
-    let simulation = runtime
+    let mut simulation = runtime
         .instantiate(Arc::new(scenes.finish(entry).unwrap()))
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    set_float(&mut blackboard, "scene", 1.0);
-    (runtime, simulation, blackboard)
+    set_float(&mut simulation, "scene", 1.0);
+    (runtime, simulation)
 }
 
 /// Selectors that wrap to the same scene show the same thing: the switcher
 /// is keyed by the scene it shows, not by its selector.
 #[test]
 fn a_switcher_keys_the_same_for_two_selectors_wrapping_to_one_scene() {
-    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
-    let before = step_and_render(&mut runtime, &mut simulation, &mut blackboard).key();
-    set_float(&mut blackboard, "scene", 3.0);
-    let after = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let (mut runtime, mut simulation) = switcher_selected_by_an_op();
+    let before = step_and_render(&mut runtime, &mut simulation).key();
+    set_float(&mut simulation, "scene", 3.0);
+    let after = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(after.key(), before);
     assert_eq!(first_pixel(&mut runtime, &after), [0, 255, 0, 255]);
     // The selector, computed again; the switcher found.
@@ -115,12 +113,12 @@ fn a_switcher_keys_the_same_for_two_selectors_wrapping_to_one_scene() {
 /// the render after it, at the step's size, finds the step's output.
 #[test]
 fn a_render_right_after_a_switching_step_finds_its_output() {
-    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
-    step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    set_float(&mut blackboard, "scene", 0.0);
-    step(&mut runtime, &mut simulation, &mut blackboard);
+    let (mut runtime, mut simulation) = switcher_selected_by_an_op();
+    step_and_render(&mut runtime, &mut simulation);
+    set_float(&mut simulation, "scene", 0.0);
+    step(&mut runtime, &mut simulation);
     let ran_in_the_step = executed_anywhere(&simulation);
-    let shown = render_at(&mut runtime, &simulation, &blackboard, size());
+    let shown = render_at(&mut runtime, &simulation, size());
     assert_eq!(executed_anywhere(&simulation), ran_in_the_step);
     assert_eq!(first_pixel(&mut runtime, &shown), [255, 0, 0, 255]);
 }
@@ -129,9 +127,9 @@ fn a_render_right_after_a_switching_step_finds_its_output() {
 /// computed by an op.
 #[test]
 fn a_live_switcher_selected_by_an_op_runs_nothing_when_nothing_moved() {
-    let (mut runtime, mut simulation, mut blackboard) = switcher_selected_by_an_op();
-    live_step(&mut runtime, &mut simulation, &mut blackboard);
-    live_step(&mut runtime, &mut simulation, &mut blackboard);
+    let (mut runtime, mut simulation) = switcher_selected_by_an_op();
+    live_step(&mut runtime, &mut simulation);
+    live_step(&mut runtime, &mut simulation);
     assert_eq!(executed_anywhere(&simulation), 0);
 }
 
@@ -172,7 +170,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
     .unwrap();
     let store = CacheStore::default();
     let mut state = SimulationState::new();
-    let no_variables = Blackboard::default();
+    let no_values = ValueStore::default();
     let table = JobTable::default();
     let jobs = PullJobs::new(&table, &InlineSpawn, ModeKind::Live);
     let audio = KeyedData {
@@ -183,7 +181,7 @@ fn a_live_called_body_does_not_run_again_while_the_audio_is_unchanged() {
         let mut frame = FrameEncoder::with_new_belt(runtime.gpu().clone(), store.clone());
         let mut shared = SharedContext {
             gpu: runtime.gpu(),
-            variables: &no_variables,
+            values: &no_values,
             frame: &mut frame,
             store: &store,
             audio_capture: None,
@@ -229,7 +227,7 @@ fn reading_a_state_steps_from_an_op() -> Arc<Module> {
             }),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(3))],
         ..Function::default()
@@ -245,13 +243,12 @@ fn a_state_read_whose_steps_come_from_an_op_is_found_while_its_entry_holds() {
     let mut simulation = runtime
         .instantiate(reading_a_state_steps_from_an_op())
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    set_float(&mut blackboard, "steps", 1.0);
-    let initial = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set_float(&mut simulation, "steps", 1.0);
+    let initial = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &initial), [0, 255, 0, 255]);
-    let written = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let written = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &written), [255, 0, 0, 255]);
-    let again = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    let again = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(again.key(), written.key());
     assert_eq!(executed_anywhere(&simulation), 0);
 }
@@ -262,7 +259,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
     const STATE: StateId = StateId(4);
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();
-    let color = variable(&mut pool, "color");
+    let color = stored(&mut pool, "color", DataType::COLOR);
     let one_step = constant(&mut pool, Value::Integer(IntegerValue(1)));
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let mut scene = Function {
@@ -281,7 +278,7 @@ fn calling_a_scene_delaying_a_variable() -> Arc<Module> {
             }),
         ],
         constants: pool.constants,
-        variables_read: pool.variables_read,
+        stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
         ..Function::default()
@@ -313,14 +310,9 @@ fn a_step_writes_a_called_scenes_state_while_the_call_is_found() {
     let mut simulation = runtime
         .instantiate(calling_a_scene_delaying_a_variable())
         .unwrap();
-    let mut blackboard = Blackboard::default();
-    set(
-        &mut blackboard,
-        "color",
-        ValueWithMetadata::Color(GREEN_COLOR, ColorMetadata::default()),
-    );
+    set(&mut simulation, "color", Value::Color(GREEN_COLOR));
     for _ in 0..3 {
-        step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+        step_and_render(&mut runtime, &mut simulation);
     }
     let blue = ColorValue {
         r: 0.0,
@@ -328,13 +320,9 @@ fn a_step_writes_a_called_scenes_state_while_the_call_is_found() {
         b: 1.0,
         a: 1.0,
     };
-    set(
-        &mut blackboard,
-        "color",
-        ValueWithMetadata::Color(blue, ColorMetadata::default()),
-    );
-    step_and_render(&mut runtime, &mut simulation, &mut blackboard);
-    let shown = step_and_render(&mut runtime, &mut simulation, &mut blackboard);
+    set(&mut simulation, "color", Value::Color(blue));
+    step_and_render(&mut runtime, &mut simulation);
+    let shown = step_and_render(&mut runtime, &mut simulation);
     assert_eq!(first_pixel(&mut runtime, &shown), [0, 0, 255, 255]);
 }
 

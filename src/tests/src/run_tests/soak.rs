@@ -9,7 +9,6 @@ use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::test_definition::{Soak, TestInputs};
 use runtime::{HeldResources, Runtime, Simulation};
 use utils::{ResultExt, user_error};
-use variables::prelude::Blackboard;
 
 /// What the cache store may hold during a soak. It keeps what it can until
 /// its budget, by design, so on the machine's budget it grows for as long as
@@ -19,12 +18,11 @@ const SOAK_CACHE_BUDGET_IN_BYTES: u64 = 4 << 20;
 
 /// Runs the frames up to `target_frame`, the soak's script applied at each
 /// cycle's start, then verifies nothing grew. The target frame itself is
-/// left to the caller, at the variant's own size, with the variables the last
+/// left to the caller, at the variant's own size, with the values the last
 /// cycle set.
 pub(super) fn run_soak(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     inputs: &TestInputs,
     soak: &Soak,
     current_frame: &mut u32,
@@ -34,7 +32,6 @@ pub(super) fn run_soak(
     let soaked = soak_frames(
         runtime,
         simulation,
-        blackboard,
         inputs,
         soak,
         current_frame,
@@ -48,7 +45,6 @@ pub(super) fn run_soak(
 fn soak_frames(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    blackboard: &mut Blackboard,
     inputs: &TestInputs,
     soak: &Soak,
     current_frame: &mut u32,
@@ -63,7 +59,7 @@ fn soak_frames(
             samples.push(runtime.held_resources());
             let cycle = (frame / soak.every) as usize;
             if let Some(variables) = cycled(&soak.variables, cycle) {
-                apply_variable_overrides(blackboard, variables)
+                apply_variable_overrides(simulation, variables)
                     .with_context(|| format!("applying the soak's variables on frame {frame}"))?;
             }
             if let (Some(_), Some(size)) = (inputs.render_size, cycled(&soak.sizes, cycle)) {
@@ -77,7 +73,6 @@ fn soak_frames(
         advance(
             runtime,
             simulation,
-            blackboard,
             &cycled_inputs,
             &clock_of_test_frame(frame),
             None,

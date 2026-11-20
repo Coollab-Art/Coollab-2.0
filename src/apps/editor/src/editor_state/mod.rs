@@ -44,7 +44,6 @@ use frame::FrameBudget;
 use profiler::ScopeRecorder;
 use runtime::{Runtime, Simulation};
 use utils::{ImageSize, Result, foldwatch};
-use variables::prelude::Blackboard;
 use web_time::Instant;
 
 use crate::cleanup_prompt::Cleanup;
@@ -454,7 +453,6 @@ impl EditorState {
             gpu_lane: GpuLane {
                 runtime,
                 simulation: None,
-                blackboard: Blackboard::default(),
                 authored_values_of: None,
                 tables_of: None,
                 tables_held: BTreeMap::new(),
@@ -568,16 +566,14 @@ fn load_debug_options(user_directory: &Path, errors: &mut Errors, toasts: &mut T
 }
 
 /// What a Gpu-lane slice is handed: the shared `Runtime`, and the preview's
-/// simulation with the variables it renders with, for a job that renders the
-/// preview itself (an export). `simulation` is `None` until a compile landed.
+/// simulation, for a job that renders the preview itself (an export). `simulation` is `None` until a compile landed.
 /// One owned struct because the lane's resource must be `'static`
 /// (`216-Shared Runtime and Simulation.md`).
 pub struct GpuLane {
     pub runtime: Runtime,
     pub simulation: Option<Simulation>,
-    pub blackboard: Blackboard,
-    /// The document revision whose values the blackboard holds: `None`
-    /// until they are projected onto it, after it is seeded afresh.
+    /// The document revision whose values were last written into the
+    /// simulation: `None` until they are, after a simulation lands.
     pub authored_values_of: Option<u64>,
     /// The document revision whose tables the simulation holds, and the
     /// change of each it holds (`Document::table_changed_at`): `None`, and

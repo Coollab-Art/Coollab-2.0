@@ -1,17 +1,17 @@
 //! `Function`: one function of a `Module`, wgpu-free, flat and
 //! topologically ordered. Operations are the executed/cached
-//! sequence; what enters from elsewhere (constants, parameters, variables)
-//! is read through an `Operand`, resolved on reference. A *gated*
+//! sequence; what enters from elsewhere (constants, parameters, the values
+//! of its simulation's store) is read through an `Operand`, resolved on reference. A *gated*
 //! container's body is its own compilation unit, a function of the module
 //! the container calls by id. See `85-IrGraph and OpList.md` and
 //! `222-Flat Module.md`.
 
 use crate::operations::prelude::*;
+use crate::value_store::StoredRead;
 use slots::Role;
 use slots::prelude::Value;
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error};
-use variables::prelude::{NamedVariable, VariableId};
 
 #[derive(Debug, Clone, Default)]
 pub struct Function {
@@ -23,12 +23,12 @@ pub struct Function {
     /// The parameters it reads, by position, through `Operand::Parameter`.
     /// A parameter nothing reads has no entry.
     pub parameters: BTreeMap<usize, Parameter>,
-    /// The blackboard variables it reads, through `Operand::Variable`.
-    pub variables_read: Vec<VariableId>,
+    /// The values it reads from its simulation's store, through
+    /// `Operand::Stored`, each with what it declares of it: what seeds the
+    /// store (`Module::stored_reads`).
+    pub stored_reads: Vec<StoredRead>,
     /// What it returns, in order: a caller reads each by its index.
     pub outputs: Vec<FunctionOutput>,
-    /// The blackboard variables **this function** declares
-    pub variables: Vec<(VariableId, NamedVariable)>,
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
     /// once (`227-State Node.md`).
     pub states: BTreeMap<StateId, StateDeclaration>,
@@ -72,26 +72,27 @@ impl FunctionOutput {
     }
 }
 
-/// The code: operations, constants, parameters, variables read, outputs and
-/// states, and how each op's pins are wired - which an op's hash leaves out
-/// but which tells two functions apart. Not `variables`, which declare how
-/// the app seeds its store; a variable's value enters a cache key when an
-/// `Operand::Variable` is read.
+/// The code: operations, constants, parameters, the keys of the values it
+/// reads, outputs and states, and how each op's pins are wired - which an
+/// op's hash leaves out but which tells two functions apart. Not what a read
+/// declares, which seeds the store; a stored value enters a cache key when
+/// an `Operand::Stored` is read.
 impl std::hash::Hash for Function {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let Function {
             operations,
             constants,
             parameters,
-            variables_read,
+            stored_reads,
             outputs,
-            variables: _,
             states,
         } = self;
         operations.hash(hasher);
         constants.hash(hasher);
         parameters.hash(hasher);
-        variables_read.hash(hasher);
+        for read in stored_reads {
+            read.key.hash(hasher);
+        }
         outputs.hash(hasher);
         states.hash(hasher);
         for operation in operations {
@@ -112,9 +113,9 @@ impl Function {
         Operand::Constant(ConstantIndex(self.constants.len() - 1))
     }
 
-    pub fn add_variable_read(&mut self, id: VariableId) -> Operand {
-        self.variables_read.push(id);
-        Operand::Variable(VariableIndex(self.variables_read.len() - 1))
+    pub fn add_stored_read(&mut self, read: StoredRead) -> Operand {
+        self.stored_reads.push(read);
+        Operand::Stored(StoredIndex(self.stored_reads.len() - 1))
     }
 
     pub fn constant(&self, index: ConstantIndex) -> Result<&Value> {
@@ -123,10 +124,10 @@ impl Function {
             .with_internal_context(|| format!("the function has no constant {index:?}"))
     }
 
-    pub fn variable_read(&self, index: VariableIndex) -> Result<&VariableId> {
-        self.variables_read
+    pub fn stored_read(&self, index: StoredIndex) -> Result<&StoredRead> {
+        self.stored_reads
             .get(index.0)
-            .with_internal_context(|| format!("the function reads no variable {index:?}"))
+            .with_internal_context(|| format!("the function reads no stored value {index:?}"))
     }
 
     /// The pin holding each of its outputs, in order.

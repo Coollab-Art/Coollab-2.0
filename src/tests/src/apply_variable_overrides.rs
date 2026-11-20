@@ -1,55 +1,109 @@
+// TODO(Variables) a test's overrides become the arguments of the function
+// under test (step 7 of the slots plan): this goes, with the stored reads a
+// test plugs its inputs with.
+use compiler::ir::DtnStoredRead;
+use runtime::operations::prelude::WithDataType;
+use runtime::{NodeId, Origin, SceneId, Simulation, ValueKey, ValueStore};
 use slots::prelude::*;
+use slots::{SlotId, SlotPath};
 use std::collections::HashMap;
 use utils::{OptionExt, ResultExt, user_error};
-use variables::prelude::*;
 
-/// Keys in `overrides` can be exact variable IDs or the
-/// display name (i.e. the LABEL, or the NAME if there is no LABEL). An unmatched
-/// key is a hard error (a typo'd override key would otherwise silently do
-/// nothing): the message lists the registered variables to guide the author.
+/// What a test names the value of its graph's input `slot` by: as if the
+/// graph were the one UiNode of a scene.
+pub fn test_value_key(slot: &str) -> utils::Result<ValueKey> {
+    Ok(ValueKey::UnwiredNodeInput {
+        scene: SceneId::from_raw(0),
+        node: NodeId::new(0, 0),
+        slot: SlotPath::of_slot(SlotId::new(slot)?),
+    })
+}
+
+/// A read of the value `slot`, labelled `label`, at `value` until a variant
+/// overrides it.
+pub fn test_stored_read<T: WithDataType>(
+    slot: &str,
+    label: &str,
+    value: ValueWithMetadata,
+) -> DtnStoredRead<T> {
+    let (default, editing_spec) = value.into_parts();
+    let key = test_value_key(slot).expect("a test names its values as slot ids");
+    DtnStoredRead::new(key, label.to_owned(), default, editing_spec)
+}
+
+/// Writes `overrides` into `simulation`'s values, for its next step. Each
+/// override names the values it sets by their slot path (an ISF input's
+/// NAME, normalized) or their label (its LABEL, or its NAME if it has none).
+/// An unmatched key is a hard error (a typo'd override key would otherwise
+/// silently do nothing): the message lists the values to guide the author.
 pub fn apply_variable_overrides(
-    blackboard: &mut Blackboard,
-    overrides: &HashMap<VariableId, serde_json::Value>,
+    simulation: &mut Simulation,
+    overrides: &HashMap<String, serde_json::Value>,
 ) -> utils::Result<()> {
-    for (key, json_value) in overrides {
-        let Some(resolved_id) = find_variable_id(blackboard, key) else {
-            return Err(user_error!(
-                "Variable override '{key}' does not match any registered variable. Available: {}",
-                available_variables(blackboard)
-            ));
-        };
-        let named_var = blackboard.get_mut(&resolved_id).unwrap(); // Safe: find_variable_id just confirmed this ID exists
-        apply_json_to_value(&mut named_var.value, json_value)
-            .with_context(|| format!("Failed to apply override for variable '{key}'"))?;
+    for (key, value) in overrides_as_values(simulation.values(), overrides)? {
+        simulation.values_mut().set(key, value, Origin::Test)?;
     }
     Ok(())
 }
 
-fn available_variables(blackboard: &Blackboard) -> String {
-    let mut names: Vec<String> = blackboard
-        .iter()
-        .map(|(id, named_var)| {
-            if named_var.name == id.as_str() {
-                named_var.name.clone()
-            } else {
-                format!("{} (id {id})", named_var.name)
-            }
+/// Each value `overrides` sets in `values`, and what to.
+fn overrides_as_values(
+    values: &ValueStore,
+    overrides: &HashMap<String, serde_json::Value>,
+) -> utils::Result<Vec<(ValueKey, Value)>> {
+    let mut written = Vec::new();
+    for (name, json_value) in overrides {
+        let matching: Vec<&ValueKey> = values
+            .keys()
+            .filter(|key| is_named(values, key, name))
+            .collect();
+        if matching.is_empty() {
+            return Err(user_error!(
+                "Variable override '{name}' does not match any value the graph reads. Available: {}",
+                available_values(values)
+            ));
+        }
+        for key in matching {
+            let declaration = values
+                .declaration(key)
+                .internal_context("a key the store lists has a declaration")?;
+            let mut value = declaration.editing_spec.with_default_value();
+            value.set_value(&declaration.default)?;
+            apply_json_to_value(&mut value, json_value)
+                .with_context(|| format!("Failed to apply override for variable '{name}'"))?;
+            written.push((key.clone(), value.to_value()));
+        }
+    }
+    Ok(written)
+}
+
+/// Whether `name` is `key`'s slot path or its label.
+fn is_named(values: &ValueStore, key: &ValueKey, name: &str) -> bool {
+    let is_its_slot = match key {
+        ValueKey::UnwiredNodeInput { slot, .. } => slot.to_string() == name,
+        ValueKey::Shared(_) | ValueKey::BuiltIn(_) => false,
+    };
+    is_its_slot
+        || values
+            .declaration(key)
+            .is_some_and(|declaration| declaration.label == name)
+}
+
+fn available_values(values: &ValueStore) -> String {
+    let mut names: Vec<String> = values
+        .keys()
+        .filter_map(|key| {
+            let label = &values.declaration(key)?.label;
+            Some(match key {
+                ValueKey::UnwiredNodeInput { slot, .. } if slot.to_string() != *label => {
+                    format!("{label} (slot {slot})")
+                }
+                _ => label.clone(),
+            })
         })
         .collect();
     names.sort();
     names.join(", ")
-}
-
-fn find_variable_id(blackboard: &Blackboard, key: &VariableId) -> Option<VariableId> {
-    // Exact match by ID
-    if blackboard.get(key).is_some() {
-        return Some(key.clone());
-    }
-    // Match by display name
-    blackboard
-        .iter()
-        .find(|(_, named_var)| named_var.name == key.as_str())
-        .map(|(id, _)| id.clone())
 }
 
 /// `json_value` as a number, for a `kind` value.
@@ -422,18 +476,44 @@ mod tests {
         );
     }
 
+    /// A store reading the Bool `source`.
+    fn reading_source() -> ValueStore {
+        let read = runtime::StoredRead {
+            key: ValueKey::UnwiredNodeInput {
+                scene: runtime::SceneId::from_raw(0),
+                node: runtime::NodeId::new(0, 0),
+                slot: slots::SlotPath::of_slot(slots::SlotId::new("source").unwrap()),
+            },
+            declaration: runtime::EntryDeclaration {
+                data_type: runtime::operations::prelude::DataType::BOOL,
+                label: "Source".to_owned(),
+                default: Value::Bool(BoolValue(false)),
+                editing_spec: ValueMetadata::Bool(BoolMetadata::default()),
+            },
+        };
+        let entry = runtime::operations::prelude::Function {
+            stored_reads: vec![read],
+            ..Default::default()
+        };
+        let module = runtime::operations::ModuleBuilder::new()
+            .finish(entry)
+            .unwrap();
+        ValueStore::seeded(&module).unwrap()
+    }
+
+    #[test]
+    fn an_override_names_a_value_by_its_slot_or_its_label() {
+        for name in ["source", "Source"] {
+            let overrides = HashMap::from([(name.to_owned(), serde_json::json!(true))]);
+            let written = overrides_as_values(&reading_source(), &overrides).unwrap();
+            assert_eq!(written.len(), 1);
+            assert_eq!(written[0].1, Value::Bool(BoolValue(true)));
+        }
+    }
+
     #[test]
     fn unmatched_override_key_is_an_error() {
-        let mut blackboard = Blackboard::default();
-        blackboard.register(
-            VariableId("source".to_owned()),
-            NamedVariable {
-                name: "source".to_owned(),
-                value: ValueWithMetadata::Bool(BoolValue(false), BoolMetadata::default()),
-            },
-        );
-        let mut overrides = HashMap::new();
-        overrides.insert(VariableId("sorce".to_owned()), serde_json::json!(true)); // typo
-        assert!(apply_variable_overrides(&mut blackboard, &overrides).is_err());
+        let overrides = HashMap::from([("sorce".to_owned(), serde_json::json!(true))]); // typo
+        assert!(overrides_as_values(&reading_source(), &overrides).is_err());
     }
 }

@@ -22,11 +22,12 @@
 //! and why these tests declare no render size: `152-Model Reference Sets.md`.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_value_key;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::plug_unwired_value_inputs_with_variables;
+use compiler::plug_unwired_value_inputs_with_stored_reads;
 use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
 use std::path::Path;
@@ -53,8 +54,9 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// The scene's camera pins become blackboard variables, so each variant in
-/// `config.json5` frames the model by overriding `orbit` / `target`.
+/// The scene's camera pins read entries of the simulation's value store, so
+/// each variant in `config.json5` frames the model by overriding `orbit` /
+/// `target`.
 fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let render_size = parent.render_size();
@@ -91,7 +93,7 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     }
 
     scene.render_size.connect(render_size);
-    plug_unwired_value_inputs_with_variables(&mut parent, &mut scene)?;
+    plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut scene, test_value_key)?;
 
     let image = parent.add_node(scene);
     parent.set_output(image);

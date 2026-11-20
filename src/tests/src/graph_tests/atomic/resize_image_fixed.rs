@@ -4,13 +4,13 @@
 //! the target size is an ordinary pin, not secretly the render size.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
-use utils::ImageSize;
 use slots::prelude::*;
-use variables::prelude::*;
+use utils::ImageSize;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -23,19 +23,15 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_node(DtnVariable::<DtyResizePlacement>::new(
-        VariableId("placement".to_owned()),
-        NamedVariable {
-            name: "placement".to_owned(),
-            value: ResizePlacement::Fit.into(),
-        },
+    let placement = graph.add_node(test_stored_read::<DtyResizePlacement>(
+        "placement",
+        "placement",
+        ResizePlacement::Fit.into(),
     ));
-    let filter = graph.add_node(DtnVariable::<DtyInterpolationFilter>::new(
-        VariableId("filter".to_owned()),
-        NamedVariable {
-            name: "filter".to_owned(),
-            value: InterpolationFilter::Nearest.into(),
-        },
+    let filter = graph.add_node(test_stored_read::<DtyInterpolationFilter>(
+        "filter",
+        "filter",
+        InterpolationFilter::Nearest.into(),
     ));
     let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
@@ -52,13 +48,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn path_variable(name: &str, path: &str) -> DtnVariable<DtyPath> {
-    DtnVariable::<DtyPath>::new(
-        VariableId(name.to_owned()),
-        NamedVariable {
-            name: name.to_owned(),
-            value: ValueWithMetadata::Path(PathValue::new(path), PathMetadata::default()),
-        },
+fn path_variable(name: &str, path: &str) -> DtnStoredRead<DtyPath> {
+    test_stored_read::<DtyPath>(
+        name,
+        name,
+        ValueWithMetadata::Path(PathValue::new(path), PathMetadata::default()),
     )
 }
 

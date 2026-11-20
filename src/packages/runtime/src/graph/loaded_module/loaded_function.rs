@@ -753,10 +753,10 @@ fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool>
 fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
     match operand {
         Operand::Op { .. } | Operand::Constant(_) => None,
-        Operand::Variable(index) => function
-            .variables_read
+        Operand::Stored(index) => function
+            .stored_reads
             .get(index.0)
-            .map(|id| Leaf::External(ExternalLeaf::Variable(id.clone()))),
+            .map(|read| Leaf::External(ExternalLeaf::Stored(read.key.clone()))),
         Operand::Parameter(parameter) => Some(Leaf::Parameter(parameter)),
     }
 }
@@ -774,21 +774,18 @@ fn verify_operand_order(function: &Function) -> Result<()> {
             "operation {consumer} reads constant {}, which does not exist (compiler bug)",
             index.0
         )),
-        Operand::Variable(index) if index.0 >= function.variables_read.len() => {
-            Err(internal_error!(
-                "operation {consumer} reads variable {}, which does not exist (compiler bug)",
-                index.0
-            ))
-        }
+        Operand::Stored(index) if index.0 >= function.stored_reads.len() => Err(internal_error!(
+            "operation {consumer} reads the stored value {}, which the function does not declare (compiler bug)",
+            index.0
+        )),
         Operand::Parameter(parameter) if !function.parameters.contains_key(&parameter) => {
             Err(internal_error!(
                 "operation {consumer} reads parameter {parameter}, which the function does not declare (compiler bug)"
             ))
         }
-        Operand::Op { .. }
-        | Operand::Constant(_)
-        | Operand::Variable(_)
-        | Operand::Parameter(_) => Ok(()),
+        Operand::Op { .. } | Operand::Constant(_) | Operand::Stored(_) | Operand::Parameter(_) => {
+            Ok(())
+        }
     };
     for (consumer, operation) in function.operations.iter().enumerate() {
         for from in operation.inputs() {

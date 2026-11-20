@@ -4,6 +4,7 @@ use crate::gpu::wgpu_context::GpuDevice;
 use crate::graph::{LoadedModule, SimulationState};
 use crate::prelude::*;
 use crate::simulation::Simulation;
+use crate::value_store::ValueStore;
 
 /// What instantiating a simulation needs, clonable to any thread: the
 /// `Runtime` stays on the thread that renders, and hands this to the task
@@ -41,9 +42,16 @@ impl RuntimeHandle {
         let audio = module
             .max_audio_input_duration()
             .map(|duration| self.audio.lease(duration));
+        let values = ValueStore::seeded(&module)?;
         let mut state = SimulationState::new();
         let loaded = LoadedModule::load(self, module, &mut state)?;
-        Ok(Simulation::new(loaded, state, self.gpu.generation, audio))
+        Ok(Simulation::new(
+            loaded,
+            state,
+            values,
+            self.gpu.generation,
+            audio,
+        ))
     }
 
     pub(crate) fn gpu(&self) -> &GpuDevice {

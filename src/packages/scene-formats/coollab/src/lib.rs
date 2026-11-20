@@ -20,5 +20,5 @@ pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use ui_node_kind::{
     InheritedInputDeclaration, InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration,
     OwnUiNodeEntry, SceneCall, UiNodeKind, ValueDeclaration, inherited_input_name, own_ui_node,
-    own_ui_node_entries,
+    own_ui_node_entries, own_ui_node_value_key,
 };

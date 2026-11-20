@@ -4,6 +4,7 @@
 //! what that area shows.
 
 use crate::Result;
+use crate::apply_variable_overrides::test_stored_read;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
@@ -15,7 +16,6 @@ use runtime::operations::{
 };
 use slots::prelude::*;
 use slots::{Accepts, Encoding};
-use variables::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -31,12 +31,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         sampler
             .mipmap_mode
             .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
-        sampler.set_address_mode(graph.add_node(DtnVariable::<DtySamplerAddressMode>::new(
-            VariableId("address_mode".to_owned()),
-            NamedVariable {
-                name: "address_mode".to_owned(),
-                value: SamplerAddressMode::Clamp.into(),
-            },
+        sampler.set_address_mode(graph.add_node(test_stored_read::<DtySamplerAddressMode>(
+            "address_mode",
+            "address_mode",
+            SamplerAddressMode::Clamp.into(),
         )));
         graph.add_node(sampler)
     };

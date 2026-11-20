@@ -16,7 +16,6 @@ scene-format = {path = "../../scene-format"}
 utils = {path = "../../utils"}
 slots = {path = "../../slots"}
 tasks = {path = "../../tasks"}
-variables = {path = "../../variables"}
 # External
 schemars = {workspace = true, features = ["derive"]}
 serde = {workspace = true, features = ["derive"]}

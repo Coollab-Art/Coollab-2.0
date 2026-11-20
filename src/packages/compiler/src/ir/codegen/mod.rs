@@ -2,7 +2,7 @@
 //! unit's flat, executable `Function`, and the functions it calls. Each
 //! IrNode lowers to a `GeneratedNode` (`Lower`) - an operation appended to the
 //! ordered execution list, or an `Operand` read on reference: a constant, a
-//! variable, or one of the function's *parameters* (`DtnParameterDyn`,
+//! value of the simulation's store, or one of the function's *parameters* (`DtnParameterDyn`,
 //! `Operand::Parameter`). A Bundle exists only until here: it lowers to its
 //! *parts*, the operands of its simple leaves (`SlotType::leaves`), a Bundle
 //! parameter, output or call argument to one per part. What the unit calls -

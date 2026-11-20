@@ -18,7 +18,7 @@ pub use ir_derive::DataNode;
 
 /// A DataNode: its pins carry `Data`. The trait shared by every DataNode, atomic
 /// (`IrNode` delegates to the inner DataNode) and composite alike.
-/// Anything generic over DataNodes (the editor, the variables plugger) takes this
+/// Anything generic over DataNodes (the editor, the value pluggers) takes this
 /// and treats both families alike: enumerate/wire pins without knowing the
 /// concrete type. Named for the data-flow node family - the planned v1-style
 /// nodes (semantic-typed pins, edges as expression composition) carry no `Data`
@@ -27,11 +27,8 @@ pub use ir_derive::DataNode;
 /// shared DataNode (a state's initial value, held in an `Arc`) is sent with it.
 pub trait DataNode: std::fmt::Debug + Send + Sync {
     fn label(&self) -> Option<&str>;
-    /// Names this particular instance. A DataNode placed twice needs two labels:
-    /// the label is the variable-ID scope the pluggers derive, so two DataNodes
-    /// sharing one produce colliding variable IDs. No-op for a DataNode with no
-    /// `label` field - one that carries no identity of its own, and so cannot
-    /// be told apart from another of its kind anyway.
+    /// Names this particular instance, for display: what an error or a
+    /// profile shows it as. No-op for a DataNode with no `label` field.
     fn set_label(&mut self, label: String);
     fn input_pins(&self) -> Vec<&dyn InputPinView>;
     fn input_pins_mut(&mut self) -> Vec<&mut dyn InputPinView>;
