@@ -42,7 +42,7 @@ pub struct Conflict {
 pub enum Field {
     NodePosition(NodeId),
     /// What the UiNode is, whole: written before kinds were maps.
-    Node(NodeId),
+    WholeNodeKind(NodeId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
@@ -80,7 +80,7 @@ fn edit_setting(
             id: *id,
             to: store::from_loro::<Pos2>(value)?,
         },
-        Field::Node(id) => Edit::SetKind {
+        Field::WholeNodeKind(id) => Edit::SetKind {
             id: *id,
             kind: store::from_loro::<UiNodeKind>(value)?,
         },

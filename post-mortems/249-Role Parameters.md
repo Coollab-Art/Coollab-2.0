@@ -26,4 +26,4 @@ The render size and the date used to reach an op from outside every function: `O
 
 **A pin carries a role, vs a whole slot contract.** Forwarding is the only reader, and it reads the role alone. The id would repeat the pin's name, the encodings have no reader before the conversion ops exist, and the type is the pin's `DataType` already.
 
-**The editor hides a scene's inherited-role pins for now.** Its root graph forwards them, which is the Auto behaviour; drawing them dimmed and overridable comes with the editor work (`TODO(Slots)` in `GraphNode::input_pins`).
+~~**The editor hides a scene's inherited-role pins for now.** Its root graph forwards them, which is the Auto behaviour; drawing them dimmed and overridable comes with the editor work (`TODO(Slots)` in `GraphNode::input_pins`).~~ Done in step 10b (`267-Values and the Scene Output.md`): a placing graph draws them dimmed on Auto, forwarded unless wired.

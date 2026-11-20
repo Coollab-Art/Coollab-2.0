@@ -3,8 +3,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Matrix3Value(#[schemars(with = "[f64; 9]")] pub glam::DMat3);
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Matrix3Metadata {
+    #[schemars(with = "[f64; 9]")]
     pub default: glam::DMat3,
 }
 

@@ -35,6 +35,7 @@ pub(crate) mod test_support;
 mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
+use callable::placement_path;
 pub use callable::{derive_callable_scenes, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
@@ -311,10 +312,15 @@ impl Document {
     /// load: every other, but those placing `into`, directly or through
     /// others. Sorted by name.
     pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &SceneInProject)> {
+        // As `verify_places_no_cycle` refuses: `into` itself, and the
+        // graphs placing it.
+        let placements = self.placements();
         let mut graphs: Vec<_> = self
             .graph_scenes()
             .filter(|(id, _, _)| {
-                self.interface(*id).is_some() && self.verify_places_no_cycle(into, &[*id]).is_ok()
+                *id != into
+                    && placement_path(&placements, *id, into).is_none()
+                    && self.interface(*id).is_some()
             })
             .map(|(id, scene, _)| (id, scene))
             .collect();
@@ -344,7 +350,7 @@ impl Document {
     pub fn is_unwired_output(&self, node: NodeId) -> bool {
         let is_output = self
             .node(node)
-            .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Output(_)));
+            .is_some_and(|node| node.payload.kind().as_output().is_some());
         is_output
             && self
                 .graph_of(node)
@@ -773,14 +779,18 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            kind: UiNodeKind::Scene(SceneNode::new(image)),
+            kind: UiNodeKind::Scene(SceneCall::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)
         .unwrap();
         assert!(document.node(id).unwrap().payload.image_output().is_some());
 
-        let key = document.compilation_payload_key();
+        let key = |document: &Document| {
+            let scene = document.scene_of(id).unwrap();
+            document.compiled_scene_key(scene).unwrap()
+        };
+        let before = key(&document);
         Edit::UpdateAsset {
             id: asset_id,
             asset: Asset {
@@ -790,6 +800,6 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        assert_ne!(document.compilation_payload_key(), key);
+        assert_ne!(key(&document), before);
     }
 }

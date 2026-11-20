@@ -69,7 +69,7 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
         "scenes": scenes,
         "format_scenes": format_scenes,
         "shown_scene": node_graph.shown_scene(document),
-        "preview_root": node_graph.preview_root(document),
+        "previewed_ui_node": node_graph.previewed_ui_node(document),
         "previewed_node": node_graph.previewed().node,
         "selection": node_graph.canvas.selection().nodes,
     })

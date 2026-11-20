@@ -1,4 +1,4 @@
-use crate::command::commands::{Placing, require_nodes};
+use crate::command::commands::{SceneToRun, require_nodes};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -19,7 +19,7 @@ pub struct PickScene {
     pub node: NodeId,
     /// The function slot's id, as its scene declares it.
     pub slot: String,
-    pub scene: Placing,
+    pub scene: SceneToRun,
 }
 
 impl Command for PickScene {
@@ -33,13 +33,13 @@ impl Command for PickScene {
             .payload
             .kind()
             .clone();
-        let UiNodeKind::Scene(node) = &mut kind else {
+        let UiNodeKind::Scene(call) = &mut kind else {
             return Err(internal_error!(
                 "picking a scene for node {}, which places no scene",
                 self.node
             ));
         };
-        node.picks.insert(slot, scene);
+        call.picks.insert(slot, scene);
         ctx.apply(Edit::SetKind {
             id: self.node,
             kind,
@@ -63,17 +63,12 @@ impl Command for PickScene {
                 ),
             };
         };
-        if let Placing::Graph(name) = &self.scene {
-            return Availability::Unavailable {
-                reason: format!("{name} is a node of a graph's own, not a scene"),
-            };
-        }
         let Some(interface) = self.scene.interface(ctx) else {
             return self.scene.require(ctx);
         };
         match slot
             .constraint
-            .verify_fit(&interface, node.payload.bound_types())
+            .verify_fit(interface, node.payload.bound_types())
             .with_context(|| format!("{} does not fit \"{}\"", self.scene.name(), self.slot))
             .fix("pick one of the scenes its dropdown lists")
         {
@@ -106,7 +101,7 @@ pub fn scenes_fitting(
     library: &SceneLibrary,
     id: NodeId,
     slot: &FunctionSlot,
-) -> Vec<(String, Placing)> {
+) -> Vec<(String, SceneToRun)> {
     let Some(node) = document.node(id) else {
         return Vec::new();
     };
@@ -119,11 +114,11 @@ pub fn scenes_fitting(
         .scene_of(id)
         .map(|scene| document.graphs_placeable_in(scene))
         .unwrap_or_default();
-    let mut in_project: Vec<(String, Placing)> = document
+    let mut in_project: Vec<(String, SceneToRun)> = document
         .called_scenes()
         .chain(graphs)
         .filter(|(id, _)| document.interface(*id).is_some_and(fits))
-        .map(|(id, scene)| (scene.name().to_owned(), Placing::Scene(id)))
+        .map(|(id, scene)| (scene.name().to_owned(), SceneToRun::Scene(id)))
         .collect();
     in_project.sort_by(|(a, _), (b, _)| a.cmp(b));
     let in_library = library
@@ -136,6 +131,6 @@ pub fn scenes_fitting(
             };
             document.existing_copy(&origin).is_none()
         })
-        .map(|entry| (entry.id.name.clone(), Placing::Library(entry.id.clone())));
+        .map(|entry| (entry.id.name.clone(), SceneToRun::Library(entry.id.clone())));
     in_project.into_iter().chain(in_library).collect()
 }

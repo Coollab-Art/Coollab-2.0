@@ -240,6 +240,17 @@ impl InheritedRole {
         }
     }
 
+    /// What the user reads it as: "Time", "Render Size".
+    pub fn label(&self) -> &'static str {
+        match self {
+            InheritedRole::Clock(role) => role.label(),
+            InheritedRole::CurrentDate => "Date",
+            InheritedRole::RenderSize { .. } => "Render Size",
+            InheritedRole::TickProgress => "Tick Progress",
+            InheritedRole::OutputEncoding => "Output Encoding",
+        }
+    }
+
     /// The type of the value its caller passes.
     pub fn slot_type(&self) -> SlotType {
         SlotType::Simple(self.simple_type())
@@ -293,6 +304,17 @@ impl ClockRole {
             ClockRole::FrameRate => "frame_rate",
             ClockRole::TimeJump => "time_jump",
         })
+    }
+
+    /// What the user reads it as: "Time", "Frame Delta".
+    pub fn label(self) -> &'static str {
+        match self {
+            ClockRole::CurrentTime => "Time",
+            ClockRole::FrameDelta => "Frame Delta",
+            ClockRole::FrameIndex => "Frame Index",
+            ClockRole::FrameRate => "Frame Rate",
+            ClockRole::TimeJump => "Time Jump",
+        }
     }
 
     pub fn type_kind(self) -> TypeKind {

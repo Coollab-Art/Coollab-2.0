@@ -108,7 +108,7 @@ macro_rules! define_value_types {
             $($variant($value),)*
         }
 
-        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema)]
         pub enum ValueMetadata {
             $($variant($meta),)*
         }

@@ -20,7 +20,7 @@ pub struct ConvertToInput {
 
 impl Command for ConvertToInput {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        convert_node(ctx, self.node)?;
+        convert_node(ctx, self.node, UiNodeKind::to_input)?;
         Ok(CommandOutput::Nothing.into())
     }
 

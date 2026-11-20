@@ -1010,7 +1010,9 @@ mod tests {
     #[test]
     fn a_cell_edit_changes_what_is_read_and_not_what_compiles() {
         let (mut document, scene) = table_document();
-        let key = document.compilation_payload_key();
+        let key =
+            |document: &Document| document.callable_scenes().get(scene).unwrap().source_hash();
+        let before = key(&document);
         let changed_at = document.table_changed_at(scene);
         Edit::SetCell {
             scene,
@@ -1020,7 +1022,7 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        assert_eq!(document.compilation_payload_key(), key);
+        assert_eq!(key(&document), before);
         assert_ne!(document.table_changed_at(scene), changed_at);
 
         Edit::SetColumn {
@@ -1029,6 +1031,6 @@ mod tests {
         }
         .apply(&mut document)
         .unwrap();
-        assert_ne!(document.compilation_payload_key(), key);
+        assert_ne!(key(&document), before);
     }
 }

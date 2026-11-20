@@ -3,7 +3,7 @@
 
 use super::{
     click_at, click_label, connect, double_click_at, drag, generator_into_post, node_pos, nodes,
-    on_screen, place, preview_root, undo, wire_on_screen, wires,
+    on_screen, place, previewed_ui_node, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
 use crate::document::test_support::wire;
@@ -167,7 +167,7 @@ fn holding_an_arrow_key_nudges_in_one_undo_entry() {
 fn the_preview_does_not_follow_the_node_clicked() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
-    assert_eq!(preview_root(&editor), Some(post));
+    assert_eq!(previewed_ui_node(&editor), Some(post));
 
     let header = editor.header_on_screen(generator);
     click_at(&mut editor, header, PointerButton::Primary);
@@ -179,7 +179,7 @@ fn the_preview_does_not_follow_the_node_clicked() {
             .nodes
             .contains(&generator)
     );
-    assert_eq!(preview_root(&editor), Some(post));
+    assert_eq!(previewed_ui_node(&editor), Some(post));
 }
 
 /// A secondary click on empty canvas opens the nodes menu, and the UiNode

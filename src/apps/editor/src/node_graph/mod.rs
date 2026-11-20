@@ -1,7 +1,7 @@
 //! The node-graph canvas: the view over the `Document` the user edits. The app
 //! owns one `NodeGraphState`, calls `show` each frame, and reads
-//! `preview_root` to know what to render: the shown scene's output, or the
-//! UiNode "Preview this node" picked.
+//! `previewed_ui_node` to know what to render: the shown scene's output, or
+//! the UiNode "Preview this node" picked.
 //!
 //! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
 //! events, and this module turns each into a command - it never touches the
@@ -18,11 +18,12 @@ pub use content::{GraphContent, PerformanceBadges};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, NodeId, Pin, SceneId, UiNode, UiNodeKind, WirePlug};
+use crate::document::{Document, NodeId, Pin, PinKind, SceneId, UiNode, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
 use crate::widgets::{self, Enabled};
+use coollab_formats::sort_in_interface_order;
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection, Wire,
@@ -36,9 +37,8 @@ pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
     pub style: CanvasStyle,
-    /// The last UiNode that was selected on its own: the Table tab shows
-    /// its table. A multi-selection names no single UiNode, so it changes
-    /// nothing.
+    /// The last UiNode selected on its own. A multi-selection names no
+    /// single UiNode, so it changes nothing.
     last_single_selection: Option<NodeId>,
     /// What the preview shows of the shown scene.
     previewed: Previewed,
@@ -143,11 +143,10 @@ impl NodeGraphState {
     }
 
     /// The UiNode the preview renders: the one "Preview this node" picked
-    /// while it is in the shown scene, else the Output UiNode of the shown
-    /// scene picked in the Preview tab, else its first by label. `None` for
-    /// a scene with no Output UiNode: the preview shows a hint, never a
-    /// UiNode of its own choosing. Derived, so it cannot dangle.
-    pub fn preview_root(&self, document: &Document) -> Option<NodeId> {
+    /// while it is in the shown scene, else [`Self::previewed_output`].
+    /// `None` for a scene with no Output UiNode: the preview shows a hint,
+    /// never a UiNode of its own choosing. Derived, so it cannot dangle.
+    pub fn previewed_ui_node(&self, document: &Document) -> Option<NodeId> {
         let graph = self.shown_graph(document)?;
         if let Some(node) = self
             .previewed
@@ -156,17 +155,24 @@ impl NodeGraphState {
         {
             return Some(node);
         }
-        let outputs = output_nodes(graph);
+        self.previewed_output(document).map(|output| output.node)
+    }
+
+    /// The Output UiNode of the shown scene the preview shows while no
+    /// UiNode is inspected: the one picked in the Preview tab, else the
+    /// scene's first output. `None` for a scene with none.
+    pub fn previewed_output(&self, document: &Document) -> Option<OutputUiNode> {
+        let outputs = output_ui_nodes(self.shown_graph(document)?);
         let picked = self
             .previewed
             .output
             .as_ref()
-            .and_then(|picked| outputs.iter().find(|output| &output.id == picked));
-        picked.or(outputs.first()).map(|output| output.node)
+            .and_then(|picked| outputs.iter().position(|output| &output.id == picked));
+        outputs.into_iter().nth(picked.unwrap_or(0))
     }
 
-    /// The last UiNode selected on its own while it is still there: what
-    /// the Table tab shows the table of.
+    /// The last UiNode selected on its own, while it is still in the
+    /// document.
     pub fn last_single_selection(&self, document: &Document) -> Option<NodeId> {
         self.last_single_selection
             .filter(|node| document.contains(*node))
@@ -613,9 +619,9 @@ fn pin_menu_items(document: &Document, pin: AnyPin<NodeId>) -> Vec<PinMenuItem> 
 fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
     let mut items = Vec::new();
     if matches!(drawn.slot_type, SlotType::Bundle { .. }) {
-        items.push(match drawn.is_split {
-            true => PinMenuItem::Recompose(drawn.path.clone()),
-            false => PinMenuItem::Split(drawn.path.clone()),
+        items.push(match drawn.kind {
+            PinKind::Split => PinMenuItem::Recompose(drawn.path.clone()),
+            PinKind::Plain | PinKind::Inherited => PinMenuItem::Split(drawn.path.clone()),
         });
     }
     if let Some(parent) = drawn.path.parent() {
@@ -625,30 +631,27 @@ fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
 }
 
 /// An Output UiNode of a scene: the output it declares, and its label.
-pub struct OutputNode {
+pub struct OutputUiNode {
     pub node: NodeId,
     pub id: SlotId,
     pub label: String,
 }
 
-/// The Output UiNodes of `graph`, sorted by label, then by id, as the
-/// scene's interface lists its outputs.
-pub fn output_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputNode> {
-    let mut outputs: Vec<OutputNode> = graph
+/// The Output UiNodes of `graph`, in the order the scene's interface lists
+/// its outputs.
+pub fn output_ui_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputUiNode> {
+    let mut outputs: Vec<OutputUiNode> = graph
         .nodes()
-        .filter_map(|(node, ui_node)| match ui_node.payload.kind() {
-            UiNodeKind::Output(output) => Some(OutputNode {
+        .filter_map(|(node, ui_node)| {
+            let output = ui_node.payload.kind().as_output()?;
+            Some(OutputUiNode {
                 node,
                 id: output.id.clone(),
                 label: output.label.clone(),
-            }),
-            UiNodeKind::Scene(_)
-            | UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Value(_) => None,
+            })
         })
         .collect();
-    outputs.sort_by(|a, b| (&a.label, &a.id).cmp(&(&b.label, &b.id)));
+    sort_in_interface_order(&mut outputs, |output| (&output.label, &output.id));
     outputs
 }
 

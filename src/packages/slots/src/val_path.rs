@@ -36,7 +36,7 @@ impl From<PathValue> for PathBuf {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
 pub struct PathMetadata {
     pub default: PathBuf,
 }

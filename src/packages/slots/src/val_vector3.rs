@@ -3,11 +3,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Vector3Value(#[schemars(with = "[f64; 3]")] pub glam::DVec3);
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Vector3Metadata {
+    #[schemars(with = "[f64; 3]")]
     pub default: glam::DVec3,
+    #[schemars(with = "Option<[f64; 3]>")]
     pub identity: Option<glam::DVec3>,
+    #[schemars(with = "Option<[f64; 3]>")]
     pub min: Option<glam::DVec3>,
+    #[schemars(with = "Option<[f64; 3]>")]
     pub max: Option<glam::DVec3>,
 }
 

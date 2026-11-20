@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Position3DValue(#[schemars(with = "[f64; 3]")] pub glam::DVec3);
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Position3DMetadata {
+    #[schemars(with = "[f64; 3]")]
     pub default: glam::DVec3,
 }
 

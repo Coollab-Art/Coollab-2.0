@@ -1,5 +1,5 @@
 use super::{connect_edits, require_nodes};
-use crate::command::commands::{Placing, placed_node};
+use crate::command::commands::{Placing, placed_kind};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -145,8 +145,8 @@ fn place_quick_fix(
             .map(|(a, b)| a.lerp(b, 0.5))
             .internal_context("bridging nodes that are gone, which availability refuses")?
     };
-    let placing = Placing::Library(SceneInLibraryId::built_in(inserted));
-    let kind = placed_node(ctx, &placing, scene)?;
+    let placing = Placing::from(SceneInLibraryId::built_in(inserted));
+    let kind = placed_kind(ctx, &placing, scene)?;
     let id = ctx.node_ids.mint();
     ctx.apply(Edit::AddNode {
         id,

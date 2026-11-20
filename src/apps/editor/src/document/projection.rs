@@ -7,13 +7,14 @@ use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
-    Changes, Document, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, UiNode, store,
+    Changes, Document, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, UiNode,
+    UiNodeKind, store,
 };
 use egui_noodle::{InPin, Wire};
-use slots::Placement;
+use slots::{Interface, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
-use utils::{Result, internal_error};
+use utils::{Result, internal_error, session_hash};
 
 impl Document {
     /// Projects what the Loro events since the last projection touched: the
@@ -57,11 +58,20 @@ impl Document {
             self.missing = store::missing(&self.loro)?;
         }
         let mut scenes_to_rewire = BTreeSet::new();
+        // Their graph changed, but none of their pins: derived again, not
+        // rewired.
+        let mut scenes_to_derive = BTreeSet::new();
         for (&scene, nodes) in &touched.nodes {
             for &node in nodes {
-                // A move or a pin value changes no pin: nothing to rewire.
-                if self.project_node(scene, node, &mut changes)? {
-                    scenes_to_rewire.insert(scene);
+                match self.project_node(scene, node, &mut changes)? {
+                    NodeChange::Pins => {
+                        scenes_to_rewire.insert(scene);
+                    }
+                    NodeChange::Graph => {
+                        scenes_to_derive.insert(scene);
+                    }
+                    // A move or a pin value: nothing it compiles to.
+                    NodeChange::Nothing => {}
                 }
             }
         }
@@ -91,9 +101,10 @@ impl Document {
         }
         // TODO(Editor) builds the whole `UiGraph` of each scene rewired, to
         // hash it: O(UiNodes + wires) a commit, as the rewiring above.
+        scenes_to_derive.extend(scenes_to_rewire);
         changes
             .nodes
-            .extend(self.refresh_graph_scenes(Some(&scenes_to_rewire))?);
+            .extend(self.refresh_graph_scenes(Some(&scenes_to_derive))?);
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
@@ -101,22 +112,26 @@ impl Document {
     }
 
     /// The UiNode `id` of the graph scene `scene` brought in line: added,
-    /// changed, moved from another scene, or removed. Returns whether the
-    /// scene's wires may show otherwise: a UiNode came or went, or its pins
-    /// may have changed.
-    fn project_node(&mut self, scene: SceneId, id: NodeId, changes: &mut Changes) -> Result<bool> {
+    /// changed, moved from another scene, or removed. Returns what of the
+    /// scene that changed.
+    fn project_node(
+        &mut self,
+        scene: SceneId,
+        id: NodeId,
+        changes: &mut Changes,
+    ) -> Result<NodeChange> {
         let Some(raw) = store::node_read(&self.loro, scene, id)? else {
             if self.scene_of(id) == Some(scene) {
                 self.graph_source_mut(scene)?.graph.remove_node(id);
                 self.forget_node(id, scene);
                 changes.nodes.insert(id);
-                return Ok(true);
+                return Ok(NodeChange::Pins);
             }
-            return Ok(false);
+            return Ok(NodeChange::Nothing);
         };
         let previous = self.scene_of(id);
         if previous == Some(scene) && self.projected.get(&id) == Some(&raw) {
-            return Ok(false);
+            return Ok(NodeChange::Nothing);
         }
         if let Some(previous) = previous
             && previous != scene
@@ -134,13 +149,19 @@ impl Document {
         else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        let pins_may_change = graph.set_node(id, node)? || previous != Some(scene);
+        let change = match previous == Some(scene) {
+            true => graph.set_node(id, node)?,
+            false => {
+                graph.set_node(id, node)?;
+                NodeChange::Pins
+            }
+        };
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()
         {
             projected.payload.refresh_from_scene(callable_scenes, id);
         }
-        Ok(pins_may_change)
+        Ok(change)
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -454,34 +475,66 @@ impl Document {
     }
 }
 
+/// What of a graph scene a UiNode the projection set changed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NodeChange {
+    /// Its pins, so the wires the scene shows: rewired, then derived again.
+    Pins,
+    /// What its graph compiles to, none of its pins: derived again.
+    Graph,
+    /// Nothing it compiles to: its position, a pin's value, a Value's
+    /// value.
+    Nothing,
+}
+
+/// What the pins of a UiNode of `kind` come from: the scene it places, or
+/// its own (`UiNodeKind::own_interface`), which a kind whose pins cannot be
+/// drawn lacks.
+fn pins_of(kind: &UiNodeKind) -> (Option<SceneId>, Option<Interface>) {
+    (kind.scene(), kind.own_interface().and_then(Result::ok))
+}
+
 impl GraphSource {
     /// Adds the UiNode `id` as the document stores it, or changes it to that:
-    /// its interface is dropped, to be read again, when what it places
-    /// changed. Returns whether its pins may have changed: it is new, places
-    /// another scene, or splits other inputs.
-    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<bool> {
+    /// its interface is dropped, to be read again, when what its pins come
+    /// from changed. Returns what of its graph that changed: its pins when
+    /// it is new, places another scene, declares other pins of its own or
+    /// splits other inputs; the graph alone when only what its kind
+    /// compiles to did (a Value's value, an Input's default).
+    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<NodeChange> {
         let split_pins = node.split_pins()?;
         Ok(match self.graph.node_mut(id) {
             Some(existing) => {
-                let mut pins_may_change = existing.payload.split_pins != split_pins;
-                if existing.payload.kind != node.kind {
-                    existing.payload.kind = node.kind;
+                let pins_changed = pins_of(&existing.payload.kind) != pins_of(&node.kind);
+                // What a kind compiles to is what it hashes: a Value's
+                // value is not in it.
+                let compiled_changed =
+                    session_hash(&existing.payload.kind) != session_hash(&node.kind);
+                let change = match (
+                    pins_changed || existing.payload.split_pins != split_pins,
+                    compiled_changed,
+                ) {
+                    (true, _) => NodeChange::Pins,
+                    (false, true) => NodeChange::Graph,
+                    (false, false) => NodeChange::Nothing,
+                };
+                if pins_changed {
                     existing.payload.interface = None;
-                    pins_may_change = true;
                 }
+                existing.payload.kind = node.kind;
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
-                pins_may_change
+                change
             }
             None => {
                 let payload = UiNode::without_interface(node.kind, node.pin_values, split_pins);
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
-                true
+                NodeChange::Pins
             }
         })
     }

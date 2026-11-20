@@ -1,7 +1,7 @@
 //! Commands nothing else here runs: each does what it says, and undo takes
 //! it back.
 
-use super::{generator_into_post, node_pos, nodes, place, preview_root, undo, wires};
+use super::{generator_into_post, node_pos, nodes, place, previewed_ui_node, undo, wires};
 use crate::command::commands::{canvas, graph, preview, tasks};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{entry_id, image_output, wire};
@@ -92,13 +92,13 @@ fn selecting_and_previewing_a_node_leave_no_undo_entry() {
             wires: Default::default(),
         })
         .unwrap();
-    assert_eq!(preview_root(&editor), Some(second));
+    assert_eq!(previewed_ui_node(&editor), Some(second));
     editor
         .run_command(preview::ShowNode {
             node: Some(generator),
         })
         .unwrap();
-    assert_eq!(preview_root(&editor), Some(generator));
+    assert_eq!(previewed_ui_node(&editor), Some(generator));
 
     undo(&mut editor);
     assert_eq!(

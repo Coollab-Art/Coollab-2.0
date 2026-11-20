@@ -16,8 +16,9 @@ pub mod ui_graph;
 mod ui_node_kind;
 
 pub use built_in::{BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
-pub use graph_scene::{GraphScene, graph_interface};
+pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use ui_node_kind::{
-    InheritedInputDeclaration, InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind,
-    ValueDeclaration, graph_ui_nodes, inherited_input_name, mint_slot_id,
+    InheritedInputDeclaration, InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration,
+    OwnUiNodeEntry, SceneCall, UiNodeKind, ValueDeclaration, inherited_input_name, own_ui_node,
+    own_ui_node_entries,
 };

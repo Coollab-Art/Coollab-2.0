@@ -238,7 +238,7 @@ mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
-    use coollab_formats::{SceneNode, UiNodeKind};
+    use coollab_formats::{SceneCall, UiNodeKind};
     use runtime::operations::{AuthoredId, UpdateRate};
 
     const GENERATOR: &str = r#"/*
@@ -340,7 +340,7 @@ void main() { gl_FragColor = vec4(1.0); }
                         nodes: vec![UiNode {
                             instance_label: entry.name.clone(),
                             authored_id: AuthoredId(0),
-                            kind: UiNodeKind::Scene(SceneNode::new(scene)),
+                            kind: UiNodeKind::Scene(SceneCall::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
                         }],

@@ -162,8 +162,10 @@ impl EditorState {
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
     pub(super) fn start_compile(&mut self) {
-        let root = self.node_graph.preview_root(&self.document);
-        let Some(root) = root.filter(|root| !self.document.is_unwired_output(*root)) else {
+        let previewed = self.node_graph.previewed_ui_node(&self.document);
+        let Some(previewed) =
+            previewed.filter(|previewed| !self.document.is_unwired_output(*previewed))
+        else {
             // A scene with no Output UiNode, or nothing wired into it yet:
             // the preview is empty, with a hint, a compile in flight is
             // dropped, and nothing is wrong with a graph not compiled.
@@ -176,25 +178,25 @@ impl EditorState {
         };
         let translated = self
             .document
-            .scene_of(root)
-            .with_internal_context(|| format!("previewing node {root}, which is in no scene"))
+            .scene_of(previewed)
+            .with_internal_context(|| format!("previewing node {previewed}, which is in no scene"))
             .and_then(|scene| self.document.to_ui_graph(scene));
         let (ui_graph, node_ids) = match translated {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
-        let Some(previewed) = node_ids.iter().position(|id| *id == root) else {
-            let error = internal_error!("node {root} is not in the graph of its scene");
+        let Some(index) = node_ids.iter().position(|id| *id == previewed) else {
+            let error = internal_error!("node {previewed} is not in the graph of its scene");
             return self.fail_to_start_compile(error, None);
         };
         if FAULT_COMPILE.is_on() {
             let error = user_error!("a pretend compile error, from the Debug menu")
                 .fix("turn off Fault: Compile error in the Debug menu");
-            return self.fail_to_start_compile(error, Some(Location::node(root)));
+            return self.fail_to_start_compile(error, Some(Location::node(previewed)));
         }
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
-            previewed: UiNodeIndex(previewed),
+            previewed: UiNodeIndex(index),
             callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });
@@ -597,10 +599,15 @@ impl EditorState {
     /// Everything the compiled module depends on. Moving a UiNode is not in
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
+        let previewed_ui_node = self.node_graph.previewed_ui_node(&self.document);
+        // A scene not derived keys nothing: the compile it starts reports
+        // why.
+        let scene_key = previewed_ui_node
+            .and_then(|node| self.document.scene_of(node))
+            .and_then(|scene| self.document.compiled_scene_key(scene).ok());
         CompileKey {
-            graph_key: self.document.compiled_graph_key(),
-            payload_key: self.document.compilation_payload_key(),
-            preview_root: self.node_graph.preview_root(&self.document),
+            scene_key,
+            previewed_ui_node,
             pretend_failure: FAULT_COMPILE.is_on(),
         }
     }
@@ -693,11 +700,9 @@ impl PreviewSource for RuntimePreview<'_> {
 /// What the preview's module was compiled from - see `EditorState::compile_key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
-    graph_key: u64,
-    /// Which scene each UiNode places, and the version of each scene, live
-    /// outside the topology, so they change what compiles just as a wire does.
-    payload_key: u64,
-    preview_root: Option<NodeId>,
+    /// The shown scene's (`Document::compiled_scene_key`).
+    scene_key: Option<u64>,
+    previewed_ui_node: Option<NodeId>,
     /// `fault.compile_error`: switching it recompiles.
     pretend_failure: bool,
 }
@@ -710,12 +715,11 @@ impl CompileKey {
         };
         let changes: Vec<&str> = [
             (
-                self.graph_key != previous.graph_key,
-                "the graph's wires, nodes or conversions",
+                self.scene_key != previous.scene_key,
+                "the scene's nodes, wires, or a scene they run",
             ),
-            (self.payload_key != previous.payload_key, "a node's payload"),
             (
-                self.preview_root != previous.preview_root,
+                self.previewed_ui_node != previous.previewed_ui_node,
                 "the previewed node",
             ),
             (
@@ -732,7 +736,7 @@ impl CompileKey {
 
 /// What the editor shows and exports of a render's `outputs`: the first
 /// image - the preview's graph gives one output, the scene's output the
-/// user picked or the UiNode they preview (`NodeGraphState::preview_root`) -
+/// user picked or the UiNode they preview (`NodeGraphState::previewed_ui_node`) -
 /// `None` when it is no image.
 pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
     outputs.into_iter().find_map(|output| match output {

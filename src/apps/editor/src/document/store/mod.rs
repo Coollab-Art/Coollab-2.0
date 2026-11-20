@@ -78,8 +78,11 @@ const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
 /// What a UiNode is (`UiNodeKind`): keyed by the name it had first, which
-/// saved documents hold.
+/// saved documents hold. `StoredNode`'s serde rename spells it again: serde
+/// takes no const.
 const NODE_KIND: &str = "authored";
+/// The key of the name of a `NODE_KIND` map's variant (`Scene`, `Input`).
+const KIND_VARIANT: &str = "kind";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
 const SPLIT_PINS: &str = "split_pins";
@@ -312,7 +315,7 @@ pub(super) fn field_at(path: &[Index]) -> Field {
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
-        [SCENES, _, NODES, node, NODE_KIND] => node.parse().ok().map(Field::Node),
+        [SCENES, _, NODES, node, NODE_KIND] => node.parse().ok().map(Field::WholeNodeKind),
         [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()

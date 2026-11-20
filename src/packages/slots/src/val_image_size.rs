@@ -18,8 +18,9 @@ struct ImageSizeSchema {
     height: u32,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct ImageSizeMetadata {
+    #[schemars(with = "ImageSizeSchema")]
     pub default: ImageSize,
 }
 

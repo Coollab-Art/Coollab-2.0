@@ -43,7 +43,7 @@ impl EventValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
 pub struct EventMetadata {}
 
 impl EventMetadata {

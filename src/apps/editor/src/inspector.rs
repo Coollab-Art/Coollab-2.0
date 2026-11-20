@@ -7,7 +7,7 @@
 //! things, are selected.
 
 use crate::command::commands::graph::{ResetWireConversion, scenes_fitting};
-use crate::command::commands::{Placing, graph, history};
+use crate::command::commands::{SceneToRun, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
 use crate::document::{Document, NodeId, UiNode, UiNodeKind, WirePlug, input_id};
@@ -17,7 +17,8 @@ use coollab_scenes::SceneLibrary;
 use egui::{Response, RichText, Ui};
 use egui_noodle::{InPin, Wire};
 use slots::prelude::{
-    BoolValue, IntegerValue, NormalizedValue, NumberValue, TextValue, Value, ValueMetadata,
+    BoolValue, IntegerValue, NormalizedValue, NumberMetadata, NumberValue, TextValue, Value,
+    ValueMetadata,
 };
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Domain, DomainFit, FrequencyUnit,
@@ -170,13 +171,14 @@ fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueu
     }
 }
 
-/// What a Value UiNode gives, or an Input's default (`what`), from its
-/// editing spec, and a number's range: `graph.set_value` and
-/// `graph.set_editing_spec`, coalesced while dragged.
+/// What a Value UiNode gives, or an Input's default, in a row labelled
+/// `row_label`, from its editing spec, and a number's range
+/// (`number_range_editor`): `graph.set_value` and `graph.set_editing_spec`,
+/// coalesced while dragged.
 fn value_editor(
     ui: &mut Ui,
     id: NodeId,
-    what: &str,
+    row_label: &str,
     spec: &ValueMetadata,
     commands: &mut CommandQueue,
 ) {
@@ -184,7 +186,7 @@ fn value_editor(
     egui::Grid::new(("inspector_value", id))
         .num_columns(2)
         .show(ui, |ui| {
-            ui.label(what);
+            ui.label(row_label);
             let value = spec.default_value();
             if let Some((edited, response)) = value_widget(ui, &value, spec) {
                 if edited != value {
@@ -198,37 +200,7 @@ fn value_editor(
             ui.end_row();
             if let ValueMetadata::Number(number) = spec {
                 ui.label("Range");
-                ui.horizontal(|ui| match (number.min, number.max) {
-                    (Some(mut min), Some(mut max)) => {
-                        let speed = ((max - min).abs() / 200.0).max(0.001);
-                        let low = ui.add(egui::DragValue::new(&mut min).speed(speed));
-                        let high = ui.add(egui::DragValue::new(&mut max).speed(speed));
-                        released |= low.drag_stopped() || low.lost_focus();
-                        released |= high.drag_stopped() || high.lost_focus();
-                        let mut ranged = number.clone();
-                        if ui.small_button("Remove").clicked() {
-                            (ranged.min, ranged.max) = (None, None);
-                        } else {
-                            (ranged.min, ranged.max) = (Some(min), Some(max));
-                        }
-                        if ranged != *number {
-                            commands.push(graph::SetEditingSpec {
-                                node: id,
-                                editing_spec: ValueMetadata::Number(ranged),
-                            });
-                        }
-                    }
-                    (_, _) => {
-                        if ui.small_button("Add a range").clicked() {
-                            let mut ranged = number.clone();
-                            (ranged.min, ranged.max) = (Some(0.0), Some(1.0));
-                            commands.push(graph::SetEditingSpec {
-                                node: id,
-                                editing_spec: ValueMetadata::Number(ranged),
-                            });
-                        }
-                    }
-                });
+                released |= number_range_editor(ui, id, number, commands);
                 ui.end_row();
             }
         });
@@ -237,6 +209,60 @@ fn value_editor(
             key: CoalesceKey::NodeValue(id),
         });
     }
+}
+
+/// The range of the number `number` edits, each bound it has dragged, a
+/// button adding each it lacks - a bound an ISF input may declare alone
+/// stays as it is - and one removing both. Returns whether a drag was
+/// released.
+fn number_range_editor(
+    ui: &mut Ui,
+    id: NodeId,
+    number: &NumberMetadata,
+    commands: &mut CommandQueue,
+) -> bool {
+    let mut released = false;
+    let mut ranged = number.clone();
+    ui.horizontal(|ui| match (number.min, number.max) {
+        (None, None) => {
+            if ui.small_button("Add a range").clicked() {
+                (ranged.min, ranged.max) = (Some(0.0), Some(1.0));
+            }
+        }
+        (min, max) => {
+            let speed = match (min, max) {
+                (Some(min), Some(max)) => ((max - min).abs() / 200.0).max(0.001),
+                _ => 0.01,
+            };
+            let bounds = [
+                (&mut ranged.min, max.map(|max| max - 1.0), "Add a minimum"),
+                (&mut ranged.max, min.map(|min| min + 1.0), "Add a maximum"),
+            ];
+            for (bound, added, add) in bounds {
+                match bound {
+                    Some(value) => {
+                        let drag = ui.add(egui::DragValue::new(value).speed(speed));
+                        released |= drag.drag_stopped() || drag.lost_focus();
+                    }
+                    None => {
+                        if ui.small_button(add).clicked() {
+                            *bound = added;
+                        }
+                    }
+                }
+            }
+            if ui.small_button("Remove").clicked() {
+                (ranged.min, ranged.max) = (None, None);
+            }
+        }
+    });
+    if ranged != *number {
+        commands.push(graph::SetEditingSpec {
+            node: id,
+            editing_spec: ValueMetadata::Number(ranged),
+        });
+    }
+    released
 }
 
 /// A dropdown per function slot of its scene, listing the scenes that fit
@@ -270,7 +296,7 @@ fn show_picks(
                     for (name, placing) in fitting {
                         let is_picked = matches!(
                             placing,
-                            Placing::Scene(placed) if Some(placed) == picked
+                            SceneToRun::Scene(placed) if Some(placed) == picked
                         );
                         if ui.selectable_label(is_picked, name).clicked() {
                             commands.push(graph::PickScene {

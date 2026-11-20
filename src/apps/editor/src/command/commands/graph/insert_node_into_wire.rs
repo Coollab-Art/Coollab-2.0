@@ -1,5 +1,5 @@
 use super::{require_wire, splice_node_into_wire::splice_edits};
-use crate::command::commands::{Placing, placed_node};
+use crate::command::commands::{Placing, placed_kind};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -47,7 +47,7 @@ impl Command for InsertNodeIntoWire {
             .scene_of(self.wire.to.node)
             .internal_context("inserting into a wire of no scene")?;
         let id = ctx.node_ids.mint();
-        let kind = placed_node(ctx, &self.placing, scene)?;
+        let kind = placed_kind(ctx, &self.placing, scene)?;
         let payload = UiNode::new(ctx.document.callable_scenes(), kind.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only

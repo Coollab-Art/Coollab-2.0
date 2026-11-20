@@ -1,9 +1,10 @@
-use crate::command::commands::Placing;
+use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
 use crate::document::{Document, SceneId, UiNodeKind};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use coollab_formats::graph_ui_nodes;
+use coollab_formats::own_ui_node_entries;
 use coollab_scenes::SceneLibrary;
+use strum::IntoEnumIterator;
 
 /// The two places the menu's scenes come from.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -85,27 +86,20 @@ fn nodes_menu(
 /// inputs, its outputs. Buttons rather than tiles: there are many, and
 /// none has a picture to show.
 fn graph_menu(ui: &mut egui::Ui) -> Option<Placing> {
-    const HEADINGS: [&str; 3] = ["Values", "Inputs", "Outputs"];
-    let heading_of = |kind: &UiNodeKind| match kind {
-        UiNodeKind::Value(_) => Some(0),
-        UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(1),
-        UiNodeKind::Output(_) => Some(2),
-        UiNodeKind::Scene(_) => None,
-    };
-    let nodes = graph_ui_nodes();
+    let entries = own_ui_node_entries();
     let mut picked = None;
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_graph_scroll")
         .show(ui, |ui| {
-            for (index, heading) in HEADINGS.iter().enumerate() {
-                ui.heading(*heading);
+            for section in OwnSection::iter() {
+                ui.heading(section.heading());
                 ui.horizontal_wrapped(|ui| {
-                    let under = nodes
+                    let under = entries
                         .iter()
-                        .filter(|(_, kind)| heading_of(kind) == Some(index));
-                    for (name, _) in under {
-                        if ui.button(name).clicked() && picked.is_none() {
-                            picked = Some(Placing::Graph(name.clone()));
+                        .filter(|entry| OwnSection::of(&entry.kind) == Some(section));
+                    for entry in under {
+                        if ui.button(&entry.name).clicked() && picked.is_none() {
+                            picked = Some(Placing::OwnUiNode(entry.id.clone()));
                         }
                     }
                 });
@@ -114,18 +108,47 @@ fn graph_menu(ui: &mut egui::Ui) -> Option<Placing> {
     picked
 }
 
+/// A section of the Graph tab.
+#[derive(Clone, Copy, PartialEq, strum::EnumIter)]
+enum OwnSection {
+    Values,
+    Inputs,
+    Outputs,
+}
+
+impl OwnSection {
+    fn heading(self) -> &'static str {
+        match self {
+            OwnSection::Values => "Values",
+            OwnSection::Inputs => "Inputs",
+            OwnSection::Outputs => "Outputs",
+        }
+    }
+
+    /// The section listing a UiNode of `kind`; `None` for one placing a
+    /// scene.
+    fn of(kind: &UiNodeKind) -> Option<Self> {
+        match kind {
+            UiNodeKind::Value(_) => Some(OwnSection::Values),
+            UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(OwnSection::Inputs),
+            UiNodeKind::Output(_) => Some(OwnSection::Outputs),
+            UiNodeKind::Scene(_) => None,
+        }
+    }
+}
+
 /// The project's graphs that may be placed in the graph scene `into`, then
 /// the scenes the user brought into the project.
 fn project_menu(ui: &mut egui::Ui, document: &Document, into: SceneId) -> Option<Placing> {
     let graphs: Vec<(&str, Placing)> = document
         .graphs_placeable_in(into)
         .into_iter()
-        .map(|(id, scene)| (scene.name(), Placing::Scene(id)))
+        .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
         .collect();
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
-        .map(|(id, scene)| (scene.name(), Placing::Scene(id)))
+        .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
         .collect();
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_project_scroll")
@@ -196,7 +219,7 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
                     let nodes = category
                         .entries
                         .iter()
-                        .map(|node| (node.id.name.as_str(), Placing::Library(node.id.clone())));
+                        .map(|node| (node.id.name.as_str(), Placing::from(node.id.clone())));
                     let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
                     let clicked = node_grid(ui, id, nodes);
                     if picked.is_none() {

@@ -1,9 +1,9 @@
-use super::available_node;
+use super::{available_editing_spec, edit_kind};
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
     Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, UiNodeKind, spec_with_default};
+use crate::document::{NodeId, UiNodeKind, spec_with_default};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::prelude::Value;
@@ -23,51 +23,30 @@ pub struct SetValue {
 
 impl Command for SetValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let kind = ctx
-            .document
-            .node(self.node)
-            .with_internal_context(|| format!("setting the value of node {}", self.node))?
-            .payload
-            .kind()
-            .clone();
-        let kind = match kind {
-            UiNodeKind::Value(mut value) => {
+        edit_kind(ctx, self.node, "setting the value", |kind| match kind {
+            UiNodeKind::Value(value) => {
                 value.editing_spec = spec_with_default(&value.editing_spec, &self.value)?;
-                UiNodeKind::Value(value)
+                Ok(())
             }
-            UiNodeKind::Input(mut input) => {
+            UiNodeKind::Input(input) => {
                 let spec = input
                     .editing_spec
                     .as_ref()
                     .internal_context("setting the default of an input that has none")?;
                 input.editing_spec = Some(spec_with_default(spec, &self.value)?);
-                UiNodeKind::Input(input)
+                Ok(())
             }
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => {
-                return Err(internal_error!(
-                    "setting the value of node {}, which holds none",
-                    self.node
-                ));
-            }
-        };
-        ctx.apply(Edit::SetKind {
-            id: self.node,
-            kind,
+            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => Err(
+                internal_error!("setting the value of node {}, which holds none", self.node),
+            ),
         })?;
         Ok(CommandOutput::Nothing.into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let (id, kind) = match available_node(ctx, Some(self.node)) {
-            Ok(node) => node,
+        let spec = match available_editing_spec(ctx, self.node) {
+            Ok((_, spec)) => spec,
             Err(unavailable) => return unavailable,
-        };
-        let Some(spec) = kind.editing_spec() else {
-            return Availability::Unavailable {
-                reason: format!(
-                    "node {id} holds no value: only a Value node, or an Input node of a value, does"
-                ),
-            };
         };
         match spec_with_default(spec, &self.value) {
             Ok(_) => Availability::Available,

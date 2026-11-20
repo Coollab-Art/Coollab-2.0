@@ -9,7 +9,9 @@
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, NewVersion, NodeId, SceneId, SceneInProject, UiNode, UiNodeKind};
+use crate::document::{
+    Document, NewVersion, NodeId, PinKind, SceneId, SceneInProject, UiNode, UiNodeKind,
+};
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -131,13 +133,13 @@ impl NodeContent for GraphContent<'_> {
                 let color = pin_color_for(&pin.slot_type);
                 InputSpec {
                     id: pin.id,
-                    label: match pin.is_split {
-                        true => format!("{} (rest)", pin.label),
-                        false => pin.label.clone(),
+                    label: match pin.kind {
+                        PinKind::Split => format!("{} (rest)", pin.label),
+                        PinKind::Plain | PinKind::Inherited => pin.label.clone(),
                     },
-                    color: match pin.is_inherited {
-                        true => color.gamma_multiply(INHERITED_PIN_OPACITY),
-                        false => color,
+                    color: match pin.kind {
+                        PinKind::Inherited => color.gamma_multiply(INHERITED_PIN_OPACITY),
+                        PinKind::Plain | PinKind::Split => color,
                     },
                     policy: ConnectionPolicy::Single,
                 }

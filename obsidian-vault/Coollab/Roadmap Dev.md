@@ -94,8 +94,6 @@ during Play you must keep the screen on
 
 ## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
 
-### Properly select what is the current output node
-
 ### Make a selection of useful ISF effects
 
 - Don't ship full-effect ISFs, just small helper ones like Blur and other post-process effects, and maybe base generators like Noise.
@@ -304,7 +302,6 @@ Build a nice resolution picker, with presets and ability to save your own, and a
     - "Parameters": params created by all the effects / nodes etc. Will get removed when the effect gets removed, don't depend on them, don't expect them to be always there (probably the get variable node only allows to use Custom and Core variables (or at shows a warning when trying to use a Parameter))
   - Maybe the categories are not just defined by a namespace in the name ("/Core/time"), but by an internal enum set by the Rust code, so that if users create a "/Parameter/bob" variable it will end up in Custom like the others and not in Parameters
 - integrating texture in UI: dpi : re-check when changing monitor
-- no need for OutputNodeId. The last node of the graph in topological order is implicitly the output one
 
 - cleanup ISF download code:
   - how easy would it be to create the same UI in Dioxus?

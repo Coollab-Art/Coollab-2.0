@@ -237,6 +237,15 @@ impl DataGraph {
         producer
     }
 
+    /// The roles of its parameters playing one, in the order a call passes
+    /// them: those declared first, then each read since.
+    pub fn role_parameters(&self) -> Vec<&InheritedRole> {
+        self.role_parameters
+            .iter()
+            .filter_map(|parameter| parameter.role.as_ref().and_then(Role::inherited))
+            .collect()
+    }
+
     /// Connects each of `node`'s unplugged pins playing an inherited role to
     /// the graph's parameter of that role, declared if need be. A pin whose
     /// type is not its role's stays unplugged, which codegen reports.

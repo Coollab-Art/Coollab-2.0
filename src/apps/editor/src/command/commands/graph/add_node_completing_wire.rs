@@ -1,5 +1,5 @@
 use super::connect_edits;
-use crate::command::commands::{Placing, placed_node};
+use crate::command::commands::{Placing, placed_kind};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -40,7 +40,7 @@ impl Command for AddNodeCompletingWire {
             .with_context(|| format!("{} is gone", self.placing.name()))?;
         let image_input = primary_image_input_of(&interface);
         let image_output = image_output_of(&interface).map(|output| OutPin { node: id, output });
-        let kind = placed_node(ctx, &self.placing, scene)?;
+        let kind = placed_kind(ctx, &self.placing, scene)?;
         ctx.apply(Edit::AddNode {
             id,
             scene,

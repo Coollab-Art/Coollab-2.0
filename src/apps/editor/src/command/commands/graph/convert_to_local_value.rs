@@ -21,7 +21,7 @@ pub struct ConvertToLocalValue {
 
 impl Command for ConvertToLocalValue {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        convert_node(ctx, self.node)?;
+        convert_node(ctx, self.node, |kind, _| kind.to_local_value())?;
         Ok(CommandOutput::Nothing.into())
     }
 

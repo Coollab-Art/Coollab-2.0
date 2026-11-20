@@ -112,13 +112,13 @@ impl EnumValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct EnumOption {
     pub as_int: i64,
     pub as_string: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct EnumMetadata {
     pub default: EnumValue,
     pub identity: Option<EnumValue>,

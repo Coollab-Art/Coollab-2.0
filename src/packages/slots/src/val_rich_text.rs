@@ -62,7 +62,7 @@ impl Default for RichChar {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, schemars::JsonSchema)]
 pub struct RichTextValue(pub Vec<RichChar>);
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default, schemars::JsonSchema)]
 pub struct RichTextMetadata {
     /// Unread until the styled-text widget exists - it is what will tell that
     /// widget to be a text area rather than a single line. Not dead code.

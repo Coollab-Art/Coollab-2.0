@@ -37,7 +37,7 @@ impl ColorValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct ColorMetadata {
     pub default: ColorValue,
     pub identity: Option<ColorValue>,

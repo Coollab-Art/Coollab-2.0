@@ -11,11 +11,15 @@ impl Vector4Value {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct Vector4Metadata {
+    #[schemars(with = "[f64; 4]")]
     pub default: glam::DVec4,
+    #[schemars(with = "Option<[f64; 4]>")]
     pub identity: Option<glam::DVec4>,
+    #[schemars(with = "Option<[f64; 4]>")]
     pub min: Option<glam::DVec4>,
+    #[schemars(with = "Option<[f64; 4]>")]
     pub max: Option<glam::DVec4>,
 }
 

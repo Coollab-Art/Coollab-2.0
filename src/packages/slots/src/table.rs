@@ -1,10 +1,11 @@
+use crate::prelude::ColorValue;
 use crate::slot_type::MemberMatch;
 use crate::{
     AlphaEncoding, BoolWidth, Bundle, ColorSpace, ElementRole, Encoding, FloatWidth, IntWidth,
-    Member, NormalizedWidth, Role, SimpleType, SlotType, TypeKind,
+    Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding, TypeKind,
 };
 use std::ops::Deref;
-use utils::{Result, internal_error, unsupported_error, user_error};
+use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
 
 /// A Bundle known to be a Table: its columns, buffers sharing one length,
 /// and members applying to the whole Table, single values (a sample rate).
@@ -144,11 +145,36 @@ impl SlotType {
 impl SimpleType {
     /// How each value of a Table's column of this type is stored, its shape
     /// aside: what a CSV is parsed into, a function applied to every row
-    /// gathers into, and an authored table stores. Errs on a type a column
-    /// can't hold yet.
+    /// gathers into, and an authored table stores - its
+    /// [`Self::value_encoding`], for the kinds a column holds. Errs on a type
+    /// a column can't hold yet.
+    // TODO(Tables) the kinds a column does not hold yet, which a CSV would
+    // need a form of in text.
     pub fn column_encoding(&self) -> Result<Encoding> {
+        match self.kind() {
+            kind @ (TypeKind::Color
+            | TypeKind::Normalized
+            | TypeKind::TimePoint
+            | TypeKind::Duration
+            | TypeKind::Date) => Err(unsupported_error!("a Table's column of {kind:?}")),
+            _ => self
+                .value_encoding()
+                .with_context(|| format!("a Table's column of {:?}", self.kind())),
+        }
+    }
+
+    /// The 64-bit form the CPU holds one value of this type in, its shape
+    /// aside. Errs on a type with none yet.
+    // TODO(Slots) every kind, once each has the form its values are held in
+    // (a unit, a space).
+    pub fn value_encoding(&self) -> Result<Encoding> {
         let with_alpha = self.wrappers().with_alpha;
         let encoding = match self.kind() {
+            TypeKind::Color => return Ok(ColorValue::ENCODING),
+            TypeKind::Normalized => Encoding::Normalized(NormalizedWidth::F64),
+            TypeKind::TimePoint => Encoding::TimePoint(TimeEncoding::NanosecondsI64),
+            TypeKind::Duration => Encoding::Duration(TimeEncoding::NanosecondsI64),
+            TypeKind::Date => Encoding::Date,
             TypeKind::Number => Encoding::Number(FloatWidth::F64),
             TypeKind::Integer => Encoding::Integer(IntWidth::I64),
             TypeKind::Text => Encoding::Text,
@@ -167,11 +193,11 @@ impl SimpleType {
                     },
                 });
             }
-            kind => return Err(unsupported_error!("a Table's column of {kind:?}")),
+            kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
         match with_alpha {
             true => Err(unsupported_error!(
-                "a Table's column of {:?} with alpha",
+                "a single value of {:?} with alpha",
                 self.kind()
             )),
             false => Ok(encoding),

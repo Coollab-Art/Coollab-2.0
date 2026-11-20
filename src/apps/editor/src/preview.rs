@@ -3,9 +3,10 @@
 use crate::command::commands::preview::ShowOutput;
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button;
-use crate::document::Document;
+use crate::document::{Document, NodeId, UiNode};
 use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
-use crate::node_graph::{NodeGraphState, output_nodes};
+use crate::node_graph::{NodeGraphState, output_ui_nodes};
+use egui_noodle::Graph;
 use runtime::ImageData;
 use utils::{ImageSize, Result};
 
@@ -108,12 +109,9 @@ pub fn show_preview(
         });
 }
 
-/// What the preview shows, along its bottom edge: the node "Preview this
-/// node" picked, and the way back to the output; or, of a scene of several
-/// outputs, which one. A hint over an empty preview for a scene with no
-/// Output node, or nothing wired into it: the preview shows nothing of its
-/// own choosing.
-pub fn show_previewed(
+/// What the preview shows of the scene, over it: a hint over an empty
+/// preview, and along its bottom edge what it shows.
+pub fn show_preview_overlay(
     ui: &mut egui::Ui,
     document: &Document,
     node_graph: &NodeGraphState,
@@ -122,63 +120,73 @@ pub fn show_previewed(
     let Some(graph) = node_graph.shown_graph(document) else {
         return;
     };
-    let previewed = node_graph.previewed();
-    let previewed_node = previewed
-        .node
-        .and_then(|node| graph.node(node))
-        .map(|node| node.payload.name(document.callable_scenes()));
-    let outputs = output_nodes(graph);
-    let empty = match node_graph.preview_root(document) {
-        None => {
-            Some("Add an Output node to the scene, and wire what it makes into it, to see it here.")
-        }
-        Some(root) if document.is_unwired_output(root) => {
-            Some("Wire what the scene makes into its Output node to see it here.")
-        }
-        Some(_) => None,
-    };
-    // Children that take no room in `ui`: the errors are laid out after.
-    if let Some(hint) = empty {
-        let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
-        ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(ui.max_rect())
-                .layout(layout),
-        )
-        .label(egui::RichText::new(hint).weak());
-    }
+    show_empty_preview_hint(ui, document, node_graph);
+    // A child that takes no room in `ui`: the errors are laid out after.
     let rect = ui.max_rect();
     let bar = egui::Rect::from_min_max(
         rect.left_bottom() + egui::vec2(8.0, -30.0),
         rect.right_bottom() + egui::vec2(-8.0, -6.0),
     );
-    ui.new_child(egui::UiBuilder::new().max_rect(bar))
-        .horizontal(|ui| match previewed_node {
-            Some(name) => {
-                ui.label(format!("Previewing {name}"));
-                command_button::<ShowOutput>(ui, commands, egui::Button::new("Preview the output"));
-            }
-            None if outputs.len() > 1 => {
-                let picked = previewed
-                    .output
-                    .as_ref()
-                    .and_then(|picked| outputs.iter().find(|output| &output.id == picked))
-                    .or(outputs.first());
-                let shown = picked.map_or("", |output| output.label.as_str());
-                ui.label("Output");
-                egui::ComboBox::from_id_salt("preview_output")
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        for output in &outputs {
-                            let is_picked = picked.is_some_and(|picked| picked.id == output.id);
-                            if ui.selectable_label(is_picked, &output.label).clicked() {
-                                commands.push(commands::preview::ShowOutput {
-                                    output: Some(output.id.to_string()),
-                                });
-                            }
-                        }
+    let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(bar));
+    bar.horizontal(|ui| show_preview_bar(ui, document, node_graph, graph, commands));
+}
+
+/// A hint over an empty preview, for a scene with no Output node, or
+/// nothing wired into it: the preview shows nothing of its own choosing.
+fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &NodeGraphState) {
+    let hint = match node_graph.previewed_ui_node(document) {
+        None => "Add an Output node to the scene, and wire what it makes into it, to see it here.",
+        Some(previewed) if document.is_unwired_output(previewed) => {
+            "Wire what the scene makes into its Output node to see it here."
+        }
+        Some(_) => return,
+    };
+    // A child that takes no room in `ui`: the errors are laid out after.
+    let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);
+    ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(ui.max_rect())
+            .layout(layout),
+    )
+    .label(egui::RichText::new(hint).weak());
+}
+
+/// What the preview shows: the node "Preview this node" picked, and the
+/// way back to the output; or, of a scene of several outputs, which one.
+fn show_preview_bar(
+    ui: &mut egui::Ui,
+    document: &Document,
+    node_graph: &NodeGraphState,
+    graph: &Graph<UiNode, NodeId>,
+    commands: &mut CommandQueue,
+) {
+    let inspected = node_graph
+        .previewed()
+        .node
+        .and_then(|node| graph.node(node))
+        .map(|node| node.payload.name(document.callable_scenes()));
+    if let Some(name) = inspected {
+        ui.label(format!("Previewing {name}"));
+        command_button::<ShowOutput>(ui, commands, egui::Button::new("Preview the output"));
+        return;
+    }
+    let outputs = output_ui_nodes(graph);
+    if outputs.len() <= 1 {
+        return;
+    }
+    let picked = node_graph.previewed_output(document);
+    let shown = picked.as_ref().map_or("", |output| output.label.as_str());
+    ui.label("Output");
+    egui::ComboBox::from_id_salt("preview_output")
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for output in &outputs {
+                let is_picked = picked.as_ref().is_some_and(|picked| picked.id == output.id);
+                if ui.selectable_label(is_picked, &output.label).clicked() {
+                    commands.push(commands::preview::ShowOutput {
+                        output: Some(output.id.to_string()),
                     });
+                }
             }
-            None => {}
         });
 }

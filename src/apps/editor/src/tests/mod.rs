@@ -100,8 +100,8 @@ fn reload_library_file(editor: &mut TestEditor, name: &str, content: &str) {
     );
 }
 
-fn preview_root(editor: &TestEditor) -> Option<NodeId> {
-    editor.node_graph().preview_root(editor.document())
+fn previewed_ui_node(editor: &TestEditor) -> Option<NodeId> {
+    editor.node_graph().previewed_ui_node(editor.document())
 }
 
 fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {

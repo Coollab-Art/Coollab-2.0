@@ -97,7 +97,12 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
         )))
     );
 
-    let key = editor.document().compiled_graph_key();
+    let key = |editor: &TestEditor| {
+        let document = editor.document();
+        let scene = document.scene_of(wire.to.node).unwrap();
+        document.compiled_scene_key(scene).unwrap()
+    };
+    let before = key(&editor);
     editor
         .run_command(SetWireConversion {
             wire: Some(wire),
@@ -106,11 +111,7 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
         .unwrap();
     take_user_errors(&mut editor, "a Table input still wired nothing");
     assert_eq!(editor.document().wire_conversion(wire.to), Some(&floor()));
-    assert_ne!(
-        editor.document().compiled_graph_key(),
-        key,
-        "a new conversion recompiles"
-    );
+    assert_ne!(key(&editor), before, "a new conversion recompiles");
 
     editor
         .run_command(Select {

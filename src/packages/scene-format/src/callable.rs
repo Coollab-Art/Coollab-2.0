@@ -232,15 +232,17 @@ impl CallableScenes {
             .with_internal_context(|| format!("a node places scene {id}, which the project lacks"))
     }
 
-    pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {
-        self.scenes.keys().copied()
+    /// Only the scenes of `ids` it holds.
+    pub fn subset(&self, ids: impl IntoIterator<Item = SceneId>) -> Self {
+        let scenes = ids
+            .into_iter()
+            .filter_map(|id| Some((id, self.scenes.get(&id)?.clone())))
+            .collect();
+        Self { scenes }
     }
 
-    /// Every scene's `source_hash`, by id.
-    pub fn source_hashes(&self) -> impl Iterator<Item = (SceneId, u64)> + '_ {
-        self.scenes
-            .iter()
-            .map(|(id, scene)| (*id, scene.source_hash))
+    pub fn ids(&self) -> impl Iterator<Item = SceneId> + '_ {
+        self.scenes.keys().copied()
     }
 
     /// The name of the scene `id`; `None` when the project lacks it.

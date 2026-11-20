@@ -65,6 +65,48 @@ pub fn producers_first<T: Copy + Eq + Hash>(
     (walk.order, walk.cycle_at)
 }
 
+/// The shortest chain from `from` to `to`, each item one of
+/// `successors_of` the one before, both included - `[a, .., a]` for a
+/// cycle through `a` - found breadth first; `None` when `from` reaches no
+/// `to`.
+pub fn shortest_path<T: Copy + Eq + Hash>(
+    from: T,
+    to: T,
+    successors_of: impl Fn(T) -> Vec<T>,
+) -> Option<Vec<T>> {
+    let mut reached_from: HashMap<T, T> = HashMap::new();
+    let mut frontier = vec![from];
+    while !frontier.is_empty() {
+        let mut next = Vec::new();
+        for item in frontier {
+            for successor in successors_of(item) {
+                if reached_from.contains_key(&successor) {
+                    continue;
+                }
+                reached_from.insert(successor, item);
+                if successor == to {
+                    // Back from `to`, each item's to the one it was reached
+                    // from, until `from`, which a cycle reaches again.
+                    let mut path = vec![to];
+                    let mut at = to;
+                    while let Some(&before) = reached_from.get(&at) {
+                        path.push(before);
+                        if before == from {
+                            break;
+                        }
+                        at = before;
+                    }
+                    path.reverse();
+                    return Some(path);
+                }
+                next.push(successor);
+            }
+        }
+        frontier = next;
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,6 +137,24 @@ mod tests {
         let (order, cycle_at) = producers_first([0], looping);
         assert_eq!(order, [1, 0]);
         assert_eq!(cycle_at, Some(0));
+    }
+
+    /// The shortest of two chains is named, a cycle back to its start too,
+    /// and an item reached by none is not.
+    #[test]
+    fn the_shortest_path_is_found() {
+        // 0 reaches 3 through 1 and 2, or directly through 4.
+        let next = |item: u8| match item {
+            0 => vec![1, 4],
+            1 => vec![2],
+            2 | 4 => vec![3],
+            3 => vec![0],
+            _ => vec![],
+        };
+        assert_eq!(shortest_path(0, 3, next), Some(vec![0, 4, 3]));
+        assert_eq!(shortest_path(0, 0, next), Some(vec![0, 4, 3, 0]));
+        assert_eq!(shortest_path(0, 5, next), None);
+        assert_eq!(shortest_path(5, 5, next), None);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 use super::{
-    KIND, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child, to_loro,
+    KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child,
+    to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use egui::Pos2;
@@ -13,7 +14,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// A UiNode as the document holds it.
 #[derive(Deserialize)]
 pub(in crate::document) struct StoredNode {
-    #[serde(rename = "authored", deserialize_with = "stored_kind")]
+    #[serde(rename = "authored", deserialize_with = "deserialize_stored_kind")]
     pub kind: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
@@ -128,7 +129,7 @@ fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
         .with_internal_context(|| format!("node {id} is not in scene {scene}"))
 }
 
-/// `kind` as a map of its variant, under `kind`, and of each of its fields,
+/// `kind` as a map of its variant, under [`KIND_VARIANT`], and of each of its fields,
 /// writing only the fields that changed: two peers editing two fields of one
 /// UiNode both keep theirs. One written as a single value, before kinds were
 /// maps, becomes a map.
@@ -140,7 +141,7 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
             .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
-    let mut written: Vec<(String, LoroValue)> = vec![(KIND.to_owned(), variant.into())];
+    let mut written: Vec<(String, LoroValue)> = vec![(KIND_VARIANT.to_owned(), variant.into())];
     for (key, value) in fields {
         written.push((key, to_loro(&value)?));
     }
@@ -185,9 +186,12 @@ fn kind_fields(kind: &UiNodeKind) -> Result<(String, serde_json::Map<String, ser
 /// One written before kinds were maps is that already.
 fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind> {
     match stored {
-        serde_json::Value::Object(mut fields) if fields.contains_key(KIND) => {
-            let variant = fields.remove(KIND).unwrap_or_default();
-            let variant = variant.as_str().unwrap_or_default().to_owned();
+        serde_json::Value::Object(mut fields) if fields.contains_key(KIND_VARIANT) => {
+            let Some(serde_json::Value::String(variant)) = fields.remove(KIND_VARIANT) else {
+                return Err(serde::de::Error::custom(
+                    "a node's kind names its variant by no text",
+                ));
+            };
             serde_json::from_value(serde_json::Value::Object(
                 [(variant, serde_json::Value::Object(fields))]
                     .into_iter()
@@ -198,7 +202,7 @@ fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind>
     }
 }
 
-fn stored_kind<'de, D: Deserializer<'de>>(
+fn deserialize_stored_kind<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> std::result::Result<UiNodeKind, D::Error> {
     let stored = serde_json::Value::deserialize(deserializer)?;
@@ -241,7 +245,7 @@ fn write_pin_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> R
 mod tests {
     use super::super::insert_scene;
     use super::*;
-    use crate::document::SceneNode;
+    use crate::document::SceneCall;
 
     /// A UiNode written before kinds were maps holds its kind as one value:
     /// it still reads, and an edit makes it a map.
@@ -251,7 +255,7 @@ mod tests {
         let scene = SceneId::from_raw(1);
         insert_scene(&doc, scene, "Scene 1", 0.0).unwrap();
         let id: NodeId = "1:0".parse().unwrap();
-        let kind = UiNodeKind::Scene(SceneNode::new(SceneId::from_raw(2)));
+        let kind = UiNodeKind::Scene(SceneCall::new(SceneId::from_raw(2)));
         let node = scene_child(&doc, scene, NODES)
             .unwrap()
             .insert_container(&id.to_string(), LoroMap::new())

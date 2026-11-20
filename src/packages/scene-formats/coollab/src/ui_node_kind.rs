@@ -7,50 +7,53 @@ use compiler::variable_id_of_unwired_pin;
 use runtime::operations::prelude::DataType;
 use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
-use slots::prelude::{ColorValue, ValueMetadata};
+use slots::prelude::ValueMetadata;
 use slots::{
     Accepts, AlphaEncoding, ClockRole, ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Produces, Shape,
-    SimpleType, SlotId, SlotType, TimeEncoding, TypeKind,
+    SimpleType, SlotId, SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
+use std::sync::LazyLock;
 use strum::IntoEnumIterator;
 use utils::{Result, unsupported_error};
 use variables::prelude::VariableId;
 
 /// What a UiNode is. Each variant's fields are what the user authored on it:
-/// changing one recompiles the graph holding it.
+/// changing one recompiles the graph holding it, but a Value's value (see
+/// `ValueDeclaration`'s `Hash`).
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub enum UiNodeKind {
     /// Runs a scene of the project: a copy of a library entry, a scene the
     /// user imported, or another graph.
-    Scene(SceneNode),
+    Scene(SceneCall),
     /// One of its graph's inputs: what a graph placing it wires into the
     /// input, its default where it wires nothing. Its one output pin
-    /// ([`PIN`]) gives it to the UiNodes inside.
+    /// ([`OWN_UI_NODE_PIN`]) gives it to the UiNodes inside.
     Input(InputDeclaration),
     /// One of the inputs every graph inherits from the graph placing it
     /// (its time, its date, its render size): what is wired into the pin
     /// playing it on the UiNode placing the graph, or else what that graph
     /// inherits in turn (`249-Role Parameters.md`). Its one output pin
-    /// ([`PIN`]) gives it to the UiNodes inside.
+    /// ([`OWN_UI_NODE_PIN`]) gives it to the UiNodes inside.
     InheritedInput(InheritedInputDeclaration),
     /// One of its graph's outputs: what is wired into its one input pin
-    /// ([`PIN`]).
+    /// ([`OWN_UI_NODE_PIN`]).
     Output(OutputDeclaration),
-    /// A value local to its graph, which its one output pin ([`PIN`])
-    /// gives: live, never folded into code, so editing it never recompiles.
+    /// A value local to its graph, which its one output pin
+    /// ([`OWN_UI_NODE_PIN`]) gives: live, never folded into code, so editing
+    /// it never recompiles.
     Value(ValueDeclaration),
 }
 
-/// The id of the one pin of an Input or Output UiNode: its output pin, its
-/// input pin. The same for every kind, so a kind replaced by another keeps
-/// its wires.
-pub const PIN: &str = "value";
+/// The id of the one pin of every UiNode of the graph's own: an Output's
+/// input pin, the output pin of the others. The same for every kind, so a
+/// kind replaced by another keeps its wires.
+pub const OWN_UI_NODE_PIN: &str = "value";
 
 #[derive(Clone, Debug, Hash, PartialEq, Serialize, Deserialize)]
-pub struct SceneNode {
+pub struct SceneCall {
     pub scene: SceneId,
     /// The scene picked for each function slot of its scene
     /// (`slots::FunctionSlot`), which it calls: authored, so picking
@@ -64,8 +67,10 @@ pub struct SceneNode {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InputDeclaration {
     /// What the wires and values of the graphs placing it name it by:
-    /// minted from the label when it is made ([`mint_slot_id`]), and kept
-    /// when the label changes.
+    /// minted from the label when it is made (`SlotId::normalized_not_in`
+    /// the graph's other inputs' and outputs'), and kept when the label
+    /// changes. Read from the label, so a predicate's inputs find a Table's
+    /// columns of the same name (`FunctionConstraint::OnRow`).
     pub id: SlotId,
     pub label: String,
     pub slot_type: SlotType,
@@ -105,24 +110,34 @@ pub struct OutputDeclaration {
     pub slot_type: SlotType,
 }
 
-/// Within a session: an editing spec by its serialized form, since its
-/// floats have no `Hash`.
+/// Session-only: hashes the editing spec through its `Debug` form, its
+/// floats having no `Hash`.
 impl Hash for InputDeclaration {
     fn hash<H: Hasher>(&self, hasher: &mut H) {
-        self.id.hash(hasher);
-        self.label.hash(hasher);
-        self.slot_type.hash(hasher);
-        serde_json::to_string(&self.editing_spec).ok().hash(hasher);
+        let Self {
+            id,
+            label,
+            slot_type,
+            editing_spec,
+        } = self;
+        id.hash(hasher);
+        label.hash(hasher);
+        slot_type.hash(hasher);
+        format!("{editing_spec:?}").hash(hasher);
     }
 }
 
-/// Not its editing spec, so not its value: compilation reads neither, so
-/// editing them recompiles nothing (the editor's compile key, and the
-/// source hash of the graph scene holding it).
+/// Leaves out the editing spec, which compilation never reads, so editing
+/// the value changes no hash. See `267-Values and the Scene Output.md`.
 impl Hash for ValueDeclaration {
     fn hash<H: Hasher>(&self, hasher: &mut H) {
-        self.label.hash(hasher);
-        self.slot_type.hash(hasher);
+        let Self {
+            label,
+            slot_type,
+            editing_spec: _,
+        } = self;
+        label.hash(hasher);
+        slot_type.hash(hasher);
     }
 }
 
@@ -130,15 +145,10 @@ impl UiNodeKind {
     /// The project's scenes it runs: the one it places, and those picked
     /// for its function slots.
     pub fn scenes(&self) -> Vec<SceneId> {
-        match self {
-            UiNodeKind::Scene(node) => std::iter::once(node.scene)
-                .chain(node.picks.values().copied())
-                .collect(),
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => Vec::new(),
-        }
+        self.as_scene_call()
+            .into_iter()
+            .flat_map(|call| std::iter::once(call.scene).chain(call.picks.values().copied()))
+            .collect()
     }
 
     /// The id of the input or output of its graph it declares; `None` for
@@ -163,29 +173,39 @@ impl UiNodeKind {
             UiNodeKind::Output(output) => (&mut output.id, &output.label),
         };
         if taken.contains(id) {
-            *id = mint_slot_id(label, taken);
+            *id = SlotId::normalized_not_in(label, taken);
         }
         self
     }
 
     /// The scene it places; `None` for a UiNode of the graph's own.
     pub fn scene(&self) -> Option<SceneId> {
-        match self {
-            UiNodeKind::Scene(node) => Some(node.scene),
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => None,
-        }
+        self.as_scene_call().map(|call| call.scene)
+    }
+
+    /// The call it is; `None` for a UiNode of the graph's own.
+    pub fn as_scene_call(&self) -> Option<&SceneCall> {
+        let UiNodeKind::Scene(call) = self else {
+            return None;
+        };
+        Some(call)
+    }
+
+    /// The output it declares; `None` for the other kinds.
+    pub fn as_output(&self) -> Option<&OutputDeclaration> {
+        let UiNodeKind::Output(output) = self else {
+            return None;
+        };
+        Some(output)
     }
 
     /// The same UiNode, running the scenes `rename` maps its own to: what
     /// moving it to another project does, where the scenes have other ids.
     pub fn with_scenes_renamed(mut self, rename: impl Fn(SceneId) -> SceneId) -> Self {
         match &mut self {
-            UiNodeKind::Scene(node) => {
-                node.scene = rename(node.scene);
-                for picked in node.picks.values_mut() {
+            UiNodeKind::Scene(call) => {
+                call.scene = rename(call.scene);
+                for picked in call.picks.values_mut() {
                     *picked = rename(*picked);
                 }
             }
@@ -199,8 +219,8 @@ impl UiNodeKind {
 
     /// The pins of a UiNode of the graph's own, as the interface of a scene
     /// it would place: an Output's one input, the one output of the
-    /// others, each [`PIN`]. `None` for a UiNode placing a scene, whose
-    /// pins are that scene's.
+    /// others, each [`OWN_UI_NODE_PIN`]. `None` for a UiNode placing a
+    /// scene, whose pins are that scene's.
     pub fn own_interface(&self) -> Option<Result<Interface>> {
         let giving = |output: Result<OutputSlot>| {
             output.map(|output| Interface {
@@ -211,10 +231,10 @@ impl UiNodeKind {
         };
         match self {
             UiNodeKind::Scene(_) => None,
-            UiNodeKind::Input(input) => Some(giving(input.pin())),
-            UiNodeKind::InheritedInput(input) => Some(giving(Ok(input.pin()))),
-            UiNodeKind::Value(value) => Some(giving(value.pin())),
-            UiNodeKind::Output(output) => Some(output.pin().map(|input| Interface {
+            UiNodeKind::Input(input) => Some(giving(input.ui_node_pin())),
+            UiNodeKind::InheritedInput(input) => Some(giving(Ok(input.ui_node_pin()))),
+            UiNodeKind::Value(value) => Some(giving(value.ui_node_pin())),
+            UiNodeKind::Output(output) => Some(output.ui_node_pin().map(|input| Interface {
                 inputs: vec![input],
                 outputs: Vec::new(),
                 functions: Vec::new(),
@@ -234,62 +254,60 @@ impl UiNodeKind {
     }
 
     /// A Value UiNode as the Input of its graph whose default is its value,
-    /// minted an id none of `taken` is; an Input as the Value of its
-    /// default. `None` for the other kinds, and for an Input with no
-    /// default (an image). Its one pin keeps its id ([`PIN`]), so its wires
-    /// hold.
-    pub fn converted(&self, taken: &[SlotId]) -> Option<UiNodeKind> {
-        match self {
-            UiNodeKind::Value(value) => Some(UiNodeKind::Input(InputDeclaration {
-                id: mint_slot_id(&value.label, taken),
-                label: value.label.clone(),
-                slot_type: value.slot_type.clone(),
-                editing_spec: Some(value.editing_spec.clone()),
-            })),
-            UiNodeKind::Input(input) => Some(UiNodeKind::Value(ValueDeclaration {
-                label: input.label.clone(),
-                slot_type: input.slot_type.clone(),
-                editing_spec: input.editing_spec.clone()?,
-            })),
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
-        }
+    /// minted an id none of `taken` is; `None` for the other kinds. Its one
+    /// pin keeps its id ([`OWN_UI_NODE_PIN`]), so its wires hold.
+    pub fn to_input(&self, taken: &[SlotId]) -> Option<UiNodeKind> {
+        let UiNodeKind::Value(value) = self else {
+            return None;
+        };
+        Some(UiNodeKind::Input(InputDeclaration {
+            id: SlotId::normalized_not_in(&value.label, taken),
+            label: value.label.clone(),
+            slot_type: value.slot_type.clone(),
+            editing_spec: Some(value.editing_spec.clone()),
+        }))
+    }
+
+    /// An Input UiNode as the Value of its default; `None` for the other
+    /// kinds, and for an Input with no default (an image). Its one pin
+    /// keeps its id, so its wires hold.
+    pub fn to_local_value(&self) -> Option<UiNodeKind> {
+        let UiNodeKind::Input(input) = self else {
+            return None;
+        };
+        Some(UiNodeKind::Value(ValueDeclaration {
+            label: input.label.clone(),
+            slot_type: input.slot_type.clone(),
+            editing_spec: input.editing_spec.clone()?,
+        }))
     }
 }
 
 impl InheritedInputDeclaration {
-    /// The output pin of its UiNode.
-    fn pin(&self) -> OutputSlot {
+    fn ui_node_pin(&self) -> OutputSlot {
         let mut pin = OutputSlot::new(OutputSlotContract::new(
-            pin_id(),
+            own_ui_node_pin_id(),
             self.role.simple_type(),
             Produces::Fixed(self.role.driver_encoding()),
         ));
-        pin.label = Some(inherited_input_name(&self.role));
+        pin.label = Some(self.role.label().to_owned());
         pin
     }
 }
 
 impl ValueDeclaration {
-    /// The variable its graph reads its value through: scoped by its
-    /// UiNode's `instance_label`, as an unwired pin's is.
+    /// The variable its graph reads its value through
+    /// ([`own_ui_node_variable`]).
     pub fn variable(&self, instance_label: &str) -> VariableId {
-        variable_id_of_unwired_pin(instance_label, &self.label, PIN)
+        own_ui_node_variable(instance_label, &self.label)
     }
 
-    /// The output pin of its UiNode.
-    fn pin(&self) -> Result<OutputSlot> {
-        let simple = simple_type(&self.slot_type)?;
-        let mut pin = OutputSlot::new(OutputSlotContract::new(
-            pin_id(),
-            simple.clone(),
-            produces(simple)?,
-        ));
-        pin.label = Some(self.label.clone());
-        Ok(pin)
+    fn ui_node_pin(&self) -> Result<OutputSlot> {
+        output_slot(own_ui_node_pin_id(), &self.label, &self.slot_type)
     }
 }
 
-impl SceneNode {
+impl SceneCall {
     /// Placing `scene`, no scene picked yet.
     pub fn new(scene: SceneId) -> Self {
         Self {
@@ -300,87 +318,94 @@ impl SceneNode {
 }
 
 impl InputDeclaration {
-    /// The input of the graph's interface.
-    pub fn slot(&self) -> Result<InputSlot> {
-        let simple = simple_type(&self.slot_type)?;
-        let mut slot = InputSlot::new(InputSlotContract::new(
-            self.id.clone(),
-            simple.clone(),
-            accepts(simple)?,
-        ));
-        slot.label = Some(self.label.clone());
+    pub fn interface_slot(&self) -> Result<InputSlot> {
+        let mut slot = input_slot(self.id.clone(), &self.label, &self.slot_type)?;
         slot.editing_spec = self.editing_spec.clone();
         Ok(slot)
     }
 
-    /// The output pin of its UiNode.
-    fn pin(&self) -> Result<OutputSlot> {
-        let simple = simple_type(&self.slot_type)?;
-        let mut pin = OutputSlot::new(OutputSlotContract::new(
-            pin_id(),
-            simple.clone(),
-            produces(simple)?,
-        ));
-        pin.label = Some(self.label.clone());
-        Ok(pin)
+    /// The variable its graph, shown on its own, reads its default through
+    /// ([`own_ui_node_variable`]): the same as the Value it converts to.
+    pub fn default_variable(&self, instance_label: &str) -> VariableId {
+        own_ui_node_variable(instance_label, &self.label)
+    }
+
+    fn ui_node_pin(&self) -> Result<OutputSlot> {
+        output_slot(own_ui_node_pin_id(), &self.label, &self.slot_type)
     }
 }
 
 impl OutputDeclaration {
-    /// The output of the graph's interface.
-    pub fn slot(&self) -> Result<OutputSlot> {
-        let simple = simple_type(&self.slot_type)?;
-        let mut slot = OutputSlot::new(OutputSlotContract::new(
-            self.id.clone(),
-            simple.clone(),
-            produces(simple)?,
-        ));
-        slot.label = Some(self.label.clone());
-        Ok(slot)
+    pub fn interface_slot(&self) -> Result<OutputSlot> {
+        output_slot(self.id.clone(), &self.label, &self.slot_type)
     }
 
-    /// The input pin of its UiNode.
-    fn pin(&self) -> Result<InputSlot> {
-        let simple = simple_type(&self.slot_type)?;
-        let mut pin = InputSlot::new(InputSlotContract::new(
-            pin_id(),
-            simple.clone(),
-            accepts(simple)?,
-        ));
-        pin.label = Some(self.label.clone());
-        Ok(pin)
+    fn ui_node_pin(&self) -> Result<InputSlot> {
+        input_slot(own_ui_node_pin_id(), &self.label, &self.slot_type)
     }
 }
 
-/// An id for a new input or output labelled `label`, which none of `taken`
-/// (the graph's other inputs' and outputs') is: a parent's wires and values
-/// name it by this, so it is minted once and kept across renames. Read from
-/// the label, so a predicate's inputs find a Table's columns of the same
-/// name (`FunctionConstraint::OnRow`).
-pub fn mint_slot_id(label: &str, taken: &[SlotId]) -> SlotId {
-    let minted = SlotId::normalized_distinct([label], taken);
-    minted
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| SlotId::normalized_from(label))
+/// The variable a graph reads the value of its UiNode of its own labelled
+/// `label`, of `instance_label`, through: scoped as an unwired pin's is,
+/// so converting a Value to an Input and back keeps it.
+fn own_ui_node_variable(instance_label: &str, label: &str) -> VariableId {
+    variable_id_of_unwired_pin(instance_label, label, OWN_UI_NODE_PIN)
 }
 
-/// The UiNodes of a graph's own the user places, each by the name it is
-/// picked by: a Value per value type, named by it ("Number"); an Input per
-/// value type and Image ("Number Input"), then the inherited inputs ("Time
-/// Input"); an Output per value type and Image ("Number Output"). Each
-/// Input, Output and Value labelled by its type, its default the type's.
-pub fn graph_ui_nodes() -> Vec<(String, UiNodeKind)> {
+/// An input `id` of type `slot_type`, labelled `label`: an input of a
+/// graph's interface, or the pin of its Output UiNode.
+fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
+    let simple = simple_type(slot_type)?;
+    let mut slot = InputSlot::new(InputSlotContract::new(id, simple.clone(), accepts(simple)?));
+    slot.label = Some(label.to_owned());
+    Ok(slot)
+}
+
+/// An output `id` of type `slot_type`, labelled `label`: an output of a
+/// graph's interface, or the pin of its Input or Value UiNode.
+fn output_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<OutputSlot> {
+    let simple = simple_type(slot_type)?;
+    let mut slot = OutputSlot::new(OutputSlotContract::new(
+        id,
+        simple.clone(),
+        produces(simple)?,
+    ));
+    slot.label = Some(label.to_owned());
+    Ok(slot)
+}
+
+/// A UiNode of a graph's own the user places, as the nodes menu offers it.
+pub struct OwnUiNodeEntry {
+    /// What a command names it by: "value.number", "input.image",
+    /// "input.current_time". Stable, unlike its name.
+    pub id: String,
+    /// What the menu shows: "Number", "Image Input", "Time Input".
+    pub name: String,
+    pub kind: UiNodeKind,
+}
+
+/// The UiNodes of a graph's own the user places: a Value per value type,
+/// named by it ("Number"); an Input per value type and Image ("Number
+/// Input"), then the inherited inputs ("Time Input"); an Output per value
+/// type and Image ("Number Output"). Each Input, Output and Value labelled
+/// by its type, its default the type's. Built once.
+pub fn own_ui_node_entries() -> &'static [OwnUiNodeEntry] {
+    static ENTRIES: LazyLock<Vec<OwnUiNodeEntry>> = LazyLock::new(build_own_ui_node_entries);
+    &ENTRIES
+}
+
+fn build_own_ui_node_entries() -> Vec<OwnUiNodeEntry> {
     let values = value_types();
-    let mut nodes: Vec<(String, UiNodeKind)> = values
+    let mut entries: Vec<OwnUiNodeEntry> = values
         .iter()
-        .map(|(kind, slot_type, editing_spec)| {
-            let value = ValueDeclaration {
+        .map(|(kind, slot_type, editing_spec)| OwnUiNodeEntry {
+            id: format!("value.{}", kind.id()),
+            name: kind.label().to_owned(),
+            kind: UiNodeKind::Value(ValueDeclaration {
                 label: kind.label().to_owned(),
                 slot_type: slot_type.clone(),
                 editing_spec: editing_spec.clone(),
-            };
-            (kind.label().to_owned(), UiNodeKind::Value(value))
+            }),
         })
         .collect();
     let value_inputs = values
@@ -388,63 +413,76 @@ pub fn graph_ui_nodes() -> Vec<(String, UiNodeKind)> {
         // "Date Input" is the inherited one: the date the scene is shown at.
         .filter(|(kind, _, _)| *kind != TypeKind::Date)
         .map(|(kind, slot_type, editing_spec)| {
-            (kind.label(), slot_type.clone(), Some(editing_spec.clone()))
+            (Some(*kind), slot_type.clone(), Some(editing_spec.clone()))
         })
-        .chain(std::iter::once(("Image", SlotType::IMAGE, None)));
-    for (label, slot_type, editing_spec) in value_inputs {
-        let input = InputDeclaration {
-            id: SlotId::normalized_from(label),
-            label: label.to_owned(),
-            slot_type,
-            editing_spec,
-        };
-        nodes.push((format!("{label} Input"), UiNodeKind::Input(input)));
+        .chain(std::iter::once((None, SlotType::IMAGE, None)));
+    for (kind, slot_type, editing_spec) in value_inputs {
+        let (id, label) = type_id_and_label(kind);
+        entries.push(OwnUiNodeEntry {
+            id: format!("input.{id}"),
+            name: format!("{label} Input"),
+            kind: UiNodeKind::Input(InputDeclaration {
+                id: SlotId::normalized_from(label),
+                label: label.to_owned(),
+                slot_type,
+                editing_spec,
+            }),
+        });
     }
     for role in [
         InheritedRole::Clock(ClockRole::CurrentTime),
         InheritedRole::CurrentDate,
         InheritedRole::render_size(),
     ] {
-        let name = format!("{} Input", inherited_input_name(&role));
-        let input = InheritedInputDeclaration { role };
-        nodes.push((name, UiNodeKind::InheritedInput(input)));
+        entries.push(OwnUiNodeEntry {
+            id: format!("input.{}", role.slot_id()),
+            name: inherited_input_name(&role),
+            kind: UiNodeKind::InheritedInput(InheritedInputDeclaration { role }),
+        });
     }
     let outputs = values
         .iter()
-        .map(|(kind, slot_type, _)| (kind.label(), slot_type.clone()))
-        .chain(std::iter::once(("Image", SlotType::IMAGE)));
-    for (label, slot_type) in outputs {
-        let output = OutputDeclaration {
-            id: SlotId::normalized_from(label),
-            label: label.to_owned(),
-            slot_type,
-        };
-        nodes.push((format!("{label} Output"), UiNodeKind::Output(output)));
+        .map(|(kind, slot_type, _)| (Some(*kind), slot_type.clone()))
+        .chain(std::iter::once((None, SlotType::IMAGE)));
+    for (kind, slot_type) in outputs {
+        let (id, label) = type_id_and_label(kind);
+        entries.push(OwnUiNodeEntry {
+            id: format!("output.{id}"),
+            name: format!("{label} Output"),
+            kind: UiNodeKind::Output(OutputDeclaration {
+                id: SlotId::normalized_from(label),
+                label: label.to_owned(),
+                slot_type,
+            }),
+        });
     }
-    nodes
+    entries
 }
 
-/// What the user reads an inherited input as: "Time", "Render Size".
+/// The entry of the UiNode of a graph's own whose
+/// [`OwnUiNodeEntry::id`] is `id`.
+pub fn own_ui_node(id: &str) -> Option<&'static OwnUiNodeEntry> {
+    own_ui_node_entries().iter().find(|entry| entry.id == id)
+}
+
+/// What the UiNode reading the inherited input `role` is called: "Time
+/// Input".
 pub fn inherited_input_name(role: &InheritedRole) -> String {
-    match role {
-        InheritedRole::Clock(ClockRole::CurrentTime) => "Time".to_owned(),
-        InheritedRole::CurrentDate => "Date".to_owned(),
-        InheritedRole::RenderSize { .. } => "Render Size".to_owned(),
-        InheritedRole::Clock(
-            ClockRole::FrameDelta
-            | ClockRole::FrameIndex
-            | ClockRole::FrameRate
-            | ClockRole::TimeJump,
-        )
-        | InheritedRole::TickProgress
-        | InheritedRole::OutputEncoding => role.slot_id().to_string(),
+    format!("{} Input", role.label())
+}
+
+/// The id and the label of the value type `kind`, or of an image for
+/// `None`.
+fn type_id_and_label(kind: Option<TypeKind>) -> (&'static str, &'static str) {
+    match kind {
+        Some(kind) => (kind.id(), kind.label()),
+        None => ("image", "Image"),
     }
 }
 
-/// Each type a graph's input, output or value may be of, and the editing
-/// spec it starts with: every kind a value of which is held in a form
-/// known (`single_encoding`) and needs nothing more to be edited (unlike
-/// an enum's options), a colour with its alpha, as a colour value holds it.
+/// Each kind a graph's input, output or value may be: one with a
+/// `SimpleType::value_encoding` and a default editing spec. A colour is
+/// offered with its alpha.
 fn value_types() -> Vec<(TypeKind, SlotType, ValueMetadata)> {
     TypeKind::iter()
         .filter_map(|kind| {
@@ -452,7 +490,7 @@ fn value_types() -> Vec<(TypeKind, SlotType, ValueMetadata)> {
             [simple.clone(), simple.with_alpha()]
                 .into_iter()
                 .find_map(|simple| {
-                    single_encoding(&simple).ok()?;
+                    simple.value_encoding().ok()?;
                     let slot_type = SlotType::Simple(simple);
                     let editing_spec = DataType::Slot(slot_type.clone()).default_metadata()?;
                     Some((kind, slot_type, editing_spec))
@@ -462,8 +500,8 @@ fn value_types() -> Vec<(TypeKind, SlotType, ValueMetadata)> {
 }
 
 #[expect(clippy::unwrap_used, reason = "a constant following the id convention")]
-fn pin_id() -> SlotId {
-    SlotId::new(PIN).unwrap()
+pub(crate) fn own_ui_node_pin_id() -> SlotId {
+    SlotId::new(OWN_UI_NODE_PIN).unwrap()
 }
 
 /// What an input or output of a graph carries: one type, not yet a Bundle.
@@ -475,8 +513,8 @@ fn simple_type(slot_type: &SlotType) -> Result<&SimpleType> {
 
 /// What a graph's input of type `simple` accepts: a value in the 64-bit
 /// form the CPU holds values in, an image in a float encoding in linear
-/// light (`float_encoding`). What arrives in another is converted at the
-/// call.
+/// light (`image_working_encoding`). What arrives in another is converted
+/// at the call.
 fn accepts(simple: &SimpleType) -> Result<Accepts> {
     Ok(Accepts::only(encoding(simple)?))
 }
@@ -493,33 +531,17 @@ fn produces(simple: &SimpleType) -> Result<Produces> {
 
 fn encoding(simple: &SimpleType) -> Result<Encoding> {
     match simple.shape() {
-        Shape::Single => single_encoding(simple),
-        Shape::Image => float_encoding(simple),
+        Shape::Single => simple.value_encoding(),
+        Shape::Image => image_working_encoding(simple),
         shape => Err(unsupported_error!(
             "an input or output of a graph of shape {shape:?}"
         )),
     }
 }
 
-/// The 64-bit form the CPU holds one value of `simple` in: a Table's
-/// column's (`SimpleType::column_encoding`), or for a few kinds no column
-/// holds yet, the one their values are held in. Errs on the others.
-// TODO(Slots) every kind, once each has the form its values are held in
-// (a unit, a space), which the kinds of a column will want too.
-fn single_encoding(simple: &SimpleType) -> Result<Encoding> {
-    match simple.kind() {
-        TypeKind::Color => Ok(ColorValue::ENCODING),
-        TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F64)),
-        TypeKind::TimePoint => Ok(Encoding::TimePoint(TimeEncoding::NanosecondsI64)),
-        TypeKind::Duration => Ok(Encoding::Duration(TimeEncoding::NanosecondsI64)),
-        TypeKind::Date => Ok(Encoding::Date),
-        _ => simple.column_encoding(),
-    }
-}
-
 /// A float encoding of an image of `simple`, in linear light: what a
 /// conversion writes where its reader lists nothing.
-pub(crate) fn float_encoding(simple: &SimpleType) -> Result<Encoding> {
+pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
     let alpha = if simple.wrappers().with_alpha {
         AlphaEncoding::Premultiplied
     } else {
@@ -541,28 +563,61 @@ pub(crate) fn float_encoding(simple: &SimpleType) -> Result<Encoding> {
 mod tests {
     use super::*;
 
-    /// Each UiNode the menu offers has its pins, and a name of its own: a
-    /// value type the graph format cannot declare is not offered.
+    /// Each UiNode the menu offers has its pins, an id and a name of its
+    /// own: a value type the graph format cannot declare is not offered.
     #[test]
-    fn each_graph_ui_node_has_its_pins_and_a_name_of_its_own() {
-        let nodes = graph_ui_nodes();
-        let mut names: Vec<&str> = nodes.iter().map(|(name, _)| name.as_str()).collect();
-        for (name, kind) in &nodes {
-            let interface = kind.own_interface().unwrap();
-            assert!(interface.is_ok(), "{name}");
+    fn each_own_ui_node_has_its_pins_and_an_id_and_a_name_of_its_own() {
+        let entries = own_ui_node_entries();
+        for entry in entries {
+            let interface = entry.kind.own_interface().unwrap();
+            assert!(interface.is_ok(), "{}", entry.name);
+            assert_eq!(
+                own_ui_node(&entry.id).map(|found| &found.kind),
+                Some(&entry.kind)
+            );
         }
-        for name in [
-            "Number",
-            "Number Input",
-            "Image Input",
-            "Time Input",
-            "Image Output",
+        for id in [
+            "value.number",
+            "input.number",
+            "input.image",
+            "input.current_time",
+            "output.image",
         ] {
-            assert!(names.contains(&name), "{name}");
+            assert!(own_ui_node(id).is_some(), "{id}");
         }
-        let count = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), count);
+        let mut names: Vec<&str> = entries.iter().map(|entry| entry.name.as_str()).collect();
+        let mut ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
+        let count = entries.len();
+        for listed in [&mut names, &mut ids] {
+            listed.sort_unstable();
+            listed.dedup();
+            assert_eq!(listed.len(), count);
+        }
+    }
+
+    /// Converting a Value to an Input and back keeps its variable, so the
+    /// preview keeps the value it holds.
+    #[test]
+    fn a_value_converted_to_an_input_reads_the_same_variable() {
+        let Some(UiNodeKind::Value(value)) = own_ui_node("value.number").map(|entry| &entry.kind)
+        else {
+            panic!("a Number Value is offered");
+        };
+        let Some(UiNodeKind::Input(input)) = UiNodeKind::Value(value.clone()).to_input(&[]) else {
+            panic!("a Value converts to an Input");
+        };
+        assert_eq!(input.default_variable("n"), value.variable("n"));
+    }
+
+    /// Each conversion goes one way only: an Input is no Value to make an
+    /// Input of, nor a Value an Input to make a Value of.
+    #[test]
+    fn each_conversion_goes_one_way() {
+        let value = &own_ui_node("value.number").unwrap().kind;
+        let input = &own_ui_node("input.number").unwrap().kind;
+        assert!(value.to_local_value().is_none());
+        assert!(input.to_input(&[]).is_none());
+        assert!(value.to_input(&[]).is_some());
+        assert!(input.to_local_value().is_some());
     }
 }

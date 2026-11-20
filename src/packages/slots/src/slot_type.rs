@@ -685,7 +685,7 @@ impl fmt::Display for SlotType {
         let (optional, described) = match self {
             SlotType::Simple(simple) => {
                 let wrappers = simple.wrappers();
-                let mut element = format!("{:?}", simple.kind());
+                let mut element = simple.kind().label().to_owned();
                 if wrappers.with_alpha {
                     element += " with alpha";
                 }
@@ -1001,6 +1001,51 @@ impl TypeKind {
             TypeKind::IntVector4 => "Integer Vector 4",
             TypeKind::Matrix3 => "Matrix 3",
             TypeKind::Matrix4 => "Matrix 4",
+        }
+    }
+
+    /// What a saved document or a script names it by: "number",
+    /// "position_2d". Stable, unlike [`Self::label`].
+    pub fn id(&self) -> &'static str {
+        match self {
+            TypeKind::Number => "number",
+            TypeKind::Integer => "integer",
+            TypeKind::Normalized => "normalized",
+            TypeKind::SignedNormalized => "signed_normalized",
+            TypeKind::Bool => "bool",
+            TypeKind::Text => "text",
+            TypeKind::RichText => "rich_text",
+            TypeKind::Path => "path",
+            TypeKind::Enum => "enum",
+            TypeKind::Event => "event",
+            TypeKind::SdrColor => "sdr_color",
+            TypeKind::Color => "color",
+            TypeKind::Angle => "angle",
+            TypeKind::Phase => "phase",
+            TypeKind::Length => "length",
+            TypeKind::Position2D => "position_2d",
+            TypeKind::Position3D => "position_3d",
+            TypeKind::Displacement2D => "displacement_2d",
+            TypeKind::Direction2D => "direction_2d",
+            TypeKind::Direction3D => "direction_3d",
+            TypeKind::Rotation2D => "rotation_2d",
+            TypeKind::Frequency => "frequency",
+            TypeKind::Size2D => "size_2d",
+            TypeKind::ImageSize => "image_size",
+            TypeKind::ImageEncoding => "image_encoding",
+            TypeKind::TimePoint => "time_point",
+            TypeKind::Duration => "duration",
+            TypeKind::Date => "date",
+            TypeKind::Depth => "depth",
+            TypeKind::RelativeDepth => "relative_depth",
+            TypeKind::Vector2 => "vector_2",
+            TypeKind::Vector3 => "vector_3",
+            TypeKind::Vector4 => "vector_4",
+            TypeKind::IntVector2 => "integer_vector_2",
+            TypeKind::IntVector3 => "integer_vector_3",
+            TypeKind::IntVector4 => "integer_vector_4",
+            TypeKind::Matrix3 => "matrix_3",
+            TypeKind::Matrix4 => "matrix_4",
         }
     }
 

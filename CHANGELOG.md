@@ -31,6 +31,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
 - **Several scenes per project**, and scenes to share as files.
+- **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
@@ -137,6 +138,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Wires convert what they carry: an integer plugs into a number input, and where a plug can be read several ways (round or floor, remap a 0-1 value onto a range, clamp or wrap into the input's range, drop alpha or composite it over a colour, tonemap an HDR image into an SDR input) a badge near the input shows the wire's choice
 - ✨ The Inspector: select a wire to change how it converts, or a node to edit its unwired values and the scenes it uses
 - 🤏 Dragging a wire highlights only the inputs it can plug into
+- ✨ Build your own scenes: add Input and Output nodes to a scene, then place it in any other scene of the project, where its inputs become pins you can wire or set
+- 🟦 Value nodes (Number, Color...): a value local to a scene, changed in the Inspector without recompiling anything
+- 🟦 Time Input, Date Input and Render Size Input: a scene reads the time, date or size of the scene placing it, or of the preview; when placed, these show as dimmed pins you can wire to override them
+- ✨ Convert a Value into an Input of its scene, and back, from its right-click menu: its value and wires are kept
+- ✨ The preview shows what your scene outputs (pick which Output when it has several); "Preview this node" in a node's right-click menu shows an intermediate result, "Preview the output" goes back
+- ✨ A scene of yours with Number Inputs and a Bool Output can be the condition Filter keeps rows by
 - 🐛 The images an ISF shader reads, and passes it hands to each other, are no longer converted to 16-bit floats on the way: they arrive as they are, at no cost
 - 🐛 A 3D model's normal maps, and the colours of its smaller mip levels, are read as what they are: an opaque material's labels no longer turn black in the distance
 - 🐛 A 3D model's environment image (a JPEG or a PNG) lights it with its real colours instead of washed-out ones

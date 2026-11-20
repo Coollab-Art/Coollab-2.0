@@ -4,7 +4,7 @@
 //! design is still to come (`208-Project Assets.md`).
 
 use crate::command::CommandQueue;
-use crate::command::commands::{Placing, asset, project, scene, table};
+use crate::command::commands::{Placing, SceneToRun, asset, project, scene, table};
 use crate::command_button::command_button;
 use crate::document::{AssetFile, Document, SceneId, SceneInProject};
 use crate::project::Origins;
@@ -126,9 +126,11 @@ fn show_entry(
         if let Some(person) = refreshed_by {
             hover += &format!("\nIts file was last changed by {person}");
         }
-        ui.dnd_drag_source(id, Placing::Scene(scene), |ui| ui.label(name))
-            .response
-            .on_hover_text(hover);
+        ui.dnd_drag_source(id, Placing::Scene(SceneToRun::Scene(scene)), |ui| {
+            ui.label(name)
+        })
+        .response
+        .on_hover_text(hover);
         let missing = document
             .assets_of(scene)
             .into_iter()

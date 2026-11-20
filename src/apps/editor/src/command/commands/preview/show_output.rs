@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::node_graph::output_nodes;
+use crate::node_graph::output_ui_nodes;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use slots::SlotId;
@@ -34,7 +34,7 @@ impl Command for ShowOutput {
         let outputs = ctx
             .node_graph
             .shown_graph(ctx.document)
-            .map(output_nodes)
+            .map(output_ui_nodes)
             .unwrap_or_default();
         match outputs.iter().any(|shown| shown.id.as_str() == output) {
             true => Availability::Available,

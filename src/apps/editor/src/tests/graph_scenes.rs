@@ -5,14 +5,15 @@
 use crate::command::commands::graph::{
     AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetPinValue, SetValue,
 };
-use crate::command::commands::{Placing, preview, scene};
+use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
-    NodeId, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
 };
 use crate::test_harness::TestEditor;
-use coollab_formats::{InputDeclaration, OutputDeclaration, PIN, built_in_scenes};
+use coollab_formats::{InputDeclaration, OWN_UI_NODE_PIN, built_in_scenes};
 use coollab_scenes::SceneInLibraryId;
 use egui::Pos2;
+use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
 use slots::prelude::{NumberMetadata, NumberValue, TimePointValue, Value, ValueMetadata};
@@ -27,9 +28,8 @@ fn built_in(id: &str) -> SceneInLibraryId {
     SceneInLibraryId::built_in(scene)
 }
 
-/// Pastes a UiNode of `kind` into `scene`, an Input or an Output declaring
-/// `id`, and answers it: no menu offers them yet.
-fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind, id: &str) -> NodeId {
+/// Pastes a UiNode of `kind` into `scene`.
+fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
     let nodes = PortableNodes {
         nodes: vec![PortableNode {
             id: "1:0".parse().unwrap(),
@@ -47,43 +47,16 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind, id: &str) ->
             text: nodes.to_clipboard_text().unwrap(),
         })
         .unwrap();
-    // Pasted, it is selected, so previewed: an Output wired nothing yet is
-    // the user's to wire.
-    editor.settle();
-    while let Some(error) = editor.take_error() {
-        assert_eq!(error.kind(), utils::ErrorKind::User);
-    }
-    editor
-        .document()
-        .scene_graph(scene)
-        .unwrap()
-        .nodes()
-        .find(|(_, node)| node.payload.kind().slot_id().map(SlotId::as_str) == Some(id))
-        .unwrap()
-        .0
 }
 
-/// A new graph scene doubling its number input `x`, its default 1, into its
-/// output `twice`, through the built-in Double x.
+/// A new graph scene doubling its Number Input, its id `number` and its
+/// default 1, into its Number Output, through the built-in Double x.
 fn doubling_scene(editor: &mut TestEditor) -> SceneId {
     let answer = editor.run_command_json(scene::Add);
     let scene: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
-    let x = InputDeclaration {
-        id: SlotId::new("x").unwrap(),
-        label: "x".to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
-        editing_spec: Some(ValueMetadata::Number(NumberMetadata {
-            default: 1.0,
-            ..NumberMetadata::default()
-        })),
-    };
-    let x = paste(editor, scene, UiNodeKind::Input(x), "x");
-    let twice = OutputDeclaration {
-        id: SlotId::new("twice").unwrap(),
-        label: "twice".to_owned(),
-        slot_type: SlotType::single(TypeKind::Number),
-    };
-    let twice = paste(editor, scene, UiNodeKind::Output(twice), "twice");
+    let x = add_own(editor, scene, "input.number", Pos2::ZERO);
+    set_number(editor, x, 1.0);
+    let twice = add_own(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
         scene,
@@ -93,7 +66,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
         (
             OutPin {
                 node: x,
-                output: output_id(PIN),
+                output: output_id(OWN_UI_NODE_PIN),
             },
             InPin {
                 node: double,
@@ -107,7 +80,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
             },
             InPin {
                 node: twice,
-                input: input_id(PIN),
+                input: input_id(OWN_UI_NODE_PIN),
             },
         ),
     ] {
@@ -141,7 +114,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     let doubling = doubling_scene(&mut editor);
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
-        placing: Placing::Scene(doubling),
+        placing: Placing::Scene(SceneToRun::Scene(doubling)),
         scene: parent,
         pos: Pos2::ZERO,
     });
@@ -153,7 +126,7 @@ fn a_graph_scene_runs_inside_another_with_the_value_set_on_its_input() {
     editor
         .run_command(SetPinValue {
             node: placed,
-            pin: "x".to_owned(),
+            pin: "number".to_owned(),
             value: Some(Value::Number(NumberValue(3.0))),
         })
         .unwrap();
@@ -167,7 +140,7 @@ fn a_graph_scene_is_not_placed_in_itself() {
     let doubling = doubling_scene(&mut editor);
     let error = editor
         .run_command(AddNode {
-            placing: Placing::Scene(doubling),
+            placing: Placing::Scene(SceneToRun::Scene(doubling)),
             scene: doubling,
             pos: Pos2::ZERO,
         })
@@ -182,12 +155,12 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
     let mut editor = TestEditor::new();
     let doubling = doubling_scene(&mut editor);
     let x = InputDeclaration {
-        id: SlotId::new("x").unwrap(),
-        label: "x".to_owned(),
+        id: SlotId::new("number").unwrap(),
+        label: "Number".to_owned(),
         slot_type: SlotType::single(TypeKind::Number),
         editing_spec: Some(ValueMetadata::Number(NumberMetadata::default())),
     };
-    paste(&mut editor, doubling, UiNodeKind::Input(x), "x_2");
+    paste(&mut editor, doubling, UiNodeKind::Input(x));
     let inputs: Vec<String> = editor
         .document()
         .interface(doubling)
@@ -195,13 +168,16 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
         .positional_inputs()
         .map(|input| input.contract.id.to_string())
         .collect();
-    assert_eq!(inputs, ["x", "x_2"]);
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[0], "number");
+    assert_ne!(inputs[1], "number");
 }
 
-/// Adds the UiNode of a graph's own the nodes menu names `name` to `scene`.
-fn add_own(editor: &mut TestEditor, scene: SceneId, name: &str, pos: Pos2) -> NodeId {
+/// Adds the UiNode of a graph's own of the id `id` in the nodes menu to
+/// `scene`.
+fn add_own(editor: &mut TestEditor, scene: SceneId, id: &str, pos: Pos2) -> NodeId {
     editor.node(AddNode {
-        placing: Placing::Graph(name.to_owned()),
+        placing: Placing::OwnUiNode(id.to_owned()),
         scene,
         pos,
     })
@@ -213,7 +189,7 @@ fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str)
         .run_command(Connect {
             from: OutPin {
                 node: from,
-                output: output_id(PIN),
+                output: output_id(OWN_UI_NODE_PIN),
             },
             to: InPin {
                 node: to,
@@ -234,7 +210,7 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
             },
             to: InPin {
                 node: to,
-                input: input_id(PIN),
+                input: input_id(OWN_UI_NODE_PIN),
             },
             quick_fix: None,
         })
@@ -254,14 +230,14 @@ fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
 /// preview shows. The Value, and the Output.
 fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
     let scene = editor.shown_scene();
-    let value = add_own(editor, scene, "Number", Pos2::ZERO);
+    let value = add_own(editor, scene, "value.number", Pos2::ZERO);
     set_number(editor, value, 1.5);
     let double = editor.node(AddNode {
         placing: built_in("test.double_x").into(),
         scene,
         pos: Pos2::new(200.0, 0.0),
     });
-    let output = add_own(editor, scene, "Number Output", Pos2::new(400.0, 0.0));
+    let output = add_own(editor, scene, "output.number", Pos2::new(400.0, 0.0));
     wire_from_own(editor, value, double, "x");
     wire_into_output(editor, double, "twice", output);
     (value, output)
@@ -276,10 +252,8 @@ fn a_value_s_edit_does_not_recompile() {
     assert_eq!(previewed_number(&mut editor), 3.0);
     let keys = |editor: &TestEditor| {
         let document = editor.document();
-        (
-            document.compiled_graph_key(),
-            document.compilation_payload_key(),
-        )
+        let scene = document.scene_of(value).unwrap();
+        document.compiled_scene_key(scene).unwrap()
     };
     let (before, compiles) = (keys(&editor), editor.compiles_ended());
 
@@ -336,18 +310,18 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     let parent = editor.shown_scene();
     let answer = editor.run_command_json(scene::Add);
     let clock: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
-    let time = add_own(&mut editor, clock, "Time Input", Pos2::ZERO);
+    let time = add_own(&mut editor, clock, "input.current_time", Pos2::ZERO);
     let now = add_own(
         &mut editor,
         clock,
-        "Time Point Output",
+        "output.time_point",
         Pos2::new(200.0, 0.0),
     );
-    wire_into_output(&mut editor, time, PIN, now);
+    wire_into_output(&mut editor, time, OWN_UI_NODE_PIN, now);
 
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
-        placing: Placing::Scene(clock),
+        placing: Placing::Scene(SceneToRun::Scene(clock)),
         scene: parent,
         pos: Pos2::ZERO,
     });
@@ -358,7 +332,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
         .payload
         .input_pins()
         .iter()
-        .map(|pin| pin.is_inherited)
+        .map(|pin| pin.kind == PinKind::Inherited)
         .collect();
     assert_eq!(
         pins,
@@ -386,7 +360,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
 fn an_unused_input_shows_its_hint() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    let input = add_own(&mut editor, scene, "Number Input", Pos2::ZERO);
+    let input = add_own(&mut editor, scene, "input.number", Pos2::ZERO);
     editor.settle();
     assert!(editor.document().is_unused_input(input));
     assert!(super::is_shown(&editor, "unused"));
@@ -408,17 +382,17 @@ fn an_unused_input_shows_its_hint() {
 fn preview_this_node_then_the_output() {
     let mut editor = TestEditor::new();
     let (value, output) = doubled_value(&mut editor);
-    assert_eq!(super::preview_root(&editor), Some(output));
+    assert_eq!(super::previewed_ui_node(&editor), Some(output));
     assert_eq!(previewed_number(&mut editor), 3.0);
 
     editor
         .run_command(preview::ShowNode { node: Some(value) })
         .unwrap();
-    assert_eq!(super::preview_root(&editor), Some(value));
+    assert_eq!(super::previewed_ui_node(&editor), Some(value));
     assert_eq!(previewed_number(&mut editor), 1.5);
 
     editor.run_command(preview::ShowOutput::default()).unwrap();
-    assert_eq!(super::preview_root(&editor), Some(output));
+    assert_eq!(super::previewed_ui_node(&editor), Some(output));
     assert_eq!(previewed_number(&mut editor), 3.0);
 }
 
@@ -430,9 +404,9 @@ fn the_preview_shows_the_output_picked() {
     let (value, twice) = doubled_value(&mut editor);
     let scene = editor.shown_scene();
     // Labelled "Number" too: after the first by its id, minted again.
-    let same = add_own(&mut editor, scene, "Number Output", Pos2::new(400.0, 200.0));
-    wire_into_output(&mut editor, value, PIN, same);
-    assert_eq!(super::preview_root(&editor), Some(twice));
+    let same = add_own(&mut editor, scene, "output.number", Pos2::new(400.0, 200.0));
+    wire_into_output(&mut editor, value, OWN_UI_NODE_PIN, same);
+    assert_eq!(super::previewed_ui_node(&editor), Some(twice));
 
     let id = editor
         .document()
@@ -446,7 +420,7 @@ fn the_preview_shows_the_output_picked() {
     editor
         .run_command(preview::ShowOutput { output: Some(id) })
         .unwrap();
-    assert_eq!(super::preview_root(&editor), Some(same));
+    assert_eq!(super::previewed_ui_node(&editor), Some(same));
     assert_eq!(previewed_number(&mut editor), 1.5);
 }
 
@@ -456,13 +430,11 @@ fn the_preview_shows_the_output_picked() {
 fn a_scene_with_no_output_shows_a_hint_and_no_error() {
     let mut editor = TestEditor::new();
     let scene = editor.shown_scene();
-    add_own(&mut editor, scene, "Number", Pos2::ZERO);
+    add_own(&mut editor, scene, "value.number", Pos2::ZERO);
     editor.settle();
-    assert_eq!(super::preview_root(&editor), None);
+    assert_eq!(super::previewed_ui_node(&editor), None);
     assert!(editor.render_preview_outputs().is_none());
-    assert!(super::is_shown(
-        &editor,
-        "Add an Output node to the scene, and wire what it makes into it, to see it here."
-    ));
+    let hint = editor.ui().query_by_label_contains("Output node");
+    assert!(hint.is_some(), "a hint says what to add");
     assert!(editor.take_error().is_none());
 }

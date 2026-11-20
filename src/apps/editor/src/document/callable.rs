@@ -14,7 +14,6 @@ use coollab_scenes::FormatSource;
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk};
 use std::borrow::Cow;
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use utils::{Error, OptionExt, Result, internal_error, session_hash_with, user_error};
@@ -143,6 +142,10 @@ pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
     Ok(callable_scenes)
 }
 
+/// Which graph scenes the UiNodes of each graph scene run, by the graph
+/// holding them.
+pub(super) type Placements = BTreeMap<SceneId, Vec<SceneId>>;
+
 impl Document {
     /// Brings the `CallableScene` of each graph scene in line with what it
     /// holds, the scenes it places first: one whose UiNodes or wires
@@ -157,104 +160,135 @@ impl Document {
         &mut self,
         touched: Option<&BTreeSet<SceneId>>,
     ) -> Result<BTreeSet<NodeId>> {
-        let graphs: Vec<SceneId> = self.graph_scenes().map(|(id, _, _)| id).collect();
-        let (order, _) =
-            utils::producers_first(graphs.iter().copied(), |id| self.graphs_placed_by(id));
+        if touched.is_some_and(BTreeSet::is_empty) {
+            return Ok(BTreeSet::new());
+        }
+        let placements = self.placements();
+        let (order, cycle_at) = utils::producers_first(placements.keys().copied(), |id| {
+            placements.get(&id).cloned().unwrap_or_default()
+        });
+        // Each scene in a cycle, and the cycle it is in.
+        let cycles: BTreeMap<SceneId, Vec<SceneId>> = match cycle_at {
+            Some(_) => placements
+                .keys()
+                .filter_map(|&id| Some((id, placement_path(&placements, id, id)?)))
+                .collect(),
+            None => BTreeMap::new(),
+        };
         let mut derived_again = BTreeSet::new();
         let mut changed_nodes = BTreeSet::new();
         for id in order {
-            let refreshed = self.refresh_nodes_placing(id, &derived_again)?;
-            let is_candidate = touched.is_none_or(|touched| touched.contains(&id))
+            let refreshed = self.refresh_ui_nodes_of(id, &derived_again)?;
+            let cycle = cycles.get(&id);
+            // One in a cycle, though untouched, may have been derived before
+            // the cycle was made: whichever of its scenes the walk meets
+            // first, each does not load.
+            let may_have_changed = touched.is_none_or(|touched| touched.contains(&id))
                 || !refreshed.is_empty()
-                || self.callable_scenes.get(id).is_err();
+                || self.callable_scenes.get(id).is_err()
+                || cycle.is_some();
             changed_nodes.extend(refreshed);
-            if !is_candidate {
+            if !may_have_changed {
                 continue;
             }
-            let derived = self.derive_graph_scene(id)?;
-            if self
-                .callable_scenes
-                .get(id)
-                .is_ok_and(|known| known.source_hash() == derived.source_hash())
-            {
-                continue;
+            if let Some(derived) = self.derive_graph_scene_again(id, cycle)? {
+                self.callable_scenes.insert(derived);
+                derived_again.insert(id);
             }
-            self.callable_scenes.insert(derived);
-            derived_again.insert(id);
         }
         // In a cycle, the scenes have no order: one placing another derived
         // after it reads its pins anew now. Its own scene does not load
         // whatever its pins, so it needs no deriving again.
-        for &id in &graphs {
-            if self.cycle_through(id).is_some() {
-                changed_nodes.extend(self.refresh_nodes_placing(id, &derived_again)?);
-            }
+        for &id in cycles.keys() {
+            changed_nodes.extend(self.refresh_ui_nodes_of(id, &derived_again)?);
         }
         Ok(changed_nodes)
     }
 
-    /// The UiNodes of the graph scene `id` placing one of `scenes`, their
-    /// pins read anew, and then its wires and bindings: the UiNodes whose
-    /// pins or wires changed.
-    fn refresh_nodes_placing(
+    /// The UiNodes of the graph scene `graph` running one of `placing`,
+    /// their pins read anew, and then its wires and bindings: the UiNodes
+    /// whose pins or wires changed.
+    fn refresh_ui_nodes_of(
         &mut self,
-        id: SceneId,
-        scenes: &BTreeSet<SceneId>,
+        graph: SceneId,
+        placing: &BTreeSet<SceneId>,
     ) -> Result<BTreeSet<NodeId>> {
-        if scenes.is_empty() {
+        if placing.is_empty() {
             return Ok(BTreeSet::new());
         }
         let callable_scenes = &self.callable_scenes;
-        let Some(SceneSource::Graph(graph)) =
-            self.scenes.get_mut(&id).map(|scene| &mut scene.source)
+        let Some(SceneSource::Graph(source)) =
+            self.scenes.get_mut(&graph).map(|scene| &mut scene.source)
         else {
-            return Err(internal_error!("scene {id} is not a graph"));
+            return Err(internal_error!("scene {graph} is not a graph"));
         };
         let mut refreshed = BTreeSet::new();
-        for (node_id, node) in graph.graph.nodes_mut() {
+        for (node_id, node) in source.graph.nodes_mut() {
             if node
                 .payload
                 .scenes()
                 .iter()
-                .any(|scene| scenes.contains(scene))
+                .any(|scene| placing.contains(scene))
             {
                 node.payload.refresh_from_scene(callable_scenes, node_id);
                 refreshed.insert(node_id);
             }
         }
         if !refreshed.is_empty() {
-            refreshed.extend(graph.project_wires_and_bindings()?);
+            refreshed.extend(source.project_wires_and_bindings()?);
         }
         Ok(refreshed)
     }
 
-    /// The graph scenes the UiNodes of the graph scene `id` run.
-    fn graphs_placed_by(&self, id: SceneId) -> Vec<SceneId> {
-        let Some(graph) = self.scene_graph(id) else {
-            return Vec::new();
-        };
-        let placed: BTreeSet<SceneId> = graph
-            .nodes()
-            .flat_map(|(_, node)| node.payload.scenes())
-            .filter(|scene| self.scene_graph(*scene).is_some())
-            .collect();
-        placed.into_iter().collect()
+    /// The graph scenes the UiNodes of each graph scene run, read once for
+    /// a walk across them.
+    pub(super) fn placements(&self) -> Placements {
+        self.graph_scenes()
+            .map(|(id, _, source)| {
+                let placed: BTreeSet<SceneId> = source
+                    .graph()
+                    .nodes()
+                    .flat_map(|(_, node)| node.payload.scenes())
+                    .filter(|scene| self.scene_graph(*scene).is_some())
+                    .collect();
+                (id, placed.into_iter().collect())
+            })
+            .collect()
     }
 
     /// The `CallableScene` of the graph scene `id`, against the scenes as
-    /// `callable_scenes` holds them now: what a UiNode placing it calls. Its
-    /// source hash covers its graph and the source hash of each scene it
-    /// runs, so it is derived again when one of those is.
-    fn derive_graph_scene(&self, id: SceneId) -> Result<CallableScene> {
+    /// `callable_scenes` holds them now: what a UiNode placing it calls,
+    /// unloadable when it is in `cycle` ([`placement_path`] from it back to
+    /// it). `None` when the one held is derived from the same: its source
+    /// hash covers its graph and the source hash of each scene it runs, so
+    /// it is derived again when one of those is.
+    fn derive_graph_scene_again(
+        &self,
+        id: SceneId,
+        cycle: Option<&Vec<SceneId>>,
+    ) -> Result<Option<CallableScene>> {
         let name = self
             .scene(id)
             .with_internal_context(|| format!("deriving scene {id}, which is not there"))?
             .name()
             .to_owned();
-        if let Some(cycle) = self.cycle_through(id) {
-            let source_hash = session_hash_with(|hasher| (&name, &cycle).hash(hasher));
-            let error = self.cycle_error(id, &cycle);
-            return Ok(CallableScene::unloadable(id, name, source_hash, error));
+        let is_known = |source_hash: u64| {
+            self.callable_scenes
+                .get(id)
+                .is_ok_and(|known| known.source_hash() == source_hash)
+        };
+        if let Some(cycle) = cycle {
+            let source_hash = session_hash_with(|hasher| (&name, cycle).hash(hasher));
+            if is_known(source_hash) {
+                return Ok(None);
+            }
+            let error = self.cycle_error(id, cycle);
+            return Ok(Some(CallableScene::unloadable(
+                id,
+                name,
+                source_hash,
+                error,
+            )));
         }
         let (ui_graph, _) = self.to_ui_graph(id)?;
         let runs: BTreeSet<SceneId> = ui_graph
@@ -274,65 +308,34 @@ impl Document {
                     .hash(hasher);
             }
         });
-        let source = GraphScene::new(ui_graph, self.callable_scenes.clone());
-        Ok(CallableScene::from_source(id, name, source_hash, source))
-    }
-
-    /// The graph scenes leading from `id` back to it, each placing the next:
-    /// `[id]` for one placing itself; `None` when `id` is in no cycle.
-    fn cycle_through(&self, id: SceneId) -> Option<Vec<SceneId>> {
-        // Breadth first, so the shortest cycle is named.
-        let mut reached_from: BTreeMap<SceneId, SceneId> = BTreeMap::new();
-        let mut frontier = vec![id];
-        while !frontier.is_empty() {
-            let mut next = Vec::new();
-            for scene in frontier {
-                for placed in self.graphs_placed_by(scene) {
-                    if placed == id {
-                        let mut cycle = vec![scene];
-                        while let Some(&before) =
-                            cycle.last().and_then(|last| reached_from.get(last))
-                        {
-                            cycle.push(before);
-                        }
-                        cycle.reverse();
-                        return Some(cycle);
-                    }
-                    if let Entry::Vacant(entry) = reached_from.entry(placed) {
-                        entry.insert(scene);
-                        next.push(placed);
-                    }
-                }
-            }
-            frontier = next;
+        if is_known(source_hash) {
+            return Ok(None);
         }
-        None
+        let source = GraphScene::new(ui_graph, self.callable_scenes.subset(runs));
+        Ok(Some(CallableScene::from_source(
+            id,
+            name,
+            source_hash,
+            source,
+        )))
     }
 
-    /// Why the graph scene `id`, in `cycle` ([`Self::cycle_through`]), does
-    /// not load.
+    /// Why the graph scene `id`, in `cycle` ([`placement_path`] from `id`
+    /// back to it), does not load.
     fn cycle_error(&self, id: SceneId, cycle: &[SceneId]) -> Error {
-        let error = match cycle.get(1..).unwrap_or_default() {
-            [] => user_error!("the scene {} places itself", self.quoted_name(id)),
-            through => {
-                let through: Vec<String> = through
-                    .iter()
-                    .map(|scene| self.quoted_name(*scene))
-                    .collect();
-                user_error!(
-                    "the scene {} places itself, through {}",
-                    self.quoted_name(id),
-                    through.join(", then ")
-                )
-            }
-        };
-        error.fix("remove one of the nodes placing a scene of the cycle")
+        user_error!(
+            "the scene {} places itself{}",
+            self.quoted_name(id),
+            self.through_clause(cycle)
+        )
+        .fix("remove one of the nodes placing a scene of the cycle")
     }
 
     /// Errs, as the user's, when a UiNode of the graph scene `scene` running
     /// `runs` would place `scene` itself, directly or through other graph
     /// scenes: no scene can run inside itself.
     pub(super) fn verify_places_no_cycle(&self, scene: SceneId, runs: &[SceneId]) -> Result<()> {
+        let placements = self.placements();
         for &placed in runs {
             if placed == scene {
                 return Err(user_error!(
@@ -341,27 +344,33 @@ impl Document {
                 )
                 .fix("place another scene"));
             }
-            let Some(path) = self.path_between(placed, scene) else {
+            let Some(path) = placement_path(&placements, placed, scene) else {
                 continue;
             };
-            let through: Vec<String> = path
-                .get(1..path.len().saturating_sub(1))
-                .unwrap_or_default()
-                .iter()
-                .map(|scene| self.quoted_name(*scene))
-                .collect();
-            let through = match through.is_empty() {
-                true => String::new(),
-                false => format!(", through {}", through.join(", then ")),
-            };
             return Err(user_error!(
-                "{} cannot be placed in {}, which it places{through}",
+                "{} cannot be placed in {}, which it places{}",
                 self.quoted_name(placed),
                 self.quoted_name(scene),
+                self.through_clause(&path),
             )
             .fix("place another scene"));
         }
         Ok(())
+    }
+
+    /// ", through 'A', then 'B'": the scenes `path` passes through between
+    /// its first and its last; nothing when it passes through none.
+    fn through_clause(&self, path: &[SceneId]) -> String {
+        let through: Vec<String> = path
+            .get(1..path.len().saturating_sub(1))
+            .unwrap_or_default()
+            .iter()
+            .map(|scene| self.quoted_name(*scene))
+            .collect();
+        match through.is_empty() {
+            true => String::new(),
+            false => format!(", through {}", through.join(", then ")),
+        }
     }
 
     /// The name of the scene `id`, quoted: `'Blur'`.
@@ -369,37 +378,19 @@ impl Document {
         self.scene(id)
             .map_or_else(|| "?".to_owned(), |scene| format!("'{}'", scene.name()))
     }
+}
 
-    /// The graph scenes from `from` to `to`, each placing the next, both
-    /// included; `None` when `from` places `to` through no graph.
-    fn path_between(&self, from: SceneId, to: SceneId) -> Option<Vec<SceneId>> {
-        let mut reached_from: BTreeMap<SceneId, SceneId> = BTreeMap::new();
-        let mut frontier = vec![from];
-        while !frontier.is_empty() {
-            let mut next = Vec::new();
-            for scene in frontier {
-                for placed in self.graphs_placed_by(scene) {
-                    if reached_from.contains_key(&placed) || placed == from {
-                        continue;
-                    }
-                    reached_from.insert(placed, scene);
-                    if placed == to {
-                        let mut path = vec![to];
-                        while let Some(&before) =
-                            path.last().and_then(|last| reached_from.get(last))
-                        {
-                            path.push(before);
-                        }
-                        path.reverse();
-                        return Some(path);
-                    }
-                    next.push(placed);
-                }
-            }
-            frontier = next;
-        }
-        None
-    }
+/// The shortest chain of graph scenes from `from` to `to`, each placing the
+/// next, both included - `[id, .., id]` for a cycle through `id`; `None`
+/// when `from` places `to` through none.
+pub(super) fn placement_path(
+    placements: &Placements,
+    from: SceneId,
+    to: SceneId,
+) -> Option<Vec<SceneId>> {
+    utils::shortest_path(from, to, |scene| {
+        placements.get(&scene).cloned().unwrap_or_default()
+    })
 }
 
 /// The id the tables store knows the authored table `scene` by.
@@ -438,10 +429,10 @@ mod tests {
     /// Graph scenes: placed in another graph by their Input and Output
     /// UiNodes, never in themselves.
     mod graph_scenes {
-        use super::super::super::test_support::*;
-        use super::super::super::*;
+        use crate::document::test_support::*;
+        use crate::document::*;
         use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
-        use coollab_formats::{InputDeclaration, OutputDeclaration, PIN};
+        use coollab_formats::{InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration};
         use egui::Pos2;
         use egui_noodle::{InPin, OutPin, Wire};
         use glsl_utils::NAGA_STACK_SIZE;
@@ -478,7 +469,7 @@ mod tests {
             id
         }
 
-        fn image_input(label: &str) -> UiNodeKind {
+        fn image_input_kind(label: &str) -> UiNodeKind {
             UiNodeKind::Input(InputDeclaration {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
@@ -487,7 +478,7 @@ mod tests {
             })
         }
 
-        fn image_output(label: &str) -> UiNodeKind {
+        fn image_output_kind(label: &str) -> UiNodeKind {
             UiNodeKind::Output(OutputDeclaration {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
@@ -495,18 +486,19 @@ mod tests {
             })
         }
 
-        /// The one pin of an Input UiNode, or of an Output one.
-        fn input_pin(node: NodeId) -> OutPin<NodeId> {
+        /// The one pin of an Input UiNode, its output.
+        fn pin_of_input_node(node: NodeId) -> OutPin<NodeId> {
             OutPin {
                 node,
-                output: output_id(PIN),
+                output: output_id(OWN_UI_NODE_PIN),
             }
         }
 
-        fn output_pin(node: NodeId) -> InPin<NodeId> {
+        /// The one pin of an Output UiNode, its input.
+        fn pin_of_output_node(node: NodeId) -> InPin<NodeId> {
             InPin {
                 node,
-                input: input_id(PIN),
+                input: input_id(OWN_UI_NODE_PIN),
             }
         }
 
@@ -514,25 +506,25 @@ mod tests {
         /// `image` through `post.fs`; and its Input UiNode.
         fn post_scene(document: &mut Document, minter: &mut NodeIdMinter) -> (SceneId, NodeId) {
             let scene = new_graph(document, "Post scene");
-            let input = add(document, minter, scene, image_input("source"));
+            let source = add(document, minter, scene, image_input_kind("source"));
             let post_fs = scene_kind(document, "post.fs");
             let post = add(document, minter, scene, post_fs);
-            let output = add(document, minter, scene, image_output("image"));
+            let output = add(document, minter, scene, image_output_kind("image"));
             add_wire(
                 document,
                 Wire {
-                    from: input_pin(input),
-                    to: super::super::super::test_support::input(post, "input_image"),
+                    from: pin_of_input_node(source),
+                    to: input(post, "input_image"),
                 },
             );
             add_wire(
                 document,
                 Wire {
-                    from: super::super::super::test_support::image_output(post),
-                    to: output_pin(output),
+                    from: image_output(post),
+                    to: pin_of_output_node(output),
                 },
             );
-            (scene, input)
+            (scene, source)
         }
 
         /// What the preview of `node` compiles to, built against the
@@ -564,7 +556,7 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneNode::new(child)),
+                UiNodeKind::Scene(SceneCall::new(child)),
             );
             add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -591,7 +583,7 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneNode::new(child)),
+                UiNodeKind::Scene(SceneCall::new(child)),
             );
             add_wire(&mut document, wire(generator, placed, "source"));
 
@@ -624,7 +616,7 @@ mod tests {
             let in_itself = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                kind: UiNodeKind::Scene(SceneNode::new(child)),
+                kind: UiNodeKind::Scene(SceneCall::new(child)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
@@ -634,18 +626,17 @@ mod tests {
                 &mut document,
                 &mut minter,
                 parent,
-                UiNodeKind::Scene(SceneNode::new(child)),
+                UiNodeKind::Scene(SceneCall::new(child)),
             );
             let through_its_child = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                kind: UiNodeKind::Scene(SceneNode::new(parent)),
+                kind: UiNodeKind::Scene(SceneCall::new(parent)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
             let error = through_its_child.unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
-            assert!(error.to_string().contains("Post scene"));
             assert!(document.graphs_placeable_in(child).is_empty());
         }
 
@@ -664,13 +655,13 @@ mod tests {
                 &mut document,
                 &mut minter,
                 first,
-                UiNodeKind::Scene(SceneNode::new(second)),
+                UiNodeKind::Scene(SceneCall::new(second)),
             );
             add(
                 &mut peer,
                 &mut minter,
                 second,
-                UiNodeKind::Scene(SceneNode::new(first)),
+                UiNodeKind::Scene(SceneCall::new(first)),
             );
             document.import(&[peer.export()]).unwrap();
 

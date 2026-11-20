@@ -54,7 +54,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## From [211-Scenes and Library Copies](../../post-mortems/211-Scenes%20and%20Library%20Copies.md)
 
-- With the runtime redesign and [[Pin Semantic]]: a scene's interface (computed, never stored), placing a scene as a node in another (a called function), scene kinds beyond graphs (layers, timelines), switcher cards that are graph scenes.
+- Scene kinds beyond graphs (layers, timelines), and switcher cards that are graph scenes (graph scenes are placeable since `266-Graph Scenes.md`).
 - Promote a scene to the library and fork it back, once a library scene can be placed; the `.coollab-scene` file then also carries the scenes it instances and a thumbnail.
 - Reorder the scene tabs: scenes carry an `order`, nothing sets it but adding one.
 
@@ -90,4 +90,4 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - A Value's value is its editing spec's default (`ValueMetadata`), as an Input's default is, so the conversion between them keeps one source; but setting it needs a match per type (`spec_with_default` in the editor's `document/node.rs`), which covers only the types the Inspector edits. Step 7's `EditingSpec`, holding the default apart, removes it.
 - An Input's default edit recompiles: the default is part of the interface the graphs placing the scene declare their pins by, and a `CallableScene` has one source hash for both its interface and its compile, so a new default must derive the scene again. A hash of what compiles, apart from what the interface shows? Step 7's value store.
-- The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`single_encoding` in `ui_node_kind.rs`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]
+- The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`SimpleType::value_encoding` in `slots`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]

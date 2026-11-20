@@ -52,7 +52,8 @@ use super::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId, UiNodeKind};
 use egui_noodle::Wire;
-use slots::{Side, SlotPath, SlotType};
+use slots::prelude::ValueMetadata;
+use slots::{Side, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use utils::OptionExt;
 
@@ -230,10 +231,14 @@ pub(in crate::command) fn available_node<'a>(
     }
 }
 
-/// Replaces the UiNode `node`, or else the one selected, by the other kind
-/// of what it is (`UiNodeKind::converted`): a Value by an Input of its
-/// scene, minted an id no other of its scene has, or an Input by a Value.
-fn convert_node(ctx: &mut CommandContext, node: Option<NodeId>) -> utils::Result<()> {
+/// Replaces the UiNode `node`, or else the one selected, by what `convert`
+/// makes of its kind, given the ids its scene's inputs and outputs take:
+/// an internal error when that is nothing, which availability refuses.
+fn convert_node(
+    ctx: &mut CommandContext,
+    node: Option<NodeId>,
+    convert: impl FnOnce(&UiNodeKind, &[SlotId]) -> Option<UiNodeKind>,
+) -> utils::Result<()> {
     let id = node_or_selected(ctx, node)
         .internal_context("converting no node, which availability refuses")?;
     let scene = ctx
@@ -241,10 +246,46 @@ fn convert_node(ctx: &mut CommandContext, node: Option<NodeId>) -> utils::Result
         .scene_of(id)
         .with_internal_context(|| format!("converting node {id}, which is in no scene"))?;
     let taken = ctx.document.slot_ids_in(scene);
-    let kind = ctx
+    edit_kind(ctx, id, "converting", |kind| {
+        *kind = convert(kind, &taken)
+            .with_internal_context(|| format!("converting node {id}, which does not convert so"))?;
+        Ok(())
+    })
+}
+
+/// The UiNode `node` and the editing spec of what it gives
+/// (`UiNodeKind::editing_spec`); why a command setting it cannot run when it
+/// is gone or holds none.
+pub(in crate::command) fn available_editing_spec<'a>(
+    ctx: &'a CommandContext,
+    node: NodeId,
+) -> Result<(NodeId, &'a ValueMetadata), Availability> {
+    let (id, kind) = available_node(ctx, Some(node))?;
+    kind.editing_spec()
+        .map(|spec| (id, spec))
+        .ok_or_else(|| Availability::Unavailable {
+            reason: format!(
+                "node {id} holds no value: only a Value node, or an Input node of a value, does"
+            ),
+        })
+}
+
+/// Sets the kind of the UiNode `node` to what `edit` makes of it: what a
+/// command editing a field of a UiNode's kind does. `what` says what the
+/// command was doing, for the error of a UiNode gone.
+fn edit_kind(
+    ctx: &mut CommandContext,
+    node: NodeId,
+    what: &str,
+    edit: impl FnOnce(&mut UiNodeKind) -> utils::Result<()>,
+) -> utils::Result<()> {
+    let mut kind = ctx
         .document
-        .node(id)
-        .and_then(|node| node.payload.kind().converted(&taken))
-        .with_internal_context(|| format!("converting node {id}, which converts to nothing"))?;
-    ctx.apply(Edit::SetKind { id, kind })
+        .node(node)
+        .with_internal_context(|| format!("{what} of node {node}, which is gone"))?
+        .payload
+        .kind()
+        .clone();
+    edit(&mut kind)?;
+    ctx.apply(Edit::SetKind { id: node, kind })
 }

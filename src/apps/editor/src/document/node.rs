@@ -9,7 +9,7 @@
 use super::{NodeId, SceneId};
 use compiler::variable_id_of_unwired_pin;
 use coollab_formats::inherited_input_name;
-pub use coollab_formats::{SceneNode, UiNodeKind};
+pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
@@ -120,11 +120,20 @@ pub struct Pin<Id> {
     pub slot_type: SlotType,
     /// The slot's label, then the members leading to it: `Transform.position`.
     pub label: String,
-    /// Drawn with its members' pins under it - see [`PinAddress`].
-    pub is_split: bool,
-    /// Plays an inherited role: on Auto unless a wire overrides it - see
-    /// [`UiNode::inherited_inputs`].
-    pub is_inherited: bool,
+    pub kind: PinKind,
+}
+
+/// What a pin draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinKind {
+    /// A slot, or a member of a split one.
+    Plain,
+    /// A Bundle slot drawn with its members' pins under it - see
+    /// [`PinAddress`].
+    Split,
+    /// A slot playing an inherited role: on Auto unless a wire overrides
+    /// it - see [`UiNode::inherited_inputs`].
+    Inherited,
 }
 
 impl UiNode {
@@ -172,11 +181,9 @@ impl UiNode {
     /// an Output or a Value, or what an inherited input reads.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.kind {
-            UiNodeKind::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
+            UiNodeKind::Scene(call) => scenes.name(call.scene).unwrap_or("(missing)").to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
-            UiNodeKind::InheritedInput(input) => {
-                format!("{} Input", inherited_input_name(&input.role))
-            }
+            UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
             UiNodeKind::Output(output) => output.label.clone(),
             UiNodeKind::Value(value) => value.label.clone(),
         }
@@ -255,13 +262,9 @@ impl UiNode {
     /// UiNode of the graph's own.
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
         static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
-        match &self.kind {
-            UiNodeKind::Scene(node) => &node.picks,
-            UiNodeKind::Input(_)
-            | UiNodeKind::InheritedInput(_)
-            | UiNodeKind::Output(_)
-            | UiNodeKind::Value(_) => &NO_PICKS,
-        }
+        self.kind
+            .as_scene_call()
+            .map_or(&NO_PICKS, |call| &call.picks)
     }
 
     /// The function slots of its scene, each taking a scene picked for it;
@@ -344,9 +347,8 @@ impl UiNode {
                 id: input_id(contract.id.as_str()),
                 path: SlotPath::of_slot(contract.id.clone()),
                 slot_type: contract.slot_type(),
-                label: role.map_or_else(|| slot.label().to_owned(), inherited_input_name),
-                is_split: false,
-                is_inherited: true,
+                label: role.map_or_else(|| slot.label().to_owned(), |role| role.label().to_owned()),
+                kind: PinKind::Inherited,
             }
         }));
         pins
@@ -442,8 +444,10 @@ impl UiNode {
             path: address.path.clone(),
             slot_type,
             label: label.clone(),
-            is_split: !members.is_empty(),
-            is_inherited: false,
+            kind: match members.is_empty() {
+                true => PinKind::Plain,
+                false => PinKind::Split,
+            },
         });
         for (id, member_type) in members {
             let member = PinAddress {
@@ -546,7 +550,9 @@ pub fn spec_with_default(spec: &ValueMetadata, value: &Value) -> Result<ValueMet
             let (takes, given) = (spec.variant_name(), ValueRef::from(value).variant_name());
             return Err(match takes == given {
                 true => unsupported_error!("setting the value of a {takes} node"),
-                false => user_error!("it takes a {takes}, not a {given}"),
+                false => {
+                    user_error!("it takes a {takes}, not a {given}").fix(format!("give a {takes}"))
+                }
             });
         }
     }

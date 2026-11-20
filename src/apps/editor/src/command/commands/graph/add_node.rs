@@ -1,4 +1,4 @@
-use crate::command::commands::{Placing, placed_node, require_scene};
+use crate::command::commands::{Placing, placed_kind, require_scene};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -25,7 +25,7 @@ pub struct AddNode {
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
-        let kind = placed_node(ctx, &self.placing, self.scene)?;
+        let kind = placed_kind(ctx, &self.placing, self.scene)?;
         ctx.apply(Edit::AddNode {
             id,
             scene: self.scene,

@@ -1,55 +1,22 @@
 //! What compilation reads of the document: a graph scene, in the form
-//! `coollab-formats` compiles, and the keys that tell whether it changed.
+//! `coollab-formats` compiles, and the key that tells whether it changed.
 
 use super::{Document, NodeId, SceneId};
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use runtime::operations::UpdateRate;
 use slots::Side;
 use std::collections::BTreeMap;
-use std::hash::Hash;
-use utils::{OptionExt, Result, session_hash_with};
+use utils::{OptionExt, Result};
 
 impl Document {
-    /// What the compiled graph depends on in the UiNodes' *payloads*, which
-    /// `Graph` cannot track for us: it hands out `&mut` to a payload it knows
-    /// nothing about.
-    ///
-    /// A hash rather than a revision counter because it must cover *less* than
-    /// every UiNode edit: what was authored and which inputs are split, not
-    /// the pin values, which are blackboard variables the runtime reads -
-    /// changing one must not recompile, which would compile for nothing. Nor
-    /// which outputs are split: a member's wire is what compiles.
-    pub fn compilation_payload_key(&self) -> u64 {
-        session_hash_with(|hasher| {
-            for (id, node) in self.nodes() {
-                id.hash(hasher);
-                node.payload.kind().hash(hasher);
-                for split in node.payload.split_pins() {
-                    if split.side == Side::Input {
-                        split.path.hash(hasher);
-                    }
-                }
-            }
-            // What the UiNodes run: each format scene, and the
-            // revisions of its files, each authored table's columns, and
-            // each graph scene, its own scenes' included.
-            for (id, source_hash) in self.callable_scenes.source_hashes() {
-                id.hash(hasher);
-                source_hash.hash(hasher);
-            }
-        })
-    }
-
-    /// Changes whenever a wire or a UiNode is added or removed in any scene,
-    /// or the conversion chosen on a wire changes: what it compiles to.
-    pub fn compiled_graph_key(&self) -> u64 {
-        session_hash_with(|hasher| {
-            for (id, _, scene) in self.graph_scenes() {
-                id.hash(hasher);
-                scene.graph.topology_revision().hash(hasher);
-                scene.conversions.hash(hasher);
-            }
-        })
+    /// What compiling the graph scene `scene` reads, as a key: its
+    /// `CallableScene`'s source hash, which the projection keeps current -
+    /// its name, its UiGraph and the source hash of each scene it runs. Not
+    /// a pin's value, a Value's value or a UiNode's position, which the
+    /// runtime reads or nothing does: changing one recompiles nothing.
+    /// Within a session only.
+    pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {
+        Ok(self.callable_scenes.get(scene)?.source_hash())
     }
 
     /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`

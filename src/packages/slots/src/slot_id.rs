@@ -57,17 +57,29 @@ macro_rules! impl_id {
                 texts
                     .into_iter()
                     .map(|text| {
-                        let base = Self::normalized_from(text).0;
-                        let mut id = base.clone();
-                        let mut suffix = 2;
-                        while used.contains(&id) {
-                            id = format!("{base}_{suffix}");
-                            suffix += 1;
-                        }
-                        used.insert(id.clone());
-                        Self(id)
+                        let id = Self::normalized_free(text, |id| used.contains(id));
+                        used.insert(id.0.clone());
+                        id
                     })
                     .collect()
+            }
+
+            /// [`Self::normalized_distinct`] of one text.
+            pub fn normalized_not_in(text: &str, taken: &[Self]) -> Self {
+                Self::normalized_free(text, |id| taken.iter().any(|taken| taken.0 == id))
+            }
+
+            /// `text` normalized, suffixed `_2`, `_3`... until `is_used` says
+            /// no.
+            fn normalized_free(text: &str, is_used: impl Fn(&str) -> bool) -> Self {
+                let base = Self::normalized_from(text).0;
+                let mut id = base.clone();
+                let mut suffix = 2;
+                while is_used(&id) {
+                    id = format!("{base}_{suffix}");
+                    suffix += 1;
+                }
+                Self(id)
             }
 
             pub fn as_str(&self) -> &str {

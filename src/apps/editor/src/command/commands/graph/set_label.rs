@@ -1,12 +1,12 @@
-use super::available_node;
+use super::{available_node, edit_kind};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NodeId, UiNodeKind};
+use crate::document::{NodeId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use utils::{OptionExt, Result, internal_error};
+use utils::{Result, internal_error};
 
 /// Rename an Input, Output or Value node: what its scene's input or output
 /// is called on the nodes placing the scene. Their wires and values stay:
@@ -20,28 +20,20 @@ pub struct SetLabel {
 
 impl Command for SetLabel {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let mut kind = ctx
-            .document
-            .node(self.node)
-            .with_internal_context(|| format!("renaming node {}", self.node))?
-            .payload
-            .kind()
-            .clone();
-        let label = match &mut kind {
-            UiNodeKind::Input(input) => &mut input.label,
-            UiNodeKind::Output(output) => &mut output.label,
-            UiNodeKind::Value(value) => &mut value.label,
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) => {
-                return Err(internal_error!(
-                    "renaming node {}, which has no label",
-                    self.node
-                ));
-            }
-        };
-        *label = self.label.trim().to_owned();
-        ctx.apply(Edit::SetKind {
-            id: self.node,
-            kind,
+        edit_kind(ctx, self.node, "renaming", |kind| {
+            let label = match kind {
+                UiNodeKind::Input(input) => &mut input.label,
+                UiNodeKind::Output(output) => &mut output.label,
+                UiNodeKind::Value(value) => &mut value.label,
+                UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) => {
+                    return Err(internal_error!(
+                        "renaming node {}, which has no label",
+                        self.node
+                    ));
+                }
+            };
+            *label = self.label.trim().to_owned();
+            Ok(())
         })?;
         Ok(CommandOutput::Nothing.into())
     }

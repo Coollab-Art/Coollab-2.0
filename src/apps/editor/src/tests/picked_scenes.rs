@@ -6,7 +6,7 @@
 
 use super::tables::{authored, cell, new_table, node_placing};
 use crate::command::CommandCompletion;
-use crate::command::commands::Placing;
+use crate::command::commands::SceneToRun;
 use crate::command::commands::graph::{AddNode, Connect, PickScene, scenes_fitting};
 use crate::command::commands::{preview, scene};
 use crate::document::test_support::input;
@@ -86,7 +86,7 @@ fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
 
 /// Picks `scene` for the function slot of `node`: what the command
 /// answered.
-fn pick(editor: &mut TestEditor, node: NodeId, scene: Placing) -> CommandCompletion {
+fn pick(editor: &mut TestEditor, node: NodeId, scene: SceneToRun) -> CommandCompletion {
     let slot = {
         let node = editor.document().node(node).unwrap();
         node.payload.function_slots().next().unwrap().id.to_string()
@@ -175,7 +175,7 @@ fn a_picked_scene_is_called_on_each_row() {
     let slot = node.payload.function_slots().next().unwrap();
     let fitting = scenes_fitting(editor.document(), editor.scene_library(), on_each_row, slot);
     assert_eq!(fitting.len(), 1);
-    assert_eq!(fitting[0].1, Placing::Scene(copy));
+    assert_eq!(fitting[0].1, SceneToRun::Scene(copy));
 }
 
 /// A picked scene deleted leaves an error on the UiNode, which the user
