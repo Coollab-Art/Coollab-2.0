@@ -812,12 +812,14 @@ impl RatePins {
             RatePins::EveryFrame => CallRate::EveryFrame,
             RatePins::Min {
                 rate,
+                max_substeps_per_frame,
                 current_time,
                 frame_delta,
                 frame_rate,
                 time_jump,
             } => CallRate::Min(MinRate {
                 rate: codegen.lower_pin(rate)?,
+                max_substeps_per_frame: *max_substeps_per_frame,
                 current_time: codegen.lower_pin(current_time)?,
                 frame_delta: codegen.lower_pin(frame_delta)?,
                 frame_rate: codegen.lower_pin(frame_rate)?,

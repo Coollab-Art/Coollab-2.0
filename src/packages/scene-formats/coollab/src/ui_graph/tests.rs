@@ -1739,7 +1739,10 @@ mod scenes_of_numbers {
             };
             let at_a_min_rate = || {
                 let mut node = ui_node(GENERATOR_ID, "generator");
-                node.update_rate = UpdateRate::Min(FrequencyValue(240.0));
+                node.update_rate = UpdateRate::Min {
+                    rate: FrequencyValue(240.0),
+                    max_substeps_per_frame: None,
+                };
                 node
             };
             let time = InheritedRole::Clock(ClockRole::CurrentTime);

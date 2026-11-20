@@ -1681,7 +1681,7 @@ fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
             .expect("expected a Call operation");
         Ok::<_, Error>(rate)
     };
-    let min = codegen_call(UpdateRate::Min);
+    let min = codegen_call(UpdateRate::min_with_default_cap);
     assert!(matches!(min, Ok(CallRate::Min(_))), "{min:?}");
     let fixed = codegen_call(UpdateRate::fixed_with_default_cap);
     assert!(matches!(fixed, Ok(CallRate::Fixed(_))), "{fixed:?}");
@@ -1713,7 +1713,7 @@ fn a_call_pins_of_its_own_never_share_a_name_with_its_arguments() {
         &interface,
         &BoundTypes::default(),
         scene,
-        UpdateRate::Min(rate),
+        UpdateRate::min_with_default_cap(rate),
     )
     .unwrap();
     let mut names: Vec<&str> = call.input_pins().iter().map(|pin| pin.name()).collect();

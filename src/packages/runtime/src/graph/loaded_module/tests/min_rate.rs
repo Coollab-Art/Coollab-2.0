@@ -51,6 +51,7 @@ fn calling_a_state_at_a_min_rate(
                 placed_by: Some(NodeId::new(0, 1)),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
+                    max_substeps_per_frame: None,
                     current_time: InputPin::new(Operand::Parameter(0)),
                     frame_delta: InputPin::new(Operand::Parameter(1)),
                     frame_rate: InputPin::new(Operand::Parameter(2)),

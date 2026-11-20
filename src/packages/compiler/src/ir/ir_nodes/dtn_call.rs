@@ -20,8 +20,13 @@ pub enum UpdateRate<Rate = OutputPin<DtyFrequency>> {
     /// Once per step of its caller.
     EveryFrame,
     /// Once per step of its caller, cut into substeps no longer than one
-    /// period of the rate, a minimum rate.
-    Min(Rate),
+    /// period of the rate, a minimum rate; live, at most
+    /// `max_substeps_per_frame` of them, each longer past it (`None`: as
+    /// many as the frame takes).
+    Min {
+        rate: Rate,
+        max_substeps_per_frame: Option<NonZeroU32>,
+    },
     /// At the rate, each frame running the ticks due; live, at most
     /// `max_ticks_per_frame` of them (`None`: every one).
     Fixed {
@@ -31,12 +36,26 @@ pub enum UpdateRate<Rate = OutputPin<DtyFrequency>> {
 }
 
 impl<Rate> UpdateRate<Rate> {
-    /// A fixed rate running at most 4 ticks per live frame.
+    /// How many steps of its callee a call at a rate of its own runs at most
+    /// in a live frame, unless told otherwise.
     // TODO(Time) the cap is a guess: measure it.
+    const DEFAULT_MAX_STEPS_PER_FRAME: Option<NonZeroU32> = NonZeroU32::new(4);
+
+    /// A minimum rate running at most the default count of substeps per
+    /// live frame.
+    pub fn min_with_default_cap(rate: Rate) -> Self {
+        Self::Min {
+            rate,
+            max_substeps_per_frame: Self::DEFAULT_MAX_STEPS_PER_FRAME,
+        }
+    }
+
+    /// A fixed rate running at most the default count of ticks per live
+    /// frame.
     pub fn fixed_with_default_cap(rate: Rate) -> Self {
         Self::Fixed {
             rate,
-            max_ticks_per_frame: NonZeroU32::new(4),
+            max_ticks_per_frame: Self::DEFAULT_MAX_STEPS_PER_FRAME,
         }
     }
 
@@ -44,7 +63,7 @@ impl<Rate> UpdateRate<Rate> {
     pub fn rate(&self) -> Option<&Rate> {
         match self {
             Self::EveryFrame => None,
-            Self::Min(rate) | Self::Fixed { rate, .. } => Some(rate),
+            Self::Min { rate, .. } | Self::Fixed { rate, .. } => Some(rate),
         }
     }
 
@@ -52,7 +71,13 @@ impl<Rate> UpdateRate<Rate> {
     pub fn map<T>(&self, convert: impl FnOnce(&Rate) -> T) -> UpdateRate<T> {
         match self {
             Self::EveryFrame => UpdateRate::EveryFrame,
-            Self::Min(rate) => UpdateRate::Min(convert(rate)),
+            &Self::Min {
+                ref rate,
+                max_substeps_per_frame,
+            } => UpdateRate::Min {
+                rate: convert(rate),
+                max_substeps_per_frame,
+            },
             &Self::Fixed {
                 ref rate,
                 max_ticks_per_frame,
@@ -88,6 +113,7 @@ pub(crate) enum RatePins {
     EveryFrame,
     Min {
         rate: InputPin<DtyFrequency>,
+        max_substeps_per_frame: Option<NonZeroU32>,
         current_time: InputPin<DtyTimePoint>,
         frame_delta: InputPin<DtyDuration>,
         frame_rate: InputPin<DtyFrequency>,
@@ -107,8 +133,12 @@ impl RatePins {
     fn new(update_rate: UpdateRate<Option<OutputPin<DtyFrequency>>>) -> Self {
         match update_rate {
             UpdateRate::EveryFrame => Self::EveryFrame,
-            UpdateRate::Min(rate) => Self::Min {
+            UpdateRate::Min {
+                rate,
+                max_substeps_per_frame,
+            } => Self::Min {
                 rate: rate_pin(rate),
+                max_substeps_per_frame,
                 current_time: clock_pin(ClockRole::CurrentTime),
                 frame_delta: clock_pin(ClockRole::FrameDelta),
                 frame_rate: clock_pin(ClockRole::FrameRate),

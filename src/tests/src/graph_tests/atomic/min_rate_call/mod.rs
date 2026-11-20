@@ -32,7 +32,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         &interface()?,
         &BoundTypes::default(),
         Callee::compiling("a stiff spring", spring()),
-        UpdateRate::Min(min_rate),
+        UpdateRate::min_with_default_cap(min_rate),
     )?;
     let position = graph.add_node(call).output_pin()?;
     let mut text = DtnFloatToText::new(FloatTextFormat::Decimals(4));
