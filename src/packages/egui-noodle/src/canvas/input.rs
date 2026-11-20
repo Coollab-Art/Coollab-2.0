@@ -7,8 +7,8 @@ use super::{
     Canvas, CanvasEvent, CanvasStyle, Selection, WireLayout, polyline_crosses_segment,
     segment_intersects_rect, snap,
 };
-use crate::{AnyPin, Graph, MovePhase, NodeIdentifier, Wire};
-use egui::{Key, PointerButton, Pos2, Rect, Response, Sense, Ui, emath::TSTransform};
+use crate::{AnyPin, Graph, MovePhase, NodeContent, NodeIdentifier, Wire};
+use egui::{Key, Modifiers, PointerButton, Pos2, Rect, Response, Sense, Ui, emath::TSTransform};
 
 impl<I: NodeIdentifier> Canvas<I> {
     /// Registers this frame's hit areas from where everything was drawn last
@@ -72,16 +72,27 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// and reports what changed. The order of the four phases is the order the
     /// user perceives: a press on a widget wins over the same press reaching
     /// the background behind it.
-    pub(super) fn handle_input<N>(
+    /// A click on `wire` selects it alone, or toggles it with the command
+    /// modifier.
+    fn click_wire(&mut self, wire: Wire<I>, modifiers: Modifiers) {
+        if modifiers.command {
+            self.selection.toggle_wire(wire);
+        } else {
+            self.selection = Selection::of_wire(wire);
+        }
+    }
+
+    pub(super) fn handle_input<N, C: NodeContent<Id = I>>(
         &mut self,
         graph: &Graph<N, I>,
+        content: &mut C,
         interaction: Interaction<'_, I>,
         style: &CanvasStyle,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
         let selection_before = self.selection.clone();
         self.selection.retain_present(graph);
-        self.press_on_widget(graph, interaction, events);
+        self.press_on_widget(graph, content, interaction, events);
         self.advance_gesture(graph, interaction, style, events);
         self.press_on_background(graph, interaction, events);
         self.delete_key(graph, interaction.background, events);
@@ -96,9 +107,10 @@ impl<I: NodeIdentifier> Canvas<I> {
     /// and the gesture it begins, or the menu it asks for. The `+` on a wire
     /// is here too - it is a click on a widget, even though it begins
     /// nothing.
-    fn press_on_widget<N>(
+    fn press_on_widget<N, C: NodeContent<Id = I>>(
         &mut self,
         graph: &Graph<N, I>,
+        content: &mut C,
         interaction: Interaction<'_, I>,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
@@ -140,7 +152,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 self.gesture = Gesture::DraggingWire {
                     origin: *pin,
                     current: pointer,
-                    drop_targets: None,
+                    drop_targets: self.drop_targets(*pin, content),
                 };
             }
             if response.secondary_clicked() {
@@ -150,11 +162,7 @@ impl<I: NodeIdentifier> Canvas<I> {
 
         for (wire, response) in badges {
             if response.clicked() {
-                if modifiers.command {
-                    self.selection.toggle_wire(*wire);
-                } else {
-                    self.selection = Selection::of_wire(*wire);
-                }
+                self.click_wire(*wire, modifiers);
             }
         }
 
@@ -256,7 +264,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 let ended = drag_ended(pins, origin);
                 if ended {
                     let target = self.layout.pin_at(*current, style.pin_hit_expansion);
-                    self.release_wire(*origin, target, drop_targets.as_ref(), *current, events);
+                    self.release_wire(*origin, target, drop_targets, *current, events);
                 }
                 ended
             }
@@ -321,8 +329,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         }
         if background.clicked() {
             match self.hovered.wire {
-                Some(wire) if modifiers.command => self.selection.toggle_wire(wire),
-                Some(wire) => self.selection = Selection::of_wire(wire),
+                Some(wire) => self.click_wire(wire, modifiers),
                 None if !modifiers.command => self.selection.clear(),
                 None => {}
             }

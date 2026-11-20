@@ -209,7 +209,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
             Box::new(commands::graph::Connect {
                 from: image_output(a),
                 to: input(a, "input_image"),
-                fix: None,
+                quick_fix: None,
             }),
         ],
     });

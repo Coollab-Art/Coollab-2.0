@@ -1,4 +1,4 @@
-use super::{require_wire, wire_or_selected};
+use super::{available_wire, wire_or_selected};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, CoalesceKey, Command, CommandCompletion, CommandContext, CommandOutput,
@@ -14,13 +14,14 @@ use utils::{OptionExt, Result};
 /// Choose how a wire converts what it carries into what its input takes:
 /// how a number is rounded into an integer, the range a 0-1 value is
 /// remapped onto, how an HDR colour is brought into 0-1, how alpha is
-/// dropped... Each part offered for the wire's two types, as
+/// removed... Each part offered for the wire's two types, as
 /// `graph.connect` would convert it by default. Consecutive choices on the
-/// same wire merge into one undo entry.
+/// same wire, named, merge into one undo entry.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetWireConversion {
-    /// The selected wire when left out.
+    /// The selected wire when left out. Only a choice naming its wire merges
+    /// with the one before: the selection may have changed in between.
     #[serde(default)]
     #[schemars(with = "Option<schema::Wire>")]
     pub wire: Option<Wire<NodeId>>,
@@ -39,18 +40,20 @@ impl Command for SetWireConversion {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(wire) = wire_or_selected(ctx, self.wire) else {
-            return no_wire_selected();
+        let wire = match available_wire(ctx, self.wire) {
+            Ok(wire) => wire,
+            Err(unavailable) => return unavailable,
         };
-        if let unavailable @ Availability::Unavailable { .. } = require_wire(ctx, wire) {
-            return unavailable;
-        }
-        match ctx.document.wire_plug(wire) {
-            Some(plug @ WirePlug::Allowed { .. }) => match plug.applied(Some(&self.conversion)) {
-                Some((_, false)) => Availability::Available,
-                Some((_, true)) | None => Availability::Unavailable {
-                    reason: "that conversion does not fit the wire's two types: it needs the parts, and the variants, its default has".to_owned(),
-                },
+        match ctx
+            .document
+            .projected_plug(wire)
+            .map(|projected| &projected.plug)
+        {
+            Some(WirePlug::Allowed(offer)) if offer.admits(&self.conversion) => {
+                Availability::Available
+            }
+            Some(WirePlug::Allowed(_)) => Availability::Unavailable {
+                reason: "the wire does not offer that conversion: only the parts its two types need, its kind read between those two kinds, and a wrap or a remap only into a range with both ends".to_owned(),
             },
             Some(WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown) | None => {
                 Availability::Unavailable {
@@ -69,13 +72,6 @@ impl Command for SetWireConversion {
             key: CoalesceKey::WireConversion(self.wire?.to),
             idle_timeout: None,
         })
-    }
-}
-
-/// What every wire command acting on the selection answers without one.
-pub(super) fn no_wire_selected() -> Availability {
-    Availability::Unavailable {
-        reason: "no wire is selected - click a wire, or pass `wire`".to_owned(),
     }
 }
 

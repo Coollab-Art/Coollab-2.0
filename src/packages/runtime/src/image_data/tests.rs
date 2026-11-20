@@ -426,78 +426,101 @@ fn without_alpha(image: ImageData, alpha_removal: AlphaRemoval) -> [[u8; 4]; 2] 
     pixels
 }
 
-/// By default a colour loses its alpha as it shows over black, whether
-/// held straight or premultiplied: half-transparent red emits half the
-/// light, linear 0.5, sRGB 188; transparent red is black.
+/// Over black, a colour loses its alpha as it shows, whether held straight
+/// or premultiplied: half-transparent red emits half the light, linear 0.5,
+/// sRGB 188; transparent red is black.
 #[test]
-fn removing_alpha_composites_over_black_by_default() {
+fn removing_alpha_over_black_shows_its_light() {
+    let over_black = AlphaRemoval::CompositeOver(slots::Backdrop::BLACK);
     let composited = [[188, 0, 0, 255], [0, 0, 0, 255]];
     let straight = rgba8_image(
         vec![255, 0, 0, 128, 255, 0, 0, 0],
         Encoding::SRGB_U8_STRAIGHT,
     );
-    assert_eq!(without_alpha(straight, AlphaRemoval::default()), composited);
+    assert_eq!(without_alpha(straight, over_black), composited);
     let premultiplied = rgba8_image(
         vec![128, 0, 0, 128, 0, 0, 0, 0],
         Encoding::SRGB_U8_PREMULTIPLIED,
     );
-    assert_eq!(
-        without_alpha(premultiplied, AlphaRemoval::default()),
-        composited
-    );
+    assert_eq!(without_alpha(premultiplied, over_black), composited);
 }
 
 /// Over a white backdrop, a transparent pixel shows white, whatever colour
 /// its alpha hid; an opaque one shows itself.
 #[test]
 fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
-    let white = AlphaRemoval::CompositeOver(slots::Backdrop {
-        red: 1.,
-        green: 1.,
-        blue: 1.,
-    });
+    let white = AlphaRemoval::CompositeOver(slots::Backdrop::new([1., 1., 1.]));
     let [hidden_red, black] = without_alpha(red_hidden_beside_black(), white);
     assert_eq!(hidden_red, [255, 255, 255, 255]);
     assert_eq!(black, [0, 0, 0, 255]);
 }
 
-/// The two pixels of an HDR image of linear `levels`, read as `kind`
-/// into 8-bit sRGB.
-fn read_hdr(levels: [f32; 2], kind: slots::KindConversion) -> [[u8; 4]; 2] {
-    let runtime = Runtime::new_headless().unwrap();
-    let store = CacheStore::default();
-    let pixels: Vec<f32> = levels
+const LINEAR_F32: Encoding = Encoding::Color {
+    width: FloatWidth::F32,
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Straight,
+};
+
+/// A one-pixel-high HDR image of linear `pixels`, under `key`.
+fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
+    let channels: Vec<f32> = pixels
         .iter()
-        .flat_map(|&level| [level, level, level, 1.])
+        .flat_map(|&[red, green, blue]| [red, green, blue, 1.])
         .collect();
-    let hdr = ImageData::from_cpu(
-        Key::of(&1u8),
+    let width = u32::try_from(pixels.len()).unwrap();
+    ImageData::from_cpu(
+        Key::of(&key),
         CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
-            image::Rgba32FImage::from_vec(2, 1, pixels).unwrap(),
+            image::Rgba32FImage::from_vec(width, 1, channels).unwrap(),
         ))),
-        Encoding::Color {
-            width: FloatWidth::F32,
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Straight,
-        },
-    );
-    let mut read = [[0; 4]; 2];
-    in_frame(&runtime, &store, 1, |ctx| {
-        let reading = TexelReading::new(Some(&kind), None, hdr.encoding()).unwrap();
-        let sdr = hdr
+        LINEAR_F32,
+    )
+}
+
+/// `image`'s pixels read as `reading` says into `target`, as 8 bits.
+fn read_as_rgba8(
+    runtime: &Runtime,
+    store: &CacheStore,
+    pull: u64,
+    image: &ImageData,
+    target: &Encoding,
+    reading: &slots::BoundReading,
+) -> Vec<[u8; 4]> {
+    in_frame(runtime, store, pull, |ctx| {
+        let reading = TexelReading::new(reading, image.encoding()).unwrap();
+        let read = image
             .read_as(
-                &Encoding::SRGB_U8_STRAIGHT,
+                target,
                 AlphaRemoval::default(),
                 reading,
                 None,
-                Key::of(&2u8),
+                Key::of(&(pull, "read")),
                 ctx,
             )
             .unwrap();
-        let cpu = sdr.to_cpu_image_rgba8(ctx).unwrap();
-        read = [cpu.get_pixel(0, 0).0, cpu.get_pixel(1, 0).0];
-    });
-    read
+        let cpu = read.to_cpu_image_rgba8(ctx).unwrap();
+        cpu.pixels().map(|pixel| pixel.0).collect()
+    })
+}
+
+/// The two pixels of an HDR image of linear `levels`, read as `reading`
+/// into 8-bit sRGB.
+fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    let hdr = hdr_image(1, &levels.map(|level| [level; 3]));
+    let reading = slots::BoundReading {
+        kind: Some(slots::KindStep::Reading(reading)),
+        fit: None,
+    };
+    read_as_rgba8(
+        &runtime,
+        &store,
+        1,
+        &hdr,
+        &Encoding::SRGB_U8_STRAIGHT,
+        &reading,
+    )
 }
 
 /// Tonemapped, an HDR highlight of 4 keeps a little room under white (ACES
@@ -505,18 +528,208 @@ fn read_hdr(levels: [f32; 2], kind: slots::KindConversion) -> [[u8; 4]; 2] {
 /// grey darkens.
 #[test]
 fn an_hdr_image_is_tonemapped_per_pixel() {
-    use slots::{ColorToSdrColor, KindConversion};
-    let [highlight, grey] = read_hdr(
+    use slots::{ColorToSdrColor, WireReading};
+    let tonemapped = read_hdr(
         [4., 0.18],
-        KindConversion::ColorToSdrColor(ColorToSdrColor::Tonemap),
+        WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
     );
+    let [highlight, grey] = [tonemapped[0], tonemapped[1]];
     assert!(highlight[0].abs_diff(244) <= 2, "{highlight:?}");
     assert!(grey[0] < 118, "darker than an untouched 0.18: {grey:?}");
-    let [clamped, _] = read_hdr(
+    let clamped = read_hdr(
         [4., 0.18],
-        KindConversion::ColorToSdrColor(ColorToSdrColor::Clamp),
+        WireReading::ColorToSdrColor(ColorToSdrColor::Clamp),
     );
-    assert_eq!(clamped, [255, 255, 255, 255]);
+    assert_eq!(clamped[0], [255, 255, 255, 255]);
+}
+
+/// A reading gives on a pixel what it gives on a value: the CPU and the GPU
+/// apply the same numbers (`slots::BoundFit`, `slots::Affine`), each read in
+/// linear light.
+#[test]
+fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
+    use crate::operations::OpConvert;
+    use crate::operations::input_pin::UntypedInputPin;
+    use slots::prelude::{
+        ColorValue, IntegerValue, NormalizedValue, NumberValue, SdrColorValue, Value,
+    };
+    use slots::{
+        Bound, BoundConversion, BoundFit, BoundReading, ColorToNumber, ColorToSdrColor, Domain,
+        DomainFit, KindStep, NormalizedToNumber, Rounding, TypeKind, ValueRange, WireReading,
+    };
+    let fit = |fit, domain: Domain, kind| Some(BoundFit::new(fit, &domain, kind).unwrap());
+    let half_open = Domain::new(Bound::inclusive(0.2), Bound::exclusive(0.6)).unwrap();
+    let middle = Domain::inclusive(0.25, 0.75).unwrap();
+    let reading = |reading| Some(KindStep::Reading(reading));
+    let srgb = |linear: [f32; 3]| {
+        let [red, green, blue] =
+            linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel));
+        ColorValue::new(red, green, blue, 1.)
+    };
+    // Each pixel, the value it stands for, the value's target and the reading.
+    let cases: Vec<([f32; 3], Value, DataType, BoundReading)> = vec![
+        (
+            [0.9; 3],
+            Value::Number(NumberValue(0.9)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: None,
+                fit: fit(DomainFit::Clamp, middle, TypeKind::Number),
+            },
+        ),
+        (
+            [0.9; 3],
+            Value::Number(NumberValue(0.9)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: None,
+                fit: fit(DomainFit::Clamp, half_open, TypeKind::Number),
+            },
+        ),
+        (
+            [0.7; 3],
+            Value::Number(NumberValue(0.7)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: None,
+                fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
+            },
+        ),
+        (
+            [-0.3; 3],
+            Value::Number(NumberValue(-0.3)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: None,
+                fit: fit(DomainFit::Wrap, half_open, TypeKind::Number),
+            },
+        ),
+        (
+            [1.5; 3],
+            Value::Number(NumberValue(1.5)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: None,
+                fit: fit(
+                    DomainFit::Remap(ValueRange::new(0., 2.)),
+                    half_open,
+                    TypeKind::Number,
+                ),
+            },
+        ),
+        (
+            [1.; 3],
+            Value::Integer(IntegerValue(1)),
+            DataType::INTEGER,
+            BoundReading {
+                kind: None,
+                fit: fit(
+                    DomainFit::Wrap,
+                    Domain::inclusive(0., 1.).unwrap(),
+                    TypeKind::Integer,
+                ),
+            },
+        ),
+        (
+            [0.7; 3],
+            Value::Number(NumberValue(0.7)),
+            DataType::INTEGER,
+            BoundReading {
+                kind: reading(WireReading::NumberToInteger(Rounding::Floor)),
+                fit: None,
+            },
+        ),
+        (
+            [0.3; 3],
+            Value::Number(NumberValue(0.3)),
+            DataType::INTEGER,
+            BoundReading {
+                kind: reading(WireReading::NumberToInteger(Rounding::Ceil)),
+                fit: None,
+            },
+        ),
+        (
+            [0.25; 3],
+            Value::Normalized(NormalizedValue(0.25)),
+            DataType::NUMBER,
+            BoundReading {
+                kind: reading(WireReading::NormalizedToNumber(NormalizedToNumber::Remap(
+                    ValueRange::new(0.2, 0.8),
+                ))),
+                fit: None,
+            },
+        ),
+        (
+            [0.2, 0.5, 0.9],
+            Value::Color(srgb([0.2, 0.5, 0.9])),
+            DataType::NUMBER,
+            BoundReading {
+                kind: reading(WireReading::ColorToNumber(ColorToNumber::Luminance)),
+                fit: None,
+            },
+        ),
+        (
+            [0.2, 0.5, 0.9],
+            Value::Color(srgb([0.2, 0.5, 0.9])),
+            DataType::NUMBER,
+            BoundReading {
+                kind: reading(WireReading::ColorToNumber(ColorToNumber::Average)),
+                fit: None,
+            },
+        ),
+        (
+            [2., 0.5, 0.1],
+            Value::Color(srgb([2., 0.5, 0.1])),
+            DataType::SDR_COLOR,
+            BoundReading {
+                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
+                fit: None,
+            },
+        ),
+        (
+            [1.5, 0.5, -0.2],
+            Value::Color(srgb([1.5, 0.5, -0.2])),
+            DataType::SDR_COLOR,
+            BoundReading {
+                kind: reading(WireReading::ColorToSdrColor(ColorToSdrColor::Clamp)),
+                fit: None,
+            },
+        ),
+    ];
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    for (index, (pixel, value, to, bound)) in cases.into_iter().enumerate() {
+        let op = OpConvert {
+            label: None,
+            input: UntypedInputPin {
+                from: crate::operations::prelude::Operand::Parameter(0),
+            },
+            to,
+            conversion: BoundConversion {
+                alpha: None,
+                reading: bound,
+            },
+        };
+        let on_value = match op.converted(&value).unwrap() {
+            Value::Number(NumberValue(number)) | Value::Normalized(NormalizedValue(number)) => {
+                [number as f32; 3]
+            }
+            Value::Integer(IntegerValue(integer)) => [integer as f32; 3],
+            Value::SdrColor(SdrColorValue(color)) => [color.r, color.g, color.b]
+                .map(|channel| ColorSpace::Srgb.channel_to_linear(channel)),
+            other => panic!("case {index}: a {other:?} out"),
+        };
+        let pull = u64::try_from(index).unwrap() + 1;
+        let image = hdr_image(1000 + u32::try_from(index).unwrap(), &[pixel]);
+        let on_pixel = read_as_rgba8(&runtime, &store, pull, &image, &LINEAR_F32, &bound)[0];
+        for channel in 0..3 {
+            let read = f32::from(on_pixel[channel]) / 255.;
+            assert!(
+                (read - on_value[channel]).abs() <= 1.5 / 255.,
+                "case {index}: {bound:?} gives {on_value:?} on a value, {on_pixel:?} on a pixel"
+            );
+        }
+    }
 }
 
 /// Dropping a straight alpha keeps the colour where alpha was 0.

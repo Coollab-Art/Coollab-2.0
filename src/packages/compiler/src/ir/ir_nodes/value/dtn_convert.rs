@@ -3,7 +3,7 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, FitToDomain, KindConversion};
+use slots::BoundConversion;
 use std::marker::PhantomData;
 
 /// The erased `Convert` payload stored in the graph: converts its input value to
@@ -13,9 +13,7 @@ use std::marker::PhantomData;
 pub struct ConvertNode {
     pub input: InputPin<TypedAtConstruction>,
     pub to: DataType,
-    pub kind: Option<KindConversion>,
-    pub alpha: Option<AlphaRemoval>,
-    pub domain: Option<FitToDomain>,
+    pub conversion: BoundConversion,
 }
 
 impl ConvertNode {
@@ -26,39 +24,35 @@ impl ConvertNode {
 }
 
 /// Converts a value to `To`: its alpha removed, its kind converted, fitted
-/// into a domain, each part as its field says (`slots::Conversion`). Build
-/// like any DataNode - `new_from` takes the input's data type (a convert has
-/// no fixed `From`; it accepts whatever it's given) and converts the one way
-/// there is, a subtype's or into the kind a shader stores it as; set `kind`
-/// for any other, then wire the `input` pin:
+/// into a domain, as its `conversion` says. Build like any DataNode -
+/// `new_from` takes the input's data type (a convert has no fixed `From`; it
+/// accepts whatever it's given) and converts the one way the compiler does
+/// by itself, a subtype's or into the kind a shader stores it as; set
+/// `conversion` for any other, then wire the `input` pin:
 /// ```ignore
 /// let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-/// rounded.kind = Some(KindConversion::NumberToInteger(Rounding::Ceil));
+/// rounded.conversion = BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
 /// rounded.input.connect(producer)?;
 /// let rounded = graph.add_node(rounded);
 /// ```
-/// Whether a subtype or stored conversion exists is validated at codegen
-/// time (`is_convertible`). When the target type is only known at runtime,
-/// reify it with `convert_to`. See `120-Convert Redesign.md`.
+/// Whether its kind step converts between the two types is validated at
+/// codegen time (`verify_kind_step`). When the target type is only known at
+/// runtime, reify it with `convert_with`. See `120-Convert Redesign.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug, Clone)]
 #[data_node(no_default)]
 pub struct DtnConvertTo<To: WithDataType> {
     pub input: InputPin<TypedAtConstruction>,
-    pub kind: Option<KindConversion>,
-    pub alpha: Option<AlphaRemoval>,
-    pub domain: Option<FitToDomain>,
+    pub conversion: BoundConversion,
     to: PhantomData<To>,
 }
 
 impl<To: WithDataType> DtnConvertTo<To> {
     pub fn new_from(from: DataType) -> Self {
-        let kind = canonical_kind_conversion(&from, &To::data_type());
+        let step = implicit_kind_step(&from, &To::data_type());
         Self {
             input: InputPin::new_typed("input", from),
-            kind: Some(kind),
-            alpha: None,
-            domain: None,
+            conversion: BoundConversion::of_kind_step(step),
             to: PhantomData,
         }
     }
@@ -78,9 +72,7 @@ impl<To: WithDataType + StaticPinKind> IntoIrNode for DtnConvertTo<To> {
         IrNode::Convert(ConvertNode {
             input: self.input,
             to: To::data_type(),
-            kind: self.kind,
-            alpha: self.alpha,
-            domain: self.domain,
+            conversion: self.conversion,
         })
     }
 }

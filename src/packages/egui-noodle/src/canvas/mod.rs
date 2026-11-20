@@ -272,9 +272,8 @@ impl<I: NodeIdentifier> Canvas<I> {
                         Sense::click(),
                     )
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                let text = badge.text.clone();
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text.clone())
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &badge.text)
                 });
                 (wire, response)
             })
@@ -296,6 +295,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         let mut events = Vec::new();
         self.handle_input(
             graph,
+            content,
             Interaction {
                 frames: &frames,
                 pins: &pins,
@@ -310,7 +310,6 @@ impl<I: NodeIdentifier> Canvas<I> {
             &mut events,
         );
         self.advance_slide(canvas_ui.ctx());
-        self.ask_drop_targets(content);
 
         grid::draw_grid(
             canvas_ui.painter(),

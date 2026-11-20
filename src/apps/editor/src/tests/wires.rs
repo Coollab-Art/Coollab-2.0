@@ -1,5 +1,5 @@
 //! A wire is checked as it is drawn: the canvas and `graph.connect` ask
-//! `Document::plug`, which accepts a subtype, a conversion with choices, an
+//! `Document::compute_plug`, which accepts a subtype, a conversion with choices, an
 //! implicit map, and a refused wire only to offer what bridges it. The
 //! conversion chosen on a wire is set through commands, recompiles, and is
 //! what the Inspector shows of a selected wire; a selected UiNode shows the
@@ -19,7 +19,16 @@ use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{OutPin, Wire};
-use slots::{Conversion, KindConversion, QuickFix, Rounding};
+use slots::{Conversion, KindStep, QuickFix, Rounding, WireReading};
+use utils::ErrorKind;
+
+/// Takes every error the editor reported, each a user error - what the step
+/// just done is expected to report, `expected` - never a bug of ours.
+fn take_user_errors(editor: &mut TestEditor, expected: &str) {
+    while let Some(error) = editor.take_error() {
+        assert_eq!(error.kind(), ErrorKind::User, "{expected}: {error:?}");
+    }
+}
 
 /// Places the built-in scene `id` at `pos`.
 fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
@@ -33,8 +42,7 @@ fn place_built_in(editor: &mut TestEditor, id: &str, pos: Pos2) -> NodeId {
         scene: in_scene,
         pos,
     });
-    // Previewed once placed, with nothing wired into it.
-    while editor.take_error().is_some() {}
+    take_user_errors(editor, "previewed once placed, with nothing wired into it");
     node
 }
 
@@ -54,16 +62,16 @@ fn number_into_integer(editor: &mut TestEditor) -> Wire<NodeId> {
         .run_command(Connect {
             from: wire.from,
             to: wire.to,
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
-    while editor.take_error().is_some() {}
+    take_user_errors(editor, "a Table input still wired nothing");
     wire
 }
 
 fn floor() -> Conversion {
     Conversion {
-        kind: Some(KindConversion::NumberToInteger(Rounding::Floor)),
+        kind: Some(WireReading::NumberToInteger(Rounding::Floor)),
         ..Conversion::default()
     }
 }
@@ -75,25 +83,31 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     assert!(wires(&editor).contains(&wire));
-    let Some(WirePlug::Allowed { conversion, .. }) = editor.document().wire_plug(wire) else {
+    let Some(WirePlug::Allowed(offer)) = editor
+        .document()
+        .projected_plug(wire)
+        .map(|projected| &projected.plug)
+    else {
         panic!("a number plugs into an integer");
     };
     assert_eq!(
-        conversion.kind,
-        Some(KindConversion::NumberToInteger(Rounding::Round))
+        offer.kind_step(),
+        Some(KindStep::Reading(WireReading::NumberToInteger(
+            Rounding::Round
+        )))
     );
 
-    let key = editor.document().topology_key();
+    let key = editor.document().compiled_graph_key();
     editor
         .run_command(SetWireConversion {
             wire: Some(wire),
             conversion: floor(),
         })
         .unwrap();
-    while editor.take_error().is_some() {}
+    take_user_errors(&mut editor, "a Table input still wired nothing");
     assert_eq!(editor.document().wire_conversion(wire.to), Some(&floor()));
     assert_ne!(
-        editor.document().topology_key(),
+        editor.document().compiled_graph_key(),
         key,
         "a new conversion recompiles"
     );
@@ -109,7 +123,7 @@ fn a_conversion_chosen_on_a_wire_recompiles_and_shows_in_the_inspector() {
 
     // Acting on the selected wire, as the Inspector's button does.
     editor.run_command(ResetWireConversion::default()).unwrap();
-    while editor.take_error().is_some() {}
+    take_user_errors(&mut editor, "a Table input still wired nothing");
     assert_eq!(editor.document().wire_conversion(wire.to), None);
 }
 
@@ -119,7 +133,7 @@ fn a_conversion_of_other_types_is_refused() {
     let mut editor = TestEditor::new();
     let wire = number_into_integer(&mut editor);
     let tonemap = Conversion {
-        kind: Some(KindConversion::ColorToSdrColor(
+        kind: Some(WireReading::ColorToSdrColor(
             slots::ColorToSdrColor::Tonemap,
         )),
         ..Conversion::default()
@@ -143,7 +157,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
     let (from, to) = (image_output(generator), input(post, "amount"));
 
-    let plug = editor.document().plug(from, to);
+    let plug = editor.document().compute_plug(from, to);
     let WirePlug::Refused { fixes, .. } = &plug else {
         panic!("an image does not plug into a number, but {plug:?}");
     };
@@ -154,7 +168,7 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
         .run_command(Connect {
             from,
             to,
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
     let CommandCompletion::Unavailable { reason } = answer else {
@@ -164,10 +178,10 @@ fn connecting_an_image_into_a_number_is_refused_with_its_fixes() {
     assert!(wires(&editor).is_empty());
 }
 
-/// With a fix, the bridging UiNode is placed and wired on both sides, and
-/// one undo takes all of it back.
+/// With a quick fix, the UiNode bridging the wire is placed and wired on
+/// both sides, and one undo takes all of it back.
 #[test]
-fn connecting_through_a_fix_places_and_wires_it_in_one_undo_entry() {
+fn connecting_through_a_quick_fix_places_and_wires_it_in_one_undo_entry() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::new(-300.0, 0.0));
     let post = place(&mut editor, "float_then_image.fs", Pos2::new(0.0, 0.0));
@@ -177,11 +191,13 @@ fn connecting_through_a_fix_places_and_wires_it_in_one_undo_entry() {
         .run_command(Connect {
             from: image_output(generator),
             to: input(post, "amount"),
-            fix: Some(QuickFix::SampleImage),
+            quick_fix: Some(QuickFix::SampleImage),
         })
         .unwrap();
-    // The stand-in bridging it in the tests does not compile.
-    while editor.take_error().is_some() {}
+    take_user_errors(
+        &mut editor,
+        "the stand-in for Sample Image in the tests does not compile",
+    );
     let added: Vec<NodeId> = super::nodes(&editor).difference(&before).copied().collect();
     let [bridge] = added[..] else {
         panic!("placed {added:?}");
@@ -199,7 +215,7 @@ fn connecting_through_a_fix_places_and_wires_it_in_one_undo_entry() {
     );
 
     undo(&mut editor);
-    while editor.take_error().is_some() {}
+    take_user_errors(&mut editor, "the stand-in, gone, still reported");
     assert_eq!(super::nodes(&editor), before);
     assert!(wires(&editor).is_empty());
 }
@@ -219,8 +235,8 @@ fn a_table_into_a_value_input_is_an_implicit_map() {
         node: node_placing(&editor, table),
         output: output_id(table_output.as_str()),
     };
-    let plug = editor.document().plug(from, input(compare, "x"));
-    assert_eq!(plug, WirePlug::RowsRead);
+    let plug = editor.document().compute_plug(from, input(compare, "x"));
+    assert!(matches!(plug, WirePlug::RowsRead));
     assert!(plug.may_connect());
 }
 

@@ -42,7 +42,7 @@ impl Command for Select {
         match self
             .wires
             .iter()
-            .find(|wire| ctx.document.wire_plug(**wire).is_none())
+            .find(|wire| ctx.document.projected_plug(**wire).is_none())
         {
             Some(wire) => Availability::Unavailable {
                 reason: format!(

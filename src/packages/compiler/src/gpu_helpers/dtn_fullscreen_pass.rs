@@ -258,7 +258,7 @@ mod tests {
         ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, CoordinateSpace,
+        Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorSpace, CoordinateSpace,
         DirectionStorage, Encoding, FloatWidth, NormalizedWidth, Part,
     };
     use utils::Result;
@@ -601,7 +601,10 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 alpha_removal,
             })
         };
-        for alpha_removal in [AlphaRemoval::default(), AlphaRemoval::Drop] {
+        for alpha_removal in [
+            AlphaRemoval::CompositeOver(Backdrop::BLACK),
+            AlphaRemoval::Drop,
+        ] {
             let converted =
                 compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Off).unwrap();
             let conversion = converted

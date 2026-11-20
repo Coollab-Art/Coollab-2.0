@@ -1,5 +1,4 @@
-use super::set_wire_conversion::no_wire_selected;
-use super::{require_wire, wire_or_selected};
+use super::{available_wire, wire_or_selected};
 use crate::command::schema;
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
@@ -34,12 +33,10 @@ impl Command for ResetWireConversion {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let Some(wire) = wire_or_selected(ctx, self.wire) else {
-            return no_wire_selected();
+        let wire = match available_wire(ctx, self.wire) {
+            Ok(wire) => wire,
+            Err(unavailable) => return unavailable,
         };
-        if let unavailable @ Availability::Unavailable { .. } = require_wire(ctx, wire) {
-            return unavailable;
-        }
         match ctx.document.wire_conversion(wire.to) {
             Some(_) => Availability::Available,
             None => Availability::Unavailable {

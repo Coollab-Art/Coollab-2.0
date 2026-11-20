@@ -3,7 +3,7 @@
 // `texel_conversion_wgsl`, from the Rust that sets them, as are
 // `TexelReading`'s (`READ_GREY`, ...). `TexelConversion::flags` puts the steps
 // done to each texel in the low sixteen bits, those done after filtering in
-// the next sixteen. Only the value filtered is read (`read`).
+// the next sixteen. Only the value filtered is read (`apply_reading`).
 
 // `TexelConversion::params`: the backdrop a colour is composited over, in
 // linear light, and what a filtered texel is read with.
@@ -11,8 +11,8 @@ struct TexelParams {
     backdrop: vec4<f32>,
     // `READ_KIND_AFFINE`'s scale and offset.
     kind: vec4<f32>,
-    // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and (z) period, or
-    // `FIT_AFFINE`'s (z) scale and (w) offset.
+    // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and period, or `FIT_AFFINE`'s
+    // scale and offset.
     fit: vec4<f32>,
     reading: u32,
 }
@@ -29,7 +29,7 @@ fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> ve
     return converted(texel, conversion >> 16u, params, true);
 }
 
-fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, reads: bool) -> vec4<f32> {
+fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filtering: bool) -> vec4<f32> {
     var texel = texel_in;
     if ((steps & UNPREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb / max(texel.a, 1e-6), texel.a);
@@ -50,8 +50,8 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, reads: bool) 
         // A zero vector - a target cleared where nothing was drawn - stays zero.
         texel = vec4<f32>(texel.xyz / max(length(texel.xyz), 1e-20), texel.w);
     }
-    if (reads) {
-        texel = vec4<f32>(read(texel.rgb, params), texel.a);
+    if (is_after_filtering) {
+        texel = vec4<f32>(apply_reading(texel.rgb, params), texel.a);
     }
     if ((steps & ENCODE_SRGB) != 0u) {
         texel = vec4<f32>(linear_to_srgb(texel.r), linear_to_srgb(texel.g), linear_to_srgb(texel.b), texel.a);
@@ -67,7 +67,7 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, reads: bool) 
 
 // `TexelReading`'s steps, in linear straight light: a kind conversion, then a
 // domain fit. A number is the red channel, written to all three.
-fn read(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
+fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     var rgb = rgb_in;
     let steps = params.reading;
     if ((steps & READ_GREY) != 0u) {
@@ -102,11 +102,11 @@ fn read(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     }
     if ((steps & FIT_WRAP) != 0u) {
         let start = params.fit.x;
-        let period = params.fit.z;
+        let period = params.fit.y;
         rgb = start + (rgb - start) - period * floor((rgb - start) / period);
     }
     if ((steps & FIT_AFFINE) != 0u) {
-        rgb = rgb * params.fit.z + params.fit.w;
+        rgb = rgb * params.fit.x + params.fit.y;
     }
     return rgb;
 }

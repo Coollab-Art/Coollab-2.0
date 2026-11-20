@@ -5,6 +5,7 @@
 mod base36;
 mod debug_option;
 mod error;
+mod float_bits;
 // Native only: a browser has no filesystem to watch or list.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod foldwatch;
@@ -31,6 +32,7 @@ mod sync;
 pub use base36::*;
 pub use debug_option::*;
 pub use error::*;
+pub use float_bits::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use fs::*;
 pub use histogram::*;

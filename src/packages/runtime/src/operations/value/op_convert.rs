@@ -2,26 +2,25 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
 use slots::{
-    ColorToNumber, ColorToSdrColor, FitToDomain, FrequencyUnit, KindConversion, NormalizedToNumber,
-    Rounding, SlotType, TimeUnit, TypeKind,
+    BoundConversion, BoundFit, ColorToNumber, ColorToSdrColor, FrequencyUnit, KindStep,
+    NormalizedToNumber, Rounding, SlotType, TimeUnit, TypeKind, WireReading,
 };
 use utils::ImageSize;
 
 /// A value converted into a `to`: its alpha removed, its kind converted,
 /// then fitted into a domain, each part present only where the conversion
-/// needs it (`slots::Conversion`). Each part is matched exhaustively, so a
-/// new conversion is a compile error until it is performed here. A subtype
-/// or a stored kind (`KindConversion::Subtype`, `Stored`) converts the one
-/// way there is, `ImageSize` -> `Vector2` so a float uniform can read an
-/// integer size. See `97-ImageSize Value and Conversions.md`.
+/// needs it (`slots::BoundConversion`). Each part is matched exhaustively, so
+/// a new conversion is a compile error until it is performed here. A subtype
+/// or the kind a shader stores a value as (`KindStep::Subtype`,
+/// `ShaderStorage`) converts the one way there is, `ImageSize` -> `Vector2`
+/// so a float uniform can read an integer size. See
+/// `97-ImageSize Value and Conversions.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvert {
     pub label: Option<String>,
     pub input: UntypedInputPin,
     pub to: DataType,
-    pub kind: Option<KindConversion>,
-    pub alpha: Option<AlphaRemoval>,
-    pub domain: Option<FitToDomain>,
+    pub conversion: BoundConversion,
 }
 
 impl Execute for OpConvert {
@@ -48,21 +47,31 @@ impl OpTraits for OpConvert {
 }
 
 impl OpConvert {
-    /// `value` as the op converts it.
+    /// `value` as the op converts it. Errs on a result of another kind than
+    /// `to`'s, which a step not converting into it would give.
     pub fn converted(&self, value: &Value) -> Result<Value> {
-        let without_alpha = match self.alpha {
+        let to_kind = single_kind_of(&self.to)?;
+        let without_alpha = match self.conversion.alpha {
             Some(removal) => without_alpha(value, removal)?,
             None => value.clone(),
         };
-        let converted = match &self.kind {
-            Some(kind) => converted_kind(&without_alpha, kind, &self.to)?,
+        let reading = self.conversion.reading;
+        let converted = match &reading.kind {
+            Some(step) => converted_kind(&without_alpha, step, to_kind)?,
             None => without_alpha,
         };
-        match &self.domain {
-            Some(fit) => fitted(&converted, fit),
+        let fitted = match reading.fit {
+            Some(fit) => fitted_value(&converted, fit),
             None => Ok(converted),
         }
-        .with_internal_context(|| {
+        .and_then(|fitted| {
+            let kind = kind_of(&fitted)?;
+            if kind != to_kind {
+                return Err(internal_error!("the conversion gave a {kind:?} value"));
+            }
+            Ok(fitted)
+        });
+        fitted.with_internal_context(|| {
             format!(
                 "converting a {:?} value to {:?}",
                 DataType::of_value(value),
@@ -72,10 +81,10 @@ impl OpConvert {
     }
 }
 
-/// Whether a value of `from` converts to `to` the one way there is: a
-/// subtype's, or into the kind a shader stores it as. Lets the compiler
-/// reject an impossible conversion at codegen time rather than at frame
-/// time.
+/// Whether the compiler converts a value of `from` to `to` by itself
+/// (`implicit_kind_step`): a subtype, or into the kind a shader stores it
+/// as. Lets the compiler reject an impossible conversion at codegen time
+/// rather than at frame time.
 pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     let (Some(from), Some(to)) = (from.as_slot(), to.as_slot()) else {
         return false;
@@ -83,19 +92,48 @@ pub fn is_convertible(from: &DataType, to: &DataType) -> bool {
     let (Some(from_kind), Some(to_kind)) = (from.single_kind(), to.single_kind()) else {
         return false;
     };
-    from.is_subtype_of(to) || stored(*from_kind, *to_kind).is_some()
+    from.is_subtype_of(to) || shader_storage(*from_kind, *to_kind).is_some()
 }
 
-/// The kind conversion `is_convertible` asks: a subtype's when there is
-/// one, else into the kind a shader stores it as.
-pub fn canonical_kind_conversion(from: &DataType, to: &DataType) -> KindConversion {
+/// The kind step the compiler inserts by itself from `from` to `to`: a
+/// subtype's when there is one, else into the kind a shader stores it as.
+pub fn implicit_kind_step(from: &DataType, to: &DataType) -> KindStep {
     let is_subtype =
         matches!((from.as_slot(), to.as_slot()), (Some(from), Some(to)) if from.is_subtype_of(to));
     if is_subtype {
-        KindConversion::Subtype
+        KindStep::Subtype
     } else {
-        KindConversion::Stored
+        KindStep::ShaderStorage
     }
+}
+
+/// Errs unless `step` converts a value of `from` into one of `to`: what
+/// codegen checks of every value conversion, so a wrong one fails when
+/// compiled rather than at frame time. No step converts between two values
+/// of one kind only.
+pub fn verify_kind_step(from: &DataType, to: &DataType, step: Option<&KindStep>) -> Result<()> {
+    let (from_kind, to_kind) = (single_kind_of(from)?, single_kind_of(to)?);
+    let converts = match step {
+        None => from_kind == to_kind,
+        Some(KindStep::ShaderStorage) => shader_storage(from_kind, to_kind).is_some(),
+        Some(step) => KindStep::between(&from_kind, &to_kind)
+            .is_some_and(|between| between.is_same_step_as(step)),
+    };
+    if converts {
+        Ok(())
+    } else {
+        Err(internal_error!(
+            "no conversion {step:?} from {from:?} to {to:?}"
+        ))
+    }
+}
+
+fn single_kind_of(data_type: &DataType) -> Result<TypeKind> {
+    data_type
+        .as_slot()
+        .and_then(SlotType::single_kind)
+        .copied()
+        .with_internal_context(|| format!("converting a value of {data_type:?}, which is no value"))
 }
 
 fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
@@ -114,33 +152,44 @@ fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
     }
 }
 
-fn converted_kind(value: &Value, kind: &KindConversion, to: &DataType) -> Result<Value> {
-    let to_kind = *to
-        .as_slot()
-        .and_then(SlotType::single_kind)
-        .with_internal_context(|| format!("converting a value into a {to:?}, which is no value"))?;
-    let converted = match kind {
-        KindConversion::Subtype => widened(value.clone(), to_kind),
-        KindConversion::Stored => {
-            stored(kind_of(value)?, to_kind).and_then(|convert| convert(value))
+fn converted_kind(value: &Value, step: &KindStep, to_kind: TypeKind) -> Result<Value> {
+    let converted = match step {
+        KindStep::Subtype => widened(value.clone(), to_kind),
+        KindStep::ShaderStorage => {
+            shader_storage(kind_of(value)?, to_kind).and_then(|convert| convert(value))
         }
-        KindConversion::NumberToInteger(rounding) => {
-            number_of(&widened_to(value, TypeKind::Number)?)
-                .map(|number| Value::Integer(IntegerValue(rounded(number, *rounding) as i64)))
+        KindStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
+        KindStep::Reading(reading) => read_as(value, reading, to_kind)?,
+    };
+    converted.with_internal_context(|| {
+        format!(
+            "no {step:?} from a {:?} value to a {to_kind:?}",
+            DataType::of_value(value)
+        )
+    })
+}
+
+/// `value` read as `reading` says, into a value of `to_kind`: `None` for a
+/// value of another kind than the reading's.
+fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Option<Value>> {
+    Ok(match reading {
+        WireReading::NumberToInteger(rounding) => {
+            number_of(&widened_to(value, TypeKind::Number)?).map(|number| {
+                // A float cast saturates at the integer bounds, and NaN becomes 0.
+                Value::Integer(IntegerValue(rounded(number, *rounding) as i64))
+            })
         }
-        KindConversion::NormalizedToNumber(reading) => match value {
-            Value::Normalized(NormalizedValue(normalized)) => number_as(
+        WireReading::NormalizedToNumber(reading) => match value {
+            Value::Normalized(NormalizedValue(normalized)) => value_of_kind(
                 to_kind,
                 match reading {
                     NormalizedToNumber::AsIs => *normalized,
-                    NormalizedToNumber::Remap(range) => {
-                        range.min + normalized * (range.max - range.min)
-                    }
+                    NormalizedToNumber::Remap(range) => range.from_unit().applied(*normalized),
                 },
             ),
             _ => None,
         },
-        KindConversion::ColorToSdrColor(reading) => {
+        WireReading::ColorToSdrColor(reading) => {
             let Value::Color(color) = widened_to(value, TypeKind::Color)? else {
                 return Err(internal_error!("a colour widened into something else"));
             };
@@ -158,7 +207,7 @@ fn converted_kind(value: &Value, kind: &KindConversion, to: &DataType) -> Result
                 r, g, b, color.a,
             ))))
         }
-        KindConversion::ColorToNumber(reading) => {
+        WireReading::ColorToNumber(reading) => {
             let color = match value {
                 Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => *color,
                 _ => return Err(internal_error!("only a colour is read as a number")),
@@ -169,20 +218,20 @@ fn converted_kind(value: &Value, kind: &KindConversion, to: &DataType) -> Result
                 ColorToNumber::Luminance => 0.2126 * r + 0.7152 * g + 0.0722 * b,
                 ColorToNumber::Average => (r + g + b) / 3.,
             };
-            number_as(to_kind, f64::from(number))
+            value_of_kind(to_kind, f64::from(number))
         }
-        KindConversion::DurationToNumber(unit) => match value {
+        WireReading::DurationToNumber(unit) => match value {
             Value::Duration(duration) => {
-                number_as(to_kind, in_unit(duration.in_seconds_f64(), *unit))
+                value_of_kind(to_kind, in_unit(duration.in_seconds_f64(), *unit))
             }
             _ => None,
         },
-        KindConversion::TimePointToNumber(unit) => match value {
-            Value::TimePoint(time) => number_as(to_kind, in_unit(time.in_seconds_f64(), *unit)),
+        WireReading::TimePointToNumber(unit) => match value {
+            Value::TimePoint(time) => value_of_kind(to_kind, in_unit(time.in_seconds_f64(), *unit)),
             _ => None,
         },
-        KindConversion::FrequencyToNumber(unit) => match value {
-            Value::Frequency(FrequencyValue(hertz)) => number_as(
+        WireReading::FrequencyToNumber(unit) => match value {
+            Value::Frequency(FrequencyValue(hertz)) => value_of_kind(
                 to_kind,
                 match unit {
                     FrequencyUnit::Hertz => *hertz,
@@ -191,9 +240,10 @@ fn converted_kind(value: &Value, kind: &KindConversion, to: &DataType) -> Result
             ),
             _ => None,
         },
-        KindConversion::Size2DToImageSize(rounding) => match value {
+        WireReading::Size2DToImageSize(rounding) => match value {
             Value::Size2D(Size2DValue(size)) => {
-                // At least 1: every consumer of an image size allocates.
+                // At least 1: every consumer of an image size allocates. A
+                // float cast saturates at the integer bounds, and NaN becomes 0.
                 let axis =
                     |length: f64| rounded(length, *rounding).clamp(1., f64::from(u32::MAX)) as u32;
                 Some(Value::ImageSize(ImageSizeValue(ImageSize::new(
@@ -203,21 +253,11 @@ fn converted_kind(value: &Value, kind: &KindConversion, to: &DataType) -> Result
             }
             _ => None,
         },
-    };
-    converted.with_internal_context(|| {
-        format!(
-            "no {kind:?} from a {:?} value to a {to:?}",
-            DataType::of_value(value)
-        )
     })
 }
 
 fn kind_of(value: &Value) -> Result<TypeKind> {
-    DataType::of_value(value)
-        .as_slot()
-        .and_then(SlotType::single_kind)
-        .copied()
-        .internal_context("a value of no kind")
+    single_kind_of(&DataType::of_value(value))
 }
 
 fn widened_to(value: &Value, kind: TypeKind) -> Result<Value> {
@@ -243,8 +283,9 @@ fn widened(value: Value, kind: TypeKind) -> Option<Value> {
     widened(subtype_step(&value, *step)?, kind)
 }
 
-/// `value` as a value of `superkind`, one of its kind's superkinds:
-/// `None` for any other.
+/// `value` as a value of `superkind`, one of its kind's superkinds
+/// (`TypeKind::superkinds`, which a test keeps in step with it): `None` for
+/// any other.
 fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
     let grey = |level: f32| ColorValue::new(level, level, level, 1.);
     let converted = match (value, superkind) {
@@ -298,12 +339,12 @@ fn subtype_step(value: &Value, superkind: TypeKind) -> Option<Value> {
 }
 
 /// `None` for a value not of the kind the conversion was looked up for.
-type Stored = fn(&Value) -> Option<Value>;
+type StorageConversion = fn(&Value) -> Option<Value>;
 
 /// Into the kind a shader stores a value of `from` as, which is no subtype
 /// of it: the one table of them.
-fn stored(from: TypeKind, to: TypeKind) -> Option<Stored> {
-    let conversion: Stored = match (from, to) {
+fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
+    let conversion: StorageConversion = match (from, to) {
         (TypeKind::Bool, TypeKind::Number) => |value| match value {
             Value::Bool(value) => Some(Value::Number(NumberValue(if value.0 { 1. } else { 0. }))),
             _ => None,
@@ -350,9 +391,9 @@ fn stored(from: TypeKind, to: TypeKind) -> Option<Stored> {
     Some(conversion)
 }
 
-/// A value of `kind`, read from or written as a number: `None` for a kind
-/// that is no number.
-fn number_as(kind: TypeKind, number: f64) -> Option<Value> {
+/// A value of `kind` holding `number`, an integer's rounded: `None` for a
+/// kind that is no number.
+fn value_of_kind(kind: TypeKind, number: f64) -> Option<Value> {
     Some(match kind {
         TypeKind::Number => Value::Number(NumberValue(number)),
         TypeKind::Normalized => Value::Normalized(NormalizedValue(number)),
@@ -385,15 +426,13 @@ fn number_of(value: &Value) -> Option<f64> {
 }
 
 /// `value` fitted into its domain, as a value of the same kind.
-fn fitted(value: &Value, fit: &FitToDomain) -> Result<Value> {
+fn fitted_value(value: &Value, fit: BoundFit) -> Result<Value> {
     let kind = kind_of(value)?;
-    let number = number_of(value)
-        .with_internal_context(|| format!("a {kind:?} value has no domain to fit into"))?;
-    number_as(kind, fit.fitted(number, kind == TypeKind::Integer))
+    number_of(value)
+        .and_then(|number| value_of_kind(kind, fit.fitted(number)))
         .with_internal_context(|| format!("a {kind:?} value has no domain to fit into"))
 }
 
-/// A float cast saturates at the integer bounds, and NaN becomes 0.
 fn rounded(value: f64, rounding: Rounding) -> f64 {
     match rounding {
         Rounding::Round => value.round(),
@@ -407,14 +446,14 @@ fn in_unit(seconds: f64, unit: TimeUnit) -> f64 {
         TimeUnit::Seconds => seconds,
         TimeUnit::Milliseconds => seconds * 1000.,
         TimeUnit::Minutes => seconds / 60.,
-        TimeUnit::Beats(tempo) => seconds * tempo.0 / 60.,
+        TimeUnit::Beats(tempo) => seconds * tempo.in_bpm() / 60.,
     }
 }
 
 /// ACES fitted (Stephen Hill's fit of the RRT and ODT, BakingLab), from
 /// linear light to linear light in [0, 1]. `texel_conversion.wgsl`'s
 /// `aces_fitted` is the same, per pixel.
-pub fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
+fn aces_fitted(linear: [f32; 3]) -> [f32; 3] {
     const INPUT: [[f32; 3]; 3] = [
         [0.59719, 0.35458, 0.04823],
         [0.07600, 0.90834, 0.01566],
@@ -452,23 +491,29 @@ fn enum_as_int(value: &EnumValue) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slots::{Domain, DomainFit, Tempo, ValueRange};
+    use slots::{Backdrop, BoundReading, Domain, DomainFit, Tempo, ValueRange};
+    use strum::IntoEnumIterator;
 
-    fn op(to: DataType, kind: Option<KindConversion>) -> OpConvert {
+    fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
         OpConvert {
             label: None,
             input: UntypedInputPin {
                 from: Operand::Parameter(0),
             },
             to,
-            kind,
-            alpha: None,
-            domain: None,
+            conversion: BoundConversion {
+                alpha: None,
+                reading: BoundReading { kind, fit: None },
+            },
         }
     }
 
-    fn canonical(value: Value, to: DataType) -> Result<Value> {
-        let kind = canonical_kind_conversion(&DataType::of_value(&value), &to);
+    fn reading_op(to: DataType, reading: WireReading) -> OpConvert {
+        op(to, Some(KindStep::Reading(reading)))
+    }
+
+    fn implicit(value: Value, to: DataType) -> Result<Value> {
+        let kind = implicit_kind_step(&DataType::of_value(&value), &to);
         op(to, Some(kind)).converted(&value)
     }
 
@@ -480,7 +525,7 @@ mod tests {
     fn image_size_to_vec2() {
         let value = Value::ImageSize(ImageSizeValue(ImageSize::new(1920, 1080).unwrap()));
         assert_eq!(
-            canonical(value, DataType::VECTOR2).unwrap(),
+            implicit(value, DataType::VECTOR2).unwrap(),
             Value::Vector2(Vector2Value(glam::DVec2::new(1920.0, 1080.0)))
         );
     }
@@ -488,13 +533,13 @@ mod tests {
     #[test]
     fn unsupported_pair_errors() {
         let value = Value::Path(PathValue::new("a/b.png"));
-        assert!(canonical(value, DataType::IMAGE).is_err());
+        assert!(implicit(value, DataType::IMAGE).is_err());
         assert!(!is_convertible(&DataType::PATH, &DataType::NUMBER));
     }
 
     #[test]
     fn bool_converts_to_int_zero_or_one() {
-        let to_int = |bool| canonical(Value::Bool(BoolValue(bool)), DataType::INTEGER).unwrap();
+        let to_int = |bool| implicit(Value::Bool(BoolValue(bool)), DataType::INTEGER).unwrap();
         assert_eq!(to_int(true), Value::Integer(IntegerValue(1)));
         assert_eq!(to_int(false), Value::Integer(IntegerValue(0)));
     }
@@ -506,7 +551,7 @@ mod tests {
         let off_list = EnumValue::label_only("not-a-real-option");
         assert!(off_list.as_int().is_none());
         assert_eq!(
-            canonical(Value::Enum(off_list), DataType::INTEGER).unwrap(),
+            implicit(Value::Enum(off_list), DataType::INTEGER).unwrap(),
             Value::Integer(IntegerValue(OFF_LIST_ENUM_INT))
         );
     }
@@ -516,20 +561,99 @@ mod tests {
     fn a_subtype_converts_through_every_step() {
         assert!(is_convertible(&DataType::INTEGER, &DataType::COLOR));
         assert_eq!(
-            canonical(Value::Integer(IntegerValue(1)), DataType::COLOR).unwrap(),
+            implicit(Value::Integer(IntegerValue(1)), DataType::COLOR).unwrap(),
             Value::Color(ColorValue::new(1., 1., 1., 1.))
+        );
+    }
+
+    /// Every superkind a kind declares, which the compiler converts it to
+    /// by itself, is one a value of it converts to.
+    #[test]
+    fn every_superkind_is_a_step_a_value_takes() {
+        for kind in TypeKind::iter() {
+            for superkind in kind.superkinds() {
+                // An SDR colour has no editing spec of its own.
+                let sdr_color = (kind == TypeKind::SdrColor)
+                    .then(|| Value::SdrColor(SdrColorValue(ColorValue::new(0.5, 0.5, 0.5, 1.))));
+                let Some(sample) = DataType::Slot(SlotType::single(kind))
+                    .default_metadata()
+                    .map(|metadata| metadata.default_value())
+                    .or(sdr_color)
+                else {
+                    panic!("no {kind:?} value to convert to {superkind:?}");
+                };
+                assert!(
+                    subtype_step(&sample, *superkind).is_some(),
+                    "a {kind:?} value does not convert to {superkind:?}"
+                );
+            }
+        }
+    }
+
+    /// A number read into a Normalized is a Normalized, fitted into [0, 1]
+    /// - not a number labelled as one.
+    #[test]
+    fn a_number_narrowed_into_a_normalized_is_one() {
+        let mut narrowed = op(DataType::NORMALIZED, Some(KindStep::Narrowed));
+        narrowed.conversion.reading.fit =
+            Some(BoundFit::new(DomainFit::Clamp, &Domain::UNIT, TypeKind::Normalized).unwrap());
+        assert_eq!(
+            narrowed.converted(&Value::Number(NumberValue(3.))).unwrap(),
+            Value::Normalized(NormalizedValue(1.))
+        );
+        assert_eq!(
+            narrowed
+                .converted(&Value::Integer(IntegerValue(0)))
+                .unwrap(),
+            Value::Normalized(NormalizedValue(0.))
+        );
+    }
+
+    /// A step giving a value of another kind than the target's is a bug of
+    /// the graph's, refused rather than passed on mislabelled.
+    #[test]
+    fn a_result_of_another_kind_is_refused() {
+        let unconverted = op(DataType::NORMALIZED, None);
+        assert!(
+            unconverted
+                .converted(&Value::Number(NumberValue(0.5)))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn a_kind_step_is_verified_against_both_kinds() {
+        let verify = |from, to, step: Option<KindStep>| verify_kind_step(&from, &to, step.as_ref());
+        assert!(
+            verify(
+                DataType::NUMBER,
+                DataType::NORMALIZED,
+                Some(KindStep::Narrowed)
+            )
+            .is_ok()
+        );
+        assert!(verify(DataType::NUMBER, DataType::NORMALIZED, None).is_err());
+        let rounding = Some(KindStep::Reading(WireReading::NumberToInteger(
+            Rounding::Floor,
+        )));
+        assert!(verify(DataType::NUMBER, DataType::INTEGER, rounding).is_ok());
+        assert!(verify(DataType::TEXT, DataType::INTEGER, rounding).is_err());
+        assert!(
+            verify(
+                DataType::BOOL,
+                DataType::NUMBER,
+                Some(KindStep::ShaderStorage)
+            )
+            .is_ok()
         );
     }
 
     #[test]
     fn rounds_each_way_keeping_the_sign() {
         let to_int = |value: f64, rounding| {
-            op(
-                DataType::INTEGER,
-                Some(KindConversion::NumberToInteger(rounding)),
-            )
-            .converted(&Value::Number(NumberValue(value)))
-            .unwrap()
+            reading_op(DataType::INTEGER, WireReading::NumberToInteger(rounding))
+                .converted(&Value::Number(NumberValue(value)))
+                .unwrap()
         };
         assert_eq!(
             to_int(2.6, Rounding::Floor),
@@ -552,11 +676,9 @@ mod tests {
 
     #[test]
     fn a_normalized_remaps_onto_its_wire_s_range() {
-        let remap = op(
+        let remap = reading_op(
             DataType::NUMBER,
-            Some(KindConversion::NormalizedToNumber(
-                NormalizedToNumber::Remap(ValueRange { min: 2., max: 5. }),
-            )),
+            WireReading::NormalizedToNumber(NormalizedToNumber::Remap(ValueRange::new(2., 5.))),
         );
         assert_eq!(
             remap
@@ -581,9 +703,9 @@ mod tests {
         assert_eq!(aces_fitted([0., 0., 0.]), [0., 0., 0.]);
         let [bright, ..] = aces_fitted([100., 100., 100.]);
         assert!(bright > 0.99 && bright <= 1.);
-        let tonemap = op(
+        let tonemap = reading_op(
             DataType::SDR_COLOR,
-            Some(KindConversion::ColorToSdrColor(ColorToSdrColor::Tonemap)),
+            WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap),
         );
         let Value::SdrColor(SdrColorValue(color)) = tonemap
             .converted(&Value::Color(ColorValue::new(4., 0., 0., 0.5)))
@@ -599,16 +721,13 @@ mod tests {
     fn a_duration_reads_in_minutes_and_beats() {
         let in_unit = |unit| {
             number(
-                &op(
-                    DataType::NUMBER,
-                    Some(KindConversion::DurationToNumber(unit)),
-                )
-                .converted(&Value::Duration(DurationValue::from_seconds_f64(90.)))
-                .unwrap(),
+                &reading_op(DataType::NUMBER, WireReading::DurationToNumber(unit))
+                    .converted(&Value::Duration(DurationValue::from_seconds_f64(90.)))
+                    .unwrap(),
             )
         };
         assert_eq!(in_unit(TimeUnit::Minutes), 1.5);
-        assert_eq!(in_unit(TimeUnit::Beats(Tempo(120.))), 180.);
+        assert_eq!(in_unit(TimeUnit::Beats(Tempo::DEFAULT)), 180.);
         assert_eq!(in_unit(TimeUnit::Milliseconds), 90_000.);
     }
 
@@ -616,9 +735,9 @@ mod tests {
     #[test]
     fn a_size_rounds_into_an_image_size_never_zero() {
         let size = |width, height, rounding| {
-            op(
+            reading_op(
                 DataType::IMAGE_SIZE,
-                Some(KindConversion::Size2DToImageSize(rounding)),
+                WireReading::Size2DToImageSize(rounding),
             )
             .converted(&Value::Size2D(Size2DValue(glam::DVec2::new(width, height))))
             .unwrap()
@@ -637,14 +756,14 @@ mod tests {
     /// read, the domain fitted after.
     #[test]
     fn a_colour_with_alpha_is_composited_read_and_clamped() {
-        let mut luminance = op(
+        let mut luminance = reading_op(
             DataType::NORMALIZED,
-            Some(KindConversion::ColorToNumber(ColorToNumber::Luminance)),
+            WireReading::ColorToNumber(ColorToNumber::Luminance),
         );
-        luminance.alpha = Some(AlphaRemoval::default());
-        luminance.domain = Some(FitToDomain {
-            fit: DomainFit::Clamp,
-            domain: Domain::UNIT,
+        luminance.conversion.alpha = Some(AlphaRemoval::CompositeOver(Backdrop::BLACK));
+        luminance.conversion.reading.fit = Some(BoundFit::Clamp {
+            min: 0.0.into(),
+            max: 1.0.into(),
         });
         let transparent_white = Value::Color(ColorValue::new(5., 5., 5., 0.));
         assert_eq!(

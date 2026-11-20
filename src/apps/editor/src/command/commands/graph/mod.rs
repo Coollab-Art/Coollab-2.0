@@ -84,6 +84,23 @@ fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<NodeId>>) -> Option<
     })
 }
 
+/// The wire a command acting on `wire`, or else the one selected, acts on;
+/// why it cannot run when there is none or it is gone.
+fn available_wire(
+    ctx: &CommandContext,
+    wire: Option<Wire<NodeId>>,
+) -> Result<Wire<NodeId>, Availability> {
+    let Some(wire) = wire_or_selected(ctx, wire) else {
+        return Err(Availability::Unavailable {
+            reason: "no wire is selected - click a wire, or pass `wire`".to_owned(),
+        });
+    };
+    match require_wire(ctx, wire) {
+        Availability::Available => Ok(wire),
+        unavailable @ Availability::Unavailable { .. } => Err(unavailable),
+    }
+}
+
 /// The edits that remove the UiNodes `nodes` - each with every wire touching
 /// it - plus `wires`, then close the chains they sat in with `bridges`.
 fn delete_edits(

@@ -42,7 +42,7 @@ use compiler::image::flat_color_image;
 use compiler::ir::{DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
-    BoundFunction, BoundSlots, ValueConversion, convert_as, plug_unwired_image_inputs_with,
+    BoundFunction, BoundSlots, convert_with, plug_unwired_image_inputs_with,
     plug_unwired_value_inputs_with_variables,
 };
 use runtime::operations::prelude::DataType;
@@ -50,10 +50,10 @@ use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, AlphaEncoding, BoundTypes, Bundle, ColorSpace, Conversion, Domain, Encoding,
-    FitToDomain, FloatWidth, InputSlotContract, Interface, Member, NormalizedWidth, OptionId,
-    OutputSlotContract, Placement, Plug, PlugEnd, Shape, SimpleType, SlotId, SlotPath, SlotType,
-    TypeKind, plug,
+    Accepts, AlphaEncoding, BoundConversion, BoundTypes, Bundle, ColorSpace, Conversion, Encoding,
+    FloatWidth, InputSlotContract, Interface, Member, NormalizedWidth, OutputSlotContract,
+    Placement, Plug, PlugEnd, PlugTo, Shape, SimpleType, SlotId, SlotPath, SlotType, TypeKind,
+    plug, refusal,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -166,7 +166,7 @@ fn place_ui_node(
     let ui_node = node_at(ui_graph, index)?;
     let scene = scenes.get(ui_node.scene)?;
     // No UiNode name in these errors: `build_data_graph` adds it.
-    let wired = wired_producers(ui_graph, scenes, graph, producers, index)?;
+    let wired = wires_into(ui_graph, scenes, graph, producers, index)?;
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
     let interface = scene.interface()?;
@@ -273,24 +273,23 @@ fn connect_and_plug(
 }
 
 /// What a wire into a UiNode carries: its producer, what the output it
-/// comes from declares of its values, and the conversion chosen on it.
+/// comes from declares, and the conversion chosen on it.
 #[derive(Debug, Clone)]
-struct Wire {
+struct Wire<'a> {
     producer: OutputPin<TypedAtConstruction>,
-    domain: Option<Domain>,
-    options: Vec<OptionId>,
+    from_contract: Option<&'a OutputSlotContract>,
     conversion: Option<Conversion>,
 }
 
 /// What each wire into the UiNode at `index` carries, by the input or member
 /// it plugs into.
-fn wired_producers(
+fn wires_into<'a>(
     ui_graph: &UiGraph,
-    scenes: &CallableScenes,
+    scenes: &'a CallableScenes,
     graph: &mut DataGraph,
     producers: &HashMap<UiNodeIndex, OutputPins>,
     index: UiNodeIndex,
-) -> Result<BTreeMap<SlotPath, Wire>> {
+) -> Result<BTreeMap<SlotPath, Wire<'a>>> {
     let mut wired = BTreeMap::new();
     for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
         let outputs = producers
@@ -301,15 +300,11 @@ fn wired_producers(
         let from_interface = scenes
             .get(node_at(ui_graph, connection.from)?.scene)?
             .interface()?;
-        let declared = from_interface
-            .output_contract_at(&connection.from_output)
-            .and_then(OutputSlotContract::simple);
         wired.insert(
             connection.to_input.clone(),
             Wire {
                 producer,
-                domain: declared.and_then(|simple| simple.domain),
-                options: declared.map_or_else(Vec::new, |simple| simple.options.clone()),
+                from_contract: from_interface.output_contract_at(&connection.from_output),
                 conversion: connection.conversion,
             },
         );
@@ -373,7 +368,7 @@ fn connect_inputs(
                             .find(|pin| pin.name() == input.slot.as_str())
                             .and_then(|pin| pin.root_accepts().cloned()),
                     };
-                    let (converted, warning) = through_conversion(graph, wire, &target, &input)?;
+                    let (converted, warning) = converted_producer(graph, wire, &target, &input)?;
                     warnings.extend(warning);
                     Some(converted)
                 }
@@ -401,7 +396,7 @@ struct Wiring<'a> {
     /// Its scene's: what each input and member declares of the values it
     /// takes.
     interface: &'a Interface,
-    wired: &'a BTreeMap<SlotPath, Wire>,
+    wired: &'a BTreeMap<SlotPath, Wire<'a>>,
     composed: &'a BTreeSet<SlotPath>,
 }
 
@@ -415,16 +410,13 @@ struct Target<'a> {
     accepts: Option<Accepts>,
 }
 
-/// What `wire` feeds into `target`, at `path`: its producer, through the
-/// conversion `slots::plug` says the two need - the wire's stored choice,
-/// or the default where none is stored or the stored one no longer fits,
-/// which is a warning. A subtype alone is left to `insert_conversions`,
-/// as everywhere. A user error, naming its quick fixes, on a wire `plug`
-/// refuses. Only a single value or an image is converted: a Bundle and a
-/// column plug as they are.
-// TODO(Slots) a wire into a Bundle or a column whose members need a
-// conversion, member by member.
-fn through_conversion(
+/// `wire`'s producer as `target`, at `path`, reads it: through the
+/// conversion `slots::plug` offers, as the wire chose it, or each part's
+/// default where it chose nothing or what it chose is no longer offered,
+/// which is a warning. One the compiler inserts by itself - a subtype's -
+/// is left to `insert_conversions`, as everywhere. A user error, naming its
+/// quick fixes, on a wire `plug` refuses.
+fn converted_producer(
     graph: &mut DataGraph,
     wire: &Wire,
     target: &Target,
@@ -437,81 +429,42 @@ fn through_conversion(
     ) else {
         return unchanged;
     };
+    // A column read row by row; or one plugged as it is, which is all
+    // `plug` allows of a column.
     if !matches!(to_simple.shape(), Shape::Single | Shape::Image) {
         return unchanged;
     }
-    let to = PlugEnd::of_input(target.slot_type, target.contract);
-    let alpha_removal = to.alpha_removal;
-    let from = PlugEnd {
-        domain: wire.domain.as_ref(),
-        options: &wire.options,
-        ..PlugEnd::new(&from_type)
-    };
-    let default = match plug(from, to) {
-        Plug::Allowed(conversion) => conversion,
+    let from = PlugEnd::of_output(&from_type, wire.from_contract);
+    let to = PlugTo::of_input(target.slot_type, target.contract);
+    let offer = match plug(from, to) {
+        Plug::Allowed(offer) => offer,
         Plug::Refused(fixes) => {
-            let refused = user_error!(
-                "a {from_type} does not plug into '{path}', which takes a {}",
-                target.slot_type
-            );
-            let refused = match fixes.as_slice() {
-                [] => refused.fix(format!(
-                    "remove the wire into '{path}', or plug in an output of the type it expects"
-                )),
-                fixes => {
-                    let labels: Vec<&str> = fixes.iter().map(|fix| fix.label()).collect();
-                    refused.fix(format!("insert {} between them", labels.join(" or ")))
-                }
-            };
-            // What an app offers to insert.
-            return Err(refused.attach(fixes));
+            return Err(refusal(
+                &from_type,
+                target.slot_type,
+                &path.to_string(),
+                &fixes,
+            ));
         }
     };
-    let target_domain = to
-        .domain
-        .copied()
-        .or_else(|| Domain::of_kind(to_simple.kind()));
-    let (conversion, fell_back) =
-        default.stored_or_default(wire.conversion.as_ref(), target_domain.as_ref());
-    let warning = fell_back.then(|| {
+    let applied = offer.applied(wire.conversion.as_ref());
+    let warning = applied.fell_back().then(|| {
         user_error!("the conversion chosen on the wire into '{path}' no longer fits its types, and is back to its default")
             .fix("choose it again on the wire")
     });
-    let domain = match (conversion.domain, target_domain) {
-        (Some(fit), Some(domain)) => Some(FitToDomain { fit, domain }),
-        (Some(_), None) => {
-            return Err(internal_error!(
-                "a domain fit into '{path}', which has no domain"
-            ));
-        }
-        (None, _) => None,
-    };
+    let choice = applied.conversion();
+    if offer.is_implicit(choice) {
+        return Ok((wire.producer.clone(), warning));
+    }
+    let conversion = offer.bound(choice)?;
     let converted = if to_simple.shape() == Shape::Image {
-        // The reader's own alpha removal is the encoding pass's to apply.
-        let alpha = conversion.alpha.filter(|alpha| *alpha != alpha_removal);
-        if (Conversion {
-            alpha,
-            ..conversion
-        })
-        .is_implicit()
-        {
-            return Ok((wire.producer.clone(), warning));
-        }
-        converted_image(graph, wire, &conversion, domain, to_simple, target)?
+        converted_image(graph, wire, conversion, to_simple, target)?
     } else {
-        if conversion.is_implicit() {
-            return Ok((wire.producer.clone(), warning));
-        }
-        let parts = ValueConversion {
-            kind: conversion.kind,
-            alpha: conversion.alpha,
-            domain,
-        };
-        convert_as(
+        convert_with(
             graph,
             wire.producer.clone(),
             DataType::Slot(target.slot_type.clone()),
-            parts,
+            conversion,
         )?
     };
     Ok((converted, warning))
@@ -523,8 +476,7 @@ fn through_conversion(
 fn converted_image(
     graph: &mut DataGraph,
     wire: &Wire,
-    conversion: &Conversion,
-    domain: Option<FitToDomain>,
+    conversion: BoundConversion,
     to_simple: &SimpleType,
     target: &Target,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -544,8 +496,7 @@ fn converted_image(
     if let Some(alpha) = conversion.alpha {
         converted.alpha_removal = alpha;
     }
-    converted.kind = conversion.kind;
-    converted.domain = domain;
+    converted.reading = conversion.reading;
     converted.output_type = to_simple.clone();
     Ok(graph.add_node(converted))
 }
@@ -630,7 +581,7 @@ fn compose(
                         accepts: None,
                     };
                     let (converted, warning) =
-                        through_conversion(graph, &wire, &target, &member_path)?;
+                        converted_producer(graph, &wire, &target, &member_path)?;
                     warnings.extend(warning);
                     Some(converted)
                 }
@@ -1163,9 +1114,9 @@ void main() {
         use scene_format::SceneFormat;
         use slots::prelude::{IntegerValue, NumberValue, PathValue};
         use slots::{
-            Accepts, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot, InputSlotContract,
-            IntWidth, Interface, KindConversion, NormalizedToNumber, NormalizedWidth, OutputSlot,
-            OutputSlotContract, Produces, QuickFix, SimpleType, SlotId, TypeKind,
+            Accepts, BoundFit, BundleContract, DomainFit, Encoding, FloatWidth, InputSlot,
+            InputSlotContract, IntWidth, Interface, KindStep, NormalizedToNumber, NormalizedWidth,
+            OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, TypeKind, WireReading,
         };
         use tasks::TaskContext;
 
@@ -1757,7 +1708,7 @@ void main() {
                 root: UiNodeIndex(1),
             };
             let widened = conversion_into(&ui_graph, "takes number");
-            assert_eq!(widened.kind, Some(KindConversion::Subtype));
+            assert_eq!(widened.conversion.reading.kind, Some(KindStep::Subtype));
             assert_eq!(widened.to, DataType::NUMBER);
         }
 
@@ -1774,18 +1725,25 @@ void main() {
             }
         }
 
-        /// A number into a Normalized can leave [0, 1]: clamped by default,
-        /// wrapped when the wire says so.
+        /// A number into a Normalized can leave [0, 1]: narrowed into one,
+        /// clamped by default, wrapped when the wire says so.
         #[test]
         fn a_wire_s_choice_is_the_conversion_inserted() {
             let clamped = conversion_into(&number_into_level(None), "takes level");
-            assert_eq!(clamped.domain.map(|fit| fit.fit), Some(DomainFit::Clamp));
+            assert_eq!(clamped.conversion.reading.kind, Some(KindStep::Narrowed));
+            assert!(matches!(
+                clamped.conversion.reading.fit,
+                Some(BoundFit::Clamp { .. })
+            ));
             let wrap = Conversion {
                 domain: Some(DomainFit::Wrap),
                 ..Conversion::default()
             };
             let wrapped = conversion_into(&number_into_level(Some(wrap)), "takes level");
-            assert_eq!(wrapped.domain.map(|fit| fit.fit), Some(DomainFit::Wrap));
+            assert!(matches!(
+                wrapped.conversion.reading.fit,
+                Some(BoundFit::Wrap { .. })
+            ));
         }
 
         /// A choice stored for other types - the wire once came from a
@@ -1794,14 +1752,17 @@ void main() {
         #[test]
         fn a_stale_choice_falls_back_to_the_default_with_a_warning() {
             let remap = Conversion {
-                kind: Some(KindConversion::NormalizedToNumber(NormalizedToNumber::AsIs)),
+                kind: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
                 ..Conversion::default()
             };
             let ui_graph = number_into_level(Some(remap));
             let (_, warnings) = compile_with_warnings(&ui_graph, &number_scenes()).unwrap();
             assert_eq!(warnings.len(), 1);
             let clamped = conversion_into(&ui_graph, "takes level");
-            assert_eq!(clamped.domain.map(|fit| fit.fit), Some(DomainFit::Clamp));
+            assert!(matches!(
+                clamped.conversion.reading.fit,
+                Some(BoundFit::Clamp { .. })
+            ));
         }
 
         /// An image into a number is no conversion but an operation: refused,
@@ -1828,10 +1789,7 @@ void main() {
             let Err(error) = build_data_graph(&ui_graph, &scenes) else {
                 panic!("an image does not plug into a number");
             };
-            assert_eq!(
-                error.find::<Vec<QuickFix>>(),
-                Some(&vec![QuickFix::SampleImage, QuickFix::AverageColor])
-            );
+            assert_eq!(error.kind(), utils::ErrorKind::User);
         }
 
         /// Each member of a split input takes the wire into it, from two

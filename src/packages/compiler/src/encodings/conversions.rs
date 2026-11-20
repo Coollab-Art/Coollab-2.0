@@ -8,7 +8,7 @@ use slots::{
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
 /// A conversion to insert before an input.
-#[derive(PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct PendingConversion {
     from: OutputPinAddress,
     conversion: ImageConversion,

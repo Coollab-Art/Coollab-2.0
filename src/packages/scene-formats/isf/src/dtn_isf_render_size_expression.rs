@@ -2,7 +2,7 @@ use compiler::data_graph::*;
 use compiler::ir::*;
 use compiler::pin::*;
 use runtime::operations::prelude::*;
-use slots::{InheritedRole, KindConversion, Rounding};
+use slots::{BoundConversion, InheritedRole, Rounding, WireReading};
 use utils::OptionExt;
 use utils::Result;
 
@@ -110,7 +110,9 @@ impl TypedDataNode for DtnIsfRenderSizeExpression {
                 graph.add_node(math)
             };
             let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-            rounded.kind = Some(KindConversion::NumberToInteger(Rounding::Round)); // Round, to match the official implementation
+            // Round, to match the official implementation.
+            rounded.conversion =
+                BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Round));
             rounded.input.connect(evaluated)?;
             Ok(graph.add_node(rounded))
         };

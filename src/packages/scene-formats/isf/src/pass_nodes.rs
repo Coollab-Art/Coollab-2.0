@@ -18,13 +18,13 @@ use compiler::ir::*;
 use compiler::pin::*;
 use compiler::shader_interface::BindGroupLayouts;
 use compiler::shader_interface::{reflect_bind_group_layouts, reflect_ubo_layout};
-use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_to};
+use compiler::{GlslUniformBlock, RoleProducers, connect_role_inputs, convert_implicitly};
 use glsl_utils::naga_module_to_wgsl;
 use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, InheritedRole, SlotType, TypeKind};
+use slots::{Encoding, FloatWidth, InheritedRole};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -160,13 +160,10 @@ fn create_render_size_expressions(
                 // A number, or a subtype of the number the expression does
                 // maths on, which `insert_conversions` converts; a bool or
                 // an enum is read as the number its uniform stores.
-                let is_number = producer.data_type().as_slot().is_some_and(|slot_type| {
-                    slot_type.is_subtype_of(&SlotType::single(TypeKind::Number))
-                });
-                let producer = if is_number {
+                let producer = if connects(&producer.data_type(), &DataType::NUMBER) {
                     Ok(producer)
                 } else {
-                    convert_to(graph, producer, DataType::NUMBER)
+                    convert_implicitly(graph, producer, DataType::NUMBER)
                 };
                 producer
                     .and_then(|producer| expression.input_pin(&name)?.connect(producer))

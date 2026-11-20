@@ -1533,7 +1533,10 @@ fn a_subtype_connects_and_is_converted_explicitly() {
             _ => None,
         })
         .expect("the integer is widened by an explicit op");
-    assert_eq!(widened.kind, Some(slots::KindConversion::Subtype));
+    assert_eq!(
+        widened.conversion.reading.kind,
+        Some(slots::KindStep::Subtype)
+    );
     assert_eq!(widened.to, DataType::NUMBER);
 }
 

@@ -25,8 +25,9 @@ use slots::prelude::{
     PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, BoolWidth, ColorAccepts, ColorSpace, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
+    Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts, ColorSpace,
+    CoordinateSpace, DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit,
+    NormalizedWidth, Part,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -1229,7 +1230,10 @@ fn linear_light() -> Accepts {
 /// `linear_light` without alpha, a colour with alpha composited over black:
 /// what the IBL maps and the albedo are read as.
 fn linear_light_without_alpha() -> Accepts {
-    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::default())
+    linear_light_stored(
+        AlphaEncoding::Opaque,
+        AlphaRemoval::CompositeOver(Backdrop::BLACK),
+    )
 }
 
 /// `linear_light` without alpha, a colour with alpha keeping its straight

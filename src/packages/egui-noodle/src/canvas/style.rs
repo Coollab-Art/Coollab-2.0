@@ -71,6 +71,16 @@ pub struct CanvasStyle {
     pub wire_badge_fill: Color32,
     /// Graph units between a wire's input pin and its badge.
     pub wire_badge_offset: f32,
+    /// Around the badge's text, horizontally and vertically, in multiples
+    /// of its size.
+    pub wire_badge_padding: Vec2,
+    /// The badge's outline, in the wire's colour, in graph units.
+    pub wire_badge_stroke_width: f32,
+
+    /// How much a pin a dragged wire may land on grows, as a share of its
+    /// size, and the one it would land on.
+    pub drop_target_growth: f32,
+    pub landing_growth: f32,
 
     /// The `+` shown on a hovered wire, in graph units.
     pub insert_button_size: f32,
@@ -148,6 +158,11 @@ impl Default for CanvasStyle {
             wire_badge_text_color: Color32::from_gray(220),
             wire_badge_fill: Color32::from_gray(45),
             wire_badge_offset: 28.0,
+            wire_badge_padding: Vec2::new(1.0, 0.4),
+            wire_badge_stroke_width: 1.0,
+
+            drop_target_growth: 0.15,
+            landing_growth: 0.35,
 
             insert_button_size: 14.0,
             insert_button_fill: Color32::from_gray(90),

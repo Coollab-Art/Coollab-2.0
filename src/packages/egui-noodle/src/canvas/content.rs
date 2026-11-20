@@ -73,9 +73,9 @@ pub trait NodeContent {
     }
 
     /// A short text drawn on `wire` near its input end - what the wire does
-    /// to what it carries, say - which a click selects the wire by. Defaults
-    /// to none.
-    fn wire_badge(&mut self, wire: &Wire<Self::Id>) -> Option<String> {
+    /// to what it carries, say - which a click selects the wire by. Asked
+    /// every frame: keep it rather than build it. Defaults to none.
+    fn wire_badge(&mut self, wire: &Wire<Self::Id>) -> Option<&str> {
         let _ = wire;
         None
     }

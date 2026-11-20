@@ -7,7 +7,7 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
-use slots::{KindConversion, Narrowing, SlotType, Table};
+use slots::{Narrowing, SlotType, Table};
 use utils::unsupported_error;
 
 impl Lower for DtnRenderPass {
@@ -248,24 +248,16 @@ impl Lower for ConvertNode {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let from = self.input.data_type();
-        let is_canonical = matches!(
-            self.kind,
-            Some(KindConversion::Subtype | KindConversion::Stored)
-        );
-        if is_canonical && !is_convertible(&from, &self.to) {
-            return Err(internal_error!(
-                "no conversion from {from:?} to {:?}",
-                self.to
-            ));
-        }
+        verify_kind_step(
+            &self.input.data_type(),
+            &self.to,
+            self.conversion.reading.kind.as_ref(),
+        )?;
         let operation = OpConvert {
             label: None,
             input: codegen.lower_untyped_pin(&self.input)?,
             to: self.to.clone(),
-            kind: self.kind,
-            alpha: self.alpha,
-            domain: self.domain,
+            conversion: self.conversion,
         };
         Ok(codegen.add_operation(Operation::Convert(operation)))
     }
@@ -467,8 +459,7 @@ impl Lower for DtnConvertImage {
             target: codegen.lower_pin(&self.target)?,
             also_accepted: self.also_accepted.clone(),
             alpha_removal: self.alpha_removal,
-            kind: self.kind,
-            domain: self.domain,
+            reading: self.reading,
             fitted,
         };
         Ok(codegen.add_operation(Operation::ConvertImage(operation)))

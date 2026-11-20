@@ -7914,6 +7914,7 @@ dependencies = [
  "notify",
  "num-traits",
  "rapidfuzz",
+ "schemars",
  "serde",
  "tempfile",
  "url",

@@ -19,9 +19,10 @@
 //! **`compile_unit`** is the composition, run once per unit, and the only way
 //! to a module (codegen is not exported): it runs the passes between the two
 //! (`insert_conversions`, converting what reaches an input in another
-//! encoding or kind than it declares - a subtype among them -, the encoding
-//! each producer declares followed along the wires). It compiles the root - through
-//! `compile_root`, which first fits its image to the render size - and each
+//! encoding or kind than it declares, a subtype's included, and following
+//! along the wires the encoding each producer declares). It compiles the
+//! root - through `compile_root`, which first fits its image to the render
+//! size - and each
 //! [`Callee`] the root reaches - a gated container's body, a scene a
 //! `DtnCall` places - each built, then compiled on its own, in a task of its
 //! own, and linked in as a function the caller calls. Expansion is
@@ -96,7 +97,7 @@ pub mod text;
 pub use bound_slots::{BoundFunction, BoundSlots};
 pub use callee::{BuildFuture, Callee, Compiled};
 pub use compile::{compile_root, compile_unit, expand};
-pub use convert::{ValueConversion, convert_as, convert_to};
+pub use convert::{convert_implicitly, convert_with};
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
 };

@@ -97,14 +97,7 @@ pub fn find_option(id: &str) -> Result<&'static DebugOption> {
 /// being "Preview: Log recompiles".
 pub fn label(option: &DebugOption) -> String {
     let (group, name) = option.id.rsplit_once('.').unwrap_or(("", option.id));
-    let words = |text: &str| {
-        let text = text.replace(['_', '.'], " ");
-        let mut characters = text.chars();
-        match characters.next() {
-            Some(first) => first.to_uppercase().chain(characters).collect(),
-            None => String::new(),
-        }
-    };
+    let words = |text: &str| utils::capitalized(&text.replace(['_', '.'], " "));
     if group.is_empty() {
         words(name)
     } else {

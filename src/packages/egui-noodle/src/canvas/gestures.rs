@@ -43,9 +43,9 @@ pub(super) enum Gesture<I> {
         origin: AnyPin<I>,
         current: Pos2,
         /// The pins it may land on (`NodeContent::may_connect`), asked once
-        /// the drag is drawn for the first time: highlighted, and the only
-        /// ones its release connects to.
-        drop_targets: Option<BTreeSet<AnyPin<I>>>,
+        /// as the drag starts: highlighted, and the only ones its release
+        /// connects to.
+        drop_targets: BTreeSet<AnyPin<I>>,
     },
     Cutting {
         /// The stroke so far, in graph space.
@@ -296,27 +296,25 @@ impl<I: NodeIdentifier> Canvas<I> {
         &self,
         origin: AnyPin<I>,
         target: Option<AnyPin<I>>,
-        drop_targets: Option<&BTreeSet<AnyPin<I>>>,
+        drop_targets: &BTreeSet<AnyPin<I>>,
         pos: Pos2,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
-        if let Some(target) = target
-            && !drop_targets.is_some_and(|targets| targets.contains(&target))
-        {
-            return;
-        }
+        // A drop target is always the other side of `origin`, on another
+        // node (`Canvas::drop_targets`).
         let (from, to) = match (origin, target) {
-            (AnyPin::Out(from), Some(AnyPin::In(to)))
-            | (AnyPin::In(to), Some(AnyPin::Out(from))) => (from, to),
             (from, None) => {
                 events.push(CanvasEvent::WireDropped { from, pos });
                 return;
             }
-            _ => return,
+            (_, Some(target)) if !drop_targets.contains(&target) => return,
+            (AnyPin::Out(from), Some(AnyPin::In(to)))
+            | (AnyPin::In(to), Some(AnyPin::Out(from))) => (from, to),
+            (AnyPin::Out(_), Some(AnyPin::Out(_))) | (AnyPin::In(_), Some(AnyPin::In(_))) => {
+                return;
+            }
         };
-        if can_connect(from, to)
-            && let Some(policy) = self.layout.input(to).map(|input| input.policy)
-        {
+        if let Some(policy) = self.layout.input(to).map(|input| input.policy) {
             events.push(CanvasEvent::ConnectRequested { from, to, policy });
         }
     }
@@ -372,23 +370,14 @@ impl<I: NodeIdentifier> Canvas<I> {
 }
 
 impl<I: NodeIdentifier> Canvas<I> {
-    /// Asks `content` which pins the wire being dragged may land on, the
-    /// first frame it is drawn: once per pin and drag, not per frame.
-    pub(super) fn ask_drop_targets<C: NodeContent<Id = I>>(&mut self, content: &mut C) {
-        let Gesture::DraggingWire {
-            origin,
-            drop_targets,
-            ..
-        } = &mut self.gesture
-        else {
-            return;
-        };
-        if drop_targets.is_some() {
-            return;
-        }
-        let origin = *origin;
-        let targets = self
-            .layout
+    /// The pins a wire dragged out of `origin` may land on, as `content`
+    /// answers: asked once per pin as the drag starts, not per frame.
+    pub(super) fn drop_targets<C: NodeContent<Id = I>>(
+        &self,
+        origin: AnyPin<I>,
+        content: &mut C,
+    ) -> BTreeSet<AnyPin<I>> {
+        self.layout
             .nodes
             .iter()
             .flat_map(|(id, node)| node.pins(*id).map(|(pin, _)| pin))
@@ -398,8 +387,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 }
                 (AnyPin::In(_), AnyPin::In(_)) | (AnyPin::Out(_), AnyPin::Out(_)) => false,
             })
-            .collect();
-        *drop_targets = Some(targets);
+            .collect()
     }
 }
 

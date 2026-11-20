@@ -1,85 +1,85 @@
-//! What wiring an output into an input takes, as the compile will read it:
-//! the input's type where its UiNode is placed with the wire
+//! What wiring an output into an input takes, as the compile reads it: the
+//! input's type where its UiNode is placed with the wire
 //! (`slots::Interface::placement`, which also answers an implicit map), then
-//! `slots::plug` between the two pins. The one predicate the canvas asks
-//! while a wire is dragged, `graph.connect` asks before wiring, and the
-//! badge and the Inspector read a wire's conversion from.
+//! `slots::plug` between the two pins. See `265-Wires in the Editor.md`.
 
 use super::{Document, GraphSource, NodeId, input_id};
+use crate::wire_conversion::short_label;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Domain, Plug, PlugEnd, QuickFix, SlotType, plug};
+use slots::{Conversion, Offer, Plug, PlugEnd, PlugTo, QuickFix, plug, refusal};
+use utils::{Error, user_error};
 
 /// What a wire from an output into an input takes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub enum WirePlug {
-    /// It plugs through `conversion`, each part at its default; nothing
-    /// when the two types are the same.
-    Allowed {
-        conversion: Conversion,
-        /// The domain of the input, its kind's if it declares none: what a
-        /// domain fit fits into.
-        target_domain: Option<Domain>,
-    },
+    /// It plugs through what the offer offers, each part at its default
+    /// unless the wire chooses another; nothing when the two types are the
+    /// same.
+    Allowed(Offer),
     /// The UiNode it feeds is applied to every row of what it carries (an
     /// implicit map).
     RowsRead,
     /// It does not plug: why, and the UiNodes that could bridge it.
-    Refused {
-        reason: String,
-        fixes: Vec<QuickFix>,
-    },
+    Refused { error: Error, fixes: Vec<QuickFix> },
     /// One of its pins is not known yet: its scene is missing, or does not
     /// load. Nothing to refuse it on.
     Unknown,
 }
 
+/// What a wire shown takes, as the projection keeps it.
+#[derive(Clone, Debug)]
+pub struct ProjectedPlug {
+    /// Where the wire comes from: a wire from another output into the same
+    /// input is another wire.
+    from: OutPin<NodeId>,
+    pub plug: WirePlug,
+    /// What its badge reads: the parts chosen on it; `None` where it
+    /// converts nothing a user chooses.
+    pub badge: Option<String>,
+}
+
 impl WirePlug {
     /// Whether a wire may be drawn: allowed, or refused with a UiNode to
-    /// bridge it, which the canvas offers on the drop.
+    /// bridge it, which the canvas offers on the drop, or not known yet.
     pub fn may_connect(&self) -> bool {
         match self {
-            WirePlug::Allowed { .. } | WirePlug::RowsRead | WirePlug::Unknown => true,
+            WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown => true,
             WirePlug::Refused { fixes, .. } => !fixes.is_empty(),
         }
     }
 
-    /// The conversion the wire applies, with `stored` chosen on it - its
-    /// default where `stored` is no longer offered - and whether it fell
-    /// back so. `None` for a wire converting nothing a user chooses.
-    pub fn applied(&self, stored: Option<&Conversion>) -> Option<(Conversion, bool)> {
-        let WirePlug::Allowed {
-            conversion,
-            target_domain,
-        } = self
-        else {
-            return None;
-        };
-        Some(conversion.stored_or_default(stored, target_domain.as_ref()))
+    /// Whether it is known to plug: allowed, or reading rows.
+    pub fn plugs(&self) -> bool {
+        match self {
+            WirePlug::Allowed(_) | WirePlug::RowsRead => true,
+            WirePlug::Refused { .. } | WirePlug::Unknown => false,
+        }
     }
 }
 
 impl Document {
     /// What wiring `from` into `to` takes - the wire there or not.
-    pub fn plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
+    pub fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
         if self.scene_of(from.node) != self.scene_of(to.node) {
             return WirePlug::Refused {
-                reason: "the two nodes are in different scenes".to_owned(),
+                error: user_error!("the two nodes are in different scenes")
+                    .fix("wire two nodes of one scene"),
                 fixes: Vec::new(),
             };
         }
         match self.graph_source_of(to.node) {
-            Some(graph) => graph.plug(from, to),
+            Some(graph) => graph.compute_plug(from, to),
             None => WirePlug::Unknown,
         }
     }
 
-    /// What the wire `wire`, shown, takes; `None` once it is gone.
-    pub fn wire_plug(&self, wire: Wire<NodeId>) -> Option<&WirePlug> {
-        let graph = self.graph_source_of(wire.to.node)?;
-        if !graph.graph.wires().contains(&wire) {
-            return None;
-        }
-        graph.plugs.get(&wire.to)
+    /// What the wire `wire`, shown, takes, as the projection keeps it;
+    /// `None` once it is gone.
+    pub fn projected_plug(&self, wire: Wire<NodeId>) -> Option<&ProjectedPlug> {
+        self.graph_source_of(wire.to.node)?
+            .plugs
+            .get(&wire.to)
+            .filter(|projected| projected.from == wire.from)
     }
 
     /// The conversion chosen on the wire into `to`; `None` while every
@@ -105,7 +105,7 @@ impl GraphSource {
     /// its other inputs as they are wired: a generic one nothing is wired
     /// into yet stays at the type it declares, so a wire into one input is
     /// not refused for another left to wire.
-    pub(super) fn plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
+    pub(super) fn compute_plug(&self, from: OutPin<NodeId>, to: InPin<NodeId>) -> WirePlug {
         let (Some(producer), Some(consumer)) = (
             self.graph.node(from.node).map(|node| &node.payload),
             self.graph.node(to.node).map(|node| &node.payload),
@@ -146,7 +146,7 @@ impl GraphSource {
             Ok(placement) => placement,
             Err(error) => {
                 return WirePlug::Refused {
-                    reason: error.headline().to_owned(),
+                    error,
                     fixes: Vec::new(),
                 };
             }
@@ -161,36 +161,45 @@ impl GraphSource {
         else {
             return WirePlug::Unknown;
         };
-        let to_end = PlugEnd::of_input(&to_type, to_interface.input_contract_at(&input.path));
+        let to_end = PlugTo::of_input(&to_type, to_interface.input_contract_at(&input.path));
         let from_end = PlugEnd::of_output(
             &output.slot_type,
             from_interface.output_contract_at(&output.path),
         );
         match plug(from_end, to_end) {
-            Plug::Allowed(conversion) => WirePlug::Allowed {
-                conversion,
-                target_domain: to_end.domain.copied().or_else(|| match &to_type {
-                    SlotType::Simple(simple) => Domain::of_kind(simple.kind()),
-                    SlotType::Bundle { .. } => None,
-                }),
-            },
+            Plug::Allowed(offer) => WirePlug::Allowed(offer),
             Plug::Refused(fixes) => WirePlug::Refused {
-                reason: format!(
-                    "a {} does not plug into \"{}\", which takes a {to_type}",
-                    output.slot_type, input.label
-                ),
+                error: refusal(&output.slot_type, &to_type, &input.label, &fixes),
                 fixes,
             },
         }
     }
 
-    /// What each wire shown takes, again: after the placements settle.
+    /// What each wire shown takes, again: after the placements settle, and
+    /// whenever a conversion chosen on one changes.
     pub(super) fn project_plugs(&mut self) {
         self.plugs = self
             .graph
             .wires()
             .iter()
-            .map(|wire| (wire.to, self.plug(wire.from, wire.to)))
+            .map(|wire| {
+                let plug = self.compute_plug(wire.from, wire.to);
+                let badge = match &plug {
+                    WirePlug::Allowed(offer) => short_label(
+                        offer.applied(self.conversion(wire.to)).conversion(),
+                        offer.fit_domain(),
+                    ),
+                    WirePlug::RowsRead | WirePlug::Refused { .. } | WirePlug::Unknown => None,
+                };
+                (
+                    wire.to,
+                    ProjectedPlug {
+                        from: wire.from,
+                        plug,
+                        badge,
+                    },
+                )
+            })
             .collect();
     }
 }

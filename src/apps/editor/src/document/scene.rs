@@ -4,7 +4,7 @@
 //! reads at assets of the project, so nothing it reads stays where it came
 //! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, GraphNode, NodeId, WirePlug};
+use super::{AssetId, GraphNode, NodeId, ProjectedPlug};
 use coollab_scenes::{FormatSource, SceneInLibrary, SceneInLibraryId};
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
@@ -58,7 +58,7 @@ pub struct GraphSource {
     pub(super) conversions: BTreeMap<InPin<NodeId>, Conversion>,
     /// What each wire shown takes to plug, by its input: derived with the
     /// UiNodes' placements.
-    pub(super) plugs: BTreeMap<InPin<NodeId>, WirePlug>,
+    pub(super) plugs: BTreeMap<InPin<NodeId>, ProjectedPlug>,
 }
 
 /// A format scene, as it travels: what an edit adds, what the clipboard

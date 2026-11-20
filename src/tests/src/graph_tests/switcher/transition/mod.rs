@@ -25,7 +25,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Accepts, Encoding, KindConversion, Rounding};
+use slots::{Accepts, BoundConversion, Encoding, Rounding, WireReading};
 use slots::{ClockRole, InheritedRole};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -59,7 +59,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// which puts a switch inside a short test run.
 fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>> {
     // TODO(Switcher) read `current_time`, now that a time can feed a math
-    // expression (`KindConversion::TimePointToNumber`): `frame_index / 30`
+    // expression (`WireReading::TimePointToNumber`): `frame_index / 30`
     // is the same at the tests' 60 frames per second.
     let frame_index = {
         let frame_index = graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex));
@@ -73,7 +73,7 @@ fn scene_index_over_time(graph: &mut DataGraph) -> Result<OutputPin<DtyInteger>>
         graph.add_node(expression)
     };
     let mut to_int = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    to_int.kind = Some(KindConversion::NumberToInteger(Rounding::Floor));
+    to_int.conversion = BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Floor));
     to_int.input.connect(index)?;
     Ok(graph.add_node(to_int))
 }

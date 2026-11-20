@@ -920,9 +920,7 @@ mod tests {
         second.import(&[first.export()]).unwrap();
 
         let floor = Conversion {
-            kind: Some(slots::KindConversion::NumberToInteger(
-                slots::Rounding::Floor,
-            )),
+            kind: Some(slots::WireReading::NumberToInteger(slots::Rounding::Floor)),
             ..Conversion::default()
         };
         let to = input(post, "input_image");

@@ -11,4 +11,4 @@
 mod built_in;
 pub mod ui_graph;
 
-pub use built_in::{BuiltInScene, BuiltInSource, bridging, built_in_scenes};
+pub use built_in::{BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};

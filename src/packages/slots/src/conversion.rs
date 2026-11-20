@@ -1,40 +1,34 @@
-use crate::{AlphaRemoval, Bound, Domain};
+use crate::{AlphaRemoval, Bound, Domain, Shape, TypeKind};
 use serde::{Deserialize, Serialize};
-use std::hash::{Hash, Hasher};
 use std::mem::discriminant;
+use utils::{FloatBits, Result, internal_error, user_error};
 
-/// What a wire does to what it carries, beyond passing it on: three
-/// independent parts, each present only where the two slots need it, and
-/// each carrying only its own choices, so an invalid pair can't be written.
-/// `plug` answers with one holding each part's default; a wire stores the one
-/// the user chose. Applied in order: the alpha step, the kind conversion,
-/// the domain fit.
+/// The conversion chosen on a wire: what it does to what it carries, beyond
+/// passing it on, in the parts its [`Offer`] offers, each carrying only its
+/// own choices, so an invalid pair can't be written. Applied in order: the
+/// alpha step, the kind conversion, the domain fit. See
+/// `264-Wire Conversions.md`.
 #[derive(
     Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
 )]
 pub struct Conversion {
-    /// `None` between two slots of one kind.
+    /// Present when its offer reads one kind as another.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub kind: Option<KindConversion>,
-    /// When a colour with alpha goes into a slot without.
+    pub kind: Option<WireReading>,
+    /// How a colour with alpha loses it, where it does: `None` for the way
+    /// the input it goes into removes it (`Offer::alpha_removal`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<AlphaRemoval>,
-    /// When what arrives can leave the target's domain.
+    /// Present when what arrives can leave the target's domain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<DomainFit>,
 }
 
-/// A value of one kind read as another: one variant per pair of kinds, each
-/// with only its own choices, the first one listed being the default.
+/// A value of one kind read as another, the way a wire chooses: one
+/// variant per pair of kinds, each with only its own choices, the first one
+/// listed being the default.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum KindConversion {
-    /// The single sensible conversion, which the user is never asked about
-    /// (`SlotType::is_subtype_of`).
-    Subtype,
-    /// Into the kind a shader stores it as, though it is no subtype (a date
-    /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
-    /// a uniform field, never offered on a wire.
-    Stored,
+pub enum WireReading {
     NumberToInteger(Rounding),
     NormalizedToNumber(NormalizedToNumber),
     ColorToSdrColor(ColorToSdrColor),
@@ -47,8 +41,35 @@ pub enum KindConversion {
     Size2DToImageSize(Rounding),
 }
 
+/// What a conversion op does to a value's kind.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum KindStep {
+    /// The single sensible conversion, which the user is never asked about
+    /// (`SlotType::is_subtype_of`).
+    Subtype,
+    /// Into the kind a shader stores it as, though it is no subtype (a date
+    /// in a `vec4`, an enum in an `int`): inserted by the compiler alone for
+    /// a uniform field, never offered on a wire.
+    ShaderStorage,
+    /// A number into a kind of number of a narrower range (`Normalized`):
+    /// the same value, which a domain fit brings into that range.
+    Narrowed,
+    /// As a wire reads it.
+    Reading(WireReading),
+}
+
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
 )]
 pub enum Rounding {
     #[default]
@@ -70,7 +91,17 @@ pub enum NormalizedToNumber {
 }
 
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
 )]
 pub enum ColorToSdrColor {
     #[default]
@@ -82,7 +113,17 @@ pub enum ColorToSdrColor {
 
 /// Read in linear light.
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
 )]
 pub enum ColorToNumber {
     /// Rec. 709's.
@@ -99,16 +140,26 @@ pub enum TimeUnit {
     Seconds,
     Milliseconds,
     Minutes,
-    /// Beats at a tempo, in beats per minute, which the wire owns.
+    /// Beats at a tempo, which the wire owns.
     Beats(Tempo),
 }
 
-/// Beats per minute. Compared and hashed by its bits.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Tempo(pub f64);
+/// Beats per minute.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Tempo(pub FloatBits<f64>);
 
 #[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+    strum::EnumIter,
 )]
 pub enum FrequencyUnit {
     #[default]
@@ -131,58 +182,285 @@ pub enum DomainFit {
     Remap(ValueRange),
 }
 
-/// A fit and the domain it fits into: what a conversion op carries, the
-/// domain being the target's.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub struct FitToDomain {
-    pub fit: DomainFit,
-    pub domain: Domain,
-}
-
-/// The span `min..=max` of a remap. Compared and hashed by its bits.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+/// The span `min..=max` of a remap.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ValueRange {
-    pub min: f64,
-    pub max: f64,
+    pub min: FloatBits<f64>,
+    pub max: FloatBits<f64>,
 }
 
-impl Conversion {
-    /// Whether it does nothing the compiler could not insert by itself: no
-    /// part but a subtype's, which `insert_conversions` inserts.
-    pub fn is_implicit(&self) -> bool {
-        matches!(self.kind, None | Some(KindConversion::Subtype))
-            && self.alpha.is_none()
-            && self.domain.is_none()
+/// `value * scale + offset`: a remap, worked out once for every reader.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct Affine {
+    pub scale: FloatBits<f64>,
+    pub offset: FloatBits<f64>,
+}
+
+/// A conversion as an op applies it: each part resolved, its fit bound to
+/// the target's domain.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct BoundConversion {
+    pub alpha: Option<AlphaRemoval>,
+    pub reading: BoundReading,
+}
+
+/// What a bound conversion does to each value once its alpha is gone: an
+/// image's conversion applies it per pixel.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct BoundReading {
+    pub kind: Option<KindStep>,
+    pub fit: Option<BoundFit>,
+}
+
+/// A domain fit bound to the domain it fits into, its numbers worked out
+/// once: what a value's conversion and an image's per pixel both apply.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum BoundFit {
+    /// Into `min..=max`, an open end infinite.
+    Clamp {
+        min: FloatBits<f64>,
+        max: FloatBits<f64>,
+    },
+    /// Around `start..start + period`.
+    Wrap {
+        start: FloatBits<f64>,
+        period: FloatBits<f64>,
+    },
+    /// A range mapped onto the domain.
+    Remap(Affine),
+}
+
+/// What a wire between two slots offers to choose, and converts by
+/// default: `plug`'s answer for an allowed plug.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Offer {
+    /// At its default: a subtype's, a narrowing, or a reading the wire may
+    /// choose another of.
+    kind: Option<KindStep>,
+    /// How the input removes alpha, where a colour with alpha goes into
+    /// one without: the wire may remove it another way.
+    alpha_removal: Option<AlphaRemoval>,
+    /// The target's domain, where what arrives can leave it.
+    fit_into: Option<Domain>,
+    /// The target's kind and shape (a single value or an image); `None` for
+    /// a Bundle, which converts nothing.
+    target: Option<(TypeKind, Shape)>,
+}
+
+/// The conversion a wire applies, from what is stored on it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Applied {
+    /// What is stored on it, each part at its default where nothing is.
+    Chosen(Conversion),
+    /// What is stored on it is no longer offered, its types having changed
+    /// since: each part back at its default.
+    FellBack(Conversion),
+}
+
+impl Offer {
+    /// Converting nothing: the two slots are of one type.
+    pub const NOTHING: Offer = Offer {
+        kind: None,
+        alpha_removal: None,
+        fit_into: None,
+        target: None,
+    };
+
+    pub(crate) fn new(
+        kind: Option<KindStep>,
+        alpha_removal: Option<AlphaRemoval>,
+        fit_into: Option<Domain>,
+        target: (TypeKind, Shape),
+    ) -> Self {
+        Self {
+            kind,
+            alpha_removal,
+            fit_into,
+            target: Some(target),
+        }
     }
 
-    /// `stored`, where a wire whose conversion `self` is the default of
-    /// still offers it, else `self`; and whether `stored` fell back: its types
-    /// changed since it was chosen. The fit must suit `target`, the target's
+    /// Each part at its default.
+    pub fn default_choice(&self) -> Conversion {
+        Conversion {
+            kind: match self.kind {
+                Some(KindStep::Reading(reading)) => Some(reading),
+                Some(KindStep::Subtype | KindStep::ShaderStorage | KindStep::Narrowed) | None => {
+                    None
+                }
+            },
+            alpha: None,
+            domain: self.fit_into.map(|_| DomainFit::default()),
+        }
+    }
+
+    /// The step converting the kind, at its default.
+    pub fn kind_step(&self) -> Option<KindStep> {
+        self.kind
+    }
+
+    /// How the input removes alpha, when the wire loses it.
+    pub fn alpha_removal(&self) -> Option<AlphaRemoval> {
+        self.alpha_removal
+    }
+
+    /// The domain a fit fits into, when it has one.
+    pub fn fit_domain(&self) -> Option<&Domain> {
+        self.fit_into.as_ref()
+    }
+
+    /// Whether there is anything to choose.
+    pub fn has_choice(&self) -> bool {
+        matches!(self.kind, Some(KindStep::Reading(_)))
+            || self.alpha_removal.is_some()
+            || self.fit_into.is_some()
+    }
+
+    /// Whether `choice` chooses among what it offers: each part offered,
+    /// its kind reading of the same pair of kinds, its fit suiting the
     /// domain.
-    pub fn stored_or_default(
-        self,
-        stored: Option<&Conversion>,
-        target: Option<&Domain>,
-    ) -> (Conversion, bool) {
-        let Some(stored) = stored else {
-            return (self, false);
-        };
-        let same_shape = |left: Option<_>, right: Option<_>| match (left, right) {
-            (Some(left), Some(right)) => discriminant(left) == discriminant(right),
+    pub fn admits(&self, choice: &Conversion) -> bool {
+        let kind_offered = match (self.default_choice().kind, choice.kind) {
+            (Some(default), Some(chosen)) => {
+                KindStep::Reading(default).is_same_step_as(&KindStep::Reading(chosen))
+            }
             (None, None) => true,
             (Some(_), None) | (None, Some(_)) => false,
         };
-        let fit_suits = stored
-            .domain
-            .is_none_or(|fit| target.is_some_and(|domain| fit.suits(domain)));
-        let offered = same_shape(self.kind.as_ref(), stored.kind.as_ref())
-            && self.alpha.is_some() == stored.alpha.is_some()
-            && self.domain.is_some() == stored.domain.is_some()
-            && fit_suits;
-        if offered {
-            (*stored, false)
-        } else {
-            (self, true)
+        let fit_offered = match (&self.fit_into, choice.domain) {
+            (Some(domain), Some(fit)) => fit.suits(domain),
+            (None, None) => true,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        kind_offered && fit_offered && (choice.alpha.is_none() || self.alpha_removal.is_some())
+    }
+
+    /// The conversion a wire storing `stored` applies.
+    pub fn applied(&self, stored: Option<&Conversion>) -> Applied {
+        match stored {
+            None => Applied::Chosen(self.default_choice()),
+            Some(stored) if self.admits(stored) => Applied::Chosen(*stored),
+            Some(_) => Applied::FellBack(self.default_choice()),
+        }
+    }
+
+    /// `choice`, which it admits, as an op applies it. Errs on a domain
+    /// holding no value of the target's kind.
+    pub fn bound(&self, choice: &Conversion) -> Result<BoundConversion> {
+        let kind = match (self.kind, choice.kind) {
+            (Some(KindStep::Reading(_)), Some(reading)) => Some(KindStep::Reading(reading)),
+            (kind, _) => kind,
+        };
+        let fit = match (choice.domain, &self.fit_into, self.target) {
+            (Some(fit), Some(domain), Some((kind, _))) => Some(BoundFit::new(fit, domain, kind)?),
+            (Some(_), _, _) => return Err(internal_error!("a domain fit into no domain")),
+            (None, _, _) => None,
+        };
+        Ok(BoundConversion {
+            alpha: self
+                .alpha_removal
+                .map(|removal| choice.alpha.unwrap_or(removal)),
+            reading: BoundReading { kind, fit },
+        })
+    }
+
+    /// Whether `choice` converts nothing the compiler does not insert by
+    /// itself: a subtype's, and into an image the input's own alpha removal,
+    /// which its encoding conversion applies.
+    pub fn is_implicit(&self, choice: &Conversion) -> bool {
+        let alpha_is_implicit = match self.target {
+            Some((_, Shape::Image)) => choice.alpha.is_none(),
+            Some((_, Shape::Single | Shape::Buffer | Shape::Volume)) | None => {
+                self.alpha_removal.is_none()
+            }
+        };
+        matches!(self.kind, None | Some(KindStep::Subtype))
+            && alpha_is_implicit
+            && choice.domain.is_none()
+    }
+}
+
+impl Applied {
+    pub fn conversion(&self) -> &Conversion {
+        match self {
+            Applied::Chosen(conversion) | Applied::FellBack(conversion) => conversion,
+        }
+    }
+
+    pub fn fell_back(&self) -> bool {
+        matches!(self, Applied::FellBack(_))
+    }
+}
+
+impl BoundConversion {
+    /// Converting the kind alone.
+    pub fn of_kind_step(step: KindStep) -> Self {
+        Self {
+            alpha: None,
+            reading: BoundReading {
+                kind: Some(step),
+                fit: None,
+            },
+        }
+    }
+
+    /// Reading the kind as `reading` says, and nothing else.
+    pub fn of_reading(reading: WireReading) -> Self {
+        Self::of_kind_step(KindStep::Reading(reading))
+    }
+}
+
+impl KindStep {
+    /// The step from a value of `from` to one of another kind, `to`, a
+    /// reading at its default; `None` when no step makes sense. A kind
+    /// reaching an entry through a subkind (`Integer` into `Normalized`,
+    /// through `Number`) takes that entry. Never `ShaderStorage`, which only
+    /// the runtime knows.
+    pub fn between(from: &TypeKind, to: &TypeKind) -> Option<KindStep> {
+        if from.is_subkind_of(to) {
+            return Some(KindStep::Subtype);
+        }
+        let reaches = |kind: TypeKind| from.is_subkind_of(&kind);
+        let reading = match to {
+            TypeKind::Number if reaches(TypeKind::Normalized) => {
+                WireReading::NormalizedToNumber(NormalizedToNumber::default())
+            }
+            TypeKind::Number | TypeKind::Normalized
+                if reaches(TypeKind::Color) && !reaches(TypeKind::Number) =>
+            {
+                WireReading::ColorToNumber(ColorToNumber::default())
+            }
+            TypeKind::Normalized if reaches(TypeKind::Number) => return Some(KindStep::Narrowed),
+            TypeKind::Integer if reaches(TypeKind::Number) => {
+                WireReading::NumberToInteger(Rounding::default())
+            }
+            TypeKind::SdrColor if reaches(TypeKind::Color) => {
+                WireReading::ColorToSdrColor(ColorToSdrColor::default())
+            }
+            TypeKind::Number if reaches(TypeKind::Duration) => {
+                WireReading::DurationToNumber(TimeUnit::default())
+            }
+            TypeKind::Number if reaches(TypeKind::TimePoint) => {
+                WireReading::TimePointToNumber(TimeUnit::default())
+            }
+            TypeKind::Number if reaches(TypeKind::Frequency) => {
+                WireReading::FrequencyToNumber(FrequencyUnit::default())
+            }
+            TypeKind::ImageSize if reaches(TypeKind::Size2D) => {
+                WireReading::Size2DToImageSize(Rounding::default())
+            }
+            _ => return None,
+        };
+        Some(KindStep::Reading(reading))
+    }
+
+    /// Whether it is the same step as `other`, whatever each one chooses.
+    pub fn is_same_step_as(&self, other: &KindStep) -> bool {
+        match (self, other) {
+            (KindStep::Reading(reading), KindStep::Reading(other)) => {
+                discriminant(reading) == discriminant(other)
+            }
+            (step, other) => discriminant(step) == discriminant(other),
         }
     }
 }
@@ -195,105 +473,131 @@ impl DomainFit {
             DomainFit::Wrap | DomainFit::Remap(_) => domain.is_bounded(),
         }
     }
+
+    /// Every fit that suits `domain`, a remap's from `range`.
+    pub fn suiting(domain: &Domain, range: ValueRange) -> Vec<DomainFit> {
+        [DomainFit::Clamp, DomainFit::Wrap, DomainFit::Remap(range)]
+            .into_iter()
+            .filter(|fit| fit.suits(domain))
+            .collect()
+    }
 }
 
-impl FitToDomain {
-    /// `value` fitted into the domain; for an integer, wrapped among the
-    /// whole values the domain holds and rounded once remapped.
-    pub fn fitted(&self, value: f64, is_integer: bool) -> f64 {
-        let (min, max) = (
-            bound_value(self.domain.min()),
-            bound_value(self.domain.max()),
+impl BoundFit {
+    /// `fit` into `domain`, for a value of `kind`: an excluded bound clamps
+    /// one `f32` step inside it, the coarsest precision reading it, and an
+    /// integer to the whole values inside, among which it wraps. Errs on a
+    /// domain holding none of them, and on a wrap or a remap into a domain
+    /// open at one end, which `DomainFit::suits` rules out.
+    pub fn new(fit: DomainFit, domain: &Domain, kind: TypeKind) -> Result<Self> {
+        let is_integer = kind == TypeKind::Integer;
+        let (mut min, mut max) = (
+            match domain.min() {
+                Bound::Unbounded => f64::NEG_INFINITY,
+                Bound::Inclusive(FloatBits(min)) => min,
+                Bound::Exclusive(FloatBits(min)) => f64::from((min as f32).next_up()),
+            },
+            match domain.max() {
+                Bound::Unbounded => f64::INFINITY,
+                Bound::Inclusive(FloatBits(max)) => max,
+                Bound::Exclusive(FloatBits(max)) => f64::from((max as f32).next_down()),
+            },
         );
-        let fitted = match self.fit {
-            DomainFit::Clamp => clamped(value, self.domain.min(), self.domain.max()),
-            DomainFit::Wrap => match (min, max) {
-                (Some(min), Some(max)) => {
-                    let period = if is_integer {
-                        max - min + 1.
-                    } else {
-                        max - min
-                    };
-                    if period > 0. {
-                        min + (value - min).rem_euclid(period)
-                    } else {
-                        min
+        if is_integer {
+            (min, max) = (min.ceil(), max.floor());
+        }
+        if min > max {
+            return Err(user_error!("no {kind:?} value is in {domain:?}")
+                .fix("widen the input's range in its scene"));
+        }
+        let unbounded = || internal_error!("a {fit:?} fit into {domain:?}, open at one end");
+        Ok(match fit {
+            DomainFit::Clamp => BoundFit::Clamp {
+                min: FloatBits(min),
+                max: FloatBits(max),
+            },
+            DomainFit::Wrap => {
+                let range = domain.range().ok_or_else(unbounded)?;
+                let period = if is_integer {
+                    max - min + 1.
+                } else {
+                    range.max.0 - range.min.0
+                };
+                if period > 0. {
+                    BoundFit::Wrap {
+                        start: FloatBits(min),
+                        period: FloatBits(period),
+                    }
+                } else {
+                    BoundFit::Clamp {
+                        min: FloatBits(min),
+                        max: FloatBits(max),
                     }
                 }
-                _ => clamped(value, self.domain.min(), self.domain.max()),
-            },
-            DomainFit::Remap(range) => match (min, max) {
-                (Some(min), Some(max)) => range.remapped_onto(value, min, max),
-                _ => clamped(value, self.domain.min(), self.domain.max()),
-            },
-        };
-        if is_integer { fitted.round() } else { fitted }
+            }
+            DomainFit::Remap(range) => {
+                if !domain.is_bounded() {
+                    return Err(unbounded());
+                }
+                BoundFit::Remap(range.onto(min, max))
+            }
+        })
+    }
+
+    /// `value` fitted.
+    pub fn fitted(self, value: f64) -> f64 {
+        match self {
+            BoundFit::Clamp { min, max } => value.max(min.0).min(max.0),
+            BoundFit::Wrap { start, period } => start.0 + (value - start.0).rem_euclid(period.0),
+            BoundFit::Remap(affine) => affine.applied(value),
+        }
     }
 }
 
 impl ValueRange {
-    /// `value`, a point of `self`, at the same place in `min..=max`: `min`
-    /// when `self` is a single point.
-    pub fn remapped_onto(&self, value: f64, min: f64, max: f64) -> f64 {
-        let span = self.max - self.min;
-        if span == 0. {
-            return min;
+    pub fn new(min: f64, max: f64) -> Self {
+        Self {
+            min: FloatBits(min),
+            max: FloatBits(max),
         }
-        min + (value - self.min) / span * (max - min)
     }
 
-    fn bits(&self) -> [u64; 2] {
-        [self.min.to_bits(), self.max.to_bits()]
+    /// [0, 1] mapped onto it.
+    pub fn from_unit(&self) -> Affine {
+        Affine::new(self.max.0 - self.min.0, self.min.0)
     }
-}
 
-fn bound_value(bound: Bound) -> Option<f64> {
-    match bound {
-        Bound::Unbounded => None,
-        Bound::Inclusive(value) | Bound::Exclusive(value) => Some(value),
-    }
-}
-
-/// An excluded upper bound clamps to the value just below it, an excluded
-/// lower one just above.
-fn clamped(value: f64, min: Bound, max: Bound) -> f64 {
-    let above_min = match min {
-        Bound::Unbounded => value,
-        Bound::Inclusive(min) => value.max(min),
-        Bound::Exclusive(min) => value.max(min.next_up()),
-    };
-    match max {
-        Bound::Unbounded => above_min,
-        Bound::Inclusive(max) => above_min.min(max),
-        Bound::Exclusive(max) => above_min.min(max.next_down()),
+    /// Each value of it at the same place in `min..=max`: `min` when it is
+    /// a single point.
+    pub fn onto(&self, min: f64, max: f64) -> Affine {
+        let span = self.max.0 - self.min.0;
+        if span == 0. {
+            return Affine::new(0., min);
+        }
+        let scale = (max - min) / span;
+        Affine::new(scale, min - self.min.0 * scale)
     }
 }
 
-impl PartialEq for ValueRange {
-    fn eq(&self, other: &Self) -> bool {
-        self.bits() == other.bits()
+impl Affine {
+    pub fn new(scale: f64, offset: f64) -> Self {
+        Self {
+            scale: FloatBits(scale),
+            offset: FloatBits(offset),
+        }
+    }
+
+    pub fn applied(self, value: f64) -> f64 {
+        value * self.scale.0 + self.offset.0
     }
 }
 
-impl Eq for ValueRange {}
+impl Tempo {
+    /// What a wire reading beats starts at.
+    pub const DEFAULT: Tempo = Tempo(FloatBits(120.));
 
-impl Hash for ValueRange {
-    fn hash<H: Hasher>(&self, hasher: &mut H) {
-        self.bits().hash(hasher);
-    }
-}
-
-impl PartialEq for Tempo {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.to_bits() == other.0.to_bits()
-    }
-}
-
-impl Eq for Tempo {}
-
-impl Hash for Tempo {
-    fn hash<H: Hasher>(&self, hasher: &mut H) {
-        self.0.to_bits().hash(hasher);
+    pub fn in_bpm(self) -> f64 {
+        self.0.0
     }
 }
 
@@ -301,104 +605,161 @@ impl Hash for Tempo {
 mod tests {
     use super::*;
 
-    fn fit(fit: DomainFit, min: f64, max: f64) -> FitToDomain {
-        FitToDomain {
-            fit,
-            domain: Domain::inclusive(min, max).unwrap(),
-        }
+    fn bound(fit: DomainFit, domain: Domain, kind: TypeKind) -> BoundFit {
+        BoundFit::new(fit, &domain, kind).unwrap()
+    }
+
+    fn number_fit(fit: DomainFit, min: f64, max: f64) -> BoundFit {
+        bound(fit, Domain::inclusive(min, max).unwrap(), TypeKind::Number)
     }
 
     #[test]
-    fn a_remap_maps_its_bounds_onto_the_domain_s() {
-        let remap = fit(DomainFit::Remap(ValueRange { min: -1., max: 1. }), 2., 6.);
-        assert_eq!(remap.fitted(-1., false), 2.);
-        assert_eq!(remap.fitted(0., false), 4.);
-        assert_eq!(remap.fitted(1., false), 6.);
+    fn a_remap_maps_its_bounds_onto_the_domain() {
+        let remap = number_fit(DomainFit::Remap(ValueRange::new(-1., 1.)), 2., 6.);
+        assert_eq!(remap.fitted(-1.), 2.);
+        assert_eq!(remap.fitted(0.), 4.);
+        assert_eq!(remap.fitted(1.), 6.);
     }
 
     /// A negative value wraps from the top, as a phase does, not
     /// mirrored around 0 as `%` would.
     #[test]
     fn a_negative_value_wraps_from_the_top() {
-        let wrap = fit(DomainFit::Wrap, 0., 1.);
-        assert!((wrap.fitted(-0.25, false) - 0.75).abs() < 1e-12);
-        assert!((wrap.fitted(1.25, false) - 0.25).abs() < 1e-12);
-        let whole = fit(DomainFit::Wrap, 0., 9.);
-        assert_eq!(whole.fitted(-1., true), 9., "an integer wraps among 0..=9");
-        assert_eq!(whole.fitted(10., true), 0.);
+        let wrap = number_fit(DomainFit::Wrap, 0., 1.);
+        assert!((wrap.fitted(-0.25) - 0.75).abs() < 1e-12);
+        assert!((wrap.fitted(1.25) - 0.25).abs() < 1e-12);
+        let whole = bound(
+            DomainFit::Wrap,
+            Domain::inclusive(0., 9.).unwrap(),
+            TypeKind::Integer,
+        );
+        assert_eq!(whole.fitted(-1.), 9., "an integer wraps among 0..=9");
+        assert_eq!(whole.fitted(10.), 0.);
     }
 
     #[test]
     fn a_clamp_stays_inside_an_excluded_bound() {
-        let phase = FitToDomain {
-            fit: DomainFit::Clamp,
-            domain: Domain::new(Bound::Inclusive(0.), Bound::Exclusive(1.)).unwrap(),
-        };
-        let clamped = phase.fitted(3., false);
+        let phase = Domain::new(Bound::inclusive(0.), Bound::exclusive(1.)).unwrap();
+        let clamped = bound(DomainFit::Clamp, phase, TypeKind::Number).fitted(3.);
         assert!(clamped < 1. && clamped > 0.99);
-        assert_eq!(phase.fitted(-3., false), 0.);
+        assert!((clamped as f32) < 1., "still inside once an f32");
+        let remapped = bound(
+            DomainFit::Remap(ValueRange::new(0., 2.)),
+            phase,
+            TypeKind::Number,
+        );
+        assert!(remapped.fitted(2.) < 1., "a remap lands inside too");
+    }
+
+    /// An integer is clamped to the whole values inside the domain, never
+    /// rounded out of it afterwards.
+    #[test]
+    fn an_integer_clamps_to_the_whole_values_inside() {
+        let half = Domain::inclusive(0., 0.5).unwrap();
+        assert_eq!(
+            bound(DomainFit::Clamp, half, TypeKind::Integer).fitted(3.),
+            0.
+        );
+        let none = Domain::inclusive(0.2, 0.8).unwrap();
+        assert!(BoundFit::new(DomainFit::Clamp, &none, TypeKind::Integer).is_err());
+    }
+
+    #[test]
+    fn a_wrap_into_a_domain_open_at_one_end_is_refused() {
+        assert!(BoundFit::new(DomainFit::Wrap, &Domain::NON_NEGATIVE, TypeKind::Number).is_err());
+    }
+
+    fn rounding_offer() -> Offer {
+        Offer::new(
+            Some(KindStep::Reading(WireReading::NumberToInteger(
+                Rounding::Round,
+            ))),
+            None,
+            None,
+            (TypeKind::Integer, Shape::Single),
+        )
     }
 
     /// A choice stored on a wire survives while the wire still offers it,
     /// and falls back to the default once its types change.
     #[test]
     fn a_stored_choice_falls_back_once_no_longer_offered() {
-        let rounding = |rounding| Conversion {
-            kind: Some(KindConversion::NumberToInteger(rounding)),
+        let offer = rounding_offer();
+        let floor = Conversion {
+            kind: Some(WireReading::NumberToInteger(Rounding::Floor)),
             ..Conversion::default()
         };
-        let default = rounding(Rounding::Round);
-        let floor = rounding(Rounding::Floor);
-        assert_eq!(
-            default.stored_or_default(Some(&floor), None),
-            (floor, false)
-        );
+        assert_eq!(offer.applied(Some(&floor)), Applied::Chosen(floor));
         let remap = Conversion {
-            kind: Some(KindConversion::NormalizedToNumber(NormalizedToNumber::AsIs)),
+            kind: Some(WireReading::NormalizedToNumber(NormalizedToNumber::AsIs)),
             ..Conversion::default()
         };
-        assert_eq!(
-            default.stored_or_default(Some(&remap), None),
-            (default, true)
-        );
-        assert_eq!(default.stored_or_default(None, None), (default, false));
+        assert!(offer.applied(Some(&remap)).fell_back());
+        assert_eq!(offer.applied(None), Applied::Chosen(offer.default_choice()));
     }
 
     #[test]
     fn a_wrap_falls_back_into_a_domain_open_at_one_end() {
-        let clamp = Conversion {
-            domain: Some(DomainFit::Clamp),
-            ..Conversion::default()
-        };
+        let into = |domain| Offer::new(None, None, Some(domain), (TypeKind::Number, Shape::Single));
         let wrap = Conversion {
             domain: Some(DomainFit::Wrap),
             ..Conversion::default()
         };
-        let unit = Domain::UNIT;
         assert_eq!(
-            clamp.stored_or_default(Some(&wrap), Some(&unit)),
-            (wrap, false)
+            into(Domain::UNIT).applied(Some(&wrap)),
+            Applied::Chosen(wrap)
         );
+        assert!(into(Domain::NON_NEGATIVE).applied(Some(&wrap)).fell_back());
+    }
+
+    /// A value loses its alpha in its conversion, as the input would remove
+    /// it unless the wire chose another way; an image's input removes it
+    /// itself.
+    #[test]
+    fn the_input_s_own_alpha_removal_is_applied_unless_another_is_chosen() {
+        let offer = |shape| {
+            Offer::new(
+                None,
+                Some(AlphaRemoval::Drop),
+                None,
+                (TypeKind::Color, shape),
+            )
+        };
+        let default = Conversion::default();
         assert_eq!(
-            clamp.stored_or_default(Some(&wrap), Some(&Domain::NON_NEGATIVE)),
-            (clamp, true)
+            offer(Shape::Single).bound(&default).unwrap().alpha,
+            Some(AlphaRemoval::Drop)
         );
+        assert!(!offer(Shape::Single).is_implicit(&default));
+        assert!(offer(Shape::Image).is_implicit(&default));
+        let over_black = Conversion {
+            alpha: Some(AlphaRemoval::default()),
+            ..default
+        };
+        assert!(!offer(Shape::Image).is_implicit(&over_black));
     }
 
     /// A wire's conversion is saved in a project: its form must not move.
     #[test]
     fn a_conversion_reads_back_as_it_was_written() {
         let conversion = Conversion {
-            kind: Some(KindConversion::DurationToNumber(TimeUnit::Beats(Tempo(
-                120.,
-            )))),
+            kind: Some(WireReading::DurationToNumber(TimeUnit::Beats(
+                Tempo::DEFAULT,
+            ))),
             alpha: Some(AlphaRemoval::Drop),
-            domain: Some(DomainFit::Remap(ValueRange { min: 2., max: 5. })),
+            domain: Some(DomainFit::Remap(ValueRange::new(2., 5.))),
         };
         let json = serde_json::to_string(&conversion).unwrap();
         assert_eq!(
             serde_json::from_str::<Conversion>(&json).unwrap(),
             conversion
+        );
+        assert_eq!(
+            serde_json::from_str::<Conversion>(r#"{"domain":{"Remap":{"min":2.0,"max":5.0}}}"#)
+                .unwrap()
+                .domain,
+            Some(DomainFit::Remap(ValueRange::new(2., 5.))),
+            "a range is two plain numbers"
         );
         assert_eq!(
             serde_json::from_str::<Conversion>("{}").unwrap(),

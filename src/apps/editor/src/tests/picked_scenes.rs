@@ -60,7 +60,7 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
                     output: output_id(table_output.as_str()),
                 },
                 to: input(on_each_row, "table"),
-                fix: None,
+                quick_fix: None,
             })
             .unwrap();
         editor

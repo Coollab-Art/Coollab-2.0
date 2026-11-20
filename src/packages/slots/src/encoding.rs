@@ -1,6 +1,6 @@
 use crate::{ClockRole, InheritedRole, Role, TypeKind};
 use serde::{Deserialize, Serialize};
-use utils::{Result, internal_error, user_error};
+use utils::{FloatBits, Result, internal_error, user_error};
 
 /// How a value of one kind is stored: its width and that kind's own
 /// parameters (a unit, a colour space). One variant per kind, so an encoding
@@ -229,41 +229,33 @@ impl Default for AlphaRemoval {
 /// The opaque colour a colour is composited over, as a picker shows it: in
 /// sRGB (`ColorValue::ENCODING`'s space). Compared and hashed by its bits,
 /// as a `Domain`'s bounds are.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct Backdrop {
-    pub red: f32,
-    pub green: f32,
-    pub blue: f32,
+    pub red: FloatBits<f32>,
+    pub green: FloatBits<f32>,
+    pub blue: FloatBits<f32>,
 }
 
 impl Backdrop {
-    pub const BLACK: Backdrop = Backdrop {
-        red: 0.,
-        green: 0.,
-        blue: 0.,
-    };
+    pub const BLACK: Backdrop = Backdrop::new([0., 0., 0.]);
+
+    pub const fn new([red, green, blue]: [f32; 3]) -> Self {
+        Self {
+            red: FloatBits(red),
+            green: FloatBits(green),
+            blue: FloatBits(blue),
+        }
+    }
 
     pub fn in_linear_light(self) -> [f32; 3] {
         self.channels()
             .map(|channel| ColorSpace::Srgb.channel_to_linear(channel))
     }
 
-    fn channels(self) -> [f32; 3] {
-        [self.red, self.green, self.blue]
-    }
-}
-
-impl PartialEq for Backdrop {
-    fn eq(&self, other: &Self) -> bool {
-        self.channels().map(f32::to_bits) == other.channels().map(f32::to_bits)
-    }
-}
-
-impl Eq for Backdrop {}
-
-impl std::hash::Hash for Backdrop {
-    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        self.channels().map(f32::to_bits).hash(hasher);
+    pub fn channels(self) -> [f32; 3] {
+        [self.red.0, self.green.0, self.blue.0]
     }
 }
 
@@ -289,7 +281,7 @@ impl AlphaRemoval {
         }
     }
 
-    pub fn composites(self) -> bool {
+    pub fn is_composite(self) -> bool {
         match self {
             AlphaRemoval::CompositeOver(_) => true,
             AlphaRemoval::Drop => false,
@@ -776,11 +768,7 @@ mod tests {
     /// stays red: the backdrop fills what alpha leaves.
     #[test]
     fn compositing_over_a_backdrop_fills_what_alpha_leaves() {
-        let white = AlphaRemoval::CompositeOver(Backdrop {
-            red: 1.,
-            green: 1.,
-            blue: 1.,
-        });
+        let white = AlphaRemoval::CompositeOver(Backdrop::new([1., 1., 1.]));
         let shown = white.removed_from([0., 0., 0., 0.], ColorSpace::Srgb);
         assert!(
             shown.iter().all(|channel| (channel - 1.).abs() < 1e-6),

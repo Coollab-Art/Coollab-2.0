@@ -216,35 +216,11 @@ macro_rules! define_pin_data_types {
             }
 
             /// Whether a producer of `self` feeds a pin of `target` with
-            /// nothing to convert: the same type, an image of a subtype, or a
-            /// Bundle holding every member `target` asks, found by role or
-            /// else by id (`SlotType::matched_leaves`), each plugging
-            /// into the member it is found for. Its other members are not
-            /// wired.
-            // TODO(Slots) the subtype plugs through an explicit conversion op,
-            // empty when the bits are the same, once the compiler inserts them;
-            // until then an image of any kind is one RGBA texture, which nothing
-            // converts.
+            /// nothing to convert (`SlotType::plugs_as_is`).
             pub fn plugs_into(&self, target: &DataType) -> bool {
                 match (self, target) {
-                    (DataType::Slot(produced), DataType::Slot(expected))
-                        if produced.is_image()
-                            && expected.is_image()
-                            && produced.is_optional() == expected.is_optional() =>
-                    {
-                        produced.is_subtype_of(expected)
-                    }
-                    (
-                        DataType::Slot(produced @ SlotType::Bundle { .. }),
-                        DataType::Slot(expected @ SlotType::Bundle { .. }),
-                    ) => {
-                        produced.is_optional() == expected.is_optional()
-                            && produced.matched_leaves(expected).is_some_and(|leaves| {
-                                leaves.into_iter().all(|leaf| {
-                                    DataType::Slot(leaf.produced.into())
-                                        .plugs_into(&DataType::Slot(leaf.wanted.into()))
-                                })
-                            })
+                    (DataType::Slot(produced), DataType::Slot(expected)) => {
+                        produced.plugs_as_is(expected)
                     }
                     _ => self == target,
                 }

@@ -7,7 +7,7 @@ use super::{
     node_ui, overlay, round_corners, route_wire,
 };
 use crate::{Graph, NodeIdentifier};
-use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
+use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui};
 use std::collections::BTreeMap;
 
 /// How far past the panel a node may sit before its content is skipped.
@@ -156,7 +156,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                 };
                 layout.badge = content
                     .wire_badge(wire)
-                    .and_then(|text| badge_on(&layout, text, painter, style));
+                    .and_then(|text| laid_out_badge(&layout, text, painter, style));
                 Some(layout)
             })
             .collect()
@@ -220,19 +220,19 @@ impl<I: NodeIdentifier> Canvas<I> {
 }
 
 /// `text` on `wire`, laid out, `wire_badge_offset` short of its input pin.
-fn badge_on<I>(
+fn laid_out_badge<I>(
     wire: &WireLayout<I>,
-    text: String,
+    text: &str,
     painter: &Painter,
     style: &CanvasStyle,
 ) -> Option<WireBadge> {
     let galley = painter.layout_no_wrap(
-        text.clone(),
+        text.to_owned(),
         FontId::proportional(style.wire_badge_text_size),
         style.wire_badge_text_color,
     );
-    let padding = Vec2::new(1.0, 0.4) * style.wire_badge_text_size;
-    let size = galley.size() + padding;
+    let size = galley.size() + style.wire_badge_padding * style.wire_badge_text_size;
+    let text = text.to_owned();
     let center = wire.point_from_end(style.wire_badge_offset + size.x / 2.0)?;
     Some(WireBadge {
         text,
@@ -260,7 +260,7 @@ fn badge_shapes<I>(
         Shape::rect_stroke(
             badge.rect,
             rounding,
-            Stroke::new(1.0, outline),
+            Stroke::new(style.wire_badge_stroke_width, outline),
             StrokeKind::Inside,
         ),
         Shape::galley(

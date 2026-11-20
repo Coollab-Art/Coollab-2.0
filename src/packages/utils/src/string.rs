@@ -211,3 +211,12 @@ mod short_type_name_tests {
         );
     }
 }
+
+/// `text` with its first letter upper case: "a node" becomes "A node".
+pub fn capitalized(text: &str) -> String {
+    let mut characters = text.chars();
+    match characters.next() {
+        Some(first) => first.to_uppercase().chain(characters).collect(),
+        None => String::new(),
+    }
+}

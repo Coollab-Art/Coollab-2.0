@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
     BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
-use slots::{KindConversion, Rounding};
+use slots::{BoundConversion, Rounding, WireReading};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
@@ -253,7 +253,7 @@ fn workgroup_count_for(
         graph.add_node(math)
     };
     let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    rounded.kind = Some(KindConversion::NumberToInteger(Rounding::Ceil));
+    rounded.conversion = BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
     rounded.input.connect(divided)?;
     Ok(graph.add_node(rounded))
 }

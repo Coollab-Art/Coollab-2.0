@@ -42,7 +42,7 @@ impl Document {
 
     /// Changes whenever a wire or a UiNode is added or removed in any scene,
     /// or the conversion chosen on a wire changes: what it compiles to.
-    pub fn topology_key(&self) -> u64 {
+    pub fn compiled_graph_key(&self) -> u64 {
         session_hash_with(|hasher| {
             for (id, _, scene) in self.graph_scenes() {
                 id.hash(hasher);

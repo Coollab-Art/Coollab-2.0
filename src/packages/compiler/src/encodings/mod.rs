@@ -24,7 +24,7 @@ mod rebundle;
 pub(crate) use conversions::{ImageConversion, image_conversion};
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
-use crate::convert::convert_to;
+use crate::convert::convert_implicitly;
 use crate::data_graph::DataNode;
 use crate::ir::{IrGraph, IrNode, output_spec, place_mip_chains};
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction, is_subtype_conversion};
@@ -35,22 +35,55 @@ use conversions::{
 use rebundle::rebundle_per_member;
 use runtime::operations::prelude::DataType;
 use std::collections::HashMap;
+use std::hash::Hash;
 use utils::{OptionExt, Result, internal_error};
 
 /// The pass the module's `//!` describes, on `graph`.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
-    convert_subtypes(graph)?;
+    let mut value_conversions = SharedConversions::default();
+    convert_subtypes(graph, &mut value_conversions)?;
     place_mip_chains(graph)?;
     convert_encodings(graph)?;
-    convert_uniform_fields(graph)
+    convert_uniform_fields(graph, &mut value_conversions)
 }
+
+/// The conversions inserted so far, by what each converts: one per
+/// producer and target, shared by every input needing it.
+struct SharedConversions<Key>(HashMap<Key, OutputPin<TypedAtConstruction>>);
+
+impl<Key> Default for SharedConversions<Key> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<Key: Hash + Eq> SharedConversions<Key> {
+    /// The conversion of `key`, inserted by `insert` the first time.
+    fn get_or_insert(
+        &mut self,
+        key: Key,
+        insert: impl FnOnce() -> Result<OutputPin<TypedAtConstruction>>,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
+        if let Some(converted) = self.0.get(&key) {
+            return Ok(converted.clone());
+        }
+        let converted = insert()?;
+        self.0.insert(key, converted.clone());
+        Ok(converted)
+    }
+}
+
+/// What a single value is converted to, from which producer.
+type ValueConversionKey = (OutputPinAddress, DataType);
 
 /// Feeds each input wired a single value of a subtype of its own type,
 /// which `connect` accepts (`is_subtype_conversion`: an integer into a
-/// number), through the `OpConvert` of that subtype: one per producer and
-/// type, shared by every input needing it. The runtime then receives exactly
-/// what each op and call declares.
-fn convert_subtypes(graph: &mut IrGraph) -> Result<()> {
+/// number), through the `OpConvert` of that subtype. The runtime then
+/// receives exactly what each op and call declares.
+fn convert_subtypes(
+    graph: &mut IrGraph,
+    conversions: &mut SharedConversions<ValueConversionKey>,
+) -> Result<()> {
     let mut to_convert = Vec::new();
     for (consumer, node) in graph.nodes.iter().enumerate() {
         for (pin_index, pin) in node.input_pins().iter().enumerate() {
@@ -65,18 +98,10 @@ fn convert_subtypes(graph: &mut IrGraph) -> Result<()> {
             }
         }
     }
-    let mut conversions: HashMap<(OutputPinAddress, DataType), OutputPin<TypedAtConstruction>> =
-        HashMap::new();
     for (consumer, pin_index, producer, target) in to_convert {
         let key = (producer.address, target.clone());
-        let converted = match conversions.get(&key) {
-            Some(converted) => converted.clone(),
-            None => {
-                let converted = convert_to(graph, producer, target)?;
-                conversions.insert(key, converted.clone());
-                converted
-            }
-        };
+        let converted =
+            conversions.get_or_insert(key, || convert_implicitly(graph, producer, target))?;
         let node = graph
             .nodes
             .get_mut(consumer)
@@ -93,8 +118,7 @@ fn convert_subtypes(graph: &mut IrGraph) -> Result<()> {
 /// The encoding half of [`insert_conversions`].
 fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
     rebundle_per_member(graph)?;
-    let mut conversions: HashMap<PendingConversion, OutputPin<TypedAtConstruction>> =
-        HashMap::new();
+    let mut conversions = SharedConversions::<PendingConversion>::default();
     let mut known = ProducedEncodings::default();
     // Only the IrNodes present before the conversions: they accept whatever
     // arrives.
@@ -134,14 +158,8 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
             known = ProducedEncodings::default();
         }
         for (pin_index, conversion) in pending {
-            let converted = match conversions.get(&conversion) {
-                Some(converted) => converted.clone(),
-                None => {
-                    let converted = add_conversion(graph, &conversion)?;
-                    conversions.insert(conversion, converted.clone());
-                    converted
-                }
-            };
+            let converted = conversions
+                .get_or_insert(conversion.clone(), || add_conversion(graph, &conversion))?;
             let node = graph
                 .nodes
                 .get_mut(consumer)
@@ -162,7 +180,10 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
 /// The uniform write then only narrows a value to its field's width.
 // TODO(Compiler) an op-fusion pass would fold each conversion into the
 // uniform write it feeds (`Op Fusion.md`).
-fn convert_uniform_fields(graph: &mut IrGraph) -> Result<()> {
+fn convert_uniform_fields(
+    graph: &mut IrGraph,
+    conversions: &mut SharedConversions<ValueConversionKey>,
+) -> Result<()> {
     let mut to_convert = Vec::new();
     for (buffer, node) in graph.nodes.iter().enumerate() {
         let IrNode::UniformBuffer(uniform_buffer) = node else {
@@ -182,18 +203,10 @@ fn convert_uniform_fields(graph: &mut IrGraph) -> Result<()> {
             to_convert.push((buffer, field, producer, authoring_data_type_of(stored)));
         }
     }
-    let mut conversions: HashMap<(OutputPinAddress, DataType), OutputPin<TypedAtConstruction>> =
-        HashMap::new();
     for (buffer, field, producer, target) in to_convert {
         let key = (producer.address, target.clone());
-        let converted = match conversions.get(&key) {
-            Some(converted) => converted.clone(),
-            None => {
-                let converted = convert_to(graph, producer, target)?;
-                conversions.insert(key, converted.clone());
-                converted
-            }
-        };
+        let converted =
+            conversions.get_or_insert(key, || convert_implicitly(graph, producer, target))?;
         let Some(IrNode::UniformBuffer(uniform_buffer)) = graph.nodes.get_mut(buffer) else {
             return Err(internal_error!(
                 "a uniform buffer moved while its fields were converted"

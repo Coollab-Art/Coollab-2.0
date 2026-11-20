@@ -12,8 +12,8 @@ use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
 use crate::{OpProfiler, OpSample, Runtime, Simulation};
 use slots::prelude::*;
+use slots::{BoundConversion, KindStep, Rounding, WireReading};
 use slots::{InheritedRole, Role};
-use slots::{KindConversion, Rounding};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -273,9 +273,9 @@ fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
             from: variable(pool, id),
         },
         to: DataType::INTEGER,
-        kind: Some(KindConversion::NumberToInteger(Rounding::Round)),
-        alpha: None,
-        domain: None,
+        conversion: BoundConversion::of_kind_step(KindStep::Reading(WireReading::NumberToInteger(
+            Rounding::Round,
+        ))),
     })
 }
 
@@ -585,9 +585,7 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
                 },
             },
             to: DataType::NUMBER,
-            kind: Some(KindConversion::Subtype),
-            alpha: None,
-            domain: None,
+            conversion: BoundConversion::of_kind_step(KindStep::Subtype),
         })
     };
     let function = Function {
@@ -1592,9 +1590,7 @@ fn the_workgroup_count_chain_divides_exactly() {
                     label: None,
                     input: UntypedInputPin { from: invocations },
                     to: DataType::NUMBER,
-                    kind: Some(KindConversion::Subtype),
-                    alpha: None,
-                    domain: None,
+                    conversion: BoundConversion::of_kind_step(KindStep::Subtype),
                 }),
                 Operation::MathExpression(OpMathExpression {
                     label: None,
@@ -1609,9 +1605,9 @@ fn the_workgroup_count_chain_divides_exactly() {
                     label: None,
                     input: UntypedInputPin { from: output_of(1) },
                     to: DataType::INTEGER,
-                    kind: Some(KindConversion::NumberToInteger(Rounding::Ceil)),
-                    alpha: None,
-                    domain: None,
+                    conversion: BoundConversion::of_kind_step(KindStep::Reading(
+                        WireReading::NumberToInteger(Rounding::Ceil),
+                    )),
                 }),
             ],
             constants: pool.constants,

@@ -2,9 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{
-    AlphaRemoval, Encoding, FitToDomain, KindConversion, MemberPath, Produces, SimpleType, SlotType,
-};
+use slots::{AlphaRemoval, BoundReading, Encoding, MemberPath, Produces, SimpleType, SlotType};
 
 /// `image` in the `target` encoding, passed through when it already is: what
 /// the compiler inserts before a reader that accepts another
@@ -22,11 +20,10 @@ pub struct DtnConvertImage {
     /// How an image with alpha loses it, for a `target` without: as its
     /// reader declares (`Accepts::alpha_removal`), or as a wire chose.
     pub alpha_removal: AlphaRemoval,
-    /// A wire's kind conversion, per pixel (a tonemap): only where the user
-    /// graph asks one, read with the image's own encoding at runtime.
-    pub kind: Option<KindConversion>,
-    /// A wire's domain fit, per pixel.
-    pub domain: Option<FitToDomain>,
+    /// A wire's kind conversion and domain fit, per pixel (a tonemap, a
+    /// clamp): only where the user graph asks one, read with the image's own
+    /// encoding at runtime.
+    pub reading: BoundReading,
     /// What its image is: what it received, or, through a wire's
     /// conversion, what the input it feeds reads. Only the encoding is
     /// converted at runtime; the type is the IR's.
@@ -69,8 +66,7 @@ impl Default for DtnConvertImage {
             label: None,
             also_accepted: Vec::new(),
             alpha_removal: AlphaRemoval::default(),
-            kind: None,
-            domain: None,
+            reading: BoundReading::default(),
             output_type: SimpleType::IMAGE,
             fitted: None,
         })

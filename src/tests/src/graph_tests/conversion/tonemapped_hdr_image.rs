@@ -8,7 +8,7 @@ use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use slots::prelude::*;
-use slots::{ColorToSdrColor, Encoding, KindConversion, SimpleType, TypeKind};
+use slots::{ColorToSdrColor, Encoding, KindStep, SimpleType, TypeKind, WireReading};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -33,7 +33,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
-        tonemapped.kind = Some(KindConversion::ColorToSdrColor(ColorToSdrColor::Tonemap));
+        tonemapped.reading.kind = Some(KindStep::Reading(WireReading::ColorToSdrColor(
+            ColorToSdrColor::Tonemap,
+        )));
         tonemapped.output_type = SimpleType::image(TypeKind::SdrColor).with_alpha();
         graph.add_node(tonemapped)
     };

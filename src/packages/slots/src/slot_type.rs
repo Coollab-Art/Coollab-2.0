@@ -37,7 +37,7 @@ pub struct Wrappers {
 
 /// A slot's meaning, regardless of how many values it holds (its shape) or
 /// how they are stored (its encoding).
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
 pub enum TypeKind {
     Number,
     Integer,
@@ -301,6 +301,37 @@ impl SlotType {
             true
         })?;
         Some(matched)
+    }
+
+    /// Whether what produces `self` feeds a slot of `target` with nothing
+    /// to convert: the same type, an image of a subtype, or a Bundle holding
+    /// every member `target` asks ([`Self::matched_leaves`]), each plugging
+    /// as it is into the member it is found for. Its other members are not
+    /// wired.
+    // TODO(Slots) the subtype plugs through an explicit conversion op,
+    // empty when the bits are the same, once the compiler inserts them;
+    // until then an image of any kind is one RGBA texture, which nothing
+    // converts.
+    pub fn plugs_as_is(&self, target: &SlotType) -> bool {
+        match (self, target) {
+            (produced, expected)
+                if produced.is_image()
+                    && expected.is_image()
+                    && produced.is_optional() == expected.is_optional() =>
+            {
+                produced.is_subtype_of(expected)
+            }
+            (SlotType::Bundle { .. }, SlotType::Bundle { .. }) => {
+                self.is_optional() == target.is_optional()
+                    && self.matched_leaves(target).is_some_and(|leaves| {
+                        leaves.into_iter().all(|leaf| {
+                            SlotType::Simple(leaf.produced)
+                                .plugs_as_is(&SlotType::Simple(leaf.wanted))
+                        })
+                    })
+            }
+            _ => self == target,
+        }
     }
 
     /// [`Self::matched_leaves`] by path: each of `wanted`'s leaves, in

@@ -225,7 +225,8 @@ impl ImageData {
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        let conversion = TexelConversion::reading(&self.encoding, target, alpha_removal, reading)?;
+        let conversion =
+            TexelConversion::with_reading(&self.encoding, target, alpha_removal, reading)?;
         let (target_size, settings) = match fitted {
             Some(fitted) => fitted,
             None => (

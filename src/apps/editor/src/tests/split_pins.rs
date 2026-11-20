@@ -102,7 +102,7 @@ fn recomposing_removes_the_wires_of_its_members() {
         .run_command(Connect {
             from: column,
             to: input(post, "amount"),
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
     assert_eq!(wires(&editor).len(), 1);

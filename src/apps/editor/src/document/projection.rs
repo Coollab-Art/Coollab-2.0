@@ -67,11 +67,11 @@ impl Document {
         }
         for (&scene, inputs) in &touched.wires {
             for &input in inputs {
-                let read = store::wire_read(&self.loro, scene, input)?;
+                let stored = store::wire_read(&self.loro, scene, input)?;
                 let graph = self.graph_source_mut(scene)?;
                 graph.stored_wires.retain(|stored| stored.to != input);
                 graph.conversions.remove(&input);
-                if let Some((wire, conversion)) = read {
+                if let Some((wire, conversion)) = stored {
                     graph.stored_wires.insert(wire);
                     graph
                         .conversions

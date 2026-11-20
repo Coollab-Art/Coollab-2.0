@@ -76,7 +76,7 @@ pub struct WireLayout<I> {
 #[derive(Clone, Debug)]
 pub struct WireBadge {
     pub text: String,
-    /// Graph space: where it was drawn, which a click on selects the wire.
+    /// Graph space: where it was drawn; a click there selects the wire.
     pub rect: Rect,
     pub(super) galley: Arc<Galley>,
 }

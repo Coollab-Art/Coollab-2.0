@@ -532,7 +532,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
                 output: output_id(table_output.as_str()),
             },
             to: input(placed, "table"),
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
     editor
@@ -746,7 +746,7 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
         .run_command(Connect {
             from: wire.from,
             to: wire.to,
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
     editor.settle();

@@ -57,8 +57,8 @@ impl NodeContent for Content<'_> {
         self.wires_allowed
     }
 
-    fn wire_badge(&mut self, _wire: &Wire<u32>) -> Option<String> {
-        self.badge.map(str::to_owned)
+    fn wire_badge(&mut self, _wire: &Wire<u32>) -> Option<&str> {
+        self.badge
     }
 }
 

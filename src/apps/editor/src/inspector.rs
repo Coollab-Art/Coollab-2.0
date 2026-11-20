@@ -10,7 +10,7 @@ use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
 use crate::document::{Document, GraphNode, NodeId, WirePlug, input_id};
 use crate::node_graph::NodeGraphState;
-use crate::wire_conversion::{domain_range, is_black, rounding_label, short_label};
+use crate::wire_conversion::ChoiceLabel;
 use coollab_scenes::SceneLibrary;
 use egui::{Response, RichText, Ui};
 use egui_noodle::{InPin, Wire};
@@ -19,9 +19,10 @@ use slots::prelude::{
 };
 use slots::{
     AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Domain, DomainFit, FrequencyUnit,
-    KindConversion, NormalizedToNumber, Rounding, Tempo, TimeUnit, ValueRange,
+    NormalizedToNumber, Rounding, Tempo, TimeUnit, ValueRange, WireReading,
 };
 use std::mem::discriminant;
+use strum::IntoEnumIterator;
 
 pub fn show_inspector(
     ui: &mut Ui,
@@ -206,50 +207,49 @@ fn value_widget(ui: &mut Ui, value: &Value, metadata: &ValueMetadata) -> Option<
 
 fn show_wire(ui: &mut Ui, document: &Document, wire: Wire<NodeId>, commands: &mut CommandQueue) {
     ui.heading("Wire");
-    let Some(plug) = document.wire_plug(wire) else {
+    let Some(projected) = document.projected_plug(wire) else {
         return hint(ui, "That wire is gone.");
     };
-    let target_domain = match plug {
-        WirePlug::Allowed { target_domain, .. } => *target_domain,
+    let offer = match &projected.plug {
+        WirePlug::Allowed(offer) => offer,
         WirePlug::RowsRead => {
             return hint(
                 ui,
                 "It applies the node it feeds to every row of what it carries: nothing to convert.",
             );
         }
-        WirePlug::Refused { reason, .. } => {
-            ui.label(RichText::new(reason).color(ui.visuals().error_fg_color));
+        WirePlug::Refused { error, .. } => {
+            ui.label(RichText::new(error.headline()).color(ui.visuals().error_fg_color));
             return;
         }
         WirePlug::Unknown => return hint(ui, "One of its nodes does not load: nothing known."),
     };
-    let Some((applied, fell_back)) = plug.applied(document.wire_conversion(wire.to)) else {
-        return;
-    };
-    if short_label(&applied, target_domain.as_ref()).is_none() {
+    if !offer.has_choice() {
         return hint(ui, "It converts nothing there is a choice about.");
     }
-    if fell_back {
+    let applied = offer.applied(document.wire_conversion(wire.to));
+    if applied.fell_back() {
         hint(
             ui,
             "The conversion chosen on it no longer fits its types: it is back to its default.",
         );
     }
+    let current = *applied.conversion();
     let soft_range = target_soft_range(document, wire.to);
-    let mut edited = applied;
+    let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
-        if let Some(kind) = &mut edited.kind {
-            kind_editor(ui, kind, soft_range, &mut released);
+        if let Some(reading) = &mut edited.kind {
+            reading_editor(ui, reading, soft_range, &mut released);
         }
-        if let Some(alpha) = &mut edited.alpha {
-            alpha_editor(ui, alpha);
+        if let Some(input_removal) = offer.alpha_removal() {
+            alpha_editor(ui, &mut edited.alpha, input_removal);
         }
-        if let (Some(fit), Some(domain)) = (&mut edited.domain, &target_domain) {
+        if let (Some(fit), Some(domain)) = (&mut edited.domain, offer.fit_domain()) {
             domain_editor(ui, fit, domain, &mut released);
         }
     });
-    if edited != applied {
+    if edited != current {
         commands.push(graph::SetWireConversion {
             wire: Some(wire),
             conversion: edited,
@@ -267,47 +267,39 @@ fn show_wire(ui: &mut Ui, document: &Document, wire: Wire<NodeId>, commands: &mu
 fn target_soft_range(document: &Document, to: InPin<NodeId>) -> Option<ValueRange> {
     let slot = document.node(to.node)?.payload.scene_input(to.input)?;
     match slot.editing_spec.as_ref()? {
-        ValueMetadata::Number(spec) => Some(ValueRange {
-            min: spec.min?,
-            max: spec.max?,
-        }),
+        ValueMetadata::Number(spec) => Some(ValueRange::new(spec.min?, spec.max?)),
         _ => None,
     }
 }
 
-fn kind_editor(
+fn reading_editor(
     ui: &mut Ui,
-    kind: &mut KindConversion,
+    reading: &mut WireReading,
     soft_range: Option<ValueRange>,
     released: &mut bool,
 ) {
-    match kind {
-        KindConversion::Subtype | KindConversion::Stored => {}
-        KindConversion::NumberToInteger(rounding) | KindConversion::Size2DToImageSize(rounding) => {
-            choice(
+    match reading {
+        WireReading::NumberToInteger(rounding) | WireReading::Size2DToImageSize(rounding) => {
+            variant_dropdown(
                 ui,
                 "Rounding",
                 rounding,
-                &[Rounding::Round, Rounding::Floor, Rounding::Ceil]
-                    .map(|rounding| (rounding, rounding_label(rounding))),
+                &Rounding::iter().collect::<Vec<_>>(),
             );
         }
-        KindConversion::NormalizedToNumber(reading) => {
-            let remapped = soft_range.unwrap_or(ValueRange { min: 0.0, max: 1.0 });
+        WireReading::NormalizedToNumber(reading) => {
+            let default_range = soft_range.unwrap_or(ValueRange::new(0.0, 1.0));
             let current_range = match reading {
                 NormalizedToNumber::Remap(range) => *range,
-                NormalizedToNumber::AsIs => remapped,
+                NormalizedToNumber::AsIs => default_range,
             };
-            choice(
+            variant_dropdown(
                 ui,
                 "0-1 value",
                 reading,
                 &[
-                    (NormalizedToNumber::AsIs, "as it is"),
-                    (
-                        NormalizedToNumber::Remap(current_range),
-                        "remapped onto a range",
-                    ),
+                    NormalizedToNumber::AsIs,
+                    NormalizedToNumber::Remap(current_range),
                 ],
             );
             if let NormalizedToNumber::Remap(range) = reading {
@@ -321,127 +313,115 @@ fn kind_editor(
                             ui,
                             &format!(
                                 "The input usually takes {} to {}.",
-                                soft_range.min, soft_range.max
+                                soft_range.min.0, soft_range.max.0
                             ),
                         );
                     }
                 }
             }
         }
-        KindConversion::ColorToSdrColor(reading) => choice(
+        WireReading::ColorToSdrColor(reading) => variant_dropdown(
             ui,
             "Out of 0-1",
             reading,
-            &[
-                (ColorToSdrColor::Clamp, "clamp"),
-                (ColorToSdrColor::Tonemap, "tonemap (ACES)"),
-            ],
+            &ColorToSdrColor::iter().collect::<Vec<_>>(),
         ),
-        KindConversion::ColorToNumber(reading) => choice(
+        WireReading::ColorToNumber(reading) => variant_dropdown(
             ui,
             "Read as",
             reading,
-            &[
-                (ColorToNumber::Luminance, "luminance"),
-                (ColorToNumber::Average, "average"),
-            ],
+            &ColorToNumber::iter().collect::<Vec<_>>(),
         ),
-        KindConversion::DurationToNumber(unit) | KindConversion::TimePointToNumber(unit) => {
+        WireReading::DurationToNumber(unit) | WireReading::TimePointToNumber(unit) => {
             let tempo = match unit {
                 TimeUnit::Beats(tempo) => *tempo,
-                TimeUnit::Seconds | TimeUnit::Milliseconds | TimeUnit::Minutes => Tempo(120.0),
+                TimeUnit::Seconds | TimeUnit::Milliseconds | TimeUnit::Minutes => Tempo::DEFAULT,
             };
-            choice(
+            variant_dropdown(
                 ui,
                 "In",
                 unit,
                 &[
-                    (TimeUnit::Seconds, "seconds"),
-                    (TimeUnit::Milliseconds, "milliseconds"),
-                    (TimeUnit::Minutes, "minutes"),
-                    (TimeUnit::Beats(tempo), "beats"),
+                    TimeUnit::Seconds,
+                    TimeUnit::Milliseconds,
+                    TimeUnit::Minutes,
+                    TimeUnit::Beats(tempo),
                 ],
             );
             if let TimeUnit::Beats(Tempo(bpm)) = unit {
                 ui.horizontal(|ui| {
                     ui.label("Tempo");
-                    let response = ui.add(egui::DragValue::new(bpm).suffix(" BPM"));
+                    let response = ui.add(egui::DragValue::new(&mut bpm.0).suffix(" BPM"));
                     *released |= response.drag_stopped() || response.lost_focus();
                 });
             }
         }
-        KindConversion::FrequencyToNumber(unit) => choice(
-            ui,
-            "In",
-            unit,
-            &[
-                (FrequencyUnit::Hertz, "hertz"),
-                (FrequencyUnit::Bpm, "beats per minute"),
-            ],
-        ),
+        WireReading::FrequencyToNumber(unit) => {
+            variant_dropdown(ui, "In", unit, &FrequencyUnit::iter().collect::<Vec<_>>())
+        }
     }
 }
 
-fn alpha_editor(ui: &mut Ui, alpha: &mut AlphaRemoval) {
-    let backdrop = match alpha {
-        AlphaRemoval::CompositeOver(backdrop) if !is_black(*backdrop) => *backdrop,
-        AlphaRemoval::CompositeOver(_) | AlphaRemoval::Drop => Backdrop {
-            red: 0.5,
-            green: 0.5,
-            blue: 0.5,
-        },
+/// What "over a colour" starts at: a grey, which no transparent pixel
+/// mistakes for black.
+const GREY_BACKDROP: Backdrop = Backdrop::new([0.5; 3]);
+
+/// `chosen`, the alpha removal chosen on the wire: `None` for the input's
+/// own, `input_removal`, which choosing again puts it back to.
+fn alpha_editor(ui: &mut Ui, chosen: &mut Option<AlphaRemoval>, input_removal: AlphaRemoval) {
+    let mut removal = chosen.unwrap_or(input_removal);
+    let backdrop = match removal {
+        AlphaRemoval::CompositeOver(backdrop) if backdrop != Backdrop::BLACK => backdrop,
+        AlphaRemoval::CompositeOver(_) | AlphaRemoval::Drop => GREY_BACKDROP,
     };
     let options = [
-        (AlphaRemoval::Drop, "drop it"),
-        (AlphaRemoval::CompositeOver(Backdrop::BLACK), "over black"),
-        (AlphaRemoval::CompositeOver(backdrop), "over a colour"),
+        AlphaRemoval::Drop,
+        AlphaRemoval::CompositeOver(Backdrop::BLACK),
+        AlphaRemoval::CompositeOver(backdrop),
     ];
-    let selected = match alpha {
+    let selected = match removal {
         AlphaRemoval::Drop => 0,
-        AlphaRemoval::CompositeOver(backdrop) if is_black(*backdrop) => 1,
+        AlphaRemoval::CompositeOver(backdrop) if backdrop == Backdrop::BLACK => 1,
         AlphaRemoval::CompositeOver(_) => 2,
     };
     ui.horizontal(|ui| {
         ui.label("Alpha");
         egui::ComboBox::from_id_salt("alpha")
-            .selected_text(options[selected].1)
+            .selected_text(removal.label())
             .show_ui(ui, |ui| {
-                for (index, (option, label)) in options.iter().enumerate() {
-                    if ui.selectable_label(index == selected, *label).clicked() {
-                        *alpha = *option;
+                for (index, option) in options.iter().enumerate() {
+                    if ui
+                        .selectable_label(index == selected, option.label())
+                        .clicked()
+                    {
+                        removal = *option;
                     }
                 }
             });
-        if let AlphaRemoval::CompositeOver(backdrop) = alpha
-            && !is_black(*backdrop)
+        if let AlphaRemoval::CompositeOver(backdrop) = &mut removal
+            && *backdrop != Backdrop::BLACK
         {
-            let mut rgb = [backdrop.red, backdrop.green, backdrop.blue];
+            let mut rgb = backdrop.channels();
             if ui.color_edit_button_rgb(&mut rgb).changed() {
-                *backdrop = Backdrop {
-                    red: rgb[0],
-                    green: rgb[1],
-                    blue: rgb[2],
-                };
+                *backdrop = Backdrop::new(rgb);
             }
         }
     });
+    *chosen = (removal != input_removal).then_some(removal);
 }
 
 fn domain_editor(ui: &mut Ui, fit: &mut DomainFit, domain: &Domain, released: &mut bool) {
-    let bounds = domain_range(domain);
+    let bounds = domain.range();
     let current_range = match fit {
-        DomainFit::Remap(range) => Some(*range),
-        DomainFit::Clamp | DomainFit::Wrap => bounds,
+        DomainFit::Remap(range) => *range,
+        DomainFit::Clamp | DomainFit::Wrap => bounds.unwrap_or(ValueRange::new(0.0, 1.0)),
     };
-    let mut options = vec![(DomainFit::Clamp, "clamp")];
-    // A wrap and a remap need both ends (`DomainFit::suits`).
-    if let Some(range) = current_range.filter(|_| domain.is_bounded()) {
-        options.extend([
-            (DomainFit::Wrap, "wrap"),
-            (DomainFit::Remap(range), "remap a range onto it"),
-        ]);
-    }
-    choice(ui, "Out of its range", fit, &options);
+    variant_dropdown(
+        ui,
+        "Out of its range",
+        fit,
+        &DomainFit::suiting(domain, current_range),
+    );
     if let DomainFit::Remap(range) = fit {
         range_editor(ui, "From", range, released);
         if let Some(bounds) = bounds
@@ -455,29 +435,30 @@ fn domain_editor(ui: &mut Ui, fit: &mut DomainFit, domain: &Domain, released: &m
 fn range_editor(ui: &mut Ui, label: &str, range: &mut ValueRange, released: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(label);
-        for end in [&mut range.min, &mut range.max] {
+        for end in [&mut range.min.0, &mut range.max.0] {
             let response = ui.add(egui::DragValue::new(end).speed(0.01));
             *released |= response.drag_stopped() || response.lost_focus();
         }
     });
 }
 
-/// A dropdown picking one of `options`, told apart by their variant: an
-/// option carrying data is offered with the data `current` holds, or a
-/// default.
-fn choice<T: Copy>(ui: &mut Ui, label: &str, current: &mut T, options: &[(T, &str)]) {
-    let shown = options
-        .iter()
-        .find(|(option, _)| discriminant(option) == discriminant(current))
-        .map_or("", |(_, name)| *name);
+/// A dropdown picking one of `options`, told apart by their variant: the
+/// option of `current`'s variant is never picked again, so the data
+/// `current` holds stays.
+fn variant_dropdown<T: Copy + ChoiceLabel>(
+    ui: &mut Ui,
+    label: &str,
+    current: &mut T,
+    options: &[T],
+) {
     ui.horizontal(|ui| {
         ui.label(label);
         egui::ComboBox::from_id_salt(label)
-            .selected_text(shown)
+            .selected_text(current.label())
             .show_ui(ui, |ui| {
-                for (option, name) in options {
+                for option in options {
                     let selected = discriminant(option) == discriminant(current);
-                    if ui.selectable_label(selected, *name).clicked() && !selected {
+                    if ui.selectable_label(selected, option.label()).clicked() && !selected {
                         *current = *option;
                     }
                 }

@@ -185,7 +185,7 @@ impl Output for WindowOutput {
 /// What a surface of `format`, composited as `alpha_mode` says, holds: what
 /// the frame presented to it is rendered in. An opaque window ignores alpha,
 /// so it holds colours without (`AlphaEncoding::Opaque`): the frame's are
-/// composited over black on the way (`AlphaRemoval::CompositeOverBlack`, the
+/// composited over black on the way (`AlphaRemoval::default()`, the
 /// root's conversion), so a transparent pixel shows black rather than its
 /// colour. Otherwise premultiplied, but for a compositor that multiplies
 /// itself. An `*Srgb` format encodes in hardware, so it is handed linear

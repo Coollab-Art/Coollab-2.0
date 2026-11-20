@@ -571,7 +571,7 @@ impl EditorState {
     /// it, so a drag does not recompile.
     pub(super) fn compile_key(&self) -> CompileKey {
         CompileKey {
-            topology_revision: self.document.topology_key(),
+            graph_key: self.document.compiled_graph_key(),
             payload_key: self.document.compilation_payload_key(),
             preview_root: self.node_graph.preview_root(&self.document),
             pretend_failure: FAULT_COMPILE.is_on(),
@@ -666,7 +666,7 @@ impl PreviewSource for RuntimePreview<'_> {
 /// What the preview's module was compiled from - see `EditorState::compile_key`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
-    topology_revision: u64,
+    graph_key: u64,
     /// Which scene each UiNode places, and the version of each scene, live
     /// outside the topology, so they change what compiles just as a wire does.
     payload_key: u64,
@@ -683,8 +683,8 @@ impl CompileKey {
         };
         let changes: Vec<&str> = [
             (
-                self.topology_revision != previous.topology_revision,
-                "the graph's topology",
+                self.graph_key != previous.graph_key,
+                "the graph's wires, nodes or conversions",
             ),
             (self.payload_key != previous.payload_key, "a node's payload"),
             (

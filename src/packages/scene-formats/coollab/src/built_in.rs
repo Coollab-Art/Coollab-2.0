@@ -48,7 +48,7 @@ pub struct BuiltInScene {
     interface: fn() -> Result<Interface>,
     /// The wires `slots::plug` refuses that placing it between their two
     /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
-    pub bridges: &'static [QuickFix],
+    pub quick_fixes: &'static [QuickFix],
     /// Its input pins are named as the interface's inputs, its outputs in
     /// the interface's order; each function picked for it, it calls.
     data_node: fn(&BoundSlots) -> Result<Box<dyn ErasedDataNode>>,
@@ -60,7 +60,7 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: keep_first_rows_interface,
-    bridges: &[],
+    quick_fixes: &[],
     data_node: |bound| {
         Ok(Box::new(DtnKeepFirstRows::new(bound_table(
             bound, "table",
@@ -74,7 +74,7 @@ const SORT: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: sort_interface,
-    bridges: &[],
+    quick_fixes: &[],
     data_node: |bound| Ok(Box::new(DtnSortRows::new(bound_table(bound, "table")?))),
 };
 
@@ -84,7 +84,7 @@ const FILTER: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: filter_interface,
-    bridges: &[],
+    quick_fixes: &[],
     data_node: |bound| {
         let predicate = bound.picked_function(&SlotId::new("predicate")?)?;
         Ok(Box::new(DtnFilterRows::new(
@@ -100,7 +100,7 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Columns",
     interface: add_columns_interface,
-    bridges: &[],
+    quick_fixes: &[],
     data_node: |bound| {
         Ok(Box::new(DtnAddColumns::new(
             bound_table(bound, "table")?,
@@ -129,14 +129,14 @@ pub fn built_in_scenes() -> &'static [BuiltInScene] {
     BUILT_IN_SCENES
 }
 
-/// The built-in scene that bridges `fix`; `None` while this build has none.
+/// The built-in scene inserted for `fix`; `None` while this build has none.
 // TODO(Slots) Sample Image and Average Colour need an op reading an image
 // back into a value on the CPU, and a "default when absent" scene a generic
 // input bound to the Optional's inner type: none of the three exists yet.
-pub fn bridging(fix: QuickFix) -> Option<&'static BuiltInScene> {
+pub fn scene_for_quick_fix(fix: QuickFix) -> Option<&'static BuiltInScene> {
     BUILT_IN_SCENES
         .iter()
-        .find(|scene| scene.bridges.contains(&fix))
+        .find(|scene| scene.quick_fixes.contains(&fix))
 }
 
 impl BuiltInScene {
@@ -304,10 +304,11 @@ fn add_columns_interface() -> Result<Interface> {
     })
 }
 
-// The scenes tests place: Call on each row, its function
-/// picked among those reading a row's members and giving one number, and
-/// two such functions - one fitting a Table of `x`, one not; and a
-/// predicate, reading a row's `x` and `y`, for a Filter to pick.
+/// The scenes tests place: Call on each row, its function picked among
+/// those reading a row's members and giving one number, and two such
+/// functions - one fitting a Table of `x`, one not; a predicate, reading a
+/// row's `x` and `y`, for a Filter to pick; and a stand-in for Sample Image,
+/// the scene a quick fix inserts.
 #[cfg(any(test, feature = "test-support"))]
 mod test_scenes {
     use super::{BuiltInScene, any_table, bound_table};
@@ -352,7 +353,7 @@ mod test_scenes {
         tab: "Test",
         category: "Rows",
         interface: on_each_row_interface,
-        bridges: &[],
+        quick_fixes: &[],
         data_node: on_each_row,
     };
 
@@ -362,7 +363,7 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: || doubling_interface("x"),
-        bridges: &[],
+        quick_fixes: &[],
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{x} * 2.0"))),
     };
 
@@ -372,7 +373,7 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: || doubling_interface("z"),
-        bridges: &[],
+        quick_fixes: &[],
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
     };
 
@@ -382,7 +383,7 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: x_greater_than_y_interface,
-        bridges: &[],
+        quick_fixes: &[],
         data_node: |_| Ok(Box::new(DtnCompareNumbers::new(Comparison::Greater))),
     };
 
@@ -395,7 +396,7 @@ mod test_scenes {
         tab: "Test",
         category: "Quick fixes",
         interface: sample_image_interface,
-        bridges: &[QuickFix::SampleImage],
+        quick_fixes: &[QuickFix::SampleImage],
         data_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
     };
 

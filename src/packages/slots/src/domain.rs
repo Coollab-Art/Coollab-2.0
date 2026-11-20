@@ -1,7 +1,7 @@
 use crate::TypeKind;
+use crate::ValueRange;
 use serde::{Deserialize, Serialize};
-use std::hash::{Hash, Hasher};
-use utils::{Result, user_error};
+use utils::{FloatBits, Result, user_error};
 
 /// The values a numeric slot can ever receive: a guarantee, not an editing
 /// hint. A source whose domain already fits plugs in with no clamp.
@@ -15,11 +15,11 @@ pub struct Domain {
 // TODO(Slots) bounds as values of the slot's own type (integers for an `Integer`, an `Angle` with its unit) once a `Value` stores its encoding.
 /// Compared and hashed by its bits, so equality and hash agree: `-0.0` and
 /// `0.0` are two bounds, which costs at worst one more content id.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum Bound {
     Unbounded,
-    Inclusive(f64),
-    Exclusive(f64),
+    Inclusive(FloatBits<f64>),
+    Exclusive(FloatBits<f64>),
 }
 
 impl Domain {
@@ -30,13 +30,13 @@ impl Domain {
 
     /// [0, 1].
     pub const UNIT: Domain = Domain {
-        min: Bound::Inclusive(0.0),
-        max: Bound::Inclusive(1.0),
+        min: Bound::inclusive(0.0),
+        max: Bound::inclusive(1.0),
     };
 
     /// [0, infinity).
     pub const NON_NEGATIVE: Domain = Domain {
-        min: Bound::Inclusive(0.0),
+        min: Bound::inclusive(0.0),
         max: Bound::Unbounded,
     };
 
@@ -57,7 +57,7 @@ impl Domain {
     }
 
     pub fn inclusive(min: f64, max: f64) -> Result<Self> {
-        Self::new(Bound::Inclusive(min), Bound::Inclusive(max))
+        Self::new(Bound::inclusive(min), Bound::inclusive(max))
     }
 
     pub fn min(&self) -> Bound {
@@ -75,8 +75,8 @@ impl Domain {
         let from = |min: Bound, max: Bound| Some(Self { min, max });
         match kind {
             TypeKind::Normalized => Some(Self::UNIT),
-            TypeKind::SignedNormalized => from(Bound::Inclusive(-1.0), Bound::Inclusive(1.0)),
-            TypeKind::Phase => from(Bound::Inclusive(0.0), Bound::Exclusive(1.0)),
+            TypeKind::SignedNormalized => from(Bound::inclusive(-1.0), Bound::inclusive(1.0)),
+            TypeKind::Phase => from(Bound::inclusive(0.0), Bound::exclusive(1.0)),
             TypeKind::Number
             | TypeKind::Integer
             | TypeKind::Angle
@@ -120,6 +120,11 @@ impl Domain {
         !matches!(self.min, Bound::Unbounded) && !matches!(self.max, Bound::Unbounded)
     }
 
+    /// Its two ends, when it has both, included or not.
+    pub fn range(&self) -> Option<ValueRange> {
+        Some(ValueRange::new(self.min.value()?, self.max.value()?))
+    }
+
     /// Every value of `other` is in `self`.
     pub fn contains(&self, other: &Domain) -> bool {
         lower_contains(self.min, other.min)
@@ -133,50 +138,38 @@ fn lower_contains(outer: Bound, inner: Bound) -> bool {
     match (outer, inner) {
         (Bound::Unbounded, _) => true,
         (_, Bound::Unbounded) => false,
-        (Bound::Inclusive(outer), Bound::Inclusive(inner) | Bound::Exclusive(inner)) => {
-            outer <= inner
-        }
-        (Bound::Exclusive(outer), Bound::Exclusive(inner)) => outer <= inner,
-        (Bound::Exclusive(outer), Bound::Inclusive(inner)) => outer < inner,
+        (
+            Bound::Inclusive(FloatBits(outer)),
+            Bound::Inclusive(FloatBits(inner)) | Bound::Exclusive(FloatBits(inner)),
+        ) => outer <= inner,
+        (Bound::Exclusive(FloatBits(outer)), Bound::Exclusive(FloatBits(inner))) => outer <= inner,
+        (Bound::Exclusive(FloatBits(outer)), Bound::Inclusive(FloatBits(inner))) => outer < inner,
     }
 }
 
 impl Bound {
-    fn value(self) -> Option<f64> {
+    pub const fn inclusive(value: f64) -> Bound {
+        Bound::Inclusive(FloatBits(value))
+    }
+
+    pub const fn exclusive(value: f64) -> Bound {
+        Bound::Exclusive(FloatBits(value))
+    }
+
+    /// Where it bounds, included or not; `None` unbounded.
+    pub fn value(self) -> Option<f64> {
         match self {
             Bound::Unbounded => None,
-            Bound::Inclusive(value) | Bound::Exclusive(value) => Some(value),
+            Bound::Inclusive(FloatBits(value)) | Bound::Exclusive(FloatBits(value)) => Some(value),
         }
     }
 
     fn negated(self) -> Bound {
         match self {
             Bound::Unbounded => Bound::Unbounded,
-            Bound::Inclusive(value) => Bound::Inclusive(-value),
-            Bound::Exclusive(value) => Bound::Exclusive(-value),
+            Bound::Inclusive(FloatBits(value)) => Bound::inclusive(-value),
+            Bound::Exclusive(FloatBits(value)) => Bound::exclusive(-value),
         }
-    }
-
-    fn bits(self) -> (u8, u64) {
-        match self {
-            Bound::Unbounded => (0, 0),
-            Bound::Inclusive(value) => (1, value.to_bits()),
-            Bound::Exclusive(value) => (2, value.to_bits()),
-        }
-    }
-}
-
-impl PartialEq for Bound {
-    fn eq(&self, other: &Self) -> bool {
-        self.bits() == other.bits()
-    }
-}
-
-impl Eq for Bound {}
-
-impl Hash for Bound {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.bits().hash(state);
     }
 }
 
@@ -223,7 +216,7 @@ mod tests {
 
     #[test]
     fn an_exclusive_end_does_not_contain_the_value_itself() {
-        let below_one = Domain::new(Bound::Inclusive(0.0), Bound::Exclusive(1.0)).unwrap();
+        let below_one = Domain::new(Bound::inclusive(0.0), Bound::exclusive(1.0)).unwrap();
         let unit = inclusive(0.0, 1.0);
         assert!(unit.contains(&below_one));
         assert!(!below_one.contains(&unit));
@@ -239,8 +232,8 @@ mod tests {
     /// A `HashSet` of domains must find what compares equal.
     #[test]
     fn equality_and_hash_agree_on_signed_zeros() {
-        let zero = Domain::new(Bound::Inclusive(0.0), Bound::Unbounded).unwrap();
-        let negative_zero = Domain::new(Bound::Inclusive(-0.0), Bound::Unbounded).unwrap();
+        let zero = Domain::new(Bound::inclusive(0.0), Bound::Unbounded).unwrap();
+        let negative_zero = Domain::new(Bound::inclusive(-0.0), Bound::Unbounded).unwrap();
         assert_ne!(zero, negative_zero);
     }
 

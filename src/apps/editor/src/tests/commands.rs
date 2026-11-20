@@ -163,7 +163,7 @@ fn an_unavailable_command_is_refused_with_a_reason() {
     let outcome = editor.run_command(graph::Connect {
         from: image_output(a),
         to: crate::document::test_support::input(a, "input_image"),
-        fix: None,
+        quick_fix: None,
     });
     assert!(matches!(outcome, Ok(CommandCompletion::Unavailable { .. })));
     assert!(wires(&editor).is_empty());

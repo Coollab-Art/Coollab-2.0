@@ -57,7 +57,7 @@ fn connect(editor: &mut TestEditor, from: NodeId, to: NodeId, input_name: &str) 
         .run_command(Connect {
             from: image_output(from),
             to: input(to, input_name),
-            fix: None,
+            quick_fix: None,
         })
         .unwrap();
 }

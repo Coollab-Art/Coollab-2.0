@@ -9,9 +9,8 @@
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, WirePlug};
+use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
 use crate::preview_profile::PreviewProfile;
-use crate::wire_conversion::short_label;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
     ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, Wire,
@@ -197,17 +196,12 @@ impl NodeContent for GraphContent<'_> {
     /// Allowed, or refused with UiNodes to bridge it, which the drop offers:
     /// as `graph.connect` answers.
     fn may_connect(&mut self, from: OutPin<NodeId>, to: InPin<NodeId>) -> bool {
-        self.document.plug(from, to).may_connect()
+        self.document.compute_plug(from, to).may_connect()
     }
 
     /// The conversion the wire applies, where it has a choice.
-    fn wire_badge(&mut self, wire: &Wire<NodeId>) -> Option<String> {
-        let plug = self.document.wire_plug(*wire)?;
-        let (applied, _) = plug.applied(self.document.wire_conversion(wire.to))?;
-        let WirePlug::Allowed { target_domain, .. } = plug else {
-            return None;
-        };
-        short_label(&applied, target_domain.as_ref())
+    fn wire_badge(&mut self, wire: &Wire<NodeId>) -> Option<&str> {
+        self.document.projected_plug(*wire)?.badge.as_deref()
     }
 
     /// A UiNode dropped on a wire takes the wire into its image input and hands

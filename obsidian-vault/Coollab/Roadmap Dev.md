@@ -94,10 +94,6 @@ during Play you must keep the screen on
 
 ## What does it take to finally make some cool creations? (i.e. what does the PTUT want, but that is not a priority in terms of saving time in the long run)
 
-### Display params of effects in the inspector
-
-- Need to cleanup the Variables system, maybe do the big data model change, pin semantics etc!
-
 ### Properly select what is the current output node
 
 ### Make a selection of useful ISF effects

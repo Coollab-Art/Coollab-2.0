@@ -26,7 +26,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Navigate**: drag with the middle or right button to pan, the wheel (or `Ctrl` + wheel, or a pinch) to zoom around the mouse, `Shift` + wheel and `Alt` + wheel to pan sideways and up and down; dragging anything to the edge of the canvas scrolls it.
   - **Select**: click a node or a wire, `Ctrl` + click to add it to or remove it from the selection, drag on empty space for a box selection (`Shift` to add to the current one), click empty space to deselect.
   - **Move**: drag a node to move it with the rest of the selection; nodes snap into line with their neighbours and make wires straight (hold `Shift` not to snap).
-  - **Wire**: drag from one pin to another; drop a wire on empty space to pick the node it should lead to; drag from a wired input to rewire it; right-click a wire to remove it.
+  - **Wire**: drag from one pin to another; drop a wire on empty space to pick the node it should lead to; drag from a wired input to rewire it; right-click a wire, or select it and press `Delete`, to remove it.
   - **Cut**: `Ctrl` + drag a stroke across wires and nodes to remove them all; like `Delete`, removing a node keeps the chain connected around it.
   - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
@@ -134,6 +134,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Tables can hold true / false values, shown as checkboxes
 - ✨ Wire a table into an input that takes one value, and the node runs once per row, giving a table back: the wire shows double
 - 🟦 Table nodes: Keep the first rows, Sort (by a column, ascending or descending), Filter (keeps the rows a scene you pick says yes to), Add columns (joins two tables row by row). Sorting a big table never stalls a frame
+- ✨ Wires convert what they carry: an integer plugs into a number input, and where a plug can be read several ways (round or floor, remap a 0-1 value onto a range, clamp or wrap into the input's range, drop alpha or composite it over a colour, tonemap an HDR image into an SDR input) a badge near the input shows the wire's choice
+- ✨ The Inspector: select a wire to change how it converts, or a node to edit its unwired values and the scenes it uses
+- 🤏 Dragging a wire highlights only the inputs it can plug into
 - 🐛 The images an ISF shader reads, and passes it hands to each other, are no longer converted to 16-bit floats on the way: they arrive as they are, at no cost
 - 🐛 A 3D model's normal maps, and the colours of its smaller mip levels, are read as what they are: an opaque material's labels no longer turn black in the distance
 - 🐛 A 3D model's environment image (a JPEG or a PNG) lights it with its real colours instead of washed-out ones

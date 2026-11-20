@@ -6,7 +6,7 @@ use crate::command::{
     StaticRisk,
 };
 use crate::document::{Edit, NodeId, WirePlug, input_id, output_id};
-use coollab_formats::bridging;
+use coollab_formats::scene_for_quick_fix;
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
@@ -17,7 +17,8 @@ use utils::{OptionExt, Result, internal_error};
 /// Wire an output into an input. Every input holds one wire, so whatever
 /// was plugged in before goes, in the same undo entry. A wire whose two
 /// types do not plug is refused, with the nodes that could bridge it: pass
-/// one as `fix` to place it between the two pins and wire both its sides.
+/// one as `quick_fix` to place it between the two pins and wire both its
+/// sides.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Connect {
@@ -28,12 +29,12 @@ pub struct Connect {
     /// The node to bridge a wire whose types do not plug, among those its
     /// refusal lists. Left out, the wire goes straight in.
     #[serde(default)]
-    pub fix: Option<QuickFix>,
+    pub quick_fix: Option<QuickFix>,
 }
 
 impl Command for Connect {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
-        let Some(fix) = self.fix else {
+        let Some(quick_fix) = self.quick_fix else {
             let wire = Wire {
                 from: self.from,
                 to: self.to,
@@ -43,8 +44,8 @@ impl Command for Connect {
             }
             return Ok(CommandOutput::Nothing.into());
         };
-        let bridge = place_bridge(ctx, fix, self.from, self.to)?;
-        Ok(CommandOutput::Node(bridge).into())
+        let placed = place_quick_fix(ctx, quick_fix, self.from, self.to)?;
+        Ok(CommandOutput::Node(placed).into())
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
@@ -58,46 +59,56 @@ impl Command for Connect {
         {
             return unavailable;
         }
-        match (ctx.document.plug(self.from, self.to), self.fix) {
-            (WirePlug::Allowed { .. } | WirePlug::RowsRead | WirePlug::Unknown, None) => {
+        match (
+            ctx.document.compute_plug(self.from, self.to),
+            self.quick_fix,
+        ) {
+            (WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown, None) => {
                 Availability::Available
             }
-            (WirePlug::Allowed { .. } | WirePlug::RowsRead | WirePlug::Unknown, Some(_)) => {
+            (WirePlug::Allowed(_) | WirePlug::RowsRead | WirePlug::Unknown, Some(_)) => {
                 Availability::Unavailable {
-                    reason: "that wire plugs as it is - leave `fix` out".to_owned(),
+                    reason: "that wire plugs as it is - leave `quick_fix` out".to_owned(),
                 }
             }
-            (WirePlug::Refused { reason, fixes }, None) => Availability::Unavailable {
+            (WirePlug::Refused { error, fixes }, None) => Availability::Unavailable {
                 reason: match fixes.as_slice() {
-                    [] => format!("{reason} - wire an output of the type it takes"),
+                    [] => format!("{} - wire an output of the type it takes", error.headline()),
                     fixes => format!(
-                        "{reason} - pass `fix` to insert one of: {}",
+                        "{} - pass `quick_fix` to insert one of: {}",
+                        error.headline(),
                         fixes
                             .iter()
-                            .map(|fix| format!("`{}` ({})", fix_name(*fix), fix.label()))
+                            .map(|fix| format!("`{}` ({})", fix.id(), fix.label()))
                             .collect::<Vec<_>>()
                             .join(", ")
                     ),
                 },
             },
-            (WirePlug::Refused { reason, fixes }, Some(fix)) if !fixes.contains(&fix) => {
+            (WirePlug::Refused { error, fixes }, Some(quick_fix))
+                if !fixes.contains(&quick_fix) =>
+            {
                 Availability::Unavailable {
-                    reason: format!("{reason}, and {} does not bridge it", fix.label()),
+                    reason: format!(
+                        "{}, and {} does not bridge it",
+                        error.headline(),
+                        quick_fix.label()
+                    ),
                 }
             }
-            (WirePlug::Refused { .. }, Some(fix)) => match bridging(fix) {
+            (WirePlug::Refused { .. }, Some(quick_fix)) => match scene_for_quick_fix(quick_fix) {
                 Some(_) => Availability::Available,
                 None => Availability::Unavailable {
-                    reason: format!("{} is not in this version yet", fix.label()),
+                    reason: format!("{} is not in this version yet", quick_fix.label()),
                 },
             },
         }
     }
 
     fn display_name(&self) -> String {
-        match self.fix {
+        match self.quick_fix {
             None => "Connect".to_owned(),
-            Some(fix) => format!("Connect through {}", fix.label()),
+            Some(quick_fix) => format!("Connect through {}", quick_fix.label()),
         }
     }
 
@@ -110,20 +121,12 @@ impl StaticRisk for Connect {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// How `fix` is written in a command's arguments.
-fn fix_name(fix: QuickFix) -> String {
-    serde_json::to_value(fix)
-        .ok()
-        .and_then(|value| value.as_str().map(str::to_owned))
-        .unwrap_or_else(|| format!("{fix:?}"))
-}
-
-/// Places the built-in scene bridging `fix` halfway between the UiNodes of
-/// `from` and `to`, and wires `from` into its first input taking it and its
-/// first output `to` takes into `to`. Returns the UiNode placed.
-fn place_bridge(
+/// Places the built-in scene `quick_fix` inserts halfway between the UiNodes
+/// of `from` and `to`, and wires `from` into its first input taking it and
+/// its first output `to` takes into `to`. Returns the UiNode placed.
+fn place_quick_fix(
     ctx: &mut CommandContext,
-    fix: QuickFix,
+    quick_fix: QuickFix,
     from: OutPin<NodeId>,
     to: InPin<NodeId>,
 ) -> Result<NodeId> {
@@ -131,8 +134,8 @@ fn place_bridge(
         .document
         .scene_of(to.node)
         .internal_context("bridging into a node of no scene, which availability refuses")?;
-    let bridging = bridging(fix).with_internal_context(|| {
-        format!("no scene bridges {fix:?}, which availability refuses")
+    let inserted = scene_for_quick_fix(quick_fix).with_internal_context(|| {
+        format!("no scene bridges {quick_fix:?}, which availability refuses")
     })?;
     let pos = {
         let at = |node: NodeId| ctx.document.node(node).map(|node| node.pos);
@@ -142,7 +145,7 @@ fn place_bridge(
             .map(|(a, b)| a.lerp(b, 0.5))
             .internal_context("bridging nodes that are gone, which availability refuses")?
     };
-    let placing = Placing::Library(SceneInLibraryId::built_in(bridging));
+    let placing = Placing::Library(SceneInLibraryId::built_in(inserted));
     let authored = placed_node(ctx, &placing)?;
     let id = ctx.node_ids.mint();
     ctx.apply(Edit::AddNode {
@@ -156,15 +159,15 @@ fn place_bridge(
         .node(id)
         .and_then(|node| node.payload.interface())
         .cloned()
-        .internal_context("the bridging node placed has no pins")?;
+        .internal_context("the node a quick fix placed has no pins")?;
     let input = interface
         .positional_inputs()
         .map(|input| InPin {
             node: id,
             input: input_id(input.contract.id.as_str()),
         })
-        .find(|input| is_allowed(&ctx.document.plug(from, *input)))
-        .ok_or_else(|| internal_error!("{} takes nothing it bridges", bridging.label))?;
+        .find(|input| ctx.document.compute_plug(from, *input).plugs())
+        .ok_or_else(|| internal_error!("{} takes nothing it bridges", inserted.label))?;
     let output = interface
         .outputs
         .iter()
@@ -172,19 +175,12 @@ fn place_bridge(
             node: id,
             output: output_id(output.contract.id.as_str()),
         })
-        .find(|output| is_allowed(&ctx.document.plug(*output, to)))
-        .ok_or_else(|| internal_error!("{} gives nothing it bridges", bridging.label))?;
+        .find(|output| ctx.document.compute_plug(*output, to).plugs())
+        .ok_or_else(|| internal_error!("{} gives nothing it bridges", inserted.label))?;
     for wire in [Wire { from, to: input }, Wire { from: output, to }] {
         for edit in connect_edits(ctx.document, wire) {
             ctx.apply(edit)?;
         }
     }
     Ok(id)
-}
-
-fn is_allowed(plug: &WirePlug) -> bool {
-    match plug {
-        WirePlug::Allowed { .. } | WirePlug::RowsRead => true,
-        WirePlug::Refused { .. } | WirePlug::Unknown => false,
-    }
 }
