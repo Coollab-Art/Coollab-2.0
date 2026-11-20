@@ -1,0 +1,72 @@
+use crate::BoundFunction;
+use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use crate::ir::DtnParameterDyn;
+use crate::pin::{OutputPin, TypedAtConstruction};
+use runtime::operations::prelude::{DataType, OperationKind};
+use slots::{
+    Accepts, Encoding, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
+    OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
+};
+use std::sync::Arc;
+
+pub(super) fn column(id: &str, kind: TypeKind) -> Member {
+    Member {
+        id: SlotId::new(id).unwrap(),
+        slot_type: SlotType::column_of(kind),
+        role: None,
+    }
+}
+
+/// A function taking the number `x` and giving it doubled, `twice`.
+pub(super) fn doubling_x() -> BoundFunction {
+    let number = SimpleType::single(TypeKind::Number);
+    let interface = Interface {
+        inputs: vec![InputSlot::new(InputSlotContract::new(
+            SlotId::new("x").unwrap(),
+            number.clone(),
+            Accepts::only(Encoding::Number(slots::FloatWidth::F64)),
+        ))],
+        outputs: vec![OutputSlot::new(OutputSlotContract::new(
+            SlotId::new("twice").unwrap(),
+            number,
+            Produces::AtRuntime,
+        ))],
+        functions: Vec::new(),
+    };
+    let callee = crate::Callee::new("doubling x", Some("doubling x".to_owned()), |_| {
+        let mut body = DataGraph::new();
+        let x = body.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+        let twice = {
+            let mut twice = crate::ir::DtnMathExpression::new("{x} * 2.0");
+            twice.input_pin("x").unwrap().connect(x).unwrap();
+            body.add_node(twice)
+        };
+        body.add_output("twice", twice);
+        let body: Box<dyn ErasedDataNode> = Box::new(body);
+        Box::pin(async move { Ok((body, Vec::new())) })
+    });
+    BoundFunction::new(Arc::new(interface), callee).unwrap()
+}
+
+/// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
+pub(super) fn x_and_y(graph: &mut DataGraph) -> (Table, OutputPin<TypedAtConstruction>) {
+    let table = Table::new(
+        vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
+        vec![],
+    )
+    .unwrap();
+    let table_type = DataType::Slot(table.slot_type());
+    let parameter = graph.add_node(DtnParameterDyn::new(0, table_type));
+    (table, parameter)
+}
+
+/// How many of `graph`'s ops, compiled, are of `kind`.
+pub(super) fn count_of(graph: DataGraph, kind: OperationKind) -> usize {
+    let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
+    module
+        .entry_function()
+        .operations
+        .iter()
+        .filter(|operation| OperationKind::from(*operation) == kind)
+        .count()
+}
