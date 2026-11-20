@@ -9,17 +9,18 @@ use serde::Deserialize;
 use slots::EditingSpec;
 use utils::{Result, internal_error};
 
-/// Set how the value of a Value node, or the default of an Input node - and
-/// the values the nodes placing its scene set on that input - is edited: its
-/// soft range, its step. Not the value itself (`graph.set_pin_value` on its
-/// input `own_value`). Consecutive specs on the same node merge into one
-/// undo entry, which `EndEntry` with the same key closes.
+/// Set how the value of a Value UiNode, or the default of an Input UiNode -
+/// and the values the UiNodes placing its scene set on that input - is
+/// edited: its soft range, its step. Not the value itself
+/// (`graph.set_pin_value` on its input `own_value`). Consecutive specs on the
+/// same UiNode merge into one undo entry, which `EndEntry` with the same key
+/// closes.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetEditingSpec {
     pub node: NodeId,
     /// `{"soft_range": {"min": 0, "max": 1}, "step": 0.1}`, any part left
-    /// out: as `document.dump` shows a node's.
+    /// out: as `document.dump` shows a UiNode's.
     pub editing_spec: EditingSpec,
 }
 
@@ -54,7 +55,7 @@ impl Command for SetEditingSpec {
 
     fn coalesce(&self) -> Option<Coalesce> {
         Some(Coalesce {
-            key: CoalesceKey::NodeValue(self.node),
+            key: CoalesceKey::EditingSpec(self.node),
             idle_timeout: None,
         })
     }

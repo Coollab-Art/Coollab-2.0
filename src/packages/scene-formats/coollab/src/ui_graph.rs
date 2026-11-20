@@ -49,33 +49,32 @@
 //! conversion DataNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
-use crate::ui_node_kind::{image_working_encoding, own_ui_node_pin_id};
+use crate::ui_node_kind::{graph_ui_node_pin_id, image_working_encoding};
 use crate::{
-    InputDeclaration, OWN_UI_NODE_PIN, OWN_VALUE_SLOT, OutputDeclaration, SceneCall, UiNodeKind,
+    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind, VALUE_INPUT,
     own_ui_node_value_key,
 };
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{
-    DtnBundle, DtnBundleMember, DtnConstant, DtnConvertImage, DtnForEachRow, DtnStoredReadDyn,
-};
+use compiler::ir::{DtnBundle, DtnBundleMember, DtnForEachRow, DtnStoredReadDyn};
 use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
-    BoundFunction, BoundSlots, convert_implicitly, convert_with, plug_unwired_image_inputs_with,
-    plug_unwired_value_inputs_with_stored_reads,
+    BoundFunction, BoundSlots, convert_image_with, convert_implicitly, convert_with,
+    plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads,
 };
 use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
-use slots::prelude::{ColorValue, ImageEncodingValue};
+use slots::prelude::{ColorValue, Value};
 use slots::{
     Accepts, BoundConversion, BoundTypes, Bundle, Conversion, EditingSpec, InheritedRole,
     InputSlotContract, Interface, Member, OutputSlotContract, Placement, Plug, PlugEnd, PlugTo,
-    Role, Shape, SimpleType, SlotId, SlotPath, SlotType, plug, refusal,
+    Role, Shape, SimpleType, SlotId, SlotPath, SlotType, plug, refusal_error,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// Addresses a UiNode within one [`UiGraph`].
@@ -83,7 +82,7 @@ use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 pub struct UiNodeIndex(pub usize);
 
 /// One UiNode the user placed on the canvas.
-#[derive(Debug, Clone, Hash)]
+#[derive(Debug, Clone)]
 pub struct UiNode {
     /// What errors and profiles call it. Display only: two UiNodes may
     /// share one.
@@ -100,6 +99,26 @@ pub struct UiNode {
     /// rest wired is plugged as an unwired input is. One its scene no longer
     /// declares, or no longer as a Bundle, is read as not split.
     pub split_inputs: BTreeSet<SlotPath>,
+    /// An Input's: the default set on it, which its graph's interface gives
+    /// the UiNodes placing it; `None` for any other, and for an Input
+    /// whose type no value sets.
+    pub input_default: Option<Value>,
+}
+
+/// What a graph scene compiles from: its default left out, which only its
+/// graph's interface reads, so setting it compiles nothing again.
+impl Hash for UiNode {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        let UiNode {
+            instance_label,
+            id,
+            kind,
+            update_rate,
+            split_inputs,
+            input_default: _,
+        } = self;
+        (instance_label, id, kind, update_rate, split_inputs).hash(hasher);
+    }
 }
 
 /// A wire, from an output of a UiNode, or a member of one, to an input of
@@ -138,6 +157,14 @@ impl UiGraph {
             UiNodeKind::Value(value) => Some(&value.editing_spec),
             UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
         })
+    }
+
+    /// The defaults set on its Inputs, which its hash leaves out
+    /// ([`UiNode`]'s `Hash`): what to hash besides for its interface.
+    pub fn input_defaults(&self) -> impl Iterator<Item = &Value> {
+        self.nodes
+            .iter()
+            .filter_map(|node| node.input_default.as_ref())
     }
 
     /// Its Output UiNodes, and what each declares.
@@ -332,12 +359,10 @@ fn place_ui_node(
                     .with_internal_context(|| {
                         format!("the input '{}' has no parameter", input.id)
                     })?,
-                InputsFrom::Defaults => {
-                    input_default(ui_graph, scenes, graph, index, ui_node, input)?
-                }
+                InputsFrom::Defaults => input_default(ui_graph, scenes, graph, index, input)?,
             };
             (
-                OutputPins::new(vec![(OWN_UI_NODE_PIN.to_owned(), producer)]),
+                OutputPins::new(vec![(GRAPH_UI_NODE_PIN.to_owned(), producer)]),
                 Vec::new(),
             )
         }
@@ -345,15 +370,15 @@ fn place_ui_node(
         // the graph shown on its own, its driver.
         UiNodeKind::InheritedInput(input) => (
             OutputPins::new(vec![(
-                OWN_UI_NODE_PIN.to_owned(),
+                GRAPH_UI_NODE_PIN.to_owned(),
                 graph.role_parameter(&input.role),
             )]),
             Vec::new(),
         ),
         UiNodeKind::Value(value) => (
             OutputPins::new(vec![(
-                OWN_UI_NODE_PIN.to_owned(),
-                own_value(ui_graph, scenes, graph, index, ui_node, &value.label)?,
+                GRAPH_UI_NODE_PIN.to_owned(),
+                read_own_value_slot(ui_graph, scenes, graph, index, &value.label)?,
             )]),
             Vec::new(),
         ),
@@ -367,49 +392,39 @@ fn place_ui_node(
 
 /// What the Input UiNode at `index`, declaring `input`, gives with nothing
 /// to feed it, its graph shown on its own: an image black, a value the
-/// default set on it ([`own_value`]).
+/// default set on it ([`read_own_value_slot`]).
 fn input_default(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
     index: UiNodeIndex,
-    ui_node: &UiNode,
     input: &InputDeclaration,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     if input.slot_type.is_image() {
         let size = graph.render_size();
         return Ok(flat_color_image(graph, size, ColorValue::BLACK).into_output_pin());
     }
-    own_value(ui_graph, scenes, graph, index, ui_node, &input.label)
+    read_own_value_slot(ui_graph, scenes, graph, index, &input.label)
 }
 
-/// A read of the value set on the input [`OWN_VALUE_SLOT`] of the Value or
-/// Input UiNode at `index`, labelled `label`: an entry of the value store,
-/// which the app writes again whenever it is edited - never a constant, so
-/// editing it never recompiles - as an unwired input of any UiNode is read.
-/// A user error when a wire goes into it, which its placement refuses.
-fn own_value(
+/// Adds to `graph` a read of the value set on the input [`VALUE_INPUT`]
+/// of the Value or Input UiNode at `index`, labelled `label`: an entry of the
+/// value store, which the app writes again whenever it is edited - never a
+/// constant, so editing it never recompiles - as an unwired input of any
+/// UiNode is read. A user error when a wire goes into it.
+fn read_own_value_slot(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
     index: UiNodeIndex,
-    ui_node: &UiNode,
     label: &str,
 ) -> Result<OutputPin<TypedAtConstruction>> {
+    let ui_node = node_at(ui_graph, index)?;
     let interface = interface_of(&ui_node.kind, scenes)?;
     let slot = interface
-        .input(OWN_VALUE_SLOT)
+        .input(VALUE_INPUT)
         .internal_context("a Value or an Input of a value has an input holding it")?;
-    let wired: BTreeSet<&SlotId> = ui_graph
-        .connections
-        .iter()
-        .filter(|wire| wire.to == index)
-        .map(|wire| &wire.to_input.slot)
-        .collect();
-    interface.placement(|id| {
-        let contract = &interface.input(id.as_str())?.contract;
-        wired.contains(id).then(|| contract.slot_type())
-    })?;
+    verify_own_value_slot_unwired(ui_graph, index, &interface)?;
     let declaration = EntryDeclaration {
         data_type: DataType::Slot(slot.contract.slot_type()),
         label: label.to_owned(),
@@ -425,6 +440,27 @@ fn own_value(
     Ok(graph.add_node(read).into_output_pin())
 }
 
+/// A user error when a wire goes into an input of the UiNode at `index`, of
+/// `interface`, that takes none - its [`VALUE_INPUT`] - as its placement
+/// refuses it.
+fn verify_own_value_slot_unwired(
+    ui_graph: &UiGraph,
+    index: UiNodeIndex,
+    interface: &Interface,
+) -> Result<()> {
+    let wired: BTreeSet<&SlotId> = ui_graph
+        .connections
+        .iter()
+        .filter(|wire| wire.to == index)
+        .map(|wire| &wire.to_input.slot)
+        .collect();
+    interface.placement(|id| {
+        let contract = &interface.input(id.as_str())?.contract;
+        wired.contains(id).then(|| contract.slot_type())
+    })?;
+    Ok(())
+}
+
 /// What the Output UiNode at `index`, declaring `output`, gives: what is
 /// wired into it, plugged as a wire into an input of its type is. A user
 /// error when nothing is.
@@ -437,7 +473,7 @@ fn place_output(
     output: &OutputDeclaration,
 ) -> Result<(OutputPins, Vec<Error>)> {
     let wired = wires_into(ui_graph, scenes, graph, producers, index)?;
-    let path = SlotPath::of_slot(own_ui_node_pin_id());
+    let path = SlotPath::of_slot(graph_ui_node_pin_id());
     let Some(wire) = wired.get(&path) else {
         return Err(
             user_error!("nothing is wired into the output '{}'", output.label)
@@ -466,7 +502,7 @@ fn place_output(
         producer = convert_implicitly(graph, producer, declared)?;
     }
     Ok((
-        OutputPins::new(vec![(OWN_UI_NODE_PIN.to_owned(), producer)]),
+        OutputPins::new(vec![(GRAPH_UI_NODE_PIN.to_owned(), producer)]),
         warning.into_iter().collect(),
     ))
 }
@@ -514,7 +550,7 @@ fn place_scene(
         .cloned()
         .chain(wired.keys().flat_map(ancestors))
         .collect();
-    let wiring = Wiring {
+    let wiring = NodeWires {
         scene: ui_graph.scene,
         node: ui_node.id,
         interface,
@@ -590,7 +626,7 @@ fn picked_functions(
 fn connect_and_plug(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
-    wiring: &Wiring,
+    wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let warnings = connect_inputs(graph, node, wiring)?;
     plug_unwired_image_inputs_with(graph, node, |graph, _| {
@@ -650,7 +686,7 @@ fn wires_into(
 fn connect_inputs(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
-    wiring: &Wiring,
+    wiring: &NodeWires,
 ) -> Result<Vec<Error>> {
     let mut warnings = Vec::new();
     let (wired, composed) = (wiring.wired, wiring.composed);
@@ -720,7 +756,7 @@ fn connect_inputs(
 /// What split inputs are composed from: the producers wired into the UiNode,
 /// by the input or member they plug into, and the inputs and members
 /// composed from their members.
-struct Wiring<'a> {
+struct NodeWires<'a> {
     /// The graph scene and the UiNode: what keys the values of its inputs
     /// and members left unwired.
     scene: SceneId,
@@ -732,7 +768,7 @@ struct Wiring<'a> {
     composed: &'a BTreeSet<SlotPath>,
 }
 
-impl Wiring<'_> {
+impl NodeWires<'_> {
     /// The entry of the value store the input or member `slot` reads while
     /// nothing is wired into it.
     fn unwired_input_key(&self, slot: SlotPath) -> ValueKey {
@@ -782,12 +818,12 @@ fn converted_producer(
     let to = PlugTo::of_input(target.slot_type, target.contract);
     let offer = match plug(from, to) {
         Plug::Allowed(offer) => offer,
-        Plug::Refused(fixes) => {
-            return Err(refusal(
+        Plug::Refused(refusal) => {
+            return Err(refusal_error(
                 &from_type,
                 target.slot_type,
                 &path.to_string(),
-                &fixes,
+                &refusal,
             ));
         }
     };
@@ -833,11 +869,13 @@ fn converted_image(
         Some(encoding) => encoding,
         None => image_working_encoding(to_simple)?,
     };
-    let encoding = graph.add_node(DtnConstant::new(ImageEncodingValue(encoding)));
-    let mut converted = DtnConvertImage::with_conversion(conversion, to_simple.clone());
-    converted.image.connect(wire.producer.clone())?;
-    converted.target.connect(encoding);
-    Ok(graph.add_node(converted))
+    convert_image_with(
+        graph,
+        wire.producer.clone(),
+        conversion,
+        to_simple.clone(),
+        encoding,
+    )
 }
 
 /// The Bundle at `path`, composed from its members: each from the wire into
@@ -847,7 +885,7 @@ fn converted_image(
 /// error naming it.
 fn compose(
     graph: &mut DataGraph,
-    wiring: &Wiring,
+    wiring: &NodeWires,
     path: &SlotPath,
     bundle: &Bundle,
     optional: bool,
@@ -1137,10 +1175,10 @@ void main() {
             (READS_EARLY_ID, "reads_early.fs", READS_EARLY),
         ] {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, fragment).unwrap();
-            scenes.insert(CallableScene::from_source(
+            scenes.insert_keeping_compiles(CallableScene::from_source(
                 id,
                 name,
-                SceneHashes::same(0),
+                SceneHashes::of_whole_source(0),
                 isf,
             ));
         }
@@ -1167,6 +1205,7 @@ void main() {
 
     fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         UiNode {
+            input_default: None,
             instance_label: instance_label.into(),
             id: NodeId::new(0, utils::stable_hash(instance_label)),
             kind,
@@ -1392,10 +1431,10 @@ void main() {
         let state_ids = |name: &str| {
             let isf = IsfSource::read_beside(Path::new("nowhere"), name, TRAIL).unwrap();
             let mut scenes = CallableScenes::new();
-            scenes.insert(CallableScene::from_source(
+            scenes.insert_keeping_compiles(CallableScene::from_source(
                 TRAIL_ID,
                 name,
-                SceneHashes::same(0),
+                SceneHashes::of_whole_source(0),
                 isf,
             ));
             let previewed = Previewed {
@@ -1808,10 +1847,10 @@ void main() {
                 ),
                 (TAKES_LEVEL_ID, "takes level", NumberScene::TakesLevel),
             ] {
-                scenes.insert(CallableScene::from_source(
+                scenes.insert_keeping_compiles(CallableScene::from_source(
                     id,
                     name,
-                    SceneHashes::same(0),
+                    SceneHashes::of_whole_source(0),
                     scene,
                 ));
             }
@@ -1820,10 +1859,10 @@ void main() {
             let first_rows = BuiltInSource {
                 id: "table.keep_first_rows".to_owned(),
             };
-            scenes.insert(CallableScene::from_source(
+            scenes.insert_keeping_compiles(CallableScene::from_source(
                 FIRST_ROWS_ID,
                 "first rows",
-                SceneHashes::same(0),
+                SceneHashes::of_whole_source(0),
                 first_rows,
             ));
             // Calls a function picked for it, giving a number, on each row
@@ -1837,10 +1876,10 @@ void main() {
                 let source = BuiltInSource {
                     id: built_in.to_owned(),
                 };
-                scenes.insert(CallableScene::from_source(
+                scenes.insert_keeping_compiles(CallableScene::from_source(
                     id,
                     name,
-                    SceneHashes::same(0),
+                    SceneHashes::of_whole_source(0),
                     source,
                 ));
             }
@@ -2247,10 +2286,10 @@ void main() {
             let mut scenes = number_scenes();
             let generator =
                 IsfSource::read_beside(Path::new("nowhere"), "generator.fs", GENERATOR).unwrap();
-            scenes.insert(CallableScene::from_source(
+            scenes.insert_keeping_compiles(CallableScene::from_source(
                 GENERATOR_ID,
                 "generator.fs",
-                SceneHashes::same(0),
+                SceneHashes::of_whole_source(0),
                 generator,
             ));
             let previewed = Previewed {
@@ -2455,7 +2494,7 @@ void main() {
         mod graph_scenes {
             use super::*;
             use crate::{
-                GraphScene, InheritedInputDeclaration, InputDeclaration, OWN_UI_NODE_PIN,
+                GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, InputDeclaration,
                 OutputDeclaration, ValueDeclaration, graph_interface,
             };
             use runtime::operations::TickRate;
@@ -2489,11 +2528,11 @@ void main() {
             /// A wire from the one pin of an Input UiNode, or into that of an
             /// Output UiNode.
             fn from_input(from: usize, to: usize, input: &str) -> UiConnection {
-                connection(from, OWN_UI_NODE_PIN, to, input)
+                connection(from, GRAPH_UI_NODE_PIN, to, input)
             }
 
             fn into_output(from: usize, output: &str, to: usize) -> UiConnection {
-                connection(from, output, to, OWN_UI_NODE_PIN)
+                connection(from, output, to, GRAPH_UI_NODE_PIN)
             }
 
             /// Takes a number `x`, which it gives on as `out`, through
@@ -2516,10 +2555,10 @@ void main() {
                 graph: UiGraph,
             ) -> CallableScenes {
                 let scene = GraphScene::new(graph, scenes.clone());
-                scenes.insert(CallableScene::from_source(
+                scenes.insert_keeping_compiles(CallableScene::from_source(
                     id,
                     "graph scene",
-                    SceneHashes::same(0),
+                    SceneHashes::of_whole_source(0),
                     scene,
                 ));
                 scenes
@@ -2654,7 +2693,7 @@ void main() {
                     ValueKey::UnwiredNodeInput {
                         scene: GRAPH_ID,
                         node: previewed.graph.nodes[0].id,
-                        slot: SlotPath::of_slot(crate::own_value_slot_id()),
+                        slot: SlotPath::of_slot(crate::value_input_id()),
                     }
                 );
                 let reads = module.stored_reads().unwrap();
@@ -2675,7 +2714,7 @@ void main() {
                             ui_node(TAKES_NUMBER_ID, "takes"),
                         ],
                         connections: vec![
-                            connection(0, OWN_UI_NODE_PIN, 1, crate::OWN_VALUE_SLOT),
+                            connection(0, GRAPH_UI_NODE_PIN, 1, crate::VALUE_INPUT),
                             from_input(1, 2, "x"),
                         ],
                     },
@@ -2691,7 +2730,7 @@ void main() {
                 UiGraph {
                     scene: GRAPH_ID,
                     nodes: vec![time_input(), output("now", TypeKind::TimePoint)],
-                    connections: vec![into_output(0, OWN_UI_NODE_PIN, 1)],
+                    connections: vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
                 }
             }
 
@@ -2746,7 +2785,7 @@ void main() {
                     (
                         "a Time Input",
                         vec![time_input(), output("now", TypeKind::TimePoint)],
-                        vec![into_output(0, OWN_UI_NODE_PIN, 1)],
+                        vec![into_output(0, GRAPH_UI_NODE_PIN, 1)],
                         vec![time.clone()],
                     ),
                     (
@@ -2872,10 +2911,10 @@ void main() {
                     let source = crate::BuiltInSource {
                         id: built_in.to_owned(),
                     };
-                    scenes.insert(CallableScene::from_source(
+                    scenes.insert_keeping_compiles(CallableScene::from_source(
                         id,
                         built_in,
-                        SceneHashes::same(0),
+                        SceneHashes::of_whole_source(0),
                         source,
                     ));
                 }

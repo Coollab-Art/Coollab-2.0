@@ -5,7 +5,7 @@ use runtime::operations::prelude::*;
 use slots::{Encoding, Produces};
 
 /// Produces a flat single-color image (also the magenta unwired-pin fallback).
-/// The color is a `Pin<Color>` so it can be driven by a variable or another
+/// The color is a `Pin<Color>` so it can be driven by a stored value or another
 /// DataNode; see `88-FlatColor Color Pin.md`. The `size` pin (normally fed by
 /// the render size) sizes the image so it fills its target rather than being
 /// letterboxed when the root is fitted; see `103-FlatColor Output Size Pin.md`.

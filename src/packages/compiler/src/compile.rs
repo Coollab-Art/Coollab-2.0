@@ -234,15 +234,15 @@ mod tests {
         assert_eq!(fits, 2);
     }
 
-    /// A root's own inputs stay the entry function's first parameters, in
-    /// order and as they are declared, its role parameters after them: what
-    /// a driver giving them by index (a test's) finds.
+    /// A root's own inputs are the entry function's parameters named after
+    /// them, whichever of its inputs comes first - the render size is read
+    /// before them here: what a driver giving them by name (a test's) finds.
     #[test]
-    fn a_fitted_root_keeps_its_own_inputs_first() {
+    fn a_fitted_root_names_its_own_inputs_parameters_after_them() {
         let mut graph = DataGraph::new();
         let size = graph.render_size();
-        let color = graph.add_parameter::<DtyColor>("color");
         let _ = graph.add_parameter::<DtyNumber>("amount");
+        let color = graph.add_parameter::<DtyColor>("color");
         let image = {
             let mut flat_color = DtnFlatColorImage::new();
             flat_color.color.connect(color);
@@ -251,20 +251,16 @@ mod tests {
         };
         graph.set_output(image);
         let root = fitted_to_render_size(Box::new(graph)).unwrap();
-        let names: Vec<&str> = root.input_pins().iter().map(|pin| pin.name()).collect();
-        assert_eq!(&names[..2], ["color", "amount"]);
-
         let module = compile_blocking(root).unwrap();
-        let parameters = &module.entry_function().parameters;
-        assert_eq!(
-            parameters.get(&0).map(|parameter| &parameter.role),
-            Some(&None)
-        );
-        assert!(
-            parameters
-                .range(1..)
-                .all(|(_, parameter)| parameter.role.as_ref().is_some_and(Role::is_inherited))
-        );
+        let own: Vec<Option<&str>> = module
+            .entry_function()
+            .parameters
+            .values()
+            .filter(|parameter| !parameter.role.as_ref().is_some_and(Role::is_inherited))
+            .map(|parameter| parameter.name.as_deref())
+            .collect();
+        // `amount`, read by nothing, is no parameter.
+        assert_eq!(own, [Some("color")]);
     }
 
     /// A value has no size: it is left as it is, and reads no render size.

@@ -1,6 +1,6 @@
 use crate::{
-    AlphaRemoval, Domain, InputSlotContract, KindStep, Offer, OptionId, OutputSlotContract, Shape,
-    SimpleType, SlotType, TypeKind, Wiring,
+    AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
+    OutputSlotContract, Shape, SimpleType, SlotType, TypeKind, refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -14,8 +14,27 @@ pub enum Plug {
     /// Through a conversion, each part at its default unless the wire
     /// chooses another; nothing when the types are the same.
     Allowed(Offer),
-    /// No plug: the operations that could bridge it, possibly none.
-    Refused(Vec<QuickFix>),
+    Refused(Refusal),
+}
+
+/// Why a wire does not plug.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Refusal {
+    /// The input takes no wire, whatever it carries ([`Feeding::ValueOnly`]).
+    NoWire,
+    /// No conversion bridges the types: the operations that could, possibly
+    /// none.
+    Types(Vec<QuickFix>),
+}
+
+impl Refusal {
+    /// What could be inserted to bridge it.
+    pub fn fixes(&self) -> &[QuickFix] {
+        match self {
+            Refusal::NoWire => &[],
+            Refusal::Types(fixes) => fixes,
+        }
+    }
 }
 
 /// A UiNode inserted to bridge what no conversion can: an operation with
@@ -59,7 +78,7 @@ pub struct PlugEnd<'a> {
 pub struct PlugTo<'a> {
     pub end: PlugEnd<'a>,
     pub alpha_removal: AlphaRemoval,
-    pub wiring: Wiring,
+    pub feeding: Feeding,
 }
 
 impl<'a> PlugEnd<'a> {
@@ -92,17 +111,17 @@ impl<'a> PlugTo<'a> {
         Self {
             end: PlugEnd::new(slot_type),
             alpha_removal: AlphaRemoval::default(),
-            wiring: Wiring::Pin,
+            feeding: Feeding::WireOrValue,
         }
     }
 
     /// An input of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
-        let wiring = contract.map_or(Wiring::Pin, |contract| contract.wiring);
+        let feeding = contract.map_or(Feeding::WireOrValue, |contract| contract.feeding);
         let Some(simple) = contract.and_then(InputSlotContract::simple) else {
             return Self {
-                wiring,
+                feeding,
                 ..Self::new(slot_type)
             };
         };
@@ -113,7 +132,7 @@ impl<'a> PlugTo<'a> {
                 options: &simple.options,
             },
             alpha_removal: simple.accepts.alpha_removal(),
-            wiring,
+            feeding,
         }
     }
 }
@@ -136,9 +155,8 @@ impl QuickFix {
 
 /// What plugging `from` into `to` takes.
 pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
-    // No wire feeds it, whatever it carries.
-    if !to.wiring.is_pin() {
-        return Plug::Refused(vec![]);
+    if !to.feeding.takes_a_wire() {
+        return Plug::Refused(Refusal::NoWire);
     }
     let (SlotType::Simple(from_type), SlotType::Simple(to_type)) =
         (from.slot_type, to.end.slot_type)
@@ -153,16 +171,18 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
             .iter()
             .any(|option| !to.end.options.contains(option))
     {
-        return Plug::Refused(vec![]);
+        return Plug::Refused(Refusal::Types(vec![]));
     }
     if from_type.shape() != Shape::Single && to_type.shape() == Shape::Single {
-        return Plug::Refused(match (from_type.shape(), from_type.kind()) {
-            (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
-                vec![QuickFix::SampleImage, QuickFix::AverageColor]
-            }
-            (Shape::Image, _) => vec![QuickFix::SampleImage],
-            (Shape::Buffer | Shape::Volume | Shape::Single, _) => vec![],
-        });
+        return Plug::Refused(Refusal::Types(
+            match (from_type.shape(), from_type.kind()) {
+                (Shape::Image, TypeKind::Color | TypeKind::SdrColor) => {
+                    vec![QuickFix::SampleImage, QuickFix::AverageColor]
+                }
+                (Shape::Image, _) => vec![QuickFix::SampleImage],
+                (Shape::Buffer | Shape::Volume | Shape::Single, _) => vec![],
+            },
+        ));
     }
     // TODO(Slots) a column or a volume whose values need a conversion,
     // value by value.
@@ -170,10 +190,10 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
         return plug_as_is(from.slot_type, to.end.slot_type);
     }
     let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, to.alpha_removal) else {
-        return Plug::Refused(vec![]);
+        return Plug::Refused(Refusal::Types(vec![]));
     };
     if from_type.wrappers().optional && !to_type.wrappers().optional {
-        return Plug::Refused(vec![QuickFix::HandleAbsence]);
+        return Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]));
     }
     // The one place a range is enforced, whatever the kinds: a kind's own
     // restriction (`Normalized` in [0, 1]) is its domain too.
@@ -192,11 +212,15 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
 }
 
 /// The user error of a wire from `from` into `to`, an input the user knows
-/// as `input`, which `plug` refuses with `fixes`: what to insert between
+/// as `input`, which `plug` refuses as `refusal` says: what to insert between
 /// them, if anything.
-pub fn refusal(from: &SlotType, to: &SlotType, input: &str, fixes: &[QuickFix]) -> Error {
+pub fn refusal_error(from: &SlotType, to: &SlotType, input: &str, refusal: &Refusal) -> Error {
+    let fixes = match refusal {
+        Refusal::NoWire => return refused_wire_into_value_only(input),
+        Refusal::Types(fixes) => fixes,
+    };
     let refused = user_error!("a {from} does not plug into '{input}', which takes a {to}");
-    match fixes {
+    match fixes.as_slice() {
         [] => refused.fix(format!(
             "remove the wire into '{input}', or plug in an output of the type it expects"
         )),
@@ -215,9 +239,9 @@ fn plug_as_is(from: &SlotType, to: &SlotType) -> Plug {
     if from.plugs_as_is(to) {
         Plug::Allowed(Offer::NOTHING)
     } else if from.clone().optional() == to.clone().optional() {
-        Plug::Refused(vec![QuickFix::HandleAbsence])
+        Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]))
     } else {
-        Plug::Refused(vec![])
+        Plug::Refused(Refusal::Types(vec![]))
     }
 }
 
@@ -309,18 +333,18 @@ mod tests {
             SimpleType::single(TypeKind::Number),
             crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
         )
-        .inspector_only();
+        .value_only();
         let plugged = plug(
             PlugEnd::new(&number),
             PlugTo::of_input(&number, Some(&contract)),
         );
-        assert_eq!(plugged, Plug::Refused(vec![]));
+        assert_eq!(plugged, Plug::Refused(Refusal::NoWire));
     }
 
     fn allowed(plug: Plug) -> Offer {
         match plug {
             Plug::Allowed(offer) => offer,
-            Plug::Refused(fixes) => panic!("refused, with {fixes:?}"),
+            Plug::Refused(refusal) => panic!("refused: {refusal:?}"),
         }
     }
 
@@ -383,8 +407,11 @@ mod tests {
             plugged(&fast, &fast_or_slow),
             Plug::Allowed(allowed(plugged(&fast, &fast)))
         );
-        assert_eq!(plugged(&fast_or_slow, &fast), Plug::Refused(vec![]));
-        assert_eq!(plugged(&left, &fast), Plug::Refused(vec![]));
+        assert_eq!(
+            plugged(&fast_or_slow, &fast),
+            Plug::Refused(Refusal::Types(vec![]))
+        );
+        assert_eq!(plugged(&left, &fast), Plug::Refused(Refusal::Types(vec![])));
     }
 
     /// The default reading of each plug that has several.
@@ -449,7 +476,7 @@ mod tests {
     fn unrelated_kinds_are_refused() {
         assert_eq!(
             plugged(TypeKind::Text, TypeKind::Number),
-            Plug::Refused(vec![])
+            Plug::Refused(Refusal::Types(vec![]))
         );
     }
 
@@ -459,7 +486,10 @@ mod tests {
         let refused = plug(PlugEnd::new(&image), PlugTo::new(&single(TypeKind::Color)));
         assert_eq!(
             refused,
-            Plug::Refused(vec![QuickFix::SampleImage, QuickFix::AverageColor])
+            Plug::Refused(Refusal::Types(vec![
+                QuickFix::SampleImage,
+                QuickFix::AverageColor
+            ]))
         );
     }
 
@@ -492,14 +522,14 @@ mod tests {
                 PlugEnd::new(&optional(TypeKind::Number)),
                 PlugTo::new(&single(TypeKind::Number))
             ),
-            Plug::Refused(vec![QuickFix::HandleAbsence])
+            Plug::Refused(Refusal::Types(vec![QuickFix::HandleAbsence]))
         );
         assert_eq!(
             plug(
                 PlugEnd::new(&optional(TypeKind::Text)),
                 PlugTo::new(&single(TypeKind::Number))
             ),
-            Plug::Refused(vec![])
+            Plug::Refused(Refusal::Types(vec![]))
         );
     }
 
@@ -513,7 +543,7 @@ mod tests {
                 PlugEnd::new(&column(TypeKind::Integer)),
                 PlugTo::new(&column(TypeKind::Number))
             ),
-            Plug::Refused(vec![])
+            Plug::Refused(Refusal::Types(vec![]))
         );
         assert_eq!(
             plug(

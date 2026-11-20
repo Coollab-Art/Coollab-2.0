@@ -183,7 +183,7 @@ fn no_file_picked_shows_a_transparent_image() {
     assert_eq!(spawner.spawned(), 1);
 }
 
-/// The decoded image's size, drawn in the `tint` variable's color.
+/// The decoded image's size, drawn in the colour of the stored value `tint`.
 fn tinted_at_the_size_of_a_file() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let mut pool = Pool::default();

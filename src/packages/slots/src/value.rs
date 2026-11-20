@@ -2,9 +2,10 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use crate::TypeKind;
-use utils::Result;
+use crate::{Encoding, TypeKind};
+use std::path::PathBuf;
 use utils::{Error, user_error};
+use utils::{ImageSize, Result};
 
 use crate::val_angle::*;
 use crate::val_bool::*;
@@ -112,6 +113,14 @@ macro_rules! define_value_types {
             $($variant(&'a mut $value),)*
         }
 
+        impl Value {
+            pub fn kind(&self) -> TypeKind {
+                match self {
+                    $(Value::$variant(..) => TypeKind::$variant,)*
+                }
+            }
+        }
+
         impl ValueRef<'_> {
             /// The variant's name (`"Vector2"`, `"TimePoint"`, ...), for error messages.
             pub fn variant_name(&self) -> &'static str {
@@ -155,6 +164,135 @@ impl Value {
         ValueRef::from(self).variant_name()
     }
 
+    /// The one number it holds, for a kind made of one float (a Number, an
+    /// Angle, ...).
+    pub fn scalar(&self) -> Option<f64> {
+        match self.float_components()? {
+            [scalar] => Some(*scalar),
+            _ => None,
+        }
+    }
+
+    /// [`Self::scalar`], to change it.
+    pub fn scalar_mut(&mut self) -> Option<&mut f64> {
+        match self.float_components_mut()? {
+            [scalar] => Some(scalar),
+            _ => None,
+        }
+    }
+
+    /// The floats it is made of, for a kind made of floats alone (a Number,
+    /// a Vector3, a Position2D, ...): not a colour, whose channels are no
+    /// coordinates, nor a matrix.
+    pub fn float_components(&self) -> Option<&[f64]> {
+        Some(match self {
+            Value::Number(NumberValue(scalar))
+            | Value::Normalized(NormalizedValue(scalar))
+            | Value::SignedNormalized(SignedNormalizedValue(scalar))
+            | Value::Angle(AngleValue(scalar))
+            | Value::Phase(PhaseValue(scalar))
+            | Value::Length(LengthValue(scalar))
+            | Value::Rotation2D(Rotation2DValue(scalar))
+            | Value::Frequency(FrequencyValue(scalar))
+            | Value::Depth(DepthValue(scalar))
+            | Value::RelativeDepth(RelativeDepthValue(scalar)) => std::slice::from_ref(scalar),
+            Value::Vector2(Vector2Value(vector))
+            | Value::Position2D(Position2DValue(vector))
+            | Value::Displacement2D(Displacement2DValue(vector))
+            | Value::Direction2D(Direction2DValue(vector))
+            | Value::Size2D(Size2DValue(vector)) => vector.as_ref(),
+            Value::Vector3(Vector3Value(vector))
+            | Value::Position3D(Position3DValue(vector))
+            | Value::Direction3D(Direction3DValue(vector)) => vector.as_ref(),
+            Value::Vector4(Vector4Value(vector)) => vector.as_ref(),
+            Value::Integer(_)
+            | Value::Enum(_)
+            | Value::Bool(_)
+            | Value::Event(_)
+            | Value::IntVector2(_)
+            | Value::IntVector3(_)
+            | Value::IntVector4(_)
+            | Value::Matrix3(_)
+            | Value::Matrix4(_)
+            | Value::Color(_)
+            | Value::SdrColor(_)
+            | Value::Date(_)
+            | Value::Text(_)
+            | Value::RichText(_)
+            | Value::Path(_)
+            | Value::ImageSize(_)
+            | Value::ImageEncoding(_)
+            | Value::Duration(_)
+            | Value::TimePoint(_) => return None,
+        })
+    }
+
+    /// [`Self::float_components`], to change them.
+    pub fn float_components_mut(&mut self) -> Option<&mut [f64]> {
+        Some(match self {
+            Value::Number(NumberValue(scalar))
+            | Value::Normalized(NormalizedValue(scalar))
+            | Value::SignedNormalized(SignedNormalizedValue(scalar))
+            | Value::Angle(AngleValue(scalar))
+            | Value::Phase(PhaseValue(scalar))
+            | Value::Length(LengthValue(scalar))
+            | Value::Rotation2D(Rotation2DValue(scalar))
+            | Value::Frequency(FrequencyValue(scalar))
+            | Value::Depth(DepthValue(scalar))
+            | Value::RelativeDepth(RelativeDepthValue(scalar)) => std::slice::from_mut(scalar),
+            Value::Vector2(Vector2Value(vector))
+            | Value::Position2D(Position2DValue(vector))
+            | Value::Displacement2D(Displacement2DValue(vector))
+            | Value::Direction2D(Direction2DValue(vector))
+            | Value::Size2D(Size2DValue(vector)) => vector.as_mut(),
+            Value::Vector3(Vector3Value(vector))
+            | Value::Position3D(Position3DValue(vector))
+            | Value::Direction3D(Direction3DValue(vector)) => vector.as_mut(),
+            Value::Vector4(Vector4Value(vector)) => vector.as_mut(),
+            Value::Integer(_)
+            | Value::Enum(_)
+            | Value::Bool(_)
+            | Value::Event(_)
+            | Value::IntVector2(_)
+            | Value::IntVector3(_)
+            | Value::IntVector4(_)
+            | Value::Matrix3(_)
+            | Value::Matrix4(_)
+            | Value::Color(_)
+            | Value::SdrColor(_)
+            | Value::Date(_)
+            | Value::Text(_)
+            | Value::RichText(_)
+            | Value::Path(_)
+            | Value::ImageSize(_)
+            | Value::ImageEncoding(_)
+            | Value::Duration(_)
+            | Value::TimePoint(_) => return None,
+        })
+    }
+
+    /// The integers it is made of, for an Integer or an integer vector.
+    pub fn integer_components(&self) -> Option<&[i64]> {
+        Some(match self {
+            Value::Integer(IntegerValue(integer)) => std::slice::from_ref(integer),
+            Value::IntVector2(IntVector2Value(vector)) => vector.as_ref(),
+            Value::IntVector3(IntVector3Value(vector)) => vector.as_ref(),
+            Value::IntVector4(IntVector4Value(vector)) => vector.as_ref(),
+            _ => return None,
+        })
+    }
+
+    /// [`Self::integer_components`], to change them.
+    pub fn integer_components_mut(&mut self) -> Option<&mut [i64]> {
+        Some(match self {
+            Value::Integer(IntegerValue(integer)) => std::slice::from_mut(integer),
+            Value::IntVector2(IntVector2Value(vector)) => vector.as_mut(),
+            Value::IntVector3(IntVector3Value(vector)) => vector.as_mut(),
+            Value::IntVector4(IntVector4Value(vector)) => vector.as_mut(),
+            _ => return None,
+        })
+    }
+
     /// What a value of `kind` starts at when nothing says otherwise: zero,
     /// black, the identity matrix, a Full HD image size... `None` for an
     /// Enum, whose options are its slot's, not its kind's.
@@ -177,15 +315,16 @@ impl Value {
             TypeKind::Date => Value::Date(DateValue::ZERO),
             TypeKind::Text => Value::Text(TextValue(String::new())),
             TypeKind::RichText => Value::RichText(RichTextValue::default()),
-            TypeKind::Path => Value::Path(PathValue::new(std::path::PathBuf::new())),
-            TypeKind::ImageSize => Value::ImageSize(ImageSizeValue(utils::ImageSize::FULL_HD)),
+            TypeKind::Path => Value::Path(PathValue::new(PathBuf::new())),
+            TypeKind::ImageSize => Value::ImageSize(ImageSizeValue(ImageSize::FULL_HD)),
             TypeKind::ImageEncoding => {
-                Value::ImageEncoding(ImageEncodingValue(crate::Encoding::SRGB_U8_STRAIGHT))
+                Value::ImageEncoding(ImageEncodingValue(Encoding::SRGB_U8_STRAIGHT))
             }
             TypeKind::Angle => Value::Angle(AngleValue(0.0)),
             TypeKind::Depth => Value::Depth(DepthValue(0.0)),
-            TypeKind::Direction2D => Value::Direction2D(Direction2DValue(glam::DVec2::ZERO)),
-            TypeKind::Direction3D => Value::Direction3D(Direction3DValue(glam::DVec3::ZERO)),
+            // A unit vector: a zero one would normalize to NaN.
+            TypeKind::Direction2D => Value::Direction2D(Direction2DValue(glam::DVec2::X)),
+            TypeKind::Direction3D => Value::Direction3D(Direction3DValue(glam::DVec3::Z)),
             TypeKind::Displacement2D => {
                 Value::Displacement2D(Displacement2DValue(glam::DVec2::ZERO))
             }

@@ -54,7 +54,7 @@ use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
 use slots::prelude::Value;
-use slots::{Interface, SlotId, SlotPath};
+use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -440,24 +440,37 @@ impl Document {
         self.graph_of(id)?.node(id)
     }
 
-    /// The values a UiNode of `kind` takes on its inputs once placed, by
-    /// input: the default set on each Input of the graph scene it places,
-    /// copied so that a later change of that default leaves the UiNode
-    /// rendering as before (user, 2026-11-20). None for a UiNode placing a
-    /// scene of another format, whose defaults are its interface's.
-    pub(super) fn defaults_copied_onto(&self, kind: &UiNodeKind) -> BTreeMap<InputId, Value> {
+    /// The values to set on the inputs of a UiNode becoming one of `kind`,
+    /// by input - `placed` being the UiNode before, `None` for a new one:
+    /// the default set on each Input of the graph scene it places, copied so
+    /// that a later change of that default leaves the UiNode rendering as
+    /// before. None for an input of `placed` holding a value already, nor
+    /// when `placed` placed that scene already, nor for a UiNode placing a
+    /// scene of another format, whose defaults are its interface's. Every
+    /// edit placing a scene writes them, so none forgets to.
+    pub(super) fn defaults_copied_onto(
+        &self,
+        kind: &UiNodeKind,
+        placed: Option<&UiNode>,
+    ) -> BTreeMap<InputId, Value> {
+        if placed.is_some_and(|placed| placed.scene() == kind.scene()) {
+            return BTreeMap::new();
+        }
         let Some(graph) = kind.scene().and_then(|scene| self.scene_graph(scene)) else {
             return BTreeMap::new();
         };
-        let own_value = SlotPath::of_slot(coollab_formats::own_value_slot_id());
         graph
             .nodes()
             .filter_map(|(_, node)| {
                 let UiNodeKind::Input(input) = node.payload.kind() else {
                     return None;
                 };
-                let (default, _) = node.payload.authored_value(&own_value)?;
-                Some((input_id(input.id.as_str()), default.into_owned()))
+                let input = input_id(input.id.as_str());
+                if placed.is_some_and(|placed| placed.pin_value(input).is_some()) {
+                    return None;
+                }
+                let (default, _) = node.payload.own_value()?;
+                Some((input, default.into_owned()))
             })
             .collect()
     }

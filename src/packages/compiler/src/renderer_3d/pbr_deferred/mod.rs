@@ -1,3 +1,4 @@
+use crate::convert_image_with;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
@@ -5,9 +6,8 @@ use crate::gpu_helpers::{
 };
 use crate::image::DtnLoadImage;
 use crate::ir::{
-    DtnColorAttachment, DtnConstant, DtnConvertImage, DtnDecodeImage, DtnDepthStencilAttachment,
-    DtnEmbeddedFile, DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph,
-    default_depth_stencil_state,
+    DtnColorAttachment, DtnConstant, DtnDecodeImage, DtnDepthStencilAttachment, DtnEmbeddedFile,
+    DtnFlatColorImage, DtnFlatImage, DtnUninitializedImage, IrGraph, default_depth_stencil_state,
 };
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction,
@@ -22,17 +22,16 @@ use runtime::operations::prelude::{
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{
-    ColorValue, Direction3DValue, ImageEncodingValue, ImageSizeValue, IntegerValue,
-    NormalizedValue, NumberValue, PathValue, Vector4Value,
+    ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue, NumberValue,
+    PathValue, Vector4Value,
 };
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts, ColorSpace,
-    ColorToSdrColor, Conversion, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
-    InheritedRole, LengthUnit, NormalizedWidth, Part, Plug, PlugEnd, PlugTo, SimpleType, SlotType,
-    TypeKind, WireReading, plug,
+    Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion, ColorAccepts,
+    ColorSpace, CoordinateSpace, DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit,
+    NormalizedWidth, Part, SimpleType, SlotType, TypeKind,
 };
 use utils::OptionExt;
-use utils::{Result, internal_error};
+use utils::Result;
 
 /// The surface's colour, linear: 8 bits would band it. A masked surface's
 /// alpha only decides whether it is drawn.
@@ -890,22 +889,13 @@ fn tonemapped(
     graph: &mut IrGraph,
     lit_image: OutputPin<TypedAtConstruction>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let sdr_image = SlotType::Simple(SDR_IMAGE);
-    let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&sdr_image)) else {
-        return Err(internal_error!(
-            "a colour image does not plug into an SDR colour one"
-        ));
-    };
-    let conversion = offer.bound(&Conversion {
-        kind: Some(WireReading::ColorToSdrColor(ColorToSdrColor::Tonemap)),
-        ..offer.default_choice()
-    })?;
-    let target = graph.add_node(DtnConstant::new(ImageEncodingValue(TONEMAPPED_ENCODING)));
-    let mut tonemapped = DtnConvertImage::with_conversion(conversion, SDR_IMAGE);
-    tonemapped.label = Some("Tonemapping".into());
-    tonemapped.image.connect(lit_image)?;
-    tonemapped.target.connect(target);
-    Ok(graph.add_node(tonemapped))
+    convert_image_with(
+        graph,
+        lit_image,
+        BoundConversion::tonemap(),
+        SDR_IMAGE,
+        TONEMAPPED_ENCODING,
+    )
 }
 
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into

@@ -34,13 +34,15 @@ pub struct Function {
     pub states: BTreeMap<StateId, StateDeclaration>,
 }
 
-/// Its type, and the role it plays, if any: the driver gives each of the
-/// entry function's parameters its value by its role
-/// (`249-Role Parameters.md`).
+/// Its type, the role it plays, if any, and the name of the input it reads,
+/// if a graph declared one: the driver gives each of the entry function's
+/// parameters its value by its role (`249-Role Parameters.md`), and the
+/// root's own inputs by their names.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Parameter {
     pub data_type: DataType,
     pub role: Option<Role>,
+    pub name: Option<String>,
 }
 
 impl Parameter {
@@ -48,6 +50,15 @@ impl Parameter {
         Self {
             data_type,
             role: None,
+            name: None,
+        }
+    }
+
+    /// The input named `name`.
+    pub fn named(self, name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..self
         }
     }
 }
@@ -72,11 +83,13 @@ impl FunctionOutput {
     }
 }
 
-/// The code: operations, constants, parameters, the keys of the values it
-/// reads, outputs and states, and how each op's pins are wired - which an
-/// op's hash leaves out but which tells two functions apart. Not what a read
-/// declares, which seeds the store; a stored value enters a cache key when
-/// an `Operand::Stored` is read.
+/// The code: operations, constants, parameters, the values it reads and
+/// what it declares of each, outputs and states, and how each op's pins are
+/// wired - which an op's hash leaves out but which tells two functions
+/// apart. A read's whole declaration, though only its type shapes the code:
+/// two functions declaring one value differently stay two, so the module
+/// sees the conflict (`Module::stored_reads`) rather than keeping either. A
+/// stored value enters a cache key when an `Operand::Stored` is read.
 impl std::hash::Hash for Function {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let Function {
@@ -90,9 +103,7 @@ impl std::hash::Hash for Function {
         operations.hash(hasher);
         constants.hash(hasher);
         parameters.hash(hasher);
-        for read in stored_reads {
-            read.key.hash(hasher);
-        }
+        stored_reads.hash(hasher);
         outputs.hash(hasher);
         states.hash(hasher);
         for operation in operations {
@@ -115,7 +126,7 @@ impl Function {
 
     pub fn add_stored_read(&mut self, read: StoredRead) -> Operand {
         self.stored_reads.push(read);
-        Operand::Stored(StoredIndex(self.stored_reads.len() - 1))
+        Operand::Stored(StoredReadIndex(self.stored_reads.len() - 1))
     }
 
     pub fn constant(&self, index: ConstantIndex) -> Result<&Value> {
@@ -124,7 +135,7 @@ impl Function {
             .with_internal_context(|| format!("the function has no constant {index:?}"))
     }
 
-    pub fn stored_read(&self, index: StoredIndex) -> Result<&StoredRead> {
+    pub fn stored_read(&self, index: StoredReadIndex) -> Result<&StoredRead> {
         self.stored_reads
             .get(index.0)
             .with_internal_context(|| format!("the function reads no stored value {index:?}"))

@@ -32,7 +32,7 @@ impl DtnImageSizeFromComponents {
 /// Reads `ImageSize`'s own bounds rather than restating them, so the editor and
 /// `ImageSize::new` cannot disagree about what a valid dimension is.
 pub(crate) fn dimension_editing_spec() -> EditingSpec {
-    EditingSpec::ranged(
+    EditingSpec::of_soft_range(
         ImageSize::MIN_DIMENSION.into(),
         ImageSize::MAX_DIMENSION.into(),
     )

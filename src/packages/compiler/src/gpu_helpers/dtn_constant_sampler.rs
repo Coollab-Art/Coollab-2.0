@@ -9,7 +9,7 @@ pub const NO_ANISOTROPY: u16 = 1;
 
 /// A `DtnSampler` whose settings are baked at graph-build time rather than fed
 /// by producers. One `filter` covers both directions; a caller needing them to differ should use
-/// `DtnSampler`, which is also the way to drive a setting from a variable. See
+/// `DtnSampler`, which is also the way to drive a setting from a stored value. See
 /// `157-Shared Compiler Helpers.md`.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnConstantSampler {

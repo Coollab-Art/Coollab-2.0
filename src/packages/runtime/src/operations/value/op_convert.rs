@@ -65,7 +65,7 @@ impl OpConvert {
             None => Ok(converted),
         }
         .and_then(|fitted| {
-            let kind = kind_of(&fitted)?;
+            let kind = fitted.kind();
             if kind != to_kind {
                 return Err(internal_error!("the conversion gave a {kind:?} value"));
             }
@@ -156,7 +156,7 @@ fn converted_kind(value: &Value, step: &KindStep, to_kind: TypeKind) -> Result<V
     let converted = match step {
         KindStep::Subtype => widened(value.clone(), to_kind),
         KindStep::ShaderStorage => {
-            shader_storage(kind_of(value)?, to_kind).and_then(|convert| convert(value))
+            shader_storage(value.kind(), to_kind).and_then(|convert| convert(value))
         }
         KindStep::Narrowed => number_of(value).and_then(|number| value_of_kind(to_kind, number)),
         KindStep::Reading(reading) => read_as(value, reading, to_kind)?,
@@ -256,10 +256,6 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
     })
 }
 
-fn kind_of(value: &Value) -> Result<TypeKind> {
-    single_kind_of(&DataType::of_value(value))
-}
-
 fn widened_to(value: &Value, kind: TypeKind) -> Result<Value> {
     widened(value.clone(), kind).with_internal_context(|| {
         format!(
@@ -272,7 +268,7 @@ fn widened_to(value: &Value, kind: TypeKind) -> Result<Value> {
 /// `value` converted to `kind`, a superkind of its own, one subtype step at
 /// a time.
 fn widened(value: Value, kind: TypeKind) -> Option<Value> {
-    let own = kind_of(&value).ok()?;
+    let own = value.kind();
     if own == kind {
         return Some(value);
     }
@@ -400,40 +396,24 @@ fn shader_storage(from: TypeKind, to: TypeKind) -> Option<StorageConversion> {
 /// A value of `kind` holding `number`, an integer's rounded: `None` for a
 /// kind that is no number.
 fn value_of_kind(kind: TypeKind, number: f64) -> Option<Value> {
-    Some(match kind {
-        TypeKind::Number => Value::Number(NumberValue(number)),
-        TypeKind::Normalized => Value::Normalized(NormalizedValue(number)),
-        TypeKind::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(number)),
-        TypeKind::Phase => Value::Phase(PhaseValue(number)),
-        TypeKind::Angle => Value::Angle(AngleValue(number)),
-        TypeKind::Length => Value::Length(LengthValue(number)),
-        TypeKind::Frequency => Value::Frequency(FrequencyValue(number)),
-        TypeKind::Depth => Value::Depth(DepthValue(number)),
-        TypeKind::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(number)),
-        TypeKind::Integer => Value::Integer(IntegerValue(number.round() as i64)),
-        _ => return None,
-    })
+    if kind == TypeKind::Integer {
+        return Some(Value::Integer(IntegerValue(number.round() as i64)));
+    }
+    let mut value = Value::default_of_kind(kind)?;
+    *value.scalar_mut()? = number;
+    Some(value)
 }
 
 fn number_of(value: &Value) -> Option<f64> {
-    Some(match value {
-        Value::Number(NumberValue(number))
-        | Value::Normalized(NormalizedValue(number))
-        | Value::SignedNormalized(SignedNormalizedValue(number))
-        | Value::Phase(PhaseValue(number))
-        | Value::Angle(AngleValue(number))
-        | Value::Length(LengthValue(number))
-        | Value::Frequency(FrequencyValue(number))
-        | Value::Depth(DepthValue(number))
-        | Value::RelativeDepth(RelativeDepthValue(number)) => *number,
-        Value::Integer(IntegerValue(integer)) => *integer as f64,
-        _ => return None,
-    })
+    match value {
+        Value::Integer(IntegerValue(integer)) => Some(*integer as f64),
+        value => value.scalar(),
+    }
 }
 
 /// `value` fitted into its domain, as a value of the same kind.
 fn fitted_value(value: &Value, fit: BoundFit) -> Result<Value> {
-    let kind = kind_of(value)?;
+    let kind = value.kind();
     number_of(value)
         .and_then(|number| value_of_kind(kind, fit.fitted(number)))
         .with_internal_context(|| format!("a {kind:?} value has no domain to fit into"))

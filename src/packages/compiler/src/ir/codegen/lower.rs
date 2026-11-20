@@ -808,7 +808,12 @@ impl Lower for DtnParameterDyn {
         LowersTo::Operand
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        codegen.lower_parameter(self.index, &self.data_type, self.role.as_ref())
+        codegen.lower_parameter(
+            self.index,
+            &self.data_type,
+            self.role.as_ref(),
+            self.name.as_deref(),
+        )
     }
 }
 

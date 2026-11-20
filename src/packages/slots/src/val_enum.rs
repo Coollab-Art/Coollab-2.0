@@ -21,7 +21,7 @@ impl EnumValue {
     /// Selects `options[index]` (by position); both fields known. An index is
     /// always expected to be valid - out of range is a programming error, so this
     /// returns `Err` and constructs nothing. Message is relative so the caller can
-    /// prefix the variable name.
+    /// prefix the input's name.
     pub fn from_index(index: usize, options: &[EnumOption]) -> Result<Self> {
         match options.get(index) {
             Some(option) => Ok(Self::from_option(option)),
@@ -52,7 +52,7 @@ impl EnumValue {
     /// Selects by label, resolving its int from `options`. An off-list label is
     /// *kept* with `as_int: None`. Returns `Err` only when more than one option shares the
     /// label: the int is then unresolvable, so the caller must select by value or
-    /// index instead. Message is relative so the caller can prefix the variable name.
+    /// index instead. Message is relative so the caller can prefix the input's name.
     pub fn from_label(label: &str, options: &[EnumOption]) -> Result<Self> {
         let mut matches = options.iter().filter(|option| option.as_string == label);
         let first = matches.next();
@@ -168,7 +168,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
 
     /// Resolve an enum value back to the Rust enum, by label - no options needed
     /// (the value carries its label). The error (relative, so the caller can
-    /// prefix the variable name) covers a non-`Enum` value, an int-only value (no
+    /// prefix the input's name) covers a non-`Enum` value, an int-only value (no
     /// label), and a label that isn't a variant (listing the valid options).
     fn from_value<'a>(value: impl Into<ValueRef<'a>>) -> Result<Self> {
         let ValueRef::Enum(enum_value) = value.into() else {

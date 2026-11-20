@@ -9,18 +9,17 @@ use crate::command::commands::graph::{
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
+    own_value_input,
 };
 use crate::test_harness::TestEditor;
-use coollab_formats::{
-    InputDeclaration, OWN_UI_NODE_PIN, OWN_VALUE_SLOT, built_in_scenes, own_value_slot_id,
-};
+use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
 use coollab_scenes::SceneInLibraryId;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
 use slots::prelude::{NumberValue, TimePointValue, Value};
-use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
+use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 /// Where the library lists the built-in scene `id`.
 fn built_in(id: &str) -> SceneInLibraryId {
@@ -69,7 +68,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
         (
             OutPin {
                 node: x,
-                output: output_id(OWN_UI_NODE_PIN),
+                output: output_id(GRAPH_UI_NODE_PIN),
             },
             InPin {
                 node: double,
@@ -83,7 +82,7 @@ fn doubling_scene(editor: &mut TestEditor) -> SceneId {
             },
             InPin {
                 node: twice,
-                input: input_id(OWN_UI_NODE_PIN),
+                input: input_id(GRAPH_UI_NODE_PIN),
             },
         ),
     ] {
@@ -192,7 +191,7 @@ fn wire_from_own(editor: &mut TestEditor, from: NodeId, to: NodeId, input: &str)
         .run_command(Connect {
             from: OutPin {
                 node: from,
-                output: output_id(OWN_UI_NODE_PIN),
+                output: output_id(GRAPH_UI_NODE_PIN),
             },
             to: InPin {
                 node: to,
@@ -213,7 +212,7 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
             },
             to: InPin {
                 node: to,
-                input: input_id(OWN_UI_NODE_PIN),
+                input: input_id(GRAPH_UI_NODE_PIN),
             },
             quick_fix: None,
         })
@@ -226,7 +225,7 @@ fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
     editor
         .run_command(SetPinValue {
             node,
-            pin: OWN_VALUE_SLOT.to_owned(),
+            pin: VALUE_INPUT.to_owned(),
             value: Some(Value::Number(NumberValue(number))),
         })
         .unwrap();
@@ -238,7 +237,7 @@ fn own_value(editor: &TestEditor, node: NodeId) -> Option<Value> {
         .document()
         .node(node)?
         .payload
-        .authored_value(&SlotPath::of_slot(own_value_slot_id()))
+        .own_value()
         .map(|(value, _)| value.into_owned())
 }
 
@@ -281,7 +280,7 @@ fn a_value_s_edit_does_not_recompile() {
     assert_eq!(compile_key_of(&editor, value), before);
     assert_eq!(editor.compiles_ended(), compiles);
     assert_eq!(
-        editor.pin_value_read(value, OWN_VALUE_SLOT),
+        editor.pin_value_read(value, VALUE_INPUT),
         Some(Value::Number(NumberValue(4.0)))
     );
 }
@@ -352,7 +351,7 @@ fn editing_a_soft_range_does_not_recompile() {
         editor
             .run_command(SetEditingSpec {
                 node,
-                editing_spec: EditingSpec::ranged(0.0, 10.0),
+                editing_spec: EditingSpec::of_soft_range(0.0, 10.0),
             })
             .unwrap();
     }
@@ -371,7 +370,7 @@ fn editing_a_soft_range_does_not_recompile() {
         .unwrap()
         .editing_spec
         .clone();
-    assert_eq!(placed_input, EditingSpec::ranged(0.0, 10.0));
+    assert_eq!(placed_input, EditingSpec::of_soft_range(0.0, 10.0));
 }
 
 /// Placing a graph scene copies the default of its Input onto the UiNode
@@ -418,6 +417,16 @@ fn a_placed_scene_keeps_the_default_it_was_placed_with() {
         .run_command(preview::ShowNode { node: Some(placed) })
         .unwrap();
     assert_eq!(previewed_number(&mut editor), 2.0);
+
+    // Reset, it takes the default set on the Input now, not its type's.
+    editor
+        .run_command(SetPinValue {
+            node: placed,
+            pin: "number".to_owned(),
+            value: None,
+        })
+        .unwrap();
+    assert_eq!(previewed_number(&mut editor), 14.0);
 }
 
 /// No wire feeds a Value's value: `graph.connect` refuses one, as its
@@ -432,11 +441,11 @@ fn a_wire_into_a_value_s_own_input_is_refused() {
         .run_command(Connect {
             from: OutPin {
                 node: from,
-                output: output_id(OWN_UI_NODE_PIN),
+                output: output_id(GRAPH_UI_NODE_PIN),
             },
             to: InPin {
                 node: into,
-                input: input_id(OWN_VALUE_SLOT),
+                input: own_value_input(),
             },
             quick_fix: None,
         })
@@ -500,7 +509,7 @@ fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
         "output.time_point",
         Pos2::new(200.0, 0.0),
     );
-    wire_into_output(&mut editor, time, OWN_UI_NODE_PIN, now);
+    wire_into_output(&mut editor, time, GRAPH_UI_NODE_PIN, now);
 
     editor.run_command(scene::Show { scene: parent }).unwrap();
     let placed = editor.node(AddNode {
@@ -588,7 +597,7 @@ fn the_preview_shows_the_output_picked() {
     let scene = editor.shown_scene();
     // Labelled "Number" too: after the first by its id, minted again.
     let same = add_own(&mut editor, scene, "output.number", Pos2::new(400.0, 200.0));
-    wire_into_output(&mut editor, value, OWN_UI_NODE_PIN, same);
+    wire_into_output(&mut editor, value, GRAPH_UI_NODE_PIN, same);
     assert_eq!(super::previewed_ui_node(&editor), Some(twice));
 
     let id = editor

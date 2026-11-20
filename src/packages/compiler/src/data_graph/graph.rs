@@ -137,11 +137,10 @@ impl DataGraph {
         self.declare_parameter(InputPin::new_typed(name, data_type))
     }
 
-    /// A parameter declared as `pin` is - its name, type, label,
-    /// description, default, editing spec, role and accepted encodings - into
-    /// which `pin` is plugged: an input of a DataNode of the graph made an
-    /// input of the graph itself. A pin playing an inherited role is
-    /// forwarded already ([`Self::add_node`]): an internal error.
+    /// A parameter declared as `pin` is, into which `pin` is plugged: an
+    /// input of a DataNode of the graph made an input of the graph itself. A
+    /// pin playing an inherited role is forwarded already
+    /// ([`Self::add_node`]): an internal error.
     pub fn forward_input(&mut self, pin: &mut dyn InputPinView) -> Result<()> {
         if pin.is_inherited() {
             return Err(internal_error!(
@@ -152,7 +151,7 @@ impl DataGraph {
         let mut declared = InputPin::new_typed(pin.name(), pin.data_type());
         declared.label = Some(pin.label().to_owned());
         declared.description = pin.description().map(str::to_owned);
-        declared.default = pin.default().cloned();
+        declared.default = pin.default_value().cloned();
         declared.editing_spec = pin.editing_spec().clone();
         declared.role = pin.role().cloned();
         declared.accepts = pin.accepts().to_vec();
@@ -170,6 +169,7 @@ impl DataGraph {
         let parameter_position = self.parameters.len();
         let mut parameter = DtnParameterDyn::new(parameter_position, pin.data_type());
         parameter.role = pin.role.clone();
+        parameter.name = Some(pin.name.clone());
         self.parameters.push(pin);
         let producer = self.add_node(parameter);
         self.parameter_nodes.insert(

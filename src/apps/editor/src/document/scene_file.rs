@@ -72,8 +72,6 @@ pub struct PortableAsset {
 #[serde(deny_unknown_fields)]
 pub struct PortableNode {
     pub id: NodeId,
-    /// Read under its first name too, which scene files saved before hold.
-    #[serde(alias = "authored")]
     pub kind: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,

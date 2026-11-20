@@ -60,7 +60,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let scene = CallableScene::from_source(
             SceneId::from_raw(0),
             "difference.fs",
-            SceneHashes::same(0),
+            SceneHashes::of_whole_source(0),
             IsfSource {
                 fragment: r#"
 /*{

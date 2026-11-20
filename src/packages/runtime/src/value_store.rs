@@ -1,16 +1,10 @@
 //! The values a simulation's module reads that are not in its code: each the
 //! entry of a key, its declaration and its current value, which compiled
 //! code reads through `Operand::Stored` and its owner changes through
-//! [`ValueStore::set`], the one write path. A write is queued and applied at
-//! the start of the next step, so a step and the renders after it read the
-//! same values. An entry's key in the cache is its value's content hash,
-//! computed once when written: equal values read in two simulations key
-//! alike, and the cache store is shared (`219-Cache Store.md`).
-//!
-//! The authored tables (`tables.rs`) stay beside it, with the same idea of a
-//! key computed once at each write: a table is no `Value` a slot declares,
-//! and hashing a whole table at every cell edit would cost what its
-//! process-unique version avoids.
+//! [`ValueStore::set`], the one write path. An entry's key in the cache is
+//! its value's content hash, computed once when written: equal values read
+//! in two simulations key alike, and the cache store is shared
+//! (`219-Cache Store.md`). See `269-Value Store.md`.
 
 use crate::graph::Key;
 use crate::node_id::NodeId;
@@ -18,7 +12,7 @@ use crate::operations::Module;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
 use slots::SlotPath;
-use slots::prelude::Value;
+use slots::prelude::{EventValue, Value};
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use utils::{Result, internal_error};
@@ -77,7 +71,7 @@ impl fmt::Display for ValueKey {
 
 /// Who wrote a value: what a write says of itself, never what it holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
-pub enum Origin {
+pub enum WriteOrigin {
     /// The document: an edit, a teammate's, an undo, a load.
     Document,
     /// A MIDI controller, through its mappings (`midi.rs`).
@@ -89,7 +83,7 @@ pub enum Origin {
 /// What an entry is: the type of the values it holds, its label and the
 /// value it holds until written. Not how a UI edits it: the Player reads a
 /// store, and edits nothing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct EntryDeclaration {
     pub data_type: DataType,
     pub label: String,
@@ -97,21 +91,32 @@ pub struct EntryDeclaration {
 }
 
 impl EntryDeclaration {
-    /// Whether the entry may hold `value`: one of the kind of its default.
-    // TODO(Slots) `SlotType::accepts`, which would also tell a colour with
-    // alpha from one without.
+    /// Whether the entry may hold `value`: one exactly of its type
+    /// ([`DataType::holds`]), as a pin asks of a value set on it.
     pub fn accepts(&self, value: &Value) -> bool {
-        self.default.variant_name() == value.variant_name()
+        self.data_type.holds(value)
     }
 }
 
 /// A value a function reads from its simulation's store, through
 /// `Operand::Stored`, and what it declares of it: what seeds the store at
 /// instantiation (`Module::stored_reads`).
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct StoredRead {
     pub key: ValueKey,
     pub declaration: EntryDeclaration,
+}
+
+/// What became of a [`ValueStore::set`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum SetOutcome {
+    /// Applied at the next step, unless a later write replaces it.
+    Queued,
+    /// Dropped: the entry takes another type than the value's, which a
+    /// writer whose idea of the entry predates a recompile sees until the
+    /// compile under way declares it anew.
+    TypeChanged,
 }
 
 /// A simulation's values, by key, the writes waiting for its next step, and
@@ -119,6 +124,7 @@ pub struct StoredRead {
 #[derive(Debug, Default)]
 pub struct ValueStore {
     entries: BTreeMap<ValueKey, Entry>,
+    /// At most one per key, the last written, in the order of their writes.
     queued: Vec<Write>,
     /// The last [`APPLIED_WRITES_KEPT`] applied, oldest first.
     applied: VecDeque<AppliedWrite>,
@@ -130,7 +136,7 @@ pub struct ValueStore {
 pub struct AppliedWrite {
     pub key: ValueKey,
     pub value: Value,
-    pub origin: Origin,
+    pub origin: WriteOrigin,
     pub applied_at: Instant,
 }
 
@@ -141,18 +147,17 @@ const APPLIED_WRITES_KEPT: usize = 256;
 struct Entry {
     declaration: EntryDeclaration,
     value: Value,
-    /// `value`'s content hash.
-    content: Key,
+    content_hash: Key,
     /// Who last wrote `value`; `None` while it is its default.
-    written_by: Option<Origin>,
+    written_by: Option<WriteOrigin>,
 }
 
 #[derive(Debug)]
 struct Write {
     key: ValueKey,
     value: Value,
-    content: Key,
-    origin: Origin,
+    content_hash: Key,
+    origin: WriteOrigin,
 }
 
 impl ValueStore {
@@ -172,7 +177,7 @@ impl ValueStore {
             entries.insert(
                 read.key.clone(),
                 Entry {
-                    content: Key::of(&value),
+                    content_hash: Key::of(&value),
                     value,
                     declaration: read.declaration.clone(),
                     written_by: None,
@@ -186,40 +191,68 @@ impl ValueStore {
     }
 
     /// `key` holds `value` from the next step on, unless a later write
-    /// changes it again. An internal error when no read of the module
-    /// declares `key`, or when its entry takes another kind of value: the
-    /// writer's mistake, refused before anything changes.
-    pub fn set(&mut self, key: ValueKey, value: Value, origin: Origin) -> Result<()> {
+    /// replaces it, so a step and the renders after it read the same values.
+    /// An Event holds a trigger for that one step. An internal error when no
+    /// read of the module declares `key`: the writer's mistake, refused
+    /// before anything changes.
+    pub fn set(&mut self, key: ValueKey, value: Value, origin: WriteOrigin) -> Result<SetOutcome> {
         let Some(entry) = self.entries.get(&key) else {
             return Err(internal_error!("no compiled read declares the value {key}"));
         };
         if !entry.declaration.accepts(&value) {
-            return Err(internal_error!(
-                "the value {key} takes a {}, not a {}",
-                entry.declaration.default.variant_name(),
-                value.variant_name()
-            ));
+            return Ok(SetOutcome::TypeChanged);
+        }
+        let content_hash = Key::of(&value);
+        // Only the last write before a step is ever read.
+        let replaced = self.queued.iter().position(|queued| queued.key == key);
+        // A writer writing every value again (the editor, at each edit)
+        // queues only those that change; a trigger always counts, the step
+        // ending the one held before applying it.
+        let is_trigger = matches!(&value, Value::Event(event) if event.triggered());
+        if replaced.is_none() && entry.content_hash == content_hash && !is_trigger {
+            return Ok(SetOutcome::Queued);
+        }
+        if let Some(replaced) = replaced {
+            self.queued.remove(replaced);
         }
         self.queued.push(Write {
             key,
-            content: Key::of(&value),
+            content_hash,
             value,
             origin,
         });
-        Ok(())
+        Ok(SetOutcome::Queued)
     }
 
-    /// Applies the queued writes, in order, but those changing nothing,
-    /// recording each: how many changed a value.
-    pub(crate) fn apply_queued_writes(&mut self) -> usize {
-        let mut applied = 0;
+    /// What a write to `key` would start from: the last one queued, else the
+    /// value it holds. `None` when no read declares it.
+    pub fn pending_or_current(&self, key: &ValueKey) -> Option<&Value> {
+        self.queued
+            .iter()
+            .find(|queued| queued.key == *key)
+            .map(|queued| &queued.value)
+            .or_else(|| self.value(key))
+    }
+
+    /// At the start of a step: ends the events the last step triggered, then
+    /// applies the queued writes in order, skipping those that change
+    /// nothing, and records each one applied.
+    pub(crate) fn apply_queued_writes(&mut self) {
+        for entry in self.entries.values_mut() {
+            if let Value::Event(event) = &entry.value
+                && event.triggered()
+            {
+                entry.value = Value::Event(EventValue::default());
+                entry.content_hash = Key::of(&entry.value);
+            }
+        }
         let applied_at = Instant::now();
         for write in std::mem::take(&mut self.queued) {
             // Its entry exists: `set` checked it, and no entry leaves a store.
             let Some(entry) = self.entries.get_mut(&write.key) else {
                 continue;
             };
-            if entry.content == write.content {
+            if entry.content_hash == write.content_hash {
                 continue;
             }
             if self.applied.len() == APPLIED_WRITES_KEPT {
@@ -232,11 +265,9 @@ impl ValueStore {
                 applied_at,
             });
             entry.value = write.value;
-            entry.content = write.content;
+            entry.content_hash = write.content_hash;
             entry.written_by = Some(write.origin);
-            applied += 1;
         }
-        applied
     }
 
     /// The last writes its steps applied, oldest first, whichever entry they
@@ -255,12 +286,6 @@ impl ValueStore {
         self.entries.get(key).map(|entry| &entry.declaration)
     }
 
-    /// Who wrote the value `key` holds; `None` while it is its default, or
-    /// when no read declares it.
-    pub fn written_by(&self, key: &ValueKey) -> Option<Origin> {
-        self.entries.get(key).and_then(|entry| entry.written_by)
-    }
-
     /// Every key a read declares, in order.
     pub fn keys(&self) -> impl Iterator<Item = &ValueKey> {
         self.entries.keys()
@@ -273,28 +298,40 @@ impl ValueStore {
         let entry = self.entries.get(key).ok_or_else(|| {
             internal_error!("the value {key} is read, but its simulation's store has no entry")
         })?;
-        Ok((&entry.value, entry.content))
+        Ok((&entry.value, entry.content_hash))
     }
 
     /// Takes from `previous` - the store of the simulation this one's
-    /// replaces - the values written into the entries both declare, its
-    /// queued writes applied first, where this store's entry accepts them: a
-    /// recompile keeps what was set. The others stay at their defaults, which
-    /// this store's declarations give: a default changed by the recompile is
-    /// the new one.
-    pub(crate) fn take_values_from(&mut self, mut previous: ValueStore) {
-        previous.apply_queued_writes();
-        self.applied = std::mem::take(&mut previous.applied);
+    /// replaces - the values written into the entries both declare, and the
+    /// writes still queued for them, where this store's entry accepts them:
+    /// a recompile keeps what was set, and a trigger not yet applied. The
+    /// others stay at their defaults, which this store's declarations give:
+    /// a default changed by the recompile is the new one.
+    pub(crate) fn take_values_from(&mut self, previous: ValueStore) {
+        let ValueStore {
+            mut entries,
+            queued,
+            applied,
+        } = previous;
+        self.applied = applied;
         for (key, entry) in &mut self.entries {
-            if let Some(kept) = previous.entries.remove(key)
+            if let Some(kept) = entries.remove(key)
                 && kept.written_by.is_some()
                 && entry.declaration.accepts(&kept.value)
             {
                 entry.value = kept.value;
-                entry.content = kept.content;
+                entry.content_hash = kept.content_hash;
                 entry.written_by = kept.written_by;
             }
         }
+        self.queued = queued
+            .into_iter()
+            .filter(|write| {
+                self.entries
+                    .get(&write.key)
+                    .is_some_and(|entry| entry.declaration.accepts(&write.value))
+            })
+            .collect();
     }
 }
 
@@ -339,34 +376,55 @@ mod tests {
         ValueStore::seeded(&module).unwrap()
     }
 
-    fn content(store: &ValueStore) -> Key {
+    fn set(store: &mut ValueStore, value: Value, origin: WriteOrigin) {
+        assert_eq!(
+            store.set(key("amount"), value, origin).unwrap(),
+            SetOutcome::Queued
+        );
+    }
+
+    fn content_hash(store: &ValueStore) -> Key {
         store.read(&key("amount")).unwrap().1
     }
 
     #[test]
     fn a_write_waits_for_the_next_step() {
         let mut store = store();
-        store.set(key("amount"), number(0.5), Origin::Test).unwrap();
+        set(&mut store, number(0.5), WriteOrigin::Test);
         assert_eq!(store.value(&key("amount")), Some(&number(0.0)));
         store.apply_queued_writes();
         assert_eq!(store.value(&key("amount")), Some(&number(0.5)));
-        assert_eq!(store.written_by(&key("amount")), Some(Origin::Test));
+        assert!(
+            store
+                .applied_writes()
+                .all(|write| write.origin == WriteOrigin::Test)
+        );
     }
 
+    /// A step reads the last write alone, so only it is recorded; one
+    /// changing nothing is not.
     #[test]
-    fn writes_apply_in_order_and_an_unchanged_one_is_dropped() {
+    fn the_last_write_before_a_step_wins() {
         let mut store = store();
-        for value in [0.25, 0.75, 0.75] {
-            store
-                .set(key("amount"), number(value), Origin::Document)
-                .unwrap();
+        for value in [0.25, 0.75] {
+            set(&mut store, number(value), WriteOrigin::Document);
         }
-        assert_eq!(store.apply_queued_writes(), 2);
+        store.apply_queued_writes();
         assert_eq!(store.value(&key("amount")), Some(&number(0.75)));
-        store
-            .set(key("amount"), number(0.75), Origin::Document)
-            .unwrap();
-        assert_eq!(store.apply_queued_writes(), 0);
+        assert_eq!(store.applied_writes().count(), 1);
+        set(&mut store, number(0.75), WriteOrigin::Document);
+        store.apply_queued_writes();
+        assert_eq!(store.applied_writes().count(), 1);
+    }
+
+    /// Two faders moved in one frame: the second starts from the first.
+    #[test]
+    fn a_write_starts_from_the_one_queued_before_it() {
+        let mut store = store();
+        assert_eq!(store.pending_or_current(&key("amount")), Some(&number(0.0)));
+        set(&mut store, number(0.5), WriteOrigin::Midi);
+        assert_eq!(store.pending_or_current(&key("amount")), Some(&number(0.5)));
+        assert_eq!(store.value(&key("amount")), Some(&number(0.0)));
     }
 
     /// What changed is recorded, the last writes only; a recompile keeps
@@ -374,24 +432,16 @@ mod tests {
     #[test]
     fn the_applied_writes_are_recorded_and_bounded() {
         let mut store = store();
-        for value in [0.25, 0.25, 0.75] {
-            store
-                .set(key("amount"), number(value), Origin::Midi)
-                .unwrap();
-        }
+        set(&mut store, number(0.25), WriteOrigin::Midi);
         store.apply_queued_writes();
-        let recorded: Vec<&Value> = store.applied_writes().map(|write| &write.value).collect();
-        assert_eq!(recorded, [&number(0.25), &number(0.75)]);
         assert!(
             store
                 .applied_writes()
-                .all(|write| write.origin == Origin::Midi)
+                .all(|write| write.origin == WriteOrigin::Midi)
         );
 
         for step in 0..APPLIED_WRITES_KEPT {
-            store
-                .set(key("amount"), number(step as f64 + 1.0), Origin::Document)
-                .unwrap();
+            set(&mut store, number(step as f64 + 1.0), WriteOrigin::Document);
             store.apply_queued_writes();
         }
         assert_eq!(store.applied_writes().count(), APPLIED_WRITES_KEPT);
@@ -406,37 +456,75 @@ mod tests {
         assert_eq!(next.applied_writes().count(), APPLIED_WRITES_KEPT);
     }
 
+    /// A trigger holds for the one step it is applied at, and fires again
+    /// at the next trigger, though it writes the same value.
     #[test]
-    fn a_value_of_the_wrong_type_or_an_undeclared_key_is_refused() {
+    fn two_triggers_on_two_steps_fire_twice() {
+        let mut store = seeded_with(Value::Event(EventValue::default()));
+        let triggered = |store: &ValueStore| matches!(store.value(&key("amount")), Some(Value::Event(event)) if event.triggered());
+        for _ in 0..2 {
+            set(
+                &mut store,
+                Value::Event(EventValue::triggered_if(true)),
+                WriteOrigin::Midi,
+            );
+            store.apply_queued_writes();
+            assert!(triggered(&store));
+            store.apply_queued_writes();
+            assert!(!triggered(&store));
+        }
+    }
+
+    /// A trigger queued when a recompile lands fires in the new simulation.
+    #[test]
+    fn a_recompile_keeps_the_writes_still_queued() {
+        let mut previous = store();
+        set(&mut previous, number(0.5), WriteOrigin::Midi);
+        let mut next = store();
+        next.take_values_from(previous);
+        assert_eq!(next.value(&key("amount")), Some(&number(0.0)));
+        next.apply_queued_writes();
+        assert_eq!(next.value(&key("amount")), Some(&number(0.5)));
+    }
+
+    #[test]
+    fn a_value_of_another_type_is_dropped_and_an_undeclared_key_refused() {
         let mut store = store();
         let text = Value::Text(TextValue("one".to_owned()));
-        assert!(store.set(key("amount"), text, Origin::Test).is_err());
-        assert!(store.set(key("other"), number(1.0), Origin::Test).is_err());
-        assert_eq!(store.apply_queued_writes(), 0);
+        assert_eq!(
+            store.set(key("amount"), text, WriteOrigin::Test).unwrap(),
+            SetOutcome::TypeChanged
+        );
+        assert!(
+            store
+                .set(key("other"), number(1.0), WriteOrigin::Test)
+                .is_err()
+        );
+        store.apply_queued_writes();
+        assert_eq!(store.applied_writes().count(), 0);
     }
 
     #[test]
     fn a_read_is_keyed_by_its_value_alone() {
         let mut first = store();
         let mut second = store();
-        let at_default = content(&first);
-        first.set(key("amount"), number(0.0), Origin::Test).unwrap();
+        let at_default = content_hash(&first);
+        set(&mut first, number(0.0), WriteOrigin::Test);
         first.apply_queued_writes();
-        assert_eq!(content(&first), at_default);
+        assert_eq!(content_hash(&first), at_default);
         for store in [&mut first, &mut second] {
-            store.set(key("amount"), number(0.5), Origin::Test).unwrap();
+            set(store, number(0.5), WriteOrigin::Test);
             store.apply_queued_writes();
         }
-        assert_ne!(content(&first), at_default);
-        assert_eq!(content(&first), content(&second));
+        assert_ne!(content_hash(&first), at_default);
+        assert_eq!(content_hash(&first), content_hash(&second));
     }
 
     #[test]
     fn a_store_takes_the_values_it_still_declares_alike() {
         let mut previous = store();
-        previous
-            .set(key("amount"), number(0.5), Origin::Test)
-            .unwrap();
+        set(&mut previous, number(0.5), WriteOrigin::Test);
+        previous.apply_queued_writes();
         let mut next = store();
         next.take_values_from(previous);
         assert_eq!(next.value(&key("amount")), Some(&number(0.5)));
@@ -448,11 +536,10 @@ mod tests {
 
         // Its entry now takes text: the number stays behind.
         let mut previous = store();
-        previous
-            .set(key("amount"), number(0.5), Origin::Test)
-            .unwrap();
+        set(&mut previous, number(0.5), WriteOrigin::Test);
         let mut retyped = seeded_with(Value::Text(TextValue(String::new())));
         retyped.take_values_from(previous);
+        retyped.apply_queued_writes();
         assert!(matches!(
             retyped.value(&key("amount")),
             Some(Value::Text(_))

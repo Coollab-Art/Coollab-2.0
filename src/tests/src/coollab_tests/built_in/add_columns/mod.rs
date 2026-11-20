@@ -62,14 +62,15 @@ fn scenes() -> Result<CallableScenes> {
         ),
         (ADD_COLUMNS, "Add columns", add_columns),
     ] {
-        let hashes = SceneHashes::same(source.version_hash());
-        scenes.insert(CallableScene::from_source(id, name, hashes, source));
+        let hashes = SceneHashes::of_whole_source(source.version_hash());
+        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

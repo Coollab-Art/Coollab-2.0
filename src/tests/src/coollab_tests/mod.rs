@@ -1,21 +1,5 @@
-//! Coollab's own scene formats - the node graph (`graph/`), the built-in
-//! scenes (`built_in/`), the table (`table/`) - each exercised as a project
-//! holds it and as the editor shows it. A test builds a [`Project`]: a graph
-//! scene as a `UiGraph`, the form `coollab-formats` lowers and the editor
-//! flattens its document into; the scenes its UiNodes run, each from the
-//! source a project copies (an ISF or a CSV beside the test, read through its
-//! format, a built-in scene by its id, an authored table, another graph); and
-//! what the editor writes into the simulation from its document - the values
-//! set on pins, the cells of authored tables. The kind builds it as the
-//! editor's preview does (`build_preview_graph`), so a test runs the path a
-//! user's project runs from the `UiGraph` on.
-//!
-//! The graph format has no file a test could hold instead: a graph lives in
-//! its project's document, and the `.coollab-scene` file it is exported to is
-//! the editor's, read back into a document (`268-Coollab-Format Snapshot Tests.md`).
-//!
-//! A test is written like a graph test (`graph_tests!`, through
-//! `coollab_tests!`), its builder returning a [`Project`].
+//! Coollab's own scene formats, each test building a [`Project`] as the
+//! editor holds it (`268-Coollab-Format Snapshot Tests.md`).
 
 mod built_in;
 mod graph;

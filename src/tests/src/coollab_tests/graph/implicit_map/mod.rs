@@ -13,7 +13,8 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, OWN_UI_NODE_PIN, SceneCall, UiNodeKind, ValueDeclaration, own_ui_node_value_key,
+    BuiltInSource, GRAPH_UI_NODE_PIN, SceneCall, UiNodeKind, ValueDeclaration,
+    own_ui_node_value_key,
 };
 use coollab_scenes::FormatSource;
 use runtime::NodeId;
@@ -50,7 +51,7 @@ pub fn test() -> Result<Project> {
             connections: vec![
                 wire(0, "table", 1, "x")?,
                 wire(1, "twice", 3, "x")?,
-                wire(2, OWN_UI_NODE_PIN, 3, "y")?,
+                wire(2, GRAPH_UI_NODE_PIN, 3, "y")?,
             ],
         },
         shown: UiNodeIndex(3),
@@ -78,8 +79,8 @@ fn scenes() -> Result<CallableScenes> {
             built_in("test.x_greater_than_y"),
         ),
     ] {
-        let hashes = SceneHashes::same(source.version_hash());
-        scenes.insert(CallableScene::from_source(id, name, hashes, source));
+        let hashes = SceneHashes::of_whole_source(source.version_hash());
+        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }
@@ -94,6 +95,7 @@ fn number_value(label: &str) -> ValueDeclaration {
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

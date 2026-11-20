@@ -29,13 +29,13 @@ impl<T: WithDataType> DtnStateRead<T> {
         });
         // 0 would be the value this step writes, which is not there yet, and
         // past the depth nothing is kept. The runtime still guards both - a
-        // variable can drive the pin past whatever the editor allows - and
-        // treats a bad value as a miss.
+        // stored value can drive the pin past whatever the editor allows -
+        // and treats a bad value as a miss.
         let depth = state.history_depth.get() as f64;
         node.steps_ago = node
             .steps_ago
             .with_default(Value::Integer(IntegerValue(1)))
-            .with_editing_spec(EditingSpec::ranged(1.0, depth));
+            .with_editing_spec(EditingSpec::of_soft_range(1.0, depth));
         node
     }
 

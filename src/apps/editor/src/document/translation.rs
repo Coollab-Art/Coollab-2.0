@@ -1,7 +1,7 @@
 //! What compilation reads of the document: a graph scene, in the form
 //! `coollab-formats` compiles, and the key that tells whether it changed.
 
-use super::{Document, NodeId, SceneId};
+use super::{Document, NodeId, SceneId, UiNodeKind};
 use coollab_formats::ui_graph::{self, UiConnection, UiGraph, UiNodeIndex};
 use runtime::operations::UpdateRate;
 use slots::Side;
@@ -58,6 +58,16 @@ impl Document {
                     .filter(|pin| pin.side == Side::Input)
                     .map(|pin| pin.path.clone())
                     .collect(),
+                input_default: match node.payload.kind() {
+                    UiNodeKind::Input(_) => node
+                        .payload
+                        .own_value()
+                        .map(|(default, _)| default.into_owned()),
+                    UiNodeKind::Scene(_)
+                    | UiNodeKind::InheritedInput(_)
+                    | UiNodeKind::Output(_)
+                    | UiNodeKind::Value(_) => None,
+                },
             })
             .collect();
 

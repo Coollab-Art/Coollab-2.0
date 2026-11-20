@@ -60,8 +60,12 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let file_name = format!("{isf_stem}.fs");
     let isf = IsfSource::read_beside(isf_folder, &file_name, &fragment)?;
     // The only scene of the test: any id does.
-    let scene =
-        CallableScene::from_source(SceneId::from_raw(0), &file_name, SceneHashes::same(0), isf);
+    let scene = CallableScene::from_source(
+        SceneId::from_raw(0),
+        &file_name,
+        SceneHashes::of_whole_source(0),
+        isf,
+    );
     // Labelled after the file.
     let (mut node, _) = scene
         .place(isf_stem, &BoundSlots::default(), UpdateRate::EveryFrame)

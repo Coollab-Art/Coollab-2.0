@@ -53,7 +53,7 @@ impl Command for AddColumn {
             id: ColumnId::from_raw(new_id()?),
             name: self.name,
             kind: self.kind,
-            alpha: ColumnAlpha::of(self.kind, self.alpha),
+            alpha: ColumnAlpha::for_kind(self.kind, self.alpha),
             role: None,
             creation_rank: table.next_creation_rank(),
         };

@@ -166,7 +166,7 @@ fn stem_of(header: &str) -> &str {
 fn declaration(id: SlotId, label: &str, encoding: &Encoding) -> ColumnDeclaration {
     ColumnDeclaration {
         // A CSV holds straight colours, as a picker shows them.
-        alpha: ColumnAlpha::of(
+        alpha: ColumnAlpha::for_kind(
             encoding.kind(),
             encoding.has_alpha().then_some(ColumnAlpha::Straight),
         ),
@@ -204,7 +204,7 @@ mod tests {
     }
 
     fn shape(id: &str, kind: TypeKind) -> (String, TypeKind, Option<ColumnAlpha>) {
-        (id.to_owned(), kind, ColumnAlpha::of(kind, None))
+        (id.to_owned(), kind, ColumnAlpha::for_kind(kind, None))
     }
 
     #[test]

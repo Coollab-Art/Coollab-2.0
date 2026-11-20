@@ -5,8 +5,8 @@
 //! function slots; a Value UiNode its label, its value and the range a drag
 //! of it spans, an Input its label, default and range, an Output its label.
 //! A Value's value and an Input's default are inputs of their own nobody
-//! wires (`coollab_formats::OWN_VALUE_SLOT`), edited like any other. A hint when nothing, or several
-//! things, are selected.
+//! wires (`coollab_formats::VALUE_INPUT`), edited like any other. A hint
+//! when nothing, or several things, are selected.
 
 use crate::command::commands::graph::{ResetWireConversion, scenes_fitting};
 use crate::command::commands::{SceneToRun, graph, history};
@@ -15,17 +15,16 @@ use crate::command_button::command_button;
 use crate::document::{Document, NodeId, UiNode, UiNodeKind, WirePlug, input_id};
 use crate::node_graph::NodeGraphState;
 use crate::wire_conversion::ChoiceLabel;
-use coollab_formats::own_value_slot_id;
 use coollab_scenes::SceneLibrary;
-use egui::ecolor::{gamma_from_linear, linear_from_gamma};
 use egui::{Response, RichText, Ui};
-use egui_noodle::{InPin, Wire};
+use egui_noodle::{InputId, Wire};
 use slots::prelude::*;
 use slots::{
-    AlphaRemoval, Backdrop, ColorToNumber, ColorToSdrColor, Domain, DomainFit, EditingSpec,
-    FrequencyUnit, NormalizedToNumber, Rounding, SlotPath, Tempo, TimeUnit, ValueRange,
-    WireReading,
+    AlphaRemoval, Backdrop, ColorSpace, ColorToNumber, ColorToSdrColor, Domain, DomainFit,
+    EditingSpec, FrequencyUnit, NormalizedToNumber, Rounding, Tempo, TimeUnit, TypeKind,
+    ValueRange, WireReading,
 };
+use std::collections::BTreeSet;
 use std::mem::discriminant;
 use strum::IntoEnumIterator;
 
@@ -80,7 +79,7 @@ fn show_node(
                 ui,
                 "An input of the scene: the nodes placing the scene show a pin for it, starting at its default.",
             );
-            if !input.holds_a_default() {
+            if !input.takes_a_value() {
                 return hint(ui, "Only a wire gives it: it has no default to set.");
             }
             value_grid(ui, document, id, node, commands);
@@ -125,15 +124,22 @@ fn value_grid(
     commands: &mut CommandQueue,
 ) -> usize {
     let mut shown = 0;
+    let wired: BTreeSet<InputId> = document
+        .graph_of(id)
+        .map(|graph| {
+            graph
+                .wires()
+                .iter()
+                .filter(|wire| wire.to.node == id)
+                .map(|wire| wire.to.input)
+                .collect()
+        })
+        .unwrap_or_default();
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
             for slot in node.scene_inputs() {
-                let input = input_id(slot.contract.id.as_str());
-                let wired = document.graph_of(id).is_some_and(|graph| {
-                    graph.sources_of(InPin { node: id, input }).next().is_some()
-                });
-                if wired {
+                if wired.contains(&input_id(slot.contract.id.as_str())) {
                     continue;
                 }
                 let Some((value, _)) = node.pin_value_or_default(slot) else {
@@ -142,7 +148,10 @@ fn value_grid(
                 shown += 1;
                 ui.label(slot.label());
                 let pin = slot.contract.id.to_string();
-                if let Some((edited, released)) = value_widget(ui, &value, &slot.editing_spec) {
+                let widget_id = egui::Id::new(("inspector_value", id, &pin));
+                if let Some((edited, released)) =
+                    value_widget(ui, widget_id, &value, &slot.editing_spec)
+                {
                     if edited != *value {
                         commands.push(graph::SetPinValue {
                             node: id,
@@ -200,11 +209,10 @@ fn editing_spec_editor(
     spec: &EditingSpec,
     commands: &mut CommandQueue,
 ) {
-    let own_value = SlotPath::of_slot(own_value_slot_id());
-    let dragged = node
-        .authored_value(&own_value)
-        .is_some_and(|(value, _)| is_dragged(&value));
-    if !dragged {
+    let Some((value, _)) = node.own_value() else {
+        return;
+    };
+    if !is_edited_by_drags(&value) {
         return;
     }
     let mut released = false;
@@ -214,15 +222,11 @@ fn editing_spec_editor(
         match &mut edited.soft_range {
             None => {
                 if ui.small_button("Add a range").clicked() {
-                    edited.soft_range = Some(ValueRange::new(0.0, 1.0));
+                    edited.soft_range = Some(spec.soft_range_or_fallback(value.kind()));
                 }
             }
             Some(range) => {
-                let speed = ((range.max.0 - range.min.0).abs() / 200.0).max(0.001);
-                for end in [&mut range.min.0, &mut range.max.0] {
-                    let drag = ui.add(egui::DragValue::new(end).speed(speed));
-                    released |= drag.drag_stopped() || drag.lost_focus();
-                }
+                range_drags(ui, range, &mut released);
                 if ui.small_button("Remove").clicked() {
                     edited.soft_range = None;
                 }
@@ -237,7 +241,7 @@ fn editing_spec_editor(
     }
     if released {
         commands.push(history::EndEntry {
-            key: CoalesceKey::NodeValue(id),
+            key: CoalesceKey::EditingSpec(id),
         });
     }
 }
@@ -289,80 +293,40 @@ fn show_picks(
 }
 
 /// A widget editing `value` as `spec` says, what it holds once edited, and
-/// whether the gesture ended (a drag released, a click); `None` for a type no
-/// widget edits yet.
+/// whether the gesture ended (a drag released, a click, the picker closed);
+/// `None` for a type no widget edits yet. `id` keys the state a widget
+/// keeps between frames (a dropdown's).
 // TODO(Slots) widgets for the types left (a matrix, a date, a path, a rich
 // text, an image size, an encoding, a time, an event).
-fn value_widget(ui: &mut Ui, value: &Value, spec: &EditingSpec) -> Option<(Value, bool)> {
+fn value_widget(
+    ui: &mut Ui,
+    id: egui::Id,
+    value: &Value,
+    spec: &EditingSpec,
+) -> Option<(Value, bool)> {
     // No `range` on the drags: a value set outside it is not theirs to
     // correct (`guidelines/editor.md`).
-    let speed = match spec.soft_range {
-        Some(range) if range.max.0 > range.min.0 => (range.max.0 - range.min.0) / 200.0,
-        _ => 0.01,
-    };
+    let speed = drag_speed(spec.soft_range_or_fallback(value.kind()));
     let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
     let mut edited = value.clone();
-    let released = match &mut edited {
-        Value::Number(NumberValue(scalar))
-        | Value::Normalized(NormalizedValue(scalar))
-        | Value::SignedNormalized(SignedNormalizedValue(scalar))
-        | Value::Angle(AngleValue(scalar))
-        | Value::Phase(PhaseValue(scalar))
-        | Value::Length(LengthValue(scalar))
-        | Value::Rotation2D(Rotation2DValue(scalar))
-        | Value::Frequency(FrequencyValue(scalar))
-        | Value::Depth(DepthValue(scalar))
-        | Value::RelativeDepth(RelativeDepthValue(scalar)) => {
-            drag_ended(&number_drags(ui, std::slice::from_mut(scalar), speed, spec))
-        }
-        Value::Vector2(Vector2Value(vector))
-        | Value::Position2D(Position2DValue(vector))
-        | Value::Displacement2D(Displacement2DValue(vector))
-        | Value::Direction2D(Direction2DValue(vector))
-        | Value::Size2D(Size2DValue(vector)) => {
-            drag_ended(&number_drags(ui, vector.as_mut(), speed, spec))
-        }
-        Value::Vector3(Vector3Value(vector))
-        | Value::Position3D(Position3DValue(vector))
-        | Value::Direction3D(Direction3DValue(vector)) => {
-            drag_ended(&number_drags(ui, vector.as_mut(), speed, spec))
-        }
-        Value::Vector4(Vector4Value(vector)) => {
-            drag_ended(&number_drags(ui, vector.as_mut(), speed, spec))
-        }
-        Value::Integer(IntegerValue(integer)) => {
-            drag_ended(&integer_drags(ui, std::slice::from_mut(integer)))
-        }
-        Value::IntVector2(IntVector2Value(vector)) => {
-            drag_ended(&integer_drags(ui, vector.as_mut()))
-        }
-        Value::IntVector3(IntVector3Value(vector)) => {
-            drag_ended(&integer_drags(ui, vector.as_mut()))
-        }
-        Value::IntVector4(IntVector4Value(vector)) => {
-            drag_ended(&integer_drags(ui, vector.as_mut()))
-        }
-        Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
-        Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
-        // The picker's popup reports no release: its edits merge until the
-        // next command closes the entry.
-        Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => {
-            color_picker(ui, color);
-            false
-        }
-        Value::Enum(selected) => enum_dropdown(ui, selected, spec.options()),
-        Value::Event(_)
-        | Value::Matrix3(_)
-        | Value::Matrix4(_)
-        | Value::Date(_)
-        | Value::RichText(_)
-        | Value::Path(_)
-        | Value::ImageSize(_)
-        | Value::ImageEncoding(_)
-        | Value::Duration(_)
-        | Value::TimePoint(_) => {
-            ui.label(RichText::new("set by a wire only, for now").weak());
-            return None;
+    let released = if let Some(components) = edited.float_components_mut() {
+        drag_ended(&component_drags(ui, components, speed, |component| {
+            spec.snapped(component)
+        }))
+    } else if let Some(components) = edited.integer_components_mut() {
+        drag_ended(&component_drags(ui, components, 0.1, |component| component))
+    } else {
+        match &mut edited {
+            Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
+            Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
+            Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => color_picker(ui, color),
+            Value::Enum(selected) => enum_dropdown(ui, id, selected, spec.options()),
+            // A number or a vector of them, edited above, or a type no
+            // widget edits yet.
+            _ => {
+                ui.label(RichText::new("set by a wire only, for now").weak());
+                return None;
+            }
         }
     };
     Some((edited, released))
@@ -370,60 +334,24 @@ fn value_widget(ui: &mut Ui, value: &Value, spec: &EditingSpec) -> Option<(Value
 
 /// Whether [`value_widget`] edits `value` with drags, which a soft range
 /// spans.
-fn is_dragged(value: &Value) -> bool {
-    match value {
-        Value::Number(_)
-        | Value::Normalized(_)
-        | Value::SignedNormalized(_)
-        | Value::Angle(_)
-        | Value::Phase(_)
-        | Value::Length(_)
-        | Value::Rotation2D(_)
-        | Value::Frequency(_)
-        | Value::Depth(_)
-        | Value::RelativeDepth(_)
-        | Value::Vector2(_)
-        | Value::Position2D(_)
-        | Value::Displacement2D(_)
-        | Value::Direction2D(_)
-        | Value::Size2D(_)
-        | Value::Vector3(_)
-        | Value::Position3D(_)
-        | Value::Direction3D(_)
-        | Value::Vector4(_)
-        | Value::Integer(_)
-        | Value::IntVector2(_)
-        | Value::IntVector3(_)
-        | Value::IntVector4(_) => true,
-        Value::Bool(_)
-        | Value::Text(_)
-        | Value::Color(_)
-        | Value::SdrColor(_)
-        | Value::Enum(_)
-        | Value::Event(_)
-        | Value::Matrix3(_)
-        | Value::Matrix4(_)
-        | Value::Date(_)
-        | Value::RichText(_)
-        | Value::Path(_)
-        | Value::ImageSize(_)
-        | Value::ImageEncoding(_)
-        | Value::Duration(_)
-        | Value::TimePoint(_) => false,
-    }
+fn is_edited_by_drags(value: &Value) -> bool {
+    value.float_components().is_some() || value.integer_components().is_some()
 }
 
 /// A drag per component, in a row, each snapped to the spec's step: their
 /// responses as one.
-fn number_drags(ui: &mut Ui, components: &mut [f64], speed: f64, spec: &EditingSpec) -> Response {
+fn component_drags<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    components: &mut [T],
+    speed: f64,
+    snapped: impl Fn(T) -> T,
+) -> Response {
     ui.horizontal(|ui| {
         let mut row: Option<Response> = None;
         for component in components {
             let response = ui.add(egui::DragValue::new(component).speed(speed));
-            if response.changed()
-                && let Some(step) = spec.step().filter(|step| *step > 0.0)
-            {
-                *component = (*component / step).round() * step;
+            if response.changed() {
+                *component = snapped(*component);
             }
             row = Some(match row {
                 Some(row) => row.union(response),
@@ -436,62 +364,77 @@ fn number_drags(ui: &mut Ui, components: &mut [f64], speed: f64, spec: &EditingS
     .unwrap_or_else(|| ui.label(""))
 }
 
-/// [`number_drags`] for integers.
-fn integer_drags(ui: &mut Ui, components: &mut [i64]) -> Response {
-    ui.horizontal(|ui| {
-        let mut row: Option<Response> = None;
-        for component in components {
-            let response = ui.add(egui::DragValue::new(component).speed(0.1));
-            row = Some(match row {
-                Some(row) => row.union(response),
-                None => response,
-            });
-        }
-        row
-    })
-    .inner
-    .unwrap_or_else(|| ui.label(""))
+/// How fast a drag over `range` moves: across it in 200 points.
+fn drag_speed(range: ValueRange) -> f64 {
+    ((range.max.0 - range.min.0).abs() / 200.0).max(0.001)
 }
 
 /// The picker's colour is linear, a colour value sRGB with straight alpha
-/// (`ColorValue::ENCODING`): converted on the way in and out.
+/// (`ColorValue::ENCODING`): converted on the way in and out. Whether the
+/// gesture ended ([`color_button_gesture`]).
 // TODO(Color) the picker clamps to [0, 1]: an HDR colour above it comes back
 // clamped once edited.
-fn color_picker(ui: &mut Ui, color: &mut ColorValue) {
+fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
+    let space = ColorSpace::Srgb;
     let mut linear = [
-        linear_from_gamma(color.r),
-        linear_from_gamma(color.g),
-        linear_from_gamma(color.b),
+        space.channel_to_linear(color.r),
+        space.channel_to_linear(color.g),
+        space.channel_to_linear(color.b),
         color.a,
     ];
-    if ui
-        .color_edit_button_rgba_unmultiplied(&mut linear)
-        .changed()
-    {
+    let (response, ended) =
+        color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut linear));
+    if response.changed() {
         let [r, g, b, a] = linear;
         *color = ColorValue::new(
-            gamma_from_linear(r),
-            gamma_from_linear(g),
-            gamma_from_linear(b),
+            space.channel_from_linear(r),
+            space.channel_from_linear(g),
+            space.channel_from_linear(b),
             a,
         );
     }
+    ended
 }
 
-/// A dropdown of `options`, picking one into `selected`: whether one was
-/// picked.
-fn enum_dropdown(ui: &mut Ui, selected: &mut EnumValue, options: &[EnumOption]) -> bool {
+/// Shows `button`, one of egui's colour buttons, which edits in a popup and
+/// reports no gesture of its own, and whether the gesture editing through it
+/// ended: a drag released while its popup is open, or its popup closed (a
+/// value typed into the picker's fields).
+fn color_button_gesture(ui: &mut Ui, button: impl FnOnce(&mut Ui) -> Response) -> (Response, bool) {
+    // The id the button opens its popup under
+    // (`egui::widgets::color_picker::color_edit_button_hsva`).
+    let popup_id = ui.auto_id_with("popup");
+    let was_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let response = button(ui);
+    let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let released = ui.input(|input| input.pointer.primary_released());
+    (response, (was_open && released) || (was_open && !is_open))
+}
+
+/// A dropdown of `options`, keyed by `id`, picking one into `selected`:
+/// whether one was picked.
+fn enum_dropdown(
+    ui: &mut Ui,
+    id: egui::Id,
+    selected: &mut EnumValue,
+    options: &[EnumOption],
+) -> bool {
     let shown = match (selected.as_str(), selected.as_int()) {
         (Some(label), _) => label.to_owned(),
         (None, Some(as_int)) => as_int.to_string(),
         (None, None) => "(none)".to_owned(),
     };
     let mut picked = false;
-    egui::ComboBox::from_id_salt(ui.next_auto_id())
+    egui::ComboBox::from_id_salt(id)
         .selected_text(shown)
         .show_ui(ui, |ui| {
             for option in options {
-                let is_selected = selected.as_str() == Some(option.as_string.as_str());
+                // An Enum held by its integer alone (an ISF `long`'s
+                // default) has no label to compare.
+                let is_selected = match selected.as_str() {
+                    Some(label) => label == option.as_string,
+                    None => selected.as_int() == Some(option.as_int),
+                };
                 if ui
                     .selectable_label(is_selected, &option.as_string)
                     .clicked()
@@ -535,15 +478,21 @@ fn show_wire(ui: &mut Ui, document: &Document, wire: Wire<NodeId>, commands: &mu
         );
     }
     let current = *applied.conversion();
-    let soft_range = target_soft_range(document, wire.to);
+    let Some(target) = document
+        .node(wire.to.node)
+        .and_then(|node| node.payload.scene_input(wire.to.input))
+    else {
+        return hint(ui, "The input it feeds is gone.");
+    };
+    let target_spec = &target.editing_spec;
     let mut edited = current;
     let mut released = false;
     ui.push_id(("inspector_wire", wire), |ui| {
         if let Some(reading) = &mut edited.kind {
-            reading_editor(ui, reading, soft_range, &mut released);
+            reading_editor(ui, reading, target_spec, &mut released);
         }
         if let Some(input_removal) = offer.alpha_removal() {
-            alpha_editor(ui, &mut edited.alpha, input_removal);
+            alpha_editor(ui, &mut edited.alpha, input_removal, &mut released);
         }
         if let (Some(fit), Some(domain)) = (&mut edited.domain, offer.fit_domain()) {
             domain_editor(ui, fit, domain, &mut released);
@@ -563,16 +512,12 @@ fn show_wire(ui: &mut Ui, document: &Document, wire: Wire<NodeId>, commands: &mu
     command_button::<ResetWireConversion>(ui, commands, egui::Button::new("Reset to its default"));
 }
 
-/// The range the input's editing spec suggests.
-fn target_soft_range(document: &Document, to: InPin<NodeId>) -> Option<ValueRange> {
-    let slot = document.node(to.node)?.payload.scene_input(to.input)?;
-    slot.editing_spec.soft_range
-}
-
+/// `reading`, the reading of a wire into an input edited as `target_spec`
+/// says.
 fn reading_editor(
     ui: &mut Ui,
     reading: &mut WireReading,
-    soft_range: Option<ValueRange>,
+    target_spec: &EditingSpec,
     released: &mut bool,
 ) {
     match reading {
@@ -585,7 +530,8 @@ fn reading_editor(
             );
         }
         WireReading::NormalizedToNumber(reading) => {
-            let default_range = soft_range.unwrap_or(ValueRange::new(0.0, 1.0));
+            let soft_range = target_spec.soft_range;
+            let default_range = target_spec.soft_range_or_fallback(TypeKind::Number);
             let current_range = match reading {
                 NormalizedToNumber::Remap(range) => *range,
                 NormalizedToNumber::AsIs => default_range,
@@ -665,7 +611,12 @@ const GREY_BACKDROP: Backdrop = Backdrop::new([0.5; 3]);
 
 /// `chosen`, the alpha removal chosen on the wire: `None` for the input's
 /// own, `input_removal`, which choosing again puts it back to.
-fn alpha_editor(ui: &mut Ui, chosen: &mut Option<AlphaRemoval>, input_removal: AlphaRemoval) {
+fn alpha_editor(
+    ui: &mut Ui,
+    chosen: &mut Option<AlphaRemoval>,
+    input_removal: AlphaRemoval,
+    released: &mut bool,
+) {
     let mut removal = chosen.unwrap_or(input_removal);
     let backdrop = match removal {
         AlphaRemoval::CompositeOver(backdrop) if backdrop != Backdrop::BLACK => backdrop,
@@ -698,10 +649,16 @@ fn alpha_editor(ui: &mut Ui, chosen: &mut Option<AlphaRemoval>, input_removal: A
         if let AlphaRemoval::CompositeOver(backdrop) = &mut removal
             && *backdrop != Backdrop::BLACK
         {
-            let mut rgb = backdrop.channels();
-            if ui.color_edit_button_rgb(&mut rgb).changed() {
-                *backdrop = Backdrop::new(rgb);
+            // The picker's colour is linear, a backdrop's sRGB.
+            let mut linear = backdrop.in_linear_light();
+            let (response, ended) =
+                color_button_gesture(ui, |ui| ui.color_edit_button_rgb(&mut linear));
+            if response.changed() {
+                *backdrop = Backdrop::new(
+                    linear.map(|channel| ColorSpace::Srgb.channel_from_linear(channel)),
+                );
             }
+            *released |= ended;
         }
     });
     *chosen = (removal != input_removal).then_some(removal);
@@ -732,11 +689,17 @@ fn domain_editor(ui: &mut Ui, fit: &mut DomainFit, domain: &Domain, released: &m
 fn range_editor(ui: &mut Ui, label: &str, range: &mut ValueRange, released: &mut bool) {
     ui.horizontal(|ui| {
         ui.label(label);
-        for end in [&mut range.min.0, &mut range.max.0] {
-            let response = ui.add(egui::DragValue::new(end).speed(0.01));
-            *released |= response.drag_stopped() || response.lost_focus();
-        }
+        range_drags(ui, range, released);
     });
+}
+
+/// A drag per end of `range`.
+fn range_drags(ui: &mut Ui, range: &mut ValueRange, released: &mut bool) {
+    let speed = drag_speed(*range);
+    for end in [&mut range.min.0, &mut range.max.0] {
+        let response = ui.add(egui::DragValue::new(end).speed(speed));
+        *released |= response.drag_stopped() || response.lost_focus();
+    }
 }
 
 /// A dropdown picking one of `options`, told apart by their variant: the

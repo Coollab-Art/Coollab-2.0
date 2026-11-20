@@ -50,7 +50,7 @@ pub struct DtnMeshPass {
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The drawn range. All four absent by default, and the pass then draws
     /// every vertex and instance its buffers hold; connect one to draw a
-    /// sub-range, or to animate it from a variable.
+    /// sub-range, or to animate it from a stored value.
     pub(crate) vertex_start: Option<InputPin<DtyInteger>>,
     pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
     pub(crate) instance_start: Option<InputPin<DtyInteger>>,

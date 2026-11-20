@@ -52,7 +52,12 @@ fn derive_scene(
     source_hash: u64,
 ) -> CallableScene {
     let loaded = locate_on_disk(name, source, assets).and_then(|on_disk| {
-        let scene = CallableScene::from_source(id, name, SceneHashes::same(source_hash), on_disk);
+        let scene = CallableScene::from_source(
+            id,
+            name,
+            SceneHashes::of_whole_source(source_hash),
+            on_disk,
+        );
         scene.interface()?;
         Ok(scene)
     });
@@ -107,7 +112,13 @@ pub(super) fn refresh_callable_scenes(
         {
             continue;
         }
-        callable_scenes.insert(derive_scene(*id, &scene.name, source, assets, source_hash));
+        callable_scenes.insert_keeping_compiles(derive_scene(
+            *id,
+            &scene.name,
+            source,
+            assets,
+            source_hash,
+        ));
         changed.insert(*id);
     }
     changed
@@ -192,7 +203,7 @@ impl Document {
                 continue;
             }
             if let Some(derived) = self.derive_graph_scene_again(id, cycle)? {
-                self.callable_scenes.insert(derived);
+                self.callable_scenes.insert_keeping_compiles(derived);
                 derived_again.insert(id);
             }
         }
@@ -263,7 +274,7 @@ impl Document {
     /// hash covers its graph and the source hash of each scene it runs, so
     /// it is derived again when one of those is. Its compile hash leaves out
     /// the editing specs of its graph, which only its interface reads, so
-    /// editing one compiles nothing again (`CallableScenes::insert`).
+    /// editing one compiles nothing again (`CallableScenes::insert_keeping_compiles`).
     fn derive_graph_scene_again(
         &self,
         id: SceneId,
@@ -311,16 +322,19 @@ impl Document {
             })
         };
         // `UiGraph`'s hash leaves its editing specs out.
-        let compiled_from = session_hash_with(|hasher| {
+        let compile_hash = session_hash_with(|hasher| {
             (&name, &ui_graph).hash(hasher);
             hash_of_runs(CallableScene::compile_hash).hash(hasher);
         });
-        let derived_from = session_hash_with(|hasher| {
-            compiled_from.hash(hasher);
+        let source_hash = session_hash_with(|hasher| {
+            compile_hash.hash(hasher);
             ui_graph.editing_specs().for_each(|spec| spec.hash(hasher));
+            ui_graph
+                .input_defaults()
+                .for_each(|default| default.hash(hasher));
             hash_of_runs(CallableScene::source_hash).hash(hasher);
         });
-        if is_known(derived_from) {
+        if is_known(source_hash) {
             return Ok(None);
         }
         let source = GraphScene::new(ui_graph, self.callable_scenes.subset(runs));
@@ -328,8 +342,8 @@ impl Document {
             id,
             name,
             SceneHashes {
-                derived_from,
-                compiled_from,
+                source: source_hash,
+                compile: compile_hash,
             },
             source,
         )))
@@ -446,9 +460,8 @@ mod tests {
     mod graph_scenes {
         use crate::document::test_support::*;
         use crate::document::*;
-        use coollab_formats::OWN_VALUE_SLOT;
         use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
-        use coollab_formats::{InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration};
+        use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration};
         use egui::Pos2;
         use egui_noodle::{InPin, OutPin, Wire};
         use glsl_utils::NAGA_STACK_SIZE;
@@ -506,7 +519,7 @@ mod tests {
         fn pin_of_input_node(node: NodeId) -> OutPin<NodeId> {
             OutPin {
                 node,
-                output: output_id(OWN_UI_NODE_PIN),
+                output: output_id(GRAPH_UI_NODE_PIN),
             }
         }
 
@@ -514,7 +527,7 @@ mod tests {
         fn pin_of_output_node(node: NodeId) -> InPin<NodeId> {
             InPin {
                 node,
-                input: input_id(OWN_UI_NODE_PIN),
+                input: input_id(GRAPH_UI_NODE_PIN),
             }
         }
 
@@ -731,7 +744,7 @@ mod tests {
             .apply(&mut document)
             .unwrap();
             let ranged = InputDeclaration {
-                editing_spec: EditingSpec::ranged(0.0, 2.0),
+                editing_spec: EditingSpec::of_soft_range(0.0, 2.0),
                 ..declaration
             };
             Edit::SetKind {
@@ -746,7 +759,7 @@ mod tests {
                 panic!("the UiNode is an Input");
             };
             assert_eq!(merged.label, "Speed");
-            assert_eq!(merged.editing_spec, EditingSpec::ranged(0.0, 2.0));
+            assert_eq!(merged.editing_spec, EditingSpec::of_soft_range(0.0, 2.0));
         }
 
         fn number(value: f64) -> Value {
@@ -775,7 +788,7 @@ mod tests {
             let set_default = |document: &mut Document, value: f64| {
                 Edit::SetPinValue {
                     id: speed,
-                    input: input_id(OWN_VALUE_SLOT),
+                    input: own_value_input(),
                     value: Some(number(value)),
                 }
                 .apply(document)

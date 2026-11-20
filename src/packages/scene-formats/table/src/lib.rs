@@ -71,7 +71,9 @@ pub enum RowsLocation<Location> {
 pub struct ColumnDeclaration {
     pub id: SlotId,
     pub kind: TypeKind,
-    /// A colour's ([`ColumnAlpha::of`]): none reads as opaque.
+    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
+    /// for any other kind, and for a colour written without one, read as
+    /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<ColumnAlpha>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,11 +111,11 @@ pub enum ColumnAlpha {
 }
 
 impl ColumnAlpha {
-    /// The alpha a column of `kind` declared with `alpha` has: a colour's,
+    /// The alpha a column of `kind` declared with `declared` has: a colour's,
     /// opaque when it declares none; none for any other kind.
-    pub fn of(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
+    pub fn for_kind(kind: TypeKind, declared: Option<ColumnAlpha>) -> Option<ColumnAlpha> {
         match kind {
-            TypeKind::SdrColor => Some(alpha.unwrap_or(ColumnAlpha::Opaque)),
+            TypeKind::SdrColor => Some(declared.unwrap_or(ColumnAlpha::Opaque)),
             _ => None,
         }
     }
@@ -191,7 +193,7 @@ impl ColumnDeclaration {
         Self {
             id,
             kind,
-            alpha: ColumnAlpha::of(kind, None),
+            alpha: ColumnAlpha::for_kind(kind, None),
             role: None,
             label: None,
         }
@@ -373,7 +375,7 @@ mod tests {
     #[test]
     fn a_colour_column_stores_the_alpha_it_declares() {
         let stored_alpha = |alpha| {
-            let declared = ColumnAlpha::of(TypeKind::SdrColor, alpha);
+            let declared = ColumnAlpha::for_kind(TypeKind::SdrColor, alpha);
             let encoding = column_type(TypeKind::SdrColor, declared)
                 .column_encoding()
                 .unwrap();
@@ -398,7 +400,7 @@ mod tests {
     #[test]
     fn an_alpha_on_another_kind_is_refused() {
         assert_eq!(
-            ColumnAlpha::of(TypeKind::Number, Some(ColumnAlpha::Straight)),
+            ColumnAlpha::for_kind(TypeKind::Number, Some(ColumnAlpha::Straight)),
             None
         );
         let typed = column_type(TypeKind::Number, Some(ColumnAlpha::Straight));

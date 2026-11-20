@@ -11,8 +11,8 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind, ValueDeclaration,
-    own_ui_node_value_key,
+    GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
+    ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::FormatSource;
 use runtime::NodeId;
@@ -48,9 +48,9 @@ pub fn test() -> Result<Project> {
         scene: ROOT,
         nodes: vec![radius, color, disc, image],
         connections: vec![
-            wire(0, OWN_UI_NODE_PIN, 2, "radius")?,
-            wire(1, OWN_UI_NODE_PIN, 2, "color")?,
-            wire(2, "image", 3, OWN_UI_NODE_PIN)?,
+            wire(0, GRAPH_UI_NODE_PIN, 2, "radius")?,
+            wire(1, GRAPH_UI_NODE_PIN, 2, "color")?,
+            wire(2, "image", 3, GRAPH_UI_NODE_PIN)?,
         ],
     };
     Ok(Project {
@@ -67,10 +67,10 @@ fn scenes() -> Result<CallableScenes> {
         .join("src/coollab_tests/graph/input_value_output/disc.fs");
     let source = FormatSource::read(&path)?;
     let mut scenes = CallableScenes::new();
-    scenes.insert(CallableScene::from_source(
+    scenes.insert_keeping_compiles(CallableScene::from_source(
         DISC,
         "disc",
-        SceneHashes::same(source.version_hash()),
+        SceneHashes::of_whole_source(source.version_hash()),
         source,
     ));
     Ok(scenes)
@@ -104,6 +104,7 @@ fn image_output() -> Result<OutputDeclaration> {
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

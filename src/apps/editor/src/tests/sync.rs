@@ -677,7 +677,7 @@ fn a_link_someone_else_made_is_left_to_them_unless_copied_by_hand() {
     let AssetFile::Linked { linked_on, .. } = &mut theirs.file else {
         panic!("the asset is linked");
     };
-    *linked_on = Some("the machine of Bob".to_owned());
+    *linked_on = "the machine of Bob".to_owned();
     teammate.apply(Edit::UpdateAsset {
         id: asset,
         asset: theirs,

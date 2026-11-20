@@ -4,11 +4,9 @@ use utils::{Error, OptionExt, Result};
 /// across peers: `site` is drawn at random once per session, `counter` counts
 /// up within it, so two sessions - or two people - can never make the same
 /// id. Never recycled. Made by the app (the editor's `NodeIdMinter`), never
-/// by the runtime or the compiler, which only carry it: what a call's state
-/// is kept under across a recompile (`CallPath`), what the op profiler counts
-/// a UiNode's work against, and what an error attaches to point at a UiNode.
-/// See `196-Node and Wire Identity.md` in `egui-noodle` for why identity is
-/// the application's.
+/// by the runtime or the compiler, which only carry it. See
+/// `196-Node and Wire Identity.md` in `egui-noodle` for why identity is the
+/// application's.
 #[derive(
     Clone,
     Copy,
@@ -61,8 +59,8 @@ impl std::str::FromStr for NodeId {
 mod tests {
     use super::*;
 
-    /// The text form documents saved before the id moved here key their
-    /// UiNodes by: it must keep reading, and write back the same.
+    /// The text form a saved document keys its UiNodes by: it must keep
+    /// reading, and write back the same.
     #[test]
     fn a_saved_id_reads_back_as_it_was_written() {
         let id: NodeId = "1f:3".parse().unwrap();

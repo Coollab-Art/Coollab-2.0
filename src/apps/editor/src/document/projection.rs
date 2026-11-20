@@ -8,7 +8,7 @@ use super::input_id;
 use super::store::{StoredGraph, StoredNode};
 use super::{
     Changes, Document, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, UiNode,
-    UiNodeKind, store,
+    UiNodeKind, own_value_input, store,
 };
 use egui_noodle::{InPin, Wire};
 use slots::{Interface, Placement};
@@ -480,7 +480,8 @@ impl Document {
 enum NodeChange {
     /// Its pins, so the wires the scene shows: rewired, then derived again.
     Pins,
-    /// What its graph compiles to, none of its pins: derived again.
+    /// What its graph compiles to, or the default set on an Input, which
+    /// its graph's interface gives, none of its pins: derived again.
     Graph,
     /// Nothing it compiles to: its position, a pin's value, a Value's
     /// value.
@@ -500,7 +501,8 @@ impl GraphSource {
     /// from changed. Returns what of its graph that changed: its pins when
     /// it is new, places another scene, declares other pins of its own or
     /// splits other inputs; the graph alone when only what its kind
-    /// compiles to did (a Value's value, an Input's default).
+    /// compiles to did, or the default set on it, an Input
+    /// (`InputDeclaration::interface_slot`).
     fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<NodeChange> {
         let split_pins = node.split_pins()?;
         Ok(match self.graph.node_mut(id) {
@@ -510,9 +512,12 @@ impl GraphSource {
                 // value is not in it.
                 let compiled_changed =
                     session_hash(&existing.payload.kind) != session_hash(&node.kind);
+                let default_changed = matches!(node.kind, UiNodeKind::Input(_))
+                    && existing.payload.pin_value(own_value_input())
+                        != node.pin_values.get(&own_value_input());
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
-                    compiled_changed,
+                    compiled_changed || default_changed,
                 ) {
                     (true, _) => NodeChange::Pins,
                     (false, true) => NodeChange::Graph,

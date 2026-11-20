@@ -394,7 +394,7 @@ impl Edit {
                 }
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
-                for (input, default) in document.defaults_copied_onto(&kind) {
+                for (input, default) in document.defaults_copied_onto(&kind, None) {
                     store::set_pin_value(loro, scene, id, input, Some(&default))?;
                 }
             }
@@ -477,13 +477,8 @@ impl Edit {
                 let scene = scene_of(id, "editing")?;
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
                 let placed = document.node(id).map(|node| &node.payload);
-                let places_anew = placed.is_some_and(|node| node.scene() != kind.scene());
-                if places_anew {
-                    for (input, default) in document.defaults_copied_onto(&kind) {
-                        if placed.is_some_and(|node| node.pin_value(input).is_none()) {
-                            store::set_pin_value(loro, scene, id, input, Some(&default))?;
-                        }
-                    }
+                for (input, default) in document.defaults_copied_onto(&kind, placed) {
+                    store::set_pin_value(loro, scene, id, input, Some(&default))?;
                 }
                 store::set_kind(loro, scene, id, &kind)?;
             }

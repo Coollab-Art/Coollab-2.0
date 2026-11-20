@@ -13,7 +13,7 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    BuiltInSource, GraphScene, InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall,
+    BuiltInSource, GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, SceneCall,
     UiNodeKind, ValueDeclaration, own_ui_node_value_key,
 };
 use coollab_scenes::FormatSource;
@@ -49,9 +49,9 @@ pub fn test() -> Result<Project> {
             ui_node("keep", UiNodeKind::Output(bool_output("keep")?)),
         ],
         connections: vec![
-            wire(0, OWN_UI_NODE_PIN, 2, "x")?,
-            wire(1, OWN_UI_NODE_PIN, 2, "y")?,
-            wire(2, "passes", 3, OWN_UI_NODE_PIN)?,
+            wire(0, GRAPH_UI_NODE_PIN, 2, "x")?,
+            wire(1, GRAPH_UI_NODE_PIN, 2, "y")?,
+            wire(2, "passes", 3, GRAPH_UI_NODE_PIN)?,
         ],
     };
 
@@ -93,14 +93,14 @@ fn scenes(predicate: UiGraph) -> Result<CallableScenes> {
             built_in("test.x_greater_than_y"),
         ),
     ] {
-        let hashes = SceneHashes::same(source.version_hash());
-        scenes.insert(CallableScene::from_source(id, name, hashes, source));
+        let hashes = SceneHashes::of_whole_source(source.version_hash());
+        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
     }
     let predicate = GraphScene::new(predicate, scenes.clone());
-    scenes.insert(CallableScene::from_source(
+    scenes.insert_keeping_compiles(CallableScene::from_source(
         PAST_A_HALF,
         "past a half",
-        SceneHashes::same(0),
+        SceneHashes::of_whole_source(0),
         predicate,
     ));
     Ok(scenes)
@@ -133,6 +133,7 @@ fn bool_output(label: &str) -> Result<OutputDeclaration> {
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

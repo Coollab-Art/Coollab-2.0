@@ -56,6 +56,7 @@ fn placing_words() -> UiGraph {
     UiGraph {
         scene: ROOT,
         nodes: vec![UiNode {
+            input_default: None,
             instance_label: "words".to_owned(),
             id: NodeId::new(0, 0),
             kind: UiNodeKind::Scene(SceneCall::new(WORDS)),
@@ -68,8 +69,8 @@ fn placing_words() -> UiGraph {
 
 fn scenes(words: FormatSource<FileOnDisk>) -> CallableScenes {
     let mut scenes = CallableScenes::new();
-    let hashes = SceneHashes::same(words.version_hash());
-    scenes.insert(CallableScene::from_source(WORDS, "words", hashes, words));
+    let hashes = SceneHashes::of_whole_source(words.version_hash());
+    scenes.insert_keeping_compiles(CallableScene::from_source(WORDS, "words", hashes, words));
     scenes
 }
 

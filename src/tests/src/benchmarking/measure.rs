@@ -7,7 +7,7 @@ use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
 use crate::run_tests::{CompiledSource, advance, compile_source, instantiate};
 use crate::test_definition::{Authored, TestDef, TestOutput, Variant};
-use crate::test_inputs::TestInputs;
+use crate::test_inputs::TestArguments;
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
 };
@@ -68,7 +68,7 @@ impl TestIdentity {
 
 /// What one variant's frames read and write, the same for every frame.
 struct VariantFrames {
-    inputs: TestInputs,
+    inputs: TestArguments,
     profiler: Option<OpProfiler>,
     /// The next frame to run, on its clock (`TestClock::of_frame`).
     frame: u32,
@@ -168,7 +168,7 @@ impl Bench {
             TestOutput::Text | TestOutput::Table => None,
         };
         let mut frames = VariantFrames {
-            inputs: TestInputs::resolve(
+            inputs: TestArguments::resolve(
                 &variant.inputs,
                 &compiled.signature,
                 render_size,

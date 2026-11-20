@@ -97,7 +97,7 @@ pub mod text;
 pub use bound_slots::{BoundFunction, BoundSlots};
 pub use callee::{BuildFuture, Callee, Compiled};
 pub use compile::{compile_root, compile_unit, expand};
-pub use convert::{convert_implicitly, convert_with};
+pub use convert::{convert_image_with, convert_implicitly, convert_with};
 pub use glsl_uniform_block::{
     BuiltinUniform, GlslUniformBlock, GlslUniformField, builtin_roles_read,
 };

@@ -122,7 +122,7 @@ fn show_header(
         name,
         kind,
         // Only a colour has alpha: retyped, a column drops it.
-        alpha: ColumnAlpha::of(kind, column.alpha),
+        alpha: ColumnAlpha::for_kind(kind, column.alpha),
         role,
     };
     ui.menu_button(&column.name, |ui| {

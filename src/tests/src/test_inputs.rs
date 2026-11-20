@@ -14,8 +14,8 @@ use slots::{EditingSpec, Encoding, InheritedRole, Role, SlotType};
 use std::collections::BTreeMap;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
-/// What a test's root takes: its own inputs, in the order its entry function
-/// takes them, and the inherited roles it reads.
+/// What a test's root takes: its own inputs, by name, and the inherited
+/// roles it reads.
 pub struct RootSignature {
     inputs: Vec<RootInput>,
     roles: Vec<InheritedRole>,
@@ -32,9 +32,9 @@ struct RootInput {
 
 impl RootSignature {
     /// `root`'s own inputs, read off its pins before it compiles: each pin
-    /// playing no inherited role, which its entry function takes at its
-    /// index (`compile_root`). Each needs a default: no driver can make one
-    /// up.
+    /// playing no inherited role, which its entry function names its
+    /// parameter after (`EntryParameter::Input`). Each needs a default: no
+    /// driver can make one up.
     pub fn of_root(root: &dyn ErasedDataNode) -> utils::Result<Self> {
         let mut inputs = Vec::new();
         for pin in root.input_pins() {
@@ -42,14 +42,14 @@ impl RootSignature {
                 continue;
             }
             if matches!(pin.data_type(), DataType::Slot(SlotType::Bundle { .. })) {
-                // Its parts would be as many parameters, shifting the indices
-                // of the inputs after it.
+                // Its parts would be as many parameters, named after none of
+                // its input.
                 return Err(unsupported_error!(
                     "the Bundle input '{}' at the root of a test",
                     pin.name()
                 ));
             }
-            let default = pin.default().with_context(|| {
+            let default = pin.default_value().with_context(|| {
                 format!("the test's root input '{}' has no default", pin.name())
             })?;
             inputs.push(RootInput {
@@ -65,7 +65,7 @@ impl RootSignature {
     }
 
     /// With the inherited roles `module`, the root compiled, reads.
-    pub fn reading_roles_of(self, module: &Module) -> Self {
+    pub fn with_roles_read_by(self, module: &Module) -> Self {
         let roles = module
             .entry_function()
             .parameters
@@ -94,19 +94,20 @@ impl RootSignature {
 /// noon.
 const TEST_DATE: [f64; 4] = [2026.0, 1.0, 15.0, 12.0 * 3600.0];
 
-/// What a test's driver gives a variant's simulation, frame after frame.
+/// What a test's driver gives a variant's simulation, frame after frame: the
+/// arguments of its root.
 #[derive(Debug, Clone)]
-pub struct TestInputs {
+pub struct TestArguments {
     /// `None` for a test outputting a value, which has none.
     pub render_size: Option<ImageSize>,
-    /// The root's own inputs, by index.
-    inputs: Vec<Value>,
+    /// The root's own inputs, by name.
+    own_inputs: BTreeMap<String, Value>,
     /// The roles the variant gives, instead of the driver's own values.
     roles: Vec<(InheritedRole, Value)>,
     clock: TestClock,
 }
 
-impl TestInputs {
+impl TestArguments {
     /// What `given` - a variant's `inputs` - names, read for `signature`'s
     /// root, on `clock`, at `render_size`. A name the root has no input or
     /// role of is an error: a typo would otherwise silently do nothing, and
@@ -119,10 +120,10 @@ impl TestInputs {
         clock: TestClock,
     ) -> utils::Result<Self> {
         let render_size_id = InheritedRole::render_size().slot_id();
-        let mut inputs: Vec<Value> = signature
+        let mut own_inputs: BTreeMap<String, Value> = signature
             .inputs
             .iter()
-            .map(|input| input.default.clone())
+            .map(|input| (input.id.clone(), input.default.clone()))
             .collect();
         let mut roles = Vec::new();
         for (name, json_value) in given {
@@ -130,11 +131,11 @@ impl TestInputs {
                 apply_json_to_value(value, options, json_value)
                     .with_context(|| format!("reading the input '{name}'"))
             };
-            if let Some(index) = signature.inputs.iter().position(|input| input.id == *name) {
-                read(
-                    &mut inputs[index],
-                    signature.inputs[index].editing_spec.options(),
-                )?;
+            if let (Some(input), Some(value)) = (
+                signature.inputs.iter().find(|input| input.id == *name),
+                own_inputs.get_mut(name),
+            ) {
+                read(value, input.editing_spec.options())?;
                 continue;
             }
             let Some(role) = signature
@@ -159,7 +160,7 @@ impl TestInputs {
         }
         Ok(Self {
             render_size,
-            inputs,
+            own_inputs,
             roles,
             clock,
         })
@@ -175,12 +176,12 @@ impl TestInputs {
     /// driver's own value of a role.
     pub fn argument(&self, parameter: EntryParameter<'_>, clock: &Clock) -> utils::Result<Value> {
         let role = match parameter {
-            EntryParameter::Input(index) => {
+            EntryParameter::Input(name) => {
                 return self
-                    .inputs
-                    .get(index)
+                    .own_inputs
+                    .get(name)
                     .cloned()
-                    .with_internal_context(|| format!("the test's root has no input {index}"));
+                    .with_internal_context(|| format!("the test's root has no input '{name}'"));
             }
             EntryParameter::Role(role) => role,
         };
@@ -238,17 +239,38 @@ fn apply_json_to_value(
     options: &[EnumOption],
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
+    let type_name = value.variant_name();
+    if let Some(components) = value.float_components_mut() {
+        return read_components(components, json_value, type_name, serde_json::Value::as_f64);
+    }
+    if let Some(components) = value.integer_components_mut() {
+        return read_components(components, json_value, type_name, serde_json::Value::as_i64);
+    }
     match value {
-        Value::Number(value) => {
-            value.0 = json_value
-                .as_f64()
-                .with_context(|| format!("Expected a number for Float input, got {json_value}"))?;
-        }
-        Value::Integer(value) => {
-            value.0 = json_value
-                .as_i64()
-                .with_context(|| format!("Expected an integer for Int input, got {json_value}"))?;
-        }
+        // Read above.
+        Value::Number(_)
+        | Value::Integer(_)
+        | Value::Normalized(_)
+        | Value::SignedNormalized(_)
+        | Value::Angle(_)
+        | Value::Phase(_)
+        | Value::Length(_)
+        | Value::Rotation2D(_)
+        | Value::Frequency(_)
+        | Value::Depth(_)
+        | Value::RelativeDepth(_)
+        | Value::Position2D(_)
+        | Value::Displacement2D(_)
+        | Value::Direction2D(_)
+        | Value::Size2D(_)
+        | Value::Position3D(_)
+        | Value::Direction3D(_)
+        | Value::Vector2(_)
+        | Value::Vector3(_)
+        | Value::Vector4(_)
+        | Value::IntVector2(_)
+        | Value::IntVector3(_)
+        | Value::IntVector4(_) => {}
         Value::Enum(value) => {
             // A number selects by value (`as_int` - what the shader reads); a
             // string selects by label. An off-list int is kept (the ISF spec allows it and
@@ -267,51 +289,6 @@ fn apply_json_to_value(
                     "Expected an integer value or a label string for Enum input, got {json_value}"
                 ));
             }
-        }
-        Value::Normalized(value) => {
-            value.0 = number(json_value, "Normalized")?;
-        }
-        Value::SignedNormalized(value) => {
-            value.0 = number(json_value, "SignedNormalized")?;
-        }
-        Value::Angle(value) => {
-            value.0 = number(json_value, "Angle")?;
-        }
-        Value::Phase(value) => {
-            value.0 = number(json_value, "Phase")?;
-        }
-        Value::Length(value) => {
-            value.0 = number(json_value, "Length")?;
-        }
-        Value::Rotation2D(value) => {
-            value.0 = number(json_value, "Rotation2D")?;
-        }
-        Value::Frequency(value) => {
-            value.0 = number(json_value, "Frequency")?;
-        }
-        Value::Depth(value) => {
-            value.0 = number(json_value, "Depth")?;
-        }
-        Value::RelativeDepth(value) => {
-            value.0 = number(json_value, "RelativeDepth")?;
-        }
-        Value::Position2D(value) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Position2D")?);
-        }
-        Value::Displacement2D(value) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Displacement2D")?);
-        }
-        Value::Direction2D(value) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Direction2D")?);
-        }
-        Value::Size2D(value) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Size2D")?);
-        }
-        Value::Position3D(value) => {
-            value.0 = glam::DVec3::from_array(floats(json_value, "Position3D")?);
-        }
-        Value::Direction3D(value) => {
-            value.0 = glam::DVec3::from_array(floats(json_value, "Direction3D")?);
         }
         // A time is written in seconds.
         Value::TimePoint(value) => {
@@ -333,27 +310,7 @@ fn apply_json_to_value(
             let should_trigger = json_value
                 .as_bool()
                 .with_context(|| format!("Expected a bool for Event input, got {json_value}"))?;
-            if should_trigger {
-                value.trigger_on_next_frame();
-            }
-        }
-        Value::Vector2(value) => {
-            value.0 = glam::DVec2::from_array(floats(json_value, "Vector2")?);
-        }
-        Value::Vector3(value) => {
-            value.0 = glam::DVec3::from_array(floats(json_value, "Vector3")?);
-        }
-        Value::Vector4(value) => {
-            value.0 = glam::DVec4::from_array(floats(json_value, "Vector4")?);
-        }
-        Value::IntVector2(value) => {
-            value.0 = glam::I64Vec2::from_array(ints(json_value, "IntVector2")?);
-        }
-        Value::IntVector3(value) => {
-            value.0 = glam::I64Vec3::from_array(ints(json_value, "IntVector3")?);
-        }
-        Value::IntVector4(value) => {
-            value.0 = glam::I64Vec4::from_array(ints(json_value, "IntVector4")?);
+            *value = EventValue::triggered_if(should_trigger);
         }
         Value::Matrix3(value) => {
             value.0 = glam::DMat3::from_rows_slice(
@@ -376,7 +333,7 @@ fn apply_json_to_value(
         Value::Text(value) => {
             value.0 = json_value
                 .as_str()
-                .with_context(|| format!("Expected a string for String input, got {json_value}"))?
+                .with_context(|| format!("Expected a string for Text input, got {json_value}"))?
                 .to_owned();
         }
         Value::Path(value) => {
@@ -391,7 +348,7 @@ fn apply_json_to_value(
                 u32::try_from(value)
                     .map_err(|_| user_error!("{value} is not a valid image dimension"))
             };
-            value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
+            value.0 = ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
         Value::RichText(_) => {
             // No JSON form yet.
@@ -407,13 +364,52 @@ fn apply_json_to_value(
     Ok(())
 }
 
+/// Reads into `components` one number for one, else an array of as many,
+/// erroring with `type_name` in the message.
+fn read_components<T: Copy>(
+    components: &mut [T],
+    json_value: &serde_json::Value,
+    type_name: &str,
+    parse: impl Fn(&serde_json::Value) -> Option<T>,
+) -> utils::Result<()> {
+    if let [single] = components {
+        *single = parse(json_value).with_context(|| {
+            format!("Expected a number for {type_name} input, got {json_value}")
+        })?;
+        return Ok(());
+    }
+    let elements = parsed_array(json_value, type_name, &parse)?;
+    if elements.len() != components.len() {
+        return Err(user_error!(
+            "{type_name} input expects {} elements, got {}",
+            components.len(),
+            elements.len()
+        ));
+    }
+    components.copy_from_slice(&elements);
+    Ok(())
+}
+
 /// Parse a JSON array of exactly `N` numbers, erroring with `type_name` in the message.
 fn numeric_components<const N: usize, T>(
     json_value: &serde_json::Value,
     type_name: &str,
     parse: impl Fn(&serde_json::Value) -> Option<T>,
 ) -> utils::Result<[T; N]> {
-    let elements = json_value
+    let elements = parsed_array(json_value, type_name, &parse)?;
+    let element_count = elements.len();
+    elements
+        .try_into()
+        .map_err(|_| user_error!("{type_name} input expects {N} elements, got {element_count}"))
+}
+
+/// A JSON array of numbers, each read by `parse`.
+fn parsed_array<T>(
+    json_value: &serde_json::Value,
+    type_name: &str,
+    parse: &impl Fn(&serde_json::Value) -> Option<T>,
+) -> utils::Result<Vec<T>> {
+    json_value
         .as_array()
         .with_context(|| format!("Expected an array for {type_name} input, got {json_value}"))?
         .iter()
@@ -421,11 +417,7 @@ fn numeric_components<const N: usize, T>(
         .map(|(i, item)| {
             parse(item).with_context(|| format!("{type_name} component {i} is not a number"))
         })
-        .collect::<utils::Result<Vec<T>>>()?;
-    let element_count = elements.len();
-    elements
-        .try_into()
-        .map_err(|_| user_error!("{type_name} input expects {N} elements, got {element_count}"))
+        .collect()
 }
 
 fn floats<const N: usize>(
@@ -587,12 +579,12 @@ mod tests {
         }
     }
 
-    fn resolve(given: serde_json::Value) -> utils::Result<TestInputs> {
+    fn resolve(given: serde_json::Value) -> utils::Result<TestArguments> {
         let given: BTreeMap<String, serde_json::Value> = serde_json::from_value(given).unwrap();
-        TestInputs::resolve(&given, &signature(), None, TestClock::default())
+        TestArguments::resolve(&given, &signature(), None, TestClock::default())
     }
 
-    fn argument(inputs: &TestInputs, parameter: EntryParameter<'_>) -> Value {
+    fn argument(inputs: &TestArguments, parameter: EntryParameter<'_>) -> Value {
         inputs
             .argument(parameter, &Clock::starting_at(0, 60.0))
             .unwrap()
@@ -602,12 +594,12 @@ mod tests {
     fn an_input_unnamed_is_given_its_default_and_a_named_one_its_value() {
         let unnamed = resolve(serde_json::json!({})).unwrap();
         assert_eq!(
-            argument(&unnamed, EntryParameter::Input(0)),
+            argument(&unnamed, EntryParameter::Input("amount")),
             Value::Number(NumberValue(0.25))
         );
         let named = resolve(serde_json::json!({ "amount": 0.75 })).unwrap();
         assert_eq!(
-            argument(&named, EntryParameter::Input(0)),
+            argument(&named, EntryParameter::Input("amount")),
             Value::Number(NumberValue(0.75))
         );
     }
@@ -616,7 +608,7 @@ mod tests {
     /// driver's own.
     #[test]
     fn a_named_role_overrides_the_driver_s() {
-        let date = |inputs: &TestInputs| {
+        let date = |inputs: &TestArguments| {
             argument(inputs, EntryParameter::Role(&InheritedRole::CurrentDate))
         };
         let named = resolve(serde_json::json!({ "current_date": [1997, 9, 15, 34320] })).unwrap();

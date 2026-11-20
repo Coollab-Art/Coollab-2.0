@@ -182,10 +182,9 @@ mod tests {
         assert!(ModuleBuilder::new().add(calling(missing)).is_err());
     }
 
-    /// A module whose entry and one other function each read the value
-    /// `speed` of one UiNode, the other labelling it `other_label`.
-    fn reading_speed_twice(other_label: &str) -> Module {
-        let speed = |label: &str| StoredRead {
+    /// A read of the number `speed` of one UiNode, labelled `label`.
+    fn speed(label: &str) -> StoredRead {
+        StoredRead {
             key: ValueKey::UnwiredNodeInput {
                 scene: SceneId::from_raw(1),
                 node: NodeId::new(0, 1),
@@ -196,7 +195,12 @@ mod tests {
                 label: label.to_owned(),
                 default: Value::Number(NumberValue(0.0)),
             },
-        };
+        }
+    }
+
+    /// A module whose entry and one other function each read the value
+    /// `speed` of one UiNode, the other labelling it `other_label`.
+    fn reading_speed_twice(other_label: &str) -> Module {
         let mut module = ModuleBuilder::new();
         module
             .add(Function {
@@ -222,6 +226,18 @@ mod tests {
     #[test]
     fn two_differing_declarations_of_one_value_are_refused() {
         assert!(reading_speed_twice("Other").stored_reads().is_err());
+    }
+
+    /// Kept as one, either declaration would win unseen.
+    #[test]
+    fn two_functions_differing_only_in_what_a_read_declares_are_two_functions() {
+        let reading = |label: &str| Function {
+            stored_reads: vec![speed(label)],
+            ..Function::default()
+        };
+        let mut module = ModuleBuilder::new();
+        let first = module.add(reading("Speed")).unwrap();
+        assert_ne!(module.add(reading("Other")).unwrap(), first);
     }
 
     #[test]

@@ -214,7 +214,7 @@ pub(crate) fn compile_source(
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
         Ok(compile_root(data_node, &task).await?.0)
     })?;
-    let signature = signature.reading_roles_of(&module);
+    let signature = signature.with_roles_read_by(&module);
     Ok(CompiledSource {
         module: Arc::new(module),
         output,

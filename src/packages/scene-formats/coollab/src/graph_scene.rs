@@ -66,7 +66,11 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
         let at_node = || format!("the node '{}'", node.instance_label);
         match &node.kind {
             UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => {}
-            UiNodeKind::Input(input) => inputs.push(input.interface_slot().with_context(at_node)?),
+            UiNodeKind::Input(input) => inputs.push(
+                input
+                    .interface_slot(node.input_default.as_ref())
+                    .with_context(at_node)?,
+            ),
             UiNodeKind::Output(output) => {
                 outputs.push(output.interface_slot().with_context(at_node)?);
             }

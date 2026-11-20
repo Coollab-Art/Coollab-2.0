@@ -6,10 +6,11 @@
 //! add one. See `120-Convert Redesign.md`.
 
 use crate::data_graph::GraphBuilder;
-use crate::ir::DtnConvertTo;
+use crate::ir::{DtnConstant, DtnConvertImage, DtnConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::BoundConversion;
+use slots::prelude::ImageEncodingValue;
+use slots::{BoundConversion, Encoding, SimpleType};
 use utils::{Result, internal_error};
 
 /// Inserts a `DtnConvertTo` converting `producer` to `to` the one way the
@@ -53,6 +54,23 @@ macro_rules! define_convert_with {
     };
 }
 slots::for_each_value_variant!(define_convert_with);
+
+/// Inserts a `DtnConvertImage` converting the image `producer` per pixel as
+/// `conversion` says - what [`convert_with`] does for a value - into an
+/// image of `to` stored in `target`.
+pub fn convert_image_with(
+    graph: &mut impl GraphBuilder,
+    producer: impl IntoOutputPin,
+    conversion: BoundConversion,
+    to: SimpleType,
+    target: Encoding,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let target = graph.add_node(DtnConstant::new(ImageEncodingValue(target)));
+    let mut converted = DtnConvertImage::with_conversion(conversion, to);
+    converted.image.connect(producer.into_output_pin())?;
+    converted.target.connect(target);
+    Ok(graph.add_dyn_node(converted))
+}
 
 #[cfg(test)]
 mod tests {

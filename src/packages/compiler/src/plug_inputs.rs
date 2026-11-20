@@ -39,7 +39,7 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
         if pin.from().is_some() || pin.is_inherited() {
             continue;
         }
-        let Some(default) = pin.default() else {
+        let Some(default) = pin.default_value() else {
             continue;
         };
         let declaration = EntryDeclaration {
@@ -61,7 +61,7 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
 /// them.
 pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNode) -> Result<()> {
     for pin in node.input_pins_mut() {
-        if pin.from().is_none() && !pin.is_inherited() && pin.default().is_some() {
+        if pin.from().is_none() && !pin.is_inherited() && pin.default_value().is_some() {
             graph.forward_input(pin)?;
         }
     }
@@ -114,7 +114,7 @@ mod tests {
         graph
     }
 
-    /// The values a graph reads, off the `DtnStoredRead` nodes the plugger
+    /// The values a graph reads, off the `DtnStoredRead` DataNodes the plugger
     /// added (which is where a declaration lives).
     fn declared_reads(graph: DataGraph) -> Vec<StoredRead> {
         let mut target = IrGraph::new();
@@ -195,7 +195,7 @@ mod tests {
         let forwarded: Vec<(&str, Option<&Value>)> = parent
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.default()))
+            .map(|pin| (pin.name(), pin.default_value()))
             .collect();
         assert_eq!(forwarded, [("amount", Some(&default))]);
         assert!(node.input_pins()[0].from().is_some());

@@ -4,7 +4,7 @@ use super::table_csv::table_csv;
 use crate::compare_images::compare_images;
 use crate::reference_files::remove_reference_of_other_kind;
 use crate::test_definition::TestOutput;
-use crate::test_inputs::TestInputs;
+use crate::test_inputs::TestArguments;
 use crate::{Result, describe_error};
 use colored::Colorize;
 use runtime::operations::prelude::DataType;
@@ -39,7 +39,7 @@ pub(super) enum Produced {
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    inputs: &TestInputs,
+    inputs: &TestArguments,
     (output, table_header): (TestOutput, &[String]),
     current_frame: &mut u32,
     target_frame: u32,
@@ -88,22 +88,22 @@ pub(super) fn produce_up_to_target_frame(
     Ok((produced, counted))
 }
 
+/// The one output a graph gave, `None` for none: a test compares one.
+fn single_output(outputs: Vec<Data>) -> Result<Option<Data>> {
+    match <[Data; 1]>::try_from(outputs) {
+        Ok([output]) => Ok(Some(output)),
+        Err(outputs) if outputs.is_empty() => Ok(None),
+        Err(outputs) => Err(user_error!(
+            "the graph has {} outputs, but a test compares one",
+            outputs.len()
+        )),
+    }
+}
+
 /// The one String a text test's graph gave.
 fn text_of(outputs: Vec<Data>) -> Result<String> {
-    let output = match <[Data; 1]>::try_from(outputs) {
-        Ok([output]) => output,
-        Err(outputs) if outputs.is_empty() => {
-            return Err(user_error!(
-                "the graph has no output node, so it produced nothing to snapshot"
-            ));
-        }
-        Err(outputs) => {
-            return Err(user_error!(
-                "the graph has {} outputs, but a test compares one",
-                outputs.len()
-            ));
-        }
-    };
+    let output = single_output(outputs)?
+        .context("the graph has no output node, so it produced nothing to snapshot")?;
     let Data::Value(value) = output else {
         return Err(internal_error!("Output node should produce a Value"));
     };
@@ -135,7 +135,7 @@ pub(crate) enum Frame {
 pub(crate) fn advance(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
-    inputs: &TestInputs,
+    inputs: &TestArguments,
     frame: u32,
     mut profiler: Option<&mut OpProfiler>,
 ) -> Result<Frame> {
@@ -153,18 +153,7 @@ pub(crate) fn advance(
     let Some(render_size) = render_size else {
         return Ok(Frame::Values(outputs));
     };
-    // A test compares one reference.
-    let output = match <[Data; 1]>::try_from(outputs) {
-        Ok([output]) => Some(output),
-        Err(outputs) if outputs.is_empty() => None,
-        Err(outputs) => {
-            return Err(user_error!(
-                "the graph has {} outputs, but a test compares one",
-                outputs.len()
-            ));
-        }
-    };
-    let image = match output {
+    let image = match single_output(outputs)? {
         Some(Data::Image(image)) => {
             verify_rendered_at(&image, render_size)?;
             Some(image)

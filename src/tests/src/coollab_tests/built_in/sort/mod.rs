@@ -60,8 +60,8 @@ fn scenes() -> Result<CallableScenes> {
     });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [(WORDS, "words", words), (SORT, "Sort", sort)] {
-        let hashes = SceneHashes::same(source.version_hash());
-        scenes.insert(CallableScene::from_source(id, name, hashes, source));
+        let hashes = SceneHashes::of_whole_source(source.version_hash());
+        scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));
     }
     Ok(scenes)
 }
@@ -78,6 +78,7 @@ fn pin_key(node: &UiNode, input: &str) -> Result<ValueKey> {
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

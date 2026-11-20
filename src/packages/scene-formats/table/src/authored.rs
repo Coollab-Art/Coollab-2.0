@@ -33,7 +33,9 @@ pub struct Column {
     pub name: String,
     #[schemars(with = "String")]
     pub kind: TypeKind,
-    /// A colour's ([`ColumnAlpha::of`]): none reads as opaque.
+    /// A colour's, `Some` once normalized ([`ColumnAlpha::for_kind`]); `None`
+    /// for any other kind, and for a colour written without one, read as
+    /// opaque.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alpha: Option<ColumnAlpha>,
     #[schemars(with = "Option<serde_json::Value>")]
@@ -263,7 +265,7 @@ mod tests {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind,
-            alpha: ColumnAlpha::of(kind, None),
+            alpha: ColumnAlpha::for_kind(kind, None),
             role: None,
             creation_rank,
         }

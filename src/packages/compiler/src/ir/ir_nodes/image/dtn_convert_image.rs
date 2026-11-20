@@ -63,8 +63,8 @@ impl DtnConvertImage {
     }
 
     /// Converts as a wire does: `conversion` applied per pixel, which makes
-    /// it an image of `output_type`.
-    pub fn with_conversion(conversion: BoundConversion, output_type: SimpleType) -> Self {
+    /// it an image of `output_type` (`convert_image_with`).
+    pub(crate) fn with_conversion(conversion: BoundConversion, output_type: SimpleType) -> Self {
         Self {
             alpha_removal: conversion.alpha.unwrap_or_default(),
             reading: conversion.reading,

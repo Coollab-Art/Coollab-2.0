@@ -472,7 +472,7 @@ pub trait InputPinView {
     fn label(&self) -> &str;
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
-    fn default(&self) -> Option<&Value>;
+    fn default_value(&self) -> Option<&Value>;
     fn editing_spec(&self) -> &EditingSpec;
     fn role(&self) -> Option<&Role>;
     fn accepts(&self) -> &[(MemberPath, Accepts)];
@@ -520,7 +520,7 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn data_type(&self) -> DataType {
         self.data_type()
     }
-    fn default(&self) -> Option<&Value> {
+    fn default_value(&self) -> Option<&Value> {
         self.default.as_ref()
     }
     fn editing_spec(&self) -> &EditingSpec {

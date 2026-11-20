@@ -362,6 +362,7 @@ void main() { gl_FragColor = vec4(1.0); }
                             kind: UiNodeKind::Scene(SceneCall::new(scene)),
                             update_rate: UpdateRate::EveryFrame,
                             split_inputs: Default::default(),
+                            input_default: None,
                         }],
                         connections: vec![],
                     };

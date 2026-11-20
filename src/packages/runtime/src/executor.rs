@@ -58,7 +58,7 @@ pub struct Runtime {
 /// once per parameter, so a scene reading no render size is never given
 /// one. Each driver answers every inherited role, giving an error for one it
 /// has no value of (`249-Role Parameters.md`), and the root's own inputs, if
-/// it built a root with some: a test's do, the editor's never.
+/// it built a root with some (a test gives some; the editor gives none).
 pub type ArgumentProvider<'a> = &'a dyn Fn(EntryParameter<'_>) -> Result<Value>;
 
 /// A parameter of the entry function, as its driver is asked for it.
@@ -66,9 +66,10 @@ pub type ArgumentProvider<'a> = &'a dyn Fn(EntryParameter<'_>) -> Result<Value>;
 pub enum EntryParameter<'a> {
     /// The one playing this inherited role.
     Role(&'a InheritedRole),
-    /// The one at this index, playing no inherited role: an input of the
-    /// root itself, which only the driver that built the root can name.
-    Input(usize),
+    /// The one reading the input of this name, playing no inherited role:
+    /// an input of the root itself, which only the driver that built the
+    /// root knows.
+    Input(&'a str),
 }
 
 /// The arguments of a driver giving `roles` alone, whose root has no inputs
@@ -78,8 +79,8 @@ pub fn roles_only(
 ) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
     move |parameter| match parameter {
         EntryParameter::Role(role) => roles(role),
-        EntryParameter::Input(index) => Err(internal_error!(
-            "the entry function's parameter {index} plays no inherited role, so no driver giving roles alone can give it"
+        EntryParameter::Input(name) => Err(internal_error!(
+            "the root's input '{name}' plays no inherited role, so no driver giving roles alone can give it"
         )),
     }
 }
@@ -456,12 +457,13 @@ impl Runtime {
         evaluation
     }
 
-    /// Renders `simulation` as its last step left it - its values included,
-    /// whatever was written since - given what `arguments` gives (an export answers the render size with its own): its outputs as
-    /// they are, in order, each image of a root graph fitted to the render
-    /// size by the graph itself (`253-Root Fitted to the Render Size.md`) -
-    /// none for a graph with no output - or,
-    /// [`LiveEvaluation::Loading`], none to show yet. What degrades the
+    /// Renders `simulation` as its last step left it - its values as that
+    /// step applied them: a write since waits for the next step - given what
+    /// `arguments` gives (an export answers the render size with its own):
+    /// its outputs as they are, in order, each image of a root graph fitted
+    /// to the render size by the graph itself
+    /// (`253-Root Fitted to the Render Size.md`) - none for a graph with no
+    /// output - or, [`LiveEvaluation::Loading`], none to show yet. What degrades the
     /// render is dropped: the warnings shown are the step's
     /// (`Simulation::warnings`). Publishes no op output, and what it changes
     /// - an upload published, an op's state behind its lock (a video

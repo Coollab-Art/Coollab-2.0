@@ -148,4 +148,12 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🐛 A 3D model's normal maps, and the colours of its smaller mip levels, are read as what they are: an opaque material's labels no longer turn black in the distance
 - 🐛 A 3D model's environment image (a JPEG or a PNG) lights it with its real colours instead of washed-out ones
 - 🤏 3D models are tonemapped with the same curve as everything else, the ACES tonemap a wire offers: they show darker than before
+- 🐛 Two placements of one scene keep their own values: setting a value on one no longer changes the other
+- 🤏 The Inspector edits vectors, colours and choice lists, not only numbers and checkboxes
+- 🤏 Editing an Input's default never recompiles, and scenes already placed keep the values they were placed with
+- 🤏 Resetting an input of a node placing a graph scene goes back to the default set on that scene's Input, not to zero
+- 🤏 The colour picked in the Inspector is one undo step each time the picker is opened
+- 🤏 An ISF input giving a MIN without a MAX, or the other way round, warns that its slider spans no range
+- 🤏 A number wired into a colour gives an even grey ramp
+- ✨ A "Values: Changes" debug window lists the values recently set, on which node, and by whom (the document, MIDI...)
 - 🤏 Half-transparent pixels show in the preview as they would over black, computed in linear light

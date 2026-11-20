@@ -12,7 +12,7 @@ pub struct ConstantIndex(pub usize);
 
 /// Index of a read in `Function::stored_reads`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct StoredIndex(pub usize);
+pub struct StoredReadIndex(pub usize);
 
 /// Everything a pin of an op can read: the output of an op before it, or a
 /// value that enters the function from elsewhere, resolved on reference and
@@ -33,7 +33,7 @@ pub enum Operand {
     Parameter(usize),
     /// The current value of an entry of the simulation's value store
     /// (`Function::stored_reads`).
-    Stored(StoredIndex),
+    Stored(StoredReadIndex),
 }
 
 impl Operand {
@@ -442,6 +442,14 @@ impl PinType for DtyAnyBuffer {
             crate::graph::Data::Buffer(buffer) => Ok(buffer),
             other => Err(Box::new(other)),
         }
+    }
+}
+
+impl DataType {
+    /// Whether `value` is exactly of this type: no subtype, no conversion.
+    /// What a store entry and a pin both ask of a value set on them.
+    pub fn holds(&self, value: &Value) -> bool {
+        DataType::of_value(value) == *self
     }
 }
 

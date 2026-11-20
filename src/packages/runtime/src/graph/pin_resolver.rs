@@ -58,7 +58,7 @@ impl<'a> PinResolver<'a> {
     }
 
     /// The value `index` reads, and its content hash.
-    fn stored(&self, index: StoredIndex) -> Result<(&'a Value, Key)> {
+    fn stored(&self, index: StoredReadIndex) -> Result<(&'a Value, Key)> {
         let read = self
             .stored_reads
             .get(index.0)

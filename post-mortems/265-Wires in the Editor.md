@@ -6,7 +6,7 @@ The editor checked no types: any output could be dropped on any input, the error
 
 ## Alternatives considered
 
-**The wire a Loro map with a conversion child map, vs a plain value.** A plain value is overwritten whole, so a peer choosing a policy while another rewires the same input would lose one of the two. `wires/<node>/<input>` is a map of its source (`node`, `output`) and a `conversion` child map whose parts (`kind`, `alpha`, `domain`) are keys of their own, absent at their default, so each merges on its own. A wire stored in the old plain form reads as one with no conversion and becomes a map when first edited.
+**The wire a Loro map with a conversion child map, vs a plain value.** A plain value is overwritten whole, so a peer choosing a policy while another rewires the same input would lose one of the two. `wires/<node>/<input>` is a map of its source (`node`, `output`) and a `conversion` child map whose parts (`kind`, `alpha`, `domain`) are keys of their own, absent at their default, so each merges on its own. ~~A wire stored in the old plain form reads as one with no conversion and becomes a map when first edited.~~ *(Since step 7 of the slots plan, no document holds the plain form - none was created before it - so a wire is always read as a map.)*
 
 **Rewiring in place, vs removing then adding the wire.** Connecting into a wired input used to delete the wire and insert a new one; a delete wins over a peer's concurrent edit of the same wire. `Edit::Rewire` changes the source in place, and `Edit::SetWireConversion` deletes only the keys present, for the same reason. Rewiring resets the conversion chosen for the old source.
 

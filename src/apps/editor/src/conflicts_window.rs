@@ -18,7 +18,6 @@ pub fn describe(document: &Document, field: &Field) -> String {
     };
     match field {
         Field::NodePosition(node) => format!("the position of {}", node_name(*node)),
-        Field::WholeNodeKind(node) => format!("what {} is", node_name(*node)),
         Field::NodeKind(node, key) => format!("the {key} of {}", node_name(*node)),
         Field::PinValue(node, input) => {
             let pin = document

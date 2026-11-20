@@ -6,7 +6,7 @@
 use super::{Document, GraphSource, NodeId, input_id};
 use crate::wire_conversion::short_label;
 use egui_noodle::{InPin, OutPin, Wire};
-use slots::{Conversion, Offer, Plug, PlugEnd, PlugTo, QuickFix, plug, refusal};
+use slots::{Conversion, Offer, Plug, PlugEnd, PlugTo, QuickFix, plug, refusal_error};
 use utils::{Error, user_error};
 
 /// What a wire from an output into an input takes.
@@ -181,9 +181,9 @@ impl GraphSource {
         );
         match plug(from_end, to_end) {
             Plug::Allowed(offer) => WirePlug::Allowed(offer),
-            Plug::Refused(fixes) => WirePlug::Refused {
-                error: refusal(&output.slot_type, &to_type, &input.label, &fixes),
-                fixes,
+            Plug::Refused(refusal) => WirePlug::Refused {
+                error: refusal_error(&output.slot_type, &to_type, &input.label, &refusal),
+                fixes: refusal.fixes().to_vec(),
             },
         }
     }

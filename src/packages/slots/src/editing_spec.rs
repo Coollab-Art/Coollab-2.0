@@ -1,9 +1,10 @@
-use crate::ValueRange;
 use crate::val_enum::EnumOption;
+use crate::{TypeKind, ValueRange};
 use serde::{Deserialize, Serialize};
 use utils::FloatBits;
 
-/// How a UI edits the values of an input: presentation only. What the
+/// How a UI edits the values of an input: presentation only
+/// (`270-Editing Specs and Authored Defaults.md`). What the
 /// compiled code receives is the slot's type and domain, where it starts its
 /// default (`InputSlot::default`), so editing a spec never changes what
 /// renders. The Player reads none.
@@ -44,8 +45,8 @@ impl EditingSpec {
         }
     }
 
-    /// Spanning `min..=max`.
-    pub fn ranged(min: f64, max: f64) -> Self {
+    /// A slider spanning `min..=max`, a value typed outside it still taken.
+    pub fn of_soft_range(min: f64, max: f64) -> Self {
         Self {
             soft_range: Some(ValueRange::new(min, max)),
             ..Self::default()
@@ -60,8 +61,28 @@ impl EditingSpec {
         }
     }
 
-    pub fn step(&self) -> Option<f64> {
+    pub fn step_f64(&self) -> Option<f64> {
         self.step.map(|step| step.0)
+    }
+
+    /// `value` on its step, the nearest multiple: what a drag and a fader
+    /// both set. `value` itself with no step.
+    pub fn snapped(&self, value: f64) -> f64 {
+        match self.step_f64().filter(|step| *step > 0.0) {
+            Some(step) => (value / step).round() * step,
+            None => value,
+        }
+    }
+
+    /// The span a slider or a fader covers: its soft range, or else one
+    /// suiting a value of `kind`, the one place an input declaring none
+    /// gets it.
+    pub fn soft_range_or_fallback(&self, kind: TypeKind) -> ValueRange {
+        self.soft_range.unwrap_or(match kind {
+            TypeKind::SignedNormalized => ValueRange::new(-1.0, 1.0),
+            TypeKind::Integer => ValueRange::new(0.0, 10.0),
+            _ => ValueRange::new(0.0, 1.0),
+        })
     }
 }
 

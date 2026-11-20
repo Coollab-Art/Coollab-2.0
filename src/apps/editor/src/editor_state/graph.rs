@@ -18,8 +18,8 @@ use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use runtime::DeviceLost;
 use runtime::{
-    Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Origin, Runtime, RuntimeHandle,
-    Simulation, ValueKey, roles_only,
+    Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle,
+    SetOutcome, Simulation, ValueKey, WriteOrigin, roles_only,
 };
 use scene_format::CallableScenes;
 use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
@@ -236,13 +236,9 @@ impl EditorState {
         match end {
             TaskEnd::Done((simulation, warnings)) => {
                 self.show_scene_warnings(warnings, &node_ids);
-                match self.install_simulation(simulation) {
-                    Ok(()) => {
-                        self.preview_compiled_at = Some(Instant::now());
-                        self.errors.clear_status(&StatusKey::Compile);
-                    }
-                    Err(error) => self.errors.set_status(StatusKey::Compile, error, None),
-                }
+                self.install_simulation(simulation);
+                self.preview_compiled_at = Some(Instant::now());
+                self.errors.clear_status(&StatusKey::Compile);
             }
             // Cancelled from the monitor: the preview stays as it is until
             // the next edit. A superseded compile never gets here, since its
@@ -290,7 +286,7 @@ impl EditorState {
     /// tables and its values, or with none to take them from, the tables are
     /// filled in at the next frame. The document's values are written into it
     /// at the next frame either way.
-    fn install_simulation(&mut self, mut simulation: Simulation) -> Result<()> {
+    fn install_simulation(&mut self, mut simulation: Simulation) {
         match self.gpu_lane.simulation.take() {
             Some(previous) => {
                 if let Err(error) = simulation.take_state_from(previous) {
@@ -307,7 +303,6 @@ impl EditorState {
         }
         self.gpu_lane.simulation = Some(simulation);
         self.gpu_lane.authored_values_of = None;
-        Ok(())
     }
 
     /// Forgets the preview's simulation, the key it was compiled from and a
@@ -363,30 +358,25 @@ impl EditorState {
                 .document
                 .scene_graph(*scene)
                 .and_then(|graph| graph.node(*node))
-                .and_then(|placed| placed.payload.authored_value(slot))
+                .and_then(|placed| placed.payload.unwired_value(slot))
             else {
                 continue; // Gone from the document since it compiled.
             };
             if let Some(misfit) = misfit {
                 misfits.insert(*node, misfit);
             }
-            // A key names the input, not its type: one compiled before the
-            // input changed type waits for the compile already under way,
-            // which declares it anew.
-            let fits = simulation
-                .values()
-                .declaration(&key)
-                .is_some_and(|declaration| declaration.accepts(&value));
-            if !fits {
-                continue;
-            }
             let node = *node;
-            if let Err(error) =
-                simulation
-                    .values_mut()
-                    .set(key, value.into_owned(), Origin::Document)
+            match simulation
+                .values_mut()
+                .set(key, value.into_owned(), WriteOrigin::Document)
             {
-                misfits.insert(node, error);
+                // A key names the input, not its type: one compiled before
+                // the input changed type waits for the compile already under
+                // way, which declares it anew.
+                Ok(SetOutcome::Queued | SetOutcome::TypeChanged) => {}
+                Err(error) => {
+                    misfits.insert(node, error);
+                }
             }
         }
 
@@ -610,13 +600,12 @@ impl EditorState {
 
 impl GpuLane {
     /// Starts the preview over on the module it runs, its values kept.
-    pub(super) fn restart_preview(&mut self) -> Result<()> {
+    pub(super) fn restart_preview(&mut self) {
         let Some(simulation) = &mut self.simulation else {
-            return Ok(()); // Nothing compiled yet.
+            return; // Nothing compiled yet.
         };
         simulation.restart();
         self.clock = PreviewClock::default();
-        Ok(())
     }
 }
 

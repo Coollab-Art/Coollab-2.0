@@ -63,7 +63,7 @@ Minimal: `get(&VariableIdRef)`, `get_mut(&VariableIdRef)`, `register(VariableId,
 
 ### EventData encapsulates its two-step firing
 
-`triggered` and `pending` are both private. `trigger_on_next_frame()` sets pending, `on_frame_begin()` transfers pending to triggered. `triggered()` getter for reading. Hashing only depends on `triggered`, not `pending`.
+~~`triggered` and `pending` are both private. `trigger_on_next_frame()` sets pending, `on_frame_begin()` transfers pending to triggered. `triggered()` getter for reading. Hashing only depends on `triggered`, not `pending`.~~ *(Since step 7 of the slots plan, an event is a value of a simulation's value store, whose queue already holds a write until the next step: `EventValue` holds `triggered` alone, a trigger written applies at a step's start, and the store ends it at the next (`ValueStore::apply_queued_writes`), so a second trigger with the same content still fires.)*
 
 ### Runtime takes `&mut dyn VariableStore` (not `&dyn ...`)
 

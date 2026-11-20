@@ -39,7 +39,7 @@ pub struct Origins {
     /// anew - is not read again.
     read: BTreeMap<PathBuf, Stamp>,
     /// The files the runtime read with no content hash (a linked asset, a
-    /// path a variable gives), as they were when last looked at: one whose
+    /// path a stored value gives), as they were when last looked at: one whose
     /// stamp moved since is said changed to the runtime, which reads it
     /// again (`246-File Versions.md`).
     followed: BTreeMap<PathBuf, LastSeen>,
@@ -131,7 +131,7 @@ pub struct FoundFile {
 
 /// The files of the project at `folder` to watch: those its scenes came from,
 /// those its assets are, and those the runtime `read` with no content hash -
-/// a path a variable gives.
+/// a path a stored value gives.
 pub fn files_to_watch(
     document: &Document,
     folder: &Path,

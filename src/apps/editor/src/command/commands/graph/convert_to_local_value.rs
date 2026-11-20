@@ -27,7 +27,7 @@ impl Command for ConvertToLocalValue {
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
         match available_node(ctx, self.node) {
-            Ok((_, UiNodeKind::Input(input))) if input.holds_a_default() => Availability::Available,
+            Ok((_, UiNodeKind::Input(input))) if input.takes_a_value() => Availability::Available,
             Ok((_, UiNodeKind::Input(input))) => Availability::Unavailable {
                 reason: format!(
                     "the input '{}' takes a {}, which only a wire gives: it has no value to keep",

@@ -44,7 +44,7 @@ impl Command for SetColumn {
         let column = Column {
             name: self.name,
             kind: self.kind,
-            alpha: ColumnAlpha::of(self.kind, self.alpha),
+            alpha: ColumnAlpha::for_kind(self.kind, self.alpha),
             role: self.role,
             ..column_of(ctx.document, self.scene, &self.column)?.clone()
         };

@@ -4,8 +4,6 @@
 
 - [ ] Variables are split in 3 categories: Custom (created by the user), Exposed (time speed, camera, and other coollab variables that are intended to be modified by the user) and Internal (all the variables of all the nodes, it's messy, there are a ton of them, they don't have a name just a uuid, but if you really want to modify them you can). Right-click on a variable anywhere in the UI -> copy ID (maybe only shown if hidden dev option activated ? or when u start sending osc / midi signals ?)
 
-- [ ] In code, a variable has several parts: name, id, data and metadata. It kinda needs to be split, because in the Player we only care about id and data, whereas in the editor the ui will need name and metadata (but still the runtime only needs id and data (and type? more precisely it only needs to know how to send the data to a shader / lua script (and get it back in the case of lua)))
-- [ ] Metadata should only be accessible on the UI side? (if so, rename as UiMetadata) This would save space on the backend side. But maybe we sometimes need the Metadata? E.g. if we receive a float value from OSC, and enable the option to always force clamp to the Min and Max values set in the UI for the slider. That could be handy if your OSC script doesn't know the Min / Max values, but you still want to make sure you don't go above them. Or for MIDI mapping where the `[0, 1]` range of MIDI is automatically remapped to the Min / Max of the variable
 
 - [ ] Variables should not store the result of intermediate computations of the runtime, only constants set by the user (or by OSC/Midi/etc.). Intermediate computations should be stored in another table of some kind (with the current state of the data, e.g. color space of an image, CPU and / or GPU, etc.)
 
@@ -39,9 +37,6 @@
 
 ## Followups from [53-Variable System Refactor](../../post-mortems/53-Variable%20System%20Refactor.md)
 
-- Variable IDs for ISF INPUTS should use LABEL instead of NAME for nicer OSC names.
-- Handle duplicate variable IDs properly (silently rename with unique suffix).
-- Clear variables when switching shader?
 - Long-term: a "VariableManager" that wraps the Blackboard and handles MIDI + OSC. The Runtime would then only mutate variables when executing scripting nodes ([[Sketch Node]], [[Python]]). Time and Date no longer go through variables (role parameters, `250-Clock Roles.md`), and each `Simulation` now owns its value store, written only through `ValueStore::set` (step 7 of the slots plan): a scripting graph writing a value would go through that same write path.
 
 - [ ] When compiling for standalone exe we can choose to hardcode some variables in the shader code and remove them from the runtime. And the other ones will be left available to be modified by OSC at runtime. Also we should choose if (the Runtime)/(the system next to it) can receive Midi, OSC, etc. There is no need to open a OSC port in projects that don't use it.

@@ -11,8 +11,8 @@ use crate::operations::{
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
 use crate::{
-    EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Origin, Runtime, SceneId,
-    Simulation, StoredRead, ValueKey, roles_only,
+    EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Runtime, SceneId, SetOutcome,
+    Simulation, StoredRead, ValueKey, WriteOrigin, roles_only,
 };
 use slots::prelude::*;
 use slots::{BoundConversion, KindStep, Rounding, WireReading};
@@ -57,6 +57,7 @@ fn render_size_parameter() -> Parameter {
     Parameter {
         data_type: DataType::IMAGE_SIZE,
         role: Some(Role::Inherited(InheritedRole::render_size())),
+        name: None,
     }
 }
 
@@ -245,7 +246,7 @@ fn constant(pool: &mut Pool, value: Value) -> Operand {
 /// [`set`].
 fn stored(pool: &mut Pool, id: &str, data_type: DataType) -> Operand {
     pool.stored_reads.push(declared(id, data_type));
-    Operand::Stored(StoredIndex(pool.stored_reads.len() - 1))
+    Operand::Stored(StoredReadIndex(pool.stored_reads.len() - 1))
 }
 
 /// What a read of the value `id`, of `data_type`, declares: its type's
@@ -272,10 +273,11 @@ fn value_key(id: &str) -> ValueKey {
 
 /// Writes `value` into the value `id` of `simulation`, for its next step.
 fn set(simulation: &mut Simulation, id: &str, value: Value) {
-    simulation
+    let outcome = simulation
         .values_mut()
-        .set(value_key(id), value, Origin::Test)
+        .set(value_key(id), value, WriteOrigin::Test)
         .unwrap();
+    assert_eq!(outcome, SetOutcome::Queued);
 }
 
 /// Every op that ran since the last step began, whatever call it ran in.
@@ -499,8 +501,8 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     assert_eq!(frame(&mut runtime, &mut simulation), []);
 }
 
-/// `0` constant, `1` its size, `2` a color read from a variable at that
-/// size: `1` is warmed and published (`2` depends on the variable, which
+/// `0` constant, `1` its size, `2` a color read from a stored value at that
+/// size: `1` is warmed and published (`2` depends on the stored value, which
 /// `1` does not), `0` is not (its only reader `1` re-runs only when `0`
 /// changes), and `2`, the output, is.
 fn constant_size_variable_color() -> Function {
@@ -1110,7 +1112,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             stored_reads: vec![declared("gain", DataType::NUMBER)],
-            outputs: vec![FunctionOutput::untyped(Operand::Stored(StoredIndex(0)))],
+            outputs: vec![FunctionOutput::untyped(Operand::Stored(StoredReadIndex(0)))],
             states: BTreeMap::new(),
         })
         .unwrap();
@@ -1134,13 +1136,14 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
     let mut state = SimulationState::new();
     let mut values = ValueStore::seeded(loaded.module()).unwrap();
     let set_gain = |values: &mut ValueStore, gain: f64| {
-        values
+        let outcome = values
             .set(
                 value_key("gain"),
                 Value::Number(NumberValue(gain)),
-                Origin::Test,
+                WriteOrigin::Test,
             )
             .unwrap();
+        assert_eq!(outcome, SetOutcome::Queued);
         values.apply_queued_writes();
     };
     let audio = KeyedData {
@@ -1615,13 +1618,13 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
 }
 
 /// An entry parameter playing no inherited role - an input of the root
-/// itself - is asked of its driver by its index, and a role by the role.
+/// itself - is asked of its driver by its name, and a role by the role.
 #[test]
-fn the_driver_gives_the_root_s_own_inputs_by_index() {
+fn the_driver_gives_the_root_s_own_inputs_by_name() {
     let entry = Function {
         operations: vec![flat_color(Operand::Parameter(0), Operand::Parameter(1))],
         parameters: BTreeMap::from([
-            (0, Parameter::new(DataType::of_value(&red()))),
+            (0, Parameter::new(DataType::of_value(&red())).named("color")),
             (1, render_size_parameter()),
         ]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
@@ -1631,7 +1634,7 @@ fn the_driver_gives_the_root_s_own_inputs_by_index() {
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
     let at_size = roles_at(size());
     let arguments = |parameter: EntryParameter<'_>| match parameter {
-        EntryParameter::Input(0) => Ok(green()),
+        EntryParameter::Input("color") => Ok(green()),
         parameter => at_size(parameter),
     };
     runtime

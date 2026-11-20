@@ -41,7 +41,7 @@ impl EditorState {
             }
             let others_miss_it = missing_for
                 .is_some_and(|missing| missing.keys().any(|machine| *machine != me.machine_id));
-            let linked_here = linked_on.as_deref() == Some(me.machine_id.as_str());
+            let linked_here = *linked_on == me.machine_id;
             if others_miss_it && linked_here && !misses_it && !self.failed_copies_in.contains(id) {
                 copies.push(*id);
             }

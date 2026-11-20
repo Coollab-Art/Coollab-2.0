@@ -133,31 +133,29 @@ fn output_part(archetype: Archetype) -> ArchetypePart {
     }
 }
 
-/// The slot an ISF input declares, carrying its label, its default, its
-/// identity and how it is edited (its range, its options). Audio inputs
+/// The slot an ISF input declares, carrying its label, its default and how
+/// it is edited (its range, its options). Audio inputs
 /// declare none: they become `DtnAudioInput`s.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
 ) -> Result<Option<InputSlot>> {
-    let (slot_type, accepts, default, identity, editing_spec) = match &input.input_type {
+    let (slot_type, accepts, default, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
         isf::InputType::Image {} => (
             SimpleType::IMAGE,
             image_accepts(),
             None,
-            None,
             EditingSpec::default(),
         ),
         input_type => {
             let encoding = value_encoding(input_type)?;
-            let (default, identity, editing_spec) = value_input_of_type(input_type)?;
+            let (default, editing_spec) = value_input_of_type(input_type)?;
             (
                 SimpleType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
                 Some(default),
-                identity,
                 editing_spec,
             )
         }
@@ -178,7 +176,6 @@ fn input_slot(
         label: Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone())),
         description: None,
         default,
-        identity,
         editing_spec,
     }))
 }
@@ -345,11 +342,11 @@ mod tests {
         assert_eq!(options, ["soft_light", "soft_light_2"]);
     }
 
-    /// An input's DEFAULT and IDENTITY are its semantics, its MIN and MAX
+    /// An input's DEFAULT is its semantics, its MIN and MAX
     /// only where a slider spans, a long's LABELS its dropdown; an image has
     /// no default, only a wire feeds it.
     #[test]
-    fn an_input_s_default_and_identity_stand_apart_from_how_it_is_edited() {
+    fn an_input_s_default_stands_apart_from_how_it_is_edited() {
         use slots::ValueRange;
         use slots::prelude::{EnumValue, NumberValue, Value};
         let (interface, _) = interface(
@@ -362,7 +359,6 @@ mod tests {
             panic!("four inputs and the render size");
         };
         assert_eq!(amount.default, Some(Value::Number(NumberValue(0.25))));
-        assert_eq!(amount.identity, Some(Value::Number(NumberValue(0.0))));
         assert_eq!(
             amount.editing_spec.soft_range,
             Some(ValueRange::new(-1.0, 2.0))

@@ -28,26 +28,29 @@ pub struct InputSlotContract {
     /// accept what they list; the others take what arrives. See [`BoundTypes`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generic: bool,
-    #[serde(default, skip_serializing_if = "Wiring::is_pin")]
-    pub wiring: Wiring,
+    #[serde(default, skip_serializing_if = "Feeding::takes_a_wire")]
+    pub feeding: Feeding,
     pub content: InputContent,
 }
 
-/// Whether a wire may feed an input.
+/// What may feed an input.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
-pub enum Wiring {
-    /// A pin a wire plugs into, or else a value set on it.
+pub enum Feeding {
+    /// A wire, or else a value set on it.
     #[default]
-    Pin,
-    /// No pin: only a value set on it, in the Inspector, feeds it. A wire
-    /// into it is refused (`Interface::placement`, `plug`). A Value UiNode's
-    /// value, an Input UiNode's default.
-    InspectorOnly,
+    WireOrValue,
+    /// Only a value set on it: a wire into it is refused
+    /// (`Interface::placement`, `plug`). A Value UiNode's value, an Input
+    /// UiNode's default.
+    ValueOnly,
 }
 
-impl Wiring {
-    pub fn is_pin(&self) -> bool {
-        matches!(self, Wiring::Pin)
+impl Feeding {
+    pub fn takes_a_wire(&self) -> bool {
+        match self {
+            Feeding::WireOrValue => true,
+            Feeding::ValueOnly => false,
+        }
     }
 }
 
@@ -198,15 +201,15 @@ impl InputSlotContract {
             used_when: None,
             compile_time: false,
             generic: false,
-            wiring: Wiring::Pin,
+            feeding: Feeding::WireOrValue,
             content,
         }
     }
 
-    /// Fed by no wire, only by a value set on it ([`Wiring::InspectorOnly`]).
-    pub fn inspector_only(self) -> Self {
+    /// Fed by no wire, only by a value set on it ([`Feeding::ValueOnly`]).
+    pub fn value_only(self) -> Self {
         Self {
-            wiring: Wiring::InspectorOnly,
+            feeding: Feeding::ValueOnly,
             ..self
         }
     }

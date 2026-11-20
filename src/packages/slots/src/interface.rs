@@ -18,10 +18,6 @@ pub struct InputSlot {
     /// Not in its contract: a value a UI sets, read from the value store, so
     /// changing it recompiles nothing.
     pub default: Option<Value>,
-    /// The value at which it leaves what it acts on unchanged (ISF's
-    /// `IDENTITY`): an effect's strength at 0. Unread yet: what a bypass or
-    /// a fade between scenes will set it to.
-    pub identity: Option<Value>,
     pub editing_spec: EditingSpec,
 }
 
@@ -51,7 +47,6 @@ impl InputSlot {
             label: None,
             description: None,
             default: None,
-            identity: None,
             editing_spec: EditingSpec::default(),
         }
     }
@@ -64,11 +59,6 @@ impl InputSlot {
             editing_spec,
             ..self
         }
-    }
-
-    /// Whether a wire may feed it ([`crate::Wiring`]).
-    pub fn takes_a_wire(&self) -> bool {
-        self.contract.wiring.is_pin()
     }
 
     /// Falls back to the id.

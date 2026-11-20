@@ -507,10 +507,8 @@ impl EditorState {
         if ctx.recompile_requested {
             *last_compiled = None;
         }
-        if ctx.restart_requested
-            && let Err(error) = self.gpu_lane.restart_preview()
-        {
-            errors.report(error.context("restarting the preview"), None);
+        if ctx.restart_requested {
+            self.gpu_lane.restart_preview();
         }
     }
 

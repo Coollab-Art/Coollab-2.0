@@ -307,12 +307,14 @@ impl Codegen<'_> {
     /// `role`, a Bundle's parts each playing its own member's role
     /// (`SlotType::leaf_roles`), so a driver answers a role played by a
     /// member. A Bundle playing an inherited role itself is refused: no driver
-    /// answers a whole Bundle. Errors when two IrNodes read one as two.
+    /// answers a whole Bundle; its parts are named after none of its input.
+    /// Errors when two IrNodes read one as two.
     pub(crate) fn lower_parameter(
         &mut self,
         position: usize,
         data_type: &DataType,
         role: Option<&Role>,
+        name: Option<&str>,
     ) -> Result<GeneratedNode> {
         let first = self
             .parameter_parts
@@ -321,7 +323,7 @@ impl Codegen<'_> {
             .start;
         if !matches!(data_type, DataType::Slot(SlotType::Bundle { .. })) {
             return Ok(GeneratedNode::Operand(
-                self.parameter(first, data_type, role)?,
+                self.parameter(first, data_type, role, name)?,
             ));
         }
         if let Some(role) = role.filter(|role| role.is_inherited()) {
@@ -337,28 +339,43 @@ impl Codegen<'_> {
             .iter()
             .zip(&roles)
             .enumerate()
-            .map(|(offset, (part, role))| self.parameter(first + offset, part, role.as_ref()))
+            .map(|(offset, (part, role))| self.parameter(first + offset, part, role.as_ref(), None))
             .collect::<Result<Vec<_>>>()?;
         Ok(GeneratedNode::Parts(parts.into()))
     }
 
     /// The function's parameter `index`, which the caller passes as a
-    /// `data_type`, playing `role`. Errors when two IrNodes read it as two.
+    /// `data_type`, playing `role`, reading the input `name`. Errors when two
+    /// IrNodes read it as two types or roles. Two names are no conflict: the
+    /// first stays.
+    // TODO(Compiler) a nested graph's unplugged positional parameter reads
+    // the unit's of its index under its own name (`expand_children`).
     fn parameter(
         &mut self,
         index: usize,
         data_type: &DataType,
         role: Option<&Role>,
+        name: Option<&str>,
     ) -> Result<Operand> {
         let read = Parameter {
             data_type: data_type.clone(),
             role: role.cloned(),
+            name: name.map(str::to_owned),
         };
-        match self.out.parameters.get(&index) {
-            Some(declared) if *declared != read => Err(internal_error!(
-                "the parameter {index} is read as {declared:?} and as {read:?}"
-            )),
-            Some(_) => Ok(Operand::Parameter(index)),
+        match self.out.parameters.get_mut(&index) {
+            Some(declared)
+                if declared.data_type != read.data_type || declared.role != read.role =>
+            {
+                Err(internal_error!(
+                    "the parameter {index} is read as {declared:?} and as {read:?}"
+                ))
+            }
+            Some(declared) => {
+                if declared.name.is_none() {
+                    declared.name = read.name;
+                }
+                Ok(Operand::Parameter(index))
+            }
             None => {
                 self.out.parameters.insert(index, read);
                 Ok(Operand::Parameter(index))

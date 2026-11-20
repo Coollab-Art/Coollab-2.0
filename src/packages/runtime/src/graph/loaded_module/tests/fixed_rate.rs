@@ -18,6 +18,7 @@ fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
     let clock_parameter = |role: ClockRole| Parameter {
         data_type: DataType::Slot(SlotType::single(role.type_kind())),
         role: Some(Role::Inherited(InheritedRole::Clock(role))),
+        name: None,
     };
     let mut pool = Pool::default();
     let entry = Function {

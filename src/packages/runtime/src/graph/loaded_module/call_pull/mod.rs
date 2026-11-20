@@ -75,7 +75,7 @@ pub(super) struct CallPull<'a> {
     /// state to write - its own or a call's it decided.
     has_work_of_its_own: bool,
     /// The keys of what the call depends on this pull (`read_leaf_keys`):
-    /// `None` when one could not be read, as a variable gone - which then
+    /// `None` when one could not be read, as a stored value gone - which then
     /// fails the op reading it, and the pull.
     leaf_keys: Option<Vec<Key>>,
     /// Which of `leaf_keys` moved since the last step (`find_moved_leaves`).

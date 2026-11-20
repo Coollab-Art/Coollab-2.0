@@ -47,10 +47,8 @@ pub enum AssetFile {
     Linked {
         relative: PathBuf,
         absolute: PathBuf,
-        /// The machine's id; `None` for a link of a project from before
-        /// machines were recorded.
-        #[serde(default)]
-        linked_on: Option<String>,
+        /// The machine's id.
+        linked_on: String,
     },
 }
 
@@ -75,7 +73,7 @@ impl AssetFile {
             relative: pathdiff::diff_paths(path, project_folder).unwrap_or_else(|| path.to_owned()),
             absolute: std::path::absolute(path)
                 .with_context(|| format!("could not resolve '{}'", path.display()))?,
-            linked_on: Some(machine_id.to_owned()),
+            linked_on: machine_id.to_owned(),
         })
     }
 

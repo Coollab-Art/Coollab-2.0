@@ -5,15 +5,12 @@
 //! into, which holds one. A wire is a map of its source - a UiNode and its
 //! output, each its own key - and, created with it, a map of the conversion
 //! chosen on it, a key per part, so a peer changing its source and another
-//! its conversion both keep theirs; one written before conversions existed
-//! is a plain value of its source, made a map once edited. A UiNode is a map
+//! its conversion both keep theirs. A UiNode is a map
 //! of what it is, its position and, created with it, a map of its pin
 //! values and one of its split pins, keyed by `PinAddress::key`. What it is
 //! (`UiNodeKind`) is a map of its variant's name, under `kind`, and of each
 //! of the variant's fields, which an edit writes only when they change, so
-//! two peers editing two fields of one UiNode both keep theirs; one written
-//! before kinds were maps is the kind as one value, made a map once edited.
-//! A format
+//! two peers editing two fields of one UiNode both keep theirs. A format
 //! scene holds its source, with its files located at assets, as one value,
 //! which an update replaces whole. An authored table holds a map of its
 //! columns keyed by id - each a map of its name, kind, alpha, role and rank -
@@ -77,10 +74,9 @@ const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
-/// What a UiNode is (`UiNodeKind`): keyed by the name it had first, which
-/// saved documents hold. `StoredNode`'s serde rename spells it again: serde
-/// takes no const.
-const NODE_KIND: &str = "authored";
+/// What a UiNode is (`UiNodeKind`): `StoredNode`'s field of that name, which
+/// serde reads by it.
+const NODE_KIND: &str = "kind";
 /// The key of the name of a `NODE_KIND` map's variant (`Scene`, `Input`).
 const KIND_VARIANT: &str = "kind";
 const POS: &str = "pos";
@@ -221,8 +217,8 @@ pub(super) fn set_follows_origin(doc: &LoroDoc, id: SceneId, follows: bool) -> R
 
 /// Puts the scene under exactly `tags`.
 pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> Result<()> {
-    // A scene from before tags existed has none yet.
-    let map = child_map_or_inserted(&scene(doc, id)?, TAGS)?;
+    let map = child_map(&scene(doc, id)?, TAGS)
+        .with_internal_context(|| format!("scene {id} in the document has no tags"))?;
     for key in map.keys().map(|key| key.to_string()).collect::<Vec<_>>() {
         if !tags.contains(&key) {
             map.delete(&key).internal_context("could not tag a scene")?;
@@ -315,7 +311,6 @@ pub(super) fn field_at(path: &[Index]) -> Field {
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
-        [SCENES, _, NODES, node, NODE_KIND] => node.parse().ok().map(Field::WholeNodeKind),
         [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()

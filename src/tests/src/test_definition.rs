@@ -14,7 +14,7 @@ use std::time::Duration;
 use utils::{ImageSize, ResultExt, number_of_digits, user_error};
 
 /// What a test's graph produces, and so what its reference file is. Not declared
-/// by the test: it is read off the root node's output pin before compiling
+/// by the test: it is read off the root DataNode's output pin before compiling
 /// anything, so the graph is the single source of truth. See
 /// `159-Text Snapshot Tests.md`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -67,7 +67,7 @@ pub struct TestDef {
     /// source is compiled once and its module reused for every variant.
     ///
     /// Every input a variant names must exist in *every* source, which
-    /// `TestInputs::resolve` enforces by erroring on an unknown name: a source
+    /// `TestArguments::resolve` enforces by erroring on an unknown name: a source
     /// ignoring one would render two variants identically while they are
     /// compared against two different references. So that strictness is what
     /// makes a multi-source test coherent, not just a typo catcher
@@ -117,13 +117,13 @@ impl Source {
     }
 }
 
-/// What a test's builder returns, made into its root: a graph test's node,
+/// What a test's builder returns, made into its root: a graph test's DataNode,
 /// a Coollab-format test's project (`coollab_tests::Project`).
 pub trait IntoRoot {
     fn into_root(self) -> Result<Root>;
 }
 
-/// What a source builds: the test's root node, whose signature is the
+/// What a source builds: the test's root DataNode, whose signature is the
 /// test's signature - the runner compiles it as one compilation unit,
 /// exactly like a gated container body - and what the app writes into each
 /// simulation of it.
@@ -164,7 +164,7 @@ pub struct Variant {
     /// slot id: the root's own inputs (an ISF's), and the inherited roles it
     /// reads - `render_size` (`[width, height]`, read through
     /// `render_size()`), `current_date`, even `current_time`, which then holds
-    /// on every frame. See `TestInputs::resolve`.
+    /// on every frame. See `TestArguments::resolve`.
     #[serde(default)]
     pub inputs: BTreeMap<String, serde_json::Value>,
     /// How the driver runs time, and the frames it compares.

@@ -139,8 +139,8 @@ pub enum PinKind {
 }
 
 impl UiNode {
-    /// `id` is what separates two placements of one scene - it becomes the
-    /// instance label, which is the variable-ID scope.
+    /// `id` is what separates two placements of one scene: it keys the
+    /// values of its unwired inputs.
     pub fn new(scenes: &CallableScenes, kind: UiNodeKind, id: NodeId) -> Self {
         let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
         node.refresh_from_scene(scenes, id);
@@ -245,12 +245,18 @@ impl UiNode {
         })
     }
 
+    /// A Value's value or an Input's default: [`Self::unwired_value`] of its
+    /// own input ([`own_value_input`]).
+    pub fn own_value(&self) -> Option<(Cow<'_, Value>, Option<Error>)> {
+        self.unwired_value(&SlotPath::of_slot(coollab_formats::value_input_id()))
+    }
+
     /// What the compiled graph reads for its input `slot` while nothing is
     /// wired into it - the value set on it, or its default - a Value's value
     /// and an Input's default among them; and why a value set no longer
     /// fits, when it does not. `None` where nothing is set: an input only a
     /// wire can feed, a member of a split input.
-    pub fn authored_value(&self, slot: &SlotPath) -> Option<(Cow<'_, Value>, Option<Error>)> {
+    pub fn unwired_value(&self, slot: &SlotPath) -> Option<(Cow<'_, Value>, Option<Error>)> {
         // TODO(Slots) the editor sets no value on a member's pin yet.
         if !slot.member.is_root() {
             return None;
@@ -329,7 +335,7 @@ impl UiNode {
     pub fn input_pins(&self) -> Vec<Pin<InputId>> {
         let slots = self
             .scene_inputs()
-            .filter(|slot| slot.takes_a_wire())
+            .filter(|slot| slot.contract.feeding.takes_a_wire())
             .map(|slot| {
                 let contract = &slot.contract;
                 let slot_type = self
@@ -480,10 +486,17 @@ fn find_pin_type<Id>(pins: Vec<Pin<Id>>, path: &SlotPath) -> Option<SlotType> {
 
 /// A pin is identified by nothing but its name, so its id is a stable hash of
 /// that: reordering a shader's inputs moves no wires, and the hash is FNV-1a,
-/// so it is the same across Rust versions and across a save and a load. Renaming a pin does break its wires - there is no
-/// information to do better with. See `176-ISF Pin Identity.md`.
+/// so it is the same across Rust versions and across a save and a load.
+/// Renaming a pin does break its wires - there is no information to do
+/// better with. See `176-ISF Pin Identity.md`.
 pub fn input_id(name: &str) -> InputId {
     InputId(utils::stable_hash(name))
+}
+
+/// The input holding a Value's value or an Input's default
+/// ([`coollab_formats::VALUE_INPUT`]).
+pub fn own_value_input() -> InputId {
+    input_id(coollab_formats::VALUE_INPUT)
 }
 
 /// An output pin's id, by the same rule as [`input_id`].
@@ -523,7 +536,8 @@ pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
         .map(|output| output_id(output.contract.id.as_str()))
 }
 
-/// Whether `value` is exactly of `pin`'s type: no subtype, no conversion.
+/// Whether `value` is exactly of `pin`'s type ([`DataType::holds`]), as the
+/// value store's entry for it asks.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
-    DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type())
+    DataType::Slot(pin.contract.slot_type()).holds(value)
 }

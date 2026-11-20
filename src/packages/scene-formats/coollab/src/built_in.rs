@@ -547,8 +547,12 @@ mod tests {
             .find(|scene| scene.id == id)
             .unwrap()
             .source();
-        let scene =
-            CallableScene::from_source(SceneId::from_raw(1), id, SceneHashes::same(0), source);
+        let scene = CallableScene::from_source(
+            SceneId::from_raw(1),
+            id,
+            SceneHashes::of_whole_source(0),
+            source,
+        );
         let interface = scene.interface().unwrap().clone();
         let mut graph = DataGraph::new();
         let table = {

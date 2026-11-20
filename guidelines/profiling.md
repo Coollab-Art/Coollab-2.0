@@ -43,7 +43,7 @@ Scopes say which subsystem is slow; a sampling profiler says which function insi
 
 ## Leaks and real-time threads
 
-- **A soak** (a test variant's `soak`, in an `_extras_soak` group) runs thousands of frames with variables, render sizes and restarts changing on a script, and fails when anything the runtime holds peaks higher in its second half than in its first (`src/tests/README.md`).
+- **A soak** (a test variant's `soak`, in an `_extras_soak` group) runs thousands of frames with inputs, render sizes and restarts changing on a script, and fails when anything the runtime holds peaks higher in its second half than in its first (`src/tests/README.md`).
 - **A real-time thread never allocates**: the audio callback (`store_samples`) is tested to make no allocation, counted per thread by `benchmark::allocations_on_this_thread`, which the runtime's unit tests install. Code run by a future real-time thread (an output window's) gets the same test.
 
 ## GPU captures

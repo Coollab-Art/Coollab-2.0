@@ -34,7 +34,9 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
     }
     let row_count = columns.first().map_or(0, BufferData::len);
     if columns.iter().any(|column| column.len() != row_count) {
-        return Err(internal_error!("the columns of a Table have as many rows"));
+        return Err(internal_error!(
+            "the columns of the Table have different row counts"
+        ));
     }
     let rows = (0..row_count)
         .map(|row| {
@@ -58,13 +60,10 @@ fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
             .join(" ")
     };
     Ok(match value {
-        Value::Number(number) => number.0.to_string(),
+        value if let Some(components) = value.float_components() => joined(components),
         Value::Integer(integer) => integer.0.to_string(),
         Value::Bool(bool) => bool_cell_text(bool.0).to_owned(),
         Value::Text(text) => text.0.clone(),
-        Value::Vector2(vector) => joined(&vector.0.to_array()),
-        Value::Vector3(vector) => joined(&vector.0.to_array()),
-        Value::Vector4(vector) => joined(&vector.0.to_array()),
         Value::SdrColor(color) => {
             let color = &color.0;
             let components = [color.r, color.g, color.b, color.a].map(f64::from);

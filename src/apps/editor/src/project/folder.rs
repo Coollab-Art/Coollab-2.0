@@ -47,7 +47,6 @@ pub struct Manifest {
     /// The [`DOCUMENT_FORMAT`] its document was written with. Locked per
     /// project, unlike the app's version: nobody edits it with an older
     /// format meanwhile.
-    #[serde(default = "first_format")]
     pub format: u32,
 }
 
@@ -59,11 +58,6 @@ impl Manifest {
             format: DOCUMENT_FORMAT,
         }
     }
-}
-
-/// What a manifest from before formats were recorded holds.
-fn first_format() -> u32 {
-    1
 }
 
 /// A file of the document, under the project's `.coollab` folder.

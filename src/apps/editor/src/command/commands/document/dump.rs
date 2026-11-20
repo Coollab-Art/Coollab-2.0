@@ -4,12 +4,10 @@ use crate::command::{
 };
 use crate::document::{Document, NodeId, UiNode, UiNodeKind};
 use crate::node_graph::NodeGraphState;
-use coollab_formats::own_value_slot_id;
 use egui_noodle::Node;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
-use slots::SlotPath;
 use utils::Result;
 
 /// The whole document as JSON: every node with its id, the scene it places
@@ -81,7 +79,7 @@ fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
     // A Value's value, an Input's default: the value set on its own input.
     let own_value = || {
         node.payload
-            .authored_value(&SlotPath::of_slot(own_value_slot_id()))
+            .own_value()
             .map(|(value, _)| value.into_owned())
     };
     let payload = match node.payload.kind() {

@@ -9,16 +9,16 @@ use serde::Deserialize;
 use slots::prelude::Value;
 use utils::Result;
 
-/// Set the value of one of a node's value inputs nothing is wired into -
-/// what a widget in the Inspector sends - a Value node's value and an Input
-/// node's default among them (their input `own_value`), which recompiles
+/// Set the value of one of a UiNode's value inputs nothing is wired into -
+/// what a widget in the Inspector sends - a Value UiNode's value and an Input
+/// UiNode's default among them (their input `own_value`), which recompiles
 /// nothing. Consecutive values on the same pin merge into one undo entry,
 /// which `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 pub struct SetPinValue {
     pub node: NodeId,
     /// The input's id, as its scene declares it: `own_value` for a Value
-    /// node's value or an Input node's default.
+    /// UiNode's value or an Input UiNode's default.
     pub pin: String,
     /// `{"Number": 0.5}`, `{"Integer": 2}`, `{"Vector2": [0.1, 0.2]}`... `null`
     /// puts the pin back to its default.

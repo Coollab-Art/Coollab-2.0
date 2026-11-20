@@ -166,7 +166,7 @@ fn require_column_type(kind: TypeKind, alpha: Option<ColumnAlpha>) -> Availabili
             ),
         };
     }
-    if alpha.is_some() && ColumnAlpha::of(kind, alpha).is_none() {
+    if alpha.is_some() && ColumnAlpha::for_kind(kind, alpha).is_none() {
         return Availability::Unavailable {
             reason: format!("a column of {kind:?} has no alpha: leave `alpha` out"),
         };

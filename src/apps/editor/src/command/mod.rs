@@ -408,9 +408,8 @@ pub enum CoalesceKey {
     },
     /// The conversion of the wire into this input.
     WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),
-    /// What a Value or an Input UiNode gives with nothing wired, and how it
-    /// is edited.
-    NodeValue(NodeId),
+    /// How the value of a Value or an Input UiNode is edited.
+    EditingSpec(NodeId),
     /// A cell of a table's rows, its column by id.
     TableCell {
         scene: SceneId,

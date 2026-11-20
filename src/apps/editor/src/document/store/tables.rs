@@ -308,25 +308,3 @@ pub(super) fn authored_table(
             .collect::<Result<_>>()?,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A column written before its alpha was a field of its own still reads,
-    /// as opaque.
-    #[test]
-    fn a_column_written_with_an_older_alpha_field_reads_as_opaque() {
-        let written = serde_json::json!({
-            "name": "tint",
-            "kind": "SdrColor",
-            "with_alpha": true,
-            "role": null,
-            "creation_rank": 0,
-        });
-        let fields: ColumnFields = serde_json::from_value(written).unwrap();
-        let columns = [(ColumnId::from_raw(1).to_string(), fields)].into();
-        let table = authored_table(columns, &[], BTreeMap::new(), &[]).unwrap();
-        assert!(!table.columns[0].column_type().wrappers().with_alpha);
-    }
-}

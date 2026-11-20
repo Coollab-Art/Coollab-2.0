@@ -10,12 +10,12 @@ use super::source::{CompiledSource, ReferenceRole, SourceRun};
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
 use crate::test_definition::{Authored, TestOutput, Variant};
-use crate::test_inputs::TestInputs;
+use crate::test_inputs::TestArguments;
 use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
-use runtime::{Counter, CounterSnapshot, Origin, Runtime, Simulation};
+use runtime::{Counter, CounterSnapshot, Runtime, SetOutcome, Simulation, WriteOrigin};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use strum::IntoEnumIterator;
 use utils::ImageSize;
 use utils::ResultExt;
-use utils::user_error;
+use utils::{internal_error, user_error};
 
 /// Renders every frame of the variant, and returns their results.
 pub(super) fn run_single_variant(
@@ -131,7 +131,7 @@ pub(super) fn run_single_variant(
         }
 
         // Only an image test has a render size. A text or table one has none
-        // at all, and a node that reaches for it is an error rather than
+        // at all, and a DataNode that reaches for it is an error rather than
         // something handed a made-up value.
         let render_size = match output {
             TestOutput::Image => match render_size(config, variant, &read_path) {
@@ -144,7 +144,7 @@ pub(super) fn run_single_variant(
             TestOutput::Text | TestOutput::Table => None,
         };
 
-        let inputs = match TestInputs::resolve(
+        let inputs = match TestArguments::resolve(
             &variant.inputs,
             signature,
             render_size,
@@ -350,10 +350,19 @@ pub(crate) fn instantiate(
         .context("Failed to instantiate")?;
     *simulation.tables_mut() = authored.tables.clone();
     for (key, value) in &authored.values {
-        simulation
+        let outcome = simulation
             .values_mut()
-            .set(key.clone(), value.clone(), Origin::Document)
+            .set(key.clone(), value.clone(), WriteOrigin::Document)
             .with_context(|| format!("writing the value {key}"))?;
+        match outcome {
+            SetOutcome::Queued => {}
+            SetOutcome::TypeChanged => {
+                return Err(internal_error!(
+                    "the value {key} is set to a {}, which its entry does not take",
+                    value.variant_name()
+                ));
+            }
+        }
     }
     Ok(simulation)
 }

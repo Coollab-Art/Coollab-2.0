@@ -21,7 +21,7 @@ use utils::{Error, OptionExt, Result, session_hash};
 /// bound to, so its result, an error included, is cached with it: its
 /// holder makes a new one when the source changes ([`Self::source_hash`]),
 /// which keeps the compiles of the one it replaces when what they depend on
-/// did not change ([`CallableScenes::insert`]).
+/// did not change ([`CallableScenes::insert_keeping_compiles`]).
 #[derive(Clone, Derivative)]
 #[derivative(Debug)]
 pub struct CallableScene {
@@ -56,17 +56,17 @@ type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneHashes {
     /// What its holder makes it again from when that moves.
-    pub derived_from: u64,
+    pub source: u64,
     /// What keys its compile.
-    pub compiled_from: u64,
+    pub compile: u64,
 }
 
 impl SceneHashes {
     /// For a scene whose compile depends on all it is derived from.
-    pub fn same(hash: u64) -> Self {
+    pub fn of_whole_source(hash: u64) -> Self {
         Self {
-            derived_from: hash,
-            compiled_from: hash,
+            source: hash,
+            compile: hash,
         }
     }
 }
@@ -91,7 +91,7 @@ impl CallableScene {
         let source = Arc::new(source);
         let new_callee = move |bound: &BoundSlots| {
             let (source, scene_name) = (source.clone(), scene_name.clone());
-            let key = compile_key(id, hashes.compiled_from, bound);
+            let key = compile_key(id, hashes.compile, bound);
             let bound = Arc::new(bound.clone());
             Callee::new(
                 format!("the scene '{scene_name}'"),
@@ -147,7 +147,7 @@ impl CallableScene {
             name,
             interface: Err(error),
             interface_warnings: Vec::new(),
-            hashes: SceneHashes::same(source_hash),
+            hashes: SceneHashes::of_whole_source(source_hash),
             callees: Arc::default(),
             new_callee: Arc::new(new_callee),
         }
@@ -165,13 +165,13 @@ impl CallableScene {
     /// A hash of what it was derived from, as its holder hashes it: the
     /// holder makes it again when that moves. Compared within a session only.
     pub fn source_hash(&self) -> u64 {
-        self.hashes.derived_from
+        self.hashes.source
     }
 
     /// A hash of what its compile depends on, within what it was derived
     /// from: unchanged by an edit that only its interface reads.
     pub fn compile_hash(&self) -> u64 {
-        self.hashes.compiled_from
+        self.hashes.compile
     }
 
     /// Its interface, or why it does not load.
@@ -220,7 +220,7 @@ impl CallableScene {
 }
 
 /// What a scene's compile is shared under: what it depends on of its
-/// content (`SceneHashes::compiled_from`), and what it is compiled for -
+/// content (`SceneHashes::compile`), and what it is compiled for -
 /// the types it is bound to, and the compile of each function picked for
 /// it. Within a session only: the hash of what is
 /// bound is a `session_hash`.
@@ -254,7 +254,7 @@ impl CallableScenes {
     /// `scene`, in place of the one of its id, whose compiles it keeps when
     /// they depend on the same ([`CallableScene::compile_hash`]): an edit
     /// only its interface reads compiles nothing again.
-    pub fn insert(&mut self, mut scene: CallableScene) {
+    pub fn insert_keeping_compiles(&mut self, mut scene: CallableScene) {
         if let Some(replaced) = self.scenes.get(&scene.id)
             && replaced.compile_hash() == scene.compile_hash()
         {
@@ -428,8 +428,10 @@ mod tests {
     #[test]
     fn two_scenes_of_the_same_content_share_one_compile_in_flight() {
         let source = Counted::default();
-        let first = CallableScene::from_source(ID, "a", SceneHashes::same(7), source.clone());
-        let second = CallableScene::from_source(ID, "a", SceneHashes::same(7), source.clone());
+        let first =
+            CallableScene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let second =
+            CallableScene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
         compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
         assert!(first.callee_for(&BoundSlots::default()).compiled().is_ok());
@@ -465,8 +467,12 @@ mod tests {
             keeps_first_rows: true,
             ..Counted::default()
         };
-        let scene =
-            CallableScene::from_source(ID, "first rows", SceneHashes::same(7), source.clone());
+        let scene = CallableScene::from_source(
+            ID,
+            "first rows",
+            SceneHashes::of_whole_source(7),
+            source.clone(),
+        );
         let interface = scene.interface().unwrap().clone();
         let mut graph = DataGraph::new();
         let tables = [
@@ -531,7 +537,8 @@ mod tests {
             keeps_first_rows: true,
             ..Counted::default()
         };
-        let scene = CallableScene::from_source(ID, "first rows", SceneHashes::same(7), source);
+        let scene =
+            CallableScene::from_source(ID, "first rows", SceneHashes::of_whole_source(7), source);
         let interface = scene.interface().unwrap().clone();
         let bound: Vec<BoundSlots> = (0..=KEPT_CALLEES)
             .map(|index| {
@@ -557,8 +564,10 @@ mod tests {
     #[test]
     fn a_scene_whose_source_moved_compiles_on_its_own() {
         let source = Counted::default();
-        let before = CallableScene::from_source(ID, "a", SceneHashes::same(7), source.clone());
-        let after = CallableScene::from_source(ID, "a", SceneHashes::same(8), source.clone());
+        let before =
+            CallableScene::from_source(ID, "a", SceneHashes::of_whole_source(7), source.clone());
+        let after =
+            CallableScene::from_source(ID, "a", SceneHashes::of_whole_source(8), source.clone());
         compile_both_at_once(&before, &after);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
     }
@@ -568,21 +577,21 @@ mod tests {
     #[test]
     fn a_scene_derived_again_keeps_its_compiles_while_they_depend_on_the_same() {
         let source = Counted::default();
-        let derived = |derived_from, compiled_from| {
+        let derived = |source_hash, compile_hash| {
             let hashes = SceneHashes {
-                derived_from,
-                compiled_from,
+                source: source_hash,
+                compile: compile_hash,
             };
             CallableScene::from_source(ID, "a", hashes, source.clone())
         };
         let callee =
             |scenes: &CallableScenes| scenes.get(ID).unwrap().callee_for(&BoundSlots::default());
         let mut scenes = CallableScenes::new();
-        scenes.insert(derived(1, 1));
+        scenes.insert_keeping_compiles(derived(1, 1));
         let first = callee(&scenes);
-        scenes.insert(derived(2, 1));
+        scenes.insert_keeping_compiles(derived(2, 1));
         assert!(callee(&scenes).is_same(&first));
-        scenes.insert(derived(3, 2));
+        scenes.insert_keeping_compiles(derived(3, 2));
         assert!(!callee(&scenes).is_same(&first));
     }
 }

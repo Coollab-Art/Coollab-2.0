@@ -82,8 +82,8 @@ pub use scene_id::SceneId;
 pub use simulation::{DeviceLost, Simulation};
 pub use tables::{AuthoredTables, ColumnId, TableCells, TableId};
 pub use value_store::{
-    AppliedWrite, BuiltInValue, EntryDeclaration, Origin, SharedValueId, StoredRead, ValueKey,
-    ValueStore,
+    AppliedWrite, BuiltInValue, EntryDeclaration, SetOutcome, SharedValueId, StoredRead, ValueKey,
+    ValueStore, WriteOrigin,
 };
 pub use wall_clock::wall_clock_date;
 

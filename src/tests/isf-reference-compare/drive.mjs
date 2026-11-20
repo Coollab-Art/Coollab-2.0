@@ -16,7 +16,7 @@ const outDir = path.join(here, 'out');
 const WIDTH = 128;
 const HEIGHT = 96;
 const TIMESTEP = 1 / 60;
-const DATE = [2026, 1, 15, 43200]; // matches build_test_blackboard's locked date
+const DATE = [2026, 1, 15, 43200]; // matches TEST_DATE (test_inputs.rs)
 const TEST_IMAGE = path.join(isfRoot, 'isf_test_image.png');
 const END_IMAGE = path.join(here, '..', 'test-images', 'test_pattern_horizontal.png');
 

@@ -7,7 +7,7 @@ use crate::command::commands::graph::AddNode;
 use crate::command::commands::{Placing, preview};
 use crate::document::{NodeId, input_id};
 use crate::test_harness::TestEditor;
-use coollab_formats::OWN_VALUE_SLOT;
+use coollab_formats::VALUE_INPUT;
 use egui::Pos2;
 use egui::accesskit::{Action, ActionData, ActionRequest, Role};
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -73,7 +73,7 @@ fn a_vector_is_edited_component_by_component() {
 
     set_spin_button(&mut editor, 1, 2.5);
     assert_eq!(
-        set_on(&editor, value, OWN_VALUE_SLOT),
+        set_on(&editor, value, VALUE_INPUT),
         Some(Value::Vector3(Vector3Value(
             slots::prelude::glam::DVec3::new(0.0, 2.5, 0.0)
         )))
@@ -88,14 +88,14 @@ fn a_colour_is_edited_in_a_picker() {
     let mut editor = TestEditor::new();
     let value = place_value(&mut editor, "value.color");
     editor.settle();
-    assert_eq!(set_on(&editor, value, OWN_VALUE_SLOT), None);
+    assert_eq!(set_on(&editor, value, VALUE_INPUT), None);
     assert_eq!(spin_buttons(&editor), 0);
 
     editor.ui().get_by_role(Role::ColorWell).click_accesskit();
     editor.settle();
     assert!(spin_buttons(&editor) >= 3, "the picker's channels");
     set_spin_button(&mut editor, 0, 200.0);
-    let Some(Value::Color(color)) = set_on(&editor, value, OWN_VALUE_SLOT) else {
+    let Some(Value::Color(color)) = set_on(&editor, value, VALUE_INPUT) else {
         panic!("a colour is set");
     };
     assert_ne!(color, ColorValue::BLACK);
@@ -116,4 +116,35 @@ fn an_enum_is_picked_in_a_dropdown() {
     };
     assert_eq!(mode.as_str(), Some("Twenty"));
     assert_eq!(mode.as_int(), EnumValue::from_int(20, &[]).as_int());
+}
+
+/// Each drag in the picker is one undo step: releasing it ends the entry its
+/// edits merge into, though the popup stays open.
+#[test]
+fn a_drag_released_in_the_colour_picker_ends_its_undo_step() {
+    let mut editor = TestEditor::new();
+    let value = place_value(&mut editor, "value.color");
+    editor.ui().get_by_role(Role::ColorWell).click_accesskit();
+    editor.settle();
+    set_spin_button(&mut editor, 0, 200.0);
+    let first = set_on(&editor, value, VALUE_INPUT);
+    assert!(first.is_some());
+
+    let channel = editor
+        .ui()
+        .query_all_by_role(Role::SpinButton)
+        .next()
+        .unwrap()
+        .rect()
+        .center();
+    editor.press(channel);
+    editor.release(channel);
+    assert!(spin_buttons(&editor) >= 3, "the picker is still open");
+    set_spin_button(&mut editor, 0, 100.0);
+    assert_ne!(set_on(&editor, value, VALUE_INPUT), first);
+
+    editor
+        .run_command(crate::command::commands::history::Undo)
+        .unwrap();
+    assert_eq!(set_on(&editor, value, VALUE_INPUT), first);
 }

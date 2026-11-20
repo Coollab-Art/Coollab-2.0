@@ -129,7 +129,7 @@ impl DtnSwitcher {
             InputPin::new("transition_duration")
                 .with_description("In seconds")
                 .with_default(Value::Number(NumberValue(0.5)))
-                .with_editing_spec(EditingSpec::ranged(0.0, 10.0))
+                .with_editing_spec(EditingSpec::of_soft_range(0.0, 10.0))
         });
         self.transition = transition.map(|transition| {
             Callee::body(

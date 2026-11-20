@@ -1,6 +1,5 @@
 How we name a node stably enough that things keyed on it survive a recompile and a save/load round-trip. `NodeId` is that identity (`196-Node and Wire Identity.md`): defined in `runtime`, minted only by the editor, and what a placed scene's states are kept under (`229-State Across Recompiles.md`), what the op profiler counts a UiNode's work against, what an error attaches to point at its UiNode, and with its graph scene and slot what keys the value of an input left unwired (`runtime::ValueKey::UnwiredNodeInput`). Labels are display only.
 
-- Pins are identified by a hash of their ISF `NAME` (`176-ISF Pin Identity.md`); user-renamable Graph Input pins will need a minted id under the same opaque `InputId`.
 
 ## Pin identity
 
@@ -8,7 +7,6 @@ The same question one level down, and it already has a consumer: a connection ha
 
 - Connections name the pin by **name** today (`UiConnection.to_input`). An index was rejected outright: adding an input to a node definition shifts every wire after it onto the wrong pin, silently, which corrupts the user's graph rather than failing. See `173-Editor Graph Preview.md`.
 - A name is stable against *inserting* a pin but not against *renaming* one. That costs nothing yet, because for an [[ISF]] the name **is** the identity - it is the GLSL uniform the shader reads, so renaming an input means editing the shader, and there is no rename operation in the UI to break under.
-- It breaks when user-authored Graph Inputs land ([[Pure Node Inputs]]), where a pin is a label the user can rename freely. Then a connection needs a stable per-pin id, minted at authoring time and serialized - minted like `NodeId`, and ideally by the same scheme. Only `UiConnection.to_input` changes.
 
 - The node library now holds a signature per entry, and a project a `CallableScene` per scene it copied (`224-Scenes as Called Functions.md`); `CallableScene::place(label)` stamps an instance's label (see [179-Nodes Library Prototypes](../../post-mortems/179-Nodes%20Library%20Prototypes.md)), a `String` derived from the editor's `NodeId`, a display name only; the identity its states are kept under is `DtnCall::placed_by`.
 - `UiNodeKind` (in `coollab-formats`: what a UiNode is - a scene's call, an Input, an Output) does three jobs at once: authored state in the document, the discriminator the editor's `UiNode` is built from, and what `ui_graph` matches on to build the `DataGraph`. Input and Output became kinds of their own in step 10b of the slots plan (they aren't calls to a scene), so the enum is one type shared by the document and the format rather than two. It still does not scale: every node type that gains structural state adds a variant that the editor, the document and `ui_graph` all match on together. What replaces it? Whoever adds the next variant should read this rather than treating the enum as the intended shape.

@@ -6,7 +6,7 @@
 use super::advance;
 use crate::Result;
 use crate::test_definition::{Soak, Variant};
-use crate::test_inputs::{RootSignature, TestInputs};
+use crate::test_inputs::{RootSignature, TestArguments};
 use runtime::{HeldResources, Runtime, Simulation};
 use utils::{ResultExt, user_error};
 
@@ -26,7 +26,7 @@ pub(super) fn run_soak(
     soaked: &Soaked<'_>,
     current_frame: &mut u32,
     target_frame: u32,
-) -> Result<TestInputs> {
+) -> Result<TestArguments> {
     runtime.set_memory_budget_override(Some(SOAK_CACHE_BUDGET_IN_BYTES));
     let frames = soak_frames(runtime, simulation, soaked, current_frame, target_frame);
     runtime.set_memory_budget_override(None);
@@ -42,7 +42,7 @@ pub(super) struct Soaked<'a> {
     pub(super) variant: &'a Variant,
     pub(super) signature: &'a RootSignature,
     /// The variant's own.
-    pub(super) inputs: &'a TestInputs,
+    pub(super) inputs: &'a TestArguments,
 }
 
 /// The frames of the soak, what the runtime held at each cycle's end, and
@@ -53,7 +53,7 @@ fn soak_frames(
     soaked: &Soaked<'_>,
     current_frame: &mut u32,
     target_frame: u32,
-) -> Result<(Vec<HeldResources>, TestInputs)> {
+) -> Result<(Vec<HeldResources>, TestArguments)> {
     let Soaked {
         soak,
         variant,
@@ -75,7 +75,7 @@ fn soak_frames(
                         .iter()
                         .map(|(name, value)| (name.clone(), value.clone())),
                 );
-                cycled_inputs = TestInputs::resolve(
+                cycled_inputs = TestArguments::resolve(
                     &merged,
                     signature,
                     cycled_inputs.render_size,

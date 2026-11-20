@@ -12,7 +12,7 @@ use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
-    GraphScene, InheritedInputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall,
+    GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, OutputDeclaration, SceneCall,
     UiNodeKind,
 };
 use coollab_scenes::FormatSource;
@@ -42,8 +42,8 @@ pub fn test() -> Result<Project> {
             ui_node("child image", UiNodeKind::Output(image_output()?)),
         ],
         connections: vec![
-            wire(0, OWN_UI_NODE_PIN, 1, "t")?,
-            wire(1, "image", 2, OWN_UI_NODE_PIN)?,
+            wire(0, GRAPH_UI_NODE_PIN, 1, "t")?,
+            wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
         ],
     };
     let root = UiGraph {
@@ -52,7 +52,7 @@ pub fn test() -> Result<Project> {
             ui_node("child", UiNodeKind::Scene(SceneCall::new(CHILD))),
             ui_node("image", UiNodeKind::Output(image_output()?)),
         ],
-        connections: vec![wire(0, "image", 1, OWN_UI_NODE_PIN)?],
+        connections: vec![wire(0, "image", 1, GRAPH_UI_NODE_PIN)?],
     };
     Ok(Project {
         graph: root,
@@ -69,17 +69,17 @@ fn scenes(child: UiGraph) -> Result<CallableScenes> {
         .join("src/coollab_tests/graph/time_from_the_placing_graph/moving_disc.fs");
     let source = FormatSource::read(&path)?;
     let mut scenes = CallableScenes::new();
-    scenes.insert(CallableScene::from_source(
+    scenes.insert_keeping_compiles(CallableScene::from_source(
         MOVING_DISC,
         "moving disc",
-        SceneHashes::same(source.version_hash()),
+        SceneHashes::of_whole_source(source.version_hash()),
         source,
     ));
     let child = GraphScene::new(child, scenes.clone());
-    scenes.insert(CallableScene::from_source(
+    scenes.insert_keeping_compiles(CallableScene::from_source(
         CHILD,
         "child",
-        SceneHashes::same(0),
+        SceneHashes::of_whole_source(0),
         child,
     ));
     Ok(scenes)
@@ -95,6 +95,7 @@ fn image_output() -> Result<OutputDeclaration> {
 
 fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
     UiNode {
+        input_default: None,
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,

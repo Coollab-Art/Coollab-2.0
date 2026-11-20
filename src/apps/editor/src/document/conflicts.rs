@@ -5,7 +5,7 @@
 //! winner (`207-Project Document and Sync.md`). Found here, kept by the
 //! session that saw both sides (`project::Session`).
 
-use super::{Document, Edit, NodeId, PinAddress, SceneId, UiNodeKind, session_name, store};
+use super::{Document, Edit, NodeId, PinAddress, SceneId, session_name, store};
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::event::{Diff, DiffBatch};
@@ -41,8 +41,6 @@ pub struct Conflict {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Field {
     NodePosition(NodeId),
-    /// What the UiNode is, whole: written before kinds were maps.
-    WholeNodeKind(NodeId),
     /// One field of what the UiNode is (`UiNodeKind`), by its key: its
     /// variant (`kind`), what it runs, an Input's label...
     NodeKind(NodeId, String),
@@ -79,10 +77,6 @@ fn edit_setting(
         Field::NodePosition(id) => Edit::MoveNode {
             id: *id,
             to: store::from_loro::<Pos2>(value)?,
-        },
-        Field::WholeNodeKind(id) => Edit::SetKind {
-            id: *id,
-            kind: store::from_loro::<UiNodeKind>(value)?,
         },
         // What the UiNode is now, that field set to `value`.
         Field::NodeKind(id, key) => {

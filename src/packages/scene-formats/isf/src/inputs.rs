@@ -296,47 +296,39 @@ fn add_value_input(
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }
 
-/// What an ISF value input declares: its `DEFAULT`, its `IDENTITY`, and how
-/// it is edited - its `MIN` and `MAX` a soft range, not a domain (the spec
+/// What an ISF value input declares: its `DEFAULT`, and how it is edited -
+/// its `MIN` and `MAX` a soft range, not a domain (the spec
 /// lets a host send a value outside them), a `long`'s VALUES and LABELS a
 /// dropdown. Errors on a malformed `long` (no VALUES, or VALUES/LABELS
 /// lengths disagree). Image/audio variants are handled as texture-producing
 /// DataNodes elsewhere and must not reach here (the caller filters them out).
-pub(super) fn value_input_of_type(
-    input_type: &isf::InputType,
-) -> Result<(Value, Option<Value>, EditingSpec)> {
+// TODO(Scenes) its `IDENTITY` - the value at which it leaves what it acts on
+// unchanged - once a bypass or a fade between scenes reads one.
+pub(super) fn value_input_of_type(input_type: &isf::InputType) -> Result<(Value, EditingSpec)> {
     let color = |[r, g, b, a]: [f64; 4]| ColorValue::new(r as f32, g as f32, b as f32, a as f32);
     let ranged = |min: Option<f64>, max: Option<f64>| match (min, max) {
-        (Some(min), Some(max)) => EditingSpec::ranged(min, max),
-        // A range needs both its ends: one declared alone is left out.
+        (Some(min), Some(max)) => EditingSpec::of_soft_range(min, max),
+        // A range needs both its ends: one declared alone is left out, which
+        // `parse_isf` warns of.
         _ => EditingSpec::default(),
     };
     Ok(match input_type {
         isf::InputType::Float {
-            DEFAULT,
-            IDENTITY,
-            MIN,
-            MAX,
+            DEFAULT, MIN, MAX, ..
         } => (
             Value::Number(NumberValue(DEFAULT.unwrap_or(0.0))),
-            IDENTITY.map(|identity| Value::Number(NumberValue(identity))),
             ranged(*MIN, *MAX),
         ),
-        isf::InputType::Bool { DEFAULT, IDENTITY } => (
+        isf::InputType::Bool { DEFAULT, .. } => (
             Value::Bool(BoolValue(DEFAULT.unwrap_or(false))),
-            IDENTITY.map(|identity| Value::Bool(BoolValue(identity))),
             EditingSpec::default(),
         ),
-        isf::InputType::Event {} => (
-            Value::Event(EventValue::default()),
-            None,
-            EditingSpec::default(),
-        ),
+        isf::InputType::Event {} => (Value::Event(EventValue::default()), EditingSpec::default()),
         isf::InputType::Long {
             DEFAULT,
-            IDENTITY,
             VALUES,
             LABELS,
+            ..
         } => {
             if VALUES.len() != LABELS.len() {
                 return Err(user_error!(
@@ -358,34 +350,23 @@ pub(super) fn value_input_of_type(
                     as_string: label.clone(),
                 })
                 .collect();
-            // ISF DEFAULT/IDENTITY are option *values* (as_int), not positions. See `86-Enum Value Model.md`.
+            // ISF DEFAULT is an option *value* (as_int), not a position. See `86-Enum Value Model.md`.
             let default = match DEFAULT {
                 Some(as_int) => EnumValue::from_int(*as_int, &options),
                 None => EnumValue::from_option(&options[0]), // VALUES is non-empty (checked above)
             };
-            let identity =
-                IDENTITY.map(|as_int| Value::Enum(EnumValue::from_int(as_int, &options)));
-            (
-                Value::Enum(default),
-                identity,
-                EditingSpec::of_options(options),
-            )
+            (Value::Enum(default), EditingSpec::of_options(options))
         }
-        isf::InputType::Color { DEFAULT, IDENTITY } => (
+        isf::InputType::Color { DEFAULT, .. } => (
             Value::Color(DEFAULT.map(color).unwrap_or(ColorValue::BLACK)),
-            IDENTITY.map(|identity| Value::Color(color(identity))),
             EditingSpec::default(),
         ),
         isf::InputType::Point2D {
-            DEFAULT,
-            IDENTITY,
-            MIN,
-            MAX,
+            DEFAULT, MIN, MAX, ..
         } => (
             Value::Vector2(Vector2Value(
                 DEFAULT.map(glam::DVec2::from).unwrap_or(glam::DVec2::ZERO),
             )),
-            IDENTITY.map(|identity| Value::Vector2(Vector2Value(glam::DVec2::from(identity)))),
             // One range for both components, spanning both: an editing
             // spec's soft range applies to each.
             ranged(MIN.map(|[x, y]| x.min(y)), MAX.map(|[x, y]| x.max(y))),

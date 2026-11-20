@@ -16,6 +16,9 @@ pub struct DtnParameterDyn {
     pub index: usize,
     pub data_type: DataType,
     pub role: Option<Role>,
+    /// The input of a graph it reads, which names it to a driver: the root's
+    /// own inputs are given by name (`EntryParameter::Input`).
+    pub name: Option<String>,
 }
 
 impl DtnParameterDyn {
@@ -24,6 +27,7 @@ impl DtnParameterDyn {
             index,
             data_type,
             role: None,
+            name: None,
         }
     }
 

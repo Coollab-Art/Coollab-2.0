@@ -2,7 +2,7 @@
 // TODO(MIDI) moves into the `control` package as its first backend, its
 // mappings owning their ranges (step 8 of the slots plan); no app calls it
 // until then.
-use crate::{Origin, ValueKey, ValueStore};
+use crate::{SetOutcome, ValueKey, ValueStore, WriteOrigin};
 use slots::EditingSpec;
 use slots::prelude::*;
 use std::collections::HashMap;
@@ -117,6 +117,15 @@ pub enum MidiAction {
     /// the input's editing spec when it is learned, so editing that spec
     /// later never moves it (the slots plan's section H2).
     MapContinuous { key: ValueKey, onto: EditingSpec },
+}
+
+impl MidiAction {
+    /// The value it writes.
+    pub fn key(&self) -> &ValueKey {
+        match self {
+            MidiAction::SetValue { key, .. } | MidiAction::MapContinuous { key, .. } => key,
+        }
+    }
 }
 
 pub struct MidiManager {
@@ -254,16 +263,11 @@ impl MidiManager {
     }
 
     pub fn has_mapping_for_value(&self, key: &ValueKey) -> bool {
-        self.mappings.values().any(|action| match action {
-            MidiAction::SetValue { key: mapped, .. }
-            | MidiAction::MapContinuous { key: mapped, .. } => mapped == key,
-        })
+        self.mappings.values().any(|action| action.key() == key)
     }
 
     pub fn value_for_event(&self, event_id: &MidiEventId) -> Option<&ValueKey> {
-        self.mappings.get(event_id).map(|action| match action {
-            MidiAction::SetValue { key, .. } | MidiAction::MapContinuous { key, .. } => key,
-        })
+        self.mappings.get(event_id).map(MidiAction::key)
     }
 
     pub fn port_count(&self) -> usize {
@@ -271,29 +275,33 @@ impl MidiManager {
     }
 }
 
-/// Writes what `action` makes of `event` into `values`. A mapping onto a
-/// value no compiled read declares does nothing.
+/// Writes what `action` makes of `event` into `values`, starting from the
+/// write a previous event of the frame queued. A mapping onto a value no
+/// compiled read declares, or declares of another type, does nothing.
 // TODO(MIDI) such a mapping is broken (its UiNode deleted, its input wired):
 // a state to show, not a silent no-op (the slots plan's section H).
 fn apply_action(action: &MidiAction, event: &MidiEvent, values: &mut ValueStore) -> Result<()> {
-    match action {
+    let (key, value) = match action {
         MidiAction::SetValue { key, value } => {
             if values.declaration(key).is_none() {
                 return Ok(());
             }
-            values.set(key.clone(), value.clone(), Origin::Midi)
+            (key, value.clone())
         }
         MidiAction::MapContinuous { key, onto } => {
             let Some(normalized_value) = event.continuous_value() else {
                 return Ok(());
             };
-            let Some(current) = values.value(key) else {
+            let Some(current) = values.pending_or_current(key) else {
                 return Ok(());
             };
             let mut value = current.clone();
             apply_continuous_value(normalized_value, &mut value, onto)?;
-            values.set(key.clone(), value, Origin::Midi)
+            (key, value)
         }
+    };
+    match values.set(key.clone(), value, WriteOrigin::Midi)? {
+        SetOutcome::Queued | SetOutcome::TypeChanged => Ok(()),
     }
 }
 
@@ -305,27 +313,14 @@ pub fn apply_continuous_value(
     value: &mut Value,
     onto: &EditingSpec,
 ) -> Result<()> {
-    let range = |fallback: (f64, f64)| {
-        onto.soft_range
-            .map_or(fallback, |range| (range.min.0, range.max.0))
-    };
-    let lerp = |(min, max): (f64, f64)| min + normalized_value * (max - min);
+    let range = onto.soft_range_or_fallback(value.kind());
+    if let Some(scalar) = value.scalar_mut() {
+        *scalar = onto.snapped(range.from_unit().applied(normalized_value));
+        return Ok(());
+    }
     match value {
-        Value::Number(NumberValue(scalar))
-        | Value::Normalized(NormalizedValue(scalar))
-        | Value::Angle(AngleValue(scalar))
-        | Value::Phase(PhaseValue(scalar))
-        | Value::Length(LengthValue(scalar))
-        | Value::Rotation2D(Rotation2DValue(scalar))
-        | Value::Frequency(FrequencyValue(scalar))
-        | Value::Depth(DepthValue(scalar))
-        | Value::RelativeDepth(RelativeDepthValue(scalar)) => *scalar = lerp(range((0.0, 1.0))),
-        Value::SignedNormalized(SignedNormalizedValue(scalar)) => {
-            *scalar = lerp(range((-1.0, 1.0)));
-        }
         Value::Integer(IntegerValue(integer)) => {
-            let (min, max) = range((0.0, 10.0));
-            let (min, max) = (min.round() as i64, max.round() as i64);
+            let (min, max) = (range.min.0.round() as i64, range.max.0.round() as i64);
             *integer = utils::lerp_int(normalized_value, min, max).clamp(min, max);
         }
         Value::Bool(BoolValue(checked)) => {
@@ -340,32 +335,10 @@ pub fn apply_continuous_value(
             }
         }
         Value::Event(event) => {
-            event.trigger_on_next_frame();
+            *event = EventValue::triggered_if(true);
         }
-        Value::Vector2(_)
-        | Value::Vector3(_)
-        | Value::Vector4(_)
-        | Value::IntVector2(_)
-        | Value::IntVector3(_)
-        | Value::IntVector4(_)
-        | Value::Matrix3(_)
-        | Value::Matrix4(_)
-        | Value::Color(_)
-        | Value::SdrColor(_)
-        | Value::Position2D(_)
-        | Value::Displacement2D(_)
-        | Value::Direction2D(_)
-        | Value::Size2D(_)
-        | Value::Position3D(_)
-        | Value::Direction3D(_)
-        | Value::TimePoint(_)
-        | Value::Duration(_)
-        | Value::Date(_)
-        | Value::Text(_)
-        | Value::Path(_)
-        | Value::ImageEncoding(_)
-        | Value::ImageSize(_)
-        | Value::RichText(_) => {
+        // Several numbers, or none: a scalar is set above.
+        value => {
             return Err(
                 user_error!("a MIDI fader cannot drive a {} value", value.variant_name())
                     .fix("map the fader to a single number, a Bool, an Enum or an Event instead"),

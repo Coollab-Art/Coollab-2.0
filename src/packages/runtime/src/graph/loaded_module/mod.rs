@@ -229,14 +229,18 @@ impl LoadedModule {
                         data: None,
                     });
                 };
-                let role = parameter.role.as_ref().and_then(Role::inherited);
-                let what = || match role {
-                    Some(role) => format!("the {role}"),
-                    None => format!("the root's input {index}"),
+                let asked = match (parameter.role.as_ref().and_then(Role::inherited), &parameter.name) {
+                    (Some(role), _) => EntryParameter::Role(role),
+                    (None, Some(name)) => EntryParameter::Input(name),
+                    (None, None) => {
+                        return Err(internal_error!(
+                            "the entry function's parameter {index} plays no inherited role and reads no named input, so no driver can give it"
+                        ));
+                    }
                 };
-                let asked = match role {
-                    Some(role) => EntryParameter::Role(role),
-                    None => EntryParameter::Input(index),
+                let what = || match asked {
+                    EntryParameter::Role(role) => format!("the {role}"),
+                    EntryParameter::Input(name) => format!("the root's input '{name}'"),
                 };
                 let value = arguments(asked).with_context(|| format!("giving {}", what()))?;
                 let given = DataType::of_value(&value);

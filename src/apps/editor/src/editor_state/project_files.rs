@@ -59,8 +59,8 @@ impl EditorState {
             self.project_watch = None;
             return;
         };
-        // What the runtime read with no content hash, a variable's path
-        // among them, joins the watch as the graph reads it.
+        // What the runtime read with no content hash, a path a stored value
+        // gives among them, joins the watch as the graph reads it.
         let looked_for_at = WatchLookedForAt {
             folder: project.folder().to_owned(),
             document_revision: self.document.revision(),
@@ -234,7 +234,7 @@ impl EditorState {
             let error = user_error!("the file '{}' is missing", utils::display_filename(&path));
             let linker = match &file.file {
                 AssetFile::Linked {
-                    linked_on: Some(machine_id),
+                    linked_on: machine_id,
                     ..
                 } if *machine_id != self.settings.machine_id => {
                     self.document.person_on(machine_id)

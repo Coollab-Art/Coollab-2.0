@@ -241,7 +241,7 @@ fn a_switchers_selection_survives_an_unrelated_edit() {
 }
 
 /// A recompile keeps the values set, those written since the last step
-/// included, and its first step shows them.
+/// still queued, and its first step shows them.
 #[test]
 fn a_recompile_keeps_the_values() {
     let mut runtime = Runtime::new_headless().unwrap();
@@ -251,7 +251,7 @@ fn a_recompile_keeps_the_values() {
     let mut simulation = runtime.instantiate(switching([red(), green()], 2)).unwrap();
     simulation.take_state_from(previous).unwrap();
     assert_eq!(
-        simulation.values().value(&value_key("active")),
+        simulation.values().pending_or_current(&value_key("active")),
         Some(&Value::Integer(IntegerValue(1)))
     );
     let shown = step_and_render(&mut runtime, &mut simulation);
