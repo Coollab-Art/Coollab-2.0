@@ -7,10 +7,11 @@ use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
 use runtime::operations::is_image_file;
+use runtime::operations::prelude::FilePixels;
 use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
-use slots::{Interface, Produces, SimpleType};
+use slots::{Interface, Produces};
 use std::path::Path;
 use tasks::TaskContext;
 use utils::{Error, Result};
@@ -57,9 +58,13 @@ impl FileFormat for ImageSource<FileOnDisk> {
 
 impl SceneFormat for ImageSource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        // A file's encoding is known only once it is read.
+        // Its kind is its format's; its encoding is known only once it is
+        // read.
         Ok((
-            Interface::image_generator(SimpleType::IMAGE, Produces::AtRuntime)?,
+            Interface::image_generator(
+                pixels_of_format(&self.image.path).image_type(),
+                Produces::AtRuntime,
+            )?,
             Vec::new(),
         ))
     }
@@ -77,9 +82,88 @@ impl SceneFormat for ImageSource<FileOnDisk> {
         let mut load = DtnLoadImage::new();
         load.label = Some(scene_name.to_owned());
         load.content_hash = self.image.content_hash;
+        load.pixels = pixels_of_format(&self.image.path);
         load.path.connect(path);
         let image = graph.add_node(load);
         graph.set_output(image);
         Ok((graph, Vec::new()))
+    }
+}
+
+/// What an image file of `path`'s format holds, without reading it:
+/// `Radiance` in an HDR or EXR file, made to hold it; `Color` in any other, a
+/// float TIFF's past 1.
+fn pixels_of_format(path: &Path) -> FilePixels {
+    match utils::extension_lowercase(path).as_deref() {
+        Some("exr" | "hdr") => FilePixels::Radiance,
+        _ => FilePixels::Color,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slots::{
+        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, InputSlot,
+        InputSlotContract, NormalizedWidth, OutputSlot, OutputSlotContract, Part, SimpleType,
+        SlotId, TypeKind,
+    };
+
+    #[test]
+    fn an_image_file_holds_radiance_only_in_a_format_made_for_it() {
+        for (file, pixels) in [
+            ("sky.exr", FilePixels::Radiance),
+            ("sky.HDR", FilePixels::Radiance),
+            ("photo.png", FilePixels::Color),
+            ("photo.jpeg", FilePixels::Color),
+            ("scan.tiff", FilePixels::Color),
+            ("no_extension", FilePixels::Color),
+        ] {
+            assert_eq!(pixels_of_format(Path::new(file)), pixels, "{file}");
+        }
+    }
+
+    /// What an image file outputs is of its format's kind, which a generic
+    /// "any colour" input wired to it is bound to: a PNG through a blur is
+    /// a `Color`, never `Radiance` the output would tonemap.
+    #[test]
+    fn a_generic_colour_input_wired_to_an_image_file_is_bound_to_its_kind() {
+        let image = InputSlotContract::new(
+            SlotId::new("image").unwrap(),
+            SimpleType::IMAGE,
+            Accepts::Color(ColorAccepts {
+                spaces: Part::List(vec![ColorSpace::Srgb]),
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![
+                    NormalizedWidth::U8,
+                    NormalizedWidth::F16,
+                    NormalizedWidth::F32,
+                ]),
+                range: AcceptedRange::Overshoot,
+                alpha_removal: AlphaRemoval::default(),
+            }),
+        )
+        .generic();
+        let blurred = OutputSlotContract::same_as(SlotId::new("blurred").unwrap(), &image);
+        let blur = Interface {
+            inputs: vec![InputSlot::new(image)],
+            outputs: vec![OutputSlot::new(blurred)],
+            functions: Vec::new(),
+        };
+        let bound_kind = |file: &str| {
+            let source = ImageSource {
+                image: FileOnDisk {
+                    path: file.into(),
+                    content_hash: None,
+                },
+            };
+            let (interface, _) = source.interface().unwrap();
+            let produced = interface.outputs[0].contract.slot_type();
+            let bound_types = blur.bind(|_| Some(produced.clone())).unwrap();
+            let bound = blur.outputs[0].contract.bound_type(&bound_types).unwrap();
+            *bound.as_simple().unwrap().kind()
+        };
+        assert_eq!(bound_kind("photo.png"), TypeKind::Color);
+        assert_eq!(bound_kind("sky.exr"), TypeKind::Radiance);
     }
 }

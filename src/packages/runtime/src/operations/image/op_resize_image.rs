@@ -7,7 +7,7 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpResizeImage {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub target_size: InputPin<DtyImageSize>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,

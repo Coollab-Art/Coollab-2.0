@@ -1,4 +1,4 @@
-use crate::data_graph::DataNode;
+use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
@@ -41,7 +41,14 @@ impl DtnFlatImage {
     }
 }
 
-// TODO(Slots) an `Image` of the encoding's kind, once the IR's image pins
-// carry their element's kind: until then every image is a `DtyImage`, and
-// what reads it checks the kind against the encoding its data carries.
-impl_ir_node!(DtnFlatImage => DtyImage, FlatImage, produces Self::produces);
+/// An image of what its encoding stores.
+impl DynOutputNode for DtnFlatImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(SimpleType::storing(
+            &self.encoding,
+            Shape::Image,
+        )))
+    }
+}
+
+impl_ir_node!(DtnFlatImage => typed, FlatImage, produces Self::produces);

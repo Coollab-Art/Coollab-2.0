@@ -46,7 +46,7 @@ impl TypedDataNode for DtnInitialColorAttachment {
 
         let mut attachment = DtnColorAttachment::new();
         attachment.label = self.label;
-        attachment.image.connect(image);
+        attachment.image.connect(image)?;
         attachment.set_clear_color(clear_color);
         Ok(graph.add_node(attachment))
     }

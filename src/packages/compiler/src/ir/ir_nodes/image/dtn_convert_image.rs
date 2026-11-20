@@ -15,7 +15,7 @@ use slots::{
 #[data_node(no_default)]
 pub struct DtnConvertImage {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only for a conversion that keeps the size.

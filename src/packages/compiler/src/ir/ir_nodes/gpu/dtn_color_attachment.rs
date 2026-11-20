@@ -10,7 +10,7 @@ use slots::Produces;
 #[data_node(op = OpColorAttachment)]
 pub struct DtnColorAttachment {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     /// Absent, the pass loads/preserves the incoming image instead of clearing.
     pub(crate) clear_color: Option<InputPin<DtyColor>>,
 }

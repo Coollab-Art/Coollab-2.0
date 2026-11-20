@@ -8,7 +8,9 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use runtime::operations::prelude::{InterpolationFilter, ResizeBehaviour, ResizePlacement};
+use runtime::operations::prelude::{
+    FilePixels, InterpolationFilter, ResizeBehaviour, ResizePlacement,
+};
 use slots::prelude::*;
 use slots::{Encoding, KindStep, RadianceToColor, SimpleType, WireReading};
 use std::path::Path;
@@ -19,6 +21,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let load_image =
         {
             let mut load_image = DtnLoadImage::new();
+            load_image.pixels = FilePixels::Radiance;
             load_image.path.connect(
                 graph.add_node(DtnConstant::new(PathValue::new(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -38,7 +41,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 filter: InterpolationFilter::Linear,
             },
         );
-        clipped.image.connect(load_image);
+        clipped.image.connect(load_image)?;
         clipped
             .target
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(

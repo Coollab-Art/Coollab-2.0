@@ -9,7 +9,7 @@ use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
-use runtime::operations::prelude::{DtyImage, StateId};
+use runtime::operations::prelude::{DtyColorImage, StateId};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
@@ -54,7 +54,7 @@ fn interface() -> Result<Interface> {
 /// one step back.
 fn scene() -> DataGraph {
     let mut scene = DataGraph::new();
-    let state = StateSpec::<DtyImage>::new(
+    let state = StateSpec::<DtyColorImage>::new(
         StateId(0),
         NonZeroUsize::MIN,
         flat_color_initial(ColorValue::new(1., 0., 1., 1.)),

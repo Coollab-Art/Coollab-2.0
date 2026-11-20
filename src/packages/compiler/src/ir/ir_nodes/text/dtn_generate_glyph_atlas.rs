@@ -26,7 +26,7 @@ impl DtnGenerateGlyphAtlas {
 /// texture and any image DataNode can inspect it.
 #[derive(StaticOutputs)]
 pub struct GlyphAtlasOutputs {
-    pub image: OutputPin<DtyImage>,
+    pub image: OutputPin<DtyColorImage>,
     pub glyph_info: OutputPin<DtyGlyphInfoMap>,
 }
 

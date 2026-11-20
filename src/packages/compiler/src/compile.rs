@@ -5,10 +5,9 @@
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::insert_conversions;
 use crate::ir::{DtnConvertImage, IrGraph, codegen};
-use crate::pin::OutputPin;
+use crate::pin::{OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour,
-    ResizePlacement,
+    DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
 };
 use slots::{BoundConversion, InheritedRole, Shape, SimpleType, SlotType, TypeKind};
 use tasks::TaskContext;
@@ -60,7 +59,7 @@ pub(crate) async fn compile_expanded(
 /// `root`, each image it outputs fitted to the render size, its own inputs
 /// still the first parameters, in order.
 fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
-    let is_image = |data_type: &DataType| data_type.plugs_into(&DataType::IMAGE);
+    let is_image = |data_type: &DataType| connects(data_type, &DataType::ANY_IMAGE);
     let specs = root.output_pin_specs();
     // TODO(Slots) split a Bundle output by member and fit each image.
     if let Some(bundle) = specs
@@ -90,11 +89,7 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Er
                 .and_then(SlotType::as_simple)
                 .map(SimpleType::kind)
                 == Some(&TypeKind::Color);
-            let fitted = fitted_and_encoded(
-                &mut graph,
-                output.try_typed::<DtyImage>()?,
-                is_display_color,
-            )?;
+            let fitted = fitted_and_encoded(&mut graph, output.clone(), is_display_color)?;
             graph.add_output(name, fitted);
         } else {
             graph.add_output(name, output.clone());
@@ -121,9 +116,9 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
 /// reads it by default (`271-Color and Radiance.md`).
 fn fitted_and_encoded(
     graph: &mut DataGraph,
-    image: OutputPin<DtyImage>,
+    image: OutputPin<TypedAtConstruction>,
     is_display_color: bool,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
         .try_typed::<DtyImageEncoding>()?;
@@ -138,9 +133,9 @@ fn fitted_and_encoded(
     if !is_display_color {
         fitted.reading = BoundConversion::tonemap().reading;
     }
-    fitted.image.connect(image);
+    fitted.image.connect(image)?;
     fitted.target.connect(output_encoding);
-    graph.add_node(fitted).try_typed::<DtyImage>()
+    Ok(graph.add_node(fitted))
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired
@@ -158,9 +153,10 @@ pub fn expand(node: Box<dyn ErasedDataNode>) -> Result<IrGraph> {
 /// Verify a gated container's body against the signature the container needs:
 /// its declared input pins are the unit's *parameters* (the container feeds one
 /// per call, so they are legitimately unconnected - anything else unconnected is
-/// a codegen error): `parameters`, then ones playing an inherited role,
-/// which the container forwards. Its outputs are what the container reads
-/// back.
+/// a codegen error): ones `parameters` plug into, then ones playing an
+/// inherited role, which the container forwards. Its outputs are what the
+/// container reads back, each plugging into the one of `outputs` it gives:
+/// an image of `Color` where one of `Radiance` is read.
 pub(crate) fn verify_signature(
     node: &dyn DataNode,
     parameters: &[DataType],
@@ -172,7 +168,14 @@ pub(crate) fn verify_signature(
         .take(parameters.len())
         .map(|pin| pin.data_type())
         .collect();
-    if actual_parameters != parameters {
+    let plug_into = |produced: &[DataType], expected: &[DataType]| {
+        produced.len() == expected.len()
+            && produced
+                .iter()
+                .zip(expected)
+                .all(|(produced, expected)| produced.plugs_into(expected))
+    };
+    if !plug_into(parameters, &actual_parameters) {
         return Err(internal_error!(
             "this container needs a body taking {parameters:?}, but the DataNode it holds takes {actual_parameters:?}"
         ));
@@ -190,7 +193,7 @@ pub(crate) fn verify_signature(
         .iter()
         .map(|spec| spec.data_type.clone())
         .collect();
-    if actual_outputs != outputs {
+    if !plug_into(&actual_outputs, outputs) {
         return Err(internal_error!(
             "this container needs a body returning {outputs:?}, but the node it holds returns {actual_outputs:?}"
         ));
@@ -203,9 +206,9 @@ mod tests {
     use super::*;
     use crate::image::flat_color_image;
     use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage};
-    use crate::pin::{NodeIndex, OutputPinAddress, TypedAtConstruction};
+    use crate::pin::{NodeIndex, OutputPinAddress};
     use crate::test_utils::compile_blocking;
-    use runtime::operations::prelude::{DtyColor, DtyNumber, Operation};
+    use runtime::operations::prelude::{DtyColor, DtyColorImage, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{Bundle, InheritedRole, Member, Role, SlotId};
     use utils::ImageSize;
@@ -334,8 +337,9 @@ mod tests {
     }
 
     /// A container's declared signature is what separates a legitimate
-    /// *parameter* (fed per call) from a wrong body: the parameter list and the
-    /// output list must both match exactly.
+    /// *parameter* (fed per call) from a wrong body: what it passes must plug
+    /// into the parameters, and the outputs into what it reads back - a
+    /// `Color` image where a `Radiance` one is read.
     #[test]
     fn verify_signature_checks_parameters_and_outputs() {
         // A generator: no parameters, one Image out - a switcher scene or a
@@ -353,10 +357,16 @@ mod tests {
         generator.set_output(flat_color);
 
         // Its render size is a role parameter, which its container forwards.
-        assert!(verify_signature(&generator, &[], &[DataType::IMAGE]).is_ok());
+        assert!(verify_signature(&generator, &[], &[DataType::COLOR_IMAGE]).is_ok());
+        assert!(verify_signature(&generator, &[], &[DataType::RADIANCE_IMAGE]).is_ok());
         // Right outputs, but this container feeds a parameter the body doesn't take.
         assert!(
-            verify_signature(&generator, &[DataType::NUMBER_BUFFER], &[DataType::IMAGE]).is_err()
+            verify_signature(
+                &generator,
+                &[DataType::NUMBER_BUFFER],
+                &[DataType::COLOR_IMAGE]
+            )
+            .is_err()
         );
         // Right parameters, wrong output type.
         assert!(verify_signature(&generator, &[], &[DataType::NUMBER_BUFFER]).is_err());
@@ -396,7 +406,7 @@ mod tests {
         let subgraph = parent.add_node(graph).unwrap();
         let output = subgraph.output_pin().unwrap();
         assert_eq!(output.data_type(), DataType::NUMBER);
-        assert!(output.try_typed::<DtyImage>().is_err());
+        assert!(output.try_typed::<DtyColorImage>().is_err());
         assert!(output.try_typed::<DtyNumber>().is_ok());
     }
 }

@@ -1,9 +1,9 @@
-use crate::data_graph::DataNode;
+use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
 use runtime::texture_format_of;
-use slots::{Encoding, Produces};
+use slots::{Encoding, Produces, Shape, SimpleType, SlotType};
 use utils::Result;
 
 /// A texture whose content is undefined, for a pass to write. Codegen grants
@@ -33,4 +33,14 @@ impl DtnUninitializedImage {
     }
 }
 
-impl_ir_node!(DtnUninitializedImage => DtyImage, UninitializedImage, produces Self::produces);
+/// An image of what its encoding stores.
+impl DynOutputNode for DtnUninitializedImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(SimpleType::storing(
+            &self.encoding,
+            Shape::Image,
+        )))
+    }
+}
+
+impl_ir_node!(DtnUninitializedImage => typed, UninitializedImage, produces Self::produces);

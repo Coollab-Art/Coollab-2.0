@@ -13,7 +13,7 @@ use compiler::image::flat_color_initial;
 use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use isf::IsfSource;
-use runtime::operations::prelude::{DtyImage, StateId};
+use runtime::operations::prelude::{DtyColorImage, StateId};
 use scene_format::{CallableScene, SceneHashes, SceneId};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
@@ -36,7 +36,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // Each frame; we only ever read 1 step ago. Transparent before anything
     // was written (frame 0).
-    let state = StateSpec::<DtyImage>::new(
+    let state = StateSpec::<DtyColorImage>::new(
         StateId(0),
         NonZeroUsize::MIN,
         flat_color_initial(ColorValue::TRANSPARENT),

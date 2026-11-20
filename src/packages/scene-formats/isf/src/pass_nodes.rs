@@ -24,7 +24,7 @@ use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::*;
-use slots::{Encoding, FloatWidth, InheritedRole};
+use slots::{Encoding, FloatWidth, InheritedRole, SimpleType};
 use std::collections::{HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
@@ -190,7 +190,7 @@ impl IsfExpansion<'_> {
         // compiler converts (`insert_conversions`).
         let scene_name = self.scene_name;
         for entry in self.shared_image_entries {
-            let mut image_size = DtnImageSize::new(entry.producer);
+            let mut image_size = DtnImageSize::new(entry.producer.clone());
             image_size.label = Some(format!("Size of '{}' ({scene_name})", entry.name));
             let producer = self.graph.add_node(image_size);
             uniforms.add_field(
@@ -238,7 +238,7 @@ impl IsfExpansion<'_> {
         vertex_count: u32,
         named_buffers: &[NamedBuffer],
         shared_ubo: Option<OutputPin<DtyUniformBuffer>>,
-    ) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
+    ) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
         let Self {
             scene_name,
             passes,
@@ -268,7 +268,7 @@ impl IsfExpansion<'_> {
         // (a triangle, or the custom-vertex quad), shared as one `DtnConstant`.
         let vertex_end = graph.add_node(DtnConstant::new(IntegerValue(vertex_count.into())));
         let vertex_shaders = add_vertex_shaders(graph, compiled_passes.vertex, passes.len())?;
-        let mut output: Option<OutputPin<DtyImage>> = None;
+        let mut output: Option<OutputPin<DtyColorImage>> = None;
         for (pass_index, ((pass, fragment_module), (vertex_shader, vertex_reads))) in passes
             .iter()
             .zip(compiled_passes.fragment)
@@ -364,10 +364,7 @@ fn add_shared_bindings(
     for entry in shared_image_entries {
         let sampler = *linear_sampler
             .get_or_insert_with(|| graph.add_node(isf_sampler(SamplerFilter::Linear)));
-        entries.push((
-            texture_binding_name(&entry.name),
-            entry.producer.into_output_pin(),
-        ));
+        entries.push((texture_binding_name(&entry.name), entry.producer.clone()));
         entries.push((sampler_binding_name(&entry.name), sampler.into_output_pin()));
         reads.push((texture_binding_name(&entry.name), entry.accepts.clone()));
     }
@@ -380,10 +377,10 @@ struct NamedBufferReads<'b> {
     /// By buffer name: the pass that last wrote it this frame, or, until one
     /// does, a persistent buffer's last frame. Pointing at the pass's DataNode is
     /// also what orders the passes (`31-Persistent Buffer Multipass Ordering.md`).
-    sources: HashMap<String, OutputPin<DtyImage>>,
+    sources: HashMap<String, OutputPin<DtyColorImage>>,
     /// By size, what a transient buffer no pass wrote yet this frame reads
     /// as, made on first need.
-    unwritten: HashMap<RenderSizeKey, OutputPin<DtyImage>>,
+    unwritten: HashMap<RenderSizeKey, OutputPin<DtyColorImage>>,
 }
 
 /// One named buffer, as the passes read it.
@@ -493,7 +490,7 @@ impl<'b> NamedBufferReads<'b> {
         graph: &mut DataGraph,
         passes: &[isf::Pass],
         pass_index: usize,
-        node: OutputPin<DtyImage>,
+        node: OutputPin<DtyColorImage>,
     ) -> Result<()> {
         let Some(target) = passes.get(pass_index).and_then(|pass| pass.TARGET.as_ref()) else {
             return Ok(());
@@ -587,7 +584,7 @@ fn add_render_pass(
     render_size: OutputPin<DtyImageSize>,
     vertex_end: OutputPin<DtyInteger>,
     bindings: Vec<BindingSlot>,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<DtyColorImage>> {
     let color_attachment = {
         let mut color_attachment =
             DtnInitialColorAttachment::new(encoding_of_format(output_format)?);
@@ -601,12 +598,13 @@ fn add_render_pass(
     render_pass.label = Some(label);
     render_pass.set_vertex_end(vertex_end);
     render_pass.pipeline.connect(pipeline);
-    render_pass.add_color_attachment("color", color_attachment);
+    // An ISF renders `Color`, past 1 in a float pass.
+    render_pass.add_color_attachment("color", color_attachment, SimpleType::COLOR_IMAGE);
     render_pass.add_bindings(bindings)?;
     graph
         .add_node(render_pass)
         .output_pin_named("color")?
-        .try_typed::<DtyImage>()
+        .try_typed::<DtyColorImage>()
 }
 
 /// A sampler filtering both ways with `filter` and never reading the mip chain -

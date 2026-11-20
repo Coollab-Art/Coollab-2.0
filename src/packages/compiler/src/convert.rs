@@ -113,6 +113,6 @@ mod tests {
         let producer = graph
             .add_node(DtnConstant::new(NumberValue(0.0)))
             .into_output_pin();
-        assert!(convert_implicitly(&mut graph, producer, DataType::IMAGE).is_err());
+        assert!(convert_implicitly(&mut graph, producer, DataType::COLOR_IMAGE).is_err());
     }
 }

@@ -25,10 +25,10 @@ use compiler::image::DtnSquareRenderSize;
 use compiler::ir::*;
 use compiler::pin::*;
 use isf::DtnSideBySide;
-use runtime::operations::prelude::{DtyImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
+use runtime::operations::prelude::{DtyColorImage, DtyImageSize, DtyRenderPipeline, ShaderStage};
 use runtime::operations::wgpu;
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{Encoding, SimpleType};
 
 pub fn test_cpu_image() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -67,9 +67,9 @@ const BLUE: ColorValue = ColorValue {
 /// attachment - so the blue background must survive).
 fn blue_beside_triangle_over_it(
     graph: &mut DataGraph,
-    blue: OutputPin<DtyImage>,
+    blue: OutputPin<DtyColorImage>,
     pipeline: OutputPin<DtyRenderPipeline>,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<DtyColorImage>> {
     let triangle_over_blue = {
         let attachment = {
             let mut attachment = DtnColorAttachment::new();
@@ -80,7 +80,7 @@ fn blue_beside_triangle_over_it(
         pass.label = Some("triangle over blue".into());
         pass.pipeline.connect(pipeline);
         pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
-        pass.add_color_attachment("color", attachment);
+        pass.add_color_attachment("color", attachment, SimpleType::COLOR_IMAGE);
         graph.add_node(pass).output_pin_named("color")?
     };
     let mut side_by_side = DtnSideBySide::new();
@@ -94,7 +94,7 @@ fn cleared_to_blue(
     graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     pipeline: OutputPin<DtyRenderPipeline>,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<DtyColorImage>> {
     let attachment = {
         let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
         attachment.size.connect(render_size);
@@ -107,11 +107,11 @@ fn cleared_to_blue(
     pass.label = Some("blue".into());
     pass.pipeline.connect(pipeline);
     pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(0))));
-    pass.add_color_attachment("color", attachment);
+    pass.add_color_attachment("color", attachment, SimpleType::COLOR_IMAGE);
     graph
         .add_node(pass)
         .output_pin_named("color")?
-        .try_typed::<DtyImage>()
+        .try_typed::<DtyColorImage>()
 }
 
 /// A yellow triangle, its positions hardcoded in the vertex shader.

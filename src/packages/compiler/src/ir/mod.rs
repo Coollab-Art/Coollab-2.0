@@ -348,12 +348,52 @@ pub trait IntoIrNode {
 /// A single output may add the encoding it produces, from a method of the
 /// DataNode returning a `slots::Produces`, which the conversion pass reads
 /// along the wires (`encodings::produced_encoding`):
-/// `impl_ir_node!(DtnFlatImage => DtyImage, FlatImage, produces Self::produces);`
+/// `impl_ir_node!(DtnFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);`
 ///
-/// A DataNode whose output *set* varies with its config (`DtnRenderPass`) or whose
-/// output type is only known at runtime (`DtnConvertTo`) hand-writes
-/// these instead. See `108-Pin-Model Overhaul.md`.
+/// A single output typed when the DataNode is built - an image of its input's
+/// kind, of its encoding's - is `typed`, its type the DataNode's
+/// `DynOutputNode::data_type`:
+/// `impl_ir_node!(DtnFlatImage => typed, FlatImage, produces Self::produces);`
+///
+/// The pin type must carry `WithDataType`, so no output is an image of no
+/// kind (`DtyAnyImage`). A DataNode whose output *set* varies with its config
+/// (`DtnRenderPass`) hand-writes these instead. See `108-Pin-Model Overhaul.md`.
 macro_rules! impl_ir_node {
+    ($ty:ident => typed, $variant:ident, produces $produces:path) => {
+        impl_ir_node!(@typed $ty, self => $crate::ir::IrNode::$variant(self), $produces);
+    };
+    (boxed $ty:ident => typed, $variant:ident, produces $produces:path) => {
+        impl_ir_node!(@typed $ty, self => $crate::ir::IrNode::$variant(Box::new(self)), $produces);
+    };
+    ($ty:ident => typed, $variant:ident) => {
+        impl_ir_node!(@typed $ty, self => $crate::ir::IrNode::$variant(self));
+    };
+    (@typed $ty:ident, $self:ident => $into:expr $(, $produces:path)?) => {
+        impl $crate::ir::IntoIrNode for $ty {
+            fn into_node($self) -> $crate::ir::IrNode {
+                $into
+            }
+        }
+        impl $crate::data_graph::TypedDataNode for $ty {
+            type Outputs = $crate::pin::OutputPin<$crate::pin::TypedAtConstruction>;
+            fn expand_into(self, graph: &mut $crate::ir::IrGraph) -> Self::Outputs {
+                graph.add_atomic(self)
+            }
+        }
+        impl $ty {
+            /// The DataNode's single output pin descriptor (feeds `DataNode::output_pin_specs`).
+            pub(crate) fn output_pin_specs_impl(&self) -> Vec<$crate::pin::OutputPinSpec> {
+                let spec = $crate::pin::OutputPinSpec::new(
+                    "output",
+                    $crate::data_graph::DynOutputNode::data_type(self),
+                );
+                $(
+                    let spec = spec.with_produces(vec![(::slots::MemberPath::root(), $produces(self))]);
+                )?
+                vec![spec]
+            }
+        }
+    };
     ($ty:ident => outputs $outputs:ty, $variant:ident) => {
         impl_ir_node!(@multi $ty => $outputs, $variant, self => $crate::ir::IrNode::$variant(self));
     };

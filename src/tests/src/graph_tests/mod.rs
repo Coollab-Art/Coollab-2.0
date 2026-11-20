@@ -27,8 +27,8 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::DtnAllInOneComputePass;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
-use compiler::pin::OutputPin;
-use runtime::operations::prelude::{DtyImage, DtyImageSize};
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use runtime::operations::prelude::DtyImageSize;
 use slots::prelude::*;
 use std::path::{Path, PathBuf};
 use utils::user_error;
@@ -228,7 +228,7 @@ pub(crate) fn horizontal_pattern() -> PathBuf {
 }
 
 /// The image of [`horizontal_pattern`], loaded.
-pub(crate) fn load_horizontal_pattern(graph: &mut DataGraph) -> OutputPin<DtyImage> {
+pub(crate) fn load_horizontal_pattern(graph: &mut DataGraph) -> OutputPin<TypedAtConstruction> {
     let mut image = DtnLoadImage::new();
     image
         .path

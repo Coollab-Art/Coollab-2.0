@@ -11,7 +11,7 @@ use compiler::{
 };
 use runtime::encoding_of_format;
 use runtime::operations::{
-    prelude::{DataType, DtyImage, DtyImageSize},
+    prelude::{DataType, DtyColorImage, DtyImageSize},
     wgpu,
 };
 use slots::prelude::{ColorValue, Vector4Value};
@@ -76,7 +76,7 @@ impl DtnShadertoy {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
@@ -192,10 +192,10 @@ void main()
 }
 
 impl TypedDataNode for DtnShadertoy {
-    type Outputs = Result<OutputPin<DtyImage>>;
+    type Outputs = Result<OutputPin<DtyColorImage>>;
     /// Appends a call of the shader, compiled with the graph: its GLSL
     /// compiles on a slice of the task building it, not here.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let roles = self
             .role_inputs
             .iter()

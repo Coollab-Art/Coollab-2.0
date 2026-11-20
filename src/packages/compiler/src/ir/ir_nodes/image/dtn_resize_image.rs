@@ -1,11 +1,12 @@
-use crate::data_graph::DataNode;
+use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
-use crate::pin::{InputPin, same_as_pin};
+use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth,
-    Part, Produces,
+    Part, Produces, SimpleType, SlotType,
 };
+use utils::Result;
 
 /// Resizes an image to `target_size`, placed and filtered as its pins say; an
 /// image already at that size passes through. It filters linear,
@@ -16,21 +17,23 @@ use slots::{
 #[data_node(no_default)]
 pub struct DtnResizeImage {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub placement: InputPin<DtyResizePlacement>,
     pub filter: InputPin<DtyInterpolationFilter>,
     pub target_size: InputPin<DtyImageSize>,
+    /// What it resizes is an image of, and so what it outputs.
+    #[data_node(ir_only)]
+    image_type: SimpleType,
 }
 
 impl DtnResizeImage {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl Default for DtnResizeImage {
-    fn default() -> Self {
-        let mut node = dtn_resize_image_with_pins!({ label: None });
+    /// Resizes what `image` outputs, its output an image of the same type.
+    pub fn new(image: impl IntoOutputPin) -> Result<Self> {
+        let image = image.into_output_pin();
+        let mut node = dtn_resize_image_with_pins!({
+            label: None,
+            image_type: image_type_of(&image)?,
+        });
         node.image = node.image.with_accepts(Accepts::Color(ColorAccepts {
             spaces: Part::List(vec![ColorSpace::LinearSrgb]),
             alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
@@ -38,7 +41,8 @@ impl Default for DtnResizeImage {
             range: AcceptedRange::Overshoot,
             alpha_removal: AlphaRemoval::default(),
         }));
-        node
+        node.image.connect(image)?;
+        Ok(node)
     }
 }
 
@@ -50,4 +54,10 @@ impl DtnResizeImage {
     }
 }
 
-impl_ir_node!(boxed DtnResizeImage => DtyImage, ResizeImage, produces Self::produces);
+impl DynOutputNode for DtnResizeImage {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(self.image_type.clone()))
+    }
+}
+
+impl_ir_node!(boxed DtnResizeImage => typed, ResizeImage, produces Self::produces);

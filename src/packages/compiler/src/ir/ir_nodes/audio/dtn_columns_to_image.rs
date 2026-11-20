@@ -69,4 +69,4 @@ impl DtnColumnsToImage {
     }
 }
 
-impl_ir_node!(DtnColumnsToImage => DtyImage, ColumnsToImage, produces Self::produces);
+impl_ir_node!(DtnColumnsToImage => DtyNumberImage, ColumnsToImage, produces Self::produces);

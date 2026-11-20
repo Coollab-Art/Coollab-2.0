@@ -35,8 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     );
 
     let resize_image = {
-        let mut resize = DtnResizeImage::new();
-        resize.image.connect(load_image);
+        let mut resize = DtnResizeImage::new(load_image)?;
         resize.placement.connect(placement);
         resize.filter.connect(filter);
         resize.target_size.connect(graph.render_size());

@@ -527,7 +527,7 @@ void main() { gl_FragColor = vec4(0.0); }
         assert_eq!(ids, vec!["input_image", "render_size"]);
         assert_eq!(
             Some(&inputs[0].contract.slot_type()),
-            DataType::IMAGE.as_slot()
+            DataType::COLOR_IMAGE.as_slot()
         );
     }
 

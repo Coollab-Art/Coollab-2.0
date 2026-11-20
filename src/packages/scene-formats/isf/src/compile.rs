@@ -173,7 +173,7 @@ pub(super) struct NamedBuffer {
     pub name: String,
     pub format: wgpu::TextureFormat,
     /// The state keeping its last frame; `None` for a transient buffer.
-    pub persistent_state: Option<StateSpec<DtyImage>>,
+    pub persistent_state: Option<StateSpec<DtyColorImage>>,
     /// Its size, as the last pass rendering into it says: what its persistent
     /// state keeps, and what the shader's size field reads.
     pub size: RenderSizeKey,
@@ -192,7 +192,7 @@ impl NamedBuffer {
 /// what `accepts` lists.
 pub(super) struct SharedImageEntry {
     pub name: String,
-    pub producer: OutputPin<DtyImage>,
+    pub producer: OutputPin<TypedAtConstruction>,
     pub accepts: Accepts,
 }
 
@@ -311,7 +311,7 @@ pub(crate) async fn add_isf_nodes(
     files: &BTreeMap<String, FileOnDisk>,
     scene_name: &str,
     parameters: &IsfParameters,
-) -> Result<(OutputPin<DtyImage>, Vec<Error>)> {
+) -> Result<(OutputPin<DtyColorImage>, Vec<Error>)> {
     // The image-dependent passes (image-call expansion, sampler aliasing) run
     // in `ShaderCodeBuilder::build`, once the image names are known.
     let ParsedStages {

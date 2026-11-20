@@ -1,6 +1,6 @@
 use crate::jobs::{Job, JobLane, Placeholder};
 use crate::prelude::*;
-use slots::{CoordinateSpace, DirectionStorage};
+use slots::{CoordinateSpace, DirectionStorage, Shape, SimpleType};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDecodeImage {
@@ -11,12 +11,16 @@ pub struct OpDecodeImage {
 
 /// What an image file's pixels are, which the file does not say: its
 /// decoder gives them the type its reader knows them to be (a glTF material
-/// knows its normal map). Their width follows the file's bit depth.
+/// knows its normal map, an image file's scene its format). Their width
+/// follows the file's bit depth; whatever it is, they are decoded as the
+/// type declared.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum FilePixels {
-    /// A colour: sRGB, or linear light in an HDR file.
+    /// A `Color`: sRGB, or linear past 1 in a float file.
     #[default]
     Color,
+    /// Relative to the reference white, linear: an HDR or EXR file.
+    Radiance,
     /// Directions in `space`, mapped into [0, 1] (`v * 0.5 + 0.5`): a normal
     /// map.
     MappedDirections(CoordinateSpace),
@@ -46,17 +50,23 @@ impl FilePixels {
             FileDepth::Float => FloatWidth::F32,
         };
         match self {
-            // An HDR file holds linear light, relative to the reference
-            // white.
-            FilePixels::Color if depth == FileDepth::Float => Encoding::Radiance {
-                width: FloatWidth::F32,
-                unit: RadianceUnit::Relative,
+            // A float file holds linear values, which may go past 1.
+            FilePixels::Color if depth == FileDepth::Float => Encoding::Color {
+                storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+                space: ColorSpace::LinearSrgb,
                 alpha: AlphaEncoding::Straight,
             },
             // In range even as floats: a 16-bit file holds [0, 1].
             FilePixels::Color => Encoding::Color {
                 storage: ColorStorage::new(normalized_width, ColorRange::InRange),
                 space: ColorSpace::Srgb,
+                alpha: AlphaEncoding::Straight,
+            },
+            // Linear, relative to the reference white: an 8 or 16-bit file
+            // decoded into it from sRGB (`as_declared`).
+            FilePixels::Radiance => Encoding::Radiance {
+                width: float_width,
+                unit: RadianceUnit::Relative,
                 alpha: AlphaEncoding::Straight,
             },
             FilePixels::MappedDirections(space) => Encoding::Direction3D {
@@ -68,13 +78,45 @@ impl FilePixels {
         }
     }
 
+    /// The type of an image of these pixels: what a file's decoder
+    /// outputs, of whatever depth.
+    pub fn image_type(self) -> SimpleType {
+        SimpleType::storing(&self.encoding(FileDepth::Bits8), Shape::Image)
+    }
+
     /// What stands in for these pixels while the file is decoded.
     fn placeholder(self) -> Placeholder {
         match self {
             FilePixels::Color => Placeholder::TransparentImage,
-            FilePixels::MappedDirections(_) | FilePixels::Normalized | FilePixels::Vector4 => {
-                Placeholder::BlankImage(self.encoding(FileDepth::Bits8))
+            FilePixels::Radiance
+            | FilePixels::MappedDirections(_)
+            | FilePixels::Normalized
+            | FilePixels::Vector4 => Placeholder::BlankImage(self.encoding(FileDepth::Bits8)),
+        }
+    }
+
+    /// `image`, of `depth`, as these pixels hold it: an 8 or 16-bit file read
+    /// as `Radiance` decoded from sRGB into linear floats, which is what
+    /// `encoding` says it holds. Any other as it is: its upload narrows it.
+    fn as_declared(self, image: image::DynamicImage, depth: FileDepth) -> image::DynamicImage {
+        match (self, depth) {
+            (FilePixels::Radiance, FileDepth::Bits8 | FileDepth::Bits16) => {
+                let mut linear = image.into_rgba32f();
+                for pixel in linear.pixels_mut() {
+                    for channel in &mut pixel.0[..3] {
+                        *channel = ColorSpace::Srgb.channel_to_linear(*channel);
+                    }
+                }
+                image::DynamicImage::ImageRgba32F(linear)
             }
+            (
+                FilePixels::Radiance
+                | FilePixels::Color
+                | FilePixels::MappedDirections(_)
+                | FilePixels::Normalized
+                | FilePixels::Vector4,
+                _,
+            ) => image,
         }
     }
 }
@@ -146,7 +188,51 @@ fn decode(bytes: &[u8], pixels: FilePixels, key: Key) -> Result<ImageData> {
     };
     Ok(ImageData::from_cpu(
         key,
-        CpuImage(Arc::new(image)),
+        CpuImage(Arc::new(pixels.as_declared(image, depth))),
         pixels.encoding(depth),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{DynamicImage, ImageFormat, Rgba, Rgba32FImage, RgbaImage};
+    use slots::TypeKind;
+
+    fn encoded(image: DynamicImage, format: ImageFormat) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image.write_to(&mut bytes, format).unwrap();
+        bytes.into_inner()
+    }
+
+    /// A float file read as a `Color` keeps what it holds past 1, a `Color`
+    /// still, never `Radiance`.
+    #[test]
+    fn a_float_file_read_as_a_color_keeps_its_overshoot() {
+        let float =
+            DynamicImage::ImageRgba32F(Rgba32FImage::from_pixel(1, 1, Rgba([2., 0.5, 0., 1.])));
+        let image = decode(
+            &encoded(float, ImageFormat::OpenExr),
+            FilePixels::Color,
+            Key::of(&()),
+        )
+        .unwrap();
+        assert_eq!(image.encoding().kind(), TypeKind::Color);
+        assert!(!image.encoding().is_in_range());
+    }
+
+    /// An 8-bit file read as `Radiance` is: linear, its sRGB decoded.
+    #[test]
+    fn an_8_bit_file_read_as_radiance_is_decoded_into_linear() {
+        let srgb = DynamicImage::ImageRgba8(RgbaImage::from_pixel(1, 1, Rgba([188, 0, 255, 255])));
+        let depth = FileDepth::Bits8;
+        assert_eq!(
+            FilePixels::Radiance.encoding(depth).kind(),
+            TypeKind::Radiance
+        );
+        let linear = FilePixels::Radiance.as_declared(srgb, depth).into_rgba32f();
+        let [red, green, blue, alpha] = linear.get_pixel(0, 0).0;
+        assert!((red - 0.5).abs() < 0.01, "{red}");
+        assert_eq!((green, blue, alpha), (0., 1., 1.));
+    }
 }

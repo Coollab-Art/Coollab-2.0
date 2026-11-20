@@ -121,17 +121,29 @@ impl TypedDataNode for DtnAllInOneComputePass {
         let label_prefix = self.label.as_deref().unwrap_or("Compute Pass").to_owned();
 
         let fresh_targets = self.plug_unwired_written_bindings(graph)?;
+        let written_types: Vec<(String, DataType)> = self
+            .interface
+            .written_bindings()
+            .iter()
+            .map(|written| (written.name.clone(), written.data_type.clone()))
+            .collect();
         // The bindings come out in reflection order, as `written_bindings()`
         // does, so the atomic's outputs - its written bindings in the order it
-        // binds them - are this DataNode's `output_pin_specs` by construction.
+        // binds them, each of its written type - are this DataNode's
+        // `output_pin_specs` by construction.
         let (layouts, mut bindings) =
             self.interface
                 .add_to_graph(graph, self.inputs, &label_prefix)?;
-        // A fresh target's content is dead: a shared one is replaced, never
-        // copied.
         for binding in &mut bindings {
+            // A fresh target's content is dead: a shared one is replaced,
+            // never copied.
             if fresh_targets.contains(&binding.name) {
                 binding.access = BindingAccess::Write(WriteMode::Overwrite);
+            }
+            if let Some((_, written_type)) =
+                written_types.iter().find(|(name, _)| *name == binding.name)
+            {
+                binding.resource = binding.resource.clone().typed_as(written_type.clone());
             }
         }
 
@@ -263,7 +275,7 @@ mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
-    use runtime::operations::prelude::{DtyImage, MipmapMode, SamplerFilter};
+    use runtime::operations::prelude::{MipmapMode, SamplerFilter};
     use slots::Accepts;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{Encoding, FloatWidth};
@@ -307,9 +319,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 ("output_size", DataType::IMAGE_SIZE),
                 ("invocation_count_x", DataType::INTEGER),
                 ("brightness", DataType::NUMBER),
-                ("t_source", DataType::IMAGE),
+                ("t_source", DataType::ANY_IMAGE),
                 ("s_source", DataType::SAMPLER),
-                ("output_tex", DataType::IMAGE),
+                ("output_tex", DataType::ANY_IMAGE),
             ]
         );
         let outputs: Vec<(String, DataType)> = pass
@@ -317,7 +329,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             .into_iter()
             .map(|spec| (spec.name, spec.data_type))
             .collect();
-        assert_eq!(outputs, vec![("output_tex".to_owned(), DataType::IMAGE)]);
+        // What its `rgba8unorm` format stores.
+        assert_eq!(
+            outputs,
+            vec![("output_tex".to_owned(), DataType::COLOR_IMAGE)]
+        );
     }
 
     const ACCUMULATING: &str = r"
@@ -350,7 +366,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
                 ("invocation_count_x", DataType::INTEGER),
                 ("weights", DataType::NUMBER_BUFFER),
                 ("sums", DataType::NUMBER_BUFFER),
-                ("accumulated", DataType::IMAGE),
+                ("accumulated", DataType::ANY_IMAGE),
             ]
         );
         let outputs: Vec<String> = pass
@@ -509,7 +525,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         graph.add_node(buffer)
     }
 
-    fn rgba8_image(graph: &mut IrGraph) -> OutputPin<DtyImage> {
+    fn rgba8_image(graph: &mut IrGraph) -> OutputPin<TypedAtConstruction> {
         let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(graph.test_render_size_parameter());
         graph.add_node(image)

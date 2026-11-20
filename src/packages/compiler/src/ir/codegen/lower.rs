@@ -21,7 +21,11 @@ impl Lower for DtnRenderPass {
             bindings: codegen.codegen_bindings(pipeline.from, &self.bindings)?,
             pipeline,
             depth_stencil_attachment: codegen.lower_optional_pin(&self.depth_stencil_attachment)?,
-            color_attachments: codegen.lower_pins(&self.color_attachments)?,
+            color_attachments: self
+                .color_attachments
+                .iter()
+                .map(|slot| codegen.lower_pin(&slot.attachment))
+                .collect::<Result<_>>()?,
             vertex_buffers: codegen.lower_pins(&self.vertex_buffers)?,
             index_buffer: codegen.lower_optional_pin(&self.index_buffer)?,
             vertex_start: codegen.lower_optional_pin(&self.vertex_start)?,
@@ -226,10 +230,7 @@ impl Lower for DtnImageSize {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        if !matches!(
-            self.image.data_type(),
-            DataType::IMAGE | DataType::DEPTH_IMAGE
-        ) {
+        if !self.image.data_type().is_image() {
             return Err(internal_error!(
                 "ImageSize expects an image or depth texture, got {:?}",
                 self.image.data_type()

@@ -107,7 +107,7 @@ macro_rules! value_kind_data_type {
 /// enum's own definition site by `#[derive(EnumDataType)]` - a module could
 /// not be reopened from there. The value-kind markers (`DtyNumber`, `DtyPath`,
 /// `DtyEnum`, ...) are generated from `for_each_value_variant!` so they stay
-/// in sync with `Value`; the non-value data types (`DtyImage`,
+/// in sync with `Value`; the non-value data types (`DtyColorImage`,
 /// `DtyUniformBuffer`, ...) are spelled out. Each marker implements `PinKind`
 /// here (per marker, not blanket over `WithDataType`, which would
 /// coherence-conflict with the `TypedAtConstruction` impl). See
@@ -115,8 +115,16 @@ macro_rules! value_kind_data_type {
 macro_rules! define_pin_data_types {
     ($($variant:ident => $value:ty;)*) => {
         // Data types that are not CPU `Value`s.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyImage;
-        // A depth texture. Distinct from `DtyImage` because it can't be sampled
+        // An image of any kind but depth: only an input's type, a DataNode
+        // reading whatever image arrives (a resize, a conversion, an image
+        // size). It has no `WithDataType`, so no output can be typed with it:
+        // what outputs an image declares its kind (`DtyColorImage`, ...).
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyAnyImage;
+        // Images of one kind, what a producer declares it outputs.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyColorImage;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyRadianceImage;
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyNumberImage;
+        // A depth texture. Distinct from `DtyAnyImage` because it can't be sampled
         // as a filterable-float image (needs `texture_depth_2d`) - typing it
         // turns a wgpu validation crash into a connect-time error. Runtime still
         // carries it as `Data::Image` (the format distinguishes it). See
@@ -174,7 +182,16 @@ macro_rules! define_pin_data_types {
         }
 
         impl DataType {
-            pub const IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
+            /// What a `DtyAnyImage` pin is typed: images of the widest colour
+            /// kind, which an image of any kind but depth connects into
+            /// (`compiler::pin::connects`).
+            pub const ANY_IMAGE: DataType = DataType::Slot(SlotType::IMAGE);
+            /// `Color` with alpha.
+            pub const COLOR_IMAGE: DataType = DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE));
+            /// `Radiance` with alpha.
+            pub const RADIANCE_IMAGE: DataType = DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Radiance).with_alpha()));
+            /// Numbers, one per pixel.
+            pub const NUMBER_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Number));
             pub const DEPTH_IMAGE: DataType = DataType::Slot(SlotType::image(TypeKind::Depth));
             /// A buffer of numbers: a column of an audio Table.
             pub const NUMBER_BUFFER: DataType = DataType::column_of(TypeKind::Number);
@@ -245,12 +262,19 @@ macro_rules! define_pin_data_types {
             }
         }
 
-        /// Maps a phantom data-type marker to its runtime `DataType`.
+        /// Maps a phantom data-type marker to its runtime `DataType`: what an
+        /// output can be typed with. `DtyAnyImage` has none, so every image
+        /// output declares its kind:
+        ///
+        /// ```compile_fail
+        /// fn typed_output<T: runtime::operations::prelude::WithDataType>() {}
+        /// typed_output::<runtime::operations::prelude::DtyAnyImage>();
+        /// ```
         pub trait WithDataType: Send + Sync {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(Image, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(ColorImage, RadianceImage, NumberImage, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
         $( impl_static_pin_kind!($variant); )*
 
         /// A value-kind marker: what a `DtyBuffer` holds.
@@ -344,7 +368,10 @@ macro_rules! impl_data_pin_type {
     )* } };
 }
 impl_data_pin_type! {
-    Image => Image, crate::image_data::ImageData;
+    AnyImage => Image, crate::image_data::ImageData;
+    ColorImage => Image, crate::image_data::ImageData;
+    RadianceImage => Image, crate::image_data::ImageData;
+    NumberImage => Image, crate::image_data::ImageData;
     // A depth texture travels as `Data::Image` too - see `DtyDepthImage`.
     DepthImage => Image, crate::image_data::ImageData;
     Bytes => Bytes, crate::graph::BytesData;
@@ -361,6 +388,18 @@ impl_data_pin_type! {
     FontSystem => FontSystem, std::sync::Arc<std::sync::Mutex<cosmic_text::FontSystem>>;
     TextLayout => TextLayout, std::sync::Arc<crate::text_data::TextLayoutData>;
     GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
+}
+
+/// `PinKind` without `WithDataType`: a pin reads an image of any kind, but
+/// nothing outputs one of no kind.
+impl PinKind for DtyAnyImage {
+    type Stored = ();
+    fn data_type_of(_: &()) -> DataType {
+        DataType::ANY_IMAGE
+    }
+    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+        None
+    }
 }
 
 /// A value that may be missing - a file not picked yet - of `Inner`'s type.

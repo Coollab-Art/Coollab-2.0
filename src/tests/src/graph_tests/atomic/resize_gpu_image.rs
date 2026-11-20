@@ -38,8 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     };
 
     let resize_image = {
-        let mut resize = DtnResizeImage::new();
-        resize.image.connect(gradient);
+        let mut resize = DtnResizeImage::new(gradient)?;
         resize
             .placement
             .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));

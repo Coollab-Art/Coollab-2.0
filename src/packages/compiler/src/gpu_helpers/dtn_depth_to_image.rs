@@ -2,7 +2,7 @@ use crate::data_graph::*;
 use crate::gpu_helpers::{DtnFullscreenPass, TextureReads};
 use crate::ir::*;
 use crate::pin::*;
-use runtime::operations::prelude::{DataType, DtyDepthImage, DtyImage};
+use runtime::operations::prelude::{DataType, DtyColorImage, DtyDepthImage};
 use runtime::operations::wgpu;
 use slots::Encoding;
 use utils::Result;
@@ -27,7 +27,7 @@ impl DtnDepthToImage {
 impl DtnDepthToImage {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
@@ -44,10 +44,10 @@ fn main(@builtin(position) position: vec4f) -> @location(0) vec4f {
 ";
 
 impl TypedDataNode for DtnDepthToImage {
-    type Outputs = Result<OutputPin<DtyImage>>;
+    type Outputs = Result<OutputPin<DtyColorImage>>;
     /// Appends the visualization's IrNodes into `graph`, returning the
     /// grayscale image. The `depth` pin must be connected first.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let depth = self.depth.require_producer()?;
         let depth_size = graph.add_node(DtnImageSize::new(depth));
 
@@ -60,7 +60,7 @@ impl TypedDataNode for DtnDepthToImage {
                 graph.add_node(init_image)
             };
             let mut color_attachment = DtnColorAttachment::new();
-            color_attachment.image.connect(init_image);
+            color_attachment.image.connect(init_image)?;
             graph.add_node(color_attachment)
         };
 
@@ -72,6 +72,6 @@ impl TypedDataNode for DtnDepthToImage {
         pass.label = Some(self.label.unwrap_or_else(|| "Depth Visualization".into()));
         pass.color_attachment.connect(color_attachment);
         pass.input_pin("depth_texture")?.connect(depth)?;
-        graph.add_node(pass)
+        graph.add_node(pass)?.try_typed()
     }
 }

@@ -7,6 +7,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
+use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
 use slots::{Encoding, KindStep, RadianceToColor, SimpleType, WireReading};
 use std::path::Path;
@@ -17,6 +18,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let photo =
         {
             let mut photo = DtnLoadImage::new();
+            photo.pixels = FilePixels::Radiance;
             photo.path.connect(
                 graph.add_node(DtnConstant::new(PathValue::new(
                     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -27,7 +29,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         };
     let tonemapped = {
         let mut tonemapped = DtnConvertImage::new();
-        tonemapped.image.connect(photo);
+        tonemapped.image.connect(photo)?;
         tonemapped
             .target
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(

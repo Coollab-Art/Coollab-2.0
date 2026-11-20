@@ -230,23 +230,27 @@ mod tests {
     use super::*;
     use crate::Callee;
     use crate::data_graph::DataGraph;
+    use crate::image::DtnLoadImage;
     use crate::ir::UpdateRate;
     use crate::ir::{DtnBundle, DtnBundleMember};
     use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
-    use crate::pin::{InputPinView, IntoOutputPin};
+    use crate::pin::IntoOutputPin;
     use crate::test_utils::codegen_blocking;
     use runtime::NodeId;
     use runtime::operations::prelude::Operand;
     use runtime::operations::prelude::{
-        DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,
+        DataType, FilePixels, InterpolationFilter, Operation, ResizePlacement,
     };
+    use slots::prelude::PathValue;
     use slots::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
         ColorAccepts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
         InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
         Produces, SimpleType, SlotId,
     };
-    use slots::{Accepts, BoundConversion, Encoding, RadianceUnit, SlotType, TypeKind};
+    use slots::{
+        Accepts, BoundConversion, BoundReading, Encoding, RadianceUnit, SlotType, TypeKind,
+    };
 
     /// An image arriving in an encoding its reader accepts goes straight in;
     /// another gets a conversion, and the graph still codegens.
@@ -260,8 +264,7 @@ mod tests {
             let mut image = DtnUninitializedImage::new(arriving).unwrap();
             image.size.connect(graph.test_render_size_parameter());
             let image = graph.add_node(image);
-            let mut resized = DtnResizeImage::new();
-            resized.image.connect(image);
+            let mut resized = DtnResizeImage::new(image).unwrap();
             resized
                 .placement
                 .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
@@ -373,9 +376,8 @@ mod tests {
         }
     }
 
-    fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<DtyImage> {
-        let mut resized = DtnResizeImage::new();
-        resized.image.connect_dyn(image.into_output_pin()).unwrap();
+    fn resized(graph: &mut IrGraph, image: impl IntoOutputPin) -> OutputPin<TypedAtConstruction> {
+        let mut resized = DtnResizeImage::new(image).unwrap();
         resized
             .placement
             .connect(graph.add_node(DtnConstant::new(ResizePlacement::Fit)));
@@ -422,6 +424,21 @@ mod tests {
     /// whose input accepts `accepts`, its conversions inserted, and their
     /// warnings.
     fn converted_reading(arriving: Encoding, accepts: Accepts) -> (IrGraph, Vec<utils::Error>) {
+        converted_reading_of(
+            |graph| {
+                let mut image = DtnUninitializedImage::new(arriving).unwrap();
+                image.size.connect(graph.test_render_size_parameter());
+                graph.add_node(image)
+            },
+            accepts,
+        )
+    }
+
+    /// [`converted_reading`] of what `image` adds to the graph.
+    fn converted_reading_of(
+        image: impl FnOnce(&mut IrGraph) -> OutputPin<TypedAtConstruction>,
+        accepts: Accepts,
+    ) -> (IrGraph, Vec<utils::Error>) {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image").unwrap(),
@@ -437,14 +454,12 @@ mod tests {
         };
         let callee = {
             let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };
         let mut graph = IrGraph::new();
-        let mut image = DtnUninitializedImage::new(arriving).unwrap();
-        image.size.connect(graph.test_render_size_parameter());
-        let image = graph.add_node(image);
+        let image = image(&mut graph);
         let mut call = DtnCall::new(
             "call",
             &interface,
@@ -541,6 +556,40 @@ mod tests {
         }));
     }
 
+    /// An image file's encoding is known only once it is read, its kind from
+    /// what it is declared: one of `Radiance` read where `Color` is is
+    /// tonemapped, a `Color` never is.
+    #[test]
+    fn only_an_image_declared_radiance_is_tonemapped_when_its_encoding_is_known_at_runtime() {
+        let reading_of = |pixels| {
+            let (graph, _) = converted_reading_of(
+                |graph| {
+                    let mut file = DtnLoadImage::new();
+                    file.pixels = pixels;
+                    file.path
+                        .connect(graph.add_node(DtnConstant::new(PathValue::new("a.png"))));
+                    graph.add_node(file).unwrap()
+                },
+                srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot),
+            );
+            graph
+                .nodes
+                .iter()
+                .find_map(|node| match node {
+                    IrNode::ConvertImage(conversion) if conversion.label.is_none() => {
+                        Some(conversion.reading)
+                    }
+                    _ => None,
+                })
+                .expect("an image known only at runtime is converted")
+        };
+        assert_eq!(
+            reading_of(FilePixels::Radiance),
+            BoundConversion::tonemap().reading
+        );
+        assert_eq!(reading_of(FilePixels::Color), BoundReading::default());
+    }
+
     /// A callee's output declared the same as an input is what that input
     /// received after its conversion.
     #[test]
@@ -561,7 +610,7 @@ mod tests {
         };
         let callee = {
             let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };
@@ -619,8 +668,8 @@ mod tests {
         };
         let callee = {
             let mut graph = DataGraph::new();
-            let first = graph.add_node(DtnParameterDyn::new(0, DataType::IMAGE));
-            graph.add_node(DtnParameterDyn::new(1, DataType::IMAGE));
+            let first = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
+            graph.add_node(DtnParameterDyn::new(1, DataType::RADIANCE_IMAGE));
             graph.set_output(first);
             Callee::compiling("blends", graph)
         };

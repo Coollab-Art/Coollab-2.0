@@ -555,12 +555,12 @@ mod tests {
 
     #[test]
     fn pins_nested_in_vec_elements_enumerate() {
-        use runtime::operations::prelude::DtyImage;
+        use runtime::operations::prelude::DtyAnyImage;
 
         #[derive(Debug, Clone)]
         struct Slot {
             _group: u32,
-            pin: InputPin<DtyImage>,
+            pin: InputPin<DtyAnyImage>,
         }
         #[derive(Debug, Clone, DataNode)]
         struct DtnNestedPins {

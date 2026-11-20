@@ -11,7 +11,7 @@ use slots::{Accepts, BoundReading};
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only when not `fitted`, and reading nothing at runtime.
@@ -82,9 +82,13 @@ impl Execute for OpConvertImage {
 }
 
 /// `target`, or the best of `target` and `also_accepted` of the kind of an
-/// image `encoded` so, when `target` is a colour of the other kind: the
-/// compiler, which knew neither kind, merged both kinds' encodings, and a
-/// display colour must not be made light, which a display tonemaps.
+/// image `encoded` so, when `target` is a colour of the other kind: an image
+/// declared `Radiance` may hold a `Color` (`Color < Radiance` plugs as it
+/// is), for which the compiler listed both kinds' encodings, and a `Color`
+/// must not be made `Radiance`, which a display tonemaps.
+// TODO(Color) needless once an image holds the kind it is declared: the image
+// Output UiNode declares `Radiance` whatever is wired into it, so a placed
+// graph scene outputs as `Radiance` the `Color` its ISF made.
 pub(crate) fn target_of_its_kind(
     encoded: &Encoding,
     target: Encoding,

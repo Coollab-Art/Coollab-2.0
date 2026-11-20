@@ -6,8 +6,10 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 #[cfg(test)]
 use crate::pin::IntoOutputPin;
 use crate::pin::{ConnectInto, InputPin, OutputPinSpec, OutputPins, connected_pin, same_as_pin};
+use runtime::encoding_of_format;
 use runtime::operations::prelude::*;
-use slots::MemberPath;
+use runtime::operations::wgpu;
+use slots::{MemberPath, Shape, SimpleType, SlotType};
 use utils::{Result, unsupported_error};
 
 #[derive(Debug, Clone, DataNode)]
@@ -30,7 +32,8 @@ pub struct DtnRenderPass {
     /// what feeds these in location order. See `147-Color Attachments by Name.md`.
     ///
     /// Each attachment's name becomes the matching output pin's name.
-    pub(crate) color_attachments: Vec<InputPin<DtyColorAttachment>>,
+    #[data_node(pin_in = "attachment")]
+    pub(crate) color_attachments: Vec<ColorAttachmentSlot>,
     pub(crate) vertex_buffers: Vec<InputPin<DtyVertexBuffer>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     /// The (inclusive) lower bound of the drawn range. Unset = 0.
@@ -43,6 +46,25 @@ pub struct DtnRenderPass {
     pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
     pub(crate) instance_start: Option<InputPin<DtyInteger>>,
     pub(crate) instance_end: Option<InputPin<DtyInteger>>,
+}
+
+/// A colour attachment a pass renders into, and the type of the image it
+/// renders: what the pass outputs for it, its attachment's image.
+#[derive(Debug, Clone)]
+pub(crate) struct ColorAttachmentSlot {
+    pub(crate) attachment: InputPin<DtyColorAttachment>,
+    pub(crate) image_type: SimpleType,
+}
+
+/// The type of an image a pipeline renders into a `format` target: what
+/// that format stores, a colour format's a `Color`.
+// TODO(Color) a float target holding `Radiance` (the 3D renderer's composite)
+// is typed `Color` by its format: its pass should declare `Radiance`.
+pub(crate) fn image_type_of_format(format: wgpu::TextureFormat) -> Result<SimpleType> {
+    Ok(SimpleType::storing(
+        &encoding_of_format(format)?,
+        Shape::Image,
+    ))
 }
 
 impl DtnRenderPass {
@@ -88,17 +110,22 @@ impl DtnRenderPass {
         Ok(())
     }
 
-    /// Add a color attachment the pass renders into. `name` also names the
-    /// matching output pin (select it later with `output_pin_named(name)`).
-    /// Returns `()` for a statically-typed producer, `Result` for a
-    /// runtime-typed one (e.g. another pass's `output_pin_named(name)`).
+    /// Add a color attachment the pass renders into, an image of
+    /// `image_type`. `name` also names the matching output pin, of that type
+    /// (select it later with `output_pin_named(name)`). Returns `()` for a
+    /// statically-typed producer, `Result` for a runtime-typed one (e.g.
+    /// another pass's `output_pin_named(name)`).
     pub fn add_color_attachment<P: ConnectInto<DtyColorAttachment>>(
         &mut self,
         name: impl Into<String>,
         producer: P,
+        image_type: SimpleType,
     ) -> P::Output {
-        let (pin, result) = connected_pin(name, producer);
-        self.color_attachments.push(pin);
+        let (attachment, result) = connected_pin(name, producer);
+        self.color_attachments.push(ColorAttachmentSlot {
+            attachment,
+            image_type,
+        });
         result
     }
 
@@ -118,9 +145,13 @@ impl DtnRenderPass {
             .color_attachments
             .iter()
             // Each colour output is its attachment's image, rendered into.
-            .map(|pin| {
-                OutputPinSpec::new(pin.name.clone(), DataType::IMAGE)
-                    .with_produces(vec![(MemberPath::root(), same_as_pin(&pin.name))])
+            .map(|slot| {
+                let name = &slot.attachment.name;
+                OutputPinSpec::new(
+                    name.clone(),
+                    DataType::Slot(SlotType::Simple(slot.image_type.clone())),
+                )
+                .with_produces(vec![(MemberPath::root(), same_as_pin(name))])
             })
             .collect();
         if self.depth_stencil_attachment.is_some() {

@@ -37,8 +37,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
     let resize_image = {
-        let mut resize = DtnResizeImage::new();
-        resize.image.connect(load_image);
+        let mut resize = DtnResizeImage::new(load_image)?;
         resize.placement.connect(placement);
         resize.filter.connect(filter);
         resize.target_size.connect(target_size);

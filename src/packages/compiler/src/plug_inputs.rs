@@ -17,8 +17,7 @@
 
 use crate::data_graph::{DataGraph, DataNode};
 use crate::ir::DtnStoredReadDyn;
-use crate::pin::OutputPin;
-use runtime::operations::prelude::DtyImage;
+use crate::pin::IntoOutputPin;
 use runtime::{EntryDeclaration, ValueKey};
 use utils::Result;
 
@@ -73,10 +72,10 @@ pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNo
 /// name, so each can be fed differently. Two pins asking for the same thing get
 /// two producers; collapsing those is the optimize phase's job, not this one's.
 /// See `161-ISF Transition Tests.md` and `148-Load Image Split.md`.
-pub fn plug_unwired_image_inputs_with(
+pub fn plug_unwired_image_inputs_with<Producer: IntoOutputPin>(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
-    mut make_producer: impl FnMut(&mut DataGraph, &str) -> OutputPin<DtyImage>,
+    mut make_producer: impl FnMut(&mut DataGraph, &str) -> Producer,
 ) -> Result<()> {
     for pin in node.input_pins_mut() {
         if pin.data_type().is_image() && pin.from().is_none() {
@@ -92,7 +91,7 @@ mod tests {
     use super::*;
     use crate::ir::{IrGraph, IrNode};
     use crate::pin::{InputPin, TypedAtConstruction};
-    use runtime::operations::prelude::DataType;
+    use runtime::operations::prelude::{DataType, DtyColorImage};
     use runtime::{NodeId, SceneId, StoredRead};
     use slots::prelude::*;
     use slots::{SlotId, SlotPath};
@@ -207,8 +206,8 @@ mod tests {
     fn each_image_pin_gets_the_producer_its_name_asks_for() {
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_parameter::<DtyImage>("first");
-            graph.add_parameter::<DtyImage>("second");
+            graph.add_parameter::<DtyColorImage>("first");
+            graph.add_parameter::<DtyColorImage>("second");
             graph
         };
 
@@ -216,7 +215,7 @@ mod tests {
         let mut names_seen = Vec::new();
         plug_unwired_image_inputs_with(&mut parent, &mut node, |parent, pin_name| {
             names_seen.push(pin_name.to_owned());
-            parent.add_parameter::<DtyImage>(format!("for_{pin_name}"))
+            parent.add_parameter::<DtyColorImage>(format!("for_{pin_name}"))
         })
         .unwrap();
 
@@ -235,7 +234,7 @@ mod tests {
         // An unwired image port and an already-wired value port.
         let mut node = {
             let mut graph = DataGraph::new();
-            graph.add_parameter::<DtyImage>("image");
+            graph.add_parameter::<DtyColorImage>("image");
             let constant = graph.add_node(crate::ir::DtnConstant::new(NumberValue(1.0)));
             graph
                 .parameters

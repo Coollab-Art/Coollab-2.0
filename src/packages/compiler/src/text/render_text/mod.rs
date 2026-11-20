@@ -5,7 +5,7 @@ use crate::gpu_helpers::{
 use crate::ir::{DtnConstant, DtnTextMesher, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use runtime::operations::prelude::{
-    DataType, DtyGlyphInfoMap, DtyImage, DtyImageSize, DtyTextLayout, MipmapMode,
+    DataType, DtyColorImage, DtyGlyphInfoMap, DtyImageSize, DtyTextLayout, MipmapMode,
     SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
@@ -36,7 +36,7 @@ pub struct DtnRenderText {
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The atlas bitmap, sampled per glyph.
-    pub atlas: InputPin<DtyImage>,
+    pub atlas: InputPin<DtyColorImage>,
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
 }
@@ -48,13 +48,13 @@ impl DtnRenderText {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
 impl TypedDataNode for DtnRenderText {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    type Outputs = Result<OutputPin<DtyColorImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
 
         let geometry = {
@@ -121,7 +121,7 @@ impl TypedDataNode for DtnRenderText {
             ))?;
             graph.add_node(pass)?
         };
-        pass.output_pin_named("color")?.try_typed::<DtyImage>()
+        pass.output_pin_named("color")?.try_typed::<DtyColorImage>()
     }
 }
 

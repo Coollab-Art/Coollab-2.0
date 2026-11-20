@@ -59,8 +59,10 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 /// `OpX`'s - same names, a pin onto the generated pin of the same data type,
 /// any other field onto a field of its own type - it also derives the DataNode's
 /// `Lower`, so codegen needs nothing written for it, and a field added to one
-/// side only fails to compile. A DataNode whose lowering has logic implements
-/// `Lower` by hand, in `codegen/lower.rs`.
+/// side only fails to compile. A field only the compiler reads (the type of an
+/// output, which the op does not carry) is marked `#[data_node(ir_only)]` and
+/// left out. A DataNode whose lowering has logic implements `Lower` by hand, in
+/// `codegen/lower.rs`.
 ///
 /// See `136-DataNode Derive.md`, `135-Dtn Nodes and Compiler Phases.md` and
 /// `108-Pin-Model Overhaul.md`.
@@ -406,6 +408,9 @@ fn lowering_impl(
     let mut initializers = Vec::new();
     for field in fields {
         let Some(ident) = &field.ident else { continue };
+        if has_data_node_flag(&field.attrs, "ir_only") {
+            continue;
+        }
         let value = match field_pin_shape(field) {
             Some(PinShape::One) => quote! { codegen.lower_pin(&self.#ident)? },
             Some(PinShape::Optional) => quote! { codegen.lower_optional_pin(&self.#ident)? },

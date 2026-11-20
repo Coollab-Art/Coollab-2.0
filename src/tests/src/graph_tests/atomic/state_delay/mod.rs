@@ -8,7 +8,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
-use runtime::operations::prelude::{DtyImage, StateId};
+use runtime::operations::prelude::{DtyColorImage, StateId};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use std::num::NonZeroUsize;
@@ -25,7 +25,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
     // Every produced frame, STEPS_AGO deep: exactly the lookback we read.
     // Magenta until written that far back.
-    let state = StateSpec::<DtyImage>::new(
+    let state = StateSpec::<DtyColorImage>::new(
         StateId(0),
         NonZeroUsize::new(STEPS_AGO as usize).unwrap(),
         flat_color_initial(ColorValue::new(1., 0., 1., 1.)),

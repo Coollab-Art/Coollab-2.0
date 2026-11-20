@@ -15,7 +15,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
     let image = load_horizontal_pattern(&mut graph);
-    let image_size = graph.add_node(DtnImageSize::new(image));
+    let image_size = graph.add_node(DtnImageSize::new(image.clone()));
 
     let splatted = {
         let mut pass = DtnAllInOneComputePass::new(COMPUTE_WGSL, TextureReads::NONE)?;

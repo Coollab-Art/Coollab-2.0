@@ -22,13 +22,13 @@ pub struct Binding {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum BindingResource {
     UniformBuffer(InputPin<DtyUniformBuffer>),
-    Texture(InputPin<DtyImage>),
+    Texture(InputPin<DtyAnyImage>),
     DepthTexture(InputPin<DtyDepthImage>),
     Sampler(InputPin<DtySampler>),
     /// `format` is the one the shader declares: an image of another format
     /// is bound through a converted copy.
     StorageTexture {
-        image: InputPin<DtyImage>,
+        image: InputPin<DtyAnyImage>,
         format: wgpu::TextureFormat,
         access: BindingAccess,
     },

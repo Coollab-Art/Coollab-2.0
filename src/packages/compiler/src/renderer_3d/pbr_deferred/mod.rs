@@ -16,14 +16,14 @@ use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImage, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3,
-    FilePixels, MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3, FilePixels,
+    MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::prelude::{
     ColorValue, Direction3DValue, ImageSizeValue, IntegerValue, NormalizedValue, NumberValue,
-    PathValue, Vector4Value,
+    PathValue, RadianceValue, Vector4Value,
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
@@ -87,11 +87,11 @@ const MODEL_TEXTURE_ANISOTROPY: u16 = 16;
 
 #[derive(Clone)]
 struct IblResources {
-    irradiance_image: OutputPin<DtyImage>,
+    irradiance_image: OutputPin<TypedAtConstruction>,
     irradiance_sampler: OutputPin<DtySampler>,
-    prefiltered_images: Vec<OutputPin<DtyImage>>,
+    prefiltered_images: Vec<OutputPin<TypedAtConstruction>>,
     prefiltered_sampler: OutputPin<DtySampler>,
-    brdf_lut_image: OutputPin<DtyImage>,
+    brdf_lut_image: OutputPin<TypedAtConstruction>,
     brdf_lut_sampler: OutputPin<DtySampler>,
 }
 
@@ -153,6 +153,8 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
         // --- IBL Resources Setup ---
         let env_image = {
             let mut load = DtnLoadImage::new();
+            // The environment's `Radiance`, whatever file holds it.
+            load.pixels = FilePixels::Radiance;
             load.path.connect(lighting);
             graph.add_node(load)?
         };
@@ -183,12 +185,12 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             let count_y = graph.add_node(DtnConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
             pass.set_invocation_count_y(count_y);
-            pass.input_pin("t_environment")?.connect(env_image)?;
+            pass.input_pin("t_environment")?
+                .connect(env_image.clone())?;
             pass.input_pin("s_environment")?.connect(env_sampler)?;
             graph
                 .add_node(pass)?
                 .output_pin_named("output_irradiance")?
-                .try_typed::<DtyImage>()?
         };
         let irradiance_sampler = graph.add_node(DtnConstantSampler::new(
             SamplerFilter::Linear,
@@ -219,14 +221,14 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                 .connect(ibl_target(graph, prefilter_size)?)?;
             pass.invocation_count_x.connect(pf_count_x);
             pass.set_invocation_count_y(pf_count_y);
-            pass.input_pin("t_environment")?.connect(env_image)?;
+            pass.input_pin("t_environment")?
+                .connect(env_image.clone())?;
             pass.input_pin("s_environment")?.connect(env_sampler)?;
             let roughness_const = graph.add_node(DtnConstant::new(NumberValue(roughness)));
             pass.input_pin("roughness")?.connect(roughness_const)?;
             let out = graph
                 .add_node(pass)?
-                .output_pin_named("output_prefiltered")?
-                .try_typed::<DtyImage>()?;
+                .output_pin_named("output_prefiltered")?;
             prefiltered_images.push(out);
         }
 
@@ -580,7 +582,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             eye_pos,
             &self.model_data.lights,
             &ibl,
-            ao_texture,
+            ao_texture.clone(),
         )?
         .into_output_pin();
 
@@ -675,19 +677,20 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
 
                 // Feed IBL resources to forward pass
                 pass.input_pin("t_irradiance")?
-                    .connect(ibl.irradiance_image)?;
+                    .connect(ibl.irradiance_image.clone())?;
                 pass.input_pin("s_irradiance")?
                     .connect(ibl.irradiance_sampler)?;
                 for (j, pf_img) in ibl.prefiltered_images.iter().enumerate() {
                     pass.input_pin(&format!("t_prefiltered_{j}"))?
-                        .connect(*pf_img)?;
+                        .connect(pf_img.clone())?;
                 }
                 pass.input_pin("s_prefiltered")?
                     .connect(ibl.prefiltered_sampler)?;
-                pass.input_pin("t_brdf_lut")?.connect(ibl.brdf_lut_image)?;
+                pass.input_pin("t_brdf_lut")?
+                    .connect(ibl.brdf_lut_image.clone())?;
                 pass.input_pin("s_brdf_lut")?
                     .connect(ibl.brdf_lut_sampler)?;
-                pass.input_pin("t_ao")?.connect(ao_texture)?;
+                pass.input_pin("t_ao")?.connect(ao_texture.clone())?;
                 pass.input_pin("s_ao")?
                     .connect(graph.add_node(DtnConstantSampler::new(
                         SamplerFilter::Linear,
@@ -848,12 +851,12 @@ fn skybox_pass(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
     lit_image: OutputPin<TypedAtConstruction>,
-    env_image: OutputPin<DtyImage>,
+    env_image: OutputPin<TypedAtConstruction>,
     env_sampler: OutputPin<DtySampler>,
     inv_view_proj: OutputPin<DtyMatrix4>,
     eye_pos: OutputPin<DtyVector3>,
     render_skybox: OutputPin<DtyBool>,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     let mut pass = DtnFullscreenPass::new(
         include_str!("./skybox_fragment.wgsl"),
         texture_format_of(&COMPOSITE_ENCODING)?,
@@ -906,8 +909,8 @@ fn lighting_pass(
     eye_pos: OutputPin<DtyVector3>,
     lights: &[LightData],
     ibl: &IblResources,
-    ao_texture: OutputPin<DtyImage>,
-) -> Result<OutputPin<DtyImage>> {
+    ao_texture: OutputPin<TypedAtConstruction>,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let active_light_count = lights.len();
     let (light_bindings, light_evaluations) = generate_light_bindings(active_light_count);
 
@@ -975,16 +978,17 @@ fn lighting_pass(
 
     // Feed IBL resources to lighting pass
     pass.input_pin("t_irradiance")?
-        .connect(ibl.irradiance_image)?;
+        .connect(ibl.irradiance_image.clone())?;
     pass.input_pin("s_irradiance")?
         .connect(ibl.irradiance_sampler)?;
     for (i, pf_img) in ibl.prefiltered_images.iter().enumerate() {
         pass.input_pin(&format!("t_prefiltered_{i}"))?
-            .connect(*pf_img)?;
+            .connect(pf_img.clone())?;
     }
     pass.input_pin("s_prefiltered")?
         .connect(ibl.prefiltered_sampler)?;
-    pass.input_pin("t_brdf_lut")?.connect(ibl.brdf_lut_image)?;
+    pass.input_pin("t_brdf_lut")?
+        .connect(ibl.brdf_lut_image.clone())?;
     pass.input_pin("s_brdf_lut")?
         .connect(ibl.brdf_lut_sampler)?;
 
@@ -1181,7 +1185,7 @@ fn connect_material(
 /// metallic-roughness map's red - is decoded once per reading.
 #[derive(Default)]
 struct TextureImages {
-    images: Vec<(TextureSource, FilePixels, OutputPin<DtyImage>)>,
+    images: Vec<(TextureSource, FilePixels, OutputPin<TypedAtConstruction>)>,
 }
 
 impl TextureImages {
@@ -1190,7 +1194,7 @@ impl TextureImages {
         graph: &mut IrGraph,
         texture: &TextureInfo,
         pixels: FilePixels,
-    ) -> Result<OutputPin<DtyImage>> {
+    ) -> Result<OutputPin<TypedAtConstruction>> {
         // The model parser shares one embedded texture's bytes, which `Arc`'s
         // `==` finds by pointer before comparing them.
         if let Some((_, _, image)) = self
@@ -1198,10 +1202,11 @@ impl TextureImages {
             .iter()
             .find(|(source, read_as, _)| *source == texture.source && *read_as == pixels)
         {
-            return Ok(*image);
+            return Ok(image.clone());
         }
         let image = texture_image(graph, texture, pixels)?;
-        self.images.push((texture.source.clone(), pixels, image));
+        self.images
+            .push((texture.source.clone(), pixels, image.clone()));
         Ok(image)
     }
 }
@@ -1297,7 +1302,10 @@ fn world_positions() -> Accepts {
 
 /// A fresh target of `size` for an IBL pass to write: its storage texture
 /// says no more than its format, so the colour it holds is declared here.
-fn ibl_target(graph: &mut IrGraph, size: OutputPin<DtyImageSize>) -> Result<OutputPin<DtyImage>> {
+fn ibl_target(
+    graph: &mut IrGraph,
+    size: OutputPin<DtyImageSize>,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let mut target = DtnUninitializedImage::new(IBL_ENCODING)?;
     target.size.connect(size);
     Ok(graph.add_node(target))
@@ -1309,7 +1317,7 @@ fn texture_image(
     graph: &mut IrGraph,
     texture: &TextureInfo,
     pixels: FilePixels,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     match &texture.source {
         TextureSource::File(path) => {
             let mut image = DtnLoadImage::new();
@@ -1331,21 +1339,31 @@ fn texture_image(
 }
 
 /// What a material without a texture of `pixels` reads in its place, as
-/// glTF says: white for a colour or a map of numbers (each factor kept as
-/// it is), a normal pointing straight out of the surface.
+/// glTF says: white for a `Color`, a `Radiance` or a map of numbers (each
+/// factor kept as it is), a normal pointing straight out of the surface.
 fn flat_fallback_image(
     graph: &mut IrGraph,
     render_size: OutputPin<DtyImageSize>,
     pixels: FilePixels,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<TypedAtConstruction>> {
     let (encoding, value) = match pixels {
         FilePixels::Color => {
             let mut flat = DtnFlatColorImage::new();
             flat.color
                 .connect(graph.add_node(DtnConstant::new(ColorValue::new(1.0, 1.0, 1.0, 1.0))));
             flat.size.connect(render_size);
-            return Ok(graph.add_node(flat));
+            return Ok(graph.add_node(flat).into_output_pin());
         }
+        FilePixels::Radiance => (
+            Encoding::Radiance {
+                width: FloatWidth::F16,
+                unit: RadianceUnit::Relative,
+                alpha: AlphaEncoding::Straight,
+            },
+            graph
+                .add_node(DtnConstant::new(RadianceValue::new(1.0, 1.0, 1.0, 1.0)))
+                .into_output_pin(),
+        ),
         FilePixels::MappedDirections(space) => (
             Encoding::Direction3D {
                 storage: DirectionStorage::Float(FloatWidth::F16),

@@ -219,12 +219,14 @@ fn affine_params(affine: Affine) -> [f32; 4] {
 }
 
 /// What `step` does to each pixel of an image encoded as `from`, into `to`:
-/// nothing where only its type changes (a display colour read as light is
-/// decoded by its encoding conversion). Only light shown as a display colour
-/// is tonemapped: a display colour typed as light (an IR image pin) is
-/// clamped like any other, by the encoding conversion into `to`, in [0, 1]
-/// (`KindStep::yields_in_range`), as a clamp's reading is. Errs on a step no
-/// image is converted by.
+/// nothing where only its type changes (a `Color` read as `Radiance` is
+/// decoded by its encoding conversion). Only `Radiance` shown as a `Color`
+/// is tonemapped: a `Color` declared `Radiance` (`Color < Radiance` plugs as
+/// it is: a graph's `Image<Radiance>` Output) is clamped like any other, by
+/// the encoding conversion into `to`, in [0, 1] (`KindStep::yields_in_range`),
+/// as a clamp's reading is. Errs on a step no image is converted by.
+// TODO(Color) the tonemap decided at compile time alone, once an image holds
+// the kind it is declared (see `target_of_its_kind`).
 fn pixel_kind_step(
     step: &KindStep,
     from: &Encoding,

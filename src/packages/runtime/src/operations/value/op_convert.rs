@@ -517,7 +517,7 @@ mod tests {
     #[test]
     fn unsupported_pair_errors() {
         let value = Value::Path(PathValue::new("a/b.png"));
-        assert!(implicit(value, DataType::IMAGE).is_err());
+        assert!(implicit(value, DataType::ANY_IMAGE).is_err());
         assert!(!is_convertible(&DataType::PATH, &DataType::NUMBER));
     }
 

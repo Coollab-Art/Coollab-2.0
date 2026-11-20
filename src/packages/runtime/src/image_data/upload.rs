@@ -18,14 +18,16 @@ pub(super) fn upload_cpu_pixels(
 
 /// The four channels a texel of `encoding` holding `value` stores, before
 /// its format narrows them: a direction mapped into [0, 1] where its storage
-/// is, a number in the first channel.
+/// is, a number in the first channel, a `Radiance` as it is.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a texel holds f32 at most: its format narrows it further"
 )]
 pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4]> {
     use slots::DirectionStorage;
-    use slots::prelude::{Direction3DValue, NormalizedValue, NumberValue, Vector4Value};
+    use slots::prelude::{
+        Direction3DValue, NormalizedValue, NumberValue, RadianceValue, Vector4Value,
+    };
     Ok(match (value, encoding) {
         (
             Value::Direction3D(Direction3DValue(direction)),
@@ -41,6 +43,15 @@ pub(super) fn stored_texel(value: &Value, encoding: &Encoding) -> Result<[f32; 4
         (Value::Normalized(NormalizedValue(number)), Encoding::Normalized(_))
         | (Value::Number(NumberValue(number)), Encoding::Number(_)) => [*number as f32, 0., 0., 1.],
         (Value::Vector4(Vector4Value(vector)), Encoding::Vector4(_)) => vector.as_vec4().to_array(),
+        // Linear, as `Radiance` always is; the alpha straight, as a value
+        // holds it.
+        (
+            Value::Radiance(RadianceValue { r, g, b, a }),
+            Encoding::Radiance {
+                alpha: AlphaEncoding::Straight,
+                ..
+            },
+        ) => [*r, *g, *b, *a],
         (value, encoding) => {
             return Err(unsupported_error!(
                 "a flat image of {value:?} stored as {encoding:?}"

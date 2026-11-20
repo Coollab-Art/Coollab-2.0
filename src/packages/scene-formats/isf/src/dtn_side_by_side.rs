@@ -4,7 +4,7 @@ use compiler::ir::UpdateRate;
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
-use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
+use runtime::operations::prelude::{DataType, DtyColorImage, DtyImageSize};
 use scene_format::SceneFormat;
 use slots::{BoundTypes, InheritedRole};
 use std::collections::BTreeMap;
@@ -15,7 +15,7 @@ use utils::{Error, Result};
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnSideBySide {
     pub label: Option<String>,
-    images: Vec<InputPin<DtyImage>>,
+    images: Vec<InputPin<DtyColorImage>>,
     /// What its compositing pass renders at.
     #[data_node(inherited_role = InheritedRole::render_size())]
     pub render_size: InputPin<DtyImageSize>,
@@ -29,7 +29,7 @@ impl DtnSideBySide {
     /// Append an image strip (ordered left to right), connected to `producer`.
     /// Returns the pin's connect result: `()` for a statically-typed image
     /// producer, `Result<()>` for a runtime-typed one.
-    pub fn add_image<P: ConnectInto<DtyImage>>(&mut self, producer: P) -> P::Output {
+    pub fn add_image<P: ConnectInto<DtyColorImage>>(&mut self, producer: P) -> P::Output {
         let mut pin = InputPin::new(format!("image_{}", self.images.len()));
         let result = producer.connect_into(&mut pin);
         self.images.push(pin);
@@ -40,12 +40,12 @@ impl DtnSideBySide {
 impl DtnSideBySide {
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
 impl TypedDataNode for DtnSideBySide {
-    type Outputs = Result<OutputPin<DtyImage>>;
+    type Outputs = Result<OutputPin<DtyColorImage>>;
     /// Appends a call of the compositing pass, an ISF generated for this
     /// many images and compiled with the graph, returning the combined image.
     /// All image pins must be connected (`add_image` connects on the spot).
@@ -54,7 +54,7 @@ impl TypedDataNode for DtnSideBySide {
     // is the only reason this debug helper lives in the `isf` crate
     // (`214-Scene Formats.md`), and it makes every test using it depend on an
     // ISF compile it is not testing.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let image_count = self.images.len();
         debug_assert!(image_count >= 2, "DtnSideBySide needs at least two images");
 

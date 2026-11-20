@@ -82,7 +82,7 @@ impl FunctionOutput {
     pub(crate) fn untyped(from: Operand) -> Self {
         Self {
             from,
-            data_type: DataType::IMAGE,
+            data_type: DataType::COLOR_IMAGE,
         }
     }
 }

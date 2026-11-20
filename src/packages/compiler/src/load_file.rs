@@ -20,7 +20,7 @@ pub(crate) fn load_and_decode<Output: WithDataType + StaticPinKind, P: IntoOutpu
 }
 
 /// [`load_and_decode`] for an `output` whose type is known only once built
-/// (a Table of the schema compiled).
+/// (a Table of the schema compiled, an image of the pixels declared).
 pub(crate) fn load_and_decode_dyn<P: IntoOutputPin>(
     graph: &mut IrGraph,
     file: DtnLoadFile,

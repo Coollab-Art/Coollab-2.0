@@ -7,6 +7,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage,
 };
 use runtime::operations::wgpu;
+use slots::{SimpleType, SlotType};
 use utils::{Result, ResultExt, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
@@ -91,6 +92,8 @@ struct ColorTarget {
     output: usize,
     state: wgpu::ColorTargetState,
     attachment: InputPin<DtyColorAttachment>,
+    /// What its output is an image of, what its format stores.
+    image_type: SimpleType,
 }
 
 impl DtnMeshPass {
@@ -165,11 +168,13 @@ impl DtnMeshPass {
         // The shader's own name where it has one, so the output pin and the
         // shader agree; the caller's label stands in for an unnamed output.
         let name = self.color_outputs.name(output).unwrap_or(&name).to_owned();
+        let image_type = image_type_of_format(target.format)?;
         let (pin, result) = connected_pin(name, producer);
         self.color_targets.push(ColorTarget {
             output,
             state: target,
             attachment: pin,
+            image_type,
         });
         result.into_connect_result()
     }
@@ -301,9 +306,10 @@ impl DtnMeshPass {
             .color_order()
             .into_iter()
             .map(|index| {
+                let target = &self.color_targets[index];
                 OutputPinSpec::new(
-                    self.color_targets[index].attachment.name.clone(),
-                    DataType::IMAGE,
+                    target.attachment.name.clone(),
+                    DataType::Slot(SlotType::Simple(target.image_type.clone())),
                 )
             })
             .collect();
@@ -391,8 +397,13 @@ impl TypedDataNode for DtnMeshPass {
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
             for index in color_order {
-                let pin = &self.color_targets[index].attachment;
-                render_pass.add_color_attachment(pin.name.clone(), pin.require_producer()?);
+                let target = &self.color_targets[index];
+                let pin = &target.attachment;
+                render_pass.add_color_attachment(
+                    pin.name.clone(),
+                    pin.require_producer()?,
+                    target.image_type.clone(),
+                );
             }
             if let Some(pin) = self.depth_stencil_attachment {
                 render_pass.set_depth_stencil_attachment(pin.require_producer()?);
@@ -582,7 +593,7 @@ fn main() -> @location(0) vec4f { return vec4f(1.0); }
             vec![
                 ("tint", DataType::VECTOR4),
                 ("roughness", DataType::NUMBER),
-                ("t_base_color", DataType::IMAGE),
+                ("t_base_color", DataType::ANY_IMAGE),
                 ("s_base_color", DataType::SAMPLER),
                 ("view_proj", DataType::MATRIX4),
             ]

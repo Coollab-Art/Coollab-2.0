@@ -5,7 +5,7 @@ use crate::ir::{
 use crate::pin::{InputPin, OutputPin, OutputPinSpec};
 use crate::text::{DtnLoadFont, DtnRenderText};
 use runtime::operations::prelude::{
-    DataType, DtyColor, DtyFontUnit, DtyImage, DtyImageSize, DtyNumber, DtyPath, DtyText,
+    DataType, DtyColor, DtyColorImage, DtyFontUnit, DtyImageSize, DtyNumber, DtyPath, DtyText,
     DtyTextAlign,
 };
 use slots::InheritedRole;
@@ -64,13 +64,13 @@ impl DtnText {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
 impl TypedDataNode for DtnText {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    type Outputs = Result<OutputPin<DtyColorImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
         let unit = self.unit.require_producer()?;
 

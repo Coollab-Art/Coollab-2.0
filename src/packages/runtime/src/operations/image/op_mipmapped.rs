@@ -11,7 +11,7 @@ use slots::prelude::ImageEncodingValue;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else its reader accepts: an image already in one of them keeps
     /// its own encoding, its chain built in it.

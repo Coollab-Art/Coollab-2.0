@@ -7,7 +7,7 @@ use crate::pin::{
     InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
     PinConnector, StaticPinKind, TypedAtConstruction,
 };
-use runtime::operations::prelude::{DataType, PinKind};
+use runtime::operations::prelude::{DataType, PinKind, WithDataType};
 use utils::{Result, list_by_similarity, user_error};
 
 /// Derives everything a DataNode needs beyond its own `expand_into`: this trait's
@@ -199,7 +199,7 @@ pub trait GraphBuilder {
     fn add_node<N, K>(&mut self, node: N) -> OutputPin<K>
     where
         N: TypedDataNode<Outputs = OutputPin<K>> + Clone + 'static,
-        K: StaticPinKind;
+        K: StaticPinKind + WithDataType;
 
     /// `add_node` for a DataNode whose single output's type is known at
     /// runtime only (`DynOutputNode`).
@@ -215,7 +215,7 @@ impl GraphBuilder for IrGraph {
     fn add_node<N, K>(&mut self, node: N) -> OutputPin<K>
     where
         N: TypedDataNode<Outputs = OutputPin<K>> + Clone + 'static,
-        K: StaticPinKind,
+        K: StaticPinKind + WithDataType,
     {
         IrGraph::add_node(self, node)
     }
@@ -235,7 +235,7 @@ impl GraphBuilder for DataGraph {
     fn add_node<N, K>(&mut self, node: N) -> OutputPin<K>
     where
         N: TypedDataNode<Outputs = OutputPin<K>> + Clone + 'static,
-        K: StaticPinKind,
+        K: StaticPinKind + WithDataType,
     {
         DataGraph::add_node(self, node)
     }
@@ -274,7 +274,7 @@ pub trait AddressedOutputs<N> {
     fn at_address(index: NodeIndex, node: &N) -> Self::Handle;
 }
 
-impl<N, K: StaticPinKind> AddressedOutputs<N> for OutputPin<K> {
+impl<N, K: StaticPinKind + WithDataType> AddressedOutputs<N> for OutputPin<K> {
     type Handle = OutputPin<K>;
     fn at_address(index: NodeIndex, _node: &N) -> Self::Handle {
         OutputPin::new(OutputPinAddress::new(index))

@@ -50,6 +50,7 @@ fn add_render_pass(
         render_pass.add_color_attachment(
             format!("attachment_{index}"),
             graph.add_node(color_attachment),
+            SimpleType::COLOR_IMAGE,
         );
     }
     graph.add_node(render_pass)
@@ -67,7 +68,11 @@ fn attach_color_attachment(graph: &mut IrGraph, render_pass: &mut DtnRenderPass)
     let image = add_uninitialized_image(graph);
     let mut color_attachment = DtnColorAttachment::new();
     color_attachment.image.connect(image).unwrap();
-    render_pass.add_color_attachment("color", graph.add_node(color_attachment));
+    render_pass.add_color_attachment(
+        "color",
+        graph.add_node(color_attachment),
+        SimpleType::COLOR_IMAGE,
+    );
 }
 
 /// An *absent* `vertex_end` is legal - the pass counts its buffers at
@@ -477,8 +482,8 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
 /// suite's business.
 fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
-    let from = transition.add_parameter::<DtyImage>("from");
-    transition.add_parameter::<DtyImage>("to");
+    let from = transition.add_parameter::<DtyRadianceImage>("from");
+    transition.add_parameter::<DtyRadianceImage>("to");
     transition.add_parameter::<DtyNumber>("progress");
     let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));
@@ -495,7 +500,7 @@ fn transition_body() -> DataGraph {
     let mut render_pass = DtnRenderPass::new();
     render_pass.pipeline.connect(pipeline);
     render_pass.set_vertex_end(transition.add_node(DtnConstant::new(IntegerValue(3))));
-    render_pass.add_color_attachment("attachment_0", color_attachment);
+    render_pass.add_color_attachment("attachment_0", color_attachment, SimpleType::COLOR_IMAGE);
     let drawn = transition.add_node(render_pass);
     transition.set_output(drawn.output_pin().unwrap());
     transition
@@ -514,7 +519,7 @@ fn reading_one_stored_value_twice_in_a_unit_errors() {
 
 /// A flat-color image driven by the colour stored as `id` - an operation
 /// (so codegen always visits it) that reads exactly one stored value.
-fn flat_color_of_stored_value(graph: &mut IrGraph, id: &str) -> OutputPin<DtyImage> {
+fn flat_color_of_stored_value(graph: &mut IrGraph, id: &str) -> OutputPin<DtyColorImage> {
     let color = graph.add_node(test_read(id, DataType::COLOR));
     let size = graph.test_render_size_parameter();
     let mut flat = DtnFlatColorImage::new();
@@ -530,7 +535,7 @@ fn transparent_generator() -> DataGraph {
 }
 
 /// An image state, 2 steps deep, transparent until written.
-fn image_state(id: StateId) -> StateSpec<DtyImage> {
+fn image_state(id: StateId) -> StateSpec<DtyColorImage> {
     StateSpec::new(id, NonZeroUsize::new(2).unwrap(), transparent_generator())
 }
 
@@ -579,7 +584,7 @@ fn codegens_a_state_read_and_write() {
         .expect("expected a StateRead operation");
     assert_eq!(state_write.id, state_read.id);
     let declaration = function.state(state_read.id).unwrap();
-    assert_eq!(declaration.data_type, DataType::IMAGE);
+    assert_eq!(declaration.data_type, DataType::COLOR_IMAGE);
     assert_eq!(declaration.history_depth.get(), 2);
     let initial = module.function(declaration.initial).unwrap();
     assert!(
@@ -660,7 +665,7 @@ fn a_stateful_graph_placed_twice_in_one_function_is_refused() {
 fn two_nodes_declaring_one_state_differently_are_refused() {
     let mut graph = IrGraph::new();
     let read = {
-        let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+        let mut read = DtnStateRead::new(&StateSpec::<DtyColorImage>::new(
             StateId(0),
             NonZeroUsize::MIN,
             transparent_generator(),
@@ -702,7 +707,7 @@ fn a_state_written_twice_is_refused() {
 fn two_nodes_declaring_one_state_with_two_initials_are_refused() {
     let mut graph = IrGraph::new();
     let read = {
-        let mut read = DtnStateRead::new(&StateSpec::<DtyImage>::new(
+        let mut read = DtnStateRead::new(&StateSpec::<DtyColorImage>::new(
             StateId(0),
             NonZeroUsize::new(2).unwrap(),
             flat_color_initial(ColorValue::new(1., 0., 0., 1.)),
@@ -804,7 +809,7 @@ fn a_match_whose_case_returns_another_type_is_an_error() {
     });
     let mut match_option = DtnMatchOption::new(
         DataType::BYTES,
-        DataType::IMAGE,
+        DataType::COLOR_IMAGE,
         Box::new(decoded),
         Box::new(DtnDefaultFont::new()),
     );
@@ -839,7 +844,7 @@ fn a_match_case_reading_the_render_size_gets_the_match_s() {
     };
     let mut match_option = DtnMatchOption::new(
         DataType::BYTES,
-        DataType::IMAGE,
+        DataType::COLOR_IMAGE,
         Box::new(decoded),
         Box::new(missing),
     );
@@ -960,7 +965,7 @@ fn empty_ubo(graph: &mut IrGraph) -> OutputPin<DtyUniformBuffer> {
 }
 
 /// A `FlatColorImage` producer to bind at a texture binding.
-fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyImage> {
+fn flat_color(graph: &mut IrGraph) -> OutputPin<DtyColorImage> {
     let size = graph.test_render_size_parameter();
     flat_color_image(graph, size, ColorValue::new(1., 0., 0., 1.))
 }
@@ -1563,7 +1568,7 @@ fn red_scene() -> (Callee, Interface) {
     );
     let interface = Interface {
         inputs: vec![render_size_slot()],
-        outputs: vec![output_slot("image", DataType::IMAGE)],
+        outputs: vec![output_slot("image", DataType::COLOR_IMAGE)],
         functions: Vec::new(),
     };
     (scene, interface)
@@ -1757,8 +1762,8 @@ fn a_callee_returning_an_image_of_a_subtype_fits_its_call() {
         graph.set_output(call.output_pin().unwrap());
         codegen_blocking(&graph)
     };
-    assert!(codegen_call(DataType::IMAGE).is_ok());
-    let optional = DataType::Slot(SlotType::IMAGE.optional());
+    assert!(codegen_call(DataType::RADIANCE_IMAGE).is_ok());
+    let optional = DataType::RADIANCE_IMAGE.optional();
     assert!(codegen_call(optional).is_err());
 }
 
@@ -1968,8 +1973,7 @@ fn a_gated_body_gets_its_conversions() {
         let mut image = DtnUninitializedImage::new(Encoding::SRGB_U8_STRAIGHT).unwrap();
         image.size.connect(size);
         let image = body.add_node(image);
-        let mut resized = DtnResizeImage::new();
-        resized.image.connect(image);
+        let mut resized = DtnResizeImage::new(image).unwrap();
         resized
             .placement
             .connect(body.add_node(DtnConstant::new(ResizePlacement::Fit)));

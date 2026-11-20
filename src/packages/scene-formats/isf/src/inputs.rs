@@ -12,7 +12,6 @@ use compiler::pin::*;
 use compiler::table::DtnForEachColumn;
 use compiler::{BuiltinUniform, GlslUniformBlock};
 use glsl_utils::logical_override;
-use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
 use slots::{Accepts, ChannelRole, EditingSpec, Encoding, FloatWidth, IntWidth};
@@ -64,7 +63,7 @@ pub(super) fn add_isf_image_inputs(
             let producer = producer_of_input(input_producers, &input.NAME)?;
             shared_image_entries.push(SharedImageEntry {
                 name: input.NAME.clone(),
-                producer: producer.try_typed::<DtyImage>()?,
+                producer: producer.clone(),
                 accepts: image_accepts(),
             });
             code_builder.add_texture_2d(&input.NAME, SHARED_BIND_GROUP);
@@ -238,7 +237,7 @@ fn add_audio_node(
     to_image.label = Some(format!("Audio texture for '{name}'"));
     entries.push(SharedImageEntry {
         name: name.to_owned(),
-        producer: graph.add_node(to_image),
+        producer: graph.add_node(to_image).into_output_pin(),
         // An audio spectrum or waveform is numbers, not a colour.
         accepts: Accepts::only(Encoding::Number(FloatWidth::F32)),
     });

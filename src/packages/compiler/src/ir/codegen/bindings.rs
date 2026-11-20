@@ -2,6 +2,7 @@
 //! here rather than as a wgpu validation error when the pass runs.
 
 use super::*;
+use crate::pin::connects;
 use crate::shader_interface::data_type_of_binding;
 use runtime::operations::wgpu;
 use utils::ResultExt;
@@ -194,9 +195,9 @@ fn binding_resource(
         ));
     }
     // A depth texture takes a `Depth` producer and any other texture an
-    // `Image` one: see `127-Depth Texture Type.md`.
+    // image of any kind: see `127-Depth Texture Type.md`.
     let declared_data_type = data_type_of_binding(ty, slot.buffer_element.as_ref())?;
-    if data_type != declared_data_type {
+    if !connects(&data_type, &declared_data_type) {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
         ));

@@ -1,7 +1,7 @@
 use crate::data_graph::{DataGraph, GraphBuilder};
 use crate::ir::{DtnConstant, DtnFlatColorImage};
 use crate::pin::OutputPin;
-use runtime::operations::prelude::{DtyImage, DtyImageSize};
+use runtime::operations::prelude::{DtyColorImage, DtyImageSize};
 use slots::prelude::ColorValue;
 
 /// A single-colour image of `size` - the flat producer a pass falls back to
@@ -12,7 +12,7 @@ pub fn flat_color_image(
     graph: &mut impl GraphBuilder,
     size: OutputPin<DtyImageSize>,
     color: ColorValue,
-) -> OutputPin<DtyImage> {
+) -> OutputPin<DtyColorImage> {
     let mut flat_color = DtnFlatColorImage::new();
     flat_color
         .color

@@ -117,7 +117,7 @@ fn declare_image_state(
     function.states.insert(
         id,
         StateDeclaration {
-            data_type: DataType::IMAGE,
+            data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
             initial,
         },
@@ -1464,8 +1464,8 @@ fn two_calls_of_one_scene() -> Arc<Module> {
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([
-                (0, Parameter::new(DataType::IMAGE)),
-                (1, Parameter::new(DataType::IMAGE)),
+                (0, Parameter::new(DataType::COLOR_IMAGE)),
+                (1, Parameter::new(DataType::COLOR_IMAGE)),
             ]),
             stored_reads: vec![],
             outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],

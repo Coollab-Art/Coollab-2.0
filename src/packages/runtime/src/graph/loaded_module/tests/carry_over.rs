@@ -17,7 +17,7 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     let first_of_all = functions
         .add(Function {
             parameters: (0..placed_by.len())
-                .map(|index| (index, Parameter::new(DataType::IMAGE)))
+                .map(|index| (index, Parameter::new(DataType::COLOR_IMAGE)))
                 .collect(),
             outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
             ..Function::default()
@@ -137,7 +137,7 @@ fn entry_state_of(data_type: DataType) -> Arc<Module> {
 
 #[test]
 fn a_state_now_declared_of_another_data_type_is_dropped() {
-    let image = || entry_state_of(DataType::IMAGE);
+    let image = || entry_state_of(DataType::COLOR_IMAGE);
     let (_, kept) = recompiled(image(), 1, image());
     assert!(has_state(&kept, &CallPath::entry()));
     let (_, dropped) = recompiled(image(), 1, entry_state_of(DataType::NUMBER_BUFFER));

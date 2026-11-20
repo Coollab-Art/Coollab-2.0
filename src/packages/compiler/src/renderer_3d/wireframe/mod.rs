@@ -4,7 +4,7 @@ use crate::ir::{DtnColorAttachment, DtnConstant, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins};
 use crate::renderer_3d::model_parsing::MeshData;
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyImage, DtyImageSize, DtyMatrix4, DtyVector3,
+    DataType, DtyColorAttachment, DtyColorImage, DtyImageSize, DtyMatrix4, DtyVector3,
 };
 use runtime::operations::wgpu;
 use slots::Encoding;
@@ -44,13 +44,13 @@ impl DtnWireframeRenderer {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("image", DataType::IMAGE)]
+        vec![OutputPinSpec::new("image", DataType::COLOR_IMAGE)]
     }
 }
 
 impl TypedDataNode for DtnWireframeRenderer {
-    type Outputs = Result<OutputPin<DtyImage>>;
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    type Outputs = Result<OutputPin<DtyColorImage>>;
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let render_size = self.render_size.require_producer()?;
         let view_proj = self.view_proj.require_producer()?;
         let eye_pos = self.eye_pos.require_producer()?;
@@ -100,7 +100,7 @@ impl TypedDataNode for DtnWireframeRenderer {
         previous_pass
             .context("the model has no mesh to render")?
             .output_pin_named("out")?
-            .try_typed::<DtyImage>()
+            .try_typed::<DtyColorImage>()
     }
 }
 

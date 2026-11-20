@@ -22,7 +22,8 @@ use compiler::gpu_helpers::{
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::{
-    DataType, DtyImage, DtyInteger, DtyNumber, MipmapMode, SamplerAddressModes, SamplerFilter,
+    DataType, DtyInteger, DtyNumber, DtyRadianceImage, MipmapMode, SamplerAddressModes,
+    SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
@@ -97,8 +98,8 @@ fn flat_color_scene(color: ColorValue) -> DataGraph {
 /// supplies them per frame.
 fn crossfade() -> Result<DataGraph> {
     let mut transition = DataGraph::new();
-    let from = transition.add_parameter::<DtyImage>("from");
-    let to = transition.add_parameter::<DtyImage>("to");
+    let from = transition.add_parameter::<DtyRadianceImage>("from");
+    let to = transition.add_parameter::<DtyRadianceImage>("to");
     let progress = transition.add_parameter::<DtyNumber>("progress");
     let render_size = transition.render_size();
 

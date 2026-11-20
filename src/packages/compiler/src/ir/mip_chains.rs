@@ -29,7 +29,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
         if mipmapped_of.iter().any(|(of, _)| *of == read) {
             continue;
         }
-        let mut mipmapped = DtnMipmapped::new();
+        let mut mipmapped = DtnMipmapped::new(&read.read_as.target);
         mipmapped.image.connect(OutputPin::new_typed(
             read.image,
             output_spec(&graph.nodes, read.image)?.data_type,

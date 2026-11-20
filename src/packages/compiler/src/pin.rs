@@ -19,11 +19,13 @@
 
 use crate::data_graph::DataNode;
 use derivative::Derivative;
-use runtime::operations::prelude::{DataType, PinKind, WithDataType};
+use runtime::operations::prelude::{
+    DataType, DtyAnyImage, DtyColorImage, DtyNumberImage, DtyRadianceImage, PinKind, WithDataType,
+};
 use slots::prelude::Value;
 use slots::{
     Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, Shape, SimpleType, SlotId,
-    SlotType,
+    SlotType, TypeKind,
 };
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
@@ -92,7 +94,9 @@ impl<K: PinKind> OutputPin<K> {
     }
 }
 
-impl<K: StaticPinKind> OutputPin<K> {
+/// Only a marker an output can carry (`WithDataType`): no output is an image
+/// of no kind (`DtyAnyImage`).
+impl<K: StaticPinKind + WithDataType> OutputPin<K> {
     pub fn new(address: OutputPinAddress) -> Self {
         Self {
             address,
@@ -190,6 +194,20 @@ impl<K: PinKind> ConnectInto<TypedAtConstruction> for OutputPin<K> {
     }
 }
 
+/// An image of one kind into a pin reading any: infallible, as each kind's
+/// image is one (`connects`).
+macro_rules! connect_image_of_a_kind_into_any {
+    ($($marker:ty),*) => { $(
+        impl ConnectInto<DtyAnyImage> for OutputPin<$marker> {
+            type Output = ();
+            fn connect_into(self, pin: &mut InputPin<DtyAnyImage>) {
+                pin.from = Some(self.address);
+            }
+        }
+    )* };
+}
+connect_image_of_a_kind_into_any!(DtyColorImage, DtyRadianceImage, DtyNumberImage);
+
 /// Runtime-typed producer into a static pin: checked at connect time.
 impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
     type Output = Result<()>;
@@ -241,46 +259,51 @@ fn connect_checked<K: PinKind>(
 /// Whether a producer of `produced` may be connected to a pin of
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`), a
 /// single value of a subtype, which `insert_conversions` converts
-/// (`is_subtype_conversion`), or an IR image pin into an image of a colour
-/// kind (`is_ir_image_into_color_image`). The compiler's half of
-/// `slots::plug`: what it
-/// connects without a conversion DataNode spelled out, an
+/// (`is_subtype_conversion`), or an image of any kind into a pin reading
+/// any (`is_image_into_any_image`). The compiler's half of `slots::plug`:
+/// what it connects without a conversion DataNode spelled out, an
 /// `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
-        || is_ir_image_into_color_image(produced, expected)
+        || is_image_into_any_image(produced, expected)
 }
 
 /// The type of what `producer` outputs, which a placement binds a generic
-/// input wired to it to (`slots::Interface::placement`): its pin's type. An
-/// IR image pin is typed light (`DataType::IMAGE`) whatever it holds, so
-/// "any colour" wired to one is bound to light, and what it outputs shown
-/// through the tonemap - a PNG through it included.
-// TODO(Color) each image DataNode declaring the kind it outputs would be
-// read here, the one place a binding asks it (`271-Color and Radiance.md`).
+/// input wired to it to (`slots::Interface::placement`): its pin's type, an
+/// image of the kind its DataNode declares.
 pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
     producer.data_type().as_slot().cloned()
 }
 
-/// Whether `produced` is an IR image pin (`DataType::IMAGE`, typed light,
-/// the widest colour kind, whatever it holds) going into an image of a
-/// colour kind: its encoding says what it holds, and `insert_conversions`
-/// converts it into what its reader accepts, light into a display colour
-/// through the tonemap. Light wired into a display colour by the user is
-/// shown through a wire's reading before it gets here (`slots::plug`).
-// TODO(Color) each DataNode declaring the kind of the image it outputs
-// would make this needless (`271-Color and Radiance.md`).
-fn is_ir_image_into_color_image(produced: &DataType, expected: &DataType) -> bool {
-    let Some(SlotType::Simple(expected_image)) = expected.as_slot() else {
+/// Whether `produced` is an image of any kind but depth, never missing,
+/// going into a pin reading any image (`DtyAnyImage`): a resize, a
+/// conversion, an attachment. That pin is typed `DataType::ANY_IMAGE`, as an
+/// image of `Radiance` is, so a pin typed at construction as one reads any
+/// image too: what a user wires is refused by `slots::plug` before it gets
+/// here.
+// TODO(Slots) a type of its own for "an image of any kind" would keep a pin
+// of `Radiance` from reading directions.
+fn is_image_into_any_image(produced: &DataType, expected: &DataType) -> bool {
+    let Some(SlotType::Simple(produced)) = produced.as_slot() else {
         return false;
     };
-    let kind = expected_image.kind();
-    *produced == DataType::IMAGE
-        && expected_image.shape() == Shape::Image
-        && kind.is_color()
-        && DataType::Slot(SlotType::Simple(SimpleType::image(*kind).with_alpha()))
-            .plugs_into(expected)
+    *expected == DataType::ANY_IMAGE
+        && produced.shape() == Shape::Image
+        && *produced.kind() != TypeKind::Depth
+        && !produced.wrappers().optional
+}
+
+/// The type of the image `producer` outputs, which a DataNode passing it
+/// through outputs too: our bug for anything but an image.
+pub(crate) fn image_type_of(producer: &OutputPin<TypedAtConstruction>) -> Result<SimpleType> {
+    match producer.data_type().as_slot() {
+        Some(SlotType::Simple(simple)) if simple.shape() == Shape::Image => Ok(simple.clone()),
+        _ => Err(internal_error!(
+            "an image was expected, not a {}",
+            producer.data_type()
+        )),
+    }
 }
 
 /// Whether a single value of `produced` reaches a pin of `expected` through
@@ -421,7 +444,11 @@ impl<K: StaticPinKind> InputPin<K> {
             stored: (),
         }
     }
+}
 
+/// Only for a marker an output can carry: a pin reading any image hands out
+/// no producer of no kind.
+impl<K: StaticPinKind + WithDataType> InputPin<K> {
     /// The producer wired into this pin, if any - the inverse of `connect`. Lets
     /// a holder of a pin forward its connection into an API that takes a
     /// producer (e.g. a composite DataNode handing its `color_attachment` pin's producer
@@ -466,6 +493,15 @@ impl InputPin<TypedAtConstruction> {
             role: None,
             accepts: Vec::new(),
             stored: data_type,
+        }
+    }
+
+    /// The same pin, typed `data_type`: what a binding a pass writes into
+    /// outputs, which its format says rather than its producer.
+    pub(crate) fn typed_as(self, data_type: DataType) -> Self {
+        Self {
+            stored: data_type,
+            ..self
         }
     }
 
@@ -606,40 +642,44 @@ mod tests {
         assert!(matching.connect(producer.clone()).is_ok());
         assert_eq!(matching.from, Some(OutputPinAddress::new(NodeIndex(0))));
 
-        let mut mismatching = InputPin::new_typed("b", DataType::IMAGE);
+        let mut mismatching = InputPin::new_typed("b", DataType::COLOR_IMAGE);
         assert!(mismatching.connect(producer).is_err());
     }
 
-    /// A display colour image is light, so it plugs into an IR image pin
-    /// (`DataType::IMAGE`, typed light); that one connects into an image of
-    /// display colours, its encoding saying what it holds; an image of
-    /// vectors does not.
+    /// A pin reading any image (`DtyAnyImage`) takes an image of any kind but
+    /// depth, never a missing one; an image of `Radiance` is no `Color`,
+    /// whatever it holds, so it does not connect into a pin of them.
     #[test]
-    fn a_colour_image_plugs_into_an_ir_image_pin_and_back_but_not_vectors() {
+    fn any_image_connects_into_a_pin_reading_any_but_radiance_not_into_color() {
         use slots::TypeKind;
         let image_of =
             |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
-
-        let mut ir_image_pin = InputPin::new_typed("a", DataType::IMAGE);
-        assert!(
-            ir_image_pin
-                .connect(OutputPin::new_typed(address, image_of(TypeKind::Color)))
+        let connects_into = |pin_type: DataType, produced: DataType| {
+            InputPin::new_typed("a", pin_type)
+                .connect(OutputPin::new_typed(address, produced))
                 .is_ok()
-        );
+        };
 
-        let mut color_pin = InputPin::new_typed("b", image_of(TypeKind::Color));
-        assert!(
-            color_pin
-                .connect(OutputPin::new_typed(address, DataType::IMAGE))
-                .is_ok()
-        );
-        let vectors = DataType::Slot(SlotType::Simple(SimpleType::image(TypeKind::Vector4)));
-        assert!(
-            color_pin
-                .connect(OutputPin::new_typed(address, vectors))
-                .is_err()
-        );
+        for kind in [TypeKind::Color, TypeKind::Radiance, TypeKind::Vector4] {
+            assert!(
+                connects_into(DataType::ANY_IMAGE, image_of(kind)),
+                "{kind:?}"
+            );
+        }
+        assert!(!connects_into(DataType::ANY_IMAGE, DataType::DEPTH_IMAGE));
+        assert!(!connects_into(
+            DataType::ANY_IMAGE,
+            DataType::COLOR_IMAGE.optional()
+        ));
+        assert!(!connects_into(
+            DataType::COLOR_IMAGE,
+            DataType::RADIANCE_IMAGE
+        ));
+        assert!(connects_into(
+            DataType::RADIANCE_IMAGE,
+            DataType::COLOR_IMAGE
+        ));
     }
 
     /// A static producer erases into a dynamic connect, keeping its data type.

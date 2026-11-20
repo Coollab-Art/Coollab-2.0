@@ -28,4 +28,4 @@ impl DtnFlatColorImage {
     }
 }
 
-impl_ir_node!(DtnFlatColorImage => DtyImage, FlatColorImage, produces Self::produces);
+impl_ir_node!(DtnFlatColorImage => DtyColorImage, FlatColorImage, produces Self::produces);

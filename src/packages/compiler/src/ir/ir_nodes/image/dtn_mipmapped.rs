@@ -1,8 +1,8 @@
-use crate::data_graph::DataNode;
+use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, BoundReading, Encoding, Produces};
+use slots::{AlphaRemoval, BoundReading, Encoding, Produces, Shape, SimpleType, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -15,9 +15,10 @@ use slots::{AlphaRemoval, BoundReading, Encoding, Produces};
 /// `240-Mipmaps Where Read.md` and `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(op = OpMipmapped)]
+#[data_node(no_default)]
 pub struct DtnMipmapped {
     pub label: Option<String>,
-    pub image: InputPin<DtyImage>,
+    pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else its readers accept: an image already in one of them keeps
     /// its own encoding.
@@ -28,11 +29,21 @@ pub struct DtnMipmapped {
     /// How its level 0 is read on the way (light shown as a display colour),
     /// with the image's own encoding at runtime.
     pub reading: BoundReading,
+    /// What it outputs, an image of what its target stores.
+    #[data_node(ir_only)]
+    image_type: SimpleType,
 }
 
 impl DtnMipmapped {
-    pub fn new() -> Self {
-        Self::default()
+    /// Its chain built in `target`, which its `target` pin is wired to give.
+    pub fn new(target: &Encoding) -> Self {
+        dtn_mipmapped_with_pins!({
+            label: None,
+            also_accepted: Vec::new(),
+            alpha_removal: AlphaRemoval::default(),
+            reading: BoundReading::default(),
+            image_type: SimpleType::storing(target, Shape::Image),
+        })
     }
 }
 
@@ -46,4 +57,10 @@ impl DtnMipmapped {
     }
 }
 
-impl_ir_node!(boxed DtnMipmapped => DtyImage, Mipmapped, produces Self::produces);
+impl DynOutputNode for DtnMipmapped {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(self.image_type.clone()))
+    }
+}
+
+impl_ir_node!(boxed DtnMipmapped => typed, Mipmapped, produces Self::produces);

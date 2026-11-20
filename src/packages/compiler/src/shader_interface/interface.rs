@@ -12,12 +12,12 @@ use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
 };
 use crate::data_graph::GraphBuilder;
-use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers};
+use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers, image_type_of_format};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::value_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
 use runtime::operations::wgpu;
-use slots::{Encoding, Role, TypeKind};
+use slots::{Encoding, Role, SlotType, TypeKind};
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -51,7 +51,8 @@ struct UboBinding {
 pub(crate) struct WrittenBinding {
     pub name: String,
     pub kind: WrittenBindingKind,
-    /// What the binding's pin takes, and its output holds.
+    /// What its output holds: a buffer of what its pin takes, an image of
+    /// what its format stores (its pin takes any image).
     pub data_type: DataType,
 }
 
@@ -89,8 +90,9 @@ impl WrittenBindingKind {
 }
 
 /// The `DataType` of what a binding of type `ty` is fed, a storage buffer's
-/// of the kind of its `buffer_element`: the one table that types a reflected
-/// pin and that codegen checks a bound producer against.
+/// of the kind of its `buffer_element`, a texture any image: the one table
+/// that types a reflected pin and that codegen checks a bound producer
+/// against.
 pub(crate) fn data_type_of_binding(
     ty: &wgpu::BindingType,
     buffer_element: Option<&Encoding>,
@@ -113,7 +115,7 @@ pub(crate) fn data_type_of_binding(
             ..
         } => Ok(DataType::DEPTH_IMAGE),
         wgpu::BindingType::Texture { .. } | wgpu::BindingType::StorageTexture { .. } => {
-            Ok(DataType::IMAGE)
+            Ok(DataType::ANY_IMAGE)
         }
         wgpu::BindingType::Sampler(_) => Ok(DataType::SAMPLER),
         other => Err(unsupported_error!(
@@ -124,8 +126,8 @@ pub(crate) fn data_type_of_binding(
 
 impl ShaderInterface {
     /// Reflects `stages`' whole bind-group interface into named pins: one per
-    /// texture binding (`DtyImage`, or depth for `texture_depth_2d`), storage
-    /// texture (`DtyImage`), storage buffer (`Buffer` of what its array holds), sampler
+    /// texture binding (any image, or depth for `texture_depth_2d`), storage
+    /// texture (any image), storage buffer (`Buffer` of what its array holds), sampler
     /// binding, and uniform-buffer *field* (typed by the reflected type). Errs
     /// on a duplicate input name - a UBO field shadowing a binding, or either
     /// shadowing one of `reserved_pin_names` (the pass DataNode's own pins) - which
@@ -161,6 +163,12 @@ impl ShaderInterface {
                     inputs.push(InputPin::new_typed(entry.name.clone(), data_type.clone()));
                 }
                 if BindingAccess::of(&entry.entry.ty).is_write() {
+                    let data_type = match entry.entry.ty {
+                        wgpu::BindingType::StorageTexture { format, .. } => {
+                            DataType::Slot(SlotType::Simple(image_type_of_format(format)?))
+                        }
+                        _ => data_type,
+                    };
                     written_bindings.push(WrittenBinding {
                         name: entry.name.clone(),
                         kind: WrittenBindingKind::of(&entry.entry.ty)?,

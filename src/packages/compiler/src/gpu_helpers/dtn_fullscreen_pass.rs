@@ -3,10 +3,10 @@ use crate::data_graph::{DataNode, *};
 use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_outputs};
-use runtime::operations::prelude::{DataType, DtyColorAttachment, DtyImage, ShaderStage};
+use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
-use slots::Encoding;
 use slots::prelude::IntegerValue;
+use slots::{Encoding, SimpleType, SlotType};
 use std::sync::LazyLock;
 use utils::{Error, Result};
 use utils::{ResultExt, internal_error};
@@ -68,6 +68,8 @@ pub struct DtnFullscreenPass {
     /// attachment's image format, which is why `new` requires it: the caller
     /// decides both together, and this DataNode can't validate the match itself.
     color_format: wgpu::TextureFormat,
+    /// What it outputs, an image of what `color_format` stores.
+    image_type: SimpleType,
     /// How the fragment's output combines with what the attachment already
     /// holds. `None` replaces it - the usual case, and what a cleared
     /// `DtnInitialColorAttachment` wants. `Some` blends, which is how a pass
@@ -90,7 +92,7 @@ pub struct DtnFullscreenPass {
 
 impl DtnFullscreenPass {
     /// Reflects `fragment_wgsl`'s whole bind-group interface into named pins:
-    /// one per texture binding (`DtyImage`, or depth for `texture_depth_2d`),
+    /// one per texture binding (an image of any kind, or depth for `texture_depth_2d`),
     /// sampler binding, and uniform-buffer *field* (typed by the reflected
     /// type). Errs on a duplicate input name (e.g. a UBO field shadowing a
     /// binding), which would make `input_pin` lookups ambiguous, or on a shader
@@ -117,6 +119,7 @@ impl DtnFullscreenPass {
         Ok(dtn_fullscreen_pass_with_pins!({
             label: None,
             color_format,
+            image_type: image_type_of_format(color_format)?,
             blend: None,
             inputs,
             fragment_wgsl: fragment_wgsl.to_owned(),
@@ -152,18 +155,24 @@ impl DtnFullscreenPass {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("color", DataType::IMAGE)]
+        vec![OutputPinSpec::new("color", self.data_type())]
+    }
+}
+
+impl DynOutputNode for DtnFullscreenPass {
+    fn data_type(&self) -> DataType {
+        DataType::Slot(SlotType::Simple(self.image_type.clone()))
     }
 }
 
 impl TypedDataNode for DtnFullscreenPass {
-    type Outputs = Result<OutputPin<DtyImage>>;
+    type Outputs = Result<OutputPin<TypedAtConstruction>>;
     /// Appends the pass's IrNodes (shader modules, layouts, UBOs, pipeline,
     /// render pass) into `graph`, returning the rendered image. All pins must be
     /// connected first: the shader-input producers are forwarded into the render
     /// pass's bindings here, and the UBO field pins move into their
     /// `DtnUniformBuffer`.
-    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyImage>> {
+    fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
         let label_prefix = self
             .label
             .as_deref()
@@ -202,15 +211,13 @@ impl TypedDataNode for DtnFullscreenPass {
             render_pass.label = self.label;
             render_pass.pipeline.connect(pipeline);
             let color_attachment = self.color_attachment.require_producer()?;
-            render_pass.add_color_attachment("color", color_attachment);
+            render_pass.add_color_attachment("color", color_attachment, self.image_type);
             // Bufferless: three vertices, no vertex or index buffer.
             render_pass.set_vertex_end(graph.add_node(DtnConstant::new(IntegerValue(3))));
             render_pass.add_bindings(bindings)?;
             graph.add_node(render_pass)
         };
-        render_pass
-            .output_pin_named("color")?
-            .try_typed::<DtyImage>()
+        render_pass.output_pin_named("color")
     }
 }
 
@@ -304,7 +311,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
                 ("color_attachment", DataType::COLOR_ATTACHMENT),
                 ("brightness", DataType::NUMBER),
                 ("tint", DataType::VECTOR4),
-                ("t_diffuse", DataType::IMAGE),
+                ("t_diffuse", DataType::ANY_IMAGE),
                 ("s_diffuse", DataType::SAMPLER),
             ]
         );
@@ -332,7 +339,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
         )
         .unwrap();
         let image_producer =
-            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::IMAGE);
+            OutputPin::new_typed(OutputPinAddress::new(NodeIndex(0)), DataType::COLOR_IMAGE);
         assert!(
             pass.input_pin("s_diffuse")
                 .unwrap()
@@ -468,11 +475,14 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             )
             .unwrap();
             pass.color_attachment.connect(attachment);
-            pass.input_pin("t_image").unwrap().connect(image).unwrap();
+            pass.input_pin("t_image")
+                .unwrap()
+                .connect(image.clone())
+                .unwrap();
             pass.input_pin("s_image").unwrap().connect(sampler).unwrap();
             pass.input_pin("t_previous")
                 .unwrap()
-                .connect(previous.unwrap_or(image))
+                .connect(previous.unwrap_or_else(|| image.clone()))
                 .unwrap();
             previous = Some(graph.add_node(pass));
         }

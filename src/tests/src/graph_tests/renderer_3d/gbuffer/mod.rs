@@ -21,7 +21,7 @@ use compiler::ir::*;
 use compiler::pin::*;
 use isf::DtnSideBySide;
 use runtime::operations::prelude::{
-    DtyImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
+    DtyColorImage, DtyImageSize, IndexData, MipmapMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
 use slots::prelude::*;
@@ -110,7 +110,7 @@ fn lighting_pass(
     graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<DtyColorImage>> {
     // The final pass resolves the G-buffer 1:1, so it never minifies and has no use for the mip chain.
     let sampler = graph.add_node(DtnConstantSampler::new(
         SamplerFilter::Linear,
@@ -142,7 +142,7 @@ fn lighting_pass(
     pass.input_pin("t_normal")?
         .connect(gbuffer_pass.output_pin_named("normal")?)?;
     pass.input_pin("s_gbuffer")?.connect(sampler)?;
-    Ok(graph.add_node(pass))
+    graph.add_node(pass).try_typed()
 }
 
 /// The normal target as a colour where the albedo says a surface was drawn,
@@ -151,7 +151,7 @@ fn normal_view(
     graph: &mut DataGraph,
     render_size: OutputPin<DtyImageSize>,
     gbuffer_pass: &OutputPins,
-) -> Result<OutputPin<DtyImage>> {
+) -> Result<OutputPin<DtyColorImage>> {
     let mut pass = DtnFullscreenPass::new(
         include_str!("./normal_view_fragment.wgsl"),
         wgpu::TextureFormat::Rgba8Unorm,
@@ -174,7 +174,7 @@ fn normal_view(
         .connect(gbuffer_pass.output_pin_named("albedo")?)?;
     pass.input_pin("t_normal")?
         .connect(gbuffer_pass.output_pin_named("normal")?)?;
-    Ok(graph.add_node(pass))
+    graph.add_node(pass).try_typed()
 }
 
 /// Position and normal interleaved, as `[X, Y, Z,  Nx, Ny, Nz]` per vertex.

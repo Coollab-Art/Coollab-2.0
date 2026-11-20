@@ -94,9 +94,13 @@ fn a_leaf_needs_a_conversion(
         let Some((_, accepts)) = pin.accepts().iter().find(|(at, _)| *at == leaf.wanted) else {
             continue;
         };
-        let conversion = leaf_conversion(&leaf.matched.wanted, accepts, pin.name(), || {
-            produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced)
-        })?;
+        let conversion = leaf_conversion(
+            &leaf.matched.wanted,
+            accepts,
+            pin.name(),
+            Some(*leaf.matched.produced.kind()),
+            || produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced),
+        )?;
         if conversion.is_some() {
             return Ok(true);
         }

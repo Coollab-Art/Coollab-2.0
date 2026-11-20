@@ -10,7 +10,7 @@ use crate::test_definition::{Authored, Source, TestDef, TestOutput};
 use crate::test_inputs::RootSignature;
 use compiler::compile_root;
 use compiler::data_graph::ErasedDataNode;
-use compiler::pin::OutputPinSpec;
+use compiler::pin::{OutputPinSpec, connects};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
@@ -230,7 +230,9 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<(TestOutput, Vec<String>)> {
     let specs = node.output_pin_specs();
     let data_types: Vec<DataType> = specs.iter().map(|spec| spec.data_type.clone()).collect();
     match (data_types.as_slice(), specs.as_slice()) {
-        ([image], _) if image.plugs_into(&DataType::IMAGE) => Ok((TestOutput::Image, Vec::new())),
+        ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
+            Ok((TestOutput::Image, Vec::new()))
+        }
         ([DataType::TEXT], _) => Ok((TestOutput::Text, Vec::new())),
         (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
         _ => Err(user_error!(
