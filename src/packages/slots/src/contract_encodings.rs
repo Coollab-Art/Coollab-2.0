@@ -1,6 +1,6 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, NormalizedWidth,
-    SlotId, TypeKind,
+    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth,
+    NormalizedWidth, RadianceToColor, RadianceUnit, SlotId, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 
@@ -11,72 +11,190 @@ use serde::{Deserialize, Serialize};
 pub enum Accepts {
     /// One of these: a short list of whole encodings, a colour's included.
     List(Vec<Encoding>),
-    /// A colour, part by part: every combination of the parts making a valid
-    /// colour encoding (`Encoding::color`), the first space, then the first
-    /// alpha, then the first width preferred.
+    /// A colour, part by part: of each kind it reads, every combination of
+    /// its parts making a valid encoding (`Encoding::color`), the first
+    /// space, then the first alpha, then the first width preferred.
     Color(ColorAccepts),
 }
 
+/// The colours an input reads, of each kind.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColorAccepts {
+    /// The `Color`s it reads; `None` for a reader of `Radiance` alone, a
+    /// `Color` arriving read as `Radiance` (`Color < Radiance`).
+    pub color: Option<ColorParts>,
+    /// The `Radiance` it reads; `None` for a reader of `Color` alone,
+    /// `Radiance` arriving shown as a `Color` (`radiance_to_color`).
+    pub radiance: Option<RadianceParts>,
+    /// How a colour with alpha loses it when converted to an accepted one
+    /// without (`AlphaEncoding::Opaque`). Only `Drop` where an alpha part
+    /// may be `Opaque` (`Signature::verify`).
+    pub alpha_removal: AlphaRemoval,
+    /// How `Radiance` is shown as a `Color`, for a reader of no `Radiance`.
+    pub radiance_to_color: RadianceToColor,
+}
+
+/// The `Color` encodings an input reads.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct ColorParts {
     pub spaces: Part<ColorSpace>,
     pub alphas: Part<AlphaEncoding>,
     pub widths: Part<NormalizedWidth>,
-    /// Which display colours its float widths hold.
+    /// Which `Color`s its float widths hold.
     pub range: AcceptedRange,
-    /// How a colour with alpha loses it when converted to an accepted one
-    /// without (`AlphaEncoding::Opaque`). Only `Drop` where `alphas` may
-    /// be `Opaque` (`Signature::verify`).
-    pub alpha_removal: AlphaRemoval,
+}
+
+/// The `Radiance` encodings an input reads: linear, relative to the
+/// reference white.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct RadianceParts {
+    pub alphas: Part<AlphaEncoding>,
+    pub widths: Part<FloatWidth>,
 }
 
 impl ColorAccepts {
-    /// The same, for colours of `kind`: light is linear, so it is accepted
-    /// in linear light only, at the float widths listed. What a generic
-    /// colour input accepts once bound (`InputSlotContract::bound_leaf_accepts`).
+    /// The same, for colours of `kind`: what a generic colour input accepts
+    /// once bound (`InputSlotContract::bound_leaf_accepts`). Bound to a
+    /// `Color`, it reads no `Radiance`; bound to `Radiance`, a `Color` only
+    /// in what holds as `Radiance` (linear light, a float width).
     pub fn of_kind(&self, kind: &TypeKind) -> ColorAccepts {
         match kind {
             TypeKind::Radiance => ColorAccepts {
-                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                widths: match &self.widths {
-                    Part::List(widths) => Part::List(
-                        widths
-                            .iter()
-                            .copied()
-                            .filter(|&width| {
-                                matches!(
-                                    ColorStorage::new(width, ColorRange::Overshoot),
-                                    ColorStorage::Float { .. }
-                                )
-                            })
-                            .collect(),
-                    ),
-                    Part::NamedBy(slot) => Part::NamedBy(slot.clone()),
-                },
+                color: self.color.as_ref().map(|color| ColorParts {
+                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                    widths: match &color.widths {
+                        Part::List(widths) => Part::List(
+                            widths
+                                .iter()
+                                .copied()
+                                .filter(|&width| {
+                                    matches!(
+                                        ColorStorage::new(width, ColorRange::Overshoot),
+                                        ColorStorage::Float { .. }
+                                    )
+                                })
+                                .collect(),
+                        ),
+                        Part::NamedBy(slot) => Part::NamedBy(slot.clone()),
+                    },
+                    ..color.clone()
+                }),
                 ..self.clone()
             },
-            _ => self.clone(),
+            _ => ColorAccepts {
+                radiance: None,
+                ..self.clone()
+            },
         }
+    }
+
+    /// The kind it reads a colour of `kind` as: its own, unless it reads
+    /// none of it - then `Radiance` is shown as a `Color`, and a `Color`
+    /// read as `Radiance`.
+    pub fn reads_as(&self, kind: TypeKind) -> TypeKind {
+        match kind {
+            TypeKind::Radiance if self.radiance.is_none() => TypeKind::Color,
+            TypeKind::Color if self.color.is_none() => TypeKind::Radiance,
+            kind => kind,
+        }
+    }
+
+    /// The inputs its parts name, whose values are known only at runtime.
+    pub fn slots_named(&self) -> impl Iterator<Item = &SlotId> {
+        let color = self.color.iter().flat_map(|color| {
+            [
+                part_slot(&color.spaces),
+                part_slot(&color.alphas),
+                part_slot(&color.widths),
+            ]
+        });
+        let radiance = self
+            .radiance
+            .iter()
+            .flat_map(|radiance| [part_slot(&radiance.alphas), part_slot(&radiance.widths)]);
+        color.chain(radiance).flatten()
+    }
+
+    /// The alphas it lists, of either kind.
+    pub fn listed_alphas(&self) -> Vec<AlphaEncoding> {
+        let listed = |part: &Part<AlphaEncoding>| match part {
+            Part::List(alphas) => alphas.clone(),
+            Part::NamedBy(_) => Vec::new(),
+        };
+        let color = self.color.iter().flat_map(|color| listed(&color.alphas));
+        let radiance = self.radiance.iter().flat_map(|radiance| listed(&radiance.alphas));
+        color.chain(radiance).collect()
     }
 }
 
-/// Which display colours an input reads: an overshoot kept in a float
-/// width, or [0, 1] only, saying why.
+impl ColorParts {
+    /// Its encodings, best first, skipping what can't hold a `Color`
+    /// faithfully; `None` when a part is another input's.
+    fn listed(&self) -> Option<Vec<Encoding>> {
+        let (Part::List(spaces), Part::List(alphas), Part::List(widths)) =
+            (&self.spaces, &self.alphas, &self.widths)
+        else {
+            return None;
+        };
+        let range = match self.range {
+            AcceptedRange::Overshoot => ColorRange::Overshoot,
+            AcceptedRange::InRange(_) => ColorRange::InRange,
+        };
+        let mut listed = Vec::new();
+        for &space in spaces {
+            for &alpha in alphas {
+                for &width in widths {
+                    let storage = ColorStorage::new(width, range);
+                    if let Ok(encoding) = Encoding::color(space, alpha, storage) {
+                        listed.push(encoding);
+                    }
+                }
+            }
+        }
+        Some(listed)
+    }
+}
+
+impl RadianceParts {
+    /// Its encodings, best first; `None` when a part is another input's.
+    fn listed(&self) -> Option<Vec<Encoding>> {
+        let (Part::List(alphas), Part::List(widths)) = (&self.alphas, &self.widths) else {
+            return None;
+        };
+        Some(
+            alphas
+                .iter()
+                .flat_map(|&alpha| {
+                    widths
+                        .iter()
+                        .map(move |&width| Encoding::radiance(width, RadianceUnit::Relative, alpha))
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The input `part` names, if it names one.
+fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
+    match part {
+        Part::List(_) => None,
+        Part::NamedBy(slot) => Some(slot),
+    }
+}
+
+/// Which `Color`s an input reads: an overshoot kept in a float width, or
+/// [0, 1] only, saying why.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AcceptedRange {
     Overshoot,
     InRange(ClampReason),
 }
 
-/// Why an input reads display colours in [0, 1] only, which decides whether
-/// the compiler's clamp of an overshoot is worth a warning
+/// Why an input reads `Color`s in [0, 1] only, which decides whether the
+/// compiler's clamp of an overshoot is worth a warning
 /// (`271-Color and Radiance.md`).
-// TODO(Color) no contract declares `Required` or `Display` yet: the window
-// is clamped by the root's conversion, which reads no `Accepts`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ClampReason {
-    /// Its effect needs [0, 1] (an invert, a LUT): the clamp is what it asks.
-    Required,
     /// A sink showing or saving what it reads (an 8-bit window, a PNG): the
     /// clamp is what it shows.
     Display,
@@ -150,34 +268,28 @@ impl Accepts {
         }
     }
 
-    /// The encodings it accepts for `kind`, best first; `None` when a part is
-    /// another input's, known only at runtime.
+    /// How `Radiance` is shown as a `Color` where it reads none: a list's is
+    /// tonemapped.
+    pub fn radiance_to_color(&self) -> RadianceToColor {
+        match self {
+            Accepts::List(_) => RadianceToColor::default(),
+            Accepts::Color(colors) => colors.radiance_to_color,
+        }
+    }
+
+    /// The encodings it accepts for `kind`, best first, none for a kind it
+    /// reads none of; `None` when a part is another input's, known only at
+    /// runtime.
     pub fn listed(&self, kind: &TypeKind) -> Option<Vec<Encoding>> {
         let colors = match self {
             Accepts::List(list) => return Some(list.clone()),
             Accepts::Color(colors) => colors,
         };
-        let (Part::List(spaces), Part::List(alphas), Part::List(widths)) =
-            (&colors.spaces, &colors.alphas, &colors.widths)
-        else {
-            return None;
-        };
-        let range = match colors.range {
-            AcceptedRange::Overshoot => ColorRange::Overshoot,
-            AcceptedRange::InRange(_) => ColorRange::InRange,
-        };
-        let mut listed = Vec::new();
-        for &space in spaces {
-            for &alpha in alphas {
-                for &width in widths {
-                    let width = ColorStorage::new(width, range);
-                    if let Ok(encoding) = Encoding::color(kind, space, alpha, width) {
-                        listed.push(encoding);
-                    }
-                }
-            }
+        match (kind, &colors.color, &colors.radiance) {
+            (TypeKind::Color, Some(color), _) => color.listed(),
+            (TypeKind::Radiance, _, Some(radiance)) => radiance.listed(),
+            _ => Some(Vec::new()),
         }
-        Some(listed)
     }
 
     /// `Some` when every encoding it accepts for `kind` holds [0, 1] only:
@@ -190,7 +302,11 @@ impl Accepts {
         }
         Some(match self {
             Accepts::Color(ColorAccepts {
-                range: AcceptedRange::InRange(why),
+                color:
+                    Some(ColorParts {
+                        range: AcceptedRange::InRange(why),
+                        ..
+                    }),
                 ..
             }) => *why,
             Accepts::Color(_) | Accepts::List(_) => ClampReason::Storage,
@@ -255,11 +371,15 @@ mod tests {
         range: AcceptedRange,
     ) -> Accepts {
         Accepts::Color(ColorAccepts {
-            spaces: Part::List(spaces),
-            alphas: Part::List(alphas),
-            widths: Part::List(widths),
-            range,
+            color: Some(ColorParts {
+                spaces: Part::List(spaces),
+                alphas: Part::List(alphas),
+                widths: Part::List(widths),
+                range,
+            }),
+            radiance: None,
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
         })
     }
 
@@ -338,12 +458,21 @@ mod tests {
     #[test]
     fn a_colour_in_range_is_accepted_as_its_wider_twins() {
         let linear_f16 = |range| {
-            color_accepts(
+            let Accepts::Color(colors) = color_accepts(
                 vec![ColorSpace::LinearSrgb],
                 vec![AlphaEncoding::Premultiplied],
                 vec![NormalizedWidth::F16],
                 range,
-            )
+            ) else {
+                unreachable!()
+            };
+            Accepts::Color(ColorAccepts {
+                radiance: Some(RadianceParts {
+                    alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+                    widths: Part::List(vec![FloatWidth::F16]),
+                }),
+                ..colors
+            })
         };
         let arriving = color(
             ColorSpace::LinearSrgb,
@@ -371,11 +500,40 @@ mod tests {
             ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         );
         assert_eq!(
-            linear_f16(AcceptedRange::InRange(ClampReason::Required))
+            linear_f16(AcceptedRange::InRange(ClampReason::Display))
                 .conversion(&TypeKind::Color, Some(&overshooting)),
             EncodingConversion::To(arriving),
             "clamped into range"
         );
+    }
+
+    /// A reader of no `Radiance` lists none, and shows it as a `Color`; a
+    /// reader of `Radiance` alone reads a `Color` as `Radiance`.
+    #[test]
+    fn a_kind_read_by_no_part_is_read_as_the_other() {
+        let Accepts::Color(srgb) = color_accepts(
+            vec![ColorSpace::Srgb],
+            vec![AlphaEncoding::Straight],
+            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            AcceptedRange::Overshoot,
+        ) else {
+            unreachable!()
+        };
+        assert_eq!(
+            Accepts::Color(srgb.clone()).listed(&TypeKind::Radiance),
+            Some(Vec::new())
+        );
+        assert_eq!(srgb.reads_as(TypeKind::Radiance), TypeKind::Color);
+        assert_eq!(srgb.reads_as(TypeKind::Color), TypeKind::Color);
+        let radiance_alone = ColorAccepts {
+            color: None,
+            radiance: Some(RadianceParts {
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![FloatWidth::F16]),
+            }),
+            ..srgb
+        };
+        assert_eq!(radiance_alone.reads_as(TypeKind::Color), TypeKind::Radiance);
     }
 
     /// An input reading [0, 1] only says why; one listing 8-bit encodings
@@ -390,13 +548,13 @@ mod tests {
                 range,
             )
         };
-        let required = srgb(
+        let sink = srgb(
             vec![NormalizedWidth::F16],
-            AcceptedRange::InRange(ClampReason::Required),
+            AcceptedRange::InRange(ClampReason::Display),
         );
         assert_eq!(
-            required.clamp_reason(&TypeKind::Color),
-            Some(ClampReason::Required)
+            sink.clamp_reason(&TypeKind::Color),
+            Some(ClampReason::Display)
         );
         let eight_bits = srgb(vec![NormalizedWidth::U8], AcceptedRange::Overshoot);
         assert_eq!(
@@ -423,11 +581,15 @@ mod tests {
             EncodingConversion::AtRuntime
         );
         let from_slot = Accepts::Color(ColorAccepts {
-            spaces: Part::NamedBy(SlotId::new("space").unwrap()),
-            alphas: Part::List(vec![AlphaEncoding::Straight]),
-            widths: Part::List(vec![NormalizedWidth::F32]),
-            range: AcceptedRange::Overshoot,
+            color: Some(ColorParts {
+                spaces: Part::NamedBy(SlotId::new("space").unwrap()),
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![NormalizedWidth::F32]),
+                range: AcceptedRange::Overshoot,
+            }),
+            radiance: None,
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
         });
         let incoming = color(
             ColorSpace::Srgb,

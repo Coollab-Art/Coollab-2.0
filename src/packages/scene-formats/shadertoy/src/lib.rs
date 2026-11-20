@@ -16,8 +16,8 @@ use runtime::operations::{
 };
 use slots::prelude::{ColorValue, Vector4Value};
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, ColorAccepts, ColorSpace,
-    Encoding, FloatWidth, NormalizedWidth, Part, Produces,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, ColorAccepts, ColorParts,
+    ColorSpace, Encoding, FloatWidth, NormalizedWidth, Part, Produces, RadianceToColor,
 };
 use slots::{InheritedRole, InputSlot, Interface, Role};
 use std::collections::HashSet;
@@ -270,16 +270,20 @@ async fn build_graph(shader_code: &str, task: &TaskContext) -> Result<DataGraph>
 
     // A Shadertoy reads the raw values of its channels, as WebGL uploads them.
     let texture_reads = TextureReads::All(Accepts::Color(ColorAccepts {
-        spaces: Part::List(vec![ColorSpace::Srgb]),
-        alphas: Part::List(vec![AlphaEncoding::Straight]),
-        widths: Part::List(vec![
-            NormalizedWidth::U8,
-            NormalizedWidth::U16,
-            NormalizedWidth::F16,
-            NormalizedWidth::F32,
-        ]),
-        range: AcceptedRange::Overshoot,
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::Srgb]),
+            alphas: Part::List(vec![AlphaEncoding::Straight]),
+            widths: Part::List(vec![
+                NormalizedWidth::U8,
+                NormalizedWidth::U16,
+                NormalizedWidth::F16,
+                NormalizedWidth::F32,
+            ]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: None,
         alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
     }));
     // The composite reflects the same UBO block out of the fragment WGSL and
     // builds it, so each `uniform_block` producer connects to its field by name.

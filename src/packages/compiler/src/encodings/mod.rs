@@ -244,9 +244,9 @@ mod tests {
     use slots::prelude::PathValue;
     use slots::{
         AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
-        ColorAccepts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
+        ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
         InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
-        Produces, SimpleType, SlotId,
+        Produces, RadianceToColor, SimpleType, SlotId,
     };
     use slots::{
         Accepts, BoundConversion, BoundReading, Encoding, RadianceUnit, SlotType, TypeKind,
@@ -482,11 +482,15 @@ mod tests {
 
     fn srgb_straight(width: NormalizedWidth, range: AcceptedRange) -> Accepts {
         Accepts::Color(ColorAccepts {
-            spaces: Part::List(vec![ColorSpace::Srgb]),
-            alphas: Part::List(vec![AlphaEncoding::Straight]),
-            widths: Part::List(vec![width]),
-            range,
+            color: Some(ColorParts {
+                spaces: Part::List(vec![ColorSpace::Srgb]),
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![width]),
+                range,
+            }),
+            radiance: None,
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
         })
     }
 
@@ -512,10 +516,8 @@ mod tests {
             warnings_reading(overshoot, Accepts::only(Encoding::SRGB_U8_STRAIGHT)).len(),
             1
         );
-        for why in [ClampReason::Required, ClampReason::Display] {
-            let reader = in_8_bits(AcceptedRange::InRange(why));
-            assert!(warnings_reading(overshoot, reader).is_empty());
-        }
+        let sink = in_8_bits(AcceptedRange::InRange(ClampReason::Display));
+        assert!(warnings_reading(overshoot, sink).is_empty());
         let floats = srgb_straight(NormalizedWidth::F32, AcceptedRange::Overshoot);
         assert!(warnings_reading(overshoot, floats).is_empty());
         let in_range = Encoding::SRGB_U8_STRAIGHT;

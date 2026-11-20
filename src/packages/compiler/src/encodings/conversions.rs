@@ -204,8 +204,9 @@ pub(super) fn leaf_conversion(
 /// what arrives - an image its producer declares of `produced_kind`, in
 /// `produced`, `None` when known only at runtime - is not accepted; `None`
 /// when it is. The input reads images of its accepted encodings' kind (for a
-/// colour accepted part by part, `read_kind`, of the kind its encoding holds
-/// when known, else of the kind declared): an image of another kind is our
+/// colour accepted part by part, `ColorAccepts::reads_as` the kind its
+/// encoding holds when known, else the kind declared): an image of another
+/// kind is our
 /// wiring bug. `Radiance` read where `Color` is is shown through the
 /// tonemap, as a wire reads it by default (`271-Color and Radiance.md`).
 pub(crate) fn image_conversion(
@@ -217,7 +218,7 @@ pub(crate) fn image_conversion(
     let held_kind = produced.map_or(*produced_kind, Encoding::kind);
     let kind = match accepts {
         Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
-        Accepts::Color(_) if held_kind.is_color() => read_kind(accepts, held_kind),
+        Accepts::Color(colors) if held_kind.is_color() => colors.reads_as(held_kind),
         Accepts::Color(_) => TypeKind::Color,
     };
     if let Some(produced) = produced
@@ -322,19 +323,6 @@ fn runtime_target(
         .with_internal_context(|| format!("the input `{name}` accepts no {kind:?} encoding"))?;
     accepted.retain(|encoding| *encoding != best);
     Ok((best, accepted))
-}
-
-/// The kind an input accepting colours part by part reads one of `kind` as:
-/// its own, unless it lists no encoding of it (`Radiance`, where only sRGB
-/// is read) - then a `Color`, `Radiance` shown through the tonemap
-/// (`image_conversion`).
-// TODO(Color) a `radiance` part of its own in `ColorAccepts`, `None` for a
-// reader of no `Radiance`, rather than a list that comes out empty.
-fn read_kind(accepts: &Accepts, kind: TypeKind) -> TypeKind {
-    match accepts.listed(&kind) {
-        Some(listed) if listed.is_empty() => TypeKind::Color,
-        Some(_) | None => kind,
-    }
 }
 
 /// The warning `conversion` of what `from` makes, before the input

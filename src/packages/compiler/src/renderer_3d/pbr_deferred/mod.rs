@@ -27,9 +27,9 @@ use slots::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
-    ColorAccepts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage,
-    Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceUnit,
-    SimpleType, SlotType,
+    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
+    DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
+    RadianceParts, RadianceToColor, RadianceUnit, SimpleType, SlotType,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -1257,11 +1257,18 @@ fn linear_light_ignoring_alpha() -> Accepts {
 
 fn linear_light_stored(alpha: AlphaEncoding, alpha_removal: AlphaRemoval) -> Accepts {
     Accepts::Color(ColorAccepts {
-        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-        alphas: Part::List(vec![alpha]),
-        widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
-        range: AcceptedRange::Overshoot,
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            alphas: Part::List(vec![alpha]),
+            widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: Some(RadianceParts {
+            alphas: Part::List(vec![alpha]),
+            widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
+        }),
         alpha_removal,
+        radiance_to_color: RadianceToColor::default(),
     })
 }
 

@@ -11,8 +11,8 @@ use slots::prelude::Value;
 use slots::{
     Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType,
-    TypeKind,
+    OutputSlot, OutputSlotContract, Produces, RadianceUnit, Shape, SimpleType, SlotId, SlotPath,
+    SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -639,12 +639,16 @@ pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
         AlphaEncoding::Opaque
     };
     match simple.kind() {
-        kind @ (TypeKind::Color | TypeKind::Radiance) => Encoding::color(
-            kind,
+        TypeKind::Color => Encoding::color(
             ColorSpace::LinearSrgb,
             alpha,
             ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         ),
+        TypeKind::Radiance => Ok(Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            alpha,
+        )),
         TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),
         kind => Err(unsupported_error!(

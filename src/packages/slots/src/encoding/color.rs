@@ -1,7 +1,6 @@
 use super::{Encoding, FloatWidth, NormalizedWidth};
-use crate::TypeKind;
 use serde::{Deserialize, Serialize};
-use utils::{FloatBits, Result, internal_error, user_error};
+use utils::{FloatBits, Result, user_error};
 
 /// How a display colour is stored: a unorm width holds [0, 1], a float one
 /// says whether it holds more. See `271-Color and Radiance.md`.
@@ -216,46 +215,25 @@ impl Encoding {
         alpha: AlphaEncoding::Straight,
     };
 
-    /// A colour of `kind` - a `Color` or `Radiance` - stored as given.
-    /// Refuses what cannot hold it faithfully: a linear colour in 8 bits
-    /// bands its dark tones, light fits no unorm width and has no transfer
-    /// function. Light is measured relative to the reference white, whatever
-    /// range its float width says.
-    pub fn color(
-        kind: &TypeKind,
-        space: ColorSpace,
-        alpha: AlphaEncoding,
-        storage: ColorStorage,
-    ) -> Result<Encoding> {
+    /// A `Color` stored as given. Refuses a linear one in 8 bits, which
+    /// bands its dark tones.
+    pub fn color(space: ColorSpace, alpha: AlphaEncoding, storage: ColorStorage) -> Result<Encoding> {
         if space == ColorSpace::LinearSrgb && storage == ColorStorage::U8 {
             return Err(
                 user_error!("a linear colour in 8 bits bands its dark tones")
                     .fix("store it in 16 bits, or as sRGB"),
             );
         }
-        match kind {
-            TypeKind::Color => Ok(Encoding::Color {
-                storage,
-                space,
-                alpha,
-            }),
-            TypeKind::Radiance => {
-                let ColorStorage::Float { width, .. } = storage else {
-                    return Err(user_error!("light fits no unorm width ({storage:?})")
-                        .fix("store it as a float"));
-                };
-                if space != ColorSpace::LinearSrgb {
-                    return Err(user_error!("light is linear, never in {space:?}")
-                        .fix("store it in linear light"));
-                }
-                Ok(Encoding::Radiance {
-                    width,
-                    unit: RadianceUnit::Relative,
-                    alpha,
-                })
-            }
-            kind => Err(internal_error!("a {kind:?} is not a colour")),
-        }
+        Ok(Encoding::Color {
+            storage,
+            space,
+            alpha,
+        })
+    }
+
+    /// `Radiance` stored as given: always linear, in a float width.
+    pub const fn radiance(width: FloatWidth, unit: RadianceUnit, alpha: AlphaEncoding) -> Encoding {
+        Encoding::Radiance { width, unit, alpha }
     }
 
     /// How its alpha is stored, for a colour.
@@ -483,91 +461,64 @@ mod tests {
         );
     }
 
-    fn color(
-        kind: TypeKind,
-        space: ColorSpace,
-        width: NormalizedWidth,
-        range: ColorRange,
-    ) -> Result<Encoding> {
+    fn color(space: ColorSpace, width: NormalizedWidth, range: ColorRange) -> Result<Encoding> {
         Encoding::color(
-            &kind,
             space,
             AlphaEncoding::Straight,
             ColorStorage::new(width, range),
         )
     }
 
-    /// What would band, clip or mean nothing is refused: a linear colour
-    /// in 8 bits, light in a unorm width or through a transfer function.
+    fn radiance_f16() -> Encoding {
+        Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            AlphaEncoding::Straight,
+        )
+    }
+
+    /// A linear `Color` in 8 bits would band: it is refused.
     #[test]
     fn a_colour_encoding_refuses_what_cannot_hold_it() {
         use ColorRange::Overshoot;
         use ColorSpace::{LinearSrgb, Srgb};
-        use NormalizedWidth::{F16, F32, U8, U16};
-        assert!(color(TypeKind::Color, LinearSrgb, U8, Overshoot).is_err());
-        assert!(color(TypeKind::Color, LinearSrgb, U16, Overshoot).is_ok());
-        assert!(color(TypeKind::Radiance, LinearSrgb, U16, Overshoot).is_err());
-        assert!(color(TypeKind::Radiance, Srgb, F16, Overshoot).is_err());
-        assert!(color(TypeKind::Radiance, LinearSrgb, F16, Overshoot).is_ok());
-        assert!(color(TypeKind::Number, Srgb, F32, Overshoot).is_err());
+        use NormalizedWidth::{U8, U16};
+        assert!(color(LinearSrgb, U8, Overshoot).is_err());
+        assert!(color(LinearSrgb, U16, Overshoot).is_ok());
+        assert!(color(Srgb, U8, Overshoot).is_ok());
     }
 
     /// A unorm width holds [0, 1] whatever range is asked; a float one holds
-    /// the range asked; light is never in range.
+    /// the range asked; `Radiance` is never in range.
     #[test]
-    fn a_colour_is_in_range_as_its_storage_says_and_light_never_is() {
-        use ColorSpace::{LinearSrgb, Srgb};
-        let u8_asked_to_overshoot = color(
-            TypeKind::Color,
-            Srgb,
-            NormalizedWidth::U8,
-            ColorRange::Overshoot,
-        )
-        .unwrap();
+    fn a_colour_is_in_range_as_its_storage_says_and_radiance_never_is() {
+        use ColorSpace::Srgb;
+        let u8_asked_to_overshoot = color(Srgb, NormalizedWidth::U8, ColorRange::Overshoot).unwrap();
         assert!(u8_asked_to_overshoot.is_in_range());
-        let float = |range| color(TypeKind::Color, Srgb, NormalizedWidth::F16, range).unwrap();
+        let float = |range| color(Srgb, NormalizedWidth::F16, range).unwrap();
         assert!(float(ColorRange::InRange).is_in_range());
         assert!(!float(ColorRange::Overshoot).is_in_range());
-        let light = color(
-            TypeKind::Radiance,
-            LinearSrgb,
-            NormalizedWidth::F16,
-            ColorRange::InRange,
-        )
-        .unwrap();
-        assert!(!light.is_in_range());
-        assert_eq!(light.radiance_unit(), Some(RadianceUnit::Relative));
+        assert!(!radiance_f16().is_in_range());
     }
 
-    /// A display colour in range is its overshooting twin bit for bit, and
-    /// in linear light it is light; the other way round needs a clamp, and
+    /// A `Color` in range is its overshooting twin bit for bit, and in
+    /// linear light it is `Radiance`; the other way round needs a clamp, and
     /// an sRGB one decoding.
     #[test]
     fn a_colour_in_range_holds_as_its_wider_twins() {
         use ColorSpace::{LinearSrgb, Srgb};
-        let linear = |range| color(TypeKind::Color, LinearSrgb, NormalizedWidth::F16, range);
+        let linear = |range| color(LinearSrgb, NormalizedWidth::F16, range);
         let (in_range, overshoot) = (
             linear(ColorRange::InRange).unwrap(),
             linear(ColorRange::Overshoot).unwrap(),
         );
-        let light = color(
-            TypeKind::Radiance,
-            LinearSrgb,
-            NormalizedWidth::F16,
-            ColorRange::Overshoot,
-        )
-        .unwrap();
+        let light = radiance_f16();
         assert!(in_range.holds_as(&overshoot));
         assert!(in_range.holds_as(&light));
         assert!(overshoot.holds_as(&light));
         assert!(!overshoot.holds_as(&in_range));
         assert!(!light.holds_as(&overshoot));
-        let srgb = color(
-            TypeKind::Color,
-            Srgb,
-            NormalizedWidth::F16,
-            ColorRange::Overshoot,
-        );
+        let srgb = color(Srgb, NormalizedWidth::F16, ColorRange::Overshoot);
         assert!(!srgb.unwrap().holds_as(&light));
         assert!(overshoot.differs_only_in_storage(&light));
         assert!(!overshoot.differs_only_in_storage(&in_range), "a clamp");

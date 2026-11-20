@@ -3,8 +3,9 @@ use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, IntoOutputPin, image_type_of, same_as_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, NormalizedWidth,
-    Part, Produces, SimpleType, SlotType,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
+    FloatWidth, NormalizedWidth, Part, Produces, RadianceParts, RadianceToColor, SimpleType,
+    SlotType,
 };
 use utils::Result;
 
@@ -35,11 +36,18 @@ impl DtnResizeImage {
             image_type: image_type_of(&image)?,
         });
         node.image = node.image.with_accepts(Accepts::Color(ColorAccepts {
-            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-            alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
-            widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
-            range: AcceptedRange::Overshoot,
+            color: Some(ColorParts {
+                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+                widths: Part::List(vec![NormalizedWidth::F16, NormalizedWidth::F32]),
+                range: AcceptedRange::Overshoot,
+            }),
+            radiance: Some(RadianceParts {
+                alphas: Part::List(vec![AlphaEncoding::Premultiplied]),
+                widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
+            }),
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
         }));
         node.image.connect(image)?;
         Ok(node)

@@ -216,9 +216,9 @@ impl OutputSlotContract {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorSpace,
-        ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot, Part, Role,
-        Shape, Signature, SimpleType, TypeKind,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorParts,
+        ColorSpace, ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot,
+        Part, RadianceParts, RadianceToColor, Role, Shape, Signature, SimpleType, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -398,18 +398,26 @@ mod tests {
         assert!(interface.bind(|_| Some(no_position.clone())).is_err());
     }
 
-    /// What an ISF filter reads: sRGB at any width, an overshoot kept.
+    /// What a blur reads: a `Color` in sRGB at any width, an overshoot
+    /// kept, or `Radiance` in a float width.
     fn srgb_any_width() -> Accepts {
         Accepts::Color(ColorAccepts {
-            spaces: Part::List(vec![ColorSpace::Srgb]),
-            alphas: Part::List(vec![AlphaEncoding::Straight]),
-            widths: Part::List(vec![
-                NormalizedWidth::U8,
-                NormalizedWidth::F16,
-                NormalizedWidth::F32,
-            ]),
-            range: AcceptedRange::Overshoot,
+            color: Some(ColorParts {
+                spaces: Part::List(vec![ColorSpace::Srgb]),
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![
+                    NormalizedWidth::U8,
+                    NormalizedWidth::F16,
+                    NormalizedWidth::F32,
+                ]),
+                range: AcceptedRange::Overshoot,
+            }),
+            radiance: Some(RadianceParts {
+                alphas: Part::List(vec![AlphaEncoding::Straight]),
+                widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
+            }),
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
         })
     }
 
@@ -455,9 +463,8 @@ mod tests {
         assert!(interface.bind(|_| image(TypeKind::Text)).is_err());
     }
 
-    /// Bound to a display colour, it accepts what it declares; bound to
-    /// light, the same widths of light, which is always linear and never in
-    /// a unorm width.
+    /// Bound to a `Color`, it accepts what it declares of a `Color`; bound to
+    /// `Radiance`, what it declares of `Radiance`.
     #[test]
     fn a_generic_colour_input_accepts_its_bound_kind() {
         let interface = blurs();
@@ -483,8 +490,8 @@ mod tests {
         }));
     }
 
-    /// A simple generic input is "any colour", single or an image, whose
-    /// accepted widths can hold light.
+    /// A simple generic input is "any colour", single or an image, accepting
+    /// either kind.
     #[test]
     fn a_generic_simple_input_is_any_colour() {
         let verifies = |slot_type: SimpleType, accepts: Accepts| {
@@ -522,16 +529,16 @@ mod tests {
             ),
             "accepted part by part, to be built for either kind"
         );
-        let eight_bits_only = Accepts::Color(ColorAccepts {
-            widths: Part::List(vec![NormalizedWidth::U8]),
+        let no_radiance = Accepts::Color(ColorAccepts {
+            radiance: None,
             ..match srgb_any_width() {
                 Accepts::Color(colors) => colors,
                 Accepts::List(_) => unreachable!(),
             }
         });
         assert!(
-            !verifies(SimpleType::IMAGE, eight_bits_only),
-            "light fits no unorm width"
+            !verifies(SimpleType::IMAGE, no_radiance),
+            "it may be bound to `Radiance`"
         );
     }
 

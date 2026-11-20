@@ -265,9 +265,9 @@ mod tests {
         ColorValue, ImageEncodingValue, NumberValue, PathValue, Value, Vector4Value,
     };
     use slots::{
-        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorRange,
-        ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
-        NormalizedWidth, Part,
+        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorParts,
+        ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding,
+        FloatWidth, NormalizedWidth, Part, RadianceToColor,
     };
     use utils::Result;
 
@@ -606,11 +606,15 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     fn alpha_is_removed_as_its_reader_declares() {
         let without_alpha = |alpha_removal| {
             Accepts::Color(ColorAccepts {
-                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                alphas: Part::List(vec![AlphaEncoding::Opaque]),
-                widths: Part::List(vec![NormalizedWidth::F16]),
-                range: AcceptedRange::Overshoot,
+                color: Some(ColorParts {
+                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                    alphas: Part::List(vec![AlphaEncoding::Opaque]),
+                    widths: Part::List(vec![NormalizedWidth::F16]),
+                    range: AcceptedRange::Overshoot,
+                }),
+                radiance: None,
                 alpha_removal,
+                radiance_to_color: RadianceToColor::default(),
             })
         };
         for alpha_removal in [

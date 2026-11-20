@@ -10,7 +10,8 @@ use compiler::image::rendered_image_slot;
 use slots::prelude::ColorValue;
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
-    ColorAccepts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
+    ColorAccepts, ColorParts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole,
+    InputSlot, RadianceToColor,
     InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part,
     Produces, Role, Shape, SimpleType, SlotId,
 };
@@ -22,16 +23,20 @@ use utils::{OptionExt, Result, ResultExt, internal_error};
 /// kept in a float one (a FLOAT feedback buffer).
 pub(super) fn image_accepts() -> Accepts {
     Accepts::Color(ColorAccepts {
-        spaces: Part::List(vec![ColorSpace::Srgb]),
-        alphas: Part::List(vec![AlphaEncoding::Straight]),
-        widths: Part::List(vec![
-            NormalizedWidth::U8,
-            NormalizedWidth::U16,
-            NormalizedWidth::F16,
-            NormalizedWidth::F32,
-        ]),
-        range: AcceptedRange::Overshoot,
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::Srgb]),
+            alphas: Part::List(vec![AlphaEncoding::Straight]),
+            widths: Part::List(vec![
+                NormalizedWidth::U8,
+                NormalizedWidth::U16,
+                NormalizedWidth::F16,
+                NormalizedWidth::F32,
+            ]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: None,
         alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
     })
 }
 

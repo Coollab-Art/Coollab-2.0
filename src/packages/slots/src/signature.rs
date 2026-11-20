@@ -1,8 +1,8 @@
 use crate::slot_type::{SlotTree, Split, for_each_leaf};
 use crate::{
     Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, Bundle, ColorProduces, Domain,
-    Encoding, InheritedRole, Member, MemberPath, OptionId, Part, Produced, Produces, Role, Shape,
-    Side, SimpleType, SlotId, SlotType, TypeKind,
+    Encoding, InheritedRole, Member, MemberPath, OptionId, Produced, Produces, Role, Shape, Side,
+    SimpleType, SlotId, SlotType, TypeKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -740,24 +740,20 @@ impl Signature {
         if !kind.is_color() {
             return Err(user_error!("a {kind:?} accepts no colour parts"));
         }
-        self.verify_reads_inputs(
-            [
-                part_slot(&colors.spaces),
-                part_slot(&colors.alphas),
-                part_slot(&colors.widths),
-            ]
-            .into_iter()
-            .flatten(),
-        )?;
-        if let Part::List(alphas) = &colors.alphas {
-            verify_alpha(&input.slot_type, alphas.iter().copied())?;
-            if colors.alpha_removal == AlphaRemoval::Drop
-                && !alphas.contains(&AlphaEncoding::Opaque)
-            {
-                return Err(user_error!(
-                    "it drops the alpha of what it reads, but accepts no colour without alpha"
-                ));
-            }
+        if colors.color.is_none() && colors.radiance.is_none() {
+            return Err(user_error!("it accepts colours of neither kind"));
+        }
+        self.verify_reads_inputs(colors.slots_named())?;
+        let alphas = colors.listed_alphas();
+        verify_alpha(&input.slot_type, alphas.iter().copied())?;
+        // Alphas another input names are known only at runtime.
+        if colors.alpha_removal == AlphaRemoval::Drop
+            && !alphas.is_empty()
+            && !alphas.contains(&AlphaEncoding::Opaque)
+        {
+            return Err(user_error!(
+                "it drops the alpha of what it reads, but accepts no colour without alpha"
+            ));
         }
         match input.accepts.listed(kind) {
             Some(listed) if listed.is_empty() => Err(user_error!(
@@ -972,9 +968,9 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
     }
 }
 
-/// A simple generic input is "any colour", bound to a display colour or to
-/// light: declared light, the widest colour kind, as one value or an image,
-/// accepting colours part by part, at a float width light fits.
+/// A simple generic input is "any colour", bound to a `Color` or to
+/// `Radiance`: declared `Radiance`, the widest colour kind, as one value or
+/// an image, accepting colours part by part, of either kind.
 fn verify_any_colour(input: &SimpleInput) -> Result<()> {
     if *input.slot_type.kind() != TypeKind::Radiance
         || !matches!(input.slot_type.shape(), Shape::Single | Shape::Image)
@@ -983,18 +979,18 @@ fn verify_any_colour(input: &SimpleInput) -> Result<()> {
             "a generic input is a Bundle, or any colour, but it is declared a {}",
             SlotType::Simple(input.slot_type.clone())
         )
-        .fix("declare it light (`Radiance`), single or an image, or make it a Bundle"));
+        .fix("declare it `Radiance`, single or an image, or make it a Bundle"));
     }
     let Accepts::Color(colors) = &input.accepts else {
         return Err(user_error!(
             "a generic colour input accepts colours part by part, to be bound to either kind"
         ));
     };
-    match Accepts::Color(colors.of_kind(&TypeKind::Radiance)).listed(&TypeKind::Radiance) {
+    match Accepts::Color(colors.clone()).listed(&TypeKind::Radiance) {
         Some(listed) if listed.is_empty() => Err(user_error!(
-            "a generic colour input lists no float width, which light needs"
+            "a generic colour input accepts no `Radiance`, which it may be bound to"
         )
-        .fix("list a float width")),
+        .fix("list the `Radiance` it accepts")),
         Some(_) | None => Ok(()),
     }
 }
@@ -1048,13 +1044,6 @@ fn verify_alpha(
         )
         .fix("store it Opaque")),
         None => Ok(()),
-    }
-}
-
-fn part_slot<T>(part: &Part<T>) -> Option<&SlotId> {
-    match part {
-        Part::NamedBy(slot) => Some(slot),
-        Part::List(_) => None,
     }
 }
 
@@ -1118,8 +1107,8 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorSpace, ColorStorage, ElementRole,
-        FloatWidth, IntWidth, NormalizedWidth,
+        AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorParts, ColorSpace, ColorStorage,
+        ElementRole, FloatWidth, IntWidth, NormalizedWidth, Part, RadianceToColor,
     };
 
     fn id(text: &str) -> SlotId {
@@ -1257,11 +1246,15 @@ mod tests {
                 id("tint"),
                 slot_type,
                 Accepts::Color(ColorAccepts {
-                    spaces: Part::List(vec![ColorSpace::LinearSrgb]),
-                    alphas: Part::List(vec![alpha]),
-                    widths: Part::List(vec![NormalizedWidth::F16]),
-                    range: AcceptedRange::Overshoot,
+                    color: Some(ColorParts {
+                        spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                        alphas: Part::List(vec![alpha]),
+                        widths: Part::List(vec![NormalizedWidth::F16]),
+                        range: AcceptedRange::Overshoot,
+                    }),
+                    radiance: None,
                     alpha_removal: AlphaRemoval::Drop,
+                    radiance_to_color: RadianceToColor::default(),
                 }),
             )
         };

@@ -3,8 +3,11 @@
 //! declared the same as an input (`Produces::SameAs`) is what that input
 //! received. Resolved after expansion, since most producers only exist then.
 
-use crate::{Encoding, MemberPath, Produced, Produces, SlotId, TypeKind};
-use utils::{Result, ResultExt};
+use crate::{
+    AlphaEncoding, ColorSpace, ColorStorage, Encoding, MemberPath, Produced, Produces,
+    RadianceUnit, SlotId, TypeKind,
+};
+use utils::{Result, ResultExt, internal_error};
 
 /// The inputs of a producer whose declared encodings [`resolve_produced`]
 /// reads, as the wires into them make them.
@@ -40,7 +43,7 @@ pub fn resolve_produced(
             let storage = resolve_part(&parts.storage, path, inputs, Encoding::color_storage)?;
             match (kind, space, alpha, storage) {
                 (Some(kind), Some(space), Some(alpha), Some(storage)) => Some(
-                    Encoding::color(kind, space, alpha, storage)
+                    color_of_kind(kind, space, alpha, storage)
                         .internal_context("resolving a colour produced part by part")?,
                 ),
                 _ => None,
@@ -65,6 +68,30 @@ fn resolve_part<T: Copy>(
             .and_then(|encoding| part_of(&encoding)),
         Produced::NamedBy(_) | Produced::AtRuntime => None,
     })
+}
+
+/// A colour of `kind` from its parts: a `Color` as given, `Radiance` only
+/// in linear light and a float width, relative to the reference white.
+fn color_of_kind(
+    kind: &TypeKind,
+    space: ColorSpace,
+    alpha: AlphaEncoding,
+    storage: ColorStorage,
+) -> Result<Encoding> {
+    match kind {
+        TypeKind::Color => Encoding::color(space, alpha, storage),
+        TypeKind::Radiance => match (space, storage) {
+            (ColorSpace::LinearSrgb, ColorStorage::Float { width, .. }) => Ok(Encoding::radiance(
+                width,
+                RadianceUnit::Relative,
+                alpha,
+            )),
+            _ => Err(internal_error!(
+                "`Radiance` is linear in a float width, never {space:?} in {storage:?}"
+            )),
+        },
+        kind => Err(internal_error!("a {kind:?} is not a colour")),
+    }
 }
 
 #[cfg(test)]

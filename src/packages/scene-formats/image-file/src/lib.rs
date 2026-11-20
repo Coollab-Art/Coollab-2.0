@@ -104,9 +104,9 @@ fn pixels_of_format(path: &Path) -> FilePixels {
 mod tests {
     use super::*;
     use slots::{
-        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorSpace, InputSlot,
-        InputSlotContract, NormalizedWidth, OutputSlot, OutputSlotContract, Part, SimpleType,
-        SlotId, TypeKind,
+        AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ColorAccepts, ColorParts, ColorSpace,
+        FloatWidth, InputSlot, InputSlotContract, NormalizedWidth, OutputSlot, OutputSlotContract,
+        Part, RadianceParts, RadianceToColor, SimpleType, SlotId, TypeKind,
     };
 
     #[test]
@@ -132,15 +132,22 @@ mod tests {
             SlotId::new("image").unwrap(),
             SimpleType::IMAGE,
             Accepts::Color(ColorAccepts {
-                spaces: Part::List(vec![ColorSpace::Srgb]),
-                alphas: Part::List(vec![AlphaEncoding::Straight]),
-                widths: Part::List(vec![
-                    NormalizedWidth::U8,
-                    NormalizedWidth::F16,
-                    NormalizedWidth::F32,
-                ]),
-                range: AcceptedRange::Overshoot,
+                color: Some(ColorParts {
+                    spaces: Part::List(vec![ColorSpace::Srgb]),
+                    alphas: Part::List(vec![AlphaEncoding::Straight]),
+                    widths: Part::List(vec![
+                        NormalizedWidth::U8,
+                        NormalizedWidth::F16,
+                        NormalizedWidth::F32,
+                    ]),
+                    range: AcceptedRange::Overshoot,
+                }),
+                radiance: Some(RadianceParts {
+                    alphas: Part::List(vec![AlphaEncoding::Straight]),
+                    widths: Part::List(vec![FloatWidth::F16, FloatWidth::F32]),
+                }),
                 alpha_removal: AlphaRemoval::default(),
+                radiance_to_color: RadianceToColor::default(),
             }),
         )
         .generic();

@@ -333,7 +333,6 @@ mod test_scenes {
                 SlotId::new("image")?,
                 color.clone().in_shape(Shape::Image),
                 Accepts::only(Encoding::color(
-                    &TypeKind::Color,
                     ColorSpace::LinearSrgb,
                     AlphaEncoding::Opaque,
                     ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
