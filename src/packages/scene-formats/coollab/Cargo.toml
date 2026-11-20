@@ -24,6 +24,7 @@ strum = {workspace = true}
 
 [dev-dependencies]
 glsl-utils = {path = "../../glsl-utils"}
+image-file = {path = "../image-file"}
 isf = {path = "../isf"}
 
 [lints]

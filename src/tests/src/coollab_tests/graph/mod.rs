@@ -6,6 +6,7 @@ use crate::coollab_tests;
 
 coollab_tests!(
     hdr_file_into_isf,
+    hdr_file_through_a_graph_scene,
     implicit_map,
     input_value_output,
     overshoot_between_isfs,

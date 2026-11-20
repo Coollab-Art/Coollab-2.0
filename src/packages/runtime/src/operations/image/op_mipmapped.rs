@@ -1,4 +1,3 @@
-use super::op_convert_image::target_of_its_kind;
 use crate::prelude::*;
 use slots::ColorLosses;
 use slots::prelude::ImageEncodingValue;
@@ -32,7 +31,7 @@ impl Execute for OpMipmapped {
         {
             *image.encoding()
         } else {
-            target_of_its_kind(image.encoding(), target, &self.also_accepted)
+            target
         };
         let key = ctx.output_key(0);
         let mipmapped = image.mipmapped(key, &target, self.losses, &mut ctx.frame_context())?;

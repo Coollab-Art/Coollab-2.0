@@ -9,9 +9,10 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding,
-    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
-    OutputSlot, OutputSlotContract, Produces, RadianceUnit, Shape, SimpleType, SlotId, SlotPath,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, ClockRole, ColorAccepts, ColorParts,
+    ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding, FloatWidth, InheritedRole,
+    InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
+    Produces, RadianceParts, RadianceToColor, RadianceUnit, Shape, SimpleType, SlotId, SlotPath,
     SlotType, TypeKind,
 };
 use std::collections::BTreeMap;
@@ -107,6 +108,16 @@ pub struct ValueDeclaration {
     /// one into the other keeps.
     #[serde(default)]
     pub editing_spec: EditingSpec,
+}
+
+/// The colour kind of what a graph's image Output gives
+/// (`OutputDeclaration::interface_slot`).
+pub enum ShownKind<'a> {
+    /// Whatever its graph is placed with.
+    Fixed(TypeKind),
+    /// The kind the generic image input is bound to: that of what is wired
+    /// into it on the UiNode placing the graph.
+    Of(&'a InputSlotContract),
 }
 
 /// An output of a graph, as its Output UiNode declares it.
@@ -402,8 +413,44 @@ impl InputDeclaration {
 }
 
 impl OutputDeclaration {
-    pub fn interface_slot(&self) -> Result<OutputSlot> {
-        output_slot(self.id.clone(), &self.label, &self.slot_type)
+    /// The output it declares in its graph's interface, an image of the
+    /// colour kind `shown` says, its kind declared otherwise.
+    pub fn interface_slot(&self, shown: Option<ShownKind>) -> Result<OutputSlot> {
+        let Some(shown) = shown else {
+            return output_slot(self.id.clone(), &self.label, &self.slot_type);
+        };
+        let simple = simple_type(&self.slot_type)?;
+        let mut slot = match shown {
+            ShownKind::Fixed(kind) => {
+                let slot_type = SimpleType::new(kind, simple.shape(), simple.wrappers())?;
+                return output_slot(self.id.clone(), &self.label, &SlotType::Simple(slot_type));
+            }
+            ShownKind::Of(input) => OutputSlot::new(OutputSlotContract::kind_of(
+                self.id.clone(),
+                input,
+                simple.clone(),
+            )),
+        };
+        slot.label = Some(self.label.to_owned());
+        Ok(slot)
+    }
+
+    /// The colour kind it shows with `wired` wired into it, as its pin binds
+    /// it (`Interface::bind`): `None` for an output of no image of any
+    /// colour, or one wired what it does not take.
+    pub fn shown_kind(&self, wired: Option<SlotType>) -> Option<TypeKind> {
+        let pin = self.ui_node_pin().ok()?;
+        if !pin.contract.generic {
+            return None;
+        }
+        let interface = Interface {
+            inputs: vec![pin],
+            outputs: Vec::new(),
+            functions: Vec::new(),
+        };
+        let bound_types = interface.bind(|_| wired.clone()).ok()?;
+        let bound = bound_types.type_of(&graph_ui_node_pin_id())?;
+        bound.as_simple().map(|simple| *simple.kind())
     }
 
     fn ui_node_pin(&self) -> Result<InputSlot> {
@@ -441,12 +488,45 @@ fn own_value_slot(
 }
 
 /// An input `id` of type `slot_type`, labelled `label`: an input of a
-/// graph's interface, or the pin of its Output UiNode.
+/// graph's interface, or the pin of its Output UiNode. An image of
+/// `Radiance` is any colour, bound to the kind of what is wired into it
+/// (`Interface::bind`): a graph showing a PNG gives a `Color`.
 fn input_slot(id: SlotId, label: &str, slot_type: &SlotType) -> Result<InputSlot> {
     let simple = simple_type(slot_type)?;
-    let mut slot = InputSlot::new(InputSlotContract::new(id, simple.clone(), accepts(simple)?));
+    let contract = match is_image_of_any_colour(simple) {
+        true => InputSlotContract::new(id, simple.clone(), any_colour_accepts(simple)).generic(),
+        false => InputSlotContract::new(id, simple.clone(), accepts(simple)?),
+    };
+    let mut slot = InputSlot::new(contract);
     slot.label = Some(label.to_owned());
     Ok(slot)
+}
+
+/// Whether a graph's input or output of type `simple` is an image of any
+/// colour: declared of `Radiance`, the widest colour kind.
+fn is_image_of_any_colour(simple: &SimpleType) -> bool {
+    simple.shape() == Shape::Image && *simple.kind() == TypeKind::Radiance
+}
+
+/// What a graph's image input of any colour, of type `simple`, accepts: the
+/// float encoding in linear light of the kind it is bound to
+/// (`image_working_encoding`).
+fn any_colour_accepts(simple: &SimpleType) -> Accepts {
+    let alpha = working_alpha(simple);
+    Accepts::Color(ColorAccepts {
+        color: Some(ColorParts {
+            spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+            alphas: Part::List(vec![alpha]),
+            widths: Part::List(vec![NormalizedWidth::F16]),
+            range: AcceptedRange::Overshoot,
+        }),
+        radiance: Some(RadianceParts {
+            alphas: Part::List(vec![alpha]),
+            widths: Part::List(vec![FloatWidth::F16]),
+        }),
+        alpha_removal: AlphaRemoval::default(),
+        radiance_to_color: RadianceToColor::default(),
+    })
 }
 
 /// An output `id` of type `slot_type`, labelled `label`: an output of a
@@ -633,11 +713,7 @@ fn encoding(simple: &SimpleType) -> Result<Encoding> {
 /// A float encoding of an image of `simple`, in linear light: what a
 /// conversion writes where its reader lists nothing.
 pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
-    let alpha = if simple.wrappers().with_alpha {
-        AlphaEncoding::Premultiplied
-    } else {
-        AlphaEncoding::Opaque
-    };
+    let alpha = working_alpha(simple);
     match simple.kind() {
         TypeKind::Color => Encoding::color(
             ColorSpace::LinearSrgb,
@@ -654,6 +730,15 @@ pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
         kind => Err(unsupported_error!(
             "an image of {kind:?} in a float encoding"
         )),
+    }
+}
+
+/// The alpha an image of `simple` is held with in a float encoding:
+/// premultiplied, or none.
+fn working_alpha(simple: &SimpleType) -> AlphaEncoding {
+    match simple.wrappers().with_alpha {
+        true => AlphaEncoding::Premultiplied,
+        false => AlphaEncoding::Opaque,
     }
 }
 

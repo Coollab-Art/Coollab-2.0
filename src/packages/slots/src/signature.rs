@@ -98,6 +98,7 @@ pub enum OutputContent {
     Bundle(BundleContract<OutputSlotContract>),
     SameAs(SameAsInput),
     ColumnsAdded(ColumnsAdded),
+    KindOf(KindOf),
 }
 
 /// An output of the type a generic input is bound to, each of its parts
@@ -123,6 +124,19 @@ pub struct ColumnsAdded {
     /// The two declared types merged, which it is known as until a
     /// placement binds them.
     pub declared: SlotType,
+}
+
+/// An image of the colour kind the generic "any colour" input `input` is
+/// bound to, of its own shape and alpha, in whatever encoding its data
+/// carries (`Produces::AtRuntime`) rather than the one `input` received: a
+/// graph scene's image Output fed from its image Input through UiNodes that
+/// may convert what they pass on.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct KindOf {
+    pub input: SlotId,
+    /// Its type until a placement binds `input`: an image of `Radiance`,
+    /// the widest colour kind.
+    pub declared: SimpleType,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -374,6 +388,19 @@ impl OutputSlotContract {
         })
     }
 
+    /// An output `declared` an image of `Radiance`, of the colour kind the
+    /// generic `input` is bound to ([`KindOf`]).
+    pub fn kind_of(id: SlotId, input: &InputSlotContract, declared: SimpleType) -> Self {
+        Self {
+            id,
+            role: None,
+            content: OutputContent::KindOf(KindOf {
+                input: input.id.clone(),
+                declared,
+            }),
+        }
+    }
+
     pub fn with_role(self, role: Role) -> Self {
         Self {
             role: Some(role),
@@ -387,7 +414,8 @@ impl OutputSlotContract {
             OutputContent::Simple(simple) => Some(simple),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_) => None,
+            | OutputContent::ColumnsAdded(_)
+            | OutputContent::KindOf(_) => None,
         }
     }
 
@@ -397,7 +425,8 @@ impl OutputSlotContract {
             OutputContent::Simple(simple) => Some(simple),
             OutputContent::Bundle(_)
             | OutputContent::SameAs(_)
-            | OutputContent::ColumnsAdded(_) => None,
+            | OutputContent::ColumnsAdded(_)
+            | OutputContent::KindOf(_) => None,
         }
     }
 
@@ -410,6 +439,7 @@ impl OutputSlotContract {
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
             OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
+            OutputContent::KindOf(kind_of) => SlotType::Simple(kind_of.declared.clone()),
         }
     }
 
@@ -429,6 +459,7 @@ impl OutputSlotContract {
                     &columns_added.columns_from.input,
                 );
             }
+            OutputContent::KindOf(_) => return vec![(MemberPath::root(), Produces::AtRuntime)],
             OutputContent::Simple(_) | OutputContent::Bundle(_) => {}
         }
         let mut leaves = Vec::new();
@@ -488,7 +519,9 @@ impl SlotTree for OutputSlotContract {
                 members: &bundle.members,
                 optional: bundle.optional,
             },
-            OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_) => Split::Unbound,
+            OutputContent::SameAs(_)
+            | OutputContent::ColumnsAdded(_)
+            | OutputContent::KindOf(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {
@@ -690,7 +723,9 @@ impl Signature {
                 for member in bundle.members() {
                     if matches!(
                         member.content,
-                        OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_)
+                        OutputContent::SameAs(_)
+                            | OutputContent::ColumnsAdded(_)
+                            | OutputContent::KindOf(_)
                     ) {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",
@@ -718,6 +753,7 @@ impl Signature {
                     ));
                 }
             }
+            OutputContent::KindOf(kind_of) => self.verify_kind_of(kind_of)?,
         }
         if let Some(role) = &output.role {
             self.verify_role(&slot_type, role, Side::Output)?;
@@ -788,6 +824,28 @@ impl Signature {
             ));
         }
         Ok(())
+    }
+
+    /// What `kind_of` gives is an image of `Radiance` until bound, of the
+    /// kind of a generic input of one colour.
+    fn verify_kind_of(&self, kind_of: &KindOf) -> Result<()> {
+        if *kind_of.declared.kind() != TypeKind::Radiance
+            || kind_of.declared.shape() != Shape::Image
+        {
+            return Err(user_error!(
+                "it is of the colour kind of `{}`, but declared a {}",
+                kind_of.input,
+                SlotType::Simple(kind_of.declared.clone())
+            )
+            .fix("declare it an image of `Radiance`"));
+        }
+        match self.input(&kind_of.input) {
+            Some(input) if input.generic && input.simple().is_some() => Ok(()),
+            Some(_) | None => Err(user_error!(
+                "it is of the colour kind of `{}`, which is no generic colour input",
+                kind_of.input
+            )),
+        }
     }
 
     /// The input `input` shares its encoding with exists, and is of its kind.

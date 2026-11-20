@@ -9,7 +9,7 @@ use runtime::operations::prelude::*;
 use slots::EditingSpec;
 use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{ClockRole, InheritedRole};
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, unsupported_error};
 
 /// See `54-Switcher Node.md`. Each scene is an alternative sub-sequence (a
 /// self-contained generator DataNode); only the active one runs - except during a
@@ -36,6 +36,9 @@ pub struct DtnSwitcher {
     transition: Option<Callee>,
     /// What its transition outputs, while it has one.
     transition_type: Option<DataType>,
+    /// The images its transition blends, as it declares its first
+    /// parameter, while it has one.
+    transition_reads: Option<DataType>,
     /// Its pins of the roles it reads: the render size its fallback fills
     /// while it has no scene, the current time a transition's progress is
     /// measured against while it has one, then the roles its scenes and
@@ -53,6 +56,7 @@ impl Default for DtnSwitcher {
             scene_types: vec![],
             transition: None,
             transition_type: None,
+            transition_reads: None,
             role_inputs: vec![role_input(&InheritedRole::render_size())],
         }
     }
@@ -120,9 +124,8 @@ impl DtnSwitcher {
     }
 
     /// The crossfade to run on a switch, its own compilation unit: the outgoing
-    /// image, the incoming image (each of `Radiance`, which a `Color` is
-    /// too) and a 0..1 progress in, one image of a colour kind out. `None`
-    /// cuts.
+    /// image, the incoming image (each of the colour kind its scenes give)
+    /// and a 0..1 progress in, one image of a colour kind out. `None` cuts.
     ///
     /// The two pins it needs - the current time to measure progress against,
     /// and how long a switch takes - come and go with it, because they mean
@@ -141,15 +144,19 @@ impl DtnSwitcher {
                 .with_editing_spec(EditingSpec::of_soft_range(0.0, 10.0))
         });
         self.transition_type = transition.as_deref().and_then(first_output_type);
+        self.transition_reads = transition.as_deref().and_then(|transition| {
+            let first = transition.input_pins().first()?.data_type();
+            first.is_image().then_some(first)
+        });
         self.transition = transition.map(|transition| {
+            let blended = self
+                .transition_reads
+                .clone()
+                .unwrap_or(DataType::RADIANCE_IMAGE);
             Callee::body(
                 "a switcher's transition",
                 transition,
-                vec![
-                    DataType::RADIANCE_IMAGE,
-                    DataType::RADIANCE_IMAGE,
-                    DataType::NUMBER,
-                ],
+                vec![blended.clone(), blended, DataType::NUMBER],
                 vec![DataType::RADIANCE_IMAGE],
             )
         });
@@ -177,6 +184,37 @@ impl DtnSwitcher {
             current_time,
             duration,
         }))
+    }
+}
+
+impl DtnSwitcher {
+    /// Errs on scenes and a transition giving images of both colour kinds,
+    /// and on a transition blending images of another kind than its scenes
+    /// give: what it switches is shown as one kind, which each image must
+    /// hold, as it is.
+    // TODO(Switcher) convert a `Color` scene into `Radiance` beside scenes
+    // of `Radiance`, once the switcher is redesigned.
+    fn verify_kinds(&self) -> Result<()> {
+        let is_color = |data_type: &DataType| data_type.plugs_into(&DataType::COLOR_IMAGE);
+        let shows_colors = is_color(&self.data_type());
+        if !shows_colors
+            && let Some(color) = self
+                .scene_types
+                .iter()
+                .chain(&self.transition_type)
+                .find(|output| is_color(output))
+        {
+            return Err(unsupported_error!(
+                "switching between images of `Radiance` and of {color:?}"
+            ));
+        }
+        match &self.transition_reads {
+            Some(reads) if is_color(reads) != shows_colors => Err(unsupported_error!(
+                "a transition blending {reads:?}, between scenes showing {:?}",
+                self.data_type()
+            )),
+            Some(_) | None => Ok(()),
+        }
     }
 }
 
@@ -225,6 +263,7 @@ impl DynOutputNode for DtnSwitcher {
 impl TypedDataNode for DtnSwitcher {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
+        self.verify_kinds()?;
         if !self.scenes.is_empty() {
             return Ok(graph.add_atomic(self));
         }

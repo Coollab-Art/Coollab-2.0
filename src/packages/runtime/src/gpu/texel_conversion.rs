@@ -415,14 +415,15 @@ impl TexelSteps {
         }
         // An overshoot read where only [0, 1] is: clamped, in straight light.
         let clamps = from.is_clamped_into(to);
-        // Only what holds `Radiance` is tonemapped: a `Color` declared
-        // `Radiance` (`Color < Radiance` plugs as it is) is clamped like any
-        // other.
-        // TODO(Color) needless once an image holds the kind it is declared
-        // (see `target_of_its_kind`).
-        let tonemaps = losses.radiance == Some(RadianceToColor::Tonemap)
-            && from.kind() == TypeKind::Radiance
-            && to.kind() == TypeKind::Color;
+        // The compiler shows `Radiance` as a `Color` where an image is
+        // declared `Radiance`, which it holds.
+        if losses.radiance.is_some() && from.kind() != TypeKind::Radiance {
+            return Err(internal_error!(
+                "an image declared `Radiance`, to show as a `Color`, holds {from:?}"
+            ));
+        }
+        let tonemaps =
+            losses.radiance == Some(RadianceToColor::Tonemap) && to.kind() == TypeKind::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
         // changing space, clamped or tonemapped, is unpremultiplied first,
@@ -622,8 +623,9 @@ mod tests {
     }
 
     /// `Radiance` shown as a `Color` is tonemapped once filtered, a
-    /// premultiplied one in straight light; a `Color`, even overshooting, is
-    /// not, nor `Radiance` kept as `Radiance`, nor one shown clamped.
+    /// premultiplied one in straight light; `Radiance` kept as `Radiance` is
+    /// not, nor one shown clamped. A `Color`, even overshooting, is never
+    /// shown as `Radiance` is: the compiler would have declared it wrong.
     #[test]
     fn only_radiance_into_a_color_is_tonemapped() {
         let tonemapped = |radiance| ColorLosses {
@@ -647,7 +649,15 @@ mod tests {
             space: ColorSpace::LinearSrgb,
             alpha: premultiplied,
         };
-        assert!(!tonemaps(&overshoot, &color, RadianceToColor::Tonemap));
+        assert!(
+            TexelConversion::through_filtering(
+                &overshoot,
+                &color,
+                tonemapped(RadianceToColor::Tonemap)
+            )
+            .is_err(),
+            "a `Color` shown as `Radiance` is declared wrong"
+        );
         let copy = TexelSteps::between(&radiance, &color, tonemapped(RadianceToColor::Tonemap));
         let copy = copy.unwrap();
         assert!(copy.tonemap && copy.unpremultiply && copy.premultiply);

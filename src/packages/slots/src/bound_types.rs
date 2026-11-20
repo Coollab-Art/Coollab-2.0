@@ -178,13 +178,28 @@ impl InputSlotContract {
 
 impl OutputSlotContract {
     /// Its type at a placement binding its scene's inputs `bound_types`: what a
-    /// generic input received is that input's bound type.
+    /// generic input received is that input's bound type, an image of its
+    /// colour kind is of that kind ([`crate::KindOf`]).
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
             OutputContent::SameAs(same_as) => bound_types.require(&same_as.input).cloned(),
             OutputContent::ColumnsAdded(columns_added) => bound_types
                 .require(&columns_added.base.input)?
                 .with_columns_of(bound_types.require(&columns_added.columns_from.input)?),
+            OutputContent::KindOf(kind_of) => {
+                let bound = bound_types.require(&kind_of.input)?;
+                let kind = bound
+                    .as_simple()
+                    .map(SimpleType::kind)
+                    .with_internal_context(|| {
+                        format!("`{}`, of one colour, is bound to a {bound}", kind_of.input)
+                    })?;
+                Ok(SlotType::Simple(SimpleType::new(
+                    *kind,
+                    kind_of.declared.shape(),
+                    kind_of.declared.wrappers(),
+                )?))
+            }
             OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
     }
@@ -207,7 +222,9 @@ impl OutputSlotContract {
                 &columns_added.base.input,
                 &columns_added.columns_from.input,
             )),
-            OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.leaf_produces()),
+            OutputContent::Simple(_) | OutputContent::Bundle(_) | OutputContent::KindOf(_) => {
+                Ok(self.leaf_produces())
+            }
         }
     }
 }
@@ -461,6 +478,40 @@ mod tests {
         );
         assert_eq!(bound_kind(None), TypeKind::Color);
         assert!(interface.bind(|_| image(TypeKind::Text)).is_err());
+    }
+
+    /// An output of an input's colour kind takes that kind, keeping its own
+    /// alpha, and its encoding from its data rather than from the input.
+    #[test]
+    fn an_output_of_a_generic_input_s_colour_kind_takes_its_kind_alone() {
+        let mut interface = blurs();
+        let input = interface.inputs[0].contract.clone();
+        interface.outputs = vec![OutputSlot::new(OutputSlotContract::kind_of(
+            id("shown"),
+            &input,
+            SimpleType::image(TypeKind::Radiance),
+        ))];
+        interface.signature().verify().unwrap();
+        let output = &interface.outputs[0].contract;
+        for kind in [TypeKind::Color, TypeKind::Radiance] {
+            let bound_types = interface
+                .bind(|_| Some(SlotType::Simple(SimpleType::image(kind).with_alpha())))
+                .unwrap();
+            assert_eq!(
+                output.bound_type(&bound_types).unwrap(),
+                SlotType::Simple(SimpleType::image(kind))
+            );
+            assert_eq!(
+                output.bound_leaf_produces(&bound_types).unwrap(),
+                [(MemberPath::root(), Produces::AtRuntime)]
+            );
+        }
+        let not_generic = InputSlotContract {
+            generic: false,
+            ..input
+        };
+        interface.inputs[0] = InputSlot::new(not_generic);
+        assert!(interface.signature().verify().is_err());
     }
 
     /// Bound to a `Color`, it accepts what it declares of a `Color`; bound to

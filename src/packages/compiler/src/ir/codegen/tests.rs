@@ -482,8 +482,8 @@ fn a_transition_with_the_wrong_signature_is_rejected() {
 /// suite's business.
 fn transition_body() -> DataGraph {
     let mut transition = DataGraph::new();
-    let from = transition.add_parameter::<DtyRadianceImage>("from");
-    transition.add_parameter::<DtyRadianceImage>("to");
+    let from = transition.add_parameter::<DtyColorImage>("from");
+    transition.add_parameter::<DtyColorImage>("to");
     transition.add_parameter::<DtyNumber>("progress");
     let vertex = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Vertex));
     let fragment = transition.add_node(DtnShaderModule::wgsl("// wgsl", ShaderStage::Fragment));

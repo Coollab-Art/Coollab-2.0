@@ -296,7 +296,7 @@ mod tests {
         let image_member = |id: &str, accepted: Encoding| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::COLOR_IMAGE,
                 Accepts::List(vec![accepted]),
             )
         };
@@ -331,7 +331,7 @@ mod tests {
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::COLOR_IMAGE,
                 Produces::AtRuntime,
             ))],
             functions: Vec::new(),
@@ -444,19 +444,19 @@ mod tests {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image").unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::COLOR_IMAGE,
                 accepts,
             ))],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::COLOR_IMAGE,
                 Produces::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
         };
         let callee = {
             let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };
@@ -648,21 +648,21 @@ mod tests {
     fn a_call_output_the_same_as_an_input_is_what_it_received() {
         let input = InputSlotContract::new(
             SlotId::new("image").unwrap(),
-            SimpleType::IMAGE,
+            SimpleType::COLOR_IMAGE,
             Accepts::only(linear_premultiplied()),
         );
         let interface = Interface {
             inputs: vec![InputSlot::new(input)],
             outputs: vec![OutputSlot::new(OutputSlotContract::new(
                 SlotId::new("output").unwrap(),
-                SimpleType::IMAGE,
+                SimpleType::COLOR_IMAGE,
                 Produces::SameAs(SlotId::new("image").unwrap()),
             ))],
             functions: Vec::new(),
         };
         let callee = {
             let mut graph = DataGraph::new();
-            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::RADIANCE_IMAGE));
+            let parameter = graph.add_node(DtnParameterDyn::new(0, DataType::COLOR_IMAGE));
             graph.set_output(parameter);
             Callee::compiling("passes its image", graph)
         };

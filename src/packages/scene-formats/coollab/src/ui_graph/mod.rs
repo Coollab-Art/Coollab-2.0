@@ -64,7 +64,10 @@ use place::place_ui_node;
 use runtime::NodeId;
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{FrequencyValue, Value, ValueRef, hash_value};
-use slots::{Conversion, InheritedRole, Interface, Role, SlotId, SlotPath};
+use slots::{
+    BoundTypes, Conversion, InheritedRole, Interface, OutputSlot, Role, SimpleType, SlotId,
+    SlotPath,
+};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
@@ -233,15 +236,15 @@ pub fn build_scene_graph(
         .map(|input| input.contract.id.clone())
         .zip(parameters)
         .collect();
-    let outputs: BTreeMap<&SlotId, UiNodeIndex> = ui_graph
+    let outputs: BTreeMap<&SlotId, (UiNodeIndex, &OutputDeclaration)> = ui_graph
         .output_nodes()
-        .map(|(index, output)| (&output.id, index))
+        .map(|(index, output)| (&output.id, (index, output)))
         .collect();
     if outputs.is_empty() {
         return Err(user_error!("the scene has no Output node")
             .fix("add an Output node, and wire what the scene makes into it"));
     }
-    let wanted: Vec<UiNodeIndex> = outputs.values().copied().collect();
+    let wanted: Vec<UiNodeIndex> = outputs.values().map(|(index, _)| *index).collect();
     let mut lowered = lower(
         ui_graph,
         scenes,
@@ -250,20 +253,46 @@ pub fn build_scene_graph(
         &InputsFrom::Parameters(parameters),
     )?;
     for output in &interface.outputs {
-        let index = outputs.get(&output.contract.id).with_internal_context(|| {
-            format!("no Output node declares '{}'", output.contract.id)
-        })?;
+        let (index, declaration) =
+            outputs.get(&output.contract.id).with_internal_context(|| {
+                format!("no Output node declares '{}'", output.contract.id)
+            })?;
         let producer = lowered
             .producers
             .get(index)
             .internal_context("an Output node was not built")?
             .output_pin()?;
+        verify_shows_its_declared_kind(declaration, output, &bound.types, &producer)?;
         lowered
             .graph
             .add_output(output.contract.id.as_str(), producer);
     }
     verify_reads_only_declared_roles(&lowered.graph, interface)?;
     Ok((lowered.graph, lowered.warnings))
+}
+
+/// Errs, as our bug, when the image Output UiNode declaring `declaration`
+/// shows another colour kind, `producer` wired into it, than the output
+/// `output` of its graph's interface declares at a placement binding
+/// `bound_types` (`graph_interface`'s prediction missed it): its caller
+/// would tonemap a `Color`, or show `Radiance` untonemapped.
+fn verify_shows_its_declared_kind(
+    declaration: &OutputDeclaration,
+    output: &OutputSlot,
+    bound_types: &BoundTypes,
+    producer: &OutputPin<TypedAtConstruction>,
+) -> Result<()> {
+    let Some(shown) = declaration.shown_kind(producer.data_type().as_slot().cloned()) else {
+        return Ok(());
+    };
+    let declared = output.contract.bound_type(bound_types)?;
+    match declared.as_simple().map(SimpleType::kind) {
+        Some(kind) if *kind == shown => Ok(()),
+        _ => Err(internal_error!(
+            "the output '{}' is declared a {declared}, but shows an image of {shown:?}",
+            output.contract.id
+        )),
+    }
 }
 
 /// Errs, as our bug, when lowering a graph scene read an inherited role its

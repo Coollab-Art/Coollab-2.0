@@ -100,7 +100,7 @@ fn texture_read(
     let (Some(image), Some(accepts)) = (slot.resource.from, slot.resource.root_accepts()) else {
         return Ok(None);
     };
-    let data_type = slot.resource.data_type();
+    let data_type = output_spec(&graph.nodes, image)?.data_type;
     let produced_kind = data_type
         .as_slot()
         .and_then(|slot_type| slot_type.as_simple())

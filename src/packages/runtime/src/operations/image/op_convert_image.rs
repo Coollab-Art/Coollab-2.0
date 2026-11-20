@@ -1,6 +1,6 @@
 use crate::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Accepts, BoundReading, ColorLosses};
+use slots::{BoundReading, ColorLosses};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
 /// filtered as it says: itself when it already is both
@@ -33,7 +33,6 @@ impl Execute for OpConvertImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
-        let target = target_of_its_kind(image.encoding(), target, &self.also_accepted);
         let key = ctx.output_key(0);
         let fitted = match &self.fitted {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
@@ -73,28 +72,6 @@ impl Execute for OpConvertImage {
         };
         Ok(ExecuteOutcome::Ready(vec![Data::Image(converted)]))
     }
-}
-
-/// `target`, or the best of `target` and `also_accepted` of the kind of an
-/// image `encoded` so, when `target` is a colour of the other kind: an image
-/// declared `Radiance` may hold a `Color` (`Color < Radiance` plugs as it
-/// is), for which the compiler listed both kinds' encodings, and a `Color`
-/// must not be made `Radiance`, which a display tonemaps.
-// TODO(Color) needless once an image holds the kind it is declared: the image
-// Output UiNode declares `Radiance` whatever is wired into it, so a placed
-// graph scene outputs as `Radiance` the `Color` its ISF made.
-pub(crate) fn target_of_its_kind(
-    encoded: &Encoding,
-    target: Encoding,
-    also_accepted: &[Encoding],
-) -> Encoding {
-    if target.kind() == encoded.kind() || also_accepted.is_empty() {
-        return target;
-    }
-    let candidates: Vec<Encoding> = std::iter::once(target)
-        .chain(also_accepted.iter().copied())
-        .collect();
-    Accepts::best_target_of_its_kind(&candidates, encoded).unwrap_or(target)
 }
 
 impl OpTraits for OpConvertImage {

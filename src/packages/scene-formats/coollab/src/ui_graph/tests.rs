@@ -1610,6 +1610,188 @@ mod scenes_of_numbers {
             assert_eq!(error.find::<NodeId>(), Some(&graph.nodes[1].id));
         }
 
+        const PNG_ID: SceneId = SceneId::from_raw(34);
+        const HDR_ID: SceneId = SceneId::from_raw(35);
+
+        /// [`scenes`], and a PNG and an HDR file, never read: a compile
+        /// only names their paths.
+        fn image_scenes() -> CallableScenes {
+            let mut scenes = scenes();
+            for (id, file) in [(PNG_ID, "photo.png"), (HDR_ID, "sky.hdr")] {
+                let source = image_file::ImageSource {
+                    image: scene_format::FileOnDisk {
+                        path: file.into(),
+                        content_hash: None,
+                    },
+                };
+                scenes.insert_keeping_compiles(CallableScene::from_source(
+                    id,
+                    file,
+                    SceneHashes::of_whole_source(0),
+                    source,
+                ));
+            }
+            scenes
+        }
+
+        fn image_output() -> UiNode {
+            let output = OutputDeclaration {
+                id: super::id("image"),
+                label: "image".to_owned(),
+                slot_type: SlotType::IMAGE,
+            };
+            ui_node_of(UiNodeKind::Output(output), "image output")
+        }
+
+        fn image_input() -> UiNode {
+            let input = InputDeclaration {
+                id: super::id("source"),
+                label: "source".to_owned(),
+                slot_type: SlotType::IMAGE,
+                editing_spec: EditingSpec::default(),
+            };
+            ui_node_of(UiNodeKind::Input(input), "source input")
+        }
+
+        /// The kind of the one output of the graph scene `id` of `scenes`,
+        /// at a placement wiring an image of `wired` into its image input.
+        fn output_kind(scenes: &CallableScenes, id: SceneId, wired: TypeKind) -> TypeKind {
+            let interface = scenes.interface(id).unwrap();
+            let bound_types = interface
+                .bind(|_| Some(SlotType::Simple(slots::SimpleType::image(wired))))
+                .unwrap();
+            let bound = interface.outputs[0]
+                .contract
+                .bound_type(&bound_types)
+                .unwrap();
+            *bound.as_simple().unwrap().kind()
+        }
+
+        /// A graph showing a PNG, or an ISF, gives a `Color`, one showing an
+        /// HDR file `Radiance`, whatever it is placed with; one showing what
+        /// its image input received, through an ISF reading it whole or as
+        /// it is, the kind it is placed with or the ISF's.
+        #[test]
+        fn a_graph_s_image_output_gives_the_colour_kind_wired_into_its_output_ui_node() {
+            let showing = |producer: UiNode, from_input: bool| {
+                let mut nodes = vec![producer, image_output()];
+                let mut connections = vec![wire(0, 1, GRAPH_UI_NODE_PIN)];
+                if from_input {
+                    nodes.push(image_input());
+                    connections = vec![from_input_into(2, 0), into_output(0, "image", 1)];
+                }
+                let graph = UiGraph {
+                    scene: GRAPH_ID,
+                    nodes,
+                    connections,
+                };
+                with_scene(image_scenes(), CHILD_ID, graph)
+            };
+            for (case, scenes, placed_with_color, placed_with_radiance) in [
+                (
+                    "a PNG",
+                    showing(ui_node(PNG_ID, "photo"), false),
+                    TypeKind::Color,
+                    TypeKind::Color,
+                ),
+                (
+                    "an HDR file",
+                    showing(ui_node(HDR_ID, "sky"), false),
+                    TypeKind::Radiance,
+                    TypeKind::Radiance,
+                ),
+                (
+                    "an ISF of its input",
+                    showing(ui_node(POST_ID, "post"), true),
+                    TypeKind::Color,
+                    TypeKind::Color,
+                ),
+            ] {
+                assert_eq!(
+                    output_kind(&scenes, CHILD_ID, TypeKind::Color),
+                    placed_with_color,
+                    "{case}"
+                );
+                assert_eq!(
+                    output_kind(&scenes, CHILD_ID, TypeKind::Radiance),
+                    placed_with_radiance,
+                    "{case}"
+                );
+            }
+            let passing_through = UiGraph {
+                scene: GRAPH_ID,
+                nodes: vec![image_input(), image_output()],
+                connections: vec![from_input(0, 1, GRAPH_UI_NODE_PIN)],
+            };
+            let scenes = with_scene(image_scenes(), CHILD_ID, passing_through);
+            assert_eq!(
+                output_kind(&scenes, CHILD_ID, TypeKind::Color),
+                TypeKind::Color
+            );
+            assert_eq!(
+                output_kind(&scenes, CHILD_ID, TypeKind::Radiance),
+                TypeKind::Radiance
+            );
+        }
+
+        /// A wire from the image Input at `from` into the image input of
+        /// the ISF at `to`.
+        fn from_input_into(from: usize, to: usize) -> UiConnection {
+            from_input(from, to, "input_image")
+        }
+
+        /// How the root shows `Radiance` as a `Color` when it fits the
+        /// output of `previewed`: `None` when it shows no `Radiance`.
+        fn root_shows_radiance_as(
+            previewed: &Previewed,
+            scenes: &CallableScenes,
+        ) -> Option<slots::RadianceToColor> {
+            let module = compile_against(previewed, scenes).unwrap();
+            module
+                .entry_function()
+                .operations
+                .iter()
+                .find_map(|operation| match operation {
+                    Operation::ConvertImage(convert)
+                        if convert.label.as_deref() == Some("Fit to the render size") =>
+                    {
+                        Some(convert.losses.radiance)
+                    }
+                    _ => None,
+                })
+                .unwrap()
+        }
+
+        /// Placed in a root, a graph showing a PNG is shown as it is, one
+        /// showing an HDR file tonemapped: the root decides it from the
+        /// kind the graph declares.
+        #[test]
+        fn a_placed_graph_scene_is_tonemapped_at_the_root_only_when_it_gives_radiance() {
+            for (case, image, tonemapped) in
+                [("a PNG", PNG_ID, false), ("an HDR file", HDR_ID, true)]
+            {
+                let child = UiGraph {
+                    scene: GRAPH_ID,
+                    nodes: vec![ui_node(image, "image"), image_output()],
+                    connections: vec![wire(0, 1, GRAPH_UI_NODE_PIN)],
+                };
+                let scenes = with_scene(image_scenes(), CHILD_ID, child);
+                let root = Previewed {
+                    graph: UiGraph {
+                        scene: GRAPH_ID,
+                        nodes: vec![ui_node(CHILD_ID, "child")],
+                        connections: Vec::new(),
+                    },
+                    shown: UiNodeIndex(0),
+                };
+                assert_eq!(
+                    root_shows_radiance_as(&root, &scenes).is_some(),
+                    tonemapped,
+                    "{case}"
+                );
+            }
+        }
+
         fn number_value(label: &str) -> UiNode {
             let value = ValueDeclaration {
                 label: label.to_owned(),

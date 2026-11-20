@@ -3,13 +3,17 @@
 //! do, and is built by lowering its UiGraph (`ui_graph::build_scene_graph`).
 //! See `266-Graph Scenes.md`.
 
-use crate::UiNodeKind;
 use crate::ui_graph::{UiGraph, UiNodeIndex, build_scene_graph, upstream_of};
+use crate::ui_node_kind::graph_ui_node_pin_id;
+use crate::{OutputDeclaration, ShownKind, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use scene_format::{CallableScenes, SceneFormat};
-use slots::{InheritedRole, InputSlot, Interface, OutputSlot, SlotId, SlotPath};
-use std::collections::HashSet;
+use slots::{
+    InheritedRole, InputSlot, InputSlotContract, Interface, OutputSlot, Shape, SimpleType, SlotId,
+    SlotPath, SlotType, TypeKind,
+};
+use std::collections::{HashMap, HashSet};
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt};
 
@@ -55,7 +59,11 @@ impl SceneFormat for GraphScene {
 /// What a graph whose UiNodes run scenes of `scenes` takes and gives: an
 /// input per Input UiNode, an output per Output UiNode, each in
 /// [`sort_in_interface_order`]; then an input per inherited role its
-/// UiNodes read ([`inherited_roles`]), which its callers fill.
+/// UiNodes read ([`inherited_roles`]), which its callers fill. An image
+/// input takes any colour, and an image output gives the colour kind of
+/// what is wired into its Output UiNode ([`shown_kind`]): a graph showing
+/// a PNG gives a `Color`, one showing what its image input received the
+/// kind it is placed with.
 // TODO(Slots) in the order and groups the user authors, in an inputs list of
 // the scene's properties (the plan's section K).
 pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Interface> {
@@ -70,10 +78,19 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
                     .interface_slot(node.input_default.as_ref())
                     .with_context(at_node)?,
             ),
-            UiNodeKind::Output(output) => {
-                outputs.push(output.interface_slot().with_context(at_node)?);
-            }
+            UiNodeKind::Output(_) => {}
         }
+    }
+    for (index, output) in ui_graph.output_nodes() {
+        let shown = shown_kind(ui_graph, scenes, index, output, &inputs);
+        let slot = output.interface_slot(shown).with_context(|| {
+            let label = ui_graph
+                .nodes
+                .get(index.0)
+                .map_or("?", |node| &node.instance_label);
+            format!("the node '{label}'")
+        })?;
+        outputs.push(slot);
     }
     sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
     sort_in_interface_order(&mut outputs, |output| (output.label(), &output.contract.id));
@@ -91,6 +108,112 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
         .verify()
         .fix("delete one of them, and add it again")?;
     Ok(interface)
+}
+
+/// The colour kind of what the image Output UiNode at `index`, declaring
+/// `output`, gives, its graph's inputs being `inputs`: that of what is wired
+/// into it, as its pin binds it (`OutputDeclaration::shown_kind`), its
+/// graph's image inputs placed with `Color`; or the kind of the one image
+/// input it follows, when placing that one with `Radiance` makes it
+/// `Radiance`. `None` for an output of no image of any colour, and one
+/// whose kind is not known - nothing wired into it, or a scene upstream that
+/// does not load - which keeps its declared kind: the graph does not build.
+fn shown_kind<'a>(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    index: UiNodeIndex,
+    output: &OutputDeclaration,
+    inputs: &'a [InputSlot],
+) -> Option<ShownKind<'a>> {
+    let any_colour: Vec<&InputSlotContract> = inputs
+        .iter()
+        .map(|input| &input.contract)
+        .filter(|contract| contract.generic)
+        .collect();
+    let shown_with = |radiance: Option<&SlotId>| {
+        let wired = wired_type(ui_graph, scenes, index, &|input: &SlotId| match Some(input)
+            == radiance
+        {
+            true => TypeKind::Radiance,
+            false => TypeKind::Color,
+        })?;
+        output.shown_kind(Some(wired))
+    };
+    let shown = shown_with(None)?;
+    let followed = any_colour
+        .into_iter()
+        .find(|input| shown_with(Some(&input.id)) != Some(shown));
+    Some(match followed {
+        Some(input) => ShownKind::Of(input),
+        None => ShownKind::Fixed(shown),
+    })
+}
+
+/// The type of what is wired whole into the one pin of the Output UiNode at
+/// `index`, each UiNode upstream placed as the compile places it
+/// (`Interface::placement`), its graph's image inputs of the kind
+/// `input_kind` gives. `None` when nothing is wired into it, or a UiNode
+/// upstream does not place.
+fn wired_type(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    index: UiNodeIndex,
+    input_kind: &dyn Fn(&SlotId) -> TypeKind,
+) -> Option<SlotType> {
+    let order = upstream_of(ui_graph, &[index]).ok()?;
+    let mut outputs: HashMap<UiNodeIndex, Vec<(SlotId, SlotType)>> = HashMap::new();
+    let wired_into = |outputs: &HashMap<UiNodeIndex, Vec<(SlotId, SlotType)>>,
+                      to: UiNodeIndex,
+                      input: &SlotId| {
+        let wire = ui_graph.connections.iter().find(|wire| {
+            wire.to == to && wire.to_input.member.is_root() && wire.to_input.slot == *input
+        })?;
+        let (_, slot_type) = outputs
+            .get(&wire.from)?
+            .iter()
+            .find(|(id, _)| *id == wire.from_output.slot)?;
+        slot_type.member_type(&wire.from_output.member)
+    };
+    for upstream in order {
+        let node = ui_graph.nodes.get(upstream.0)?;
+        let types = match &node.kind {
+            UiNodeKind::Output(_) => continue,
+            UiNodeKind::Scene(call) => {
+                let interface = scenes.interface(call.scene)?;
+                let placement = interface
+                    .placement(|input| wired_into(&outputs, upstream, input))
+                    .ok()?;
+                interface
+                    .outputs
+                    .iter()
+                    .zip(placement.output_types)
+                    .filter_map(|(output, slot_type)| {
+                        Some((output.contract.id.clone(), slot_type?))
+                    })
+                    .collect()
+            }
+            UiNodeKind::Input(input) => {
+                let slot_type = match input.slot_type.as_simple() {
+                    Some(simple) if simple.shape() == Shape::Image => SlotType::Simple(
+                        SimpleType::new(input_kind(&input.id), simple.shape(), simple.wrappers())
+                            .ok()?,
+                    ),
+                    Some(_) | None => input.slot_type.clone(),
+                };
+                vec![(graph_ui_node_pin_id(), slot_type)]
+            }
+            UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => node
+                .kind
+                .own_interface()?
+                .ok()?
+                .outputs
+                .iter()
+                .map(|output| (output.contract.id.clone(), output.contract.slot_type()))
+                .collect(),
+        };
+        outputs.insert(upstream, types);
+    }
+    wired_into(&outputs, index, &graph_ui_node_pin_id())
 }
 
 /// Sorts the inputs or the outputs of a graph, each `(label, id)` as

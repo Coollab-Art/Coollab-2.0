@@ -134,7 +134,7 @@ pub(super) fn pending_conversion_to_leader(
         declared_kind(&output_spec(&graph.nodes, from)?.data_type).unwrap_or(agreed.kind());
     let losses = ColorLosses {
         alpha: accepts.alpha_removal(),
-        radiance: radiance_shown_as(accepts, &agreed.kind(), &produced_kind, produced.as_ref()),
+        radiance: radiance_shown_as(accepts, &agreed.kind(), &produced_kind),
     };
     Ok(Some(PendingConversion {
         from,
@@ -206,15 +206,24 @@ pub(super) fn leaf_conversion(
 /// when it is. The input reads images of its accepted encodings' kind (for a
 /// colour accepted part by part, `ColorAccepts::reads_as` the kind its
 /// encoding holds when known, else the kind declared): an image of another
-/// kind is our
-/// wiring bug. `Radiance` read where `Color` is is shown as the input
-/// declares (`radiance_shown_as`).
+/// kind is our wiring bug, as is a colour encoded in the other colour kind
+/// than it is declared. `Radiance` read where `Color` is is shown as the
+/// input declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
     produced_kind: &TypeKind,
     accepts: &Accepts,
     name: &str,
     produced: Option<&Encoding>,
 ) -> Result<Option<ImageConversion>> {
+    if let Some(produced) = produced
+        && produced_kind.is_color()
+        && produced.kind().is_color()
+        && produced.kind() != *produced_kind
+    {
+        return Err(internal_error!(
+            "the image arriving at `{name}` is declared of {produced_kind:?}, but encoded {produced:?}"
+        ));
+    }
     let held_kind = produced.map_or(*produced_kind, Encoding::kind);
     let kind = match accepts {
         Accepts::List(listed) => listed.first().map_or(*produced_kind, Encoding::kind),
@@ -230,7 +239,7 @@ pub(crate) fn image_conversion(
             produced.kind()
         ));
     }
-    let radiance_to_color = radiance_shown_as(accepts, &kind, produced_kind, produced);
+    let radiance_to_color = radiance_shown_as(accepts, &kind, produced_kind);
     let (target, also_accepted) = if radiance_to_color.is_some() && produced.is_some() {
         let listed = accepts.listed(&kind).with_internal_context(|| {
             format!("the input `{name}` reads `Radiance` whose encoding is another input's")
@@ -245,7 +254,7 @@ pub(crate) fn image_conversion(
         match accepts.conversion(&kind, produced) {
             EncodingConversion::Accepted => return Ok(None),
             EncodingConversion::To(target) => (target, Vec::new()),
-            EncodingConversion::AtRuntime => runtime_target(accepts, kind, produced_kind, name)?,
+            EncodingConversion::AtRuntime => runtime_target(accepts, kind, name)?,
         }
     };
     let losses = ColorLosses {
@@ -275,35 +284,27 @@ fn loses_an_overshoot(
         && accepts.clamp_reason(&target.kind()) == Some(ClampReason::Storage)
 }
 
-/// How an image its producer declares of `produced_kind`, arriving in
-/// `produced` - `None` when known only at runtime - and read as `kind` by
+/// How an image its producer declares of `produced_kind`, read as `kind` by
 /// an input accepting `accepts`, shows `Radiance` as a `Color`: as the input
-/// declares (`Accepts::radiance_to_color`), exactly where `Radiance` is read
-/// as a `Color`; `None` elsewhere - a `Color` is never tonemapped. One
-/// declared `Radiance` and known only at runtime may hold a `Color` (`Color
-/// < Radiance` plugs as it is): the tonemap then leaves it as it is
-/// (`TexelSteps::between`).
+/// declares (`Accepts::radiance_to_color`), exactly where an image declared
+/// `Radiance` is read as a `Color`; `None` elsewhere - a `Color` is never
+/// tonemapped. Decided from the declared kinds alone, which every image
+/// holds (`TexelSteps::between` errs on one that does not).
 fn radiance_shown_as(
     accepts: &Accepts,
     kind: &TypeKind,
     produced_kind: &TypeKind,
-    produced: Option<&Encoding>,
 ) -> Option<RadianceToColor> {
-    let shows_radiance = *kind == TypeKind::Color
-        && produced.map_or(*produced_kind, Encoding::kind) == TypeKind::Radiance;
+    let shows_radiance = *kind == TypeKind::Color && *produced_kind == TypeKind::Radiance;
     shows_radiance.then(|| accepts.radiance_to_color())
 }
 
-/// What an image known only at runtime, declared of `produced_kind` and
-/// arriving at an input named `name` reading `kind` as `accepts` says, is
-/// converted to (`Accepts::best_target`), and the other encodings it passes
-/// through as. One declared `Radiance` may hold a `Color` (`Color <
-/// Radiance` plugs as it is), so it passes through as either colour kind
-/// the input accepts, keeping its own (`target_of_its_kind`).
+/// What an image known only at runtime, arriving at an input named `name`
+/// reading `kind` as `accepts` says, is converted to
+/// (`Accepts::best_target`), and the other encodings it passes through as.
 fn runtime_target(
     accepts: &Accepts,
     kind: TypeKind,
-    produced_kind: &TypeKind,
     name: &str,
 ) -> Result<(Encoding, Vec<Encoding>)> {
     let Some(mut accepted) = accepts.listed(&kind) else {
@@ -311,18 +312,6 @@ fn runtime_target(
             "an input whose encoding is another input's"
         ));
     };
-    let other_color_kind = match (kind, produced_kind) {
-        (TypeKind::Color, TypeKind::Radiance) => Some(TypeKind::Radiance),
-        (TypeKind::Radiance, TypeKind::Radiance) => Some(TypeKind::Color),
-        _ => None,
-    };
-    if let (Accepts::Color(_), Some(other)) = (accepts, other_color_kind) {
-        for encoding in accepts.listed(&other).unwrap_or_default() {
-            if !accepted.contains(&encoding) {
-                accepted.push(encoding);
-            }
-        }
-    }
     let best = Accepts::best_target(&accepted, None)
         .with_internal_context(|| format!("the input `{name}` accepts no {kind:?} encoding"))?;
     accepted.retain(|encoding| *encoding != best);

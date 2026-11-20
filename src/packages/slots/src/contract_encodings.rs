@@ -347,19 +347,6 @@ impl Accepts {
             Some(_) | None => listed.first().copied(),
         }
     }
-
-    /// [`Self::best_target`] among those of `listed` of `incoming`'s own
-    /// kind, once what arrives is known: a display colour is not made light,
-    /// nor light a display colour, where the reader accepts its own kind.
-    /// `None` when it accepts none of it.
-    pub fn best_target_of_its_kind(listed: &[Encoding], incoming: &Encoding) -> Option<Encoding> {
-        let of_its_kind: Vec<Encoding> = listed
-            .iter()
-            .filter(|encoding| encoding.kind() == incoming.kind())
-            .copied()
-            .collect();
-        Self::best_target(&of_its_kind, Some(incoming))
-    }
 }
 
 #[cfg(test)]
