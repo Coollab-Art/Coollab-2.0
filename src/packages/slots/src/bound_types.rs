@@ -106,10 +106,10 @@ fn bound_colour(
     let kind = match wired {
         None => TypeKind::Color,
         Some(wired) if !wired.is_subtype_of(&declared_type) => {
-            return Err(user_error!(
-                "'{input}' takes any colour, but a {wired} is wired into it"
-            )
-            .fix("wire a colour into it"));
+            return Err(
+                user_error!("'{input}' takes any colour, but a {wired} is wired into it")
+                    .fix("wire a colour into it"),
+            );
         }
         Some(wired) => match wired.as_simple().map(SimpleType::kind) {
             Some(TypeKind::Radiance) => TypeKind::Radiance,
