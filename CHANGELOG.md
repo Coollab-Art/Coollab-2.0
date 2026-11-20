@@ -135,7 +135,8 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Tables can hold true / false values, shown as checkboxes
 - ✨ Wire a table into an input that takes one value, and the node runs once per row, giving a table back: the wire shows double
 - 🟦 Table nodes: Keep the first rows, Sort (by a column, ascending or descending), Filter (keeps the rows a scene you pick says yes to), Add columns (joins two tables row by row). Sorting a big table never stalls a frame
-- ✨ Wires convert what they carry: an integer plugs into a number input, and where a plug can be read several ways (round or floor, remap a 0-1 value onto a range, clamp or wrap into the input's range, drop alpha or composite it over a colour, tonemap an HDR image into an SDR input) a badge near the input shows the wire's choice
+- ✨ Wires convert what they carry: an integer plugs into a number input, and where a plug can be read several ways (round or floor, remap a 0-1 value onto a range, clamp or wrap into the input's range, drop alpha or composite it over a colour, tonemap or clamp an HDR image's light into an input showing colours) a badge near the input shows the wire's choice
+- 🤏 An HDR image wired into an effect is tonemapped by default, and colours brighter than white stay so between effects rendering in floats (a FLOAT or PERSISTENT pass)
 - ✨ The Inspector: select a wire to change how it converts, or a node to edit its unwired values and the scenes it uses
 - 🤏 Dragging a wire highlights only the inputs it can plug into
 - ✨ Build your own scenes: add Input and Output nodes to a scene, then place it in any other scene of the project, where its inputs become pins you can wire or set

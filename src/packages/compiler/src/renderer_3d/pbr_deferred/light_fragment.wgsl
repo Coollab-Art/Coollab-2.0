@@ -112,6 +112,6 @@ fn main(@builtin(position) coord: vec4<f32>) -> @location(0) vec4<f32> {
     let ambient = diffuse_ibl * ao_val + specular_ibl * spec_occlusion;
     let linear_color = Lo + ambient;
     
-    // Output linear HDR color
+    // Output light, linear
     return vec4<f32>(linear_color, 1.0);
 }

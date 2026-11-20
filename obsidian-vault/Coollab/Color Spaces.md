@@ -8,4 +8,4 @@ Blur Node has a Color Space param that controls the color space of the input ima
 
 - [ ] Textures containing [[SDF]] data ([[JFA (Jump-Flooding Algorithm)]]) should have a "SDF" color space so we can check it and know what it contains, and would also have conversion to RGB for visualization
 - [ ] Same for normal maps, we could have a color space indicating how the normals are encoded
-- Exposure as an opt-in UiNode on SDR and HDR colours, not a tonemap parameter: [[Exposure]]
+- Exposure as an opt-in UiNode on display colours and light alike, not a tonemap parameter: [[Exposure]]
