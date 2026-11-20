@@ -1,11 +1,14 @@
 //! The node graph format: a graph scene's own UiNodes, a graph scene placed in
-//! another, and the implicit map of a Table over a UiNode taking one value.
+//! another, the implicit map of a Table over a UiNode taking one value, and
+//! what a wire between two scenes does to the colours it carries.
 
 use crate::coollab_tests;
 
 coollab_tests!(
+    hdr_file_into_isf,
     implicit_map,
     input_value_output,
+    overshoot_between_isfs,
     placed_graph_scene,
     time_from_the_placing_graph
 );

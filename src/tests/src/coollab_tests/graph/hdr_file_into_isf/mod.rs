@@ -1,0 +1,104 @@
+//! An HDR photo, light, wired into an ISF reading display colours, an Image
+//! Output giving what the ISF shows. The wire shows the light as a display
+//! colour the way it does by default, tonemapped (ACES fitted): the bright
+//! sky keeps its gradient instead of burning out to white, as the graph
+//! test `conversion/tonemapped_hdr_image` shows with the conversion spelled
+//! out.
+
+use crate::Result;
+use crate::coollab_tests::Project;
+use crate::test_definition::Authored;
+use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
+use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
+use coollab_scenes::FormatSource;
+use runtime::NodeId;
+use runtime::operations::UpdateRate;
+use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
+use slots::{SlotId, SlotPath, SlotType};
+use std::collections::BTreeSet;
+use std::path::Path;
+
+const ROOT: SceneId = SceneId::from_raw(0);
+const PHOTO: SceneId = SceneId::from_raw(1);
+const PASS_THROUGH: SceneId = SceneId::from_raw(2);
+
+pub fn test() -> Result<Project> {
+    let photo = ui_node("photo", UiNodeKind::Scene(SceneCall::new(PHOTO)));
+    let shown = ui_node(
+        "pass through",
+        UiNodeKind::Scene(SceneCall::new(PASS_THROUGH)),
+    );
+    let image = ui_node("image", UiNodeKind::Output(image_output()?));
+    let graph = UiGraph {
+        scene: ROOT,
+        nodes: vec![photo, shown, image],
+        connections: vec![
+            wire(0, "image", 1, "input_image")?,
+            wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
+        ],
+    };
+    Ok(Project {
+        graph,
+        shown: UiNodeIndex(2),
+        scenes: scenes()?,
+        authored: Authored::default(),
+    })
+}
+
+/// The photo and the ISF, as a project copies them from the library.
+fn scenes() -> Result<CallableScenes> {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut scenes = CallableScenes::new();
+    for (id, name, path) in [
+        (
+            PHOTO,
+            "photo",
+            tests.join("model_tests/spruit_sunrise_1k_HDR.hdr"),
+        ),
+        (
+            PASS_THROUGH,
+            "pass through",
+            tests.join("coollab_tests/graph/hdr_file_into_isf/pass_through.fs"),
+        ),
+    ] {
+        let source = FormatSource::read(&path)?;
+        scenes.insert_keeping_compiles(CallableScene::from_source(
+            id,
+            name,
+            SceneHashes::of_whole_source(source.version_hash()),
+            source,
+        ));
+    }
+    Ok(scenes)
+}
+
+fn image_output() -> Result<OutputDeclaration> {
+    Ok(OutputDeclaration {
+        id: SlotId::new("image")?,
+        label: "image".to_owned(),
+        slot_type: SlotType::IMAGE,
+    })
+}
+
+fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
+    UiNode {
+        input_default: None,
+        instance_label: label.to_owned(),
+        id: NodeId::new(0, utils::stable_hash(label)),
+        kind,
+        update_rate: UpdateRate::EveryFrame,
+        split_inputs: BTreeSet::new(),
+    }
+}
+
+/// From the output `output` of the UiNode at `from` into the input `input`
+/// of the one at `to`, converting as the wire does by default.
+fn wire(from: usize, output: &str, to: usize, input: &str) -> Result<UiConnection> {
+    Ok(UiConnection {
+        from: UiNodeIndex(from),
+        from_output: SlotPath::parse(output)?,
+        to: UiNodeIndex(to),
+        to_input: SlotPath::parse(input)?,
+        conversion: None,
+    })
+}
