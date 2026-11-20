@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode};
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, BoundReading, Encoding, Produces, Shape, SimpleType, SlotType};
+use slots::{ColorLosses, Encoding, Produces, Shape, SimpleType, SlotType};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -23,12 +23,9 @@ pub struct DtnMipmapped {
     /// What else its readers accept: an image already in one of them keeps
     /// its own encoding.
     pub also_accepted: Vec<Encoding>,
-    /// How an image with alpha loses it, for a `target` without: as its
-    /// readers declare (`Accepts::alpha_removal`).
-    pub alpha_removal: AlphaRemoval,
-    /// How its level 0 is read on the way (light shown as a display colour),
-    /// with the image's own encoding at runtime.
-    pub reading: BoundReading,
+    /// How an image loses what `target` can't hold - its alpha, its
+    /// `Radiance` shown as a `Color` - as its readers declare.
+    pub losses: ColorLosses,
     /// What it outputs, an image of what its target stores.
     #[data_node(ir_only)]
     image_type: SimpleType,
@@ -40,8 +37,7 @@ impl DtnMipmapped {
         dtn_mipmapped_with_pins!({
             label: None,
             also_accepted: Vec::new(),
-            alpha_removal: AlphaRemoval::default(),
-            reading: BoundReading::default(),
+            losses: ColorLosses::default(),
             image_type: SimpleType::storing(target, Shape::Image),
         })
     }

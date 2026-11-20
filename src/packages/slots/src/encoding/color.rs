@@ -1,4 +1,5 @@
 use super::{Encoding, FloatWidth, NormalizedWidth};
+use crate::RadianceToColor;
 use serde::{Deserialize, Serialize};
 use utils::{FloatBits, Result, user_error};
 
@@ -122,6 +123,19 @@ impl Default for AlphaRemoval {
     fn default() -> Self {
         AlphaRemoval::CompositeOver(Backdrop::BLACK)
     }
+}
+
+/// How a colour converted into an encoding that can't hold all of it loses
+/// what doesn't fit, as its reader declares or a wire chose.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub struct ColorLosses {
+    /// Its alpha, for an encoding without (`AlphaEncoding::Opaque`).
+    pub alpha: AlphaRemoval,
+    /// `Radiance` shown as a `Color`, where the compiler decided the image
+    /// holds `Radiance` and its reader none. `None` elsewhere: `Radiance`
+    /// converted into a `Color` all the same is clamped, as an overshoot
+    /// is into [0, 1].
+    pub radiance: Option<RadianceToColor>,
 }
 
 /// The opaque colour a colour is composited over, as a picker shows it: in

@@ -29,7 +29,7 @@ use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
     ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
     DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
-    RadianceParts, RadianceToColor, RadianceUnit, SimpleType, SlotType,
+    RadianceParts, RadianceToColor, RadianceUnit, SimpleType, SlotType, WireReading,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -894,7 +894,7 @@ fn tonemapped(
     convert_image_with(
         graph,
         lit_image,
-        BoundConversion::tonemap(),
+        BoundConversion::of_reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
         SimpleType::COLOR_IMAGE,
         TONEMAPPED_ENCODING,
     )

@@ -1,13 +1,13 @@
 use super::produced::{ProducedEncodings, produced_encoding};
-use crate::convert::target_of_reading;
+use crate::convert::target_showing;
 use crate::data_graph::DataNode;
 use crate::ir::{DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, BoundConversion, BoundReading, ClampReason, Encoding,
-    EncodingConversion, Shape, SimpleType, SlotType, TypeKind,
+    Accepts, AlphaRemoval, ClampReason, ColorLosses, Encoding, EncodingConversion,
+    RadianceToColor, Shape, SimpleType, SlotType, TypeKind,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -26,11 +26,10 @@ pub(crate) struct ImageConversion {
     /// Passed through as they are: an image known only at runtime may already
     /// be in another encoding the input accepts.
     pub(crate) also_accepted: Vec<Encoding>,
-    /// How it loses its alpha for a `target` without, as the input declares
-    /// (`Accepts::alpha_removal`).
-    pub(crate) alpha_removal: AlphaRemoval,
-    /// `Radiance` shown as a `Color`: the tonemap, else nothing.
-    pub(crate) reading: BoundReading,
+    /// How it loses its alpha for a `target` without, and its `Radiance`
+    /// for a `Color` target, as the input declares
+    /// (`Accepts::alpha_removal`, `radiance_shown_as`).
+    pub(crate) losses: ColorLosses,
     /// Whether a display colour past 1 is clamped into `target`, in [0, 1]
     /// only by its storage (`ClampReason::Storage`): what it held is lost,
     /// which `clamp_warning` warns of.
@@ -52,8 +51,7 @@ pub(super) fn add_conversion(
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
     conversion.also_accepted = pending.conversion.also_accepted.clone();
-    conversion.alpha_removal = pending.conversion.alpha_removal;
-    conversion.reading = pending.conversion.reading;
+    conversion.losses = pending.conversion.losses;
     // What it reads is of its target's kind, which the others its reader
     // accepts are too.
     conversion.output_type = SimpleType::storing(&pending.conversion.target, Shape::Image);
@@ -134,15 +132,17 @@ pub(super) fn pending_conversion_to_leader(
     }
     let produced_kind =
         declared_kind(&output_spec(&graph.nodes, from)?.data_type).unwrap_or(agreed.kind());
-    let reading = radiance_shown_as(&agreed.kind(), &produced_kind, produced.as_ref());
+    let losses = ColorLosses {
+        alpha: accepts.alpha_removal(),
+        radiance: radiance_shown_as(accepts, &agreed.kind(), &produced_kind, produced.as_ref()),
+    };
     Ok(Some(PendingConversion {
         from,
         conversion: ImageConversion {
             target: agreed,
             also_accepted: Vec::new(),
-            alpha_removal: accepts.alpha_removal(),
-            loses_an_overshoot: loses_an_overshoot(accepts, produced.as_ref(), &agreed, &reading),
-            reading,
+            loses_an_overshoot: loses_an_overshoot(accepts, produced.as_ref(), &agreed, &losses),
+            losses,
         },
     }))
 }
@@ -207,8 +207,8 @@ pub(super) fn leaf_conversion(
 /// colour accepted part by part, `ColorAccepts::reads_as` the kind its
 /// encoding holds when known, else the kind declared): an image of another
 /// kind is our
-/// wiring bug. `Radiance` read where `Color` is is shown through the
-/// tonemap, as a wire reads it by default (`271-Color and Radiance.md`).
+/// wiring bug. `Radiance` read where `Color` is is shown as the input
+/// declares (`radiance_shown_as`).
 pub(crate) fn image_conversion(
     produced_kind: &TypeKind,
     accepts: &Accepts,
@@ -230,16 +230,17 @@ pub(crate) fn image_conversion(
             produced.kind()
         ));
     }
-    let reading = radiance_shown_as(&kind, produced_kind, produced);
-    let (target, also_accepted) = if reading != BoundReading::default() && produced.is_some() {
+    let radiance_to_color = radiance_shown_as(accepts, &kind, produced_kind, produced);
+    let (target, also_accepted) = if radiance_to_color.is_some() && produced.is_some() {
         let listed = accepts.listed(&kind).with_internal_context(|| {
             format!("the input `{name}` reads `Radiance` whose encoding is another input's")
         })?;
-        // What the tonemap yields is in [0, 1]: the first accepted holds it.
+        // What `Radiance` is shown as is in [0, 1]: the first accepted holds
+        // it.
         let shown = listed
             .first()
             .with_internal_context(|| format!("the input `{name}` accepts no {kind:?}"))?;
-        (target_of_reading(*shown, &reading), Vec::new())
+        (target_showing(*shown, radiance_to_color), Vec::new())
     } else {
         match accepts.conversion(&kind, produced) {
             EncodingConversion::Accepted => return Ok(None),
@@ -247,47 +248,50 @@ pub(crate) fn image_conversion(
             EncodingConversion::AtRuntime => runtime_target(accepts, kind, produced_kind, name)?,
         }
     };
+    let losses = ColorLosses {
+        alpha: accepts.alpha_removal(),
+        radiance: radiance_to_color,
+    };
     Ok(Some(ImageConversion {
-        loses_an_overshoot: loses_an_overshoot(accepts, produced, &target, &reading),
+        loses_an_overshoot: loses_an_overshoot(accepts, produced, &target, &losses),
         target,
         also_accepted,
-        alpha_removal: accepts.alpha_removal(),
-        reading,
+        losses,
     }))
 }
 
 /// Whether what arrives in `produced` - `None` when known only at runtime,
 /// never warned of - converted into `target`, loses an overshoot clamped by
-/// the storage of a reader accepting `accepts` alone. `Radiance` shown
-/// through a `reading` (a tonemap) is not clamped.
+/// the storage of a reader accepting `accepts` alone. `Radiance` shown as
+/// a `Color` (`losses`) is not clamped by accident.
 fn loses_an_overshoot(
     accepts: &Accepts,
     produced: Option<&Encoding>,
     target: &Encoding,
-    reading: &BoundReading,
+    losses: &ColorLosses,
 ) -> bool {
-    *reading == BoundReading::default()
+    losses.radiance.is_none()
         && produced.is_some_and(|produced| produced.is_clamped_into(target))
         && accepts.clamp_reason(&target.kind()) == Some(ClampReason::Storage)
 }
 
-/// The reading of an image its producer declares of `produced_kind`,
-/// arriving in `produced` - `None` when known only at runtime - read as
-/// `kind`: `Radiance` read as a `Color` is shown through the tonemap, as a
-/// wire reads it by default; a `Color` never is. One declared `Radiance` and
-/// known only at runtime may hold a `Color` (`Color < Radiance` plugs as it
-/// is): the tonemap is then skipped (`TexelReading::new`).
+/// How an image its producer declares of `produced_kind`, arriving in
+/// `produced` - `None` when known only at runtime - and read as `kind` by
+/// an input accepting `accepts`, shows `Radiance` as a `Color`: as the input
+/// declares (`Accepts::radiance_to_color`), exactly where `Radiance` is read
+/// as a `Color`; `None` elsewhere - a `Color` is never tonemapped. One
+/// declared `Radiance` and known only at runtime may hold a `Color` (`Color
+/// < Radiance` plugs as it is): the tonemap then leaves it as it is
+/// (`TexelSteps::between`).
 fn radiance_shown_as(
+    accepts: &Accepts,
     kind: &TypeKind,
     produced_kind: &TypeKind,
     produced: Option<&Encoding>,
-) -> BoundReading {
+) -> Option<RadianceToColor> {
     let shows_radiance = *kind == TypeKind::Color
         && produced.map_or(*produced_kind, Encoding::kind) == TypeKind::Radiance;
-    match shows_radiance {
-        true => BoundConversion::tonemap().reading,
-        false => BoundReading::default(),
-    }
+    shows_radiance.then(|| accepts.radiance_to_color())
 }
 
 /// What an image known only at runtime, declared of `produced_kind` and
@@ -327,8 +331,8 @@ fn runtime_target(
 
 /// The warning `conversion` of what `from` makes, before the input
 /// `input` of `reader`, deserves when it loses an overshoot
-/// (`ImageConversion::loses_an_overshoot`). One whose effect needs [0, 1],
-/// or a sink, asks the clamp: silent. `Radiance` is tonemapped, not clamped.
+/// (`ImageConversion::loses_an_overshoot`). A sink asks the clamp: silent.
+/// `Radiance` is shown as a `Color` as its reader declares.
 /// Attached to the UiNode that placed `reader`, if one did. See
 /// `271-Color and Radiance.md`.
 pub(crate) fn clamp_warning(

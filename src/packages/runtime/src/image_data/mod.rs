@@ -178,20 +178,20 @@ impl ImageData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let key = Key::of(&(self.key, target_size, settings));
-        // In its own encoding, it keeps its alpha.
+        // In its own encoding, it loses nothing.
         self.resampled(
             target_size,
             settings,
             &self.encoding,
-            AlphaRemoval::default(),
+            ColorLosses::default(),
             key,
             ctx,
         )
     }
 
     /// The image at `target_size`, placed and filtered as `settings` say, in
-    /// `target`'s encoding, its alpha removed as `alpha_removal` says where
-    /// `target` has none, under `key`. Filtered as its type wants
+    /// `target`'s encoding, what it can't hold lost as `losses` says, under
+    /// `key`. Filtered as its type wants
     /// (`TexelConversion::through_filtering`); on the GPU, a CPU image
     /// uploaded first.
     pub fn resampled(
@@ -199,34 +199,34 @@ impl ImageData {
         target_size: ImageSize,
         settings: ResizeBehaviour,
         target: &Encoding,
-        alpha_removal: AlphaRemoval,
+        losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let source_size = self.size()?;
         if source_size == target_size {
-            return self.converted_to(target, alpha_removal, key, ctx);
+            return self.converted_to(target, losses, key, ctx);
         }
-        let conversion = TexelConversion::through_filtering(&self.encoding, target, alpha_removal)?;
+        let conversion = TexelConversion::through_filtering(&self.encoding, target, losses)?;
         ctx.frame.count(Counter::Resizes);
         self.blitted(target_size, settings, target, conversion, key, ctx)
     }
 
-    /// The image in `target`'s encoding, each pixel read as `reading` says
-    /// (a wire's tonemap, its remap), at `fitted`'s size, placed and filtered
-    /// as it says, or at its own, under `key`. Never itself: even in
-    /// `target`, its pixels change.
+    /// The image in `target`'s encoding, what it can't hold lost as `losses`
+    /// says, each pixel read as `reading` says (a wire's remap, a
+    /// luminance), at `fitted`'s size, placed and filtered as it says, or at
+    /// its own, under `key`. Never itself: even in `target`, its pixels
+    /// change.
     pub fn read_as(
         &self,
         target: &Encoding,
-        alpha_removal: AlphaRemoval,
+        losses: ColorLosses,
         reading: TexelReading,
         fitted: Option<(ImageSize, ResizeBehaviour)>,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
-        let conversion =
-            TexelConversion::with_reading(&self.encoding, target, alpha_removal, reading)?;
+        let conversion = TexelConversion::with_reading(&self.encoding, target, losses, reading)?;
         let (target_size, settings) = match fitted {
             Some(fitted) => fitted,
             None => (
@@ -266,8 +266,7 @@ impl ImageData {
             self.mipmapped(
                 Key::of(&("mipmapped", self.key)),
                 &self.encoding,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )?
             .to_gpu_texture(ctx)?
@@ -377,29 +376,24 @@ impl ImageData {
 
     /// The image in `target`'s encoding with its whole mip chain, under
     /// `key`, for a reader that samples above level 0: no other texture has
-    /// levels (`240-Mipmaps Where Read.md`). Its alpha is removed as
-    /// `alpha_removal` says where `target` has none, and each level filtered
-    /// as its type wants (`TexelConversion::through_filtering`). Level 0 is
-    /// read as `reading` says on the way (a tonemap). Without a chain when
-    /// `target`'s format can't be rendered into, which the levels are made by.
+    /// levels (`240-Mipmaps Where Read.md`). What `target` can't hold is
+    /// lost as `losses` says, on level 0, and each level filtered as its
+    /// type wants (`TexelConversion::through_filtering`). Without a chain
+    /// when `target`'s format can't be rendered into, which the levels are
+    /// made by.
     pub fn mipmapped(
         &self,
         key: Key,
         target: &Encoding,
-        alpha_removal: AlphaRemoval,
-        reading: TexelReading,
+        losses: ColorLosses,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let format = texture_format_of(target)?;
-        let reads = reading != TexelReading::default();
         if !renders_as_float(format, ctx.gpu.device.features()) {
-            let converted = match reads {
-                true => self.read_as(target, alpha_removal, reading, None, key, ctx)?,
-                false => self.converted_to(target, alpha_removal, key, ctx)?,
-            };
+            let converted = self.converted_to(target, losses, key, ctx)?;
             return Ok(ImageData { key, ..converted });
         }
-        let is_in_target = self.encoding.holds_as(target) && !reads;
+        let is_in_target = self.encoding.holds_as(target);
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
             ImageContent::Cpu(cpu) if is_in_target && self.existing_upload(ctx).is_none() => {
@@ -422,17 +416,7 @@ impl ImageData {
                         source.base_level_view(),
                         &destination,
                         BlitSettings {
-                            conversion: match reads {
-                                true => TexelConversion::with_reading(
-                                    &self.encoding,
-                                    target,
-                                    alpha_removal,
-                                    reading,
-                                )?,
-                                false => {
-                                    TexelConversion::between(&self.encoding, target, alpha_removal)?
-                                }
-                            },
+                            conversion: TexelConversion::between(&self.encoding, target, losses)?,
                             ..BlitSettings::exact_copy(size)
                         },
                     )?;
@@ -440,29 +424,28 @@ impl ImageData {
                 destination
             }
         };
-        // Level 0 is in `target` already: no alpha is left to remove.
+        // Level 0 is in `target` already: nothing is left to lose.
         ctx.generate_mipmaps(
             &destination,
-            TexelConversion::through_filtering(target, target, AlphaRemoval::default())?,
+            TexelConversion::through_filtering(target, target, ColorLosses::default())?,
         )?;
         Ok(ImageData::from_gpu(key, destination, *target))
     }
 
     /// The image in `target`'s encoding, under `key`: itself when its own
     /// already is, otherwise copied into a texture of that encoding,
-    /// converted on the way, its alpha removed as `alpha_removal` says where
-    /// `target` has none.
+    /// converted on the way, what `target` can't hold lost as `losses` says.
     pub fn converted_to(
         &self,
         target: &Encoding,
-        alpha_removal: AlphaRemoval,
+        losses: ColorLosses,
         key: Key,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         if self.encoding.holds_as(target) {
             return Ok(self.clone());
         }
-        let conversion = TexelConversion::between(&self.encoding, target, alpha_removal)?;
+        let conversion = TexelConversion::between(&self.encoding, target, losses)?;
         let source = self.to_gpu_texture(ctx)?;
         let destination = ctx.acquire_texture(&TextureSpec {
             size: source.spec().size,

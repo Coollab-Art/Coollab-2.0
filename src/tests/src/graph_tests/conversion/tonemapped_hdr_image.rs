@@ -9,7 +9,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::FilePixels;
 use slots::prelude::*;
-use slots::{Encoding, KindStep, RadianceToColor, SimpleType, WireReading};
+use slots::{Encoding, RadianceToColor, SimpleType};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -35,9 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
-        tonemapped.reading.kind = Some(KindStep::Reading(WireReading::RadianceToColor(
-            RadianceToColor::Tonemap,
-        )));
+        tonemapped.losses.radiance = Some(RadianceToColor::Tonemap);
         tonemapped.output_type = SimpleType::COLOR_IMAGE;
         graph.add_node(tonemapped)
     };

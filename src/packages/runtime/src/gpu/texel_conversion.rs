@@ -1,6 +1,6 @@
 use slots::{
-    Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorRange, ColorSpace,
-    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
+    Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorLosses, ColorRange,
+    ColorSpace, ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
     NormalizedToNumber, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, Rounding, TypeKind,
     WireReading,
 };
@@ -22,33 +22,30 @@ pub struct TexelConversion {
 
 impl TexelConversion {
     /// From texels encoded as `from` to texels encoded as `to`, each
-    /// converted on its own, an alpha removed as `alpha_removal` says: what
-    /// a copy of the same size needs.
-    pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
+    /// converted on its own, what `to` can't hold lost as `losses` says:
+    /// what a copy of the same size needs.
+    pub fn between(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
         // Composited in linear premultiplied light, where a colour is
         // filtered: one set of steps can't both reach it and leave it.
-        if is_composited_into(from, to, alpha_removal) {
-            return Self::through_filtering(from, to, alpha_removal);
+        if is_composited_into(from, to, losses.alpha) {
+            return Self::through_filtering(from, to, losses);
         }
         Ok(Self {
-            per_texel: TexelSteps::between(from, to, alpha_removal)?,
+            per_texel: TexelSteps::between(from, to, losses)?,
             ..Self::default()
         })
     }
 
     /// From texels encoded as `from` to texels encoded as `to`, filtered in
-    /// between as their type wants (`filtered_in`), an alpha removed as
-    /// `alpha_removal` says: what a resampling and a mip level need.
-    pub fn through_filtering(
-        from: &Encoding,
-        to: &Encoding,
-        alpha_removal: AlphaRemoval,
-    ) -> Result<Self> {
-        let filtered_in = filtered_in(from, to, alpha_removal);
+    /// between as their type wants (`filtered_in`), what `to` can't hold
+    /// lost as `losses` says once filtered: what a resampling and a mip
+    /// level need.
+    pub fn through_filtering(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
+        let filtered_in = filtered_in(from, to, losses.alpha);
         Ok(Self {
-            per_texel: TexelSteps::between(from, &filtered_in, alpha_removal)?,
-            after_filtering: TexelSteps::between(&filtered_in, to, alpha_removal)?,
-            backdrop: match alpha_removal {
+            per_texel: TexelSteps::between(from, &filtered_in, losses)?,
+            after_filtering: TexelSteps::between(&filtered_in, to, losses)?,
+            backdrop: match losses.alpha {
                 AlphaRemoval::CompositeOver(backdrop) => backdrop,
                 AlphaRemoval::Drop => Backdrop::BLACK,
             },
@@ -57,12 +54,12 @@ impl TexelConversion {
     }
 
     /// [`Self::through_filtering`], each filtered texel then read as
-    /// `reading` says (a tonemap, a remap), in linear straight light: a
+    /// `reading` says (a remap, a luminance), in linear straight light: a
     /// premultiplied one is unpremultiplied around it.
     pub fn with_reading(
         from: &Encoding,
         to: &Encoding,
-        alpha_removal: AlphaRemoval,
+        losses: ColorLosses,
         reading: TexelReading,
     ) -> Result<Self> {
         // A number read as a grey is a level of linear light, which the
@@ -77,16 +74,15 @@ impl TexelConversion {
             Some(
                 PixelKindStep::Luminance
                 | PixelKindStep::Average
-                | PixelKindStep::Tonemap
                 | PixelKindStep::Remap(_)
                 | PixelKindStep::Round(_),
             )
             | None => from,
         };
-        let mut conversion = Self::through_filtering(from, to, alpha_removal)?;
-        let filtered = filtered_in(from, to, alpha_removal);
+        let mut conversion = Self::through_filtering(from, to, losses)?;
+        let filtered = filtered_in(from, to, losses.alpha);
         if filtered.alpha() == Some(AlphaEncoding::Premultiplied)
-            && !is_composited_into(from, to, alpha_removal)
+            && !is_composited_into(from, to, losses.alpha)
         {
             conversion.after_filtering.unpremultiply = true;
             conversion.after_filtering.premultiply |=
@@ -130,18 +126,16 @@ pub enum PixelKindStep {
     Grey,
     Luminance,
     Average,
-    Tonemap,
     Remap(Affine),
     Round(Rounding),
 }
 
 /// The name the shaders know each flag of a [`TexelReading`] by, the flag
 /// being the bit at its index: a kind step's, then a fit's.
-const READING_FLAGS: [&str; 11] = [
+const READING_FLAGS: [&str; 10] = [
     "READ_GREY",
     "READ_LUMINANCE",
     "READ_AVERAGE",
-    "READ_TONEMAP",
     "READ_KIND_AFFINE",
     "READ_ROUND",
     "READ_FLOOR",
@@ -152,12 +146,12 @@ const READING_FLAGS: [&str; 11] = [
 ];
 
 impl TexelReading {
-    /// What an image encoded as `from` is read as, per pixel, into `to`.
-    /// Errs on a kind step no image is converted by.
-    pub fn new(reading: &BoundReading, from: &Encoding, to: &Encoding) -> Result<Self> {
+    /// What an image encoded as `from` is read as, per pixel. Errs on a
+    /// kind step no image is converted by.
+    pub fn new(reading: &BoundReading, from: &Encoding) -> Result<Self> {
         Ok(Self {
             kind: match &reading.kind {
-                Some(step) => pixel_kind_step(step, from, to)?,
+                Some(step) => pixel_kind_step(step, from)?,
                 None => None,
             },
             fit: reading.fit,
@@ -169,7 +163,6 @@ impl TexelReading {
             PixelKindStep::Grey => "READ_GREY",
             PixelKindStep::Luminance => "READ_LUMINANCE",
             PixelKindStep::Average => "READ_AVERAGE",
-            PixelKindStep::Tonemap => "READ_TONEMAP",
             PixelKindStep::Remap(_) => "READ_KIND_AFFINE",
             PixelKindStep::Round(Rounding::Round) => "READ_ROUND",
             PixelKindStep::Round(Rounding::Floor) => "READ_FLOOR",
@@ -195,7 +188,6 @@ impl TexelReading {
                 PixelKindStep::Grey
                 | PixelKindStep::Luminance
                 | PixelKindStep::Average
-                | PixelKindStep::Tonemap
                 | PixelKindStep::Round(_),
             )
             | None => [0.; 4],
@@ -218,20 +210,12 @@ fn affine_params(affine: Affine) -> [f32; 4] {
     [affine.scale.0 as f32, affine.offset.0 as f32, 0., 0.]
 }
 
-/// What `step` does to each pixel of an image encoded as `from`, into `to`:
-/// nothing where only its type changes (a `Color` read as `Radiance` is
-/// decoded by its encoding conversion). Only `Radiance` shown as a `Color`
-/// is tonemapped: a `Color` declared `Radiance` (`Color < Radiance` plugs as
-/// it is: a graph's `Image<Radiance>` Output) is clamped like any other, by
-/// the encoding conversion into `to`, in [0, 1] (`KindStep::yields_in_range`),
-/// as a clamp's reading is. Errs on a step no image is converted by.
-// TODO(Color) the tonemap decided at compile time alone, once an image holds
-// the kind it is declared (see `target_of_its_kind`).
-fn pixel_kind_step(
-    step: &KindStep,
-    from: &Encoding,
-    to: &Encoding,
-) -> Result<Option<PixelKindStep>> {
+/// What `step` does to each pixel of an image encoded as `from`: nothing
+/// where only its type changes (a `Color` read as `Radiance` is decoded by
+/// its encoding conversion). Errs on a step no image is converted by, and
+/// on `Radiance` shown as a `Color`, which a conversion's `ColorLosses`
+/// carry.
+fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindStep>> {
     Ok(match step {
         KindStep::Subtype => (!from.kind().is_color()).then_some(PixelKindStep::Grey),
         KindStep::ShaderStorage => {
@@ -244,10 +228,10 @@ fn pixel_kind_step(
             WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
                 Some(PixelKindStep::Remap(range.from_unit()))
             }
-            WireReading::RadianceToColor(RadianceToColor::Clamp) => None,
-            WireReading::RadianceToColor(RadianceToColor::Tonemap) => {
-                (from.kind() == TypeKind::Radiance && to.kind() == TypeKind::Color)
-                    .then_some(PixelKindStep::Tonemap)
+            WireReading::RadianceToColor(_) => {
+                return Err(internal_error!(
+                    "`Radiance` shown as a `Color` by an image's reading, not its `ColorLosses`"
+                ));
             }
             WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelKindStep::Luminance),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelKindStep::Average),
@@ -280,13 +264,21 @@ pub(crate) struct TexelParams {
 /// alpha never hiding its colour; a direction unmapped, to be renormalised
 /// once averaged (`TexelSteps::between`); plain numbers as they are. Its
 /// width is the formats'. A colour composited over its backdrop is too, its
-/// alpha set to 1 once there. Light is filtered relative to the reference
-/// white, with all it holds. Its range is `from`'s: filtering colours in
-/// [0, 1] keeps them there; an overshoot is clamped afterwards if `to` is in
-/// range.
+/// alpha set to 1 once there. `Radiance` is filtered as `Radiance`, relative
+/// to the reference white, with all it holds, and shown as a `Color` once
+/// filtered. A `Color`'s range is `from`'s: filtering colours in [0, 1]
+/// keeps them there; an overshoot is clamped afterwards if `to` is in range.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
     let keeps_alpha = to.has_alpha() || is_composited_into(from, to, alpha_removal);
+    let alpha = if keeps_alpha {
+        AlphaEncoding::Premultiplied
+    } else {
+        AlphaEncoding::Opaque
+    };
     match to {
+        Encoding::Color { .. } | Encoding::Radiance { .. } if from.kind() == TypeKind::Radiance => {
+            Encoding::radiance(FloatWidth::F32, RadianceUnit::Relative, alpha)
+        }
         Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
             storage: ColorStorage::float(
                 FloatWidth::F32,
@@ -297,11 +289,7 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
                 },
             ),
             space: ColorSpace::LinearSrgb,
-            alpha: if keeps_alpha {
-                AlphaEncoding::Premultiplied
-            } else {
-                AlphaEncoding::Opaque
-            },
+            alpha,
         },
         Encoding::Direction3D { space, .. } => Encoding::Direction3D {
             storage: DirectionStorage::Float(FloatWidth::F32),
@@ -319,9 +307,9 @@ fn is_composited_into(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemova
 
 /// What is done to a texel, in this order: unpremultiply, set its alpha to
 /// 1, decode sRGB to linear, unmap a direction out of [0, 1], normalise it,
-/// take light out of nits, read it (after filtering), put it in nits, clamp
-/// a colour into [0, 1], encode linear to sRGB, map a direction into [0, 1],
-/// premultiply.
+/// take `Radiance` out of nits, tonemap it, read it (after filtering), put
+/// it in nits, clamp a colour into [0, 1], encode linear to sRGB, map a
+/// direction into [0, 1], premultiply.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelSteps {
     pub unpremultiply: bool,
@@ -337,10 +325,13 @@ pub struct TexelSteps {
     pub decode_srgb: bool,
     pub unmap_direction: bool,
     pub normalize: bool,
-    /// Light from nits to relative to the reference white
+    /// `Radiance` from nits to relative to the reference white
     /// (`REFERENCE_WHITE_IN_NITS`).
     pub from_nits: bool,
-    /// Light from relative to the reference white to nits.
+    /// `Radiance` shown as a `Color` through the tonemap, in linear straight
+    /// light (`RadianceToColor::Tonemap`).
+    pub tonemap: bool,
+    /// `Radiance` from relative to the reference white to nits.
     pub to_nits: bool,
     /// A display colour's channels into [0, 1], in straight light: what
     /// the compiler narrows an overshoot into an encoding in range by.
@@ -358,13 +349,14 @@ impl TexelSteps {
     /// `alpha_removal` says. Errs between two kinds, and where another part
     /// differs (a direction's space), and where a colour composited over its
     /// backdrop is not in linear premultiplied light already
-    /// (`TexelConversion::between` goes through it).
-    pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
+    /// (`TexelConversion::between` goes through it). `Radiance` into a
+    /// `Color` is shown as `losses` says: tonemapped, or clamped.
+    pub fn between(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
         match (from, to) {
             (
                 Encoding::Color { .. } | Encoding::Radiance { .. },
                 Encoding::Color { .. } | Encoding::Radiance { .. },
-            ) => Self::between_colors(from, to, alpha_removal),
+            ) => Self::between_colors(from, to, losses),
             (
                 Encoding::Direction3D {
                     storage: from_storage,
@@ -401,7 +393,7 @@ impl TexelSteps {
         }
     }
 
-    fn between_colors(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
+    fn between_colors(from: &Encoding, to: &Encoding, losses: ColorLosses) -> Result<Self> {
         let parts = |encoding: &Encoding| match (encoding.color_space(), encoding.alpha()) {
             (Some(space), Some(alpha)) => Ok((space, alpha)),
             _ => Err(internal_error!("{encoding:?} is not a colour to convert")),
@@ -413,7 +405,7 @@ impl TexelSteps {
         // A colour in linear premultiplied light is its light times its
         // alpha: compositing it adds the backdrop where alpha leaves room,
         // and sets its alpha to 1.
-        let composites = is_composited_into(from, to, alpha_removal);
+        let composites = is_composited_into(from, to, losses.alpha);
         let is_linear_premultiplied =
             (from_space, from_alpha) == (ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied);
         if composites && !is_linear_premultiplied {
@@ -423,30 +415,38 @@ impl TexelSteps {
         }
         // An overshoot read where only [0, 1] is: clamped, in straight light.
         let clamps = from.is_clamped_into(to);
+        // Only what holds `Radiance` is tonemapped: a `Color` declared
+        // `Radiance` (`Color < Radiance` plugs as it is) is clamped like any
+        // other.
+        // TODO(Color) needless once an image holds the kind it is declared
+        // (see `target_of_its_kind`).
+        let tonemaps = losses.radiance == Some(RadianceToColor::Tonemap)
+            && from.kind() == TypeKind::Radiance
+            && to.kind() == TypeKind::Color;
         let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
-        // changing space, or clamped, is unpremultiplied first, and
-        // premultiplied after. Dropping an alpha keeps the straight colour.
-        // A scale is the same premultiplied or not.
+        // changing space, clamped or tonemapped, is unpremultiplied first,
+        // and premultiplied after. Dropping an alpha keeps the straight
+        // colour. A scale is the same premultiplied or not.
+        let changes_straight = alpha_changes || space_changes || clamps || tonemaps;
         Ok(Self {
-            unpremultiply: premultiplied(from_alpha)
-                && (alpha_changes || space_changes || clamps)
-                && !composites,
+            unpremultiply: premultiplied(from_alpha) && changes_straight && !composites,
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
             composite: composites,
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
             from_nits: is_nits(from) && !is_nits(to),
+            tonemap: tonemaps,
             to_nits: is_nits(to) && !is_nits(from),
             clamp_into_range: clamps,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
-            premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes || clamps),
+            premultiply: premultiplied(to_alpha) && changes_straight,
             ..Self::default()
         })
     }
 
     /// Each step, by the name the shaders know its flag by, the flag being
     /// the bit at its index.
-    fn steps(self) -> [(&'static str, bool); 12] {
+    fn steps(self) -> [(&'static str, bool); 13] {
         [
             ("UNPREMULTIPLY", self.unpremultiply),
             ("DECODE_SRGB", self.decode_srgb),
@@ -460,6 +460,7 @@ impl TexelSteps {
             ("FROM_NITS", self.from_nits),
             ("TO_NITS", self.to_nits),
             ("CLAMP_INTO_RANGE", self.clamp_into_range),
+            ("TONEMAP", self.tonemap),
         ]
     }
 
@@ -527,10 +528,11 @@ mod tests {
             map_direction: true,
             premultiply: true,
             from_nits: true,
+            tonemap: true,
             to_nits: true,
             clamp_into_range: true,
         };
-        assert_eq!(all.flags(), 0xFFF, "one bit per step");
+        assert_eq!(all.flags(), 0x1FFF, "one bit per step");
     }
 
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
@@ -546,7 +548,7 @@ mod tests {
             CoordinateSpace::Tangent,
         );
         let conversion =
-            TexelConversion::through_filtering(&mapped, &mapped, AlphaRemoval::default()).unwrap();
+            TexelConversion::through_filtering(&mapped, &mapped, ColorLosses::default()).unwrap();
         assert!(conversion.per_texel.unmap_direction);
         assert!(conversion.after_filtering.normalize);
         assert!(conversion.after_filtering.map_direction);
@@ -602,10 +604,10 @@ mod tests {
         assert!(into_8_bits.clamp_into_range && into_8_bits.encode_srgb);
     }
 
-    /// Light changing unit is scaled by the reference white, either way,
-    /// and filtered relative to it.
+    /// `Radiance` changing unit is scaled by the reference white, either
+    /// way, and filtered relative to it.
     #[test]
-    fn light_is_scaled_between_units() {
+    fn radiance_is_scaled_between_units() {
         let straight = AlphaEncoding::Straight;
         let (relative, nits) = (
             light(RadianceUnit::Relative, straight),
@@ -619,38 +621,61 @@ mod tests {
         assert!(resampled.per_texel.from_nits && resampled.after_filtering.to_nits);
     }
 
-    /// Light shown as a display colour is tonemapped; a display colour,
-    /// even overshooting, is not, nor light kept as light.
+    /// `Radiance` shown as a `Color` is tonemapped once filtered, a
+    /// premultiplied one in straight light; a `Color`, even overshooting, is
+    /// not, nor `Radiance` kept as `Radiance`, nor one shown clamped.
     #[test]
-    fn only_light_into_a_display_colour_is_tonemapped() {
-        let tonemap = KindStep::Reading(WireReading::RadianceToColor(RadianceToColor::Tonemap));
-        let reading = |from: &Encoding, to: &Encoding| {
-            TexelReading::new(
-                &BoundReading {
-                    kind: Some(tonemap),
-                    fit: None,
-                },
-                from,
-                to,
-            )
-            .unwrap()
-            .kind
+    fn only_radiance_into_a_color_is_tonemapped() {
+        let tonemapped = |radiance| ColorLosses {
+            radiance: Some(radiance),
+            ..OVER_BLACK
         };
-        let straight = AlphaEncoding::Straight;
-        let light = light(RadianceUnit::Relative, straight);
-        let display = srgb_u8(straight);
-        assert_eq!(reading(&light, &display), Some(PixelKindStep::Tonemap));
-        assert_eq!(reading(&light, &light), None);
+        let tonemaps = |from: &Encoding, to: &Encoding, radiance| {
+            let conversion =
+                TexelConversion::through_filtering(from, to, tonemapped(radiance)).unwrap();
+            assert!(!conversion.per_texel.tonemap, "filtered first");
+            conversion.after_filtering.tonemap
+        };
+        let premultiplied = AlphaEncoding::Premultiplied;
+        let radiance = light(RadianceUnit::Relative, premultiplied);
+        let color = srgb_u8(premultiplied);
+        assert!(tonemaps(&radiance, &color, RadianceToColor::Tonemap));
+        assert!(!tonemaps(&radiance, &color, RadianceToColor::Clamp));
+        assert!(!tonemaps(&radiance, &radiance, RadianceToColor::Tonemap));
         let overshoot = Encoding::Color {
             storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
             space: ColorSpace::LinearSrgb,
-            alpha: straight,
+            alpha: premultiplied,
         };
-        assert_eq!(reading(&overshoot, &display), None);
-        assert_eq!(reading(&Encoding::SRGB_U8_STRAIGHT, &display), None);
+        assert!(!tonemaps(&overshoot, &color, RadianceToColor::Tonemap));
+        let copy = TexelSteps::between(&radiance, &color, tonemapped(RadianceToColor::Tonemap));
+        let copy = copy.unwrap();
+        assert!(copy.tonemap && copy.unpremultiply && copy.premultiply);
     }
 
-    const OVER_BLACK: AlphaRemoval = AlphaRemoval::CompositeOver(Backdrop::BLACK);
+    /// A wire's reading never shows `Radiance` as a `Color`: a conversion's
+    /// losses do.
+    #[test]
+    fn radiance_shown_as_a_color_is_no_reading() {
+        let reading = BoundReading {
+            kind: Some(KindStep::Reading(WireReading::RadianceToColor(
+                RadianceToColor::Tonemap,
+            ))),
+            fit: None,
+        };
+        let radiance = light(RadianceUnit::Relative, AlphaEncoding::Straight);
+        assert!(TexelReading::new(&reading, &radiance).is_err());
+    }
+
+    const OVER_BLACK: ColorLosses = ColorLosses {
+        alpha: AlphaRemoval::CompositeOver(Backdrop::BLACK),
+        radiance: None,
+    };
+
+    const DROPPING: ColorLosses = ColorLosses {
+        alpha: AlphaRemoval::Drop,
+        radiance: None,
+    };
 
     /// Over black, a colour loses its alpha as it shows: its light times its
     /// alpha, decoded to linear light and premultiplied there, as filtering
@@ -711,9 +736,8 @@ mod tests {
     /// is 0; a premultiplied one is unpremultiplied first.
     #[test]
     fn dropping_alpha_keeps_the_straight_colour() {
-        let dropped = |from: &Encoding, to: &Encoding| {
-            TexelSteps::between(from, to, AlphaRemoval::Drop).unwrap()
-        };
+        let dropped =
+            |from: &Encoding, to: &Encoding| TexelSteps::between(from, to, DROPPING).unwrap();
         let opaque = srgb_u8(AlphaEncoding::Opaque);
         assert_eq!(
             dropped(&Encoding::SRGB_U8_STRAIGHT, &opaque),
@@ -732,9 +756,9 @@ mod tests {
     #[test]
     fn a_colour_without_alpha_gains_an_alpha_of_one() {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
-        for alpha_removal in [OVER_BLACK, AlphaRemoval::Drop] {
+        for losses in [OVER_BLACK, DROPPING] {
             let into_straight =
-                TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT, alpha_removal).unwrap();
+                TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT, losses).unwrap();
             assert!(into_straight.make_opaque && !into_straight.premultiply);
         }
     }
@@ -765,12 +789,9 @@ mod tests {
             composited,
             TexelConversion::between(&Encoding::SRGB_U8_STRAIGHT, &opaque, OVER_BLACK).unwrap()
         );
-        let dropped = TexelConversion::through_filtering(
-            &Encoding::SRGB_U8_STRAIGHT,
-            &opaque,
-            AlphaRemoval::Drop,
-        )
-        .unwrap();
+        let dropped =
+            TexelConversion::through_filtering(&Encoding::SRGB_U8_STRAIGHT, &opaque, DROPPING)
+                .unwrap();
         assert!(dropped.per_texel.make_opaque && !dropped.per_texel.premultiply);
     }
 

@@ -12,7 +12,7 @@ use runtime::operations::prelude::{
     FilePixels, InterpolationFilter, ResizeBehaviour, ResizePlacement,
 };
 use slots::prelude::*;
-use slots::{Encoding, KindStep, RadianceToColor, SimpleType, WireReading};
+use slots::{Encoding, RadianceToColor, SimpleType};
 use std::path::Path;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -47,9 +47,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             .connect(graph.add_node(DtnConstant::new(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,
             ))));
-        clipped.reading.kind = Some(KindStep::Reading(WireReading::RadianceToColor(
-            RadianceToColor::Clamp,
-        )));
+        clipped.losses.radiance = Some(RadianceToColor::Clamp);
         clipped.output_type = SimpleType::COLOR_IMAGE;
         graph.add_node(clipped)
     };

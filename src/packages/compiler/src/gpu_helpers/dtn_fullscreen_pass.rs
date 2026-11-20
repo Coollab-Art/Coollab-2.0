@@ -632,7 +632,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(conversion.alpha_removal, alpha_removal);
+            assert_eq!(conversion.losses.alpha, alpha_removal);
             let mipmapped =
                 compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Linear)
                     .unwrap();
@@ -645,7 +645,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     _ => None,
                 })
                 .unwrap();
-            assert_eq!(chain.alpha_removal, alpha_removal);
+            assert_eq!(chain.losses.alpha, alpha_removal);
         }
     }
 

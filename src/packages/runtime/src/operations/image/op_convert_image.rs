@@ -1,13 +1,13 @@
 use crate::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{Accepts, BoundReading};
+use slots::{Accepts, BoundReading, ColorLosses};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
 /// filtered as it says: itself when it already is both
-/// (`ImageData::converted_to`, `ImageData::resampled`). A wire's conversion
-/// is applied per pixel in the same blit: its alpha step is `alpha_removal`,
-/// then `reading`, read with the image's own encoding, since an image's
-/// kind is only known at runtime (`ImageData::read_as`).
+/// (`ImageData::converted_to`, `ImageData::resampled`), what `target` can't
+/// hold lost as `losses` says. A wire's conversion is applied per pixel in
+/// the same blit: its alpha step is `losses`', then `reading`, read with the
+/// image's own encoding (`ImageData::read_as`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
     pub label: Option<String>,
@@ -16,8 +16,7 @@ pub struct OpConvertImage {
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only when not `fitted`, and reading nothing at runtime.
     pub also_accepted: Vec<Encoding>,
-    /// How an image with alpha loses it, for a `target` without.
-    pub alpha_removal: AlphaRemoval,
+    pub losses: ColorLosses,
     pub reading: BoundReading,
     #[input_pins]
     pub fitted: Option<FitTo>,
@@ -40,11 +39,11 @@ impl Execute for OpConvertImage {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let reading = TexelReading::new(&self.reading, image.encoding(), &target)?;
+        let reading = TexelReading::new(&self.reading, image.encoding())?;
         let converted = if reading != TexelReading::default() {
             image.read_as(
                 &target,
-                self.alpha_removal,
+                self.losses,
                 reading,
                 fitted,
                 key,
@@ -56,7 +55,7 @@ impl Execute for OpConvertImage {
                     target_size,
                     behaviour,
                     &target,
-                    self.alpha_removal,
+                    self.losses,
                     key,
                     &mut ctx.frame_context(),
                 )?,
@@ -70,7 +69,7 @@ impl Execute for OpConvertImage {
                     }
                     image.converted_to(
                         &target,
-                        self.alpha_removal,
+                        self.losses,
                         key,
                         &mut ctx.frame_context(),
                     )?

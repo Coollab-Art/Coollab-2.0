@@ -147,14 +147,14 @@ fn an_image_is_converted_only_to_an_encoding_it_is_not_in() {
         let same = image
             .converted_to(
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
+                ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
             )
             .unwrap();
         assert_eq!(same.key(), image.key());
         let converted = image
-            .converted_to(&premultiplied, AlphaRemoval::default(), Key::of(&3u8), ctx)
+            .converted_to(&premultiplied, ColorLosses::default(), Key::of(&3u8), ctx)
             .unwrap();
         assert_eq!(converted.encoding(), &premultiplied);
         let [red, _, _, alpha] = converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0;
@@ -189,7 +189,7 @@ fn an_image_is_resampled_in_linear_light() {
                 ImageSize::new(1, 1).unwrap(),
                 stretched,
                 &Encoding::SRGB_U8_PREMULTIPLIED,
-                AlphaRemoval::default(),
+                ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
             )
@@ -203,7 +203,7 @@ fn an_image_is_resampled_in_linear_light() {
                 ImageSize::new(4, 2).unwrap(),
                 stretched,
                 &Encoding::SRGB_U8_PREMULTIPLIED,
-                AlphaRemoval::default(),
+                ColorLosses::default(),
                 Key::of(&3u8),
                 ctx,
             )
@@ -238,7 +238,7 @@ fn a_16_bit_image_is_uploaded_in_halves() {
         let bytes = image
             .converted_to(
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
+                ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
             )
@@ -261,8 +261,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
             .mipmapped(
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -277,8 +276,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
             .mipmapped(
                 Key::of(&3u8),
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -290,8 +288,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
             .mipmapped(
                 Key::of(&4u8),
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -323,7 +320,7 @@ fn a_normal_map_is_converted_from_its_mapped_storage() {
         let converted = image
             .converted_to(
                 &tangent_directions(DirectionStorage::Float(FloatWidth::F16)),
-                AlphaRemoval::default(),
+                ColorLosses::default(),
                 Key::of(&2u8),
                 ctx,
             )
@@ -357,8 +354,7 @@ fn a_mip_level_of_directions_is_renormalised() {
             .mipmapped(
                 Key::of(&2u8),
                 &mapped,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -385,8 +381,7 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
             .mipmapped(
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -438,7 +433,15 @@ fn converted_to_rgba8(
     let store = CacheStore::default();
     in_frame(&runtime, &store, 1, |ctx| {
         let converted = image
-            .converted_to(target, alpha_removal, Key::of(&2u8), ctx)
+            .converted_to(
+                target,
+                ColorLosses {
+                    alpha: alpha_removal,
+                    radiance: None,
+                },
+                Key::of(&2u8),
+                ctx,
+            )
             .unwrap();
         converted.to_cpu_image_rgba8(ctx).unwrap()
     })
@@ -503,21 +506,31 @@ fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
     )
 }
 
-/// `image`'s pixels read as `reading` says into `target`, as 8 bits.
+/// `image`'s pixels converted into `target` as `conversion` says, as an
+/// image's conversion applies it - `Radiance` shown as a `Color` its
+/// losses' - as 8 bits.
 fn read_as_rgba8(
     runtime: &Runtime,
     store: &CacheStore,
     pull: u64,
     image: &ImageData,
     target: &Encoding,
-    reading: &slots::BoundReading,
+    conversion: &slots::BoundConversion,
 ) -> Vec<[u8; 4]> {
+    let radiance = conversion.radiance_to_color();
+    let reading = match radiance {
+        Some(_) => slots::BoundReading::default(),
+        None => conversion.reading,
+    };
     in_frame(runtime, store, pull, |ctx| {
-        let reading = TexelReading::new(reading, image.encoding(), target).unwrap();
+        let reading = TexelReading::new(&reading, image.encoding()).unwrap();
         let read = image
             .read_as(
                 target,
-                AlphaRemoval::default(),
+                ColorLosses {
+                    radiance,
+                    ..ColorLosses::default()
+                },
                 reading,
                 None,
                 Key::of(&(pull, "read")),
@@ -535,17 +548,13 @@ fn read_hdr(levels: [f32; 2], reading: slots::WireReading) -> Vec<[u8; 4]> {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let hdr = hdr_image(1, &levels.map(|level| [level; 3]));
-    let reading = slots::BoundReading {
-        kind: Some(slots::KindStep::Reading(reading)),
-        fit: None,
-    };
     read_as_rgba8(
         &runtime,
         &store,
         1,
         &hdr,
         &Encoding::SRGB_U8_STRAIGHT,
-        &reading,
+        &slots::BoundConversion::of_reading(reading),
     )
 }
 
@@ -801,7 +810,14 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             other => panic!("case {index}: a {other:?} out"),
         };
         let pull = u64::try_from(index).unwrap() + 1;
-        let on_pixel = read_as_rgba8(&runtime, &store, pull, &image, &LINEAR_COLOR_F32, &bound)[0];
+        let on_pixel = read_as_rgba8(
+            &runtime,
+            &store,
+            pull,
+            &image,
+            &LINEAR_COLOR_F32,
+            &op.conversion,
+        )[0];
         for channel in 0..3 {
             let read = f32::from(on_pixel[channel]) / 255.;
             assert!(
@@ -891,8 +907,10 @@ fn a_mip_level_without_alpha_averages_plainly() {
             .mipmapped(
                 Key::of(&2u8),
                 &srgb_u8_opaque(),
-                AlphaRemoval::Drop,
-                TexelReading::default(),
+                ColorLosses {
+                    alpha: AlphaRemoval::Drop,
+                    radiance: None,
+                },
                 ctx,
             )
             .unwrap();
@@ -919,8 +937,7 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
             .mipmapped(
                 Key::of(&2u8),
                 &linear,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();
@@ -976,8 +993,7 @@ fn a_mipmapped_image_is_not_written_in_place() {
             .mipmapped(
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
-                AlphaRemoval::default(),
-                TexelReading::default(),
+                ColorLosses::default(),
                 ctx,
             )
             .unwrap();

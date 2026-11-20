@@ -3,8 +3,8 @@ use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction, named_by_pin};
 use runtime::operations::prelude::*;
 use slots::{
-    AlphaRemoval, BoundConversion, BoundReading, Encoding, MemberPath, Produces, SimpleType,
-    SlotType,
+    BoundConversion, BoundReading, ColorLosses, Encoding, KindStep, MemberPath, Produces,
+    SimpleType, SlotType, WireReading,
 };
 
 /// `image` in the `target` encoding, passed through when it already is: what
@@ -20,12 +20,15 @@ pub struct DtnConvertImage {
     /// What else passes through as it is: the other encodings its reader
     /// accepts. Only for a conversion that keeps the size.
     pub also_accepted: Vec<Encoding>,
-    /// How an image with alpha loses it, for a `target` without: as its
-    /// reader declares (`Accepts::alpha_removal`), or as a wire chose.
-    pub alpha_removal: AlphaRemoval,
-    /// A wire's kind conversion and domain fit, per pixel (a tonemap, a
-    /// clamp): only where the user graph asks one, read with the image's own
-    /// encoding at runtime.
+    /// How an image loses what `target` can't hold - its alpha, its
+    /// `Radiance` shown as a `Color` - as its reader declares
+    /// (`Accepts::alpha_removal`, `Accepts::radiance_to_color`), or as a
+    /// wire chose.
+    pub losses: ColorLosses,
+    /// A wire's kind conversion and domain fit, per pixel (a remap, a
+    /// luminance): only where the user graph asks one, read with the image's
+    /// own encoding at runtime. Never `Radiance` shown as a `Color`, which
+    /// is one of its `losses`.
     pub reading: BoundReading,
     /// What its image is: what it received, or, through a wire's
     /// conversion, what the input it feeds reads. Only the encoding is
@@ -65,9 +68,20 @@ impl DtnConvertImage {
     /// Converts as a wire does: `conversion` applied per pixel, which makes
     /// it an image of `output_type` (`convert_image_with`).
     pub(crate) fn with_conversion(conversion: BoundConversion, output_type: SimpleType) -> Self {
+        let radiance = conversion.radiance_to_color();
+        let reading = match conversion.reading.kind {
+            Some(KindStep::Reading(WireReading::RadianceToColor(_))) => BoundReading {
+                kind: None,
+                ..conversion.reading
+            },
+            _ => conversion.reading,
+        };
         Self {
-            alpha_removal: conversion.alpha.unwrap_or_default(),
-            reading: conversion.reading,
+            losses: ColorLosses {
+                alpha: conversion.alpha.unwrap_or_default(),
+                radiance,
+            },
+            reading,
             output_type,
             ..Self::default()
         }
@@ -79,7 +93,7 @@ impl Default for DtnConvertImage {
         dtn_convert_image_with_pins!({
             label: None,
             also_accepted: Vec::new(),
-            alpha_removal: AlphaRemoval::default(),
+            losses: ColorLosses::default(),
             reading: BoundReading::default(),
             output_type: SimpleType::IMAGE,
             fitted: None,

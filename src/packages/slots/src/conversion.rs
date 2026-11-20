@@ -31,7 +31,9 @@ pub struct Conversion {
 pub enum WireReading {
     NumberToInteger(Rounding),
     NormalizedToNumber(NormalizedToNumber),
-    /// Light shown on a display: a creative choice, tonemapped by default.
+    /// `Radiance` shown as a `Color`: a creative choice, as the reader
+    /// declares (`Accepts::radiance_to_color`), tonemapped by default. Into
+    /// an image, the encoding conversion applies it, as an alpha step.
     RadianceToColor(RadianceToColor),
     /// A display colour or light read as one number, a display colour
     /// widened to light first.
@@ -369,18 +371,23 @@ impl Offer {
     }
 
     /// Whether `choice` converts nothing the compiler does not insert by
-    /// itself: a subtype's, and into an image the input's own alpha removal,
-    /// which its encoding conversion applies.
+    /// itself: a subtype's, and into an image the input's own alpha removal
+    /// and its own way of showing `Radiance` as a `Color` (the default
+    /// reading), which its encoding conversion applies.
     pub fn is_implicit(&self, choice: &Conversion) -> bool {
-        let alpha_is_implicit = match self.target {
-            Some((_, Shape::Image)) => choice.alpha.is_none(),
-            Some((_, Shape::Single | Shape::Buffer | Shape::Volume)) | None => {
-                self.alpha_removal.is_none()
-            }
+        let into_image = matches!(self.target, Some((_, Shape::Image)));
+        let alpha_is_implicit = match into_image {
+            true => choice.alpha.is_none(),
+            false => self.alpha_removal.is_none(),
         };
-        matches!(self.kind, None | Some(KindStep::Subtype))
-            && alpha_is_implicit
-            && choice.domain.is_none()
+        let kind_is_implicit = match self.kind {
+            None | Some(KindStep::Subtype) => true,
+            Some(KindStep::Reading(reading @ WireReading::RadianceToColor(_))) => {
+                into_image && choice.kind == Some(reading)
+            }
+            Some(_) => false,
+        };
+        kind_is_implicit && alpha_is_implicit && choice.domain.is_none()
     }
 }
 
@@ -413,20 +420,18 @@ impl BoundConversion {
         Self::of_kind_step(KindStep::Reading(reading))
     }
 
-    /// Light shown as a display colour through the tonemap, as a wire
-    /// reads it by default.
-    pub fn tonemap() -> Self {
-        Self::of_reading(WireReading::RadianceToColor(RadianceToColor::Tonemap))
+    /// How it shows `Radiance` as a `Color`, if it does.
+    pub fn radiance_to_color(&self) -> Option<RadianceToColor> {
+        match self.reading.kind {
+            Some(KindStep::Reading(WireReading::RadianceToColor(radiance_to_color))) => {
+                Some(radiance_to_color)
+            }
+            _ => None,
+        }
     }
 }
 
 impl KindStep {
-    /// Whether it yields display colours in [0, 1] only: light shown on a
-    /// display, tonemapped or clamped.
-    pub fn yields_in_range(&self) -> bool {
-        matches!(self, KindStep::Reading(WireReading::RadianceToColor(_)))
-    }
-
     /// The step from a value of `from` to one of another kind, `to`, a
     /// reading at its default; `None` when no step makes sense. A kind
     /// reaching an entry through a subkind (`Integer` into `Normalized`,
@@ -783,18 +788,42 @@ mod tests {
         );
     }
 
-    /// What renders tonemapped without a wire (the 3D renderer) converts as
-    /// a wire from light into a display colour does by default.
+    /// A wire from `Radiance` into a `Color` shows it as its reader
+    /// declares by default, which an image's encoding conversion applies by
+    /// itself; another choice is the wire's own.
     #[test]
-    fn the_tonemap_is_what_a_wire_from_light_converts_by_default() {
+    fn radiance_is_shown_as_its_reader_declares_unless_the_wire_chooses() {
         use crate::{Plug, PlugEnd, PlugTo, SimpleType, SlotType, plug};
-        let color_image = SlotType::Simple(SimpleType::COLOR_IMAGE);
-        let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&color_image))
-        else {
-            panic!("light plugs into a display colour");
+        let offer = |shape: Shape, radiance_to_color| {
+            let shaped = |kind| SlotType::Simple(SimpleType::shaped(kind, shape));
+            let to = shaped(TypeKind::Color);
+            let reader = PlugTo {
+                radiance_to_color,
+                ..PlugTo::new(&to)
+            };
+            let Plug::Allowed(offer) = plug(PlugEnd::new(&shaped(TypeKind::Radiance)), reader)
+            else {
+                panic!("`Radiance` plugs into a `Color`");
+            };
+            offer
         };
-        let chosen = offer.bound(&offer.default_choice()).unwrap();
-        assert_eq!(chosen, BoundConversion::tonemap());
+        let clamping = offer(Shape::Image, RadianceToColor::Clamp);
+        let default = clamping.default_choice();
+        assert_eq!(
+            clamping.bound(&default).unwrap().radiance_to_color(),
+            Some(RadianceToColor::Clamp)
+        );
+        assert!(clamping.is_implicit(&default));
+        let tonemap = Conversion {
+            kind: Some(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
+            ..default
+        };
+        assert!(!clamping.is_implicit(&tonemap), "the wire's own choice");
+        let into_a_value = offer(Shape::Single, RadianceToColor::Tonemap);
+        assert!(
+            !into_a_value.is_implicit(&into_a_value.default_choice()),
+            "a value carries no encoding to convert"
+        );
     }
 
     /// `Number < Color < Radiance`; light reaches a display colour only

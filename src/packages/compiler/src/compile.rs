@@ -9,7 +9,7 @@ use crate::pin::{OutputPin, TypedAtConstruction, connects};
 use runtime::operations::prelude::{
     DataType, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour, ResizePlacement,
 };
-use slots::{BoundConversion, InheritedRole, Shape, SimpleType, SlotType, TypeKind};
+use slots::{InheritedRole, RadianceToColor, Shape, SimpleType, SlotType, TypeKind};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error, unsupported_error};
 
@@ -131,7 +131,7 @@ fn fitted_and_encoded(
     );
     fitted.label = Some("Fit to the render size".into());
     if !is_display_color {
-        fitted.reading = BoundConversion::tonemap().reading;
+        fitted.losses.radiance = Some(RadianceToColor::Tonemap);
     }
     fitted.image.connect(image)?;
     fitted.target.connect(output_encoding);

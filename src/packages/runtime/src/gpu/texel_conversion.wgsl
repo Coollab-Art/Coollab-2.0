@@ -54,6 +54,9 @@ fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, is_after_filt
     if ((steps & FROM_NITS) != 0u) {
         texel = vec4<f32>(texel.rgb / REFERENCE_WHITE_IN_NITS, texel.a);
     }
+    if ((steps & TONEMAP) != 0u) {
+        texel = vec4<f32>(aces_fitted(texel.rgb), texel.a);
+    }
     if (is_after_filtering) {
         texel = vec4<f32>(apply_reading(texel.rgb, params), texel.a);
     }
@@ -88,9 +91,6 @@ fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     }
     if ((steps & READ_AVERAGE) != 0u) {
         rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
-    }
-    if ((steps & READ_TONEMAP) != 0u) {
-        rgb = aces_fitted(rgb);
     }
     if ((steps & READ_KIND_AFFINE) != 0u) {
         rgb = rgb * params.kind.x + params.kind.y;

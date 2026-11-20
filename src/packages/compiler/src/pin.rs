@@ -259,14 +259,33 @@ fn connect_checked<K: PinKind>(
 /// Whether a producer of `produced` may be connected to a pin of
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`), a
 /// single value of a subtype, which `insert_conversions` converts
-/// (`is_subtype_conversion`), or an image of any kind into a pin reading
-/// any (`is_image_into_any_image`). The compiler's half of `slots::plug`:
-/// what it connects without a conversion DataNode spelled out, an
-/// `Offer::is_implicit` choice.
+/// (`is_subtype_conversion`), an image of any kind into a pin reading
+/// any (`is_image_into_any_image`), or an image of `Radiance` into one
+/// reading a `Color` (`is_radiance_image_into_color_image`). The compiler's
+/// half of `slots::plug`: what it connects without a conversion DataNode
+/// spelled out, an `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
         || is_image_into_any_image(produced, expected)
+        || is_radiance_image_into_color_image(produced, expected)
+}
+
+/// Whether `produced` is an image of `Radiance` going into a pin reading
+/// one of `Color`, as it is otherwise: its encoding conversion shows it as
+/// a `Color` as the pin's reader declares (`Accepts::radiance_to_color`),
+/// as a wire's default reading does (`insert_conversions`).
+fn is_radiance_image_into_color_image(produced: &DataType, expected: &DataType) -> bool {
+    let (Some(SlotType::Simple(from)), Some(SlotType::Simple(to))) =
+        (produced.as_slot(), expected.as_slot())
+    else {
+        return false;
+    };
+    from.shape() == Shape::Image
+        && *from.kind() == TypeKind::Radiance
+        && *to.kind() == TypeKind::Color
+        && SimpleType::new(TypeKind::Color, from.shape(), from.wrappers())
+            .is_ok_and(|shown| DataType::Slot(SlotType::Simple(shown)).plugs_into(expected))
 }
 
 /// The type of what `producer` outputs, which a placement binds a generic
@@ -647,10 +666,11 @@ mod tests {
     }
 
     /// A pin reading any image (`DtyAnyImage`) takes an image of any kind but
-    /// depth, never a missing one; an image of `Radiance` is no `Color`,
-    /// whatever it holds, so it does not connect into a pin of them.
+    /// depth, never a missing one; an image of `Radiance` connects into a
+    /// pin of `Color`, which shows it as one as its reader declares, but not
+    /// one of another kind.
     #[test]
-    fn any_image_connects_into_a_pin_reading_any_but_radiance_not_into_color() {
+    fn any_image_connects_into_a_pin_reading_any_and_radiance_into_color() {
         use slots::TypeKind;
         let image_of =
             |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
@@ -672,9 +692,17 @@ mod tests {
             DataType::ANY_IMAGE,
             DataType::COLOR_IMAGE.optional()
         ));
-        assert!(!connects_into(
+        assert!(connects_into(
             DataType::COLOR_IMAGE,
             DataType::RADIANCE_IMAGE
+        ));
+        assert!(!connects_into(
+            DataType::COLOR_IMAGE,
+            image_of(TypeKind::Vector4)
+        ));
+        assert!(!connects_into(
+            DataType::COLOR_IMAGE,
+            DataType::Slot(SlotType::Simple(SimpleType::single(TypeKind::Radiance)))
         ));
         assert!(connects_into(
             DataType::RADIANCE_IMAGE,

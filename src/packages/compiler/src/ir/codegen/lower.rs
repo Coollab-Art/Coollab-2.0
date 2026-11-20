@@ -459,7 +459,7 @@ impl Lower for DtnConvertImage {
             image: codegen.lower_pin(&self.image)?,
             target: codegen.lower_pin(&self.target)?,
             also_accepted: self.also_accepted.clone(),
-            alpha_removal: self.alpha_removal,
+            losses: self.losses,
             reading: self.reading,
             fitted,
         };

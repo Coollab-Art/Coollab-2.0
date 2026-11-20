@@ -1,6 +1,7 @@
 use crate::{
     AlphaRemoval, Domain, Feeding, InputSlotContract, KindStep, Offer, OptionId,
-    OutputSlotContract, Shape, SimpleType, SlotType, TypeKind, refused_wire_into_value_only,
+    OutputSlotContract, RadianceToColor, Shape, SimpleType, SlotType, TypeKind, WireReading,
+    refused_wire_into_value_only,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -72,12 +73,14 @@ pub struct PlugEnd<'a> {
 }
 
 /// The end a wire goes into: what it declares of the values it takes, how
-/// it loses alpha (`Accepts::alpha_removal`), the default alpha step of a
-/// wire into it, and whether a wire may feed it at all.
+/// it loses alpha (`Accepts::alpha_removal`) and shows `Radiance` as a
+/// `Color` (`Accepts::radiance_to_color`), the defaults of a wire into it,
+/// and whether a wire may feed it at all.
 #[derive(Clone, Copy, Debug)]
 pub struct PlugTo<'a> {
     pub end: PlugEnd<'a>,
     pub alpha_removal: AlphaRemoval,
+    pub radiance_to_color: RadianceToColor,
     pub feeding: Feeding,
 }
 
@@ -106,11 +109,13 @@ impl<'a> PlugEnd<'a> {
 }
 
 impl<'a> PlugTo<'a> {
-    /// No domain, no option, compositing alpha over black.
+    /// No domain, no option, compositing alpha over black, tonemapping
+    /// `Radiance`.
     pub fn new(slot_type: &'a SlotType) -> Self {
         Self {
             end: PlugEnd::new(slot_type),
             alpha_removal: AlphaRemoval::default(),
+            radiance_to_color: RadianceToColor::default(),
             feeding: Feeding::WireOrValue,
         }
     }
@@ -132,6 +137,7 @@ impl<'a> PlugTo<'a> {
                 options: &simple.options,
             },
             alpha_removal: simple.accepts.alpha_removal(),
+            radiance_to_color: simple.accepts.radiance_to_color(),
             feeding,
         }
     }
@@ -189,7 +195,7 @@ pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
     if matches!(to_type.shape(), Shape::Buffer | Shape::Volume) {
         return plug_as_is(from.slot_type, to.end.slot_type);
     }
-    let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, to.alpha_removal) else {
+    let Some((kind, alpha_removal)) = type_conversion(from_type, to_type, &to) else {
         return Plug::Refused(Refusal::Types(vec![]));
     };
     if from_type.wrappers().optional && !to_type.wrappers().optional {
@@ -256,12 +262,13 @@ fn source_range(slot_type: &SimpleType, declared: Option<&Domain>) -> Domain {
 }
 
 /// The kind step and the alpha step between the two types alone, wrappers
-/// aside from optional, the alpha step being `alpha_removal` where the target
-/// composites; `None` when there is no sensible conversion.
+/// aside from optional, as `reader` loses alpha where it composites and
+/// shows `Radiance` as a `Color`; `None` when there is no sensible
+/// conversion.
 fn type_conversion(
     from: &SimpleType,
     to: &SimpleType,
-    alpha_removal: AlphaRemoval,
+    reader: &PlugTo<'_>,
 ) -> Option<(Option<KindStep>, Option<AlphaRemoval>)> {
     if from == to {
         return Some((None, None));
@@ -277,9 +284,14 @@ fn type_conversion(
     let kind = if from.kind() == to.kind() {
         None
     } else {
-        Some(KindStep::between(from.kind(), to.kind())?)
+        Some(match KindStep::between(from.kind(), to.kind())? {
+            KindStep::Reading(WireReading::RadianceToColor(_)) => KindStep::Reading(
+                WireReading::RadianceToColor(reader.radiance_to_color),
+            ),
+            step => step,
+        })
     };
-    Some((kind, alpha_step(from, to, alpha_removal)))
+    Some((kind, alpha_step(from, to, reader.alpha_removal)))
 }
 
 /// A colour with alpha into a slot without loses it as the reader declares,

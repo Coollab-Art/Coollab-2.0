@@ -10,7 +10,7 @@ use crate::ir::{DtnConstant, DtnConvertImage, DtnConvertTo};
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::prelude::ImageEncodingValue;
-use slots::{BoundConversion, BoundReading, Encoding, SimpleType};
+use slots::{BoundConversion, Encoding, RadianceToColor, SimpleType};
 use utils::{Result, internal_error};
 
 /// Inserts a `DtnConvertTo` converting `producer` to `to` the one way the
@@ -57,8 +57,8 @@ slots::for_each_value_variant!(define_convert_with);
 
 /// Inserts a `DtnConvertImage` converting the image `producer` per pixel as
 /// `conversion` says - what [`convert_with`] does for a value - into an
-/// image of `to` stored in `target`, narrowed into [0, 1] where the reading
-/// yields no more (`KindStep::yields_in_range`).
+/// image of `to` stored in `target`, narrowed into [0, 1] where it shows
+/// `Radiance` as a `Color` (`target_showing`).
 pub fn convert_image_with(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
@@ -66,7 +66,7 @@ pub fn convert_image_with(
     to: SimpleType,
     target: Encoding,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let target = target_of_reading(target, &conversion.reading);
+    let target = target_showing(target, conversion.radiance_to_color());
     let target = graph.add_node(DtnConstant::new(ImageEncodingValue(target)));
     let mut converted = DtnConvertImage::with_conversion(conversion, to);
     converted.image.connect(producer.into_output_pin())?;
@@ -74,13 +74,16 @@ pub fn convert_image_with(
     Ok(graph.add_dyn_node(converted))
 }
 
-/// What an image read as `reading` into `target` is stored in: `target`,
-/// narrowed into [0, 1] where the reading yields no more
-/// (`KindStep::yields_in_range`).
-pub(crate) fn target_of_reading(target: Encoding, reading: &BoundReading) -> Encoding {
-    match reading.kind {
-        Some(step) if step.yields_in_range() => target.narrowed_into_range(),
-        Some(_) | None => target,
+/// What an image converted into `target` is stored in: `target`, narrowed
+/// into [0, 1] where it shows `Radiance` as a `Color` (`radiance_to_color`),
+/// tonemapped or clamped, which yields no more.
+pub(crate) fn target_showing(
+    target: Encoding,
+    radiance_to_color: Option<RadianceToColor>,
+) -> Encoding {
+    match radiance_to_color {
+        Some(_) => target.narrowed_into_range(),
+        None => target,
     }
 }
 

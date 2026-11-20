@@ -248,8 +248,10 @@ mod tests {
         InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
         Produces, RadianceToColor, SimpleType, SlotId,
     };
+    use crate::convert_image_with;
     use slots::{
         Accepts, BoundConversion, BoundReading, Encoding, RadianceUnit, SlotType, TypeKind,
+        WireReading,
     };
 
     /// An image arriving in an encoding its reader accepts goes straight in;
@@ -524,38 +526,51 @@ mod tests {
         assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::Overshoot)).is_empty());
     }
 
-    /// Light read where display colours are is tonemapped into [0, 1], not
-    /// clamped, so loses nothing worth a warning; a display colour gets no
-    /// reading.
-    #[test]
-    fn light_into_a_display_colour_is_tonemapped() {
-        let light = Encoding::Radiance {
-            width: FloatWidth::F16,
-            unit: RadianceUnit::Relative,
-            alpha: AlphaEncoding::Straight,
-        };
-        let floats = srgb_straight(NormalizedWidth::F16, AcceptedRange::Overshoot);
-        let (graph, warnings) = converted_reading(light, floats.clone());
-        assert!(warnings.is_empty());
-        let conversion = graph
+    /// How the conversion `converted_reading` inserted shows `Radiance` as a
+    /// `Color`.
+    fn radiance_shown(graph: &IrGraph) -> Option<RadianceToColor> {
+        graph
             .nodes
             .iter()
             .find_map(|node| match node {
-                IrNode::ConvertImage(conversion) => Some(conversion),
+                IrNode::ConvertImage(conversion) if conversion.label.is_none() => {
+                    Some(conversion.losses.radiance)
+                }
                 _ => None,
             })
-            .expect("light is converted");
-        assert_eq!(conversion.reading, BoundConversion::tonemap().reading);
+            .expect("what arrives is converted")
+    }
+
+    /// `Radiance` read where a `Color` is is shown as its reader declares,
+    /// tonemapped by default, into [0, 1], so loses nothing worth a warning;
+    /// a `Color`, even overshooting, never is.
+    #[test]
+    fn radiance_into_a_color_reader_is_shown_as_the_reader_declares() {
+        let radiance = Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            AlphaEncoding::Straight,
+        );
+        let floats = srgb_straight(NormalizedWidth::F16, AcceptedRange::Overshoot);
+        let (graph, warnings) = converted_reading(radiance, floats.clone());
+        assert!(warnings.is_empty());
+        assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Tonemap));
+        let Accepts::Color(colors) = floats.clone() else {
+            unreachable!()
+        };
+        let clamping = Accepts::Color(ColorAccepts {
+            radiance_to_color: RadianceToColor::Clamp,
+            ..colors
+        });
+        let (graph, _) = converted_reading(radiance, clamping);
+        assert_eq!(radiance_shown(&graph), Some(RadianceToColor::Clamp));
         let overshoot = Encoding::Color {
             storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
             space: ColorSpace::LinearSrgb,
             alpha: AlphaEncoding::Straight,
         };
         let (graph, _) = converted_reading(overshoot, floats);
-        assert!(graph.nodes.iter().all(|node| match node {
-            IrNode::ConvertImage(conversion) => conversion.reading.kind.is_none(),
-            _ => true,
-        }));
+        assert_eq!(radiance_shown(&graph), None);
     }
 
     /// An image file's encoding is known only once it is read, its kind from
@@ -563,7 +578,7 @@ mod tests {
     /// tonemapped, a `Color` never is.
     #[test]
     fn only_an_image_declared_radiance_is_tonemapped_when_its_encoding_is_known_at_runtime() {
-        let reading_of = |pixels| {
+        let shown_of = |pixels| {
             let (graph, _) = converted_reading_of(
                 |graph| {
                     let mut file = DtnLoadImage::new();
@@ -574,22 +589,57 @@ mod tests {
                 },
                 srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot),
             );
-            graph
-                .nodes
-                .iter()
-                .find_map(|node| match node {
-                    IrNode::ConvertImage(conversion) if conversion.label.is_none() => {
-                        Some(conversion.reading)
-                    }
-                    _ => None,
-                })
-                .expect("an image known only at runtime is converted")
+            radiance_shown(&graph)
         };
         assert_eq!(
-            reading_of(FilePixels::Radiance),
-            BoundConversion::tonemap().reading
+            shown_of(FilePixels::Radiance),
+            Some(RadianceToColor::Tonemap)
         );
-        assert_eq!(reading_of(FilePixels::Color), BoundReading::default());
+        assert_eq!(shown_of(FilePixels::Color), None);
+    }
+
+    /// A wire's own choice of how `Radiance` is shown as a `Color` is its
+    /// conversion's, into what the reader accepts in [0, 1], which the pass
+    /// then leaves alone: the reader's own way is not applied after it.
+    #[test]
+    fn a_wire_s_choice_overrides_the_reader_s() {
+        let radiance = Encoding::radiance(
+            FloatWidth::F16,
+            RadianceUnit::Relative,
+            AlphaEncoding::Straight,
+        );
+        let accepts = srgb_straight(NormalizedWidth::U8, AcceptedRange::Overshoot);
+        let (graph, _) = converted_reading_of(
+            |graph| {
+                let mut image = DtnUninitializedImage::new(radiance).unwrap();
+                image.size.connect(graph.test_render_size_parameter());
+                let image = graph.add_node(image);
+                convert_image_with(
+                    graph,
+                    image,
+                    BoundConversion::of_reading(WireReading::RadianceToColor(
+                        RadianceToColor::Clamp,
+                    )),
+                    SimpleType::COLOR_IMAGE,
+                    Encoding::SRGB_U8_STRAIGHT,
+                )
+                .unwrap()
+            },
+            accepts,
+        );
+        let conversions: Vec<_> = graph
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                IrNode::ConvertImage(conversion) => Some(conversion),
+                _ => None,
+            })
+            .collect();
+        let [wire] = conversions[..] else {
+            panic!("only the wire converts: {conversions:?}");
+        };
+        assert_eq!(wire.losses.radiance, Some(RadianceToColor::Clamp));
+        assert_eq!(wire.reading, BoundReading::default());
     }
 
     /// A callee's output declared the same as an input is what that input

@@ -1,6 +1,6 @@
 use super::op_convert_image::target_of_its_kind;
 use crate::prelude::*;
-use slots::BoundReading;
+use slots::ColorLosses;
 use slots::prelude::ImageEncodingValue;
 
 /// The image in the `target` encoding with its mip chain, for a pass that
@@ -16,11 +16,9 @@ pub struct OpMipmapped {
     /// What else its reader accepts: an image already in one of them keeps
     /// its own encoding, its chain built in it.
     pub also_accepted: Vec<Encoding>,
-    /// How an image with alpha loses it, for a `target` without.
-    pub alpha_removal: AlphaRemoval,
-    /// How level 0 is read, with the image's own encoding at runtime: light
-    /// shown as a display colour.
-    pub reading: BoundReading,
+    /// How an image loses what `target` can't hold: its alpha, its
+    /// `Radiance` shown as a `Color`.
+    pub losses: ColorLosses,
 }
 
 impl Execute for OpMipmapped {
@@ -37,14 +35,7 @@ impl Execute for OpMipmapped {
             target_of_its_kind(image.encoding(), target, &self.also_accepted)
         };
         let key = ctx.output_key(0);
-        let reading = TexelReading::new(&self.reading, image.encoding(), &target)?;
-        let mipmapped = image.mipmapped(
-            key,
-            &target,
-            self.alpha_removal,
-            reading,
-            &mut ctx.frame_context(),
-        )?;
+        let mipmapped = image.mipmapped(key, &target, self.losses, &mut ctx.frame_context())?;
         Ok(ExecuteOutcome::Ready(vec![Data::Image(mipmapped)]))
     }
 }

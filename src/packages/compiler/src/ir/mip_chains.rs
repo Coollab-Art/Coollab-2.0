@@ -9,7 +9,7 @@ use crate::ir::{
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::MipmapMode;
-use slots::BoundReading;
+use slots::ColorLosses;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
 use utils::{Error, OptionExt, Result, internal_error};
 
@@ -38,8 +38,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
             .target
             .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.read_as.target))));
         mipmapped.also_accepted = read.read_as.also_accepted.clone();
-        mipmapped.alpha_removal = read.read_as.alpha_removal;
-        mipmapped.reading = read.read_as.reading;
+        mipmapped.losses = read.read_as.losses;
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
         mipmapped_of.push((read, mipmapped));
     }
@@ -118,8 +117,10 @@ fn texture_read(
                 )
             })?,
             also_accepted: Vec::new(),
-            alpha_removal: accepts.alpha_removal(),
-            reading: BoundReading::default(),
+            losses: ColorLosses {
+                alpha: accepts.alpha_removal(),
+                radiance: None,
+            },
             loses_an_overshoot: false,
         },
     };
