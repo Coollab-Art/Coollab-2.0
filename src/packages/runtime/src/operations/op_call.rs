@@ -100,29 +100,30 @@ impl SubstepRate {
 
     /// Cuts `frame` into the fewest equal substeps no longer than one period
     /// of the rate (at least one, and live, at most `max_substeps_per_frame`),
-    /// each its clock, indexed from `first_index`. Only the first carries the
-    /// frame's jump, and each runs at the frame's nominal rate times the
-    /// count a frame of that rate takes (`272-Substepped Calls.md`).
+    /// each its clock, indexed from `first_index`, and whether the cap made
+    /// them longer. Only the first carries the frame's jump, and each runs at
+    /// the frame's nominal rate times the count a frame of that rate takes
+    /// (`272-Substepped Calls.md`).
     fn substeps(
         &self,
         frame: &CallerFrame,
         first_index: i64,
         mode: ModeKind,
-    ) -> Result<Vec<Clock>> {
+    ) -> Result<(Vec<Clock>, SubstepLength)> {
         // In nanoseconds, a frame delta coming from a time fits an `i64`.
         let delta = i64::try_from(frame.delta.as_nanos())
             .internal_context("a frame lasts longer than a time holds")?;
-        let count = self.count(delta.unsigned_abs(), mode);
+        let (count, length) = self.count(delta.unsigned_abs(), mode);
         // From the nominal rates rather than the delta, so it does not move
         // with a delta jittering around one period of the caller.
         let frame_rate_in_hertz =
-            frame.rate.0 * self.count(frame.period_in_nanoseconds, mode) as f64;
+            frame.rate.0 * self.count(frame.period_in_nanoseconds, mode).0 as f64;
         // Where each substep starts, then where the last ends, from the
         // frame's start, exact in `i128`.
         let bounds: Vec<i64> = (0..=count)
             .map(|part| (i128::from(delta) * i128::from(part) / i128::from(count)) as i64)
             .collect();
-        bounds
+        let clocks = bounds
             .iter()
             .zip(bounds.iter().skip(1))
             .zip(0..)
@@ -138,21 +139,34 @@ impl SubstepRate {
                     time_jump: frame.time_jump && offset == 0,
                 })
             })
-            .collect()
+            .collect::<Result<_>>()?;
+        Ok((clocks, length))
     }
 
     /// How many substeps cut `delta_in_nanoseconds`: the fewest no longer
     /// than one period - at least one, a frame of no delta (frame 0, a
-    /// pause) being one substep of none - capped live.
-    fn count(&self, delta_in_nanoseconds: u64, mode: ModeKind) -> u64 {
+    /// pause) being one substep of none - capped live, and whether the cap
+    /// made them longer.
+    fn count(&self, delta_in_nanoseconds: u64, mode: ModeKind) -> (u64, SubstepLength) {
         let count = delta_in_nanoseconds
             .div_ceil(self.longest_substep_in_nanoseconds)
             .max(1);
         match live_cap(self.max_substeps_per_frame, mode) {
-            Some(cap) => count.min(u64::from(cap.get())),
-            None => count,
+            Some(cap) if count > u64::from(cap.get()) => {
+                (u64::from(cap.get()), SubstepLength::Capped)
+            }
+            _ => (count, SubstepLength::WithinThePeriod),
         }
     }
+}
+
+/// Whether a frame's substeps keep within one period of the minimum rate, or
+/// a live cap made them longer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubstepLength {
+    WithinThePeriod,
+    /// The scene integrates with a step longer than its author declared safe.
+    Capped,
 }
 
 /// What a call at a minimum rate reads of its caller's frame, which it cuts
@@ -382,7 +396,18 @@ impl OpCall {
         .fix("wire a frame rate above 0 into the scene")?;
         let first_index =
             i64::try_from(ctx.callee_step_count()?).internal_context("too many steps to index")?;
-        let clocks = rate.substeps(&frame, first_index, ctx.mode())?;
+        let (clocks, length) = rate.substeps(&frame, first_index, ctx.mode())?;
+        match length {
+            SubstepLength::WithinThePeriod => {}
+            SubstepLength::Capped => ctx.warn(
+                user_error!(
+                    "{}: a frame runs only {} substeps, each longer than one period of the minimum rate, so the scene may lose accuracy",
+                    self.rate_error_context(),
+                    clocks.len()
+                )
+                .fix("lower the minimum rate, or render at a higher frame rate"),
+            ),
+        }
         Ok((callee_step_calls(ctx, &pins, &clocks)?, pins))
     }
 
@@ -667,7 +692,7 @@ mod tests {
             (240.0, Duration::from_millis(50), 12),
             (100.0, Duration::from_millis(25), 3),
         ] {
-            let substeps = substep_rate(rate)
+            let (substeps, _) = substep_rate(rate)
                 .substeps(&frame(1_000_000_000, delta), 0, ModeKind::Await)
                 .unwrap();
             assert_eq!(substeps.len(), count, "{rate} Hz, {delta:?}");
@@ -679,7 +704,7 @@ mod tests {
     #[test]
     fn substeps_cut_the_frame_evenly_up_to_its_time() {
         let now = 1_000_000_000;
-        let substeps = substep_rate(40.0)
+        let (substeps, _) = substep_rate(40.0)
             .substeps(&frame(now, Duration::from_millis(100)), 0, ModeKind::Await)
             .unwrap();
         assert_eq!(
@@ -700,7 +725,7 @@ mod tests {
     fn past_its_cap_a_live_frame_runs_longer_substeps() {
         let now = 1_000_000_000;
         let rate = substep_rate(100_000.0);
-        let live = rate
+        let (live, live_length) = rate
             .substeps(&frame(now, SIXTIETH), 0, ModeKind::Live)
             .unwrap();
         assert_eq!(
@@ -711,10 +736,27 @@ mod tests {
             live.iter()
                 .all(|substep| substep.frame_rate_in_hertz == 240.0)
         );
-        let awaited = rate
+        let (awaited, awaited_length) = rate
             .substeps(&frame(now, SIXTIETH), 0, ModeKind::Await)
             .unwrap();
         assert_eq!(awaited.len(), 1667);
+        assert_eq!(
+            (live_length, awaited_length),
+            (SubstepLength::Capped, SubstepLength::WithinThePeriod)
+        );
+    }
+
+    /// Under its cap, a live frame's substeps keep within one period: nothing
+    /// to warn of.
+    #[test]
+    fn under_its_cap_a_live_frame_keeps_within_the_period() {
+        let (substeps, length) = substep_rate(240.0)
+            .substeps(&frame(1_000_000_000, SIXTIETH), 0, ModeKind::Live)
+            .unwrap();
+        assert_eq!(
+            (substeps.len(), length),
+            (4, SubstepLength::WithinThePeriod)
+        );
     }
 
     /// A substep's frame rate is its caller's times as many substeps as one
@@ -724,7 +766,7 @@ mod tests {
     #[test]
     fn a_substep_frame_rate_follows_the_nominal_rates_not_the_delta() {
         for delta in [16, 17] {
-            let substeps = substep_rate(240.0)
+            let (substeps, _) = substep_rate(240.0)
                 .substeps(
                     &frame(1_000_000_000, Duration::from_millis(delta)),
                     0,
@@ -743,7 +785,7 @@ mod tests {
     /// Frame 0, or a paused one, is one substep of no delta, at its time.
     #[test]
     fn a_frame_of_no_delta_is_one_substep_of_none() {
-        let substeps = substep_rate(240.0)
+        let (substeps, _) = substep_rate(240.0)
             .substeps(&frame(5, Duration::ZERO), 0, ModeKind::Await)
             .unwrap();
         assert_eq!(times(&substeps), [5]);
@@ -761,7 +803,7 @@ mod tests {
             time_jump: true,
             ..frame(1_000_000_000, SIXTIETH)
         };
-        let substeps = substep_rate(240.0)
+        let (substeps, _) = substep_rate(240.0)
             .substeps(&jumped, 7, ModeKind::Await)
             .unwrap();
         assert_eq!(

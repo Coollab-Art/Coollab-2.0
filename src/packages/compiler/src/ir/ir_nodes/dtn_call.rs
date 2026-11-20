@@ -36,17 +36,23 @@ pub enum UpdateRate<Rate = OutputPin<DtyFrequency>> {
 }
 
 impl<Rate> UpdateRate<Rate> {
-    /// How many steps of its callee a call at a rate of its own runs at most
-    /// in a live frame, unless told otherwise.
+    /// How many substeps a call at a minimum rate runs at most in a live
+    /// frame, unless told otherwise: a guard against an absurd rate only, the
+    /// root's frame-delta cap already bounding them to `ceil(R / 20)`
+    /// (`272-Substepped Calls.md`).
+    const DEFAULT_MAX_SUBSTEPS_PER_FRAME: Option<NonZeroU32> = NonZeroU32::new(64);
+
+    /// How many ticks a call at a fixed rate runs at most in a live frame,
+    /// unless told otherwise.
     // TODO(Time) the cap is a guess: measure it.
-    const DEFAULT_MAX_STEPS_PER_FRAME: Option<NonZeroU32> = NonZeroU32::new(4);
+    const DEFAULT_MAX_TICKS_PER_FRAME: Option<NonZeroU32> = NonZeroU32::new(4);
 
     /// A minimum rate running at most the default count of substeps per
     /// live frame.
     pub fn min_with_default_cap(rate: Rate) -> Self {
         Self::Min {
             rate,
-            max_substeps_per_frame: Self::DEFAULT_MAX_STEPS_PER_FRAME,
+            max_substeps_per_frame: Self::DEFAULT_MAX_SUBSTEPS_PER_FRAME,
         }
     }
 
@@ -55,7 +61,7 @@ impl<Rate> UpdateRate<Rate> {
     pub fn fixed_with_default_cap(rate: Rate) -> Self {
         Self::Fixed {
             rate,
-            max_ticks_per_frame: Self::DEFAULT_MAX_STEPS_PER_FRAME,
+            max_ticks_per_frame: Self::DEFAULT_MAX_TICKS_PER_FRAME,
         }
     }
 
