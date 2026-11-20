@@ -196,16 +196,17 @@ resize placements), declare the parameters as inputs of the test's root graph,
 each with its default, and let a JSON5 config give them per variant. The graph
 is built **once** and reused for every variant; each variant differs only by
 the arguments the driver gives its root (so the build function takes no
-arguments - see `atomic/resize_image/mod.rs`). An input's metadata is its
-default, what the driver gives when a variant names none, and how its JSON
-reads (an enum by label or by value).
+arguments - see `atomic/resize_image/mod.rs`). An input's default is what the
+driver gives when a variant names none, and its editing spec how its JSON
+reads (an enum by label, among its options, or by value).
 
 ```rust
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let placement = graph.add_parameter_with_metadata::<DtyResizePlacement>(
+    let placement = graph.add_parameter_with_default::<DtyResizePlacement>(
         "placement",
-        ValueWithMetadata::from(ResizePlacement::Fit).into_parts().1,
+        ResizePlacement::Fit.to_value(),
+        ResizePlacement::editing_spec(),
     );
     // …wire `placement` into the node under test…
     Ok(Box::new(graph))

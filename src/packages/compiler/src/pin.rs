@@ -4,8 +4,8 @@
 //! `OutputPinSpec` output descriptions.
 //!
 //! Unlike the generated, thin `InputPin<T>` (just a concrete `from`), the
-//! compiler's pin is "fat": it also carries the display name, description, and
-//! the value-editing metadata the editor needs. `codegen` validates that the pin
+//! compiler's pin is "fat": it also carries the display name, description, its
+//! default and the editing spec the editor needs. `codegen` validates that the pin
 //! is plugged and erases this to the thin pin. One generic pin covers both
 //! typings via `PinKind`: `InputPin<DtyNumber>` is statically typed,
 //! `InputPin<TypedAtConstruction>` carries its `DataType` at creation. A single
@@ -20,8 +20,8 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{DataType, PinKind, WithDataType};
-use slots::prelude::ValueMetadata;
-use slots::{Accepts, InheritedRole, MemberPath, Produces, Role, SlotId};
+use slots::prelude::Value;
+use slots::{Accepts, EditingSpec, InheritedRole, MemberPath, Produces, Role, SlotId};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
 
 /// Index of an IrNode in `IrGraph::nodes` (the editable IR; operations and sources
@@ -59,8 +59,8 @@ impl PinKind for TypedAtConstruction {
     fn data_type_of(stored: &DataType) -> DataType {
         stored.clone()
     }
-    fn default_metadata(stored: &DataType) -> Option<ValueMetadata> {
-        stored.default_metadata()
+    fn editable_default(stored: &DataType) -> Option<(Value, EditingSpec)> {
+        stored.editable_default()
     }
 }
 
@@ -274,7 +274,10 @@ pub struct InputPin<K: PinKind> {
     /// Human-readable display text (e.g. an ISF `LABEL`); not necessarily unique.
     pub label: Option<String>,
     pub description: Option<String>,
-    pub metadata: Option<ValueMetadata>,
+    /// What it takes when nothing is wired into it, which a frontend plugs a
+    /// read of the value store with; `None` for a pin only a wire feeds.
+    pub default: Option<Value>,
+    pub editing_spec: EditingSpec,
     /// What part it plays: left unplugged, its graph forwards it to its own
     /// parameter of that role (`DataGraph::add_node`).
     pub role: Option<Role>,
@@ -315,8 +318,14 @@ impl<K: PinKind> InputPin<K> {
         self
     }
 
-    pub fn with_metadata(mut self, metadata: ValueMetadata) -> Self {
-        self.metadata = Some(metadata);
+    /// Starting at `default`, which keeps the pin's editing spec.
+    pub fn with_default(mut self, default: Value) -> Self {
+        self.default = Some(default);
+        self
+    }
+
+    pub fn with_editing_spec(mut self, editing_spec: EditingSpec) -> Self {
+        self.editing_spec = editing_spec;
         self
     }
 
@@ -347,7 +356,8 @@ impl<K: PinKind> InputPin<K> {
             name: self.name,
             label: self.label,
             description: self.description,
-            metadata: self.metadata,
+            default: self.default,
+            editing_spec: self.editing_spec,
             role: self.role,
             accepts: self.accepts,
         }
@@ -356,16 +366,18 @@ impl<K: PinKind> InputPin<K> {
 
 impl<K: StaticPinKind> InputPin<K> {
     /// A fresh unplugged statically-typed pin, carrying its kind's default
-    /// metadata (`PinKind::default_metadata`); call `.connect()` to wire it.
+    /// (`PinKind::editable_default`); call `.connect()` to wire it.
     /// Codegen errors if it is left unplugged. Operations build their pins (and
     /// own their names) in a `new()` constructor; see `89-Operation Pin Constructors.md`.
     pub fn new(name: impl Into<String>) -> Self {
+        let (default, editing_spec) = K::editable_default(&()).unzip();
         Self {
             from: None,
             name: name.into(),
             label: None,
             description: None,
-            metadata: K::default_metadata(&()),
+            default,
+            editing_spec: editing_spec.unwrap_or_default(),
             role: None,
             accepts: Vec::new(),
             stored: (),
@@ -403,15 +415,16 @@ impl InputPin<TypedAtConstruction> {
     }
 
     /// A fresh unplugged pin whose data type is fixed here, at creation, carrying
-    /// that type's default metadata; wire it with `connect` (checked at connect
-    /// time).
+    /// that type's default; wire it with `connect` (checked at connect time).
     pub fn new_typed(name: impl Into<String>, data_type: DataType) -> Self {
+        let (default, editing_spec) = data_type.editable_default().unzip();
         Self {
             from: None,
             name: name.into(),
             label: None,
             description: None,
-            metadata: data_type.default_metadata(),
+            default,
+            editing_spec: editing_spec.unwrap_or_default(),
             role: None,
             accepts: Vec::new(),
             stored: data_type,
@@ -459,7 +472,8 @@ pub trait InputPinView {
     fn label(&self) -> &str;
     fn description(&self) -> Option<&str>;
     fn data_type(&self) -> DataType;
-    fn metadata(&self) -> Option<&ValueMetadata>;
+    fn default(&self) -> Option<&Value>;
+    fn editing_spec(&self) -> &EditingSpec;
     fn role(&self) -> Option<&Role>;
     fn accepts(&self) -> &[(MemberPath, Accepts)];
     fn from(&self) -> Option<OutputPinAddress>;
@@ -506,8 +520,11 @@ impl<K: PinKind> InputPinView for InputPin<K> {
     fn data_type(&self) -> DataType {
         self.data_type()
     }
-    fn metadata(&self) -> Option<&ValueMetadata> {
-        self.metadata.as_ref()
+    fn default(&self) -> Option<&Value> {
+        self.default.as_ref()
+    }
+    fn editing_spec(&self) -> &EditingSpec {
+        &self.editing_spec
     }
     fn role(&self) -> Option<&Role> {
         self.role.as_ref()
@@ -581,23 +598,26 @@ mod tests {
 
     /// A registered Rust enum's pin carries its full dropdown from construction
     /// (options from `EnumValueBridge::variants()`, first variant as default) -
-    /// unlike a bare `DataType::ENUM` pin, which carries no metadata (the
+    /// unlike a bare `DataType::ENUM` pin, which carries no default (the
     /// options are unknowable from the data type alone).
     #[test]
-    fn registered_enum_pin_carries_its_dropdown_metadata() {
+    fn registered_enum_pin_carries_its_dropdown() {
         use runtime::operations::prelude::{DtyResizePlacement, ResizePlacement};
         use slots::prelude::EnumValueBridge;
 
         let pin = InputPin::<DtyResizePlacement>::new("placement");
-        let Some(ValueMetadata::Enum(metadata)) = &pin.metadata else {
-            panic!("expected dropdown metadata on a registered enum pin");
+        assert_eq!(
+            pin.editing_spec.options().len(),
+            ResizePlacement::variants().len()
+        );
+        let Some(Value::Enum(default)) = &pin.default else {
+            panic!("expected a default on a registered enum pin");
         };
-        assert_eq!(metadata.options.len(), ResizePlacement::variants().len());
-        assert_eq!(metadata.default.as_str(), Some("Fit"));
+        assert_eq!(default.as_str(), Some("Fit"));
 
         assert!(
             InputPin::new_typed("mode", DataType::ENUM)
-                .metadata
+                .default
                 .is_none()
         );
     }

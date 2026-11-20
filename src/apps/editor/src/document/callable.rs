@@ -431,13 +431,14 @@ mod tests {
     mod graph_scenes {
         use crate::document::test_support::*;
         use crate::document::*;
+        use coollab_formats::OWN_VALUE_SLOT;
         use coollab_formats::ui_graph::{UiNodeIndex, build_preview_graph};
         use coollab_formats::{InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration};
         use egui::Pos2;
         use egui_noodle::{InPin, OutPin, Wire};
         use glsl_utils::NAGA_STACK_SIZE;
-        use slots::prelude::{NumberMetadata, ValueMetadata};
-        use slots::{SlotId, SlotType, TypeKind};
+        use slots::prelude::{NumberValue, Value};
+        use slots::{EditingSpec, SlotId, SlotType, TypeKind};
         use tasks::{Config, Tasks};
 
         fn new_graph(document: &mut Document, name: &str) -> SceneId {
@@ -474,7 +475,7 @@ mod tests {
                 id: SlotId::new(label).unwrap(),
                 label: label.to_owned(),
                 slot_type: SlotType::IMAGE,
-                editing_spec: None,
+                editing_spec: EditingSpec::default(),
             })
         }
 
@@ -693,7 +694,7 @@ mod tests {
                 id: SlotId::new("speed").unwrap(),
                 label: "speed".to_owned(),
                 slot_type: SlotType::single(TypeKind::Number),
-                editing_spec: Some(ValueMetadata::Number(NumberMetadata::default())),
+                editing_spec: EditingSpec::default(),
             };
             let input = add(
                 &mut document,
@@ -714,16 +715,13 @@ mod tests {
             }
             .apply(&mut document)
             .unwrap();
-            let default_changed = InputDeclaration {
-                editing_spec: Some(ValueMetadata::Number(NumberMetadata {
-                    default: 0.5,
-                    ..NumberMetadata::default()
-                })),
+            let ranged = InputDeclaration {
+                editing_spec: EditingSpec::ranged(0.0, 2.0),
                 ..declaration
             };
             Edit::SetKind {
                 id: input,
-                kind: UiNodeKind::Input(default_changed),
+                kind: UiNodeKind::Input(ranged),
             }
             .apply(&mut peer)
             .unwrap();
@@ -733,10 +731,60 @@ mod tests {
                 panic!("the UiNode is an Input");
             };
             assert_eq!(merged.label, "Speed");
-            assert!(matches!(
-                &merged.editing_spec,
-                Some(ValueMetadata::Number(NumberMetadata { default, .. })) if *default == 0.5
-            ));
+            assert_eq!(merged.editing_spec, EditingSpec::ranged(0.0, 2.0));
+        }
+
+        fn number(value: f64) -> Value {
+            Value::Number(NumberValue(value))
+        }
+
+        /// Placing a graph scene copies the default set on each of its
+        /// Inputs onto the UiNode placing it, which then keeps it: a later
+        /// change of the default leaves the scenes placed as they were.
+        #[test]
+        fn placing_a_graph_scene_copies_its_inputs_defaults() {
+            let (mut document, mut minter) = (Document::new(), NodeIdMinter::new().unwrap());
+            let parent = scene(&mut document);
+            let child = new_graph(&mut document, "Child");
+            let speed = add(
+                &mut document,
+                &mut minter,
+                child,
+                UiNodeKind::Input(InputDeclaration {
+                    id: SlotId::new("speed").unwrap(),
+                    label: "speed".to_owned(),
+                    slot_type: SlotType::single(TypeKind::Number),
+                    editing_spec: EditingSpec::default(),
+                }),
+            );
+            let set_default = |document: &mut Document, value: f64| {
+                Edit::SetPinValue {
+                    id: speed,
+                    input: input_id(OWN_VALUE_SLOT),
+                    value: Some(number(value)),
+                }
+                .apply(document)
+                .unwrap();
+            };
+            set_default(&mut document, 2.0);
+            let placed = add(
+                &mut document,
+                &mut minter,
+                parent,
+                UiNodeKind::Scene(SceneCall::new(child)),
+            );
+            let value_on_placed = |document: &Document| {
+                document
+                    .node(placed)
+                    .unwrap()
+                    .payload
+                    .pin_value(input_id("speed"))
+                    .cloned()
+            };
+            assert_eq!(value_on_placed(&document), Some(number(2.0)));
+
+            set_default(&mut document, 5.0);
+            assert_eq!(value_on_placed(&document), Some(number(2.0)));
         }
     }
 }

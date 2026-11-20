@@ -1,14 +1,15 @@
-use crate::value::{Value, ValueRef, ValueWithMetadata};
+use crate::EditingSpec;
+use crate::value::{Value, ValueRef};
 use serde::{Deserialize, Serialize};
 use std::hash::Hasher;
 use utils::{OptionExt, Result, user_error};
 
-/// The currently-selected enum value. Unlike a metadata [`EnumOption`] (a
+/// The currently-selected enum value. Unlike an [`EnumOption`] (a
 /// fully-defined dropdown entry, always both fields), a *selected value* may
 /// know only one field: a rust-native enum is identified by its **label**
 /// (`as_int` is `None` - its int is a meaningless position artifact), while an
 /// ISF value is mostly identified by its **int** sent to the shader (`as_string` is
-/// `None` for an off-list int). Resolving a missing field needs the metadata.
+/// `None` for an off-list int). Resolving a missing field needs the options.
 /// See `86-Enum Value Model.md` (and `58-MIDI Controller.md`, `85-IrGraph and OpList.md`).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct EnumValue {
@@ -112,30 +113,13 @@ impl EnumValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Hash, schemars::JsonSchema)]
 pub struct EnumOption {
     pub as_int: i64,
     pub as_string: String,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
-pub struct EnumMetadata {
-    pub default: EnumValue,
-    pub identity: Option<EnumValue>,
-    pub options: Vec<EnumOption>,
-}
-
-impl EnumMetadata {
-    pub fn default_value(&self) -> EnumValue {
-        self.default.clone()
-    }
-}
-
-// Deliberately no `Default for EnumMetadata`: the options are the value's
-// domain, and a dropdown with none is meaningless. Build metadata from the
-// options (or via `EnumValueBridge::dropdown_metadata`).
-
-/// Bridges a Rust enum to its `ValueWithMetadata::Enum` representation in both
+/// Bridges a Rust enum to its `Value::Enum` representation in both
 /// directions, so the two can't drift: the enum is the single source of truth
 /// for the dropdown's labels. Derive it with `#[derive(EnumValueBridge)]`,
 /// not by hand. A rust-native enum is **label-canonical**: its values are
@@ -162,40 +146,27 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
             .collect()
     }
 
-    /// Dropdown metadata with the first variant selected as the default - what
-    /// a pin of this enum type carries. The options are always derived here,
-    /// never supplied per pin: `resolve` matches labels back against
-    /// `variants()`, so a hand-written list could not round-trip. `None` for an
-    /// uninhabited enum (no variant to default to).
-    fn dropdown_metadata() -> Option<EnumMetadata> {
+    /// What a pin of this enum type is edited by: a dropdown of its
+    /// variants. The options are always derived here, never supplied per
+    /// pin: `resolve` matches labels back against `variants()`, so a
+    /// hand-written list could not round-trip.
+    fn editing_spec() -> EditingSpec {
+        EditingSpec::of_options(Self::dropdown_options())
+    }
+
+    /// The first variant, what a pin of this enum type starts at; `None`
+    /// for an uninhabited enum.
+    fn default_value() -> Option<Value> {
         let options = Self::dropdown_options();
-        let default = EnumValue::from_option(options.first()?);
-        Some(EnumMetadata {
-            default,
-            identity: None,
-            options,
-        })
+        Some(Value::Enum(EnumValue::from_option(options.first()?)))
     }
 
-    /// An `Enum` value selected at `self` (label-only), with dropdown metadata
-    /// built from this enum's variants (labels are the variant names).
-    fn to_value_with_metadata(self) -> ValueWithMetadata {
-        let metadata = EnumMetadata {
-            default: EnumValue::label_only(self.label()),
-            identity: None,
-            options: Self::dropdown_options(),
-        };
-        ValueWithMetadata::Enum(EnumValue::label_only(self.label()), metadata)
-    }
-
-    /// A label-only `Value::Enum` selected at `self`, no metadata - for a
-    /// `Operand::Constant`. Use [`to_value_with_metadata`](Self::to_value_with_metadata) when the
-    /// dropdown metadata is also needed (e.g. a read of the value store).
+    /// A label-only `Value::Enum` selected at `self`.
     fn to_value(self) -> Value {
         Value::Enum(EnumValue::label_only(self.label()))
     }
 
-    /// Resolve an enum value back to the Rust enum, by label - no metadata needed
+    /// Resolve an enum value back to the Rust enum, by label - no options needed
     /// (the value carries its label). The error (relative, so the caller can
     /// prefix the variable name) covers a non-`Enum` value, an int-only value (no
     /// label), and a label that isn't a variant (listing the valid options).

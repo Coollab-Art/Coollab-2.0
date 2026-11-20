@@ -9,7 +9,7 @@ use runtime::operations::prelude::{
     DtyTextAlign,
 };
 use slots::InheritedRole;
-use slots::prelude::{ColorMetadata, ColorValue, NumberMetadata, ValueMetadata};
+use slots::prelude::{ColorValue, NumberValue, Value};
 use utils::Result;
 
 /// Which markup the `text` pin is written in. Config rather than a pin: it picks
@@ -56,18 +56,9 @@ impl DtnText {
             label: None,
             markup,
         });
-        node.font_size.metadata = Some(ValueMetadata::Number(NumberMetadata {
-            default: 5.0,
-            ..Default::default()
-        }));
-        node.line_height_multiplier.metadata = Some(ValueMetadata::Number(NumberMetadata {
-            default: 1.2,
-            ..Default::default()
-        }));
-        node.color.metadata = Some(ValueMetadata::Color(ColorMetadata {
-            default: ColorValue::new(1., 1., 1., 1.),
-            ..Default::default()
-        }));
+        node.font_size.default = Some(Value::Number(NumberValue(5.0)));
+        node.line_height_multiplier.default = Some(Value::Number(NumberValue(1.2)));
+        node.color.default = Some(Value::Color(ColorValue::new(1., 1., 1., 1.)));
         node
     }
 
@@ -206,16 +197,16 @@ mod tests {
         );
     }
 
-    /// A variable plugged into one of these starts at its metadata default, so
-    /// these three carry a usable value rather than their type's zero.
+    /// A read of the value store plugged into one of these starts at its
+    /// default, so these carry a usable value rather than their type's zero.
     #[test]
     fn the_pins_whose_type_default_would_render_nothing_carry_a_real_one() {
         let text = DtnText::new(TextMarkup::Plain);
         for pin in [&text.font_size, &text.line_height_multiplier] {
-            let Some(ValueMetadata::Number(metadata)) = &pin.metadata else {
-                panic!("{} has no float metadata", pin.name);
+            let Some(Value::Number(default)) = &pin.default else {
+                panic!("{} has no number default", pin.name);
             };
-            assert!(metadata.default > 0.0, "{} defaults to 0", pin.name);
+            assert!(default.0 > 0.0, "{} defaults to 0", pin.name);
         }
     }
 }

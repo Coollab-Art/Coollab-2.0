@@ -3,16 +3,16 @@
 //! matches ISF names. See `248-Scenes Declare Slots.md`.
 
 use super::compile::{determine_passes, pass_output_format};
-use super::inputs::{ISF_BUILTINS, value_metadata_of_input_type};
+use super::inputs::{ISF_BUILTINS, value_input_of_type};
 use super::parse as isf;
 use compiler::builtin_roles_read;
 use compiler::image::rendered_image_slot;
-use slots::prelude::{ColorValue, ValueMetadata};
+use slots::prelude::ColorValue;
 use slots::{
     Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth, ColorAccepts,
-    ColorSpace, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface,
-    NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role, Shape,
-    SimpleType, SlotId,
+    ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot, InputSlotContract,
+    Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part, Produces, Role,
+    Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -133,35 +133,41 @@ fn output_part(archetype: Archetype) -> ArchetypePart {
     }
 }
 
-/// The slot an ISF input declares, carrying its label and its editing
-/// metadata (range, default, options). Audio inputs declare none: they become
-/// `DtnAudioInput`s.
+/// The slot an ISF input declares, carrying its label, its default, its
+/// identity and how it is edited (its range, its options). Audio inputs
+/// declare none: they become `DtnAudioInput`s.
 fn input_slot(
     input: &isf::VariableBlueprint,
     id: SlotId,
     role: Option<Role>,
 ) -> Result<Option<InputSlot>> {
-    let (slot_type, accepts, editing_spec) = match &input.input_type {
+    let (slot_type, accepts, default, identity, editing_spec) = match &input.input_type {
         isf::InputType::Audio { .. } | isf::InputType::AudioFFT { .. } => return Ok(None),
-        isf::InputType::Image {} => (SimpleType::IMAGE, image_accepts(), None),
+        isf::InputType::Image {} => (
+            SimpleType::IMAGE,
+            image_accepts(),
+            None,
+            None,
+            EditingSpec::default(),
+        ),
         input_type => {
             let encoding = value_encoding(input_type)?;
-            let metadata = value_metadata_of_input_type(input_type)?;
+            let (default, identity, editing_spec) = value_input_of_type(input_type)?;
             (
                 SimpleType::storing(&encoding, Shape::Single),
                 Accepts::only(encoding),
-                Some(metadata),
+                Some(default),
+                identity,
+                editing_spec,
             )
         }
     };
     let mut contract = InputSlotContract::new(id, slot_type, accepts);
     contract.role = role;
-    if let Some(ValueMetadata::Enum(metadata)) = &editing_spec
-        && let Some(simple) = contract.simple_mut()
-    {
+    if let Some(simple) = contract.simple_mut() {
         simple.options = OptionId::normalized_distinct(
-            metadata
-                .options
+            editing_spec
+                .options()
                 .iter()
                 .map(|option| option.as_string.as_str()),
             &[],
@@ -171,6 +177,8 @@ fn input_slot(
         contract,
         label: Some(input.LABEL.clone().unwrap_or_else(|| input.NAME.clone())),
         description: None,
+        default,
+        identity,
         editing_spec,
     }))
 }
@@ -335,5 +343,40 @@ mod tests {
             .map(OptionId::as_str)
             .collect();
         assert_eq!(options, ["soft_light", "soft_light_2"]);
+    }
+
+    /// An input's DEFAULT and IDENTITY are its semantics, its MIN and MAX
+    /// only where a slider spans, a long's LABELS its dropdown; an image has
+    /// no default, only a wire feeds it.
+    #[test]
+    fn an_input_s_default_and_identity_stand_apart_from_how_it_is_edited() {
+        use slots::ValueRange;
+        use slots::prelude::{EnumValue, NumberValue, Value};
+        let (interface, _) = interface(
+            r#"{ "NAME": "amount", "TYPE": "float", "DEFAULT": 0.25, "IDENTITY": 0.0, "MIN": -1.0, "MAX": 2.0 },
+               { "NAME": "lonely", "TYPE": "float", "MIN": 3.0 },
+               { "NAME": "mode", "TYPE": "long", "VALUES": [10, 20], "LABELS": ["Ten", "Twenty"], "DEFAULT": 20 },
+               { "NAME": "inputImage", "TYPE": "image" }"#,
+        );
+        let [amount, lonely, mode, image, ..] = interface.inputs.as_slice() else {
+            panic!("four inputs and the render size");
+        };
+        assert_eq!(amount.default, Some(Value::Number(NumberValue(0.25))));
+        assert_eq!(amount.identity, Some(Value::Number(NumberValue(0.0))));
+        assert_eq!(
+            amount.editing_spec.soft_range,
+            Some(ValueRange::new(-1.0, 2.0))
+        );
+        assert_eq!(amount.contract.simple().unwrap().domain, None);
+        assert_eq!(lonely.editing_spec.soft_range, None);
+        let Some(Value::Enum(selected)) = &mode.default else {
+            panic!("a long defaults to one of its options");
+        };
+        assert_eq!(
+            selected,
+            &EnumValue::from_int(20, mode.editing_spec.options())
+        );
+        assert_eq!(mode.editing_spec.options().len(), 2);
+        assert_eq!(image.default, None);
     }
 }

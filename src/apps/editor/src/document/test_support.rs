@@ -78,6 +78,19 @@ pub const GENERATOR: &str = r#"/*
 void main() { gl_FragColor = vec4(1.0); }
 "#;
 
+/// A generator taking a `long`, an enum of two options.
+pub const MODES: &str = r#"/*
+{
+  "DESCRIPTION": "modes",
+  "CATEGORIES": [],
+  "INPUTS": [
+{ "NAME": "mode", "TYPE": "long", "VALUES": [10, 20], "LABELS": ["Ten", "Twenty"], "DEFAULT": 10 }
+  ]
+}
+*/
+void main() { gl_FragColor = vec4(mode == 20 ? 1.0 : 0.0); }
+"#;
+
 /// Feeds itself back: each step adds 1/64 to the red of its `PERSISTENT`
 /// buffer, so its red counts the steps it kept.
 pub const TRAIL: &str = r#"/*
@@ -147,6 +160,9 @@ pub fn library() -> SceneLibrary {
         .unwrap();
     library
         .add_or_replace_isf(&entry_id("trail.fs"), TRAIL.into())
+        .unwrap();
+    library
+        .add_or_replace_isf(&entry_id("modes.fs"), MODES.into())
         .unwrap();
     library
 }

@@ -94,7 +94,6 @@ registry! {
     entry!(graph::move_nodes::MoveNodes),
     entry!(graph::move_nodes_by::MoveNodesBy),
     entry!(graph::set_pin_value::SetPinValue),
-    entry!(graph::set_value::SetValue),
     entry!(graph::set_editing_spec::SetEditingSpec),
     entry!(graph::set_label::SetLabel),
     entry!(graph::convert_to_input::ConvertToInput),

@@ -51,7 +51,7 @@
 
 use crate::ui_node_kind::{image_working_encoding, own_ui_node_pin_id};
 use crate::{
-    InputDeclaration, OWN_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind,
+    InputDeclaration, OWN_UI_NODE_PIN, OWN_VALUE_SLOT, OutputDeclaration, SceneCall, UiNodeKind,
     own_ui_node_value_key,
 };
 use compiler::data_graph::{DataGraph, DataNode};
@@ -68,7 +68,7 @@ use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use runtime::{EntryDeclaration, NodeId, ValueKey};
 use scene_format::{CallableScenes, SceneId};
-use slots::prelude::{ColorValue, ImageEncodingValue, ValueMetadata};
+use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
     Accepts, BoundConversion, BoundTypes, Bundle, Conversion, InheritedRole, InputSlotContract,
     Interface, Member, OutputSlotContract, Placement, Plug, PlugEnd, PlugTo, Role, Shape,
@@ -321,7 +321,9 @@ fn place_ui_node(
                     .with_internal_context(|| {
                         format!("the input '{}' has no parameter", input.id)
                     })?,
-                InputsFrom::Defaults => input_default(graph, ui_graph.scene, ui_node, input)?,
+                InputsFrom::Defaults => {
+                    input_default(ui_graph, scenes, graph, index, ui_node, input)?
+                }
             };
             (
                 OutputPins::new(vec![(OWN_UI_NODE_PIN.to_owned(), producer)]),
@@ -340,13 +342,7 @@ fn place_ui_node(
         UiNodeKind::Value(value) => (
             OutputPins::new(vec![(
                 OWN_UI_NODE_PIN.to_owned(),
-                stored_read(
-                    graph,
-                    own_ui_node_value_key(ui_graph.scene, ui_node.id),
-                    &value.label,
-                    &value.slot_type,
-                    &value.editing_spec,
-                ),
+                own_value(ui_graph, scenes, graph, index, ui_node, &value.label)?,
             )]),
             Vec::new(),
         ),
@@ -358,12 +354,14 @@ fn place_ui_node(
     Ok(warnings)
 }
 
-/// What `input`, of the graph scene `scene`, gives with nothing to feed it:
-/// its default, as a pin left unwired takes it - an image black, a value an
-/// entry of the value store of its own, at its default.
+/// What the Input UiNode at `index`, declaring `input`, gives with nothing
+/// to feed it, its graph shown on its own: an image black, a value the
+/// default set on it ([`own_value`]).
 fn input_default(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
     graph: &mut DataGraph,
-    scene: SceneId,
+    index: UiNodeIndex,
     ui_node: &UiNode,
     input: &InputDeclaration,
 ) -> Result<OutputPin<TypedAtConstruction>> {
@@ -371,38 +369,49 @@ fn input_default(
         let size = graph.render_size();
         return Ok(flat_color_image(graph, size, ColorValue::BLACK).into_output_pin());
     }
-    let metadata = input.editing_spec.as_ref().ok_or_else(|| {
-        user_error!("the input '{}' has no default value", input.label)
-            .fix("set its default in the Inspector")
-    })?;
-    Ok(stored_read(
-        graph,
-        own_ui_node_value_key(scene, ui_node.id),
-        &input.label,
-        &input.slot_type,
-        metadata,
-    ))
+    own_value(ui_graph, scenes, graph, index, ui_node, &input.label)
 }
 
-/// A read of the entry `key` of the value store, labelled `label`, of
-/// `slot_type`, at the default of `spec` until written: what a Value UiNode
-/// gives, which the app writes again whenever it is edited - never a
-/// constant, so editing it never recompiles - or an Input's default.
-fn stored_read(
+/// A read of the value set on the input [`OWN_VALUE_SLOT`] of the Value or
+/// Input UiNode at `index`, labelled `label`: an entry of the value store,
+/// which the app writes again whenever it is edited - never a constant, so
+/// editing it never recompiles - as an unwired input of any UiNode is read.
+/// A user error when a wire goes into it, which its placement refuses.
+fn own_value(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
     graph: &mut DataGraph,
-    key: ValueKey,
+    index: UiNodeIndex,
+    ui_node: &UiNode,
     label: &str,
-    slot_type: &SlotType,
-    spec: &ValueMetadata,
-) -> OutputPin<TypedAtConstruction> {
+) -> Result<OutputPin<TypedAtConstruction>> {
+    let interface = interface_of(&ui_node.kind, scenes)?;
+    let slot = interface
+        .input(OWN_VALUE_SLOT)
+        .internal_context("a Value or an Input of a value has an input holding it")?;
+    let wired: BTreeSet<&SlotId> = ui_graph
+        .connections
+        .iter()
+        .filter(|wire| wire.to == index)
+        .map(|wire| &wire.to_input.slot)
+        .collect();
+    interface.placement(|id| {
+        let contract = &interface.input(id.as_str())?.contract;
+        wired.contains(id).then(|| contract.slot_type())
+    })?;
     let declaration = EntryDeclaration {
-        data_type: DataType::Slot(slot_type.clone()),
+        data_type: DataType::Slot(slot.contract.slot_type()),
         label: label.to_owned(),
-        default: spec.default_value(),
-        editing_spec: spec.clone(),
+        default: slot
+            .default
+            .clone()
+            .internal_context("the input holding a value has a default")?,
     };
-    let read = DtnStoredReadDyn::new(key, declaration);
-    graph.add_node(read).into_output_pin()
+    let read = DtnStoredReadDyn::new(
+        own_ui_node_value_key(ui_graph.scene, ui_node.id),
+        declaration,
+    );
+    Ok(graph.add_node(read).into_output_pin())
 }
 
 /// What the Output UiNode at `index`, declaring `output`, gives: what is
@@ -2419,9 +2428,8 @@ void main() {
                 OutputDeclaration, ValueDeclaration, graph_interface,
             };
             use runtime::operations::TickRate;
-            use slots::prelude::{NumberMetadata, Value, ValueMetadata};
-            use slots::{BoundTypes, ClockRole, InheritedRole};
-            use std::hash::Hash;
+            use slots::prelude::Value;
+            use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole};
 
             const CHILD_ID: SceneId = SceneId::from_raw(30);
             const PREDICATE_ID: SceneId = SceneId::from_raw(31);
@@ -2433,7 +2441,7 @@ void main() {
                     id: super::id(id),
                     label: label.to_owned(),
                     slot_type: SlotType::single(TypeKind::Number),
-                    editing_spec: Some(ValueMetadata::Number(NumberMetadata::default())),
+                    editing_spec: EditingSpec::default(),
                 };
                 ui_node_of(UiNodeKind::Input(input), &format!("{label} input"))
             }
@@ -2573,14 +2581,11 @@ void main() {
                 assert_eq!(error.find::<NodeId>(), Some(&graph.nodes[1].id));
             }
 
-            fn number_value(label: &str, value: f64) -> UiNode {
+            fn number_value(label: &str) -> UiNode {
                 let value = ValueDeclaration {
                     label: label.to_owned(),
                     slot_type: SlotType::single(TypeKind::Number),
-                    editing_spec: ValueMetadata::Number(NumberMetadata {
-                        default: value,
-                        ..NumberMetadata::default()
-                    }),
+                    editing_spec: EditingSpec::default(),
                 };
                 ui_node_of(UiNodeKind::Value(value), &format!("{label} value"))
             }
@@ -2592,38 +2597,56 @@ void main() {
                 ui_node_of(UiNodeKind::InheritedInput(input), "time input")
             }
 
-            /// A Value UiNode is read through an entry of the value store,
-            /// declared at its value, and its value is not in what keys the
-            /// compile: editing it recompiles nothing.
+            /// A Value UiNode is read through the entry of the value store
+            /// of its input holding the value, as an unwired input is, at its
+            /// type's default until the app writes it: the value is in no
+            /// UiNode's kind, so editing it recompiles nothing.
             #[test]
-            fn a_value_is_read_through_an_entry_its_value_keying_nothing() {
-                let mut previewed = Previewed {
+            fn a_value_is_read_through_the_entry_of_its_own_input() {
+                let previewed = Previewed {
                     graph: UiGraph {
                         scene: GRAPH_ID,
-                        nodes: vec![
-                            number_value("speed", 0.7),
-                            ui_node(TAKES_NUMBER_ID, "takes"),
-                        ],
+                        nodes: vec![number_value("speed"), ui_node(TAKES_NUMBER_ID, "takes")],
                         connections: vec![from_input(0, 1, "x")],
                     },
                     shown: UiNodeIndex(1),
                 };
                 let module = compile_against(&previewed, &number_scenes()).unwrap();
                 let key = own_ui_node_value_key(GRAPH_ID, previewed.graph.nodes[0].id);
+                assert_eq!(
+                    key,
+                    ValueKey::UnwiredNodeInput {
+                        scene: GRAPH_ID,
+                        node: previewed.graph.nodes[0].id,
+                        slot: SlotPath::of_slot(crate::own_value_slot_id()),
+                    }
+                );
                 let reads = module.stored_reads().unwrap();
                 let read = reads.iter().find(|read| read.key == key).unwrap();
-                assert_eq!(read.declaration.default, Value::Number(NumberValue(0.7)));
+                assert_eq!(read.declaration.default, Value::Number(NumberValue(0.0)));
+            }
 
-                let key = |graph: &UiGraph| utils::session_hash_with(|hasher| graph.hash(hasher));
-                let before = key(&previewed.graph);
-                let UiNodeKind::Value(value) = &mut previewed.graph.nodes[0].kind else {
-                    panic!("the first UiNode is a Value");
+            /// No wire feeds a Value's value: a document holding one anyway
+            /// (a peer's merge, a script) does not build.
+            #[test]
+            fn a_wire_into_a_value_s_own_input_is_an_error() {
+                let previewed = Previewed {
+                    graph: UiGraph {
+                        scene: GRAPH_ID,
+                        nodes: vec![
+                            number_value("speed"),
+                            number_value("into"),
+                            ui_node(TAKES_NUMBER_ID, "takes"),
+                        ],
+                        connections: vec![
+                            connection(0, OWN_UI_NODE_PIN, 1, crate::OWN_VALUE_SLOT),
+                            from_input(1, 2, "x"),
+                        ],
+                    },
+                    shown: UiNodeIndex(2),
                 };
-                value.editing_spec = ValueMetadata::Number(NumberMetadata {
-                    default: 0.2,
-                    ..NumberMetadata::default()
-                });
-                assert_eq!(key(&previewed.graph), before);
+                let error = compile_against(&previewed, &number_scenes()).unwrap_err();
+                assert_eq!(error.kind(), utils::ErrorKind::User);
             }
 
             /// Reads the time the graph is called with, which it gives as
@@ -2760,7 +2783,7 @@ void main() {
                 let now = ValueDeclaration {
                     label: "now".to_owned(),
                     slot_type: SlotType::single(TypeKind::TimePoint),
-                    editing_spec: ValueMetadata::TimePoint(Default::default()),
+                    editing_spec: EditingSpec::default(),
                 };
                 let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
                 let parent = UiGraph {

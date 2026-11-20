@@ -1,6 +1,6 @@
 use crate::{
     AlphaRemoval, Domain, InputSlotContract, KindStep, Offer, OptionId, OutputSlotContract, Shape,
-    SimpleType, SlotType, TypeKind,
+    SimpleType, SlotType, TypeKind, Wiring,
 };
 use serde::{Deserialize, Serialize};
 use utils::{Error, user_error};
@@ -52,13 +52,14 @@ pub struct PlugEnd<'a> {
     pub options: &'a [OptionId],
 }
 
-/// The end a wire goes into: what it declares of the values it takes, and
-/// how it loses alpha (`Accepts::alpha_removal`), the default alpha step of
-/// a wire into it.
+/// The end a wire goes into: what it declares of the values it takes, how
+/// it loses alpha (`Accepts::alpha_removal`), the default alpha step of a
+/// wire into it, and whether a wire may feed it at all.
 #[derive(Clone, Copy, Debug)]
 pub struct PlugTo<'a> {
     pub end: PlugEnd<'a>,
     pub alpha_removal: AlphaRemoval,
+    pub wiring: Wiring,
 }
 
 impl<'a> PlugEnd<'a> {
@@ -91,14 +92,19 @@ impl<'a> PlugTo<'a> {
         Self {
             end: PlugEnd::new(slot_type),
             alpha_removal: AlphaRemoval::default(),
+            wiring: Wiring::Pin,
         }
     }
 
     /// An input of `slot_type` (its type where it is placed), with what
     /// `contract` declares of its values when known.
     pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
+        let wiring = contract.map_or(Wiring::Pin, |contract| contract.wiring);
         let Some(simple) = contract.and_then(InputSlotContract::simple) else {
-            return Self::new(slot_type);
+            return Self {
+                wiring,
+                ..Self::new(slot_type)
+            };
         };
         Self {
             end: PlugEnd {
@@ -107,6 +113,7 @@ impl<'a> PlugTo<'a> {
                 options: &simple.options,
             },
             alpha_removal: simple.accepts.alpha_removal(),
+            wiring,
         }
     }
 }
@@ -129,6 +136,10 @@ impl QuickFix {
 
 /// What plugging `from` into `to` takes.
 pub fn plug(from: PlugEnd<'_>, to: PlugTo<'_>) -> Plug {
+    // No wire feeds it, whatever it carries.
+    if !to.wiring.is_pin() {
+        return Plug::Refused(vec![]);
+    }
     let (SlotType::Simple(from_type), SlotType::Simple(to_type)) =
         (from.slot_type, to.end.slot_type)
     else {
@@ -287,6 +298,23 @@ mod tests {
 
     fn plugged(from: TypeKind, to: TypeKind) -> Plug {
         plug(PlugEnd::new(&single(from)), PlugTo::new(&single(to)))
+    }
+
+    /// A Value's value takes no wire, even of its own type.
+    #[test]
+    fn nothing_plugs_into_an_input_no_wire_feeds() {
+        let number = single(TypeKind::Number);
+        let contract = InputSlotContract::new(
+            crate::SlotId::new("value").unwrap(),
+            SimpleType::single(TypeKind::Number),
+            crate::Accepts::only(crate::Encoding::Number(crate::FloatWidth::F64)),
+        )
+        .inspector_only();
+        let plugged = plug(
+            PlugEnd::new(&number),
+            PlugTo::of_input(&number, Some(&contract)),
+        );
+        assert_eq!(plugged, Plug::Refused(vec![]));
     }
 
     fn allowed(plug: Plug) -> Offer {

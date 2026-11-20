@@ -18,7 +18,6 @@ pub(in crate::command) mod reset_wire_conversion;
 pub(in crate::command) mod set_editing_spec;
 pub(in crate::command) mod set_label;
 pub(in crate::command) mod set_pin_value;
-pub(in crate::command) mod set_value;
 pub(in crate::command) mod set_wire_conversion;
 pub(in crate::command) mod splice_node_into_wire;
 pub(in crate::command) mod split_pin;
@@ -43,7 +42,6 @@ pub use reset_wire_conversion::ResetWireConversion;
 pub use set_editing_spec::SetEditingSpec;
 pub use set_label::SetLabel;
 pub use set_pin_value::SetPinValue;
-pub use set_value::SetValue;
 pub use set_wire_conversion::SetWireConversion;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 pub use split_pin::SplitPin;
@@ -52,7 +50,7 @@ use super::require_nodes;
 use crate::command::{Availability, CommandContext};
 use crate::document::{Document, Edit, NodeId, UiNodeKind};
 use egui_noodle::Wire;
-use slots::prelude::ValueMetadata;
+use slots::EditingSpec;
 use slots::{Side, SlotId, SlotPath, SlotType};
 use std::collections::BTreeSet;
 use utils::OptionExt;
@@ -259,7 +257,7 @@ fn convert_node(
 pub(in crate::command) fn available_editing_spec<'a>(
     ctx: &'a CommandContext,
     node: NodeId,
-) -> Result<(NodeId, &'a ValueMetadata), Availability> {
+) -> Result<(NodeId, &'a EditingSpec), Availability> {
     let (id, kind) = available_node(ctx, Some(node))?;
     kind.editing_spec()
         .map(|spec| (id, spec))

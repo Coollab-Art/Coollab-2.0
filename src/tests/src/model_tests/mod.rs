@@ -30,6 +30,7 @@ use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::forward_unwired_value_inputs;
 use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
+use slots::prelude::{Value, Vector3Value, glam};
 use std::path::Path;
 
 pub fn tests() -> Result<Vec<TestDef>> {
@@ -77,20 +78,14 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
         let radius = size.length() * 1.5;
 
         // Orbit distance scales with the model size (min 1.0 to avoid clipping on tiny models)
-        scene.orbit.metadata = Some(slots::prelude::ValueMetadata::Vector3(
-            slots::prelude::Vector3Metadata {
-                default: slots::prelude::glam::DVec3::new(radius.max(1.0).into(), 0.0, 90.0),
-                ..Default::default()
-            },
-        ));
+        scene.orbit.default = Some(Value::Vector3(Vector3Value(glam::DVec3::new(
+            radius.max(1.0).into(),
+            0.0,
+            90.0,
+        ))));
 
         // Point the camera at the bounding box center
-        scene.target.metadata = Some(slots::prelude::ValueMetadata::Vector3(
-            slots::prelude::Vector3Metadata {
-                default: center.into(),
-                ..Default::default()
-            },
-        ));
+        scene.target.default = Some(Value::Vector3(Vector3Value(center.into())));
     }
 
     scene.render_size.connect(render_size);

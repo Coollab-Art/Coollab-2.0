@@ -15,7 +15,7 @@ use glsl_utils::logical_override;
 use runtime::operations::prelude::*;
 use scene_format::FileOnDisk;
 use slots::prelude::*;
-use slots::{Accepts, ChannelRole, Encoding, FloatWidth, IntWidth};
+use slots::{Accepts, ChannelRole, EditingSpec, Encoding, FloatWidth, IntWidth};
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -296,29 +296,42 @@ fn add_value_input(
     uniform_block.add_field(encoding, &ubo_field_name, producer, None)
 }
 
-/// Errors on a malformed `long` (no VALUES, or VALUES/LABELS lengths disagree).
-/// Image/audio variants are handled as texture-producing DataNodes elsewhere and must not reach
-/// here (the caller filters them out).
-pub(super) fn value_metadata_of_input_type(input_type: &isf::InputType) -> Result<ValueMetadata> {
+/// What an ISF value input declares: its `DEFAULT`, its `IDENTITY`, and how
+/// it is edited - its `MIN` and `MAX` a soft range, not a domain (the spec
+/// lets a host send a value outside them), a `long`'s VALUES and LABELS a
+/// dropdown. Errors on a malformed `long` (no VALUES, or VALUES/LABELS
+/// lengths disagree). Image/audio variants are handled as texture-producing
+/// DataNodes elsewhere and must not reach here (the caller filters them out).
+pub(super) fn value_input_of_type(
+    input_type: &isf::InputType,
+) -> Result<(Value, Option<Value>, EditingSpec)> {
     let color = |[r, g, b, a]: [f64; 4]| ColorValue::new(r as f32, g as f32, b as f32, a as f32);
+    let ranged = |min: Option<f64>, max: Option<f64>| match (min, max) {
+        (Some(min), Some(max)) => EditingSpec::ranged(min, max),
+        // A range needs both its ends: one declared alone is left out.
+        _ => EditingSpec::default(),
+    };
     Ok(match input_type {
         isf::InputType::Float {
             DEFAULT,
             IDENTITY,
             MIN,
             MAX,
-        } => ValueMetadata::Number(NumberMetadata {
-            default: DEFAULT.unwrap_or(NumberMetadata::default().default),
-            identity: *IDENTITY,
-            min: *MIN,
-            max: *MAX,
-            ..Default::default()
-        }),
-        isf::InputType::Bool { DEFAULT, IDENTITY } => ValueMetadata::Bool(BoolMetadata {
-            default: DEFAULT.unwrap_or(BoolMetadata::default().default),
-            identity: *IDENTITY,
-        }),
-        isf::InputType::Event {} => ValueMetadata::Event(EventMetadata {}),
+        } => (
+            Value::Number(NumberValue(DEFAULT.unwrap_or(0.0))),
+            IDENTITY.map(|identity| Value::Number(NumberValue(identity))),
+            ranged(*MIN, *MAX),
+        ),
+        isf::InputType::Bool { DEFAULT, IDENTITY } => (
+            Value::Bool(BoolValue(DEFAULT.unwrap_or(false))),
+            IDENTITY.map(|identity| Value::Bool(BoolValue(identity))),
+            EditingSpec::default(),
+        ),
+        isf::InputType::Event {} => (
+            Value::Event(EventValue::default()),
+            None,
+            EditingSpec::default(),
+        ),
         isf::InputType::Long {
             DEFAULT,
             IDENTITY,
@@ -350,39 +363,40 @@ pub(super) fn value_metadata_of_input_type(input_type: &isf::InputType) -> Resul
                 Some(as_int) => EnumValue::from_int(*as_int, &options),
                 None => EnumValue::from_option(&options[0]), // VALUES is non-empty (checked above)
             };
-            let identity = IDENTITY.map(|as_int| EnumValue::from_int(as_int, &options));
-            ValueMetadata::Enum(EnumMetadata {
-                default,
+            let identity =
+                IDENTITY.map(|as_int| Value::Enum(EnumValue::from_int(as_int, &options)));
+            (
+                Value::Enum(default),
                 identity,
-                options,
-            })
+                EditingSpec::of_options(options),
+            )
         }
-        isf::InputType::Color { DEFAULT, IDENTITY } => ValueMetadata::Color(ColorMetadata {
-            default: DEFAULT
-                .map(color)
-                .unwrap_or(ColorMetadata::default().default),
-            identity: IDENTITY.map(color),
-        }),
+        isf::InputType::Color { DEFAULT, IDENTITY } => (
+            Value::Color(DEFAULT.map(color).unwrap_or(ColorValue::BLACK)),
+            IDENTITY.map(|identity| Value::Color(color(identity))),
+            EditingSpec::default(),
+        ),
         isf::InputType::Point2D {
             DEFAULT,
             IDENTITY,
             MIN,
             MAX,
-        } => ValueMetadata::Vector2(Vector2Metadata {
-            default: DEFAULT
-                .map(glam::DVec2::from)
-                .unwrap_or(Vector2Metadata::default().default),
-            identity: IDENTITY.map(glam::DVec2::from),
-            min: MIN.map(glam::DVec2::from),
-            max: MAX.map(glam::DVec2::from),
-        }),
+        } => (
+            Value::Vector2(Vector2Value(
+                DEFAULT.map(glam::DVec2::from).unwrap_or(glam::DVec2::ZERO),
+            )),
+            IDENTITY.map(|identity| Value::Vector2(Vector2Value(glam::DVec2::from(identity)))),
+            // One range for both components, spanning both: an editing
+            // spec's soft range applies to each.
+            ranged(MIN.map(|[x, y]| x.min(y)), MAX.map(|[x, y]| x.max(y))),
+        ),
         isf::InputType::Image {}
         | isf::InputType::Audio { .. }
         | isf::InputType::AudioFFT { .. } => {
             // Handled as texture-producing DataNodes, not value input ports - the caller filters
             // these out before calling here.
             return Err(internal_error!(
-                "value_metadata_of_input_type called with an image/audio input"
+                "value_input_of_type called with an image/audio input"
             ));
         }
     })

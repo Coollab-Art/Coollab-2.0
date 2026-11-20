@@ -117,11 +117,24 @@ impl GraphSource {
         else {
             return WirePlug::Unknown;
         };
-        let (Some(output), Some(input)) = (
-            producer.output_pin(from.output),
-            consumer.input_pin(to.input),
-        ) else {
+        let Some(output) = producer.output_pin(from.output) else {
             return WirePlug::Unknown;
+        };
+        let Some(input) = consumer.input_pin(to.input) else {
+            // An input no wire feeds draws no pin: its placement with the
+            // wire refuses it, as the compile's does.
+            let refused = consumer.scene_input(to.input).and_then(|slot| {
+                to_interface
+                    .placement(|id| (*id == slot.contract.id).then(|| output.slot_type.clone()))
+                    .err()
+            });
+            return match refused {
+                Some(error) => WirePlug::Refused {
+                    error,
+                    fixes: Vec::new(),
+                },
+                None => WirePlug::Unknown,
+            };
         };
         let wired_whole = input.path.member.is_root();
         let placement = to_interface.placement(|slot| {

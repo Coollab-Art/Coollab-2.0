@@ -7,7 +7,7 @@ Tables as scenes, columns as keyed data: built in `256-Tables as Scenes.md`; an 
 ## Open
 
 - A split output keeps its own pin above its members (the plan said the members replace it), and recomposing deletes the members' wires rather than hiding them: the user decides.
-- No value can be typed on a member pin: an unwired value member stays at its default (`TODO(Slots)` in `ui_graph`'s `compose`), since a member has no editing spec. A table column has none either (`TODO(Tables)`: `ValueMetadata` is neither `Eq` nor `Hash`, which a scene source must be).
+- No value can be typed on a member pin: an unwired value member stays at its default (`TODO(Slots)` in `ui_graph`'s `compose`), since a member has no editing spec. A table column has none either (`TODO(Tables)` on `ColumnDeclaration`).
 - One pin per output on a scene node, so a scene with several outputs can be placed (the root still needs one output).
 - A `Vector3` column cannot be bound to a shader yet: it waits for a padded element type (`TODO(Slots)` in `buffer_data`). A `Vector2` column converts to `vec2<f32>` on upload (`graph/table/discs_sized_per_row`).
 - A merged `position` column is a `Vector2` / `Vector3` playing the position role, not the `Position2D` / `Position3D` once decided: a `Position*` encoding carries a unit (pixels or meters) a CSV does not say, and its buffers would need element types of their own. Keep it, or pick a unit?

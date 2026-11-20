@@ -6,7 +6,8 @@ use crate::ir::{DtnConstant, DtnFlatColorImage, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::roles::{forwarded_role_inputs, role_input};
 use runtime::operations::prelude::*;
-use slots::prelude::{ColorValue, NumberMetadata, ValueMetadata};
+use slots::EditingSpec;
+use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{ClockRole, InheritedRole};
 use utils::{OptionExt, Result};
 
@@ -122,18 +123,13 @@ impl DtnSwitcher {
     /// as with any pin a DataNode builds rather than declares.
     pub fn set_transition(&mut self, transition: Option<Box<dyn ErasedDataNode>>) {
         self.transition_duration = transition.is_some().then(|| {
-            // Its own metadata rather than `NumberMetadata::default()`, whose
-            // zero would make every switch an instant cut and the transition
-            // dead on arrival for anyone who just picks one.
+            // Its own default rather than a number's, whose zero would make
+            // every switch an instant cut and the transition dead on arrival
+            // for anyone who just picks one.
             InputPin::new("transition_duration")
                 .with_description("In seconds")
-                .with_metadata(ValueMetadata::Number(NumberMetadata {
-                    default: 0.5,
-                    identity: None,
-                    min: Some(0.0),
-                    max: Some(10.0),
-                    steps: None,
-                }))
+                .with_default(Value::Number(NumberValue(0.5)))
+                .with_editing_spec(EditingSpec::ranged(0.0, 10.0))
         });
         self.transition = transition.map(|transition| {
             Callee::body(

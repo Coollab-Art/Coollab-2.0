@@ -39,9 +39,13 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
             fn data_type_of(_: &()) -> ::runtime::operations::prelude::DataType {
                 ::runtime::operations::prelude::DataType::ENUM
             }
-            fn default_metadata(_: &()) -> ::core::option::Option<::slots::prelude::ValueMetadata> {
-                <#name as ::slots::prelude::EnumValueBridge>::dropdown_metadata()
-                    .map(::slots::prelude::ValueMetadata::Enum)
+            fn editable_default(
+                _: &(),
+            ) -> ::core::option::Option<(::slots::prelude::Value, ::slots::EditingSpec)> {
+                ::core::option::Option::Some((
+                    <#name as ::slots::prelude::EnumValueBridge>::default_value()?,
+                    <#name as ::slots::prelude::EnumValueBridge>::editing_spec(),
+                ))
             }
         }
 

@@ -18,7 +18,7 @@ pub trait TypedValue: Send + Sync {
 }
 
 macro_rules! impl_typed_value {
-    ($($variant:ident => $value:ty, $meta:ty;)*) => { pastey::paste! {
+    ($($variant:ident => $value:ty;)*) => { pastey::paste! {
         $(
             impl TypedValue for $value {
                 type DataType = super::pin::[<Dty $variant>];

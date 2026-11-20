@@ -67,7 +67,6 @@ pub fn test_from_stored_value() -> Result<Box<dyn ErasedDataNode>> {
         key,
         "image path".to_owned(),
         Value::Path(PathValue::new(horizontal_pattern())),
-        ValueMetadata::Path(PathMetadata::default()),
     ));
 
     let load_image = {

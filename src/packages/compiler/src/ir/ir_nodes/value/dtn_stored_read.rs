@@ -4,7 +4,7 @@ use crate::pin::{OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
 use runtime::{EntryDeclaration, StoredRead, ValueKey};
-use slots::prelude::{Value, ValueMetadata};
+use slots::prelude::Value;
 use std::marker::PhantomData;
 
 /// The erased `StoredRead` payload stored in the graph: a read of the
@@ -69,14 +69,12 @@ pub struct DtnStoredRead<T: WithDataType> {
 }
 
 impl<T: WithDataType> DtnStoredRead<T> {
-    /// A read of `key`, labelled `label`, edited as `editing_spec` says, at
-    /// `default` until written.
-    pub fn new(key: ValueKey, label: String, default: Value, editing_spec: ValueMetadata) -> Self {
+    /// A read of `key`, labelled `label`, at `default` until written.
+    pub fn new(key: ValueKey, label: String, default: Value) -> Self {
         let declaration = EntryDeclaration {
             data_type: T::data_type(),
             label,
             default,
-            editing_spec,
         };
         Self {
             read: DtnStoredReadDyn::new(key, declaration).read,

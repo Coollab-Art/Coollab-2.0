@@ -5,11 +5,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct DurationValue(pub i64);
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
-pub struct DurationMetadata {
-    pub default: i64,
-}
-
 impl DurationValue {
     pub fn from_seconds_f64(seconds: f64) -> Self {
         Self(nanoseconds_of_seconds(seconds))
@@ -22,11 +17,5 @@ impl DurationValue {
 
     pub fn in_seconds_f64(&self) -> f64 {
         seconds_of_nanoseconds(self.0)
-    }
-}
-
-impl DurationMetadata {
-    pub fn default_value(&self) -> DurationValue {
-        DurationValue(self.default)
     }
 }

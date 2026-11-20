@@ -18,7 +18,7 @@ use crate::operations::Module;
 use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
 use slots::SlotPath;
-use slots::prelude::{Value, ValueMetadata, ValueRef};
+use slots::prelude::Value;
 use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use utils::{Result, internal_error};
@@ -86,25 +86,22 @@ pub enum Origin {
     Test,
 }
 
-/// What an entry is: the type of the values it holds, its label, the value
-/// it holds until written, and how a UI edits it.
+/// What an entry is: the type of the values it holds, its label and the
+/// value it holds until written. Not how a UI edits it: the Player reads a
+/// store, and edits nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntryDeclaration {
     pub data_type: DataType,
     pub label: String,
     pub default: Value,
-    // TODO(Slots) `EditingSpec` replaces it, which holds no default of its
-    // own (step 7 of the slots plan): until then, its default is `default`.
-    pub editing_spec: ValueMetadata,
 }
 
 impl EntryDeclaration {
-    /// Whether the entry may hold `value`: one of the kind its editing spec
-    /// edits.
-    // TODO(Slots) `SlotType::accepts`, once the declaration holds the slot's
-    // type rather than its editing spec's kind.
+    /// Whether the entry may hold `value`: one of the kind of its default.
+    // TODO(Slots) `SlotType::accepts`, which would also tell a colour with
+    // alpha from one without.
     pub fn accepts(&self, value: &Value) -> bool {
-        self.editing_spec.variant_name() == ValueRef::from(value).variant_name()
+        self.default.variant_name() == value.variant_name()
     }
 }
 
@@ -199,8 +196,8 @@ impl ValueStore {
         if !entry.declaration.accepts(&value) {
             return Err(internal_error!(
                 "the value {key} takes a {}, not a {}",
-                entry.declaration.editing_spec.variant_name(),
-                ValueRef::from(&value).variant_name()
+                entry.declaration.default.variant_name(),
+                value.variant_name()
             ));
         }
         self.queued.push(Write {
@@ -306,7 +303,7 @@ mod tests {
     use super::*;
     use crate::operations::prelude::*;
     use slots::SlotId;
-    use slots::prelude::{NumberMetadata, NumberValue, TextMetadata, TextValue};
+    use slots::prelude::{NumberValue, TextValue};
 
     fn key(slot: &str) -> ValueKey {
         ValueKey::UnwiredNodeInput {
@@ -322,13 +319,11 @@ mod tests {
 
     /// A store declaring the number `amount`, at 0.
     fn store() -> ValueStore {
-        seeded_with(ValueMetadata::Number(NumberMetadata::default()))
+        seeded_with(number(0.0))
     }
 
-    /// A store declaring `amount`, edited as `editing_spec` says, at its
-    /// default.
-    fn seeded_with(editing_spec: ValueMetadata) -> ValueStore {
-        let default = editing_spec.default_value();
+    /// A store declaring `amount`, at `default`.
+    fn seeded_with(default: Value) -> ValueStore {
         let entry = Function {
             stored_reads: vec![StoredRead {
                 key: key("amount"),
@@ -336,7 +331,6 @@ mod tests {
                     data_type: DataType::of_value(&default),
                     label: "Amount".to_owned(),
                     default,
-                    editing_spec,
                 },
             }],
             ..Function::default()
@@ -448,10 +442,7 @@ mod tests {
         assert_eq!(next.value(&key("amount")), Some(&number(0.5)));
 
         // Never written: the new declaration's default wins.
-        let mut redefaulted = seeded_with(ValueMetadata::Number(NumberMetadata {
-            default: 0.25,
-            ..NumberMetadata::default()
-        }));
+        let mut redefaulted = seeded_with(number(0.25));
         redefaulted.take_values_from(store());
         assert_eq!(redefaulted.value(&key("amount")), Some(&number(0.25)));
 
@@ -460,7 +451,7 @@ mod tests {
         previous
             .set(key("amount"), number(0.5), Origin::Test)
             .unwrap();
-        let mut retyped = seeded_with(ValueMetadata::Text(TextMetadata::default()));
+        let mut retyped = seeded_with(Value::Text(TextValue(String::new())));
         retyped.take_values_from(previous);
         assert!(matches!(
             retyped.value(&key("amount")),

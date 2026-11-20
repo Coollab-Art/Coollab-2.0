@@ -4,10 +4,12 @@ use crate::command::{
 };
 use crate::document::{Document, NodeId, UiNode, UiNodeKind};
 use crate::node_graph::NodeGraphState;
+use coollab_formats::own_value_slot_id;
 use egui_noodle::Node;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use slots::SlotPath;
 use utils::Result;
 
 /// The whole document as JSON: every node with its id, the scene it places
@@ -76,17 +78,24 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
 }
 
 fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
+    // A Value's value, an Input's default: the value set on its own input.
+    let own_value = || {
+        node.payload
+            .authored_value(&SlotPath::of_slot(own_value_slot_id()))
+            .map(|(value, _)| value.into_owned())
+    };
     let payload = match node.payload.kind() {
         UiNodeKind::Scene(node) => json!({ "scene": node.scene }),
         UiNodeKind::Input(input) => json!({
             "input": input.id,
             "label": input.label,
+            "default": own_value(),
             "editing_spec": input.editing_spec,
         }),
         UiNodeKind::InheritedInput(input) => json!({ "inherited_input": input.role }),
         UiNodeKind::Output(output) => json!({ "output": output.id, "label": output.label }),
         UiNodeKind::Value(value) => json!({
-            "value": value.editing_spec.default_value(),
+            "value": own_value(),
             "label": value.label,
             "editing_spec": value.editing_spec,
         }),

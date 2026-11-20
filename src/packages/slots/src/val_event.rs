@@ -43,15 +43,6 @@ impl EventValue {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
-pub struct EventMetadata {}
-
-impl EventMetadata {
-    pub fn default_value(&self) -> EventValue {
-        EventValue::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

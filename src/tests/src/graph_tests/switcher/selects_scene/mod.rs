@@ -10,6 +10,7 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::DtyInteger;
+use slots::EditingSpec;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -18,9 +19,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut switcher = DtnSwitcher::new();
     switcher
         .active_scene
-        .connect(graph.add_parameter_with_metadata::<DtyInteger>(
+        .connect(graph.add_parameter_with_default::<DtyInteger>(
             "active_scene",
-            ValueMetadata::Integer(IntegerMetadata::default()),
+            Value::Integer(IntegerValue(0)),
+            EditingSpec::default(),
         ));
     for color in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),

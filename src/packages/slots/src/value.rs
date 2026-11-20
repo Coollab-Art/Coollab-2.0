@@ -2,7 +2,9 @@
 // integer - see `162-Value Widths and Shader Types.md`. A shader's 32-bit
 // encodings are an `Encoding`, not a `Value`.
 // See `53-Variable System Refactor.md`, `58-MIDI Controller.md` and `85-IrGraph and OpList.md`
-use utils::{Error, Result, internal_error, user_error};
+use crate::TypeKind;
+use utils::Result;
+use utils::{Error, user_error};
 
 use crate::val_angle::*;
 use crate::val_bool::*;
@@ -46,71 +48,60 @@ use serde::{Deserialize, Serialize};
 use std::hash::{Hash, Hasher};
 
 /// Single source of truth for the value variant list. Invokes `$callback` with
-/// `Variant => ValueType, MetadataType;` for every value type, so the parallel
-/// projections (`Value`, `ValueMetadata`, `ValueWithMetadata`, `ValueRef`,
-/// `ValueMutRef`) and their conversions stay in sync. Adding a value type is a
-/// one-line edit here. See `85-IrGraph and OpList.md`.
+/// `Variant => ValueType;` for every value type, so the parallel projections
+/// (`Value`, `ValueRef`, `ValueMutRef`) and their conversions stay in sync.
+/// Adding a value type is a one-line edit here. See `85-IrGraph and OpList.md`.
 #[macro_export]
 macro_rules! for_each_value_variant {
     ($callback:ident) => {
         $callback! {
-            Number => NumberValue, NumberMetadata;
-            Integer => IntegerValue, IntegerMetadata;
-            Enum => EnumValue, EnumMetadata;
-            Bool => BoolValue, BoolMetadata;
-            Event => EventValue, EventMetadata;
-            Vector2 => Vector2Value, Vector2Metadata;
-            Vector3 => Vector3Value, Vector3Metadata;
-            Vector4 => Vector4Value, Vector4Metadata;
-            IntVector2 => IntVector2Value, IntVector2Metadata;
-            IntVector3 => IntVector3Value, IntVector3Metadata;
-            IntVector4 => IntVector4Value, IntVector4Metadata;
-            Matrix3 => Matrix3Value, Matrix3Metadata;
-            Matrix4 => Matrix4Value, Matrix4Metadata;
-            Color => ColorValue, ColorMetadata;
-            Date => DateValue, DateMetadata;
-            Text => TextValue, TextMetadata;
-            RichText => RichTextValue, RichTextMetadata;
-            Path => PathValue, PathMetadata;
-            ImageSize => ImageSizeValue, ImageSizeMetadata;
-            ImageEncoding => ImageEncodingValue, ImageEncodingMetadata;
-            Angle => AngleValue, AngleMetadata;
-            Depth => DepthValue, DepthMetadata;
-            Direction2D => Direction2DValue, Direction2DMetadata;
-            Direction3D => Direction3DValue, Direction3DMetadata;
-            Displacement2D => Displacement2DValue, Displacement2DMetadata;
-            Duration => DurationValue, DurationMetadata;
-            Frequency => FrequencyValue, FrequencyMetadata;
-            Length => LengthValue, LengthMetadata;
-            Normalized => NormalizedValue, NormalizedMetadata;
-            Phase => PhaseValue, PhaseMetadata;
-            Position2D => Position2DValue, Position2DMetadata;
-            Position3D => Position3DValue, Position3DMetadata;
-            RelativeDepth => RelativeDepthValue, RelativeDepthMetadata;
-            Rotation2D => Rotation2DValue, Rotation2DMetadata;
-            SdrColor => SdrColorValue, SdrColorMetadata;
-            SignedNormalized => SignedNormalizedValue, SignedNormalizedMetadata;
-            Size2D => Size2DValue, Size2DMetadata;
-            TimePoint => TimePointValue, TimePointMetadata;
+            Number => NumberValue;
+            Integer => IntegerValue;
+            Enum => EnumValue;
+            Bool => BoolValue;
+            Event => EventValue;
+            Vector2 => Vector2Value;
+            Vector3 => Vector3Value;
+            Vector4 => Vector4Value;
+            IntVector2 => IntVector2Value;
+            IntVector3 => IntVector3Value;
+            IntVector4 => IntVector4Value;
+            Matrix3 => Matrix3Value;
+            Matrix4 => Matrix4Value;
+            Color => ColorValue;
+            Date => DateValue;
+            Text => TextValue;
+            RichText => RichTextValue;
+            Path => PathValue;
+            ImageSize => ImageSizeValue;
+            ImageEncoding => ImageEncodingValue;
+            Angle => AngleValue;
+            Depth => DepthValue;
+            Direction2D => Direction2DValue;
+            Direction3D => Direction3DValue;
+            Displacement2D => Displacement2DValue;
+            Duration => DurationValue;
+            Frequency => FrequencyValue;
+            Length => LengthValue;
+            Normalized => NormalizedValue;
+            Phase => PhaseValue;
+            Position2D => Position2DValue;
+            Position3D => Position3DValue;
+            RelativeDepth => RelativeDepthValue;
+            Rotation2D => Rotation2DValue;
+            SdrColor => SdrColorValue;
+            SignedNormalized => SignedNormalizedValue;
+            Size2D => Size2DValue;
+            TimePoint => TimePointValue;
         }
     };
 }
 
 macro_rules! define_value_types {
-    ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
-        pub enum ValueWithMetadata {
-            $($variant($value, $meta),)*
-        }
-
+    ($($variant:ident => $value:ty;)*) => {
         #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema)]
         pub enum Value {
             $($variant($value),)*
-        }
-
-        #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, schemars::JsonSchema)]
-        pub enum ValueMetadata {
-            $($variant($meta),)*
         }
 
         pub enum ValueRef<'a> {
@@ -153,78 +144,67 @@ macro_rules! define_value_types {
                 }
             }
         }
-
-        impl ValueWithMetadata {
-            pub fn value(&self) -> ValueRef<'_> {
-                match self {
-                    $(Self::$variant(value, _) => ValueRef::$variant(value),)*
-                }
-            }
-
-            /// The owned value, dropping the metadata.
-            pub fn to_value(&self) -> Value {
-                match self {
-                    $(Self::$variant(value, _) => Value::$variant(value.clone()),)*
-                }
-            }
-
-            /// Its value and its metadata, apart.
-            pub fn into_parts(self) -> (Value, ValueMetadata) {
-                match self {
-                    $(Self::$variant(value, meta) => (Value::$variant(value), ValueMetadata::$variant(meta)),)*
-                }
-            }
-
-            pub fn value_mut(&mut self) -> ValueMutRef<'_> {
-                match self {
-                    $(Self::$variant(value, _) => ValueMutRef::$variant(value),)*
-                }
-            }
-
-            /// Keeps the existing metadata intact. Errors when the new value's
-            /// variant isn't the current one.
-            pub fn set_value(&mut self, new_value: &Value) -> Result<()> {
-                match (self, new_value) {
-                    $((Self::$variant(value, _), Value::$variant(new)) => *value = new.clone(),)*
-                    (current, new) => {
-                        return Err(internal_error!(
-                            "cannot set a {} value on a {} variable",
-                            ValueRef::from(new).variant_name(),
-                            current.value().variant_name()
-                        ));
-                    }
-                }
-                Ok(())
-            }
-        }
-
-        impl ValueMetadata {
-            /// The variant's name (`"Vector2"`, `"TimePoint"`, ...), for error messages.
-            pub fn variant_name(&self) -> &'static str {
-                match self {
-                    $(ValueMetadata::$variant(..) => stringify!($variant),)*
-                }
-            }
-
-            /// The value this metadata declares as its default - the initial
-            /// value for anything driven by this metadata (e.g. a fresh variable).
-            pub fn default_value(&self) -> Value {
-                match self {
-                    $(Self::$variant(meta) => Value::$variant(meta.default_value()),)*
-                }
-            }
-
-            /// This metadata paired with its own default as the current value.
-            pub fn with_default_value(&self) -> ValueWithMetadata {
-                match self {
-                    $(Self::$variant(meta) => ValueWithMetadata::$variant(meta.default_value(), meta.clone()),)*
-                }
-            }
-        }
     };
 }
 
 for_each_value_variant!(define_value_types);
+
+impl Value {
+    /// The variant's name (`"Vector2"`, `"TimePoint"`, ...), for error messages.
+    pub fn variant_name(&self) -> &'static str {
+        ValueRef::from(self).variant_name()
+    }
+
+    /// What a value of `kind` starts at when nothing says otherwise: zero,
+    /// black, the identity matrix, a Full HD image size... `None` for an
+    /// Enum, whose options are its slot's, not its kind's.
+    pub fn default_of_kind(kind: TypeKind) -> Option<Value> {
+        Some(match kind {
+            TypeKind::Number => Value::Number(NumberValue(0.0)),
+            TypeKind::Integer => Value::Integer(IntegerValue(0)),
+            TypeKind::Enum => return None,
+            TypeKind::Bool => Value::Bool(BoolValue(false)),
+            TypeKind::Event => Value::Event(EventValue::default()),
+            TypeKind::Vector2 => Value::Vector2(Vector2Value(glam::DVec2::ZERO)),
+            TypeKind::Vector3 => Value::Vector3(Vector3Value(glam::DVec3::ZERO)),
+            TypeKind::Vector4 => Value::Vector4(Vector4Value(glam::DVec4::ZERO)),
+            TypeKind::IntVector2 => Value::IntVector2(IntVector2Value(glam::I64Vec2::ZERO)),
+            TypeKind::IntVector3 => Value::IntVector3(IntVector3Value(glam::I64Vec3::ZERO)),
+            TypeKind::IntVector4 => Value::IntVector4(IntVector4Value(glam::I64Vec4::ZERO)),
+            TypeKind::Matrix3 => Value::Matrix3(Matrix3Value(glam::DMat3::IDENTITY)),
+            TypeKind::Matrix4 => Value::Matrix4(Matrix4Value(glam::DMat4::IDENTITY)),
+            TypeKind::Color => Value::Color(ColorValue::BLACK),
+            TypeKind::Date => Value::Date(DateValue::ZERO),
+            TypeKind::Text => Value::Text(TextValue(String::new())),
+            TypeKind::RichText => Value::RichText(RichTextValue::default()),
+            TypeKind::Path => Value::Path(PathValue::new(std::path::PathBuf::new())),
+            TypeKind::ImageSize => Value::ImageSize(ImageSizeValue(utils::ImageSize::FULL_HD)),
+            TypeKind::ImageEncoding => {
+                Value::ImageEncoding(ImageEncodingValue(crate::Encoding::SRGB_U8_STRAIGHT))
+            }
+            TypeKind::Angle => Value::Angle(AngleValue(0.0)),
+            TypeKind::Depth => Value::Depth(DepthValue(0.0)),
+            TypeKind::Direction2D => Value::Direction2D(Direction2DValue(glam::DVec2::ZERO)),
+            TypeKind::Direction3D => Value::Direction3D(Direction3DValue(glam::DVec3::ZERO)),
+            TypeKind::Displacement2D => {
+                Value::Displacement2D(Displacement2DValue(glam::DVec2::ZERO))
+            }
+            TypeKind::Duration => Value::Duration(DurationValue(0)),
+            TypeKind::Frequency => Value::Frequency(FrequencyValue(0.0)),
+            TypeKind::Length => Value::Length(LengthValue(0.0)),
+            TypeKind::Normalized => Value::Normalized(NormalizedValue(0.0)),
+            TypeKind::Phase => Value::Phase(PhaseValue(0.0)),
+            TypeKind::Position2D => Value::Position2D(Position2DValue(glam::DVec2::ZERO)),
+            TypeKind::Position3D => Value::Position3D(Position3DValue(glam::DVec3::ZERO)),
+            TypeKind::RelativeDepth => Value::RelativeDepth(RelativeDepthValue(0.0)),
+            TypeKind::Rotation2D => Value::Rotation2D(Rotation2DValue(0.0)),
+            TypeKind::SdrColor => Value::SdrColor(SdrColorValue(ColorValue::BLACK)),
+            TypeKind::SignedNormalized => Value::SignedNormalized(SignedNormalizedValue(0.0)),
+            TypeKind::Size2D => Value::Size2D(Size2DValue(glam::DVec2::ZERO)),
+            TypeKind::TimePoint => Value::TimePoint(TimePointValue(0)),
+        })
+    }
+}
 
 /// By content: a float by its bytes, so `-0.0` and `0.0` differ and a `NaN`
 /// equals itself. It tells apart values `==` treats as equal (`-0.0` and
@@ -477,36 +457,20 @@ mod tests {
     /// would serve stale output when the string changes).
     #[test]
     fn string_hash_changes_with_value() {
-        let first =
-            ValueWithMetadata::Text(TextValue("a/b.png".to_owned()), TextMetadata::default());
-        let second =
-            ValueWithMetadata::Text(TextValue("a/c.png".to_owned()), TextMetadata::default());
-        assert_ne!(hash_of([first.value()]), hash_of([second.value()]));
+        let first = Value::Text(TextValue("a/b.png".to_owned()));
+        let second = Value::Text(TextValue("a/c.png".to_owned()));
+        assert_ne!(hash_of([&first]), hash_of([&second]));
     }
 
-    /// A mismatched write is a bug in the caller, and must not be dropped
-    /// silently - that leaves the variable at its old value with no trace.
+    /// Every kind but an Enum starts at a value of its own kind.
     #[test]
-    fn setting_a_mismatched_variant_errors_instead_of_dropping_the_write() {
-        let mut value = ValueWithMetadata::Number(NumberValue(1.5), NumberMetadata::default());
-        let error = value
-            .set_value(&Value::Bool(BoolValue(true)))
-            .expect_err("a Bool must not be settable on a Float");
-        assert_eq!(error.kind(), utils::ErrorKind::Internal);
-        assert_eq!(float_of(&value), 1.5);
-    }
-
-    #[test]
-    fn setting_a_matching_variant_replaces_the_value() {
-        let mut value = ValueWithMetadata::Number(NumberValue(1.5), NumberMetadata::default());
-        value.set_value(&Value::Number(NumberValue(2.5))).unwrap();
-        assert_eq!(float_of(&value), 2.5);
-    }
-
-    fn float_of(value: &ValueWithMetadata) -> f64 {
-        let ValueRef::Number(float) = value.value() else {
-            panic!("expected a Float");
-        };
-        float.0
+    fn each_kind_s_default_is_of_that_kind() {
+        use strum::IntoEnumIterator;
+        for kind in TypeKind::iter() {
+            match Value::default_of_kind(kind) {
+                Some(value) => assert_eq!(value.variant_name(), format!("{kind:?}"), "{kind:?}"),
+                None => assert_eq!(kind, TypeKind::Enum),
+            }
+        }
     }
 }

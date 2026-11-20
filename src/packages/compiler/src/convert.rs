@@ -26,7 +26,7 @@ pub fn convert_implicitly(
 }
 
 macro_rules! define_convert_with {
-    ($($variant:ident => $value:ty, $meta:ty;)*) => {
+    ($($variant:ident => $value:ty;)*) => {
         /// Inserts a `DtnConvertTo` converting `producer` to `to` as
         /// `conversion` says, for a target type only known at runtime (e.g.
         /// a reflected UBO field) - reifies the `DataType` into the

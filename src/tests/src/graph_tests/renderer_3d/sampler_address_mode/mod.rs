@@ -30,14 +30,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         sampler
             .mipmap_mode
             .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
-        sampler.set_address_mode(
-            graph.add_parameter_with_metadata::<DtySamplerAddressMode>(
-                "address_mode",
-                ValueWithMetadata::from(SamplerAddressMode::Clamp)
-                    .into_parts()
-                    .1,
-            ),
-        );
+        sampler.set_address_mode(graph.add_parameter_with_default::<DtySamplerAddressMode>(
+            "address_mode",
+            SamplerAddressMode::Clamp.to_value(),
+            SamplerAddressMode::editing_spec(),
+        ));
         graph.add_node(sampler)
     };
 

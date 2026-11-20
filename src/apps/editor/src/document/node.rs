@@ -12,7 +12,7 @@ pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
-use slots::prelude::{Value, ValueMetadata, ValueRef};
+use slots::prelude::Value;
 use slots::{
     ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role,
     Side, SlotId, SlotPath, SlotType,
@@ -20,7 +20,7 @@ use slots::{
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, user_error};
 
 /// A UiNode the user placed: what kind it is and what they authored on it,
 /// and its slots, drawn as its pins. The document's record of what
@@ -28,12 +28,16 @@ use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 #[derive(Clone, Debug)]
 pub struct UiNode {
     pub(super) kind: UiNodeKind,
-    /// The values the user set on the UiNode's value pins, keyed by input, only
-    /// where they differ from the pin's default. Beside `kind` rather than
-    /// in it: setting one changes nothing the UiNode compiles to, so it never
-    /// recompiles. The preview's value store is written from these, see
-    /// `210-Authored and Live Values.md`. A value whose pin is gone after a
-    /// reload stays, like a wire into a missing input.
+    /// The values set on the UiNode's value inputs, keyed by input: where
+    /// the user set one, and where placing a graph scene copied the default
+    /// of each of its Inputs (`Document::defaults_copied_onto`), so a later
+    /// change of that default leaves the UiNode as it was. A Value's value
+    /// and an Input's default are among them, set on their input no wire
+    /// feeds. Beside `kind` rather than in it: setting one changes nothing
+    /// the UiNode compiles to, so it never recompiles. The preview's value
+    /// store is written from these, see `210-Authored and Live Values.md`. A
+    /// value whose pin is gone after a reload stays, like a wire into a
+    /// missing input.
     pub(super) pin_values: BTreeMap<InputId, Value>,
     /// The Bundle pins the user split, each drawn with its members' pins
     /// under it. Beside `kind`, in a map of its own in the document, so
@@ -214,18 +218,19 @@ impl UiNode {
         &self.split_pins
     }
 
-    /// The value `pin` takes: the one set on it, or its default. A value that
-    /// no longer fits the pin - its shader changed the pin's type since it
-    /// was set - comes back as the error, and the pin takes its default.
+    /// The value `pin` takes: the one set on it, or its default; `None` for
+    /// an input only a wire feeds. A value that no longer fits the pin - its
+    /// shader changed the pin's type since it was set - comes back as the
+    /// error, and the pin takes its default.
     pub fn pin_value_or_default<'a>(
         &'a self,
-        pin: &InputSlot,
-        metadata: &ValueMetadata,
-    ) -> (Cow<'a, Value>, Option<Error>) {
-        match self.pin_value(input_id(pin.contract.id.as_str())) {
+        pin: &'a InputSlot,
+    ) -> Option<(Cow<'a, Value>, Option<Error>)> {
+        let default = pin.default.as_ref()?;
+        Some(match self.pin_value(input_id(pin.contract.id.as_str())) {
             Some(value) if pin_takes(pin, value) => (Cow::Borrowed(value), None),
             Some(value) => (
-                Cow::Owned(metadata.default_value()),
+                Cow::Borrowed(default),
                 Some(
                     user_error!(
                         "the value set on pin \"{}\" is a {}, but the pin now takes a {}",
@@ -236,34 +241,21 @@ impl UiNode {
                     .fix("set the value again, or reset it to its default"),
                 ),
             ),
-            None => (Cow::Owned(metadata.default_value()), None),
-        }
+            None => (Cow::Borrowed(default), None),
+        })
     }
 
     /// What the compiled graph reads for its input `slot` while nothing is
-    /// wired into it - the value set on it, or its default - or, for a Value
-    /// or an Input, its own value (`slot` its own pin); and why a value set
-    /// no longer fits, when it does not. `None` where nothing is set: an input
-    /// only a wire can feed, a member of a split input.
+    /// wired into it - the value set on it, or its default - a Value's value
+    /// and an Input's default among them; and why a value set no longer
+    /// fits, when it does not. `None` where nothing is set: an input only a
+    /// wire can feed, a member of a split input.
     pub fn authored_value(&self, slot: &SlotPath) -> Option<(Cow<'_, Value>, Option<Error>)> {
         // TODO(Slots) the editor sets no value on a member's pin yet.
         if !slot.member.is_root() {
             return None;
         }
-        match &self.kind {
-            // TODO(Variables) read through the key of their own pin while how
-            // a Value's value and an Input's default are keyed and stored
-            // waits for a decision (`coollab_formats::own_ui_node_value_key`).
-            UiNodeKind::Value(_) | UiNodeKind::Input(_) => {
-                Some((Cow::Owned(self.kind.editing_spec()?.default_value()), None))
-            }
-            UiNodeKind::Scene(_) => {
-                let pin = self.scene_input(input_id(slot.slot.as_str()))?;
-                let metadata = pin.editing_spec.as_ref()?;
-                Some(self.pin_value_or_default(pin, metadata))
-            }
-            UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => None,
-        }
+        self.pin_value_or_default(self.scene_input(input_id(slot.slot.as_str()))?)
     }
 
     /// The project's scenes it runs: see [`UiNodeKind::scenes`].
@@ -306,8 +298,8 @@ impl UiNode {
     }
 
     /// The inputs of its scene a value or a wire sets, in declaration
-    /// order: not the ones playing an inherited role
-    /// ([`Self::inherited_inputs`]).
+    /// order, those no wire feeds included (a Value's value): not the ones
+    /// playing an inherited role ([`Self::inherited_inputs`]).
     pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
         self.interface
             .iter()
@@ -331,20 +323,23 @@ impl UiNode {
             .flat_map(|interface| interface.outputs.iter())
     }
 
-    /// The input pins to draw and wire: [`Self::scene_inputs`], each split
-    /// one followed by its members' pins, a generic one of the type it is
-    /// bound to, then [`Self::inherited_inputs`].
+    /// The input pins to draw and wire: [`Self::scene_inputs`] a wire may
+    /// feed, each split one followed by its members' pins, a generic one of
+    /// the type it is bound to, then [`Self::inherited_inputs`].
     pub fn input_pins(&self) -> Vec<Pin<InputId>> {
-        let slots = self.scene_inputs().map(|slot| {
-            let contract = &slot.contract;
-            let slot_type = self
-                .placement
-                .bound_types
-                .type_of(&contract.id)
-                .cloned()
-                .unwrap_or_else(|| contract.slot_type());
-            (&contract.id, slot.label(), slot_type)
-        });
+        let slots = self
+            .scene_inputs()
+            .filter(|slot| slot.takes_a_wire())
+            .map(|slot| {
+                let contract = &slot.contract;
+                let slot_type = self
+                    .placement
+                    .bound_types
+                    .type_of(&contract.id)
+                    .cloned()
+                    .unwrap_or_else(|| contract.slot_type());
+                (&contract.id, slot.label(), slot_type)
+            });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
         pins.extend(self.inherited_inputs().map(|slot| {
             let contract = &slot.contract;
@@ -531,35 +526,4 @@ pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
 /// Whether `value` is exactly of `pin`'s type: no subtype, no conversion.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
     DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type())
-}
-
-/// `spec`, its default `value`: what a Value UiNode gives, or an Input's
-/// default. A user error when `value` is of another type than `spec`
-/// edits.
-// TODO(Slots) every type, once step 7's `EditingSpec` holds the default
-// apart from how the value is edited.
-pub fn spec_with_default(spec: &ValueMetadata, value: &Value) -> Result<ValueMetadata> {
-    let mut spec = spec.clone();
-    match (&mut spec, value) {
-        (ValueMetadata::Number(spec), Value::Number(value)) => spec.default = value.0,
-        (ValueMetadata::Integer(spec), Value::Integer(value)) => spec.default = value.0,
-        (ValueMetadata::Normalized(spec), Value::Normalized(value)) => spec.default = value.0,
-        (ValueMetadata::Bool(spec), Value::Bool(value)) => spec.default = value.0,
-        (ValueMetadata::Text(spec), Value::Text(value)) => spec.default = value.0.clone(),
-        (ValueMetadata::Color(spec), Value::Color(value)) => spec.default = *value,
-        (ValueMetadata::SdrColor(spec), Value::SdrColor(value)) => spec.default = value.0,
-        (ValueMetadata::Vector2(spec), Value::Vector2(value)) => spec.default = value.0,
-        // Every other pair alike: a type not set this way yet, or a value
-        // of another type.
-        (spec, value) => {
-            let (takes, given) = (spec.variant_name(), ValueRef::from(value).variant_name());
-            return Err(match takes == given {
-                true => unsupported_error!("setting the value of a {takes} node"),
-                false => {
-                    user_error!("it takes a {takes}, not a {given}").fix(format!("give a {takes}"))
-                }
-            });
-        }
-    }
-    Ok(spec)
 }

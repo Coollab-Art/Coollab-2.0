@@ -184,8 +184,9 @@ fn argument_pin(
     pin.description = slot.description.clone();
     pin.role = slot.contract.role.clone();
     pin.accepts = slot.contract.bound_leaf_accepts(bound_types)?;
-    if let Some(editing) = &slot.editing_spec {
-        pin.metadata = Some(editing.clone());
+    if let Some(default) = &slot.default {
+        pin.default = Some(default.clone());
+        pin.editing_spec = slot.editing_spec.clone();
     }
     Ok(pin)
 }

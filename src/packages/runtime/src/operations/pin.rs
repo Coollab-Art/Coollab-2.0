@@ -1,4 +1,5 @@
-use slots::{SimpleType, SlotType, TypeKind};
+use slots::prelude::Value;
+use slots::{EditingSpec, SimpleType, SlotType, TypeKind};
 use std::fmt;
 
 /// Index of an operation in `Function::operations` (topological order).
@@ -53,12 +54,13 @@ impl Operand {
 pub trait PinKind {
     type Stored: Clone + std::fmt::Debug + PartialEq + Eq + std::hash::Hash;
     fn data_type_of(stored: &Self::Stored) -> DataType;
-    /// The metadata a fresh pin of this kind carries before any explicit
-    /// `with_metadata`: a registered Rust enum's marker builds its real dropdown
-    /// (`EnumValueBridge::dropdown_metadata`), other value kinds use their
-    /// metadata type's defaults, non-value kinds (Image, Buffer, ...) carry
-    /// `None`. See `133-ISF Inputs as Boundary Ports.md`.
-    fn default_metadata(stored: &Self::Stored) -> Option<slots::prelude::ValueMetadata>;
+    /// The default a fresh pin of this kind starts at, and how it is
+    /// edited, before any explicit `with_default`: a registered Rust enum's
+    /// marker gives its first variant and its dropdown
+    /// (`EnumValueBridge::editing_spec`), other value kinds their kind's
+    /// default (`DataType::default_value`), non-value kinds (Image, Buffer,
+    /// ...) `None`. See `133-ISF Inputs as Boundary Ports.md`.
+    fn editable_default(stored: &Self::Stored) -> Option<(Value, EditingSpec)>;
 }
 
 /// `WithDataType` + `PinKind` for one static `Dty*` marker. Per marker, not a
@@ -70,23 +72,11 @@ macro_rules! impl_static_pin_kind {
         impl PinKind for [<Dty $marker>] {
             type Stored = ();
             fn data_type_of(_: &()) -> DataType { DataType::[<$marker:snake:upper>] }
-            fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
-                DataType::[<$marker:snake:upper>].default_metadata()
+            fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+                DataType::[<$marker:snake:upper>].editable_default()
             }
         }
     )* } };
-}
-
-/// One `DataType::default_metadata` branch. Split out so the `Enum` variant
-/// (matched by its literal identifier) can opt out: a dropdown's options are its
-/// domain and there is no meaningful `EnumMetadata::default()`.
-macro_rules! value_kind_default_metadata {
-    (Enum, $meta:ty) => {
-        None
-    };
-    ($variant:ident, $meta:ty) => {
-        Some(ValueMetadata::$variant(<$meta>::default()))
-    };
 }
 
 /// The `DataType` of one value kind: a slot of that kind, a colour's with
@@ -123,7 +113,7 @@ macro_rules! value_kind_data_type {
 /// coherence-conflict with the `TypedAtConstruction` impl). See
 /// `124-Typed Enum Pins.md`.
 macro_rules! define_pin_data_types {
-    ($($variant:ident => $value:ty, $meta:ty;)*) => {
+    ($($variant:ident => $value:ty;)*) => {
         // Data types that are not CPU `Value`s.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyImage;
         // A depth texture. Distinct from `DtyImage` because it can't be sampled
@@ -279,21 +269,26 @@ macro_rules! define_pin_data_types {
                 }
             }
 
-            /// The metadata to use for a pin of this type when none was supplied.
-            /// `None` for the non-value data types (Image, Buffer, Sampler, ...),
-            /// which no `Value` - and therefore no variable - can ever drive, and
-            /// for `Enum`, whose options (its domain) are unknowable from the bare
-            /// `DataType` - only a registered Rust enum's `Dty*` marker knows them
-            /// (`PinKind::default_metadata`). See `133-ISF Inputs as Boundary Ports.md`.
-            pub fn default_metadata(&self) -> Option<slots::prelude::ValueMetadata> {
-                use slots::prelude::*;
+            /// What a pin of this type starts at when nothing says otherwise
+            /// (`Value::default_of_kind`). `None` for the non-value data types
+            /// (Image, Buffer, Sampler, ...), which no `Value` - and therefore
+            /// no entry of the value store - can ever drive, and for `Enum`,
+            /// whose options are unknowable from the bare `DataType` - only a
+            /// registered Rust enum's `Dty*` marker knows them
+            /// (`PinKind::editable_default`). See `133-ISF Inputs as Boundary Ports.md`.
+            pub fn default_value(&self) -> Option<Value> {
                 $(
                     if *self == value_kind_data_type!($variant) {
-                        return value_kind_default_metadata!($variant, $meta);
+                        return Value::default_of_kind(TypeKind::$variant);
                     }
                 )*
                 // Every non-value data type, present and future, is not value-drivable.
                 None
+            }
+
+            /// [`Self::default_value`], edited by a spec with no hint.
+            pub fn editable_default(&self) -> Option<(Value, EditingSpec)> {
+                Some((self.default_value()?, EditingSpec::default()))
             }
         }
     };
@@ -314,7 +309,7 @@ pub trait PinType {
 /// `PinType` for every `Value`-kind marker: its output is the variant's payload
 /// (`DtyNumber` yields a `NumberValue`).
 macro_rules! impl_value_pin_type {
-    ($($variant:ident => $value:ty, $meta:ty;)*) => { pastey::paste! {
+    ($($variant:ident => $value:ty;)*) => { pastey::paste! {
         const _: () = {
             use crate::graph::Data;
             use slots::prelude::*;
@@ -384,7 +379,7 @@ impl<Inner: WithDataType> PinKind for DtyOption<Inner> {
     fn data_type_of(_: &()) -> DataType {
         Self::data_type()
     }
-    fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
+    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
         None
     }
 }
@@ -420,7 +415,7 @@ impl<Element: ValueKind> PinKind for DtyBuffer<Element> {
     fn data_type_of(_: &()) -> DataType {
         Self::data_type()
     }
-    fn default_metadata(_: &()) -> Option<slots::prelude::ValueMetadata> {
+    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
         None
     }
 }

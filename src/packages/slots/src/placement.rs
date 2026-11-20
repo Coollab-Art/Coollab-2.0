@@ -5,7 +5,7 @@
 
 use crate::{BoundTypes, Interface, RowSource, SlotId, SlotType};
 use std::collections::BTreeMap;
-use utils::{Result, ResultExt};
+use utils::{Error, Result, ResultExt, user_error};
 
 /// A scene's interface at one placement: its generic inputs bound, the
 /// inputs reading one row at a time of what is wired into them, and the type
@@ -40,9 +40,10 @@ impl Placement {
 
 impl Interface {
     /// Its placement where `wired` gives the type of what is wired whole
-    /// into each input. Errs as the user's on a generic input it cannot bind
-    /// (`Self::bind`), or an input reading rows of a Table with no column for
-    /// it (`SlotType::row_source_for`).
+    /// into each input. Errs as the user's on a wire into an input no wire
+    /// feeds ([`crate::Wiring::InspectorOnly`]), a generic input it cannot
+    /// bind (`Self::bind`), or an input reading rows of a Table with no
+    /// column for it (`SlotType::row_source_for`).
     pub fn placement(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<Placement> {
         let bound_types = self.bind(&wired)?;
         let mut rows_read = BTreeMap::new();
@@ -51,6 +52,9 @@ impl Interface {
             let Some(wired) = wired(&contract.id) else {
                 continue;
             };
+            if !input.takes_a_wire() {
+                return Err(refused_wire_into_inspector_only(input.label()));
+            }
             let member = contract.as_member(contract.bound_type(&bound_types)?);
             let source = wired
                 .row_source_for(&member)
@@ -93,6 +97,11 @@ impl Interface {
                 .collect(),
         }
     }
+}
+
+/// The user error of a wire into the input `label`, which no wire feeds.
+pub fn refused_wire_into_inspector_only(label: &str) -> Error {
+    user_error!("'{label}' takes no wire").fix("set its value in the Inspector")
 }
 
 #[cfg(test)]
@@ -184,5 +193,19 @@ mod tests {
             .unwrap();
         assert!(placement.is_per_row());
         assert_eq!(placement.output_types, [None]);
+    }
+
+    /// The placement refuses a wire into an input only a value set on it
+    /// feeds, as `plug` does: the editor's check and the compile agree.
+    #[test]
+    fn a_wire_into_an_input_no_wire_feeds_is_refused() {
+        let mut interface = adding();
+        interface.inputs[0].contract = interface.inputs[0].contract.clone().inspector_only();
+        let wired = interface.placement(|input| match input.as_str() {
+            "x" => Some(SlotType::single(TypeKind::Number)),
+            _ => None,
+        });
+        assert!(wired.is_err());
+        assert!(interface.placement(|_| None).is_ok());
     }
 }

@@ -5,7 +5,8 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConst
 use crate::roles::forwarded_role_inputs;
 use derivative::Derivative;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntegerMetadata, ValueMetadata};
+use slots::EditingSpec;
+use slots::prelude::{IntegerValue, Value};
 
 /// Outputs the value `state` had `steps_ago` steps back (`>= 1`: the value
 /// this step writes is not there yet when the read runs), or on a miss its
@@ -30,14 +31,11 @@ impl<T: WithDataType> DtnStateRead<T> {
         // past the depth nothing is kept. The runtime still guards both - a
         // variable can drive the pin past whatever the editor allows - and
         // treats a bad value as a miss.
+        let depth = state.history_depth.get() as f64;
         node.steps_ago = node
             .steps_ago
-            .with_metadata(ValueMetadata::Integer(IntegerMetadata {
-                default: 1,
-                min: Some(1),
-                max: Some(i64::try_from(state.history_depth.get()).unwrap_or(i64::MAX)),
-                steps: None,
-            }));
+            .with_default(Value::Integer(IntegerValue(1)))
+            .with_editing_spec(EditingSpec::ranged(1.0, depth));
         node
     }
 

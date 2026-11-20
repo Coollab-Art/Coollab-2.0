@@ -6,20 +6,21 @@ use crate::command::{
 use crate::document::{NodeId, UiNodeKind};
 use schemars::JsonSchema;
 use serde::Deserialize;
-use slots::prelude::ValueMetadata;
+use slots::EditingSpec;
 use utils::{Result, internal_error};
 
-/// Set how the value of a Value node, or the default of an Input node, is
-/// edited - its range, its step - the value or default included. Of the
-/// same type as the one it replaces. Consecutive specs on the same node
-/// merge into one undo entry, which `EndEntry` with the same key closes.
+/// Set how the value of a Value node, or the default of an Input node - and
+/// the values the nodes placing its scene set on that input - is edited: its
+/// soft range, its step. Not the value itself (`graph.set_pin_value` on its
+/// input `own_value`). Consecutive specs on the same node merge into one
+/// undo entry, which `EndEntry` with the same key closes.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetEditingSpec {
     pub node: NodeId,
-    /// `{"Number": {"default": 0.5, "identity": null, "min": 0, "max": 1,
-    /// "steps": null}}`: as `document.dump` shows a node's.
-    pub editing_spec: ValueMetadata,
+    /// `{"soft_range": {"min": 0, "max": 1}, "step": 0.1}`, any part left
+    /// out: as `document.dump` shows a node's.
+    pub editing_spec: EditingSpec,
 }
 
 impl Command for SetEditingSpec {
@@ -28,7 +29,7 @@ impl Command for SetEditingSpec {
         edit_kind(ctx, node, "setting the editing spec", |kind| {
             match kind {
                 UiNodeKind::Value(value) => value.editing_spec = editing_spec,
-                UiNodeKind::Input(input) => input.editing_spec = Some(editing_spec),
+                UiNodeKind::Input(input) => input.editing_spec = editing_spec,
                 UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => {
                     return Err(internal_error!(
                         "setting the editing spec of node {node}, which has none"
@@ -41,19 +42,9 @@ impl Command for SetEditingSpec {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        let (id, spec) = match available_editing_spec(ctx, self.node) {
-            Ok(node) => node,
-            Err(unavailable) => return unavailable,
-        };
-        match spec.variant_name() == self.editing_spec.variant_name() {
-            true => Availability::Available,
-            false => Availability::Unavailable {
-                reason: format!(
-                    "node {id} holds a {}, not a {}",
-                    spec.variant_name(),
-                    self.editing_spec.variant_name()
-                ),
-            },
+        match available_editing_spec(ctx, self.node) {
+            Ok(_) => Availability::Available,
+            Err(unavailable) => unavailable,
         }
     }
 

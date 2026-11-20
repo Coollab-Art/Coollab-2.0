@@ -201,12 +201,10 @@ fn unsupported_conversion_fails_to_codegen() {
 /// value - for tests that just need a value producer. Returns the DataNode
 /// rather than inserting it, so either graph type can take it.
 fn test_read(id: &str, data_type: DataType) -> DtnStoredReadDyn {
-    let editing_spec = data_type.default_metadata().expect("a value data type");
     let declaration = EntryDeclaration {
+        default: data_type.default_value().expect("a value data type"),
         data_type,
         label: id.to_owned(),
-        default: editing_spec.default_value(),
-        editing_spec,
     };
     DtnStoredReadDyn::new(test_key(id), declaration)
 }

@@ -6,7 +6,8 @@ use crate::pin::{
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
-use slots::prelude::ValueMetadata;
+use slots::EditingSpec;
+use slots::prelude::Value;
 use slots::{BoundTypes, InheritedRole, InputSlot, Role};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error};
@@ -25,7 +26,7 @@ pub struct DataGraph {
     nodes: Vec<Box<dyn ErasedDataNode>>,
     /// Named input pins the parent feeds. `DtnParameterDyn` nodes inside the body
     /// read them by index; a pin's `from` (set by the parent) is the external
-    /// producer. A caller declares one with its metadata through
+    /// producer. A caller declares one with its default and editing spec through
     /// `forward_input`.
     pub(crate) parameters: Vec<InputPin<TypedAtConstruction>>,
     /// Its parameters playing an inherited role, one per role, declared on
@@ -112,14 +113,17 @@ impl DataGraph {
         OutputPin::new(self.add_parameter_dyn(name, T::data_type()).address)
     }
 
-    /// [`Self::add_parameter`], edited as `metadata` says: a UI's widget, and
-    /// the default a driver gives the entry function's when told nothing.
-    pub fn add_parameter_with_metadata<T: WithDataType + StaticPinKind + 'static>(
+    /// [`Self::add_parameter`], at `default` - what a driver gives the entry
+    /// function's when told nothing - edited as `editing_spec` says.
+    pub fn add_parameter_with_default<T: WithDataType + StaticPinKind + 'static>(
         &mut self,
         name: impl Into<String>,
-        metadata: ValueMetadata,
+        default: Value,
+        editing_spec: EditingSpec,
     ) -> OutputPin<T> {
-        let pin = InputPin::new_typed(name, T::data_type()).with_metadata(metadata);
+        let pin = InputPin::new_typed(name, T::data_type())
+            .with_default(default)
+            .with_editing_spec(editing_spec);
         OutputPin::new(self.declare_parameter(pin).address)
     }
 
@@ -134,7 +138,7 @@ impl DataGraph {
     }
 
     /// A parameter declared as `pin` is - its name, type, label,
-    /// description, editing metadata, role and accepted encodings - into
+    /// description, default, editing spec, role and accepted encodings - into
     /// which `pin` is plugged: an input of a DataNode of the graph made an
     /// input of the graph itself. A pin playing an inherited role is
     /// forwarded already ([`Self::add_node`]): an internal error.
@@ -148,7 +152,8 @@ impl DataGraph {
         let mut declared = InputPin::new_typed(pin.name(), pin.data_type());
         declared.label = Some(pin.label().to_owned());
         declared.description = pin.description().map(str::to_owned);
-        declared.metadata = pin.metadata().cloned();
+        declared.default = pin.default().cloned();
+        declared.editing_spec = pin.editing_spec().clone();
         declared.role = pin.role().cloned();
         declared.accepts = pin.accepts().to_vec();
         let producer = self.declare_parameter(declared);

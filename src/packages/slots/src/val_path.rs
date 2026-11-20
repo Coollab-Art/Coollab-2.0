@@ -35,14 +35,3 @@ impl From<PathValue> for PathBuf {
         data.raw
     }
 }
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
-pub struct PathMetadata {
-    pub default: PathBuf,
-}
-
-impl PathMetadata {
-    pub fn default_value(&self) -> PathValue {
-        PathValue::new(self.default.clone())
-    }
-}

@@ -78,7 +78,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - A graph scene's `CallableScene` is derived after the projection, from the projected graph (`Document::refresh_graph_scenes`), in a second pass, scenes placed first, with a fix-up pass for a cycle: a wire is stored by the hash of its pin's path (`InputId`), so turning a graph into a `UiGraph` needs the pins its UiNodes' scenes give, which are the projection's. Wires stored by `SlotPath` would make a `UiGraph` readable from the document alone.
 - Deriving one builds the whole `UiGraph` of the scene to hash it, at every commit rewiring it (`TODO(Editor)` in `projection.rs`).
 - A `GraphScene` holds a clone of every `CallableScene` of the project, to build against: it needs only those its UiNodes place.
-- An Input UiNode's default is its editing spec's (`ValueMetadata::default_value`), as every scene's input holds it; an image Input has no editing spec, so no default but black.
+
 - An Input or Output declares a stored, minted id: pasting one beside itself mints another (`Document::with_slot_id_free_in`); a UiNode placing a graph scene carries no copy of it to another project (`PortableNodes` holds format scenes and tables only).
 
 ## Building a scene: deferred UX, from step 10b of the slots plan
@@ -88,7 +88,12 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 10b items 4-7 (Values, Inputs, the preview)
 
-- A Value's value is its editing spec's default (`ValueMetadata`), as an Input's default is, so the conversion between them keeps one source; but setting it needs a match per type (`spec_with_default` in the editor's `document/node.rs`), which covers only the types the Inspector edits. Step 7's `EditingSpec`, holding the default apart, removes it.
-- An Input's default edit recompiles: the default is part of the interface the graphs placing the scene declare their pins by, and a `CallableScene` has one source hash for both its interface and its compile, so a new default must derive the scene again. A hash of what compiles, apart from what the interface shows? Step 7's value store.
+
 - The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`SimpleType::value_encoding` in `slots`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]
 - Preview a scene's output by compiling its `CallableScene` inside a root of one call, instead of the second lowering path the preview has today (`InputsFrom::Defaults` in `ui_graph`): one way to build a scene, the preview exercising exactly what a parent places. Not a priority.
+
+## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)
+
+- A graph scene's interface declares each Input at its type's default, not at the default set on it: the interface is derived from the `UiGraph`, which leaves out every value set on a UiNode so that editing one recompiles nothing. Placing the scene copies the real defaults (`Document::defaults_copied_onto`), so only an Input added to a scene already placed elsewhere starts there at its type's default (`TODO(Editor)` on `InputDeclaration::interface_slot`). Derive the interface from the document, beside the compile's hash, rather than from the `UiGraph`?
+- Editing a Value's or an Input's editing spec (its soft range) recompiles: the spec is in its kind, which the `UiGraph`'s hash covers, though nothing compiles it. The plan's section A wants it never to recompile; a hash of what compiles apart from what only the UI reads would let it.
+- The colour widget is egui's picker, which works in linear [0, 1]: an HDR colour above 1 comes back clamped once edited (`TODO(Color)` in `inspector.rs`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.

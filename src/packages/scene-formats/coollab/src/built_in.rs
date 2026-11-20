@@ -18,7 +18,8 @@ use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
 use scene_format::SceneFormat;
 use serde::{Deserialize, Serialize};
-use slots::prelude::{BoolMetadata, IntegerMetadata, TextMetadata, ValueMetadata};
+use slots::EditingSpec;
+use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
 use slots::{
     Accepts, BoolWidth, BundleContract, Encoding, FunctionSlot, InputSlot, InputSlotContract,
     IntWidth, Interface, OutputSlot, OutputSlotContract, QuickFix, SimpleType, SlotId, Table,
@@ -218,17 +219,12 @@ fn any_table(id: &str) -> Result<InputSlotContract> {
 fn keep_first_rows_interface() -> Result<Interface> {
     let table = any_table("table")?;
     let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &table);
-    let mut count = InputSlot::new(InputSlotContract::new(
+    let count = InputSlot::new(InputSlotContract::new(
         SlotId::new("count")?,
         SimpleType::single(TypeKind::Integer),
         Accepts::only(Encoding::Integer(IntWidth::I64)),
-    ));
-    count.editing_spec = Some(ValueMetadata::Integer(IntegerMetadata {
-        default: 10,
-        min: Some(0),
-        max: None,
-        steps: None,
-    }));
+    ))
+    .with_default(Value::Integer(IntegerValue(10)), EditingSpec::default());
     Ok(Interface {
         inputs: vec![InputSlot::new(table), count],
         outputs: vec![OutputSlot::new(kept)],
@@ -244,18 +240,21 @@ fn keep_first_rows_interface() -> Result<Interface> {
 fn sort_interface() -> Result<Interface> {
     let table = any_table("table")?;
     let sorted = OutputSlotContract::same_as(SlotId::new("sorted")?, &table);
-    let mut key = InputSlot::new(InputSlotContract::new(
+    let key = InputSlot::new(InputSlotContract::new(
         SlotId::new("key")?,
         SimpleType::single(TypeKind::Text),
         Accepts::only(Encoding::Text),
-    ));
-    key.editing_spec = Some(ValueMetadata::Text(TextMetadata::default()));
-    let mut descending = InputSlot::new(InputSlotContract::new(
+    ))
+    .with_default(
+        Value::Text(TextValue(String::new())),
+        EditingSpec::default(),
+    );
+    let descending = InputSlot::new(InputSlotContract::new(
         SlotId::new("descending")?,
         SimpleType::single(TypeKind::Bool),
         Accepts::only(Encoding::Bool(BoolWidth::Native)),
-    ));
-    descending.editing_spec = Some(ValueMetadata::Bool(BoolMetadata::default()));
+    ))
+    .with_default(Value::Bool(BoolValue(false)), EditingSpec::default());
     Ok(Interface {
         inputs: vec![InputSlot::new(table), key, descending],
         outputs: vec![OutputSlot::new(sorted)],

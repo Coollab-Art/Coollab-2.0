@@ -2,22 +2,25 @@
 //! another, its inputs pins of the UiNode placing it, what is set on them
 //! reaching the UiNodes inside.
 
+use crate::command::CommandCompletion;
 use crate::command::commands::graph::{
-    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetPinValue, SetValue,
+    AddNode, Connect, ConvertToInput, ConvertToLocalValue, Paste, SetPinValue,
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
     NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
 };
 use crate::test_harness::TestEditor;
-use coollab_formats::{InputDeclaration, OWN_UI_NODE_PIN, built_in_scenes};
+use coollab_formats::{
+    InputDeclaration, OWN_UI_NODE_PIN, OWN_VALUE_SLOT, built_in_scenes, own_value_slot_id,
+};
 use coollab_scenes::SceneInLibraryId;
 use egui::Pos2;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
 use runtime::Data;
-use slots::prelude::{NumberMetadata, NumberValue, TimePointValue, Value, ValueMetadata};
-use slots::{SlotId, SlotType, TypeKind};
+use slots::prelude::{NumberValue, TimePointValue, Value};
+use slots::{EditingSpec, SlotId, SlotPath, SlotType, TypeKind};
 
 /// Where the library lists the built-in scene `id`.
 fn built_in(id: &str) -> SceneInLibraryId {
@@ -158,7 +161,7 @@ fn an_input_pasted_beside_itself_gets_an_id_of_its_own() {
         id: SlotId::new("number").unwrap(),
         label: "Number".to_owned(),
         slot_type: SlotType::single(TypeKind::Number),
-        editing_spec: Some(ValueMetadata::Number(NumberMetadata::default())),
+        editing_spec: EditingSpec::default(),
     };
     paste(&mut editor, doubling, UiNodeKind::Input(x));
     let inputs: Vec<String> = editor
@@ -217,13 +220,33 @@ fn wire_into_output(editor: &mut TestEditor, from: NodeId, output: &str, to: Nod
         .unwrap();
 }
 
+/// Sets the value of the Value UiNode `node`, or the default of the Input
+/// `node`: on its input no wire feeds, as the Inspector does.
 fn set_number(editor: &mut TestEditor, node: NodeId, number: f64) {
     editor
-        .run_command(SetValue {
+        .run_command(SetPinValue {
             node,
-            value: Value::Number(NumberValue(number)),
+            pin: OWN_VALUE_SLOT.to_owned(),
+            value: Some(Value::Number(NumberValue(number))),
         })
         .unwrap();
+}
+
+/// The value of the Value UiNode `node`, or the default of the Input `node`.
+fn own_value(editor: &TestEditor, node: NodeId) -> Option<Value> {
+    editor
+        .document()
+        .node(node)?
+        .payload
+        .authored_value(&SlotPath::of_slot(own_value_slot_id()))
+        .map(|(value, _)| value.into_owned())
+}
+
+/// The compile key of the scene `node` is in.
+fn compile_key_of(editor: &TestEditor, node: NodeId) -> u64 {
+    let document = editor.document();
+    let scene = document.scene_of(node).unwrap();
+    document.compiled_scene_key(scene).unwrap()
 }
 
 /// The scene shown: a Number Value, doubled, into a Number Output, which the
@@ -244,23 +267,120 @@ fn doubled_value(editor: &mut TestEditor) -> (NodeId, NodeId) {
 }
 
 /// A Value is live: editing it reaches the preview with no recompile, its
-/// compile keys unchanged.
+/// compile keys unchanged, through the entry of the simulation's value store
+/// of its own input.
 #[test]
 fn a_value_s_edit_does_not_recompile() {
     let mut editor = TestEditor::new();
     let (value, _) = doubled_value(&mut editor);
     assert_eq!(previewed_number(&mut editor), 3.0);
-    let keys = |editor: &TestEditor| {
-        let document = editor.document();
-        let scene = document.scene_of(value).unwrap();
-        document.compiled_scene_key(scene).unwrap()
-    };
-    let (before, compiles) = (keys(&editor), editor.compiles_ended());
+    let (before, compiles) = (compile_key_of(&editor, value), editor.compiles_ended());
 
     set_number(&mut editor, value, 4.0);
     assert_eq!(previewed_number(&mut editor), 8.0);
-    assert_eq!(keys(&editor), before);
+    assert_eq!(compile_key_of(&editor, value), before);
     assert_eq!(editor.compiles_ended(), compiles);
+    assert_eq!(
+        editor.pin_value_read(value, OWN_VALUE_SLOT),
+        Some(Value::Number(NumberValue(4.0)))
+    );
+}
+
+/// The scene shown reads its Input's default from the value store, like a
+/// Value's: editing it recompiles nothing.
+#[test]
+fn editing_the_default_of_the_shown_scene_s_input_does_not_recompile() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let x = add_own(&mut editor, scene, "input.number", Pos2::ZERO);
+    set_number(&mut editor, x, 1.0);
+    let double = editor.node(AddNode {
+        placing: built_in("test.double_x").into(),
+        scene,
+        pos: Pos2::new(200.0, 0.0),
+    });
+    let output = add_own(&mut editor, scene, "output.number", Pos2::new(400.0, 0.0));
+    wire_from_own(&mut editor, x, double, "x");
+    wire_into_output(&mut editor, double, "twice", output);
+    assert_eq!(previewed_number(&mut editor), 2.0);
+    let (before, compiles) = (compile_key_of(&editor, x), editor.compiles_ended());
+
+    set_number(&mut editor, x, 2.5);
+    assert_eq!(previewed_number(&mut editor), 5.0);
+    assert_eq!(compile_key_of(&editor, x), before);
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// Placing a graph scene copies the default of its Input onto the UiNode
+/// placing it, which keeps it when the default changes later.
+#[test]
+fn a_placed_scene_keeps_the_default_it_was_placed_with() {
+    let mut editor = TestEditor::new();
+    let parent = editor.shown_scene();
+    let doubling = doubling_scene(&mut editor);
+    editor.run_command(scene::Show { scene: parent }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(doubling)),
+        scene: parent,
+        pos: Pos2::ZERO,
+    });
+    let set_on_placed = |editor: &TestEditor| {
+        editor
+            .document()
+            .node(placed)
+            .unwrap()
+            .payload
+            .pin_value(input_id("number"))
+            .cloned()
+    };
+    assert_eq!(
+        set_on_placed(&editor),
+        Some(Value::Number(NumberValue(1.0)))
+    );
+
+    let input = editor
+        .document()
+        .scene_graph(doubling)
+        .unwrap()
+        .nodes()
+        .find(|(_, node)| matches!(node.payload.kind(), UiNodeKind::Input(_)))
+        .map(|(id, _)| id)
+        .unwrap();
+    set_number(&mut editor, input, 7.0);
+    assert_eq!(
+        set_on_placed(&editor),
+        Some(Value::Number(NumberValue(1.0)))
+    );
+    editor
+        .run_command(preview::ShowNode { node: Some(placed) })
+        .unwrap();
+    assert_eq!(previewed_number(&mut editor), 2.0);
+}
+
+/// No wire feeds a Value's value: `graph.connect` refuses one, as its
+/// placement and `plug` do, and the canvas draws no pin for it.
+#[test]
+fn a_wire_into_a_value_s_own_input_is_refused() {
+    let mut editor = TestEditor::new();
+    let scene = editor.shown_scene();
+    let from = add_own(&mut editor, scene, "value.number", Pos2::ZERO);
+    let into = add_own(&mut editor, scene, "value.number", Pos2::new(200.0, 0.0));
+    let outcome = editor
+        .run_command(Connect {
+            from: OutPin {
+                node: from,
+                output: output_id(OWN_UI_NODE_PIN),
+            },
+            to: InPin {
+                node: into,
+                input: input_id(OWN_VALUE_SLOT),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    assert!(matches!(outcome, CommandCompletion::Unavailable { .. }));
+    let pins = editor.document().node(into).unwrap().payload.input_pins();
+    assert!(pins.is_empty());
 }
 
 /// A Value converted to an Input gives its value as the input's default,
@@ -283,22 +403,22 @@ fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
     editor
         .run_command(ConvertToInput { node: Some(value) })
         .unwrap();
-    let UiNodeKind::Input(input) = kind(&editor) else {
-        panic!("the Value is an Input now");
-    };
-    let default = input.editing_spec.map(|spec| spec.default_value());
-    assert_eq!(default, Some(Value::Number(NumberValue(1.5))));
+    assert!(matches!(kind(&editor), UiNodeKind::Input(_)));
+    assert_eq!(
+        own_value(&editor, value),
+        Some(Value::Number(NumberValue(1.5)))
+    );
     assert_eq!(super::wires(&editor), wires);
     assert_eq!(previewed_number(&mut editor), 3.0);
 
     editor
         .run_command(ConvertToLocalValue { node: Some(value) })
         .unwrap();
-    let UiNodeKind::Value(converted) = kind(&editor) else {
-        panic!("the Input is a Value again");
-    };
-    let number = converted.editing_spec.default_value();
-    assert_eq!(number, Value::Number(NumberValue(1.5)));
+    assert!(matches!(kind(&editor), UiNodeKind::Value(_)));
+    assert_eq!(
+        own_value(&editor, value),
+        Some(Value::Number(NumberValue(1.5)))
+    );
     assert_eq!(super::wires(&editor), wires);
 }
 

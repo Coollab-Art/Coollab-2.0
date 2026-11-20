@@ -80,9 +80,8 @@ pub struct ColumnDeclaration {
     /// its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
-    // TODO(Tables) its editing spec, which picks its cell widget in the table
-    // view in place of its kind: `ValueMetadata` is neither `Eq` nor `Hash`,
-    // which a source must be.
+    // TODO(Tables) its editing spec (`slots::EditingSpec`), which picks its
+    // cell widget in the table view in place of its kind.
 }
 
 /// The kinds a column can be declared as, each of which a CSV holds

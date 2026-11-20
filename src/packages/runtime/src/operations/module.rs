@@ -156,7 +156,7 @@ mod tests {
     use crate::operations::input_pin::{InputPin, UntypedInputPin};
     use crate::value_store::EntryDeclaration;
     use crate::{NodeId, SceneId};
-    use slots::prelude::{NumberMetadata, NumberValue, Value, ValueMetadata};
+    use slots::prelude::{NumberValue, Value};
     use slots::{SlotId, SlotPath};
     use std::collections::BTreeMap;
 
@@ -195,7 +195,6 @@ mod tests {
                 data_type: DataType::NUMBER,
                 label: label.to_owned(),
                 default: Value::Number(NumberValue(0.0)),
-                editing_spec: ValueMetadata::Number(NumberMetadata::default()),
             },
         };
         let mut module = ModuleBuilder::new();

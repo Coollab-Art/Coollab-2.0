@@ -14,6 +14,7 @@ mod feedback;
 mod graph_scenes;
 mod history;
 mod import;
+mod inspector;
 mod keymap;
 mod library_copies;
 mod palette;

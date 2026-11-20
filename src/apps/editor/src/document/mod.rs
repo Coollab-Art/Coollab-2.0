@@ -49,11 +49,12 @@ pub use scene_file::*;
 
 #[cfg(test)]
 use coollab_scenes::FormatSource;
-use egui_noodle::{Graph, Node};
+use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
 use scene_format::CallableScenes;
-use slots::{Interface, SlotId};
+use slots::prelude::Value;
+use slots::{Interface, SlotId, SlotPath};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
@@ -437,6 +438,28 @@ impl Document {
 
     pub fn node(&self, id: NodeId) -> Option<&Node<UiNode>> {
         self.graph_of(id)?.node(id)
+    }
+
+    /// The values a UiNode of `kind` takes on its inputs once placed, by
+    /// input: the default set on each Input of the graph scene it places,
+    /// copied so that a later change of that default leaves the UiNode
+    /// rendering as before (user, 2026-11-20). None for a UiNode placing a
+    /// scene of another format, whose defaults are its interface's.
+    pub(super) fn defaults_copied_onto(&self, kind: &UiNodeKind) -> BTreeMap<InputId, Value> {
+        let Some(graph) = kind.scene().and_then(|scene| self.scene_graph(scene)) else {
+            return BTreeMap::new();
+        };
+        let own_value = SlotPath::of_slot(coollab_formats::own_value_slot_id());
+        graph
+            .nodes()
+            .filter_map(|(_, node)| {
+                let UiNodeKind::Input(input) = node.payload.kind() else {
+                    return None;
+                };
+                let (default, _) = node.payload.authored_value(&own_value)?;
+                Some((input_id(input.id.as_str()), default.into_owned()))
+            })
+            .collect()
     }
 
     pub fn contains(&self, id: NodeId) -> bool {

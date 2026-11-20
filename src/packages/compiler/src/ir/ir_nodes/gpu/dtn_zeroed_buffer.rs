@@ -4,7 +4,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::Encoding;
-use slots::prelude::{IntegerMetadata, ValueMetadata};
+use slots::prelude::{IntegerValue, Value};
 use utils::Result;
 
 /// A column of `length` zeros on the GPU, each stored as `element`, the base
@@ -26,15 +26,9 @@ impl DtnZeroedBuffer {
     pub fn new(element: Encoding) -> Result<Self> {
         buffer_element_size_in_bytes(&element)?;
         let mut buffer = dtn_zeroed_buffer_with_pins!({ label: None, element });
-        // A plugged variable starts here, which `Int`'s 0 is not.
-        buffer.length = buffer
-            .length
-            .with_metadata(ValueMetadata::Integer(IntegerMetadata {
-                default: 1,
-                min: Some(1),
-                max: None,
-                steps: None,
-            }));
+        // A plugged read of the value store starts here, which an integer's
+        // 0 is not.
+        buffer.length = buffer.length.with_default(Value::Integer(IntegerValue(1)));
         Ok(buffer)
     }
 

@@ -1,8 +1,10 @@
 //! What a DataNode, a scene or a function declares it takes and gives - its
 //! slots, gathered in an [`Interface`] whose contract half is its
-//! [`Signature`] - and the values that travel through them. A scene declares
-//! its interface; a DataNode's pins still carry a `ValueMetadata` until they
-//! switch to slots. An interface may be generic, an input bound to the type
+//! [`Signature`] - and the values that travel through them. An input holds
+//! its semantics (its contract, its default) apart from how a UI edits it
+//! (its [`EditingSpec`]), and whether a wire may feed it ([`Wiring`]). A
+//! DataNode's pins carry the same default and editing spec until they switch
+//! to slots. An interface may be generic, an input bound to the type
 //! wired into it when placed, an output the same as it or two Tables merged
 //! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which
 //! the compile and the editor share), and may call a function, a scene
@@ -18,6 +20,7 @@ mod bound_types;
 mod contract_encodings;
 mod conversion;
 mod domain;
+mod editing_spec;
 mod encoding;
 mod function_slot;
 mod interface;
@@ -76,6 +79,7 @@ pub use bound_types::*;
 pub use contract_encodings::*;
 pub use conversion::*;
 pub use domain::*;
+pub use editing_spec::*;
 pub use encoding::*;
 pub use function_slot::*;
 pub use interface::*;

@@ -6,7 +6,7 @@ use crate::renderer_3d::pbr_deferred::{DtnPbrDeferredRenderer, SDR_IMAGE};
 use runtime::operations::prelude::{
     DataType, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
-use slots::prelude::{BoolMetadata, NumberMetadata, PathMetadata, ValueMetadata, Vector3Metadata};
+use slots::prelude::{BoolValue, NumberValue, PathValue, Value, Vector3Value};
 use slots::{InheritedRole, SlotType};
 use std::path::PathBuf;
 use utils::Result;
@@ -41,31 +41,20 @@ impl Default for DtnScene {
             path: PathBuf::new(),
         });
         // Looking at the model from the side, one unit away. Load-bearing: this
-        // is what a variable plugged into the pin starts at, and the type's own
-        // default is a zero orbit sitting on the target. See `156-Scene Node.md`.
-        scene.orbit.metadata = Some(ValueMetadata::Vector3(Vector3Metadata {
-            default: glam::DVec3::new(1.0, 0.0, 90.0),
-            ..Default::default()
-        }));
-        scene.lighting.metadata = Some(ValueMetadata::Path(PathMetadata {
-            default: PathBuf::from("src/model_tests/lightroom_14b.hdr"),
-        }));
-        scene.render_skybox.metadata = Some(ValueMetadata::Bool(BoolMetadata {
-            default: false,
-            identity: None,
-        }));
-        scene.ao_radius.metadata = Some(ValueMetadata::Number(NumberMetadata {
-            default: 0.1,
-            ..Default::default()
-        }));
-        scene.ao_intensity.metadata = Some(ValueMetadata::Number(NumberMetadata {
-            default: 1.0,
-            ..Default::default()
-        }));
-        scene.ao_bias.metadata = Some(ValueMetadata::Number(NumberMetadata {
-            default: 0.0,
-            ..Default::default()
-        }));
+        // is what a read of the value store plugged into the pin starts at, and
+        // the type's own default is a zero orbit sitting on the target. See
+        // `156-Scene Node.md`.
+        scene.orbit.default = Some(Value::Vector3(Vector3Value(glam::DVec3::new(
+            1.0, 0.0, 90.0,
+        ))));
+        scene.lighting.default = Some(Value::Path(PathValue::new(PathBuf::from(
+            "src/model_tests/lightroom_14b.hdr",
+        ))));
+        scene.render_skybox.default = Some(Value::Bool(BoolValue(false)));
+        let number = |default: f64| Some(Value::Number(NumberValue(default)));
+        scene.ao_radius.default = number(0.1);
+        scene.ao_intensity.default = number(1.0);
+        scene.ao_bias.default = number(0.0);
         scene
     }
 }

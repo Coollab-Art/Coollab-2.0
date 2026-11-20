@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Fields, parse_macro_input};
 
 /// Derives `slots::EnumValueBridge` for a unit-only enum: generates
 /// `NAME`/`variants`/`label`/`from_label` from the type and variant names, plus
-/// a `From<Enum> for ValueWithMetadata` conversion (so `MyEnum::Variant.into()`
+/// a `From<Enum> for Value` conversion (so `MyEnum::Variant.into()`
 /// works). Errors at compile time on a non-enum or a variant with fields.
 #[proc_macro_derive(EnumValueBridge)]
 pub fn derive_enum_value_bridge(input: TokenStream) -> TokenStream {
@@ -53,9 +53,9 @@ pub fn derive_enum_value_bridge(input: TokenStream) -> TokenStream {
             }
         }
 
-        impl ::core::convert::From<#name> for ::slots::prelude::ValueWithMetadata {
+        impl ::core::convert::From<#name> for ::slots::prelude::Value {
             fn from(value: #name) -> Self {
-                <#name as ::slots::EnumValueBridge>::to_value_with_metadata(value)
+                <#name as ::slots::EnumValueBridge>::to_value(value)
             }
         }
     }

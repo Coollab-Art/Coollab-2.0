@@ -10,8 +10,8 @@ use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::{prelude::DtyInteger, wgpu};
-use slots::Encoding;
 use slots::prelude::*;
+use slots::{EditingSpec, Encoding};
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -72,12 +72,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 
 /// The json5 config gives these per variant to render a sub-range.
 fn integer_input(graph: &mut DataGraph, name: &str, default: u32) -> OutputPin<DtyInteger> {
-    graph.add_parameter_with_metadata(
+    graph.add_parameter_with_default(
         name,
-        ValueMetadata::Integer(IntegerMetadata {
-            default: default.into(),
-            ..IntegerMetadata::default()
-        }),
+        Value::Integer(IntegerValue(default.into())),
+        EditingSpec::default(),
     )
 }
 

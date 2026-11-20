@@ -24,11 +24,11 @@ use utils::Result;
 
 /// Plug every still-unwired value input of `node` with a read of the entry
 /// `key_of` gives for the pin's name, a DataNode added to `graph` - it
-/// carries the entry's declaration (the pin's type, label and metadata), so
+/// carries the entry's declaration (the pin's type, label and default), so
 /// it reaches the function of whatever unit it lands in. Call before
-/// appending `node` to the graph. Pins without metadata are left alone:
-/// non-value pins (Image, Buffer, ...) never carry any, and value pins carry
-/// their kind's defaults from construction unless explicitly cleared.
+/// appending `node` to the graph. Pins without a default are left alone:
+/// non-value pins (Image, Buffer, ...) never carry one, and value pins carry
+/// their kind's from construction unless explicitly cleared.
 pub fn plug_unwired_value_inputs_with_stored_reads(
     graph: &mut DataGraph,
     node: &mut dyn DataNode,
@@ -39,14 +39,13 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
         if pin.from().is_some() || pin.is_inherited() {
             continue;
         }
-        let Some(metadata) = pin.metadata() else {
+        let Some(default) = pin.default() else {
             continue;
         };
         let declaration = EntryDeclaration {
             data_type: pin.data_type(),
             label: pin.label().to_owned(),
-            default: metadata.default_value(),
-            editing_spec: metadata.clone(),
+            default: default.clone(),
         };
         let producer = graph.add_node(DtnStoredReadDyn::new(key_of(pin.name())?, declaration));
         pin.connect(producer)?;
@@ -55,13 +54,14 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
 }
 
 /// Make every still-unwired value input of `node` an input of `graph`, with
-/// its metadata ([`DataGraph::forward_input`]): what a driver giving the
-/// root's inputs as arguments (a test's) builds its root with. Call before
-/// appending `node` to the graph. Pins without metadata are left alone, as
-/// [`plug_unwired_value_inputs_with_stored_reads`] leaves them.
+/// its default and editing spec ([`DataGraph::forward_input`]): what a
+/// driver giving the root's inputs as arguments (a test's) builds its root
+/// with. Call before appending `node` to the graph. Pins without a default
+/// are left alone, as [`plug_unwired_value_inputs_with_stored_reads`] leaves
+/// them.
 pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNode) -> Result<()> {
     for pin in node.input_pins_mut() {
-        if pin.from().is_none() && !pin.is_inherited() && pin.metadata().is_some() {
+        if pin.from().is_none() && !pin.is_inherited() && pin.default().is_some() {
             graph.forward_input(pin)?;
         }
     }
@@ -130,16 +130,11 @@ mod tests {
     }
 
     #[test]
-    fn value_port_with_metadata_gets_a_read_with_that_metadata() {
-        let metadata = NumberMetadata {
-            default: 0.25,
-            min: Some(-1.0),
-            max: Some(2.0),
-            ..Default::default()
-        };
+    fn value_port_with_a_default_gets_a_read_at_that_default() {
+        let default = Value::Number(NumberValue(0.25));
         let mut node = node_with_ports([InputPin::new_typed("amount", DataType::NUMBER)
             .with_label("Amount")
-            .with_metadata(ValueMetadata::Number(metadata.clone()))]);
+            .with_default(default.clone())]);
 
         let mut parent = DataGraph::new();
         plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, key_of).unwrap();
@@ -151,14 +146,11 @@ mod tests {
         let read = &declared_reads(parent)[0];
         assert_eq!(read.key, key_of("amount").unwrap());
         assert_eq!(read.declaration.label, "Amount");
-        assert_eq!(
-            read.declaration.editing_spec,
-            ValueMetadata::Number(metadata)
-        );
+        assert_eq!(read.declaration.default, default);
     }
 
     #[test]
-    fn value_port_without_explicit_metadata_is_exposed_with_its_types_defaults() {
+    fn value_port_without_explicit_default_is_exposed_with_its_types() {
         let mut node = node_with_ports([InputPin::new_typed("threshold", DataType::NUMBER)]);
 
         let mut parent = DataGraph::new();
@@ -170,17 +162,14 @@ mod tests {
         );
         let read = &declared_reads(parent)[0];
         assert_eq!(read.declaration.label, "threshold"); // label falls back to the name
-        assert!(matches!(
-            read.declaration.editing_spec,
-            ValueMetadata::Number(..)
-        ));
+        assert!(matches!(read.declaration.default, Value::Number(..)));
     }
 
     /// A bare `DataType::ENUM` pin has no options (its domain is unknowable from
     /// the data type alone), so it must NOT become a stored value - codegen will
     /// error on the unplugged pin instead of the user getting an empty dropdown.
     #[test]
-    fn enum_port_without_metadata_is_not_exposed() {
+    fn enum_port_without_default_is_not_exposed() {
         let mut node = node_with_ports([InputPin::new_typed("mode", DataType::ENUM)]);
 
         let mut parent = DataGraph::new();
@@ -193,25 +182,22 @@ mod tests {
     /// A forwarded input is declared on the graph as it was on the
     /// DataNode, its default included: what a driver gives when told nothing.
     #[test]
-    fn a_forwarded_value_input_keeps_its_metadata() {
-        let metadata = ValueMetadata::Number(NumberMetadata {
-            default: 0.25,
-            ..Default::default()
-        });
+    fn a_forwarded_value_input_keeps_its_default() {
+        let default = Value::Number(NumberValue(0.25));
         let mut node = node_with_ports([
-            InputPin::new_typed("amount", DataType::NUMBER).with_metadata(metadata.clone()),
+            InputPin::new_typed("amount", DataType::NUMBER).with_default(default.clone()),
             InputPin::new_typed("mode", DataType::ENUM),
         ]);
 
         let mut parent = DataGraph::new();
         forward_unwired_value_inputs(&mut parent, &mut node).unwrap();
 
-        let forwarded: Vec<(&str, Option<&ValueMetadata>)> = parent
+        let forwarded: Vec<(&str, Option<&Value>)> = parent
             .input_pins()
             .iter()
-            .map(|pin| (pin.name(), pin.metadata()))
+            .map(|pin| (pin.name(), pin.default()))
             .collect();
-        assert_eq!(forwarded, [("amount", Some(&metadata))]);
+        assert_eq!(forwarded, [("amount", Some(&default))]);
         assert!(node.input_pins()[0].from().is_some());
     }
 

@@ -84,7 +84,7 @@ impl<'a> GraphContent<'a> {
                     ui.close();
                 }
             }
-            UiNodeKind::Input(input) if input.editing_spec.is_some() => {
+            UiNodeKind::Input(input) if input.holds_a_default() => {
                 if ui.button("Convert to local value").clicked() {
                     self.commands
                         .push(commands::graph::ConvertToLocalValue { node: Some(id) });

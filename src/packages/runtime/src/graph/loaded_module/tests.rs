@@ -251,12 +251,10 @@ fn stored(pool: &mut Pool, id: &str, data_type: DataType) -> Operand {
 /// What a read of the value `id`, of `data_type`, declares: its type's
 /// default.
 fn declared(id: &str, data_type: DataType) -> StoredRead {
-    let editing_spec = data_type.default_metadata().unwrap();
     StoredRead {
         key: value_key(id),
         declaration: EntryDeclaration {
-            default: editing_spec.default_value(),
-            editing_spec,
+            default: data_type.default_value().unwrap(),
             data_type,
             label: id.to_owned(),
         },

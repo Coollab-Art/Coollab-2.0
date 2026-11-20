@@ -17,23 +17,3 @@ struct ImageSizeSchema {
     /// At least 1.
     height: u32,
 }
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
-pub struct ImageSizeMetadata {
-    #[schemars(with = "ImageSizeSchema")]
-    pub default: ImageSize,
-}
-
-impl ImageSizeMetadata {
-    pub fn default_value(&self) -> ImageSizeValue {
-        ImageSizeValue(self.default)
-    }
-}
-
-impl Default for ImageSizeMetadata {
-    fn default() -> Self {
-        Self {
-            default: ImageSize::FULL_HD,
-        }
-    }
-}

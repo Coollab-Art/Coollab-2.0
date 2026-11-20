@@ -585,14 +585,7 @@ mod tests {
     fn every_superkind_is_a_step_a_value_takes() {
         for kind in TypeKind::iter() {
             for superkind in kind.superkinds() {
-                // An SDR colour has no editing spec of its own.
-                let sdr_color = (kind == TypeKind::SdrColor)
-                    .then(|| Value::SdrColor(SdrColorValue(ColorValue::new(0.5, 0.5, 0.5, 1.))));
-                let Some(sample) = DataType::Slot(SlotType::single(kind))
-                    .default_metadata()
-                    .map(|metadata| metadata.default_value())
-                    .or(sdr_color)
-                else {
+                let Some(sample) = Value::default_of_kind(kind) else {
                     panic!("no {kind:?} value to convert to {superkind:?}");
                 };
                 assert!(

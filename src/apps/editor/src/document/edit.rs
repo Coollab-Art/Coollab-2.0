@@ -134,9 +134,11 @@ pub enum Edit {
         scene: SceneId,
         follows: bool,
     },
-    /// The UiNode arrives isolated, at its pins' defaults: its wires and its
-    /// pin values are separate edits. A user error when it places, directly
-    /// or through others, the scene it is added to.
+    /// The UiNode arrives isolated, at its pins' defaults - those of a graph
+    /// scene copied from its Inputs onto its pin values
+    /// (`Document::defaults_copied_onto`): its wires and the values set on
+    /// it later are separate edits. A user error when it places, directly or
+    /// through others, the scene it is added to.
     AddNode {
         id: NodeId,
         scene: SceneId,
@@ -165,7 +167,9 @@ pub enum Edit {
         to: Pos2,
     },
     /// Replaces what the UiNode is - everything authored on it besides its
-    /// position and the values set on its pins, which it keeps: those change
+    /// position and the values set on its pins, which it keeps, a graph
+    /// scene it places anew adding its Inputs' defaults where none is set
+    /// (`Document::defaults_copied_onto`): those change
     /// through `SetPinValue` only. One variant covers every authored field,
     /// present and future. A user error when it places, directly or through
     /// others, the scene it is in.
@@ -390,6 +394,9 @@ impl Edit {
                 }
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
+                for (input, default) in document.defaults_copied_onto(&kind) {
+                    store::set_pin_value(loro, scene, id, input, Some(&default))?;
+                }
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
@@ -469,6 +476,15 @@ impl Edit {
             Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
+                let placed = document.node(id).map(|node| &node.payload);
+                let places_anew = placed.is_some_and(|node| node.scene() != kind.scene());
+                if places_anew {
+                    for (input, default) in document.defaults_copied_onto(&kind) {
+                        if placed.is_some_and(|node| node.pin_value(input).is_none()) {
+                            store::set_pin_value(loro, scene, id, input, Some(&default))?;
+                        }
+                    }
+                }
                 store::set_kind(loro, scene, id, &kind)?;
             }
             Edit::SetPinValue { id, input, value } => {

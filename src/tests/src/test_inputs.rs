@@ -10,7 +10,7 @@ use compiler::data_graph::ErasedDataNode;
 use runtime::operations::prelude::{DataType, Module};
 use runtime::{Clock, EntryParameter};
 use slots::prelude::*;
-use slots::{Encoding, InheritedRole, Role, SlotType};
+use slots::{EditingSpec, Encoding, InheritedRole, Role, SlotType};
 use std::collections::BTreeMap;
 use utils::{ImageSize, OptionExt, ResultExt, internal_error, unsupported_error, user_error};
 
@@ -22,11 +22,12 @@ pub struct RootSignature {
 }
 
 /// An input of a test's root playing no inherited role: the slot id a
-/// variant names it by, and how it is edited, which gives its default and
-/// how its JSON reads.
+/// variant names it by, its default, and how it is edited, which gives an
+/// Enum's options its JSON reads.
 struct RootInput {
     id: String,
-    editing_spec: ValueMetadata,
+    default: Value,
+    editing_spec: EditingSpec,
 }
 
 impl RootSignature {
@@ -48,12 +49,13 @@ impl RootSignature {
                     pin.name()
                 ));
             }
-            let editing_spec = pin.metadata().with_context(|| {
+            let default = pin.default().with_context(|| {
                 format!("the test's root input '{}' has no default", pin.name())
             })?;
             inputs.push(RootInput {
                 id: pin.name().to_owned(),
-                editing_spec: editing_spec.clone(),
+                default: default.clone(),
+                editing_spec: pin.editing_spec().clone(),
             });
         }
         Ok(Self {
@@ -117,19 +119,22 @@ impl TestInputs {
         clock: TestClock,
     ) -> utils::Result<Self> {
         let render_size_id = InheritedRole::render_size().slot_id();
-        let mut inputs: Vec<ValueWithMetadata> = signature
+        let mut inputs: Vec<Value> = signature
             .inputs
             .iter()
-            .map(|input| input.editing_spec.with_default_value())
+            .map(|input| input.default.clone())
             .collect();
         let mut roles = Vec::new();
         for (name, json_value) in given {
-            let read = |value: &mut ValueWithMetadata| {
-                apply_json_to_value(value, json_value)
+            let read = |value: &mut Value, options: &[EnumOption]| {
+                apply_json_to_value(value, options, json_value)
                     .with_context(|| format!("reading the input '{name}'"))
             };
             if let Some(index) = signature.inputs.iter().position(|input| input.id == *name) {
-                read(&mut inputs[index])?;
+                read(
+                    &mut inputs[index],
+                    signature.inputs[index].editing_spec.options(),
+                )?;
                 continue;
             }
             let Some(role) = signature
@@ -147,15 +152,14 @@ impl TestInputs {
                 continue;
             }
             let mut value = DataType::Slot(role.slot_type())
-                .default_metadata()
-                .with_internal_context(|| format!("the {role} has no editing metadata"))?
-                .with_default_value();
-            read(&mut value)?;
-            roles.push((role.clone(), value.to_value()));
+                .default_value()
+                .with_internal_context(|| format!("the {role} has no default"))?;
+            read(&mut value, &[])?;
+            roles.push((role.clone(), value));
         }
         Ok(Self {
             render_size,
-            inputs: inputs.iter().map(ValueWithMetadata::to_value).collect(),
+            inputs,
             roles,
             clock,
         })
@@ -211,11 +215,10 @@ impl TestInputs {
 /// `inputs.render_size`, which it reads before anything compiles.
 pub fn read_image_size(json_value: &serde_json::Value) -> utils::Result<ImageSize> {
     let mut value = DataType::IMAGE_SIZE
-        .default_metadata()
-        .internal_context("an image size has editing metadata")?
-        .with_default_value();
-    apply_json_to_value(&mut value, json_value)?;
-    match value.to_value() {
+        .default_value()
+        .internal_context("an image size has a default")?;
+    apply_json_to_value(&mut value, &[], json_value)?;
+    match value {
         Value::ImageSize(size) => Ok(size.0),
         value => Err(internal_error!("an image size read as {value:?}")),
     }
@@ -228,31 +231,33 @@ fn number(json_value: &serde_json::Value, kind: &str) -> utils::Result<f64> {
         .with_context(|| format!("Expected a number for {kind} input, got {json_value}"))
 }
 
+/// Reads `json_value` into `value`: an Enum's by one of `options`, its
+/// label or its integer.
 fn apply_json_to_value(
-    value: &mut ValueWithMetadata,
+    value: &mut Value,
+    options: &[EnumOption],
     json_value: &serde_json::Value,
 ) -> utils::Result<()> {
     match value {
-        ValueWithMetadata::Number(value, _meta) => {
+        Value::Number(value) => {
             value.0 = json_value
                 .as_f64()
                 .with_context(|| format!("Expected a number for Float input, got {json_value}"))?;
         }
-        ValueWithMetadata::Integer(value, _meta) => {
+        Value::Integer(value) => {
             value.0 = json_value
                 .as_i64()
                 .with_context(|| format!("Expected an integer for Int input, got {json_value}"))?;
         }
-        ValueWithMetadata::Enum(value, meta) => {
+        Value::Enum(value) => {
             // A number selects by value (`as_int` - what the shader reads); a
             // string selects by label. An off-list int is kept (the ISF spec allows it and
             // sends it to the shader anyways), but an off-list label is a
             // typo and gives a hard error.
             if let Some(as_int) = json_value.as_i64() {
-                *value = EnumValue::from_int(as_int, &meta.options);
+                *value = EnumValue::from_int(as_int, options);
             } else if let Some(label) = json_value.as_str() {
-                let resolved =
-                    EnumValue::from_label(label, &meta.options).context("the enum input")?;
+                let resolved = EnumValue::from_label(label, options).context("the enum input")?;
                 if resolved.as_int().is_none() {
                     return Err(user_error!("Enum input has no option labeled '{label}'"));
                 }
@@ -263,68 +268,68 @@ fn apply_json_to_value(
                 ));
             }
         }
-        ValueWithMetadata::Normalized(value, _meta) => {
+        Value::Normalized(value) => {
             value.0 = number(json_value, "Normalized")?;
         }
-        ValueWithMetadata::SignedNormalized(value, _meta) => {
+        Value::SignedNormalized(value) => {
             value.0 = number(json_value, "SignedNormalized")?;
         }
-        ValueWithMetadata::Angle(value, _meta) => {
+        Value::Angle(value) => {
             value.0 = number(json_value, "Angle")?;
         }
-        ValueWithMetadata::Phase(value, _meta) => {
+        Value::Phase(value) => {
             value.0 = number(json_value, "Phase")?;
         }
-        ValueWithMetadata::Length(value, _meta) => {
+        Value::Length(value) => {
             value.0 = number(json_value, "Length")?;
         }
-        ValueWithMetadata::Rotation2D(value, _meta) => {
+        Value::Rotation2D(value) => {
             value.0 = number(json_value, "Rotation2D")?;
         }
-        ValueWithMetadata::Frequency(value, _meta) => {
+        Value::Frequency(value) => {
             value.0 = number(json_value, "Frequency")?;
         }
-        ValueWithMetadata::Depth(value, _meta) => {
+        Value::Depth(value) => {
             value.0 = number(json_value, "Depth")?;
         }
-        ValueWithMetadata::RelativeDepth(value, _meta) => {
+        Value::RelativeDepth(value) => {
             value.0 = number(json_value, "RelativeDepth")?;
         }
-        ValueWithMetadata::Position2D(value, _meta) => {
+        Value::Position2D(value) => {
             value.0 = glam::DVec2::from_array(floats(json_value, "Position2D")?);
         }
-        ValueWithMetadata::Displacement2D(value, _meta) => {
+        Value::Displacement2D(value) => {
             value.0 = glam::DVec2::from_array(floats(json_value, "Displacement2D")?);
         }
-        ValueWithMetadata::Direction2D(value, _meta) => {
+        Value::Direction2D(value) => {
             value.0 = glam::DVec2::from_array(floats(json_value, "Direction2D")?);
         }
-        ValueWithMetadata::Size2D(value, _meta) => {
+        Value::Size2D(value) => {
             value.0 = glam::DVec2::from_array(floats(json_value, "Size2D")?);
         }
-        ValueWithMetadata::Position3D(value, _meta) => {
+        Value::Position3D(value) => {
             value.0 = glam::DVec3::from_array(floats(json_value, "Position3D")?);
         }
-        ValueWithMetadata::Direction3D(value, _meta) => {
+        Value::Direction3D(value) => {
             value.0 = glam::DVec3::from_array(floats(json_value, "Direction3D")?);
         }
         // A time is written in seconds.
-        ValueWithMetadata::TimePoint(value, _) => {
+        Value::TimePoint(value) => {
             *value = TimePointValue::from_seconds_f64(number(json_value, "time")?);
         }
-        ValueWithMetadata::Duration(value, _) => {
+        Value::Duration(value) => {
             *value = DurationValue::from_seconds_f64(number(json_value, "duration")?);
         }
-        ValueWithMetadata::SdrColor(value, _meta) => {
+        Value::SdrColor(value) => {
             let [r, g, b, a] = floats(json_value, "SdrColor")?;
             value.0 = ColorValue::new(r as f32, g as f32, b as f32, a as f32);
         }
-        ValueWithMetadata::Bool(value, _meta) => {
+        Value::Bool(value) => {
             value.0 = json_value
                 .as_bool()
                 .with_context(|| format!("Expected a bool for Bool input, got {json_value}"))?;
         }
-        ValueWithMetadata::Event(value, _meta) => {
+        Value::Event(value) => {
             let should_trigger = json_value
                 .as_bool()
                 .with_context(|| format!("Expected a bool for Event input, got {json_value}"))?;
@@ -332,55 +337,55 @@ fn apply_json_to_value(
                 value.trigger_on_next_frame();
             }
         }
-        ValueWithMetadata::Vector2(value, _meta) => {
+        Value::Vector2(value) => {
             value.0 = glam::DVec2::from_array(floats(json_value, "Vector2")?);
         }
-        ValueWithMetadata::Vector3(value, _meta) => {
+        Value::Vector3(value) => {
             value.0 = glam::DVec3::from_array(floats(json_value, "Vector3")?);
         }
-        ValueWithMetadata::Vector4(value, _meta) => {
+        Value::Vector4(value) => {
             value.0 = glam::DVec4::from_array(floats(json_value, "Vector4")?);
         }
-        ValueWithMetadata::IntVector2(value, _meta) => {
+        Value::IntVector2(value) => {
             value.0 = glam::I64Vec2::from_array(ints(json_value, "IntVector2")?);
         }
-        ValueWithMetadata::IntVector3(value, _meta) => {
+        Value::IntVector3(value) => {
             value.0 = glam::I64Vec3::from_array(ints(json_value, "IntVector3")?);
         }
-        ValueWithMetadata::IntVector4(value, _meta) => {
+        Value::IntVector4(value) => {
             value.0 = glam::I64Vec4::from_array(ints(json_value, "IntVector4")?);
         }
-        ValueWithMetadata::Matrix3(value, _meta) => {
+        Value::Matrix3(value) => {
             value.0 = glam::DMat3::from_rows_slice(
                 matrix_rows::<3>(json_value, "Matrix3")?.as_flattened(),
             );
         }
-        ValueWithMetadata::Matrix4(value, _meta) => {
+        Value::Matrix4(value) => {
             value.0 = glam::DMat4::from_rows_slice(
                 matrix_rows::<4>(json_value, "Matrix4")?.as_flattened(),
             );
         }
-        ValueWithMetadata::Color(value, _meta) => {
+        Value::Color(value) => {
             let [r, g, b, a] = floats(json_value, "Color")?;
             (value.r, value.g, value.b, value.a) = (r as f32, g as f32, b as f32, a as f32);
         }
-        ValueWithMetadata::Date(value, _meta) => {
+        Value::Date(value) => {
             // [year, month, day, seconds].
             value.0 = glam::DVec4::from_array(floats(json_value, "Date")?);
         }
-        ValueWithMetadata::Text(value, _meta) => {
+        Value::Text(value) => {
             value.0 = json_value
                 .as_str()
                 .with_context(|| format!("Expected a string for String input, got {json_value}"))?
                 .to_owned();
         }
-        ValueWithMetadata::Path(value, _meta) => {
+        Value::Path(value) => {
             let path = json_value
                 .as_str()
                 .with_context(|| format!("Expected a string for Path input, got {json_value}"))?;
             *value = PathValue::new(path);
         }
-        ValueWithMetadata::ImageSize(value, _meta) => {
+        Value::ImageSize(value) => {
             let [width, height] = ints(json_value, "ImageSize")?;
             let dimension = |value: i64| {
                 u32::try_from(value)
@@ -388,11 +393,11 @@ fn apply_json_to_value(
             };
             value.0 = utils::ImageSize::new(dimension(width)?, dimension(height)?)?;
         }
-        ValueWithMetadata::RichText(_, _) => {
+        Value::RichText(_) => {
             // No JSON form yet.
             return Err(user_error!("a RichText input cannot be given in JSON"));
         }
-        ValueWithMetadata::ImageEncoding(_, _) => {
+        Value::ImageEncoding(_) => {
             return Err(user_error!(
                 "an image encoding input cannot be given in JSON"
             ));
@@ -463,29 +468,30 @@ fn matrix_rows<const N: usize>(
 mod tests {
     use super::*;
 
-    fn enum_with_labels(labels: &[&str]) -> ValueWithMetadata {
-        let options: Vec<EnumOption> = labels
+    fn options_labelled(labels: &[&str]) -> Vec<EnumOption> {
+        labels
             .iter()
             .enumerate()
             .map(|(i, label)| EnumOption {
                 as_int: i as i64,
                 as_string: (*label).to_owned(),
             })
-            .collect();
-        let value = EnumValue::from_index(0, &options).unwrap();
-        let metadata = EnumMetadata {
-            default: value.clone(),
-            identity: None,
-            options,
-        };
-        ValueWithMetadata::Enum(value, metadata)
+            .collect()
     }
 
-    fn enum_index(value: &ValueWithMetadata) -> usize {
+    /// The enum `json` selects among options labelled `labels`.
+    fn enum_read(labels: &[&str], json: serde_json::Value) -> utils::Result<Value> {
+        let options = options_labelled(labels);
+        let mut value = Value::Enum(EnumValue::from_index(0, &options).unwrap());
+        apply_json_to_value(&mut value, &options, &json)?;
+        Ok(value)
+    }
+
+    fn enum_index(value: &Value) -> usize {
         // These test options use as_int == position, so reading the underlying
         // int back out recovers the selected index.
         match value {
-            ValueWithMetadata::Enum(value, _) => {
+            Value::Enum(value) => {
                 value.as_int().expect("test enum value has a resolved int") as usize
             }
             _ => unreachable!(),
@@ -494,57 +500,45 @@ mod tests {
 
     #[test]
     fn enum_input_by_label_resolves_int() {
-        let mut value = enum_with_labels(&["red", "green", "blue"]);
-        apply_json_to_value(&mut value, &serde_json::json!("blue")).unwrap();
+        let value = enum_read(&["red", "green", "blue"], serde_json::json!("blue")).unwrap();
         assert_eq!(enum_index(&value), 2);
     }
 
     #[test]
     fn enum_input_by_value_still_works() {
-        let mut value = enum_with_labels(&["red", "green", "blue"]);
-        apply_json_to_value(&mut value, &serde_json::json!(1)).unwrap();
+        let value = enum_read(&["red", "green", "blue"], serde_json::json!(1)).unwrap();
         assert_eq!(enum_index(&value), 1);
     }
 
     #[test]
     fn enum_input_by_unknown_label_errors() {
-        let mut value = enum_with_labels(&["red", "green"]);
-        assert!(apply_json_to_value(&mut value, &serde_json::json!("purple")).is_err());
+        assert!(enum_read(&["red", "green"], serde_json::json!("purple")).is_err());
     }
 
     #[test]
     fn enum_input_by_ambiguous_label_errors_but_value_works() {
         // Two options share the label "green" (like ISF dropdowns can) - selecting
         // by label is ambiguous and must error; selecting by value still works.
-        let mut value = enum_with_labels(&["red", "green", "green"]);
-        assert!(apply_json_to_value(&mut value, &serde_json::json!("green")).is_err());
-        apply_json_to_value(&mut value, &serde_json::json!(2)).unwrap();
+        let labels = ["red", "green", "green"];
+        assert!(enum_read(&labels, serde_json::json!("green")).is_err());
+        let value = enum_read(&labels, serde_json::json!(2)).unwrap();
         assert_eq!(enum_index(&value), 2);
     }
 
     #[test]
     fn uint_input_reads_a_non_negative_integer() {
-        let mut value = ValueWithMetadata::Integer(IntegerValue(0), IntegerMetadata::default());
-        apply_json_to_value(&mut value, &serde_json::json!(42)).unwrap();
-        assert_eq!(
-            value,
-            ValueWithMetadata::Integer(IntegerValue(42), IntegerMetadata::default())
-        );
+        let mut value = Value::Integer(IntegerValue(0));
+        apply_json_to_value(&mut value, &[], &serde_json::json!(42)).unwrap();
+        assert_eq!(value, Value::Integer(IntegerValue(42)));
     }
 
     #[test]
     fn ivec3_input_reads_an_integer_array() {
-        let mut value = ValueWithMetadata::IntVector3(
-            IntVector3Value(glam::I64Vec3::ZERO),
-            IntVector3Metadata::default(),
-        );
-        apply_json_to_value(&mut value, &serde_json::json!([1, -2, 3])).unwrap();
+        let mut value = Value::IntVector3(IntVector3Value(glam::I64Vec3::ZERO));
+        apply_json_to_value(&mut value, &[], &serde_json::json!([1, -2, 3])).unwrap();
         assert_eq!(
             value,
-            ValueWithMetadata::IntVector3(
-                IntVector3Value(glam::I64Vec3::new(1, -2, 3)),
-                IntVector3Metadata::default()
-            )
+            Value::IntVector3(IntVector3Value(glam::I64Vec3::new(1, -2, 3)))
         );
     }
 
@@ -552,15 +546,15 @@ mod tests {
     /// its rows back out as the flat row-major array we fed in.
     #[test]
     fn mat3_input_reads_row_major_rows() {
-        let mut value =
-            ValueWithMetadata::Matrix3(Matrix3Value(glam::DMat3::ZERO), Matrix3Metadata::default());
+        let mut value = Value::Matrix3(Matrix3Value(glam::DMat3::ZERO));
         apply_json_to_value(
             &mut value,
+            &[],
             &serde_json::json!([[0., 1., 2.], [3., 4., 5.], [6., 7., 8.]]),
         )
         .unwrap();
         match value {
-            ValueWithMetadata::Matrix3(value, _) => assert_eq!(
+            Value::Matrix3(value) => assert_eq!(
                 value.0.to_rows_array(),
                 [0., 1., 2., 3., 4., 5., 6., 7., 8.]
             ),
@@ -570,21 +564,15 @@ mod tests {
 
     #[test]
     fn vector_input_with_wrong_length_errors() {
-        let mut value = ValueWithMetadata::IntVector3(
-            IntVector3Value(glam::I64Vec3::ZERO),
-            IntVector3Metadata::default(),
-        );
-        assert!(apply_json_to_value(&mut value, &serde_json::json!([1, 2])).is_err());
+        let mut value = Value::IntVector3(IntVector3Value(glam::I64Vec3::ZERO));
+        assert!(apply_json_to_value(&mut value, &[], &serde_json::json!([1, 2])).is_err());
     }
 
     #[test]
     fn string_input_round_trips() {
-        let mut value = ValueWithMetadata::Text(TextValue(String::new()), TextMetadata::default());
-        apply_json_to_value(&mut value, &serde_json::json!("a/b/c.png")).unwrap();
-        assert_eq!(
-            value,
-            ValueWithMetadata::Text(TextValue("a/b/c.png".to_owned()), TextMetadata::default())
-        );
+        let mut value = Value::Text(TextValue(String::new()));
+        apply_json_to_value(&mut value, &[], &serde_json::json!("a/b/c.png")).unwrap();
+        assert_eq!(value, Value::Text(TextValue("a/b/c.png".to_owned())));
     }
 
     /// A root taking `amount`, a number at 0.25, and reading the date.
@@ -592,10 +580,8 @@ mod tests {
         RootSignature {
             inputs: vec![RootInput {
                 id: "amount".to_owned(),
-                editing_spec: ValueMetadata::Number(NumberMetadata {
-                    default: 0.25,
-                    ..NumberMetadata::default()
-                }),
+                default: Value::Number(NumberValue(0.25)),
+                editing_spec: EditingSpec::default(),
             }],
             roles: vec![InheritedRole::CurrentDate],
         }

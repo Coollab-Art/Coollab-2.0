@@ -5,17 +5,16 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
+use slots::EditingSpec;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let color = graph.add_parameter_with_metadata::<DtyColor>(
+    let color = graph.add_parameter_with_default::<DtyColor>(
         "color",
-        ValueMetadata::Color(ColorMetadata {
-            default: ColorValue::new(1., 0.5, 0., 1.),
-            ..ColorMetadata::default()
-        }),
+        Value::Color(ColorValue::new(1., 0.5, 0., 1.)),
+        EditingSpec::default(),
     );
     let flat_color = {
         let mut flat_color = DtnFlatColorImage::new();

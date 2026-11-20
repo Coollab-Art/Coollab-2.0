@@ -3,6 +3,7 @@
 // mappings owning their ranges (step 8 of the slots plan); no app calls it
 // until then.
 use crate::{Origin, ValueKey, ValueStore};
+use slots::EditingSpec;
 use slots::prelude::*;
 use std::collections::HashMap;
 use std::collections::VecDeque;
@@ -111,9 +112,11 @@ impl MidiEvent {
 pub enum MidiAction {
     /// Writes a fixed value.
     SetValue { key: ValueKey, value: Value },
-    /// Continuously map the event's normalized value (0.0..1.0) to the
-    /// value's min..max range, which its editing spec gives.
-    MapContinuous { key: ValueKey },
+    /// Continuously map the event's normalized value (0.0..1.0) onto the
+    /// soft range, or the options, of `onto`: the mapping's own, copied from
+    /// the input's editing spec when it is learned, so editing that spec
+    /// later never moves it (the slots plan's section H2).
+    MapContinuous { key: ValueKey, onto: EditingSpec },
 }
 
 pub struct MidiManager {
@@ -253,13 +256,13 @@ impl MidiManager {
     pub fn has_mapping_for_value(&self, key: &ValueKey) -> bool {
         self.mappings.values().any(|action| match action {
             MidiAction::SetValue { key: mapped, .. }
-            | MidiAction::MapContinuous { key: mapped } => mapped == key,
+            | MidiAction::MapContinuous { key: mapped, .. } => mapped == key,
         })
     }
 
     pub fn value_for_event(&self, event_id: &MidiEventId) -> Option<&ValueKey> {
         self.mappings.get(event_id).map(|action| match action {
-            MidiAction::SetValue { key, .. } | MidiAction::MapContinuous { key } => key,
+            MidiAction::SetValue { key, .. } | MidiAction::MapContinuous { key, .. } => key,
         })
     }
 
@@ -280,116 +283,96 @@ fn apply_action(action: &MidiAction, event: &MidiEvent, values: &mut ValueStore)
             }
             values.set(key.clone(), value.clone(), Origin::Midi)
         }
-        MidiAction::MapContinuous { key } => {
+        MidiAction::MapContinuous { key, onto } => {
             let Some(normalized_value) = event.continuous_value() else {
                 return Ok(());
             };
-            let (Some(declaration), Some(current)) = (values.declaration(key), values.value(key))
-            else {
+            let Some(current) = values.value(key) else {
                 return Ok(());
             };
-            let mut value = declaration.editing_spec.with_default_value();
-            value.set_value(current)?;
-            apply_continuous_value(normalized_value, &mut value)?;
-            values.set(key.clone(), value.to_value(), Origin::Midi)
+            let mut value = current.clone();
+            apply_continuous_value(normalized_value, &mut value, onto)?;
+            values.set(key.clone(), value, Origin::Midi)
         }
     }
 }
 
-/// Interpolate a normalized value (0.0..1.0) into the value's min..max range.
-/// Errors for value types a 0..1 fader can't drive (Vec2, Color, ...) so the
-/// caller can surface the bad mapping.
-pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
+/// Interpolate a normalized value (0.0..1.0) into the soft range of `onto`,
+/// or among its options. Errors for value types a 0..1 fader can't drive
+/// (Vec2, Color, ...) so the caller can surface the bad mapping.
+pub fn apply_continuous_value(
+    normalized_value: f64,
+    value: &mut Value,
+    onto: &EditingSpec,
+) -> Result<()> {
+    let range = |fallback: (f64, f64)| {
+        onto.soft_range
+            .map_or(fallback, |range| (range.min.0, range.max.0))
+    };
+    let lerp = |(min, max): (f64, f64)| min + normalized_value * (max - min);
     match value {
-        ValueWithMetadata::Number(value, meta) => {
-            let min = meta.min_or_fallback();
-            let max = meta.max_or_fallback();
-            value.0 = min + normalized_value * (max - min);
+        Value::Number(NumberValue(scalar))
+        | Value::Normalized(NormalizedValue(scalar))
+        | Value::Angle(AngleValue(scalar))
+        | Value::Phase(PhaseValue(scalar))
+        | Value::Length(LengthValue(scalar))
+        | Value::Rotation2D(Rotation2DValue(scalar))
+        | Value::Frequency(FrequencyValue(scalar))
+        | Value::Depth(DepthValue(scalar))
+        | Value::RelativeDepth(RelativeDepthValue(scalar)) => *scalar = lerp(range((0.0, 1.0))),
+        Value::SignedNormalized(SignedNormalizedValue(scalar)) => {
+            *scalar = lerp(range((-1.0, 1.0)));
         }
-        ValueWithMetadata::Integer(value, meta) => {
-            let min = meta.min_or_fallback();
-            let max = meta.max_or_fallback();
-            value.0 = utils::lerp_int(normalized_value, min, max).clamp(min, max);
+        Value::Integer(IntegerValue(integer)) => {
+            let (min, max) = range((0.0, 10.0));
+            let (min, max) = (min.round() as i64, max.round() as i64);
+            *integer = utils::lerp_int(normalized_value, min, max).clamp(min, max);
         }
-        ValueWithMetadata::Normalized(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
+        Value::Bool(BoolValue(checked)) => {
+            *checked = normalized_value >= 0.5;
         }
-        ValueWithMetadata::SignedNormalized(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (-1.0, 1.0));
-        }
-        ValueWithMetadata::Angle(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Phase(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Length(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Rotation2D(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Frequency(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Depth(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::RelativeDepth(value, meta) => {
-            value.0 = lerp_in(normalized_value, meta.min, meta.max, (0.0, 1.0));
-        }
-        ValueWithMetadata::Bool(value, _) => {
-            value.0 = normalized_value >= 0.5;
-        }
-        ValueWithMetadata::Enum(value, meta) => {
-            if !meta.options.is_empty() {
-                let last = meta.options.len() as i64 - 1;
+        Value::Enum(selected) => {
+            let options = onto.options();
+            if !options.is_empty() {
+                let last = options.len() as i64 - 1;
                 let index = utils::lerp_int(normalized_value, 0, last).clamp(0, last) as usize;
-                *value = EnumValue::from_index(index, &meta.options)?;
+                *selected = EnumValue::from_index(index, options)?;
             }
         }
-        ValueWithMetadata::Event(value, _) => {
-            value.trigger_on_next_frame();
+        Value::Event(event) => {
+            event.trigger_on_next_frame();
         }
-        ValueWithMetadata::Vector2(_, _)
-        | ValueWithMetadata::Vector3(_, _)
-        | ValueWithMetadata::Vector4(_, _)
-        | ValueWithMetadata::IntVector2(_, _)
-        | ValueWithMetadata::IntVector3(_, _)
-        | ValueWithMetadata::IntVector4(_, _)
-        | ValueWithMetadata::Matrix3(_, _)
-        | ValueWithMetadata::Matrix4(_, _)
-        | ValueWithMetadata::Color(_, _)
-        | ValueWithMetadata::SdrColor(_, _)
-        | ValueWithMetadata::Position2D(_, _)
-        | ValueWithMetadata::Displacement2D(_, _)
-        | ValueWithMetadata::Direction2D(_, _)
-        | ValueWithMetadata::Size2D(_, _)
-        | ValueWithMetadata::Position3D(_, _)
-        | ValueWithMetadata::Direction3D(_, _)
-        | ValueWithMetadata::TimePoint(_, _)
-        | ValueWithMetadata::Duration(_, _)
-        | ValueWithMetadata::Date(_, _)
-        | ValueWithMetadata::Text(_, _)
-        | ValueWithMetadata::Path(_, _)
-        | ValueWithMetadata::ImageEncoding(_, _)
-        | ValueWithMetadata::ImageSize(_, _)
-        | ValueWithMetadata::RichText(_, _) => {
-            return Err(user_error!(
-                "a MIDI fader cannot drive a {} value",
-                value.value().variant_name()
-            )
-            .fix("map the fader to a single number, a Bool, an Enum or an Event instead"));
+        Value::Vector2(_)
+        | Value::Vector3(_)
+        | Value::Vector4(_)
+        | Value::IntVector2(_)
+        | Value::IntVector3(_)
+        | Value::IntVector4(_)
+        | Value::Matrix3(_)
+        | Value::Matrix4(_)
+        | Value::Color(_)
+        | Value::SdrColor(_)
+        | Value::Position2D(_)
+        | Value::Displacement2D(_)
+        | Value::Direction2D(_)
+        | Value::Size2D(_)
+        | Value::Position3D(_)
+        | Value::Direction3D(_)
+        | Value::TimePoint(_)
+        | Value::Duration(_)
+        | Value::Date(_)
+        | Value::Text(_)
+        | Value::Path(_)
+        | Value::ImageEncoding(_)
+        | Value::ImageSize(_)
+        | Value::RichText(_) => {
+            return Err(
+                user_error!("a MIDI fader cannot drive a {} value", value.variant_name())
+                    .fix("map the fader to a single number, a Bool, an Enum or an Event instead"),
+            );
         }
     }
     Ok(())
-}
-
-/// `normalized_value` mapped into `min`..`max`, or into `fallback` for an
-/// open end.
-fn lerp_in(normalized_value: f64, min: Option<f64>, max: Option<f64>, fallback: (f64, f64)) -> f64 {
-    let (min, max) = (min.unwrap_or(fallback.0), max.unwrap_or(fallback.1));
-    min + normalized_value * (max - min)
 }
 
 /// Parse raw MIDI bytes into a MidiEvent

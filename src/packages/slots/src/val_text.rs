@@ -6,14 +6,3 @@ use serde::{Deserialize, Serialize};
 // (e.g. Arc<str>) so Value/Data clones stay cheap.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
 pub struct TextValue(pub String);
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
-pub struct TextMetadata {
-    pub default: String,
-}
-
-impl TextMetadata {
-    pub fn default_value(&self) -> TextValue {
-        TextValue(self.default.clone())
-    }
-}

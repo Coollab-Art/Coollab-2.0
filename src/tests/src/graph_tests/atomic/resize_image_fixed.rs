@@ -9,6 +9,7 @@ use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
+use slots::EditingSpec;
 use slots::prelude::*;
 use utils::ImageSize;
 
@@ -23,15 +24,15 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_parameter_with_metadata::<DtyResizePlacement>(
+    let placement = graph.add_parameter_with_default::<DtyResizePlacement>(
         "placement",
-        ValueWithMetadata::from(ResizePlacement::Fit).into_parts().1,
+        ResizePlacement::Fit.to_value(),
+        ResizePlacement::editing_spec(),
     );
-    let filter = graph.add_parameter_with_metadata::<DtyInterpolationFilter>(
+    let filter = graph.add_parameter_with_default::<DtyInterpolationFilter>(
         "filter",
-        ValueWithMetadata::from(InterpolationFilter::Nearest)
-            .into_parts()
-            .1,
+        InterpolationFilter::Nearest.to_value(),
+        InterpolationFilter::editing_spec(),
     );
     let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
@@ -51,11 +52,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 /// An input of the test's root, a path at `path` unless a variant gives
 /// another.
 fn path_input(graph: &mut DataGraph, name: &str, path: &str) -> OutputPin<DtyPath> {
-    graph.add_parameter_with_metadata(
+    graph.add_parameter_with_default(
         name,
-        ValueMetadata::Path(PathMetadata {
-            default: path.into(),
-        }),
+        Value::Path(PathValue::new(path)),
+        EditingSpec::default(),
     )
 }
 

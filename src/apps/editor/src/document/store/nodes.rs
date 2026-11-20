@@ -2,7 +2,8 @@ use super::{
     KIND_VARIANT, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child,
     to_loro,
 };
-use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
+use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind, input_id};
+use coollab_formats::OWN_VALUE_SLOT;
 use egui::Pos2;
 use egui_noodle::InputId;
 use loro::{Container, LoroDoc, LoroMap, LoroValue, ValueOrContainer};
@@ -120,8 +121,86 @@ pub(in crate::document) fn node_read(
     }
 }
 
-pub(in crate::document) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
+/// A node as [`node_read`] gives it. One saved when a Value's value and an
+/// Input's default were in its editing spec reads with its spec made an
+/// `EditingSpec` and that value set on its input `OWN_VALUE_SLOT`, unless one
+/// is set there already.
+pub(in crate::document) fn parse_node(mut node: serde_json::Value) -> Result<StoredNode> {
+    let default = kind_fields_mut(node.get_mut(NODE_KIND)).and_then(migrate_legacy_editing_spec);
+    if let (Some(default), Some(serde_json::Value::Object(pin_values))) =
+        (default, node.get_mut(PIN_VALUES))
+    {
+        pin_values
+            .entry(own_value_input().0.to_string())
+            .or_insert(default);
+    }
     serde_json::from_value(node).internal_context("a node in the document is malformed")
+}
+
+/// The fields of a stored kind: [`write_kind`]'s map, or the variant's
+/// fields of one written as a single value.
+fn kind_fields_mut(
+    stored: Option<&mut serde_json::Value>,
+) -> Option<&mut serde_json::Map<String, serde_json::Value>> {
+    let serde_json::Value::Object(fields) = stored? else {
+        return None;
+    };
+    if fields.contains_key(KIND_VARIANT) {
+        return Some(fields);
+    }
+    match fields.values_mut().next()? {
+        serde_json::Value::Object(variant_fields) => Some(variant_fields),
+        _ => None,
+    }
+}
+
+/// The input holding a Value's value or an Input's default.
+fn own_value_input() -> InputId {
+    input_id(OWN_VALUE_SLOT)
+}
+
+/// Makes an editing spec saved in the old form - `{"Number": {"default":
+/// 0.5, "min": 0, "max": 1, "steps": null}}`, `null` for an image's - the
+/// `EditingSpec` it reads as, and returns its default, as a `Value` in JSON
+/// (`{"Number": 0.5}`); `None` for a spec of the current form, or a type
+/// that held no default. A one-sided range is left out, as `EditingSpec`
+/// takes both ends.
+fn migrate_legacy_editing_spec(
+    fields: &mut serde_json::Map<String, serde_json::Value>,
+) -> Option<serde_json::Value> {
+    use serde_json::{Value as Json, json};
+    let spec = fields.get_mut("editing_spec")?;
+    if spec.is_null() {
+        *spec = json!({});
+        return None;
+    }
+    let Json::Object(variants) = spec else {
+        return None;
+    };
+    let (variant, legacy) = match variants.iter().next() {
+        Some((variant, Json::Object(legacy)))
+            if variants.len() == 1 && variant.starts_with(|first: char| first.is_uppercase()) =>
+        {
+            (variant.clone(), legacy.clone())
+        }
+        _ => return None,
+    };
+    let mut migrated = serde_json::Map::new();
+    if let (Some(min), Some(max)) = (
+        legacy.get("min").and_then(Json::as_f64),
+        legacy.get("max").and_then(Json::as_f64),
+    ) {
+        migrated.insert("soft_range".to_owned(), json!({ "min": min, "max": max }));
+    }
+    if let Some(step) = legacy.get("steps").and_then(Json::as_f64) {
+        migrated.insert("step".to_owned(), json!(step));
+    }
+    if let Some(options) = legacy.get("options") {
+        migrated.insert("hint".to_owned(), json!({ "Options": options }));
+    }
+    *spec = Json::Object(migrated);
+    let default = legacy.get("default")?;
+    Some(json!({ variant: default }))
 }
 
 fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
@@ -141,6 +220,7 @@ fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
             .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
+    keep_legacy_default(node, &map)?;
     let mut written: Vec<(String, LoroValue)> = vec![(KIND_VARIANT.to_owned(), variant.into())];
     for (key, value) in fields {
         written.push((key, to_loro(&value)?));
@@ -183,8 +263,13 @@ fn kind_fields(kind: &UiNodeKind) -> Result<(String, serde_json::Map<String, ser
 }
 
 /// What [`write_kind`] wrote, as `UiNodeKind` deserializes: `{"Scene": {..}}`.
-/// One written before kinds were maps is that already.
-fn kind_from_stored(stored: serde_json::Value) -> serde_json::Result<UiNodeKind> {
+/// One written before kinds were maps is that already. An editing spec of
+/// the old form reads as the current one, its default dropped: only
+/// [`parse_node`], which sees the node's values, keeps it.
+fn kind_from_stored(mut stored: serde_json::Value) -> serde_json::Result<UiNodeKind> {
+    if let Some(fields) = kind_fields_mut(Some(&mut stored)) {
+        migrate_legacy_editing_spec(fields);
+    }
     match stored {
         serde_json::Value::Object(mut fields) if fields.contains_key(KIND_VARIANT) => {
             let Some(serde_json::Value::String(variant)) = fields.remove(KIND_VARIANT) else {
@@ -231,6 +316,29 @@ fn write_pos(node: &LoroMap, pos: Pos2) -> Result<()> {
         .internal_context("could not write a node's position")
 }
 
+/// Before an editing spec saved in the old form is written over, sets its
+/// default on the input holding it (see [`parse_node`]), unless a value is
+/// set there already: written over, the spec no longer holds it.
+fn keep_legacy_default(node: &LoroMap, kind: &LoroMap) -> Result<()> {
+    let Some(ValueOrContainer::Value(spec)) = kind.get("editing_spec") else {
+        return Ok(());
+    };
+    let mut fields = serde_json::Map::new();
+    fields.insert("editing_spec".to_owned(), from_loro(spec)?);
+    let Some(default) = migrate_legacy_editing_spec(&mut fields) else {
+        return Ok(());
+    };
+    let Ok(default) = serde_json::from_value::<Value>(default) else {
+        return Ok(());
+    };
+    let values =
+        child_map(node, PIN_VALUES).internal_context("a node in the document has no pin values")?;
+    if values.get(&own_value_input().0.to_string()).is_none() {
+        write_pin_value(&values, own_value_input(), Some(&default))?;
+    }
+    Ok(())
+}
+
 /// `None` puts the pin back to its default.
 fn write_pin_value(values: &LoroMap, input: InputId, value: Option<&Value>) -> Result<()> {
     let key = input.0.to_string();
@@ -274,5 +382,55 @@ mod tests {
         set_kind(&doc, scene, id, &kind).unwrap();
         assert!(child_map(&node, NODE_KIND).is_some());
         assert_eq!(read(&doc), kind);
+    }
+
+    /// An Input saved when its default was in its editing spec reads with
+    /// that default set on its own input, its range a soft range, and keeps
+    /// the default once an edit writes the spec over.
+    #[test]
+    fn an_input_saved_with_its_default_in_its_editing_spec_still_reads() {
+        use serde_json::json;
+        use slots::prelude::NumberValue;
+        use slots::{EditingSpec, SlotType, TypeKind};
+        let doc = LoroDoc::new();
+        let scene = SceneId::from_raw(1);
+        insert_scene(&doc, scene, "Scene 1", 0.0).unwrap();
+        let id: NodeId = "1:0".parse().unwrap();
+        let node = scene_child(&doc, scene, NODES)
+            .unwrap()
+            .insert_container(&id.to_string(), LoroMap::new())
+            .unwrap();
+        let legacy = json!({
+            KIND_VARIANT: "Input",
+            "id": "speed",
+            "label": "Speed",
+            "slot_type": SlotType::single(TypeKind::Number),
+            "editing_spec": { "Number": {
+                "default": 0.5, "identity": null, "min": 0.0, "max": 2.0, "steps": null
+            } },
+        });
+        let kind = node.insert_container(NODE_KIND, LoroMap::new()).unwrap();
+        let serde_json::Value::Object(fields) = legacy else {
+            unreachable!()
+        };
+        for (key, value) in fields {
+            kind.insert(&key, to_loro(&value).unwrap()).unwrap();
+        }
+        write_pos(&node, Pos2::ZERO).unwrap();
+        for child in [PIN_VALUES, SPLIT_PINS] {
+            node.insert_container(child, LoroMap::new()).unwrap();
+        }
+        let read = |doc: &LoroDoc| parse_node(node_read(doc, scene, id).unwrap().unwrap()).unwrap();
+
+        let stored = read(&doc);
+        let UiNodeKind::Input(input) = &stored.kind else {
+            panic!("an Input");
+        };
+        assert_eq!(input.editing_spec, EditingSpec::ranged(0.0, 2.0));
+        let half = Value::Number(NumberValue(0.5));
+        assert_eq!(stored.pin_values.get(&own_value_input()), Some(&half));
+
+        set_kind(&doc, scene, id, &stored.kind).unwrap();
+        assert_eq!(read(&doc).pin_values.get(&own_value_input()), Some(&half));
     }
 }

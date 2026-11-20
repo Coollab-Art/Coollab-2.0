@@ -7,17 +7,16 @@ use crate::Result;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
+use slots::EditingSpec;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let value = graph.add_parameter_with_metadata::<DtyNumber>(
+    let value = graph.add_parameter_with_default::<DtyNumber>(
         "value",
-        ValueMetadata::Number(NumberMetadata {
-            default: 2.5,
-            ..NumberMetadata::default()
-        }),
+        Value::Number(NumberValue(2.5)),
+        EditingSpec::default(),
     );
 
     let mut text = DtnFloatToText::new(FloatTextFormat::Decimals(3));

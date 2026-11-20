@@ -1,5 +1,6 @@
 use crate::prelude::*;
-use slots::prelude::{EnumValueBridge, FontUnit, Value, ValueMetadata};
+use slots::EditingSpec;
+use slots::prelude::{EnumValueBridge, FontUnit, Value};
 
 /// Pin data-type marker for [`FontUnit`], plus the impls `#[derive(EnumDataType)]`
 /// would have emitted. Hand-written for the one reason that derive cannot serve:
@@ -21,8 +22,8 @@ impl PinKind for DtyFontUnit {
     fn data_type_of(_: &()) -> DataType {
         DataType::ENUM
     }
-    fn default_metadata(_: &()) -> Option<ValueMetadata> {
-        FontUnit::dropdown_metadata().map(ValueMetadata::Enum)
+    fn editable_default(_: &()) -> Option<(Value, EditingSpec)> {
+        Some((FontUnit::default_value()?, FontUnit::editing_spec()))
     }
 }
 

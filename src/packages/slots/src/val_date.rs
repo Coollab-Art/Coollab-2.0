@@ -11,13 +11,3 @@ pub struct DateValue(#[schemars(with = "[f64; 4]")] pub glam::DVec4);
 impl DateValue {
     pub const ZERO: Self = Self(glam::DVec4::ZERO);
 }
-
-// No field left; kept so `ValueMetadata` has a variant for every value.
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default, schemars::JsonSchema)]
-pub struct DateMetadata {}
-
-impl DateMetadata {
-    pub fn default_value(&self) -> DateValue {
-        DateValue::ZERO
-    }
-}

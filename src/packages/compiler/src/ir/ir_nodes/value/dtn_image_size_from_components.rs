@@ -2,7 +2,8 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::InputPin;
 use runtime::operations::prelude::*;
-use slots::prelude::{IntegerMetadata, ValueMetadata};
+use slots::EditingSpec;
+use slots::prelude::{IntegerValue, Value};
 use utils::ImageSize;
 
 /// A dimension outside `ImageSize`'s range is a user error at execute; the pins'
@@ -18,25 +19,23 @@ pub struct DtnImageSizeFromComponents {
 impl DtnImageSizeFromComponents {
     pub fn new() -> Self {
         let mut node = Self::default();
-        node.width = node
-            .width
-            .with_metadata(dimension_metadata(ImageSize::FULL_HD.width().into()));
-        node.height = node
-            .height
-            .with_metadata(dimension_metadata(ImageSize::FULL_HD.height().into()));
+        let dimension = |pin: InputPin<DtyInteger>, default: u32| {
+            pin.with_default(Value::Integer(IntegerValue(default.into())))
+                .with_editing_spec(dimension_editing_spec())
+        };
+        node.width = dimension(node.width, ImageSize::FULL_HD.width());
+        node.height = dimension(node.height, ImageSize::FULL_HD.height());
         node
     }
 }
 
 /// Reads `ImageSize`'s own bounds rather than restating them, so the editor and
 /// `ImageSize::new` cannot disagree about what a valid dimension is.
-pub(crate) fn dimension_metadata(default: i64) -> ValueMetadata {
-    ValueMetadata::Integer(IntegerMetadata {
-        default,
-        min: Some(ImageSize::MIN_DIMENSION.into()),
-        max: Some(ImageSize::MAX_DIMENSION.into()),
-        steps: None,
-    })
+pub(crate) fn dimension_editing_spec() -> EditingSpec {
+    EditingSpec::ranged(
+        ImageSize::MIN_DIMENSION.into(),
+        ImageSize::MAX_DIMENSION.into(),
+    )
 }
 
 impl_ir_node!(DtnImageSizeFromComponents => DtyImageSize, ImageSizeFromComponents);

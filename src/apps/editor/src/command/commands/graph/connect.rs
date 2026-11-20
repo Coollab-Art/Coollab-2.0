@@ -73,7 +73,14 @@ impl Command for Connect {
             }
             (WirePlug::Refused { error, fixes }, None) => Availability::Unavailable {
                 reason: match fixes.as_slice() {
-                    [] => format!("{} - wire an output of the type it takes", error.headline()),
+                    [] => format!(
+                        "{} - {}",
+                        error.headline(),
+                        error
+                            .fixes()
+                            .first()
+                            .map_or("wire an output of the type it takes", String::as_str)
+                    ),
                     fixes => format!(
                         "{} - pass `quick_fix` to insert one of: {}",
                         error.headline(),

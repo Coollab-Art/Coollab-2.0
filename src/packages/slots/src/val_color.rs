@@ -36,24 +36,3 @@ impl ColorValue {
         Self { r, g, b, a }
     }
 }
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, schemars::JsonSchema)]
-pub struct ColorMetadata {
-    pub default: ColorValue,
-    pub identity: Option<ColorValue>,
-}
-
-impl ColorMetadata {
-    pub fn default_value(&self) -> ColorValue {
-        self.default
-    }
-}
-
-impl Default for ColorMetadata {
-    fn default() -> Self {
-        Self {
-            default: ColorValue::BLACK,
-            identity: None,
-        }
-    }
-}

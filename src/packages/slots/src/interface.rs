@@ -1,19 +1,28 @@
-use crate::prelude::ValueMetadata;
+use crate::prelude::Value;
 use crate::{
-    Accepts, ArchetypePart, FunctionSlot, InheritedRole, InputContent, InputSlotContract,
-    OutputContent, OutputSlotContract, Produces, Role, Signature, SimpleType, SlotId, SlotPath,
+    Accepts, ArchetypePart, EditingSpec, FunctionSlot, InheritedRole, InputContent,
+    InputSlotContract, OutputContent, OutputSlotContract, Produces, Role, Signature, SimpleType,
+    SlotId, SlotPath,
 };
 use utils::Result;
 
-/// An input as its author declares it: what binds the compiled code, and
-/// what only the UI reads.
+/// An input as its author declares it: what binds the compiled code, what
+/// it receives with nothing set, and what only the UI reads.
 #[derive(Clone, PartialEq, Debug)]
 pub struct InputSlot {
     pub contract: InputSlotContract,
     pub label: Option<String>,
     pub description: Option<String>,
-    // TODO(Slots) an `EditingSpec`, grown out of `ValueMetadata`.
-    pub editing_spec: Option<ValueMetadata>,
+    /// What it receives where nothing is wired into it and no value is set
+    /// on it; `None` for an input only a wire feeds (an image, a Table).
+    /// Not in its contract: a value a UI sets, read from the value store, so
+    /// changing it recompiles nothing.
+    pub default: Option<Value>,
+    /// The value at which it leaves what it acts on unchanged (ISF's
+    /// `IDENTITY`): an effect's strength at 0. Unread yet: what a bypass or
+    /// a fade between scenes will set it to.
+    pub identity: Option<Value>,
+    pub editing_spec: EditingSpec,
 }
 
 /// An output as its author declares it.
@@ -41,8 +50,25 @@ impl InputSlot {
             contract,
             label: None,
             description: None,
-            editing_spec: None,
+            default: None,
+            identity: None,
+            editing_spec: EditingSpec::default(),
         }
+    }
+
+    /// Fed where nothing is wired by `default`, edited as `editing_spec`
+    /// says.
+    pub fn with_default(self, default: Value, editing_spec: EditingSpec) -> Self {
+        Self {
+            default: Some(default),
+            editing_spec,
+            ..self
+        }
+    }
+
+    /// Whether a wire may feed it ([`crate::Wiring`]).
+    pub fn takes_a_wire(&self) -> bool {
+        self.contract.wiring.is_pin()
     }
 
     /// Falls back to the id.
