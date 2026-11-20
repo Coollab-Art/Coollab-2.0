@@ -30,3 +30,7 @@ https://github.com/orgs/CoolLibs/projects/1/assets/45451201/6e45d5b9-6fd3-4d83-9
 (Made by NΞWΞMKA on the Tooll3 discord server, in Share Your Stuff https://discord.com/channels/823853172619083816/823919825260249128/1216880515936817264)
 
 Chaining several "delay" nodes to get the N last frames: https://discord.com/channels/846087110758891540/1472608672629784587 (or maybe we should just have a param on the node to say how many frames we want to save. Then it returns a list and we could do [[Image List Operation]]s like blending all of them together)
+
+## Design friction, from step 4c of the slots plan (substeps)
+
+- A scene can't show the state it just wrote: a state read refuses `steps_ago` 0, so its output half, run after the step's writes, reads the entry before the last one - one step, or one substep or tick, behind (the `min_rate_call` and `fixed_rate_call` graph tests both show their state a step back). A read of "the latest written", 0 steps ago, allowed in an output half (or anywhere after the write in the step)?

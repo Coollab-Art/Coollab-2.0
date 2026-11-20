@@ -96,3 +96,7 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 - The colour widget is egui's picker, which works in linear [0, 1]: a display colour typed past 1 comes back clamped once edited (`TODO(Color)` in `inspector/value_widgets.rs`; light is edited as a colour plus an intensity in stops, `light_editor`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.
 - An `EditingSpec`'s soft range has both ends or none: an ISF input with a MIN and no MAX loses its MIN, and ISF's per-axis Point2D MIN/MAX became one range over both axes (`270-Editing Specs and Authored Defaults.md`). A one-sided range, or a range per component, if a widget needs one?
+
+## Design friction, from step 4c of the slots plan (substeps)
+
+- `DtnCall`'s pins of its own share one namespace with its arguments, which are named after the callee's slot ids: its rate pin (`update_rate`) and the clock pins its rate reads (`rate_current_time`, `rate_frame_delta`, ...) collide with a scene input of the same id, and `input_pin(name)` then finds whichever comes first. A reserved prefix the slot ids can't take, or a call's own pins addressed apart from its arguments?
