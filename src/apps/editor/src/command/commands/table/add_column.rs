@@ -62,10 +62,7 @@ impl Command for AddColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_column_type(self.kind, self.with_alpha) {
-            Availability::Available => require_table(ctx, self.scene),
-            unavailable => unavailable,
-        }
+        require_column_type(self.kind, self.with_alpha).and_then(|| require_table(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

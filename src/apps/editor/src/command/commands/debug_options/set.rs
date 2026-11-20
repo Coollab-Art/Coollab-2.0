@@ -24,10 +24,7 @@ impl Command for Set {
     }
 
     fn availability(&self, _ctx: &CommandContext) -> Availability {
-        match find_option(&self.id) {
-            Ok(_) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&find_option(&self.id))
     }
 
     fn display_name(&self) -> String {

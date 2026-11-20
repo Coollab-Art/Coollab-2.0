@@ -50,10 +50,7 @@ impl Command for SpliceNodeIntoWire {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_nodes(ctx, [&self.node]) {
-            Availability::Available => require_wire(ctx, self.wire),
-            unavailable => unavailable,
-        }
+        require_nodes(ctx, [&self.node]).and_then(|| require_wire(ctx, self.wire))
     }
 
     fn display_name(&self) -> String {

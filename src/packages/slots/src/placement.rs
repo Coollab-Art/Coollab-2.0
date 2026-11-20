@@ -1,6 +1,7 @@
 //! What placing a scene makes of its interface, from the types wired into its
 //! inputs: the one rule the compile builds a placement by, and the editor
-//! draws its pins by, so the two cannot disagree.
+//! draws its pins by, so the two cannot disagree. See
+//! `260-Generic Interfaces.md`.
 
 use crate::{BoundTypes, Interface, RowSource, SlotId, SlotType};
 use std::collections::BTreeMap;

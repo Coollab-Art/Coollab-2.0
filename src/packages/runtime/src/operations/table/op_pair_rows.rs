@@ -1,5 +1,4 @@
-use super::row_pairing::{RowIdentities, paired_rows, resolved_column};
-use crate::operations::input_pin::UntypedInputPin;
+use super::row_pairing::{RowTable, paired_rows, row_index};
 use crate::prelude::*;
 
 /// Which rows of several Tables go together, as a UiNode applied to every
@@ -11,36 +10,16 @@ use crate::prelude::*;
 pub struct OpPairRows {
     pub label: Option<String>,
     #[input_pins]
-    pub tables: Vec<PairedTable>,
-}
-
-/// A Table whose rows are paired.
-#[derive(Debug, Clone, Hash, InputPins)]
-pub struct PairedTable {
-    /// The input it is wired into, which an error names it by.
-    pub wired_into: String,
-    /// One of its columns, which counts its rows.
-    pub counted: UntypedInputPin,
-    /// The column naming each of its rows, when it has one.
-    pub element_ids: Option<UntypedInputPin>,
+    pub tables: Vec<RowTable>,
 }
 
 impl Execute for OpPairRows {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let mut tables = Vec::with_capacity(self.tables.len());
-        for table in &self.tables {
-            let count = resolved_column(ctx.resolve_data(table.counted.from)?)?.len();
-            let element_ids = table
-                .element_ids
-                .as_ref()
-                .map(|element_ids| resolved_column(ctx.resolve_data(element_ids.from)?))
-                .transpose()?;
-            tables.push(RowIdentities::identified(
-                count,
-                element_ids.as_ref(),
-                &table.wired_into,
-            )?);
-        }
+        let tables = self
+            .tables
+            .iter()
+            .map(|table| table.rows(|pin| ctx.resolve(pin)))
+            .collect::<Result<Vec<_>>>()?;
         let wired_into: Vec<&str> = self
             .tables
             .iter()
@@ -55,7 +34,7 @@ impl Execute for OpPairRows {
                         let row = rows
                             .get(table)
                             .with_internal_context(|| format!("no table {table} is paired"))?;
-                        i64::try_from(*row).internal_context("a row index past an i64")
+                        row_index(*row)
                     })
                     .collect::<Result<Vec<i64>>>()?;
                 Ok(Data::Buffer(BufferData::from_cpu(

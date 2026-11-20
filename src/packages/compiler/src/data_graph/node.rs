@@ -191,8 +191,7 @@ pub trait StaticOutputs: ErasedOutputs + Sized {
 pub use ir_derive::StaticOutputs;
 
 /// The DataNode-insertion surface `IrGraph` and `DataGraph` share: adding a DataNode
-/// whose output is a single statically-typed pin - all a helper that only builds
-/// atomics needs. Lets one such helper serve both a composite's `expand_into`
+/// whose output is a single pin - all a helper that only builds atomics needs. Lets one such helper serve both a composite's `expand_into`
 /// (which holds an `IrGraph`) and a caller authoring a `DataGraph`.
 ///
 /// Deliberately narrow: the two `add_node`s differ for a *composite*, whose
@@ -204,6 +203,15 @@ pub trait GraphBuilder {
     where
         N: TypedDataNode<Outputs = OutputPin<K>> + Clone + 'static,
         K: StaticPinKind;
+
+    /// `add_node` for a DataNode whose single output's type is known at
+    /// runtime only (`DynOutputNode`).
+    fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
+    where
+        N: TypedDataNode<Outputs = OutputPin<TypedAtConstruction>>
+            + DynOutputNode
+            + Clone
+            + 'static;
 }
 
 impl GraphBuilder for IrGraph {
@@ -214,6 +222,16 @@ impl GraphBuilder for IrGraph {
     {
         IrGraph::add_node(self, node)
     }
+
+    fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
+    where
+        N: TypedDataNode<Outputs = OutputPin<TypedAtConstruction>>
+            + DynOutputNode
+            + Clone
+            + 'static,
+    {
+        IrGraph::add_node(self, node)
+    }
 }
 
 impl GraphBuilder for DataGraph {
@@ -221,6 +239,16 @@ impl GraphBuilder for DataGraph {
     where
         N: TypedDataNode<Outputs = OutputPin<K>> + Clone + 'static,
         K: StaticPinKind,
+    {
+        DataGraph::add_node(self, node)
+    }
+
+    fn add_dyn_node<N>(&mut self, node: N) -> OutputPin<TypedAtConstruction>
+    where
+        N: TypedDataNode<Outputs = OutputPin<TypedAtConstruction>>
+            + DynOutputNode
+            + Clone
+            + 'static,
     {
         DataGraph::add_node(self, node)
     }

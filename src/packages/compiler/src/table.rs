@@ -17,13 +17,16 @@ use crate::ir::{
 use crate::load_file::load_and_decode_dyn;
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBool, DtyBuffer, DtyInteger, DtyPath, DtyText};
-use runtime::operations::{UpdateRate, csv_column_ids};
+use runtime::operations::{UpdateRate, csv_header};
 use slots::{
     BoundTypes, Bundle, FunctionConstraint, Member, MemberPath, Produces, SimpleType, SlotId,
     SlotType, Table, TypeKind, columns_added_produces, same_as_produces,
 };
 use std::sync::Arc;
-use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
+
+/// The input pin of each table operation taking the Table it works on.
+const TABLE: &str = "table";
 
 /// Loads a Table of the columns `table` declares from a CSV file: reads the
 /// file, then parses it (`DtnParseCsv`). With no file picked yet, a Table
@@ -71,17 +74,7 @@ impl TypedDataNode for DtnLoadCsv {
         let mut parse = self.parse;
         parse.label = self.label.clone();
         let no_row = {
-            let mut header = parse
-                .schema()
-                .iter()
-                .map(|column| csv_column_ids(&column.id, &column.encoding))
-                .collect::<Result<Vec<_>>>()?
-                .concat()
-                .iter()
-                .map(SlotId::as_str)
-                .collect::<Vec<_>>()
-                .join(",");
-            header.push('\n');
+            let header = csv_header(parse.schema())?;
             let mut graph = DataGraph::new();
             let mut parse = parse.clone();
             parse
@@ -199,11 +192,7 @@ impl TypedDataNode for DtnForEachColumn {
         let mut gathered = DtnBundle::new(self.gathered.clone());
         gathered.label = self.label.clone();
         for member in self.gathered.members() {
-            let column = {
-                let mut column = DtnBundleMember::new(self.table_bundle.clone(), &member.id)?;
-                column.bundle.connect(table.clone())?;
-                graph.add_node(column)
-            };
+            let column = member_of(graph, &self.table_bundle, &table, member)?;
             let mut body = self.body.clone_box();
             if let Some(label) = body.label().map(str::to_owned) {
                 body.set_label(format!("{label} ({})", member.id));
@@ -240,7 +229,7 @@ impl DtnKeepFirstRows {
     pub fn new(table: Table) -> Self {
         Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
             count: InputPin::new("count"),
             table_type: table,
         }
@@ -266,14 +255,13 @@ impl TypedDataNode for DtnKeepFirstRows {
         let table_type = &self.table_type;
         table_of(graph, self.label.as_deref(), table_type, |graph, member| {
             let value = member_of(graph, table_type, &table, member)?;
-            if member.slot_type.column_type().is_none() {
-                return Ok(value);
-            }
-            let mut first = DtnKeepFirstElements::new(DataType::Slot(member.slot_type.clone()))?;
-            first.label = member_label(self.label.as_deref(), member);
-            first.buffer.connect(value)?;
-            first.count.connect(count);
-            Ok(graph.add_node(first))
+            column_made(member, value, |column| {
+                let mut first = DtnKeepFirstElements::new(column.data_type())?;
+                first.label = member_label(self.label.as_deref(), member);
+                first.buffer.connect(column)?;
+                first.count.connect(count);
+                Ok(graph.add_node(first))
+            })
         })
     }
 }
@@ -300,7 +288,7 @@ impl DtnSortRows {
     pub fn new(table: Table) -> Self {
         Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
             table_type: table,
@@ -367,17 +355,16 @@ impl DtnFilterRows {
     /// A user error when the predicate does not fit
     /// [`Self::predicate_constraint`].
     pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
-        let table_input = SlotId::new("table")?;
         Self::predicate_constraint()?
             .verify_fit(
                 &predicate.interface,
-                &BoundTypes::binding(table_input, table.slot_type()),
+                &BoundTypes::binding(SlotId::new(TABLE)?, table.slot_type()),
             )
             .context("its predicate does not fit it")
             .fix("pick a scene reading members of a row and giving one Bool")?;
         Ok(Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
             predicate: DtnCallOnEachRow::new(table.clone(), predicate)?,
             table_type: table,
         })
@@ -387,7 +374,7 @@ impl DtnFilterRows {
     /// gives one Bool.
     pub fn predicate_constraint() -> Result<FunctionConstraint> {
         Ok(FunctionConstraint::OnRow {
-            table: SlotId::new("table")?,
+            table: SlotId::new(TABLE)?,
             gives: vec![SimpleType::single(TypeKind::Bool)],
         })
     }
@@ -455,7 +442,7 @@ impl DtnAddColumns {
         };
         Ok(Self {
             label: None,
-            table: pin("table", &table),
+            table: pin(TABLE, &table),
             added: pin("added", &added),
             table_type: table,
             added_type: added,
@@ -547,7 +534,7 @@ fn table_of(
     table: &Table,
     mut member: impl FnMut(&mut IrGraph, &Member) -> Result<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut rebuilt = DtnBundle::new(table.bundle().clone());
+    let mut rebuilt = DtnBundle::new(Bundle::clone(table));
     rebuilt.label = label.map(str::to_owned);
     for each in table.members() {
         let made = member(graph, each)?;
@@ -556,20 +543,20 @@ fn table_of(
     Ok(graph.add_node(rebuilt))
 }
 
-/// The member `member` of `table`, a Table of `table_type`.
+/// The member `member` of `table`, a Bundle (a Table) of `table_type`.
 fn member_of(
     graph: &mut IrGraph,
-    table_type: &Table,
+    table_type: &Bundle,
     table: &OutputPin<TypedAtConstruction>,
     member: &Member,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut value = DtnBundleMember::new(table_type.bundle().clone(), &member.id)?;
+    let mut value = DtnBundleMember::new(table_type.clone(), &member.id)?;
     value.bundle.connect(table.clone())?;
     Ok(graph.add_node(value))
 }
 
 /// `value`, the member `member` of a Table, at the rows `rows` picks when it
-/// is a column (`DtnGatherElements`); a table-wide value as it is.
+/// is a column (`DtnGatherElements`).
 fn rows_picked(
     graph: &mut IrGraph,
     label: Option<&str>,
@@ -577,14 +564,26 @@ fn rows_picked(
     value: OutputPin<TypedAtConstruction>,
     rows: OutputPin<DtyBuffer<DtyInteger>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    if member.slot_type.column_type().is_none() {
-        return Ok(value);
+    column_made(member, value, |column| {
+        let mut gathered = DtnGatherElements::new(column.data_type())?;
+        gathered.label = member_label(label, member);
+        gathered.buffer.connect(column)?;
+        gathered.indices.connect(rows);
+        Ok(graph.add_node(gathered))
+    })
+}
+
+/// What `make` makes of `value`, the member `member` of a Table, when it is
+/// a column; a table-wide value as it is.
+fn column_made(
+    member: &Member,
+    value: OutputPin<TypedAtConstruction>,
+    make: impl FnOnce(OutputPin<TypedAtConstruction>) -> Result<OutputPin<TypedAtConstruction>>,
+) -> Result<OutputPin<TypedAtConstruction>> {
+    match member.slot_type.column_type() {
+        Some(_) => make(value),
+        None => Ok(value),
     }
-    let mut gathered = DtnGatherElements::new(DataType::Slot(member.slot_type.clone()))?;
-    gathered.label = member_label(label, member);
-    gathered.buffer.connect(value)?;
-    gathered.indices.connect(rows);
-    Ok(graph.add_node(gathered))
 }
 
 /// What the DataNodes a composite labeled `label` makes per member are
@@ -625,22 +624,14 @@ impl DtnCallOnEachRow {
             function.callee().clone(),
             UpdateRate::EveryFrame,
         )?;
-        let placement = function.interface.placement(|_| Some(table.slot_type()))?;
-        if let Some(input) = function
+        function
             .interface
-            .positional_inputs()
-            .find(|input| !placement.rows_read.contains_key(&input.contract.id))
-        {
-            return Err(user_error!(
-                "its input '{}' takes a {}, which is not one value of a row",
-                input.contract.id,
-                input.contract.slot_type()
-            )
-            .fix("call a scene taking single values"));
-        }
+            .verify_reads_rows(Some(&table.slot_type()))
+            .fix("call a scene taking single values")?;
+        let placement = function.interface.placement(|_| Some(table.slot_type()))?;
         Ok(Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            table: InputPin::new_typed(TABLE, DataType::Slot(table.slot_type())),
             for_each_row: DtnForEachRow::new(call, &placement.rows_read)?,
             row_arguments: placement.rows_read.into_keys().collect(),
         })
@@ -671,26 +662,12 @@ impl TypedDataNode for DtnCallOnEachRow {
         if let Some(label) = self.label {
             for_each_row.label = label;
         }
-        let columns = for_each_row.table().clone();
         for id in &self.row_arguments {
             for_each_row
                 .input_pin(id.as_str())?
                 .connect(table.clone())?;
         }
-        let gathered = graph.add_node(for_each_row);
-        let outputs = columns
-            .members()
-            .iter()
-            .map(|member| {
-                let column = {
-                    let mut column = DtnBundleMember::new(columns.bundle().clone(), &member.id)?;
-                    column.bundle.connect(gathered.clone())?;
-                    graph.add_node(column)
-                };
-                Ok((member.id.to_string(), column))
-            })
-            .collect::<Result<_>>()?;
-        Ok(OutputPins::new(outputs))
+        for_each_row.add_split(graph)
     }
 }
 

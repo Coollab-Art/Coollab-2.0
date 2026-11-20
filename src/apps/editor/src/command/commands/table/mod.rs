@@ -122,10 +122,7 @@ fn row_id(document: &Document, scene: SceneId, row: usize) -> Result<RowId> {
 /// Available while `scene` (the table shown when left out) is an authored
 /// table.
 fn require_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availability {
-    match scene_or_shown(ctx, scene).and_then(|scene| table_of(ctx.document, scene)) {
-        Ok(_) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&scene_or_shown(ctx, scene).and_then(|scene| table_of(ctx.document, scene)))
 }
 
 /// Available while `scene` (the table shown when left out) is a table whose
@@ -145,26 +142,17 @@ fn require_csv_table(ctx: &CommandContext, scene: Option<SceneId>) -> Availabili
             reason: format!("the rows of table {scene} are editable already"),
         };
     }
-    match csv_table_of(ctx.document, scene) {
-        Ok(_) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&csv_table_of(ctx.document, scene))
 }
 
 /// Available while `scene` is an authored table with a column `column`.
 fn require_column(ctx: &CommandContext, scene: SceneId, column: &SlotId) -> Availability {
-    match column_of(ctx.document, scene, column) {
-        Ok(_) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&column_of(ctx.document, scene, column))
 }
 
 /// Available while `scene` is an authored table with a row `row`.
 fn require_row(ctx: &CommandContext, scene: SceneId, row: usize) -> Availability {
-    match row_id(ctx.document, scene, row) {
-        Ok(_) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&row_id(ctx.document, scene, row))
 }
 
 /// Available while a column can be declared as `kind` ([`COLUMN_KINDS`]),
@@ -177,10 +165,7 @@ fn require_column_type(kind: TypeKind, with_alpha: bool) -> Availability {
             ),
         };
     }
-    match column_type(kind, with_alpha).column_encoding() {
-        Ok(_) => Availability::Available,
-        Err(error) => Availability::from(&error),
-    }
+    Availability::from(&column_type(kind, with_alpha).column_encoding())
 }
 
 /// A fresh id for a column or a row, drawn at random so two people adding

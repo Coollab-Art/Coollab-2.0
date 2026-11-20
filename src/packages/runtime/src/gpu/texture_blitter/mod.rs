@@ -243,9 +243,21 @@ impl TexelSteps {
     }
 }
 
+/// A shader module of `source`, `texel_conversion.wgsl` appended.
+pub(crate) fn texel_conversion_shader(
+    device: &wgpu::Device,
+    label: &str,
+    source: &str,
+) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl((source.to_owned() + &texel_conversion_wgsl()).into()),
+    })
+}
+
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
 /// `TexelSteps`' flags, which it reads: written once, by [`TexelSteps::flags`].
-pub(crate) fn texel_conversion_wgsl() -> String {
+fn texel_conversion_wgsl() -> String {
     let constants: String = TexelSteps::default()
         .steps()
         .iter()
@@ -345,12 +357,7 @@ impl TextureBlitter {
             immediate_size: 0,
         });
 
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("blit.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(
-                (include_str!("blit.wgsl").to_owned() + &texel_conversion_wgsl()).into(),
-            ),
-        });
+        let shader = texel_conversion_shader(device, "blit.wgsl", include_str!("blit.wgsl"));
 
         let make_pipeline = |entry_point: &str| {
             device.create_render_pipeline(&RenderPipelineDescriptor {

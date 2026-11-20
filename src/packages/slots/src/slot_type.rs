@@ -303,6 +303,26 @@ impl SlotType {
         Some(matched)
     }
 
+    /// [`Self::matched_leaves`] by path: each of `wanted`'s leaves, in
+    /// order, with the leaf of `self` standing for it and that leaf's path.
+    pub fn matched_leaf_paths(&self, wanted: &SlotType) -> Option<Vec<MatchedLeafPath>> {
+        let matched = self.matched_leaves(wanted)?;
+        let produced = self.leaves();
+        wanted
+            .leaves()
+            .into_iter()
+            .zip(matched)
+            .map(|((wanted, _), matched)| {
+                let (produced, _) = produced.get(matched.produced_index)?;
+                Some(MatchedLeafPath {
+                    wanted,
+                    produced: produced.clone(),
+                    matched,
+                })
+            })
+            .collect()
+    }
+
     /// Calls `visit` on each leaf [`Self::matched_leaves`] matches, in order;
     /// `None` when it matches none, `optionals_fit` refuses whether a pair -
     /// two Bundles, or two leaves - is optional of its own, or `visit`
@@ -378,6 +398,17 @@ pub struct MatchedLeaf {
     pub produced_index: usize,
     pub produced: SimpleType,
     pub wanted: SimpleType,
+}
+
+/// A leaf a slot wants, and the leaf of what feeds it standing for it, by
+/// path ([`SlotType::matched_leaf_paths`]).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct MatchedLeafPath {
+    /// Its path in what the slot wants.
+    pub wanted: MemberPath,
+    /// The path of the leaf standing for it in what feeds the slot.
+    pub produced: MemberPath,
+    pub matched: MatchedLeaf,
 }
 
 /// Where the leaves of each of slots laid one after the other sit among all

@@ -1,5 +1,5 @@
+use super::row_pairing::row_index;
 use crate::jobs::{Job, JobLane};
-use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::{BoolValue, TextValue};
 use slots::{BoolWidth, IntWidth};
@@ -24,7 +24,7 @@ pub struct OpSortOrder {
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct NamedColumn {
     pub id: String,
-    pub column: UntypedInputPin,
+    pub column: InputPin<DtyAnyBuffer>,
 }
 
 /// A whole Table sorted is slow work: a job.
@@ -39,15 +39,7 @@ impl ExecuteJob for OpSortOrder {
                     .fix(format!("name one of its columns: {}", ids.join(", "))),
             );
         };
-        let column = match ctx.resolve_data(named.column.from)? {
-            Data::Buffer(column) => column,
-            other => {
-                return Err(internal_error!(
-                    "rows are sorted by a {}, not a column",
-                    <&str>::from(&other)
-                ));
-            }
-        };
+        let column = ctx.resolve(&named.column)?;
         let output_key = ctx.output_key(0);
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
@@ -65,7 +57,7 @@ impl ExecuteJob for OpSortOrder {
 /// first first, `descending` or not, elements of equal keys in their order.
 /// A user error on a column of what has no order (a vector, a colour).
 pub fn sort_order(column: &BufferData, descending: bool) -> Result<Vec<i64>> {
-    let order = match column.encoding() {
+    match column.encoding() {
         Encoding::Number(FloatWidth::F64) => {
             order_of(column.elements::<f64>()?, descending, f64::total_cmp)
         }
@@ -90,22 +82,20 @@ pub fn sort_order(column: &BufferData, descending: bool) -> Result<Vec<i64>> {
             let texts: Vec<&str> = column.texts()?.iter().collect();
             order_of(&texts, descending, Ord::cmp)
         }
-        encoding => {
-            return Err(user_error!(
-                "a column of {:?} has no order to sort rows by",
-                encoding.kind()
-            )
-            .fix("sort by a column of numbers, whole numbers, texts or truth values"));
-        }
-    };
-    order
-        .into_iter()
-        .map(|index| i64::try_from(index).internal_context("a row index past an i64"))
-        .collect()
+        encoding => Err(user_error!(
+            "a column of {:?} has no order to sort rows by",
+            encoding.kind()
+        )
+        .fix("sort by a column of numbers, whole numbers, texts or truth values")),
+    }
 }
 
 /// The index of each of `keys` in the order `compare` sorts them, stably.
-fn order_of<T>(keys: &[T], descending: bool, compare: impl Fn(&T, &T) -> Ordering) -> Vec<usize> {
+fn order_of<T>(
+    keys: &[T],
+    descending: bool,
+    compare: impl Fn(&T, &T) -> Ordering,
+) -> Result<Vec<i64>> {
     let mut order: Vec<(usize, &T)> = keys.iter().enumerate().collect();
     order.sort_by(|(_, a), (_, b)| {
         let ordering = compare(a, b);
@@ -114,7 +104,10 @@ fn order_of<T>(keys: &[T], descending: bool, compare: impl Fn(&T, &T) -> Orderin
             false => ordering,
         }
     });
-    order.into_iter().map(|(index, _)| index).collect()
+    order
+        .into_iter()
+        .map(|(index, _)| row_index(index))
+        .collect()
 }
 
 impl OpTraits for OpSortOrder {
@@ -143,7 +136,7 @@ mod tests {
             label: None,
             columns: vec![NamedColumn {
                 id: "x".to_owned(),
-                column: UntypedInputPin { from: pin(0) },
+                column: InputPin::new(pin(0)),
             }],
             key: InputPin::new(pin(1)),
             descending: InputPin::new(pin(2)),

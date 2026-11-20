@@ -108,11 +108,6 @@ pub fn column_type(kind: TypeKind, with_alpha: bool) -> SimpleType {
 }
 
 impl<Location> TableSource<Location> {
-    /// Whether it declares a column `id`.
-    pub fn has_column(&self, id: &SlotId) -> bool {
-        self.columns.iter().any(|column| column.id == *id)
-    }
-
     /// Its file, by name: none for an authored table.
     pub fn files_by_name(&self) -> impl Iterator<Item = (&str, &Location)> {
         let file = match &self.rows {

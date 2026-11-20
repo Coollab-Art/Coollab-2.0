@@ -19,3 +19,4 @@ pub use op_pair_rows::*;
 pub use op_parse_csv::*;
 pub use op_read_table::*;
 pub use op_sort_order::*;
+pub use row_pairing::RowTable;

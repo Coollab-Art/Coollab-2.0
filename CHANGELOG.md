@@ -133,7 +133,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 A CSV's `position x` / `position y` (or `color r` / `g` / `b` / `a`) columns are imported as one position or colour column
 - ✨ Tables can hold true / false values, shown as checkboxes
 - ✨ Wire a table into an input that takes one value, and the node runs once per row, giving a table back: the wire shows double
-- 🟦 Table nodes: Keep the first rows, Sort (by a column, ascending or descending), Filter (keeps the rows a scene you pick says yes to), Add columns (joins two tables row by row)
+- 🟦 Table nodes: Keep the first rows, Sort (by a column, ascending or descending), Filter (keeps the rows a scene you pick says yes to), Add columns (joins two tables row by row). Sorting a big table never stalls a frame
 - 🐛 The images an ISF shader reads, and passes it hands to each other, are no longer converted to 16-bit floats on the way: they arrive as they are, at no cost
 - 🐛 A 3D model's normal maps, and the colours of its smaller mip levels, are read as what they are: an opaque material's labels no longer turn black in the distance
 - 🐛 A 3D model's environment image (a JPEG or a PNG) lights it with its real colours instead of washed-out ones

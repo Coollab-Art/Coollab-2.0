@@ -1,4 +1,3 @@
-use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// The elements of a buffer of any kind - a Table's column - at `indices`,
@@ -7,24 +6,18 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpGatherElements {
     pub label: Option<String>,
-    pub buffer: UntypedInputPin,
+    pub buffer: InputPin<DtyAnyBuffer>,
     pub indices: InputPin<DtyBuffer<DtyInteger>>,
 }
 
 impl Execute for OpGatherElements {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let indices = ctx.resolve(&self.indices)?;
-        let gathered = match ctx.resolve_data(self.buffer.from)? {
-            Data::Buffer(buffer) => {
-                buffer.gathered(ctx.output_key(0), &indices, &mut ctx.frame_context())?
-            }
-            other => {
-                return Err(internal_error!(
-                    "the elements of a {} are gathered, not a buffer's",
-                    <&str>::from(&other)
-                ));
-            }
-        };
+        let gathered = ctx.resolve(&self.buffer)?.gathered(
+            ctx.output_key(0),
+            &indices,
+            &mut ctx.frame_context(),
+        )?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(gathered)]))
     }
 }

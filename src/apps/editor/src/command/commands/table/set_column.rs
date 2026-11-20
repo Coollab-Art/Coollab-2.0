@@ -55,10 +55,8 @@ impl Command for SetColumn {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_column_type(self.kind, self.with_alpha) {
-            Availability::Available => require_column(ctx, self.scene, &self.column),
-            unavailable => unavailable,
-        }
+        require_column_type(self.kind, self.with_alpha)
+            .and_then(|| require_column(ctx, self.scene, &self.column))
     }
 
     fn display_name(&self) -> String {

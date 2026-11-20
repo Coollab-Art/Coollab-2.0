@@ -48,7 +48,6 @@ impl StaticRisk for ExportCsv {
 
 pub(super) mod task {
     use crate::command::CommandOutput;
-    use crate::files;
     use crate::preview_png::WriteMode;
     use std::path::PathBuf;
     use std::time::Duration;
@@ -57,7 +56,7 @@ pub(super) mod task {
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
         Visibility, WhenUnwanted,
     };
-    use utils::{AlreadyExists, Result, user_error};
+    use utils::Result;
 
     /// Writes a table as a CSV, encoded and written on the Blocking lane, as
     /// it was when asked.
@@ -119,19 +118,8 @@ pub(super) mod task {
             let Self { path, table, mode } = self;
             task.blocking(move || {
                 let text = table.to_csv()?;
-                match mode {
-                    WriteMode::CreateNew { replace_command_id } => {
-                        if files::exists(&path) {
-                            return Err(user_error!("'{}' already exists", path.display())
-                                .fix(format!(
-                                    "use `{replace_command_id}` to replace it, or choose another path"
-                                ))
-                                .attach(AlreadyExists { path }));
-                        }
-                        files::create_new_file(&path, text.as_bytes())
-                    }
-                    WriteMode::Replace => files::write_file(&path, text.as_bytes()),
-                }
+                mode.verify_writable(&path)?;
+                mode.write(&path, text.as_bytes())
             })
             .await??;
             Ok(CommandOutput::Nothing)

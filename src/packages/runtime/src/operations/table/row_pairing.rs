@@ -5,6 +5,30 @@
 use crate::prelude::*;
 use std::collections::HashMap;
 
+/// A table whose rows are paired with others', or called a body on.
+#[derive(Debug, Clone, Hash, InputPins)]
+pub struct RowTable {
+    /// The input it is wired into, which an error names it by.
+    pub wired_into: String,
+    /// One of its columns, which counts its rows.
+    pub counted: InputPin<DtyAnyBuffer>,
+    /// The column naming each of its rows, when it has one.
+    pub element_ids: Option<InputPin<DtyAnyBuffer>>,
+}
+
+impl RowTable {
+    /// Its rows, `resolve` reading its columns
+    /// ([`RowIdentities::identified`]).
+    pub(super) fn rows(
+        &self,
+        resolve: impl Fn(&InputPin<DtyAnyBuffer>) -> Result<BufferData>,
+    ) -> Result<RowIdentities> {
+        let count = resolve(&self.counted)?.len();
+        let element_ids = self.element_ids.as_ref().map(&resolve).transpose()?;
+        RowIdentities::identified(count, element_ids.as_ref(), &self.wired_into)
+    }
+}
+
 /// The rows of one table: how many, and what tells each apart.
 pub(super) struct RowIdentities {
     count: usize,
@@ -24,17 +48,15 @@ impl RowIdentities {
         let Some(element_ids) = element_ids else {
             return Ok(RowIdentities { count, ids: None });
         };
-        let mut ids = Vec::with_capacity(element_ids.len());
-        let mut seen = HashMap::with_capacity(element_ids.len());
-        for row in 0..element_ids.len() {
-            let id = Key::of(&element_ids.element_value(row)?);
+        let ids = element_keys(element_ids)?;
+        let mut seen = HashMap::with_capacity(ids.len());
+        for (row, &id) in ids.iter().enumerate() {
             if let Some(first) = seen.insert(id, row) {
                 return Err(user_error!(
                     "rows {first} and {row} of the table wired into '{wired_into}' have the same element id"
                 )
                 .fix("give each row an element id of its own"));
             }
-            ids.push(id);
         }
         Ok(RowIdentities {
             count,
@@ -51,6 +73,22 @@ impl RowIdentities {
             None => Ok(Key::of(&row)),
         }
     }
+}
+
+/// A key per element of `element_ids`: a text hashed where it is, not
+/// copied into a `Value` first.
+fn element_keys(element_ids: &BufferData) -> Result<Vec<Key>> {
+    match element_ids.encoding() {
+        Encoding::Text => Ok(element_ids.texts()?.iter().map(|id| Key::of(&id)).collect()),
+        _ => (0..element_ids.len())
+            .map(|row| Ok(Key::of(&element_ids.element_value(row)?)))
+            .collect(),
+    }
+}
+
+/// `index`, a row's, as an element of a column of row indices.
+pub(super) fn row_index(index: usize) -> Result<i64> {
+    i64::try_from(index).internal_context("a row index past an i64")
 }
 
 /// The rows that go together, each as its row in every table of `tables`:
@@ -105,17 +143,6 @@ pub(super) fn paired_rows(
                 .map(|row| vec![row; tables.len()])
                 .collect())
         }
-    }
-}
-
-/// The column `data` holds: what rows are read and paired out of.
-pub(super) fn resolved_column(data: Data) -> Result<BufferData> {
-    match data {
-        Data::Buffer(column) => Ok(column),
-        other => Err(internal_error!(
-            "rows are read out of a {}, not a column",
-            <&str>::from(&other)
-        )),
     }
 }
 

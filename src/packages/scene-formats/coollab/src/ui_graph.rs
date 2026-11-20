@@ -30,7 +30,7 @@
 //! is the UiNode's `slots::Placement` (`Interface::placement`): the one rule
 //! its pins' types follow.
 
-use compiler::data_graph::{DataGraph, DataNode, DynOutputNode};
+use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
 use compiler::ir::{DtnBundle, DtnBundleMember, DtnForEachRow};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
@@ -176,7 +176,7 @@ fn place_ui_node(
     let outputs = if placement.is_per_row() {
         let mut node = DtnForEachRow::new(node, &placement.rows_read)?;
         connect_and_plug(graph, &mut node, &wiring)?;
-        per_row_outputs(graph, node)?
+        node.add_split(graph)?
     } else {
         connect_and_plug(graph, &mut node, &wiring)?;
         graph.add_node(node)
@@ -197,30 +197,6 @@ fn bound_slots_of(
         functions: picked_functions(scenes, &ui_node.picks, interface, &placement.bound_types)?,
         types: placement.bound_types.clone(),
     })
-}
-
-/// `for_each_row` into the graph, each column of the Table it gathers an
-/// output of its own: what a UiNode applied to every row gives.
-fn per_row_outputs(graph: &mut DataGraph, for_each_row: DtnForEachRow) -> Result<OutputPins> {
-    let Some(table) = for_each_row
-        .data_type()
-        .as_slot()
-        .and_then(SlotType::as_table)
-    else {
-        return Err(internal_error!(
-            "a UiNode applied to every row gives no Table"
-        ));
-    };
-    let gathered = graph.add_node(for_each_row);
-    let columns = table
-        .members()
-        .iter()
-        .map(|member| {
-            let column = read_member(graph, gathered.clone(), table.bundle().clone(), &member.id)?;
-            Ok((member.id.to_string(), column))
-        })
-        .collect::<Result<_>>()?;
-    Ok(OutputPins::new(columns))
 }
 
 /// The scene `picks` names for each function slot of `interface`, at a

@@ -49,10 +49,8 @@ impl Command for SetCell {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_column(ctx, self.scene, &self.column) {
-            Availability::Available => require_row(ctx, self.scene, self.row),
-            unavailable => unavailable,
-        }
+        require_column(ctx, self.scene, &self.column)
+            .and_then(|| require_row(ctx, self.scene, self.row))
     }
 
     fn display_name(&self) -> String {

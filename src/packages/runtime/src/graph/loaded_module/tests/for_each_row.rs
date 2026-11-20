@@ -47,15 +47,12 @@ fn rows_of(op: usize, wired_into: &str, with_ids: bool) -> (RowArgument, RowTabl
     (
         RowArgument::Row {
             table: 0,
-            column: UntypedInputPin {
-                from: output(op, 0),
-            },
+            column: InputPin::new(output(op, 0)),
         },
         RowTable {
             wired_into: wired_into.to_owned(),
-            element_ids: with_ids.then_some(UntypedInputPin {
-                from: output(op, 1),
-            }),
+            counted: InputPin::new(output(op, 0)),
+            element_ids: with_ids.then_some(InputPin::new(output(op, 1))),
         },
     )
 }

@@ -46,10 +46,7 @@ impl Command for ExportCsvDialog {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match require_window(ctx) {
-            Availability::Available => require_table(ctx, self.scene),
-            unavailable => unavailable,
-        }
+        require_window(ctx).and_then(|| require_table(ctx, self.scene))
     }
 
     fn display_name(&self) -> String {

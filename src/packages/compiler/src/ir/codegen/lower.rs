@@ -352,7 +352,7 @@ impl Lower for DtnKeepFirstElements {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpKeepFirstElements {
             label: self.label.clone(),
-            buffer: codegen.lower_untyped_pin(&self.buffer)?,
+            buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             count: codegen.lower_pin(&self.count)?,
         };
         Ok(codegen.add_operation(Operation::KeepFirstElements(operation)))
@@ -366,7 +366,7 @@ impl Lower for DtnGatherElements {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpGatherElements {
             label: self.label.clone(),
-            buffer: codegen.lower_untyped_pin(&self.buffer)?,
+            buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             indices: codegen.lower_pin(&self.indices)?,
         };
         Ok(codegen.add_operation(Operation::GatherElements(operation)))
@@ -387,9 +387,7 @@ impl Lower for DtnSortOrder {
             .map(|column| {
                 Ok(NamedColumn {
                     id: column.id.to_string(),
-                    column: UntypedInputPin {
-                        from: column_part(self.table_type(), &parts, column)?,
-                    },
+                    column: InputPin::new(column_part(self.table_type(), &parts, column)?),
                 })
             })
             .collect::<Result<_>>()?;
@@ -421,12 +419,10 @@ impl Lower for DtnPairRows {
                 .element_id_column()
                 .map(|ids| column_part(table, &parts, ids))
                 .transpose()?;
-            tables.push(PairedTable {
+            tables.push(RowTable {
                 wired_into: pin.name.clone(),
-                counted: UntypedInputPin {
-                    from: column_part(table, &parts, counted)?,
-                },
-                element_ids: element_ids.map(|from| UntypedInputPin { from }),
+                counted: InputPin::new(column_part(table, &parts, counted)?),
+                element_ids: element_ids.map(InputPin::new),
             });
         }
         let operation = OpPairRows {
@@ -440,11 +436,10 @@ impl Lower for DtnPairRows {
 /// The operand of the column `column` among `parts`, those of a Table of
 /// `table`.
 fn column_part(table: &Table, parts: &[Operand], column: &slots::Member) -> Result<Operand> {
-    table
-        .leaf_range(&column.id)
-        .and_then(|range| parts.get(range.start))
+    parts
+        .get(table.leaf_of(column)?)
         .copied()
-        .with_internal_context(|| format!("the column `{}` is no part of its Table", column.id))
+        .with_internal_context(|| format!("the column `{}` has no operand", column.id))
 }
 
 impl Lower for DtnConvertImage {
@@ -663,7 +658,7 @@ impl Lower for DtnForEachRow {
                 parts
                     .get(leaf)
                     .copied()
-                    .map(|from| UntypedInputPin { from })
+                    .map(InputPin::new)
                     .with_internal_context(|| {
                         format!("the column read per row is part {leaf} of {}", parts.len())
                     })
@@ -677,6 +672,7 @@ impl Lower for DtnForEachRow {
                         parts.clone(),
                         RowTable {
                             wired_into: argument.pin.name.clone(),
+                            counted: column,
                             element_ids,
                         },
                     ));

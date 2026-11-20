@@ -4,7 +4,7 @@
 //! of its own.
 
 use super::storage_pass::StoragePass;
-use super::{BufferContent, BufferData, TextColumn, elements_from_bytes, storage_buffer_spec};
+use super::{BufferContent, BufferData, TextColumn, elements_at, storage_buffer_spec};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -22,59 +22,46 @@ impl BufferData {
     ) -> Result<BufferData> {
         let picked = indices.elements::<i64>()?;
         let len = self.len();
-        let positions = picked
-            .iter()
-            .map(|&index| {
-                usize::try_from(index)
-                    .ok()
-                    .filter(|&index| index < len)
-                    .with_internal_context(|| {
-                        format!("element {index} of a buffer of {len} is gathered")
-                    })
-            })
-            .collect::<Result<Vec<usize>>>()?;
+        let positions = picked.iter().map(|&index| {
+            usize::try_from(index)
+                .ok()
+                .filter(|&index| index < len)
+                .with_internal_context(|| {
+                    format!("element {index} of a buffer of {len} is gathered")
+                })
+        });
         let content = match &self.content {
-            BufferContent::Cpu(elements) => {
-                let element_size = super::buffer_element_size_in_bytes(&self.encoding)? as usize;
-                let bytes = elements.bytes();
-                let mut gathered = Vec::with_capacity(positions.len() * element_size);
-                for &position in &positions {
-                    let start = position * element_size;
-                    gathered.extend_from_slice(
-                        bytes
-                            .get(start..start + element_size)
-                            .internal_context("an element out of its buffer's bytes")?,
-                    );
-                }
-                BufferContent::Cpu(elements_from_bytes(&self.encoding, &gathered)?)
-            }
+            BufferContent::Cpu(_) => BufferContent::Cpu(elements_at(self, positions)?),
             BufferContent::Text(texts) => {
                 let gathered = positions
-                    .iter()
-                    .map(|&position| {
+                    .map(|position| {
                         texts
-                            .get(position)
+                            .get(position?)
                             .internal_context("a text out of its column")
                     })
-                    .collect::<Result<Vec<&str>>>()?;
-                BufferContent::Text(Arc::new(gathered.into_iter().collect::<TextColumn>()))
+                    .collect::<Result<TextColumn>>()?;
+                BufferContent::Text(Arc::new(gathered))
             }
             BufferContent::Gpu {
                 buffer,
                 size_in_bytes,
                 ..
             } => {
+                // Checked on the CPU: the shader would read past the end.
+                for position in positions {
+                    position?;
+                }
                 let (gathered, gathered_size) = gathered_on_gpu(
                     (buffer, *size_in_bytes),
                     indices,
-                    positions.len(),
+                    picked.len(),
                     self.encoding,
                     ctx,
                 )?;
                 BufferContent::Gpu {
                     buffer: gathered,
                     size_in_bytes: gathered_size,
-                    len: positions.len(),
+                    len: picked.len(),
                 }
             }
         };
@@ -138,27 +125,17 @@ fn gathered_on_gpu(
 /// The shader gathering elements of `words` 32-bit words each, one word per
 /// invocation.
 fn gather_wgsl(words: u64) -> String {
-    format!(
+    StoragePass::wgsl(
         r"
 @group(0) @binding(0) var<storage, read> source: array<u32>;
 @group(0) @binding(1) var<storage, read> indices: array<u32>;
-@group(0) @binding(2) var<storage, read_write> destination: array<u32>;
-
-@compute @workgroup_size({workgroup_size})
-fn main(
-    @builtin(global_invocation_id) id: vec3u,
-    @builtin(num_workgroups) workgroups: vec3u,
-) {{
-    let index = id.x + id.y * workgroups.x * {workgroup_size}u;
-    if index >= arrayLength(&destination) {{
-        return;
-    }}
+@group(0) @binding(2) var<storage, read_write> destination: array<u32>;",
+        &format!(
+            r"
     let element = index / {words}u;
     let word = index % {words}u;
-    destination[index] = source[indices[element] * {words}u + word];
-}}
-",
-        workgroup_size = StoragePass::WORKGROUP_SIZE,
+    destination[index] = source[indices[element] * {words}u + word];"
+        ),
     )
 }
 

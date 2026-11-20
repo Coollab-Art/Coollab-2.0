@@ -1,4 +1,4 @@
-use super::row_pairing::{RowIdentities, paired_rows, resolved_column};
+use super::row_pairing::{RowTable, paired_rows};
 use crate::operations::AuthoredId;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
@@ -41,17 +41,8 @@ pub enum RowArgument {
     /// The element of the row in `column`, of the table at `table`.
     Row {
         table: usize,
-        column: UntypedInputPin,
+        column: InputPin<DtyAnyBuffer>,
     },
-}
-
-/// A table whose rows a body is called on.
-#[derive(Debug, Clone, Hash, InputPins)]
-pub struct RowTable {
-    /// The input it is wired into, which an error names it by.
-    pub wired_into: String,
-    /// The column naming each of its rows, when it has one.
-    pub element_ids: Option<UntypedInputPin>,
 }
 
 impl OpForEachRow {
@@ -87,8 +78,10 @@ impl OpForEachRow {
 
     /// A call per row, the tables paired, each passed its row's elements.
     fn plan(&self, ctx: &PlanContext<'_>) -> Result<CallPlan> {
-        let tables = (0..self.tables.len())
-            .map(|table| self.rows_of(table, ctx))
+        let tables = self
+            .tables
+            .iter()
+            .map(|table| table.rows(|pin| ctx.resolve(pin)))
             .collect::<Result<Vec<_>>>()?;
         let wired_into: Vec<&str> = self
             .tables
@@ -100,9 +93,7 @@ impl OpForEachRow {
         for argument in &self.arguments {
             sources.push(match argument {
                 RowArgument::Shared(_) => None,
-                RowArgument::Row { table, column } => {
-                    Some((*table, resolved_column(ctx.resolve_data(column.from)?)?))
-                }
+                RowArgument::Row { table, column } => Some((*table, ctx.resolve(column)?)),
             });
         }
         let mut shared_index = vec![None; self.arguments.len()];
@@ -126,31 +117,6 @@ impl OpForEachRow {
             calls.push(PlannedCall::whole(CallIndex::Repeated(identity), arguments));
         }
         Ok(CallPlan::calls(Key::of(&identities), calls, None))
-    }
-
-    /// The rows of the table at `table`: as many as its first column read,
-    /// each told apart by its element id when it has them
-    /// (`RowIdentities::identified`).
-    fn rows_of(&self, table: usize, ctx: &PlanContext<'_>) -> Result<RowIdentities> {
-        let read = self
-            .tables
-            .get(table)
-            .with_internal_context(|| format!("no table {table} is read"))?;
-        let column = self
-            .arguments
-            .iter()
-            .find_map(|argument| match argument {
-                RowArgument::Row { table: of, column } if *of == table => Some(column),
-                RowArgument::Shared(_) | RowArgument::Row { .. } => None,
-            })
-            .with_internal_context(|| format!("no argument reads a row of table {table}"))?;
-        let count = resolved_column(ctx.resolve_data(column.from)?)?.len();
-        let element_ids = read
-            .element_ids
-            .as_ref()
-            .map(|element_ids| resolved_column(ctx.resolve_data(element_ids.from)?))
-            .transpose()?;
-        RowIdentities::identified(count, element_ids.as_ref(), &read.wired_into)
     }
 }
 
@@ -186,7 +152,9 @@ impl Execute for OpForEachRow {
     /// Each row's call, its outputs gathered into the columns.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let count = ctx.planned_call_count();
-        let mut gathered: Vec<Vec<Value>> = vec![Vec::with_capacity(count); self.columns.len()];
+        let mut gathered: Vec<Vec<Value>> = (0..self.columns.len())
+            .map(|_| Vec::with_capacity(count))
+            .collect();
         for index in 0..count {
             let CallOutcome::Outputs(outputs) = ctx.make_planned_call(index)? else {
                 return Ok(ExecuteOutcome::Pending);

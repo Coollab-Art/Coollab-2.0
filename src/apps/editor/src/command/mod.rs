@@ -235,6 +235,27 @@ impl From<&Error> for Availability {
     }
 }
 
+/// Available when `result` is `Ok`, else unavailable for its error.
+impl<T> From<&Result<T>> for Availability {
+    fn from(result: &Result<T>) -> Self {
+        match result {
+            Ok(_) => Availability::Available,
+            Err(error) => Availability::from(error),
+        }
+    }
+}
+
+impl Availability {
+    /// `then`'s answer when this one is available, else this one: the first
+    /// reason a command cannot run.
+    pub fn and_then(self, then: impl FnOnce() -> Availability) -> Availability {
+        match self {
+            Availability::Available => then(),
+            unavailable @ Availability::Unavailable { .. } => unavailable,
+        }
+    }
+}
+
 /// How a call ended - the state of the call, where a [`CommandOutput`] is the
 /// value it hands back. Refusal is a routine outcome, so it is not an `Err`.
 /// See `186-Editor Server on rmcp.md`.

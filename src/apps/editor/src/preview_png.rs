@@ -10,7 +10,7 @@ use crate::files;
 use crate::preview::encode_png;
 use runtime::{Await, AwaitedEvaluation, PendingImageReadback};
 use slots::Encoding;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tasks::{
     Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel, Visibility,
@@ -107,6 +107,36 @@ pub enum WriteMode {
     Replace,
 }
 
+impl WriteMode {
+    /// A user error when this mode refuses the file at `path`, there
+    /// already. Blocking: run it on the Blocking lane.
+    pub fn verify_writable(self, path: &Path) -> Result<()> {
+        let WriteMode::CreateNew { replace_command_id } = self else {
+            return Ok(());
+        };
+        if !files::exists(path) {
+            return Ok(());
+        }
+        Err(user_error!("'{}' already exists", path.display())
+            .fix(format!(
+                "use `{replace_command_id}` to replace it, or choose another path"
+            ))
+            .attach(AlreadyExists {
+                path: path.to_owned(),
+            }))
+    }
+
+    /// Writes `bytes` at `path` as this mode does: a new file is checked for
+    /// again as it is opened, so a file created since `verify_writable` is
+    /// not replaced. Blocking: run it on the Blocking lane.
+    pub fn write(self, path: &Path, bytes: &[u8]) -> Result<()> {
+        match self {
+            WriteMode::CreateNew { .. } => files::create_new_file(path, bytes),
+            WriteMode::Replace => files::write_file(path, bytes),
+        }
+    }
+}
+
 /// Exports one frame of the preview as a PNG file: rendered on the Gpu lane,
 /// read back as a future, encoded on the Cpu lane, written on the Blocking
 /// lane. A cancel loses nothing on disk: the file is written in one atomic
@@ -186,25 +216,13 @@ impl Task for ExportPng {
     async fn run(self, task: TaskContext) -> Result<CommandOutput> {
         task.progress().set_total(4);
         let Self { path, size, mode } = self;
-        // Before rendering, which a refusal would waste. `create_new_file`
-        // checks again as it opens, so a file created since is not replaced.
-        if let WriteMode::CreateNew { replace_command_id } = mode {
-            let checked = path.clone();
-            if task.blocking(move || files::exists(&checked)).await? {
-                return Err(user_error!("'{}' already exists", path.display())
-                    .fix(format!(
-                        "use `{replace_command_id}` to replace it, or choose another path"
-                    ))
-                    .attach(AlreadyExists { path }));
-            }
-        }
+        // Before rendering, which a refusal would waste.
+        let checked = path.clone();
+        task.blocking(move || mode.verify_writable(&checked))
+            .await??;
         let png = render_preview_png(&task, size).await?;
         task.progress().set_status("writing");
-        task.blocking(move || match mode {
-            WriteMode::CreateNew { .. } => files::create_new_file(&path, &png),
-            WriteMode::Replace => files::write_file(&path, &png),
-        })
-        .await??;
+        task.blocking(move || mode.write(&path, &png)).await??;
         task.progress().advance(1);
         task.progress().set_status("done");
         Ok(CommandOutput::Nothing)

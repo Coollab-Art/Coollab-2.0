@@ -4,9 +4,7 @@
 use crate::prelude::*;
 
 /// A compute pipeline over storage buffers bound in order, built once per
-/// shader. A dispatch spreads past one dimension's limit into a second, so
-/// its shader's invocation index is
-/// `id.x + id.y * workgroups.x * WORKGROUP_SIZE`.
+/// shader ([`StoragePass::wgsl`]).
 pub(super) struct StoragePass {
     label: &'static str,
     pipeline: wgpu::ComputePipeline,
@@ -14,7 +12,32 @@ pub(super) struct StoragePass {
 }
 
 impl StoragePass {
-    pub(super) const WORKGROUP_SIZE: u64 = 64;
+    const WORKGROUP_SIZE: u64 = 64;
+
+    /// A shader for [`StoragePass::new`]: `bindings`, then a `main` running
+    /// `body` once per element of the array `destination`, at its `index`.
+    /// A dispatch spreads past one dimension's limit into a second, which
+    /// is how `index` is computed.
+    pub(super) fn wgsl(bindings: &str, body: &str) -> String {
+        format!(
+            r"
+{bindings}
+
+@compute @workgroup_size({workgroup_size})
+fn main(
+    @builtin(global_invocation_id) id: vec3u,
+    @builtin(num_workgroups) workgroups: vec3u,
+) {{
+    let index = id.x + id.y * workgroups.x * {workgroup_size}u;
+    if index >= arrayLength(&destination) {{
+        return;
+    }}
+{body}
+}}
+",
+            workgroup_size = Self::WORKGROUP_SIZE,
+        )
+    }
 
     /// `wgsl`'s `main`, binding one storage buffer per entry of `read_only`,
     /// read only or not, in group 0 in order.

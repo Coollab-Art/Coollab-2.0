@@ -12,7 +12,7 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use slots::{Member, SlotId, SlotType, Table, TypeKind};
+use slots::{Bundle, Member, SlotId, SlotType, Table, TypeKind};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
@@ -25,7 +25,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
             let mut member =
-                DtnBundleMember::new(table_type.bundle().clone(), &SlotId::new(column)?)?;
+                DtnBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
             member.bundle.connect(table.clone())?;
             pass.input_pin(binding)?.connect(graph.add_node(member))?;
         }

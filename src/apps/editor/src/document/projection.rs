@@ -59,9 +59,11 @@ impl Document {
         let mut scenes_to_rewire = BTreeSet::new();
         for (&scene, nodes) in &touched.nodes {
             for &node in nodes {
-                self.project_node(scene, node, &mut changes)?;
+                // A move or a pin value changes no pin: nothing to rewire.
+                if self.project_node(scene, node, &mut changes)? {
+                    scenes_to_rewire.insert(scene);
+                }
             }
-            scenes_to_rewire.insert(scene);
         }
         for (&scene, inputs) in &touched.wires {
             for &input in inputs {
@@ -88,19 +90,22 @@ impl Document {
     }
 
     /// The UiNode `id` of the graph scene `scene` brought in line: added,
-    /// changed, moved from another scene, or removed.
-    fn project_node(&mut self, scene: SceneId, id: NodeId, changes: &mut Changes) -> Result<()> {
+    /// changed, moved from another scene, or removed. Returns whether the
+    /// scene's wires may show otherwise: a UiNode came or went, or its pins
+    /// may have changed.
+    fn project_node(&mut self, scene: SceneId, id: NodeId, changes: &mut Changes) -> Result<bool> {
         let Some(raw) = store::node_read(&self.loro, scene, id)? else {
             if self.scene_of(id) == Some(scene) {
                 self.graph_source_mut(scene)?.graph.remove_node(id);
                 self.forget_node(id, scene);
                 changes.nodes.insert(id);
+                return Ok(true);
             }
-            return Ok(());
+            return Ok(false);
         };
         let previous = self.scene_of(id);
         if previous == Some(scene) && self.projected.get(&id) == Some(&raw) {
-            return Ok(());
+            return Ok(false);
         }
         if let Some(previous) = previous
             && previous != scene
@@ -118,13 +123,13 @@ impl Document {
         else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
-        graph.set_node(id, node)?;
+        let pins_may_change = graph.set_node(id, node)? || previous != Some(scene);
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()
         {
             projected.payload.refresh_from_scene(callable_scenes, id);
         }
-        Ok(())
+        Ok(pins_may_change)
     }
 
     /// The authored table `scene` read again, its rows edited: its columns
@@ -431,20 +436,24 @@ impl Document {
 impl GraphSource {
     /// Adds the UiNode `id` as the document stores it, or changes it to that:
     /// its interface is dropped, to be read again, when what it places
-    /// changed.
-    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<()> {
+    /// changed. Returns whether its pins may have changed: it is new, places
+    /// another scene, or splits other inputs.
+    fn set_node(&mut self, id: NodeId, node: StoredNode) -> Result<bool> {
         let split_pins = node.split_pins()?;
-        match self.graph.node_mut(id) {
+        Ok(match self.graph.node_mut(id) {
             Some(existing) => {
+                let mut pins_may_change = existing.payload.split_pins != split_pins;
                 if existing.payload.authored != node.authored {
                     existing.payload.authored = node.authored;
                     existing.payload.interface = None;
+                    pins_may_change = true;
                 }
                 existing.payload.split_pins = split_pins;
                 existing.payload.pin_values = node.pin_values;
                 if existing.pos != node.pos {
                     self.graph.set_pos(id, node.pos);
                 }
+                pins_may_change
             }
             None => {
                 let payload =
@@ -452,9 +461,9 @@ impl GraphSource {
                 self.graph
                     .add_node(id, payload, node.pos)
                     .map_err(|_| internal_error!("node {id} was projected twice"))?;
+                true
             }
-        }
-        Ok(())
+        })
     }
 
     /// [`Self::project_wires`], then each UiNode's placement derived from
@@ -463,9 +472,10 @@ impl GraphSource {
     /// UiNodes whose wires or pins changed.
     fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
         let mut touched = self.project_wires()?;
+        let order = self.dependency_order();
         // Each round settles at least one more UiNode down a chain.
-        for _ in 0..=self.graph.nodes().count() {
-            let rebound = self.project_bindings();
+        for _ in 0..=order.len() {
+            let rebound = self.project_bindings(&order);
             if rebound.is_empty() {
                 return Ok(touched);
             }
@@ -483,10 +493,11 @@ impl GraphSource {
     /// each applied to every row, carries its types through. One that does
     /// not place - a generic input wired nothing, or what it does not take -
     /// is left unbound, showing the types it declares: the compile says why.
-    /// Returns the UiNodes whose placement changed.
-    fn project_bindings(&mut self) -> BTreeSet<NodeId> {
+    /// Returns the UiNodes whose placement changed. `order` is
+    /// [`Self::dependency_order`].
+    fn project_bindings(&mut self, order: &[NodeId]) -> BTreeSet<NodeId> {
         let mut rebound = BTreeSet::new();
-        for id in self.dependency_order() {
+        for &id in order {
             let Some(node) = self.graph.node(id) else {
                 continue;
             };
@@ -511,11 +522,12 @@ impl GraphSource {
         rebound
     }
 
-    /// Every UiNode, each after those wired into it; a cycle is cut where
-    /// the walk first meets it.
+    /// Every UiNode, each after those wired into it by the wires the
+    /// document holds, shown or not - so it holds while placements settle;
+    /// a cycle is cut where the walk first meets it.
     fn dependency_order(&self) -> Vec<NodeId> {
         let mut producers: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-        for wire in self.graph.wires() {
+        for wire in &self.stored_wires {
             producers
                 .entry(wire.to.node)
                 .or_default()

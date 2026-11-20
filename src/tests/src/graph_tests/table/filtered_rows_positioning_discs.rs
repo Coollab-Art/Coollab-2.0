@@ -18,8 +18,8 @@ use runtime::operations::Comparison;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    Accepts, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
+    Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member,
+    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
 };
 use std::sync::Arc;
 
@@ -38,7 +38,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
             let mut member =
-                DtnBundleMember::new(table_type.bundle().clone(), &SlotId::new(column)?)?;
+                DtnBundleMember::new(Bundle::clone(&table_type), &SlotId::new(column)?)?;
             member.bundle.connect(kept.clone())?;
             pass.input_pin(binding)?.connect(graph.add_node(member))?;
         }

@@ -46,8 +46,19 @@ impl ParsedCells {
     pub(super) fn push(&mut self, cell: &str) -> Result<()> {
         match self {
             ParsedCells::Floats { encoding, .. } if csv_components(encoding).is_some() => {
-                let parts: Vec<&str> = cell.split_whitespace().collect();
-                self.push_components(&parts)
+                // A cell has 4 components at most: no allocation per cell,
+                // but for one of too many, which the error quotes.
+                let mut parts = [""; 4];
+                let mut count = 0;
+                for part in cell.split_whitespace() {
+                    let Some(slot) = parts.get_mut(count) else {
+                        let parts: Vec<&str> = cell.split_whitespace().collect();
+                        return self.push_components(&parts);
+                    };
+                    *slot = part;
+                    count += 1;
+                }
+                self.push_components(parts.get(..count).unwrap_or_default())
             }
             ParsedCells::Floats { .. } | ParsedCells::Texts(_) => self.push_components(&[cell]),
             ParsedCells::Integers(integers) => {

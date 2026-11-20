@@ -6,10 +6,8 @@ use derivative::Derivative;
 use runtime::operations::UpdateRate;
 use slots::Interface;
 use std::collections::BTreeMap;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
-use utils::{Error, OptionExt, Result};
+use utils::{Error, OptionExt, Result, session_hash};
 
 /// A scene ready to be placed in a graph: its interface, and its
 /// [`Callee`]s, one per [`BoundSlots`] - the types its generic inputs are
@@ -154,7 +152,7 @@ impl CallableScene {
     /// Its compile for `bound`, which every UiNode placing it so shares.
     /// It keeps those of its [`KEPT_CALLEES`] latest placements only: a
     /// placement whose callee it dropped gets a new one, which compiles
-    /// again.
+    /// again (`260-Generic Interfaces.md`).
     pub fn callee_for(&self, bound: &BoundSlots) -> Callee {
         let mut callees = utils::lock(&self.callees);
         let callee = match callees.iter().position(|(of, _)| of == bound) {
@@ -194,14 +192,12 @@ impl CallableScene {
 /// What a scene's compile is shared under: its content, and what it is
 /// compiled for - the types it is bound to, and the compile of each
 /// function picked for it. Within a session only: the hash of what is
-/// bound is `DefaultHasher`'s.
+/// bound is a `session_hash`.
 fn compile_key(id: SceneId, source_hash: u64, bound: &BoundSlots) -> String {
     if bound.is_empty() {
         return format!("compile_scene/{id}/{source_hash}");
     }
-    let mut hasher = DefaultHasher::new();
-    bound.hash(&mut hasher);
-    format!("compile_scene/{id}/{source_hash}/{:x}", hasher.finish())
+    format!("compile_scene/{id}/{source_hash}/{:x}", session_hash(bound))
 }
 
 /// The scenes a project's graphs are built against, by the ids they name

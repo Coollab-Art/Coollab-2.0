@@ -28,8 +28,8 @@ use crate::uniform_field::authoring_data_type_of;
 use runtime::operations::prelude::DataType;
 use slots::prelude::{ColorValue, ImageEncodingValue, Value};
 use slots::{
-    Accepts, AlphaRemoval, Encoding, EncodingConversion, MemberPath, ProducerInputs, Shape,
-    SimpleType, SlotId, SlotType, TypeKind, resolve_produced,
+    Accepts, AlphaRemoval, Encoding, EncodingConversion, MatchedLeafPath, MemberPath,
+    ProducerInputs, Shape, SimpleType, SlotId, SlotType, TypeKind, resolve_produced,
 };
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
@@ -215,42 +215,18 @@ fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
     Ok(())
 }
 
-/// A leaf of what a Bundle pin asks, and the leaf of what its producer
-/// produces standing for it (`SlotType::matched_leaves`).
-struct MatchedPath {
-    wanted: MemberPath,
-    wanted_type: SimpleType,
-    produced: MemberPath,
-}
-
 /// The leaves of `wanted`, what a pin reading `from` asks, matched in what
 /// `from` produces.
 fn matched_paths(
     graph: &IrGraph,
     from: OutputPinAddress,
     wanted: &SlotType,
-) -> Result<Vec<MatchedPath>> {
+) -> Result<Vec<MatchedLeafPath>> {
     let produced = output_spec(&graph.nodes, from)?.data_type;
-    let matched = produced
+    produced
         .as_slot()
-        .and_then(|produced| produced.matched_leaves(wanted))
-        .with_internal_context(|| format!("a {produced:?} plugged into a {wanted:?}"))?;
-    let produced_paths = produced.as_slot().map(SlotType::leaves).unwrap_or_default();
-    wanted
-        .leaves()
-        .into_iter()
-        .zip(matched)
-        .map(|((wanted, _), leaf)| {
-            let (produced, _) = produced_paths
-                .get(leaf.produced_index)
-                .internal_context("a matched leaf out of its producer's")?;
-            Ok(MatchedPath {
-                wanted,
-                wanted_type: leaf.wanted,
-                produced: produced.clone(),
-            })
-        })
-        .collect()
+        .and_then(|produced| produced.matched_leaf_paths(wanted))
+        .with_internal_context(|| format!("a {produced:?} plugged into a {wanted:?}"))
 }
 
 /// Whether a leaf of the Bundle `pin` reads from `from`, `matched`, needs a
@@ -260,14 +236,14 @@ fn a_leaf_needs_a_conversion(
     known: &mut ProducedEncodings,
     pin: &dyn InputPinView,
     from: OutputPinAddress,
-    matched: &[MatchedPath],
+    matched: &[MatchedLeafPath],
 ) -> Result<bool> {
     let produced_type = output_spec(&graph.nodes, from)?.data_type;
     for leaf in matched {
         let Some((_, accepts)) = pin.accepts().iter().find(|(at, _)| *at == leaf.wanted) else {
             continue;
         };
-        let conversion = leaf_conversion(&leaf.wanted_type, accepts, pin.name(), || {
+        let conversion = leaf_conversion(&leaf.matched.wanted, accepts, pin.name(), || {
             produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced)
         })?;
         if conversion.is_some() {
@@ -286,7 +262,7 @@ fn rebuilt_bundle(
     producer: OutputPin<TypedAtConstruction>,
     wanted: &SlotType,
     accepts: &[(MemberPath, Accepts)],
-    matched: &[MatchedPath],
+    matched: &[MatchedLeafPath],
     path: &MemberPath,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let produced_type = producer.data_type();
@@ -751,14 +727,10 @@ fn path_in_producer(
     let (Some(produced), Some(wanted)) = (produced.as_slot(), wanted.as_slot()) else {
         return Ok(path.is_root().then(MemberPath::root));
     };
-    let Some(index) = wanted.leaves().iter().position(|(at, _)| at == path) else {
-        return Ok(None);
-    };
     Ok(produced
-        .matched_leaves(wanted)
-        .and_then(|matched| matched.get(index).map(|leaf| leaf.produced_index))
-        .and_then(|leaf| produced.leaves().into_iter().nth(leaf))
-        .map(|(at, _)| at))
+        .matched_leaf_paths(wanted)
+        .and_then(|matched| matched.into_iter().find(|leaf| &leaf.wanted == path))
+        .map(|leaf| leaf.produced))
 }
 
 #[cfg(test)]

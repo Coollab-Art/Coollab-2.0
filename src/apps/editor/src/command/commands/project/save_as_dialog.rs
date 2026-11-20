@@ -29,10 +29,7 @@ impl Command for SaveAsDialog {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match super::require_window(ctx) {
-            Availability::Available => super::require_open_project(ctx),
-            unavailable => unavailable,
-        }
+        super::require_window(ctx).and_then(|| super::require_open_project(ctx))
     }
 
     fn display_name(&self) -> String {

@@ -1,8 +1,8 @@
-use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
-use crate::ir::{DtnCall, IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::data_graph::{DataNode, DynOutputNode, GraphBuilder, TypedDataNode};
+use crate::ir::{DtnBundleMember, DtnCall, IntoIrNode, IrGraph, IrNode};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
+use slots::{Bundle, Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
@@ -119,8 +119,22 @@ impl DtnForEachRow {
         &self.columns
     }
 
-    pub(crate) fn table(&self) -> &Table {
-        &self.table
+    /// Added to `graph`, each column of the Table it gathers an output of its
+    /// own, named as the callee's output it gathers: what a call made per
+    /// row gives its readers.
+    pub fn add_split(self, graph: &mut impl GraphBuilder) -> Result<OutputPins> {
+        let table = self.table.clone();
+        let gathered = graph.add_dyn_node(self);
+        let columns = table
+            .members()
+            .iter()
+            .map(|member| {
+                let mut column = DtnBundleMember::new(Bundle::clone(&table), &member.id)?;
+                column.bundle.connect(gathered.clone())?;
+                Ok((member.id.to_string(), graph.add_dyn_node(column)))
+            })
+            .collect::<Result<_>>()?;
+        Ok(OutputPins::new(columns))
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]`

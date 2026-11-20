@@ -1,3 +1,4 @@
+use super::row_pairing::row_index;
 use crate::prelude::*;
 
 /// The index of each true element of a column of truth values, in order: the
@@ -23,7 +24,7 @@ pub fn indices_of_true(mask: &BufferData) -> Result<Vec<i64>> {
         .iter()
         .enumerate()
         .filter(|(_, element)| element.get())
-        .map(|(index, _)| i64::try_from(index).internal_context("a row index past an i64"))
+        .map(|(index, _)| row_index(index))
         .collect()
 }
 

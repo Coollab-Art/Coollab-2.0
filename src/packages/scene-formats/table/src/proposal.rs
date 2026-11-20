@@ -5,7 +5,9 @@
 //! column.
 
 use crate::ColumnDeclaration;
-use runtime::operations::{CsvRows, csv_column_ids, parse_bool_cell, parse_float_cell};
+use runtime::operations::{
+    CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
+};
 use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
 use strum::IntoEnumIterator;
 use utils::Result;
@@ -20,7 +22,7 @@ use utils::Result;
 pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let mut csv = CsvRows::read(bytes)?;
     let headers: Vec<String> = csv.header().iter().map(str::to_owned).collect();
-    let ids = SlotId::normalized_distinct(headers.iter().map(String::as_str), &[]);
+    let ids = csv.ids().to_vec();
     let mut merges = merges_of(&headers, &ids)?;
     let number = Encoding::Number(FloatWidth::F64);
     let mut is_numeric = vec![true; headers.len()];
@@ -102,10 +104,17 @@ fn merged_types() -> [SimpleType; 5] {
 /// first of [`merged_types`] whose every component's id is a header's -
 /// under a stem no other header has as its id, which would collide.
 fn merges_of(headers: &[String], ids: &[SlotId]) -> Result<Vec<Merge>> {
+    let components: Vec<&str> = merged_types()
+        .iter()
+        .filter_map(|merged_type| merged_type.column_encoding().ok())
+        .filter_map(|encoding| csv_components(&encoding))
+        .flatten()
+        .copied()
+        .collect();
     let mut stems: Vec<&str> = Vec::new();
     for id in ids {
         if let Some((stem, component)) = id.as_str().rsplit_once('_')
-            && matches!(component, "x" | "y" | "z" | "w" | "r" | "g" | "b" | "a")
+            && components.contains(&component)
             && !stems.contains(&stem)
         {
             stems.push(stem);

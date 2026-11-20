@@ -142,6 +142,8 @@ fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusiv
 pub struct CsvRows<'a> {
     reader: csv::Reader<&'a [u8]>,
     header: csv::StringRecord,
+    /// Each column's id, in the header's order.
+    ids: Vec<SlotId>,
     /// The row last read, its storage reused for the next.
     record: csv::StringRecord,
     /// The number of the row last read, from 1, the header not counted.
@@ -158,9 +160,11 @@ impl<'a> CsvRows<'a> {
             .headers()
             .context("reading the CSV's header")?
             .clone();
+        let ids = SlotId::normalized_distinct(&header, &[]);
         Ok(Self {
             reader,
             header,
+            ids,
             record: csv::StringRecord::new(),
             row: 0,
         })
@@ -168,6 +172,11 @@ impl<'a> CsvRows<'a> {
 
     pub fn header(&self) -> &csv::StringRecord {
         &self.header
+    }
+
+    /// Each column's id, in the header's order.
+    pub fn ids(&self) -> &[SlotId] {
+        &self.ids
     }
 
     /// The next row and its number, from 1 (which the errors name), the

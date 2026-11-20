@@ -1,4 +1,3 @@
-use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
 /// The first `count` elements of a buffer of any kind - a Table's column -
@@ -7,22 +6,16 @@ use crate::prelude::*;
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpKeepFirstElements {
     pub label: Option<String>,
-    pub buffer: UntypedInputPin,
+    pub buffer: InputPin<DtyAnyBuffer>,
     pub count: InputPin<DtyInteger>,
 }
 
 impl Execute for OpKeepFirstElements {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let count = usize::try_from(ctx.resolve(&self.count)?.0).unwrap_or(0);
-        let kept = match ctx.resolve_data(self.buffer.from)? {
-            Data::Buffer(buffer) => buffer.first_elements(ctx.output_key(0), count)?,
-            other => {
-                return Err(internal_error!(
-                    "the first elements of a {}, not a buffer",
-                    <&str>::from(&other)
-                ));
-            }
-        };
+        let kept = ctx
+            .resolve(&self.buffer)?
+            .first_elements(ctx.output_key(0), count)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(kept)]))
     }
 }

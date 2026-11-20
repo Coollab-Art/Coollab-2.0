@@ -171,25 +171,17 @@ fn conversion_wgsl(from: &Encoding, to: &Encoding) -> Result<String> {
         }
         _ => return Err(unsupported()),
     };
-    Ok(format!(
-        r"
+    Ok(StoragePass::wgsl(
+        &format!(
+            r"
 @group(0) @binding(0) var<storage, read> source: array<{from_type}>;
-@group(0) @binding(1) var<storage, read_write> destination: array<{to_type}>;
-
-@compute @workgroup_size({workgroup_size})
-fn main(
-    @builtin(global_invocation_id) id: vec3u,
-    @builtin(num_workgroups) workgroups: vec3u,
-) {{
-    let index = id.x + id.y * workgroups.x * {workgroup_size}u;
-    if index >= arrayLength(&destination) {{
-        return;
-    }}
+@group(0) @binding(1) var<storage, read_write> destination: array<{to_type}>;"
+        ),
+        &format!(
+            r"
     let value = source[index];
-    destination[index] = {to_type}({clamped});
-}}
-",
-        workgroup_size = StoragePass::WORKGROUP_SIZE,
+    destination[index] = {to_type}({clamped});"
+        ),
     ))
 }
 

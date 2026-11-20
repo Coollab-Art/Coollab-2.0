@@ -1,13 +1,14 @@
 use crate::gpu::cache_store::PooledTexture;
-use crate::gpu::texture_blitter::{TexelConversion, texel_conversion_wgsl};
+use crate::gpu::texture_blitter::{TexelConversion, texel_conversion_shader};
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
     BindGroup, BindGroupDescriptor, BindGroupEntry, BindGroupLayout, BindGroupLayoutDescriptor,
     BindGroupLayoutEntry, BindingType, ColorTargetState, ColorWrites, Device, FragmentState,
-    FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayoutDescriptor,
-    PrimitiveState, PrimitiveTopology, RenderPipeline, RenderPipelineDescriptor, ShaderStages,
-    StoreOp, TextureFormat, TextureSampleType, TextureViewDimension, VertexState,
+    FrontFace, MultisampleState, PipelineCompilationOptions, PipelineLayout,
+    PipelineLayoutDescriptor, PrimitiveState, PrimitiveTopology, RenderPipeline,
+    RenderPipelineDescriptor, ShaderModule, ShaderStages, StoreOp, TextureFormat,
+    TextureSampleType, TextureViewDimension, VertexState,
 };
 
 /// How many mip levels a texture of `size` has down to 1x1.
@@ -20,16 +21,17 @@ pub fn max_mip_levels(size: ImageSize) -> u32 {
     .max_mips(wgpu::TextureDimension::D2)
 }
 
-/// Generates a texture's mipmaps for one format, each level filtered as its
-/// conversion says. See
-/// `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
-pub struct MipmapPipeline {
-    pipeline: RenderPipeline,
+/// What every [`MipmapPipeline`] shares, built once per device: its bind
+/// group layout - so the bind groups a texture keeps serve every format and
+/// conversion it is mipmapped with - and its shader.
+pub struct MipmapShader {
     bind_group_layout: BindGroupLayout,
+    pipeline_layout: PipelineLayout,
+    shader: ShaderModule,
 }
 
-impl MipmapPipeline {
-    pub fn new(device: &Device, format: TextureFormat, conversion: TexelConversion) -> Self {
+impl MipmapShader {
+    pub fn new(device: &Device) -> Self {
         let bind_group_layout = device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             label: Some("MipmapPipeline::bind_group_layout"),
             entries: &[BindGroupLayoutEntry {
@@ -52,17 +54,35 @@ impl MipmapPipeline {
             immediate_size: 0,
         });
 
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("mipmap.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(
-                (include_str!("mipmap.wgsl").to_owned() + &texel_conversion_wgsl()).into(),
-            ),
-        });
+        let shader = texel_conversion_shader(device, "mipmap.wgsl", include_str!("mipmap.wgsl"));
+        Self {
+            bind_group_layout,
+            pipeline_layout,
+            shader,
+        }
+    }
+}
+
+/// Generates a texture's mipmaps for one format, each level filtered as its
+/// conversion says. See
+/// `24-Mipmap Generation and LOD Bias.md` and `240-Mipmaps Where Read.md`.
+pub struct MipmapPipeline {
+    pipeline: RenderPipeline,
+    bind_group_layout: BindGroupLayout,
+}
+
+impl MipmapPipeline {
+    pub fn new(
+        device: &Device,
+        shared: &MipmapShader,
+        format: TextureFormat,
+        conversion: TexelConversion,
+    ) -> Self {
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
             label: Some("MipmapPipeline::pipeline"),
-            layout: Some(&pipeline_layout),
+            layout: Some(&shared.pipeline_layout),
             vertex: VertexState {
-                module: &shader,
+                module: &shared.shader,
                 entry_point: Some("vs_main"),
                 compilation_options: PipelineCompilationOptions::default(),
                 buffers: &[],
@@ -76,7 +96,7 @@ impl MipmapPipeline {
             depth_stencil: None,
             multisample: MultisampleState::default(),
             fragment: Some(FragmentState {
-                module: &shader,
+                module: &shared.shader,
                 entry_point: Some("fs_main"),
                 compilation_options: PipelineCompilationOptions {
                     constants: &[("CONVERSION", f64::from(conversion.flags()))],
@@ -94,7 +114,7 @@ impl MipmapPipeline {
 
         Self {
             pipeline,
-            bind_group_layout,
+            bind_group_layout: shared.bind_group_layout.clone(),
         }
     }
 

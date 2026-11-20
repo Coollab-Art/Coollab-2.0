@@ -12,7 +12,7 @@ pub use pool::{BufferSpec, PooledBuffer, PooledTexture, TextureSpec, padded_buff
 use crate::counters::RuntimeCounters;
 use pool::{FreeLists, TextureAllocation};
 
-use crate::gpu::mipmap_pipeline::MipmapPipeline;
+use crate::gpu::mipmap_pipeline::{MipmapPipeline, MipmapShader};
 use crate::gpu::texture_blitter::TextureBlitter;
 use crate::prelude::*;
 use derivative::Derivative;
@@ -323,17 +323,23 @@ impl CacheStore {
     }
 
     /// The pipeline generating `format`'s mipmaps, each level filtered as
-    /// `conversion` says, built once per format and conversion. Errs on a
-    /// format it cannot render, which is then not kept.
+    /// `conversion` says, built once per format and conversion over one
+    /// shared `MipmapShader`. Errs on a format it cannot render, which is
+    /// then not kept.
     pub fn mipmap_pipeline(
         &self,
         gpu: &GpuDevice,
         format: wgpu::TextureFormat,
         conversion: TexelConversion,
     ) -> Result<Arc<MipmapPipeline>> {
+        let shared = self.memo(Key::of(&()), || {
+            gpu.catch_errors("create the mipmap shader", || {
+                MipmapShader::new(&gpu.device)
+            })
+        })?;
         self.memo(Key::of(&(format, conversion)), || {
             gpu.catch_errors("create the mipmap pipeline", || {
-                MipmapPipeline::new(&gpu.device, format, conversion)
+                MipmapPipeline::new(&gpu.device, &shared, format, conversion)
             })
         })
     }

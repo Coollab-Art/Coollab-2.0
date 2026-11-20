@@ -95,44 +95,32 @@ impl BufferData {
                 .map(|value| read(value).ok_or_else(|| other(value)))
                 .collect()
         }
-        let color = |value: &Value| match value {
-            Value::SdrColor(SdrColorValue(color)) => Some(color.to_owned()),
-            _ => None,
-        };
+        // A column of `$element`, made of each value matching `$pattern`.
+        macro_rules! column {
+            ($pattern:pat => $element:expr) => {
+                BufferData::from_cpu(
+                    key,
+                    each(
+                        values,
+                        |value| match value {
+                            $pattern => Some($element),
+                            _ => None,
+                        },
+                        other,
+                    )?,
+                )
+            };
+        }
         Ok(match encoding {
-            Encoding::Number(FloatWidth::F64) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Number(NumberValue(number)) => Some(*number),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
-            Encoding::Integer(IntWidth::I64) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Integer(IntegerValue(integer)) => Some(*integer),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
-            Encoding::Bool(BoolWidth::Native) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Bool(BoolValue(value)) => Some(BoolByte::from(*value)),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
+            Encoding::Number(FloatWidth::F64) => {
+                column!(Value::Number(NumberValue(number)) => *number)
+            }
+            Encoding::Integer(IntWidth::I64) => {
+                column!(Value::Integer(IntegerValue(integer)) => *integer)
+            }
+            Encoding::Bool(BoolWidth::Native) => {
+                column!(Value::Bool(BoolValue(value)) => BoolByte::from(*value))
+            }
             Encoding::Text => {
                 let texts = each(
                     values,
@@ -144,76 +132,34 @@ impl BufferData {
                 )?;
                 BufferData::from_texts(key, texts.into_iter().collect::<TextColumn>())
             }
-            Encoding::Vector2(FloatWidth::F64) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Vector2(Vector2Value(vector)) => Some(vector.to_array()),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
-            Encoding::Vector3(FloatWidth::F64) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Vector3(Vector3Value(vector)) => Some(vector.to_array()),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
-            Encoding::Vector4(FloatWidth::F64) => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| match value {
-                        Value::Vector4(Vector4Value(vector)) => Some(vector.to_array()),
-                        _ => None,
-                    },
-                    other,
-                )?,
-            ),
+            Encoding::Vector2(FloatWidth::F64) => {
+                column!(Value::Vector2(Vector2Value(vector)) => vector.to_array())
+            }
+            Encoding::Vector3(FloatWidth::F64) => {
+                column!(Value::Vector3(Vector3Value(vector)) => vector.to_array())
+            }
+            Encoding::Vector4(FloatWidth::F64) => {
+                column!(Value::Vector4(Vector4Value(vector)) => vector.to_array())
+            }
             Encoding::SdrColor {
                 width: NormalizedWidth::F64,
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Opaque,
-            } => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| {
-                        color(value).map(|color| {
-                            OpaqueSrgbF64([color.r.into(), color.g.into(), color.b.into()])
-                        })
-                    },
-                    other,
-                )?,
-            ),
+            } => column!(Value::SdrColor(SdrColorValue(color)) => OpaqueSrgbF64([
+                color.r.into(),
+                color.g.into(),
+                color.b.into(),
+            ])),
             Encoding::SdrColor {
                 width: NormalizedWidth::F64,
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
-            } => BufferData::from_cpu(
-                key,
-                each(
-                    values,
-                    |value| {
-                        color(value).map(|color| {
-                            StraightSrgbF64([
-                                color.r.into(),
-                                color.g.into(),
-                                color.b.into(),
-                                color.a.into(),
-                            ])
-                        })
-                    },
-                    other,
-                )?,
-            ),
+            } => column!(Value::SdrColor(SdrColorValue(color)) => StraightSrgbF64([
+                color.r.into(),
+                color.g.into(),
+                color.b.into(),
+                color.a.into(),
+            ])),
             encoding => {
                 return Err(internal_error!(
                     "values are gathered into a column of {encoding:?}, which no Table holds"

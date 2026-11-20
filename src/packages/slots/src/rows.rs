@@ -7,7 +7,7 @@
 
 use crate::slot_type::MemberMatch;
 use crate::{Member, Shape, SimpleType, SlotId, SlotType};
-use utils::{Result, internal_error, unsupported_error, user_error};
+use utils::{Result, unsupported_error, user_error};
 
 /// Where an input taking one value reads it, one row at a time, in what is
 /// wired into it ([`SlotType::row_source_for`]).
@@ -55,18 +55,13 @@ impl SlotType {
                 let Some(column) = found.slot_type.column_type() else {
                     return Err(no_column_for(input));
                 };
-                let leaf = |member: &Member| {
-                    table
-                        .leaf_range(&member.id)
-                        .map(|range| range.start)
-                        .ok_or_else(|| {
-                            internal_error!("the member `{}` is no part of its Table", member.id)
-                        })
-                };
                 (
                     column.clone(),
-                    leaf(found)?,
-                    table.element_id_column().map(leaf).transpose()?,
+                    table.leaf_of(found)?,
+                    table
+                        .element_id_column()
+                        .map(|ids| table.leaf_of(ids))
+                        .transpose()?,
                 )
             }
         };

@@ -20,7 +20,7 @@ use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    Accepts, BoundTypes, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
+    Accepts, BoundTypes, Bundle, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
     Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId,
     SlotType, Table, TypeKind,
 };
@@ -74,7 +74,7 @@ fn bind_disc_columns(
         ));
     };
     for (binding, column) in [("centers", "center"), ("radii", "radius")] {
-        let mut member = DtnBundleMember::new(table.bundle().clone(), &SlotId::new(column)?)?;
+        let mut member = DtnBundleMember::new(Bundle::clone(&table), &SlotId::new(column)?)?;
         member.bundle.connect(discs.clone())?;
         pass.input_pin(binding)?.connect(graph.add_node(member))?;
     }

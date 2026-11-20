@@ -7,7 +7,7 @@
 //! picking another recompiles. A wire carrying a function will feed the
 //! same slot. See `262-Function Slots.md`.
 
-use crate::{Archetype, BoundTypes, Interface, Member, Shape, SimpleType, SlotId, SlotType};
+use crate::{Archetype, BoundTypes, Interface, Member, SimpleType, SlotId, SlotType};
 use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// An input taking a function, which a scene picked for it is
@@ -75,13 +75,7 @@ impl FunctionConstraint {
         match self {
             FunctionConstraint::OnRow { table, gives } => {
                 verify_gives(candidate, gives)?;
-                let row = bound_types.type_of(table);
-                for input in candidate.positional_inputs() {
-                    let contract = &input.contract;
-                    verify_reads_a_row(&contract.as_member(contract.slot_type()), row)
-                        .with_context(|| format!("its input '{}'", contract.id))?;
-                }
-                Ok(())
+                candidate.verify_reads_rows(bound_types.type_of(table))
             }
             FunctionConstraint::Archetype(archetype) => {
                 match candidate.signature().archetype() == Some(*archetype) {
@@ -123,10 +117,7 @@ fn verify_gives(candidate: &Interface, gives: &[SimpleType]) -> Result<()> {
 fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
     let reads = match row {
         Some(table) => table.row_source_for(member)?.is_some(),
-        None => member
-            .slot_type
-            .as_simple()
-            .is_some_and(|simple| simple.shape() == Shape::Single),
+        None => member.slot_type.single_kind().is_some(),
     };
     match reads {
         true => Ok(()),
@@ -138,6 +129,19 @@ fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
 }
 
 impl Interface {
+    /// Errs, as the user's, on an input of a scene called on each row of
+    /// `row`, a Table, that reads no value of a row; while `row` is unknown,
+    /// on one taking more than one value. Inputs playing an inherited role
+    /// are no row's: their caller fills them.
+    pub fn verify_reads_rows(&self, row: Option<&SlotType>) -> Result<()> {
+        for input in self.positional_inputs() {
+            let contract = &input.contract;
+            verify_reads_a_row(&contract.as_member(contract.slot_type()), row)
+                .with_context(|| format!("its input '{}'", contract.id))?;
+        }
+        Ok(())
+    }
+
     /// Its function slot `id`.
     pub fn function_slot(&self, id: &SlotId) -> Option<&FunctionSlot> {
         self.functions.iter().find(|function| &function.id == id)

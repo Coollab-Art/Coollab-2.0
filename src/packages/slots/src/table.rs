@@ -4,7 +4,7 @@ use crate::{
     Member, NormalizedWidth, Role, SimpleType, SlotType, TypeKind,
 };
 use std::ops::Deref;
-use utils::{Result, unsupported_error, user_error};
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// A Bundle known to be a Table: its columns, buffers sharing one length,
 /// and members applying to the whole Table, single values (a sample rate).
@@ -42,10 +42,6 @@ impl Table {
         )?))
     }
 
-    pub fn bundle(&self) -> &Bundle {
-        &self.0
-    }
-
     pub fn slot_type(&self) -> SlotType {
         SlotType::bundle(self.0.clone())
     }
@@ -69,6 +65,14 @@ impl Table {
             .filter(|member| !self.members().iter().any(|own| own.id == member.id))
             .cloned();
         Ok(Self(Bundle::new(kept.chain(beside).collect(), true)?))
+    }
+
+    /// The leaf ([`SlotType::leaves`]) of its member `column`, where a
+    /// value of the Table holds it.
+    pub fn leaf_of(&self, column: &Member) -> Result<usize> {
+        self.leaf_range(&column.id)
+            .map(|range| range.start)
+            .ok_or_else(|| internal_error!("the member `{}` is no part of its Table", column.id))
     }
 
     /// The column naming each row: the one playing `ElementRole::Id`, else

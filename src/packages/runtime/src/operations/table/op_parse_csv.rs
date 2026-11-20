@@ -27,6 +27,22 @@ pub struct CsvColumn {
     pub encoding: Encoding,
 }
 
+/// A CSV of `schema`'s columns and no row: its header alone, each column's
+/// CSV columns named as they are read (`csv_column_ids`).
+pub fn csv_header(schema: &[CsvColumn]) -> Result<String> {
+    let mut header = schema
+        .iter()
+        .map(|column| csv_column_ids(&column.id, &column.encoding))
+        .collect::<Result<Vec<_>>>()?
+        .concat()
+        .iter()
+        .map(SlotId::as_str)
+        .collect::<Vec<_>>()
+        .join(",");
+    header.push('\n');
+    Ok(header)
+}
+
 impl ExecuteJob for OpParseCsv {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let bytes = ctx.resolve(&self.bytes)?.0;
@@ -66,14 +82,13 @@ impl OpTraits for OpParseCsv {
 /// the row and the column of a cell that does not parse.
 fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<BufferData>> {
     let mut csv = CsvRows::read(bytes)?;
-    let header_ids = SlotId::normalized_distinct(csv.header(), &[]);
     let mut columns = schema
         .iter()
         .map(|column| {
             let csv_positions = csv_column_ids(&column.id, &column.encoding)?
                 .into_iter()
                 .map(|csv_id| {
-                    header_ids
+                    csv.ids()
                         .iter()
                         .position(|id| *id == csv_id)
                         .with_context(|| format!("the CSV has no column `{csv_id}`"))

@@ -23,10 +23,11 @@ impl Command for Set {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        match with_setting(&ctx.settings.user, &self.id, self.value.clone()) {
-            Ok(_) => Availability::Available,
-            Err(error) => Availability::from(&error),
-        }
+        Availability::from(&with_setting(
+            &ctx.settings.user,
+            &self.id,
+            self.value.clone(),
+        ))
     }
 
     fn display_name(&self) -> String {

@@ -284,6 +284,33 @@ fn elements_from_bytes(encoding: &Encoding, bytes: &[u8]) -> Result<Arc<dyn Elem
     )
 }
 
+/// The elements of `buffer`, on the CPU, at `positions`, in their order:
+/// copied once, as the type they are stored as.
+fn elements_at(
+    buffer: &BufferData,
+    positions: impl Iterator<Item = Result<usize>>,
+) -> Result<Arc<dyn ElementBytes>> {
+    with_element_type!(
+        buffer.encoding,
+        |Element| {
+            let elements = buffer.elements::<Element>()?;
+            let picked = positions
+                .map(|position| {
+                    elements
+                        .get(position?)
+                        .copied()
+                        .internal_context("an element out of its buffer")
+                })
+                .collect::<Result<Vec<Element>>>()?;
+            Ok(Arc::new(picked) as Arc<dyn ElementBytes>)
+        },
+        Err(internal_error!(
+            "a buffer of {:?} was made, which no buffer stores",
+            buffer.encoding
+        ))
+    )
+}
+
 /// `elements`, stored as `from`, as elements of `to`, of the same kind.
 fn converted_elements(
     from: &Encoding,

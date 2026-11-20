@@ -43,4 +43,4 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     return after_filtering(mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y), CONVERSION);
 }
 
-// `texel_conversion.wgsl` follows, appended by `MipmapPipeline::new`.
+// `texel_conversion.wgsl` follows, appended by `MipmapShader::new`.

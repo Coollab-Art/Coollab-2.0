@@ -109,24 +109,18 @@ impl InputSlotContract {
         }
         let bound = self.bound_type(bound_types)?;
         let matched = bound
-            .matched_leaves(&self.slot_type())
+            .matched_leaf_paths(&self.slot_type())
             .with_internal_context(|| {
                 format!(
                     "`{}` is bound to a {bound}, which lacks its members",
                     self.id
                 )
             })?;
-        let bound_paths = bound.leaves();
-        declared_accepts
+        Ok(declared_accepts
             .into_iter()
             .zip(matched)
-            .map(|((_, accepts), leaf)| {
-                let (path, _) = bound_paths
-                    .get(leaf.produced_index)
-                    .internal_context("a matched part out of its type")?;
-                Ok((path.clone(), accepts))
-            })
-            .collect()
+            .map(|((_, accepts), leaf)| (leaf.produced, accepts))
+            .collect())
     }
 }
 
