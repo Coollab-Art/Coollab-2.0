@@ -1,0 +1,421 @@
+use crate::TypeKind;
+use serde::{Deserialize, Serialize};
+
+mod color;
+mod narrowing;
+
+pub use color::*;
+pub use narrowing::*;
+
+/// How a value of one kind is stored: its width and that kind's own
+/// parameters (a unit, a colour space). One variant per kind, so an encoding
+/// that cannot hold its kind's values - an `Integer` in a float, light in 8
+/// bits - cannot be written. An encoding may hold only part of its kind's
+/// values where the compiler narrows into it by a policy of its own: a
+/// display colour in [0, 1] (`ColorRange`), as an integer narrows to 32 bits
+/// (`Narrowing`). A Bundle has none: its layout is an encoding of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum Encoding {
+    Number(FloatWidth),
+    Integer(IntWidth),
+    Normalized(NormalizedWidth),
+    SignedNormalized(SignedNormalizedWidth),
+    Bool(BoolWidth),
+    Text,
+    RichText,
+    Path,
+    Enum,
+    Event(BoolWidth),
+    Color {
+        storage: ColorStorage,
+        space: ColorSpace,
+        alpha: AlphaEncoding,
+    },
+    /// Always linear, in Rec. 709 primaries: a transfer function means
+    /// nothing for light.
+    Radiance {
+        width: FloatWidth,
+        unit: RadianceUnit,
+        alpha: AlphaEncoding,
+    },
+    Angle {
+        width: FloatWidth,
+        unit: AngleUnit,
+    },
+    Phase(FloatWidth),
+    Length {
+        width: FloatWidth,
+        unit: LengthUnit,
+    },
+    Position2D {
+        width: FloatWidth,
+        unit: LengthUnit,
+    },
+    Position3D {
+        width: FloatWidth,
+        unit: LengthUnit,
+        space: CoordinateSpace,
+    },
+    Displacement2D {
+        width: FloatWidth,
+        unit: LengthUnit,
+    },
+    Direction2D(FloatWidth),
+    Direction3D {
+        storage: DirectionStorage,
+        space: CoordinateSpace,
+    },
+    Rotation2D {
+        width: FloatWidth,
+        unit: AngleUnit,
+    },
+    /// In hertz.
+    Frequency(FloatWidth),
+    Size2D {
+        width: FloatWidth,
+        unit: LengthUnit,
+    },
+    ImageSize(IntWidth),
+    TimePoint(TimeEncoding),
+    Duration(TimeEncoding),
+    Date,
+    Depth(DepthWidth),
+    RelativeDepth(FloatWidth),
+    ImageEncoding,
+    Vector2(FloatWidth),
+    Vector3(FloatWidth),
+    Vector4(FloatWidth),
+    IntVector2(IntWidth),
+    IntVector3(IntWidth),
+    IntVector4(IntWidth),
+    Matrix3(FloatWidth),
+    Matrix4(FloatWidth),
+}
+
+/// The widths of a float with no range of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum FloatWidth {
+    F16,
+    F32,
+    F64,
+}
+
+/// The widths of a value in [0, 1]: the unorm ones hold exactly that range.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum NormalizedWidth {
+    U8,
+    U16,
+    F16,
+    F32,
+    F64,
+}
+
+/// The widths of a value in [-1, 1]: the snorm ones hold exactly that range.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum SignedNormalizedWidth {
+    I8,
+    I16,
+    F16,
+    F32,
+    F64,
+}
+
+/// The unsigned widths hold only a slot whose domain is at or above 0: being
+/// unsigned is a domain, not a type (`162-Value Widths and Shader Types.md`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum IntWidth {
+    I32,
+    I64,
+    U32,
+}
+
+impl IntWidth {
+    pub fn is_unsigned(self) -> bool {
+        match self {
+            IntWidth::U32 => true,
+            IntWidth::I32 | IntWidth::I64 => false,
+        }
+    }
+}
+
+/// How a truth value is stored: as itself, or as a `u32` where a uniform
+/// block forbids `bool`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum BoolWidth {
+    Native,
+    U32,
+}
+
+/// The depth formats a GPU stores.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum DepthWidth {
+    U16,
+    F32,
+}
+
+/// How a time or a duration is stored.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum TimeEncoding {
+    NanosecondsI64,
+    /// An `f32` of seconds only resolves about 8 ms after a day.
+    Seconds(FloatWidth),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum AngleUnit {
+    Radians,
+    Degrees,
+    Turns,
+}
+
+// TODO(Slots) the length units the DataNodes need (a fraction of the render size's height, as shaders measure?) are settled when the DataNodes' pins carry slot contracts.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum LengthUnit {
+    Pixels,
+    Meters,
+}
+
+/// How a direction's components, each in [-1, 1], are stored.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum DirectionStorage {
+    /// As they are, in a float.
+    Float(FloatWidth),
+    /// Mapped into [0, 1], `v * 0.5 + 0.5`, so a unorm width holds them: an
+    /// 8-bit normal map.
+    Mapped(NormalizedWidth),
+}
+
+/// The frame a position or a direction is expressed in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub enum CoordinateSpace {
+    /// The scene's: a G-buffer's normals and positions.
+    World,
+    /// A surface's, its z along the surface normal: a material's normal map.
+    Tangent,
+}
+
+impl Encoding {
+    /// Whether `other` holds the same values in the same way but for its
+    /// storage - its width and, for a direction, whether it is mapped: a copy
+    /// between them only rewrites each texel's number format.
+    pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
+        let (kind, other_kind) = (self.kind(), other.kind());
+        // A display colour in linear light and light relative to the
+        // reference white hold the same numbers.
+        if kind != other_kind && !(kind.is_color() && other_kind.is_color()) {
+            return false;
+        }
+        match *self {
+            Encoding::Number(_)
+            | Encoding::Integer(_)
+            | Encoding::Normalized(_)
+            | Encoding::SignedNormalized(_)
+            | Encoding::Bool(_)
+            | Encoding::Text
+            | Encoding::RichText
+            | Encoding::Path
+            | Encoding::Enum
+            | Encoding::Event(_)
+            | Encoding::Phase(_)
+            | Encoding::Direction2D(_)
+            | Encoding::Frequency(_)
+            | Encoding::ImageSize(_)
+            | Encoding::TimePoint(_)
+            | Encoding::Duration(_)
+            | Encoding::Date
+            | Encoding::Depth(_)
+            | Encoding::RelativeDepth(_)
+            | Encoding::ImageEncoding
+            | Encoding::Vector2(_)
+            | Encoding::Vector3(_)
+            | Encoding::Vector4(_)
+            | Encoding::IntVector2(_)
+            | Encoding::IntVector3(_)
+            | Encoding::IntVector4(_)
+            | Encoding::Matrix3(_)
+            | Encoding::Matrix4(_) => true,
+            // A clamp into [0, 1] is no copy.
+            Encoding::Color { .. } | Encoding::Radiance { .. } => {
+                self.has_same_space_and_alpha(other)
+                    && self.radiance_unit() == other.radiance_unit()
+                    && !self.is_clamped_into(other)
+            }
+            Encoding::Angle { unit, .. } => {
+                matches!(other, Encoding::Angle { unit: other, .. } if *other == unit)
+            }
+            Encoding::Rotation2D { unit, .. } => {
+                matches!(other, Encoding::Rotation2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Length { unit, .. } => {
+                matches!(other, Encoding::Length { unit: other, .. } if *other == unit)
+            }
+            Encoding::Position2D { unit, .. } => {
+                matches!(other, Encoding::Position2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Displacement2D { unit, .. } => {
+                matches!(other, Encoding::Displacement2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Size2D { unit, .. } => {
+                matches!(other, Encoding::Size2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Position3D { unit, space, .. } => matches!(
+                other,
+                Encoding::Position3D { unit: other_unit, space: other_space, .. }
+                    if *other_unit == unit && *other_space == space
+            ),
+            Encoding::Direction3D { space, .. } => matches!(
+                other,
+                Encoding::Direction3D { space: other_space, .. } if *other_space == space
+            ),
+        }
+    }
+
+    /// The width of its integer components, for an encoding of integers.
+    pub fn int_width(&self) -> Option<IntWidth> {
+        match self {
+            Encoding::Integer(width)
+            | Encoding::ImageSize(width)
+            | Encoding::IntVector2(width)
+            | Encoding::IntVector3(width)
+            | Encoding::IntVector4(width) => Some(*width),
+            Encoding::Number(_)
+            | Encoding::Normalized(_)
+            | Encoding::SignedNormalized(_)
+            | Encoding::Bool(_)
+            | Encoding::Text
+            | Encoding::RichText
+            | Encoding::Path
+            | Encoding::Enum
+            | Encoding::Event(_)
+            | Encoding::Color { .. }
+            | Encoding::Radiance { .. }
+            | Encoding::Angle { .. }
+            | Encoding::Phase(_)
+            | Encoding::Length { .. }
+            | Encoding::Position2D { .. }
+            | Encoding::Position3D { .. }
+            | Encoding::Displacement2D { .. }
+            | Encoding::Direction2D(_)
+            | Encoding::Direction3D { .. }
+            | Encoding::Rotation2D { .. }
+            | Encoding::Frequency(_)
+            | Encoding::Size2D { .. }
+            | Encoding::TimePoint(_)
+            | Encoding::Duration(_)
+            | Encoding::Date
+            | Encoding::Depth(_)
+            | Encoding::RelativeDepth(_)
+            | Encoding::ImageEncoding
+            | Encoding::Vector2(_)
+            | Encoding::Vector3(_)
+            | Encoding::Vector4(_)
+            | Encoding::Matrix3(_)
+            | Encoding::Matrix4(_) => None,
+        }
+    }
+
+    /// Whether it stores integers without a sign, which only a slot whose
+    /// domain is at or above 0 may declare.
+    pub fn is_unsigned(&self) -> bool {
+        self.int_width().is_some_and(IntWidth::is_unsigned)
+    }
+
+    /// Whether this encoding stores values of `kind`.
+    pub fn stores(&self, kind: &TypeKind) -> bool {
+        self.kind() == *kind
+    }
+
+    /// The kind this encoding stores.
+    pub fn kind(&self) -> TypeKind {
+        match self {
+            Encoding::Number(_) => TypeKind::Number,
+            Encoding::Integer(_) => TypeKind::Integer,
+            Encoding::Normalized(_) => TypeKind::Normalized,
+            Encoding::SignedNormalized(_) => TypeKind::SignedNormalized,
+            Encoding::Bool(_) => TypeKind::Bool,
+            Encoding::Text => TypeKind::Text,
+            Encoding::RichText => TypeKind::RichText,
+            Encoding::Path => TypeKind::Path,
+            Encoding::Enum => TypeKind::Enum,
+            Encoding::Event(_) => TypeKind::Event,
+            Encoding::Color { .. } => TypeKind::Color,
+            Encoding::Radiance { .. } => TypeKind::Radiance,
+            Encoding::Angle { .. } => TypeKind::Angle,
+            Encoding::Phase(_) => TypeKind::Phase,
+            Encoding::Length { .. } => TypeKind::Length,
+            Encoding::Position2D { .. } => TypeKind::Position2D,
+            Encoding::Position3D { .. } => TypeKind::Position3D,
+            Encoding::Displacement2D { .. } => TypeKind::Displacement2D,
+            Encoding::Direction2D(_) => TypeKind::Direction2D,
+            Encoding::Direction3D { .. } => TypeKind::Direction3D,
+            Encoding::Rotation2D { .. } => TypeKind::Rotation2D,
+            Encoding::Frequency(_) => TypeKind::Frequency,
+            Encoding::Size2D { .. } => TypeKind::Size2D,
+            Encoding::ImageSize(_) => TypeKind::ImageSize,
+            Encoding::TimePoint(_) => TypeKind::TimePoint,
+            Encoding::Duration(_) => TypeKind::Duration,
+            Encoding::Date => TypeKind::Date,
+            Encoding::Depth(_) => TypeKind::Depth,
+            Encoding::RelativeDepth(_) => TypeKind::RelativeDepth,
+            Encoding::ImageEncoding => TypeKind::ImageEncoding,
+            Encoding::Vector2(_) => TypeKind::Vector2,
+            Encoding::Vector3(_) => TypeKind::Vector3,
+            Encoding::Vector4(_) => TypeKind::Vector4,
+            Encoding::IntVector2(_) => TypeKind::IntVector2,
+            Encoding::IntVector3(_) => TypeKind::IntVector3,
+            Encoding::IntVector4(_) => TypeKind::IntVector4,
+            Encoding::Matrix3(_) => TypeKind::Matrix3,
+            Encoding::Matrix4(_) => TypeKind::Matrix4,
+        }
+    }
+}
+
+impl FloatWidth {
+    /// The same width, as a value in [0, 1] would be stored.
+    pub fn as_normalized(self) -> NormalizedWidth {
+        match self {
+            FloatWidth::F16 => NormalizedWidth::F16,
+            FloatWidth::F32 => NormalizedWidth::F32,
+            FloatWidth::F64 => NormalizedWidth::F64,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_encoding_stores_its_own_kind_only() {
+        assert!(Encoding::Number(FloatWidth::F32).stores(&TypeKind::Number));
+        assert!(!Encoding::Number(FloatWidth::F32).stores(&TypeKind::Integer));
+        assert!(Encoding::Enum.stores(&TypeKind::Enum));
+        let light = Encoding::Radiance {
+            width: FloatWidth::F16,
+            unit: RadianceUnit::Relative,
+            alpha: AlphaEncoding::Straight,
+        };
+        assert!(!light.stores(&TypeKind::Color));
+    }
+
+    /// A direction mapped into 8 bits and one stored as floats in the same
+    /// space differ only in how each texel is stored; one in another space
+    /// holds other values.
+    #[test]
+    fn only_storage_differs_between_two_directions_of_one_space() {
+        let direction = |storage, space| Encoding::Direction3D { storage, space };
+        let mapped = direction(
+            DirectionStorage::Mapped(NormalizedWidth::U8),
+            CoordinateSpace::Tangent,
+        );
+        assert!(mapped.differs_only_in_storage(&direction(
+            DirectionStorage::Float(FloatWidth::F16),
+            CoordinateSpace::Tangent
+        )));
+        assert!(!mapped.differs_only_in_storage(&direction(
+            DirectionStorage::Mapped(NormalizedWidth::U8),
+            CoordinateSpace::World
+        )));
+        assert!(!mapped.differs_only_in_storage(&Encoding::Vector3(FloatWidth::F16)));
+    }
+}
