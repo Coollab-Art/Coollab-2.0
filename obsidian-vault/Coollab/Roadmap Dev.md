@@ -116,6 +116,7 @@ during Play you must keep the screen on
 ### Particles
 
 
+- A particle system steps through a call placed inside its scene, every frame in substeps of at least R Hz, R a scene input defaulting to the maximum over its rules' minimum rates; its rules are written dt-independent and nothing is interpolated (the call's mode and why not a fixed rate: `272-Substepped Calls.md`)
 - Maybe in the particles menu we grey out the rules that would override something already init/updated by another rule. And maybe if you place it it automatically disables the other one?
 - also animating the vertices of a mesh as particles would be cool. A mesh is a Bundle of Tables (`{vertices, triangles}`), which Bundles allow since `255-Bundles Erased at Codegen.md`: animate the vertices' position column and keep the triangles the same
 - Would be nice to have presets / examples with a few rules already setup, so you can learn. This is it's whole system on its own, not specific to particles

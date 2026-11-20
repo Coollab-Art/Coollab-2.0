@@ -29,7 +29,8 @@ pub struct OpCall {
 }
 
 /// How often a call steps its callee, each rate read from a pin when the
-/// call is planned, so a scene input can drive it (`251-Fixed-Rate Calls.md`).
+/// call is planned, so a scene input can drive it (`251-Fixed-Rate Calls.md`,
+/// `272-Substepped Calls.md`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub enum CallRate {
     /// Once per step of its caller.
@@ -161,7 +162,7 @@ impl MinRate {
     /// delta, each at the time its part ends - the last at the frame's. Their
     /// index counts on from `first_index`, the frame's own unread; the first
     /// carries the frame's jump. A frame of no delta - frame 0, a pause - is
-    /// one substep of none.
+    /// one substep of none (`272-Substepped Calls.md`).
     fn substeps(&self, frame: &Clock, first_index: i64) -> Vec<Clock> {
         let delta_in_nanoseconds = DurationValue::from_duration(frame.frame_delta).0;
         // A delta rounded to whole nanoseconds - a 60th of a second - must

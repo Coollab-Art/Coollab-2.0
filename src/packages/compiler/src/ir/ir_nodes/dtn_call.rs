@@ -11,7 +11,7 @@ use utils::{Error, OptionExt, Result};
 /// How often a call steps its callee: its mode, the rate itself coming on the
 /// call's rate pin (`DtnCall::rate_pin`), read at run time
 /// (`runtime::operations::CallRate`). A UI presents "every frame, at least R
-/// Hz" as an option of "every frame".
+/// Hz" as an option of "every frame" (`272-Substepped Calls.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum UpdateRate {
     /// Once per step of its caller.

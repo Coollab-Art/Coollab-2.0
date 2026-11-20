@@ -2,7 +2,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 ## What exists instead today
 
-- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`), and so are the time, the frame delta, the frame index, the frame rate and the time jump, answered by the driver's clock (`250-Clock Roles.md`). Every container forwards the roles its bodies read. A call can step its callee at a fixed rate, and each call counts its own steps (`251-Fixed-Rate Calls.md`).
+- A scene declares a `slots::Interface` whose slots carry roles; the ISF importer turns `inputImage` and the `startImage`/`endImage`/`progress` trio into archetype roles, and the editor and the test harness read the roles (`248-Scenes Declare Slots.md`). The render size and the date are role parameters, forwarded by explicit wiring and given by the driver at the root (`249-Role Parameters.md`), and so are the time, the frame delta, the frame index, the frame rate and the time jump, answered by the driver's clock (`250-Clock Roles.md`). Every container forwards the roles its bodies read. A call can step its callee at a fixed rate, and each call counts its own steps (`251-Fixed-Rate Calls.md`), or every frame in substeps of at least a rate (`272-Substepped Calls.md`).
 
 ## What waits for it
 
@@ -19,7 +19,7 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 
 - A call's state survives frames nothing pulls it: nothing prunes the states, the op memory or the switchers' states; only the memory of a call no step pulled goes, a cache. Histories are indexed by each call's own steps, so a hidden scene's past waits for it: a depth-2 read on its return sees `[last, previous]`.
 - A role parameter is keyed by its resolved value, and a callee that does not read an argument does not move its caller: a still image stays cached while time runs.
-- A call stepped at a fixed rate runs its ticks while it is decided, each a pull of its callee's step half (`251-Fixed-Rate Calls.md`).
+- A call stepped at a fixed rate, or every frame in substeps, runs its ticks or substeps while it is decided, each a pull of its callee's step half (`251-Fixed-Rate Calls.md`, `272-Substepped Calls.md`).
 - A query is an ordinary call feeding a plan input, computed before what depends on it, cached by what it reads, and published.
 
 ## Decided, not built: `Value` reshaped to the slot types

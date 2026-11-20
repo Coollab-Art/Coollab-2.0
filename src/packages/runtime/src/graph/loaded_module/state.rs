@@ -295,7 +295,7 @@ impl SimulationState {
     /// The index of the first substep the call at `path`, stepped every
     /// frame in substeps, runs now: `None` when the current generation
     /// already ran them, a step finishing one that was pending being the
-    /// same step.
+    /// same step (`272-Substepped Calls.md`).
     pub(crate) fn substeps_to_run(&self, path: &CallPath) -> Option<i64> {
         let Some(steps) = self.call_steps.get(path) else {
             return Some(0);

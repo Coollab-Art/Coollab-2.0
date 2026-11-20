@@ -77,7 +77,7 @@ impl Clock {
     /// The most a live driver moves its clock by in one frame: past it - a
     /// hitch, a breakpoint - the whole simulation's time slows together, and
     /// no call substeps or ticks to catch up. Exports and tests, which run
-    /// the time they are asked, are never capped.
+    /// the time they are asked, are never capped (`272-Substepped Calls.md`).
     pub const MAX_LIVE_FRAME_DELTA: Duration = Duration::from_millis(50);
 
     /// The frame after this one, as a live driver moves it: `real_delta`
