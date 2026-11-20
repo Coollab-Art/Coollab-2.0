@@ -95,6 +95,13 @@ impl DtnAllInOneComputePass {
         Ok(pass)
     }
 
+    /// Declares that the write-only storage texture `name` holds
+    /// `Radiance`: its output an image of it. Errs on a name no write-only
+    /// texture has, or one whose format can't hold `Radiance`.
+    pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
+        self.interface.declare_radiance_written(name)
+    }
+
     /// The size of the fresh targets of unwired write-only storage textures.
     /// Errs when the shader has none.
     pub fn output_size(&mut self) -> Result<&mut InputPin<DtyImageSize>> {

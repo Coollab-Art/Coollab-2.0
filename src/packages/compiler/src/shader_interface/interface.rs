@@ -12,7 +12,10 @@ use super::{
     TextureReads, is_sampled_texture, reflect_bind_group_layouts, reflect_ubo_layout_of_binding,
 };
 use crate::data_graph::GraphBuilder;
-use crate::ir::{BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers, image_type_of_format};
+use crate::ir::{
+    BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers, image_type_of_format,
+    radiance_image_type_of_format,
+};
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::value_type_of;
 use runtime::operations::prelude::{BindingAccess, DataType};
@@ -234,6 +237,24 @@ impl ShaderInterface {
     /// The bindings the shader writes, in group/binding order.
     pub(crate) fn written_bindings(&self) -> &[WrittenBinding] {
         &self.written_bindings
+    }
+
+    /// Declares that the write-only storage texture `name` holds
+    /// `Radiance`: what it outputs is an image of it. Errs on a name no
+    /// write-only texture has, or a format that can't hold `Radiance`.
+    pub(crate) fn declare_radiance_written(&mut self, name: &str) -> Result<()> {
+        let written = self
+            .written_bindings
+            .iter_mut()
+            .find(|written| written.name == name)
+            .with_internal_context(|| format!("the shader writes no binding named '{name}'"))?;
+        let WrittenBindingKind::WriteOnlyTexture { format } = written.kind else {
+            return Err(internal_error!(
+                "'{name}' is no write-only storage texture, whose format would say it holds `Radiance`"
+            ));
+        };
+        written.data_type = DataType::Slot(SlotType::Simple(radiance_image_type_of_format(format)?));
+        Ok(())
     }
 
     /// Appends the interface's IrNodes into `graph`: a `DtnUniformBuffer` per

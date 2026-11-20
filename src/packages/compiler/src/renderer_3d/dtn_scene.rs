@@ -7,12 +7,12 @@ use runtime::operations::prelude::{
     DataType, DtyBool, DtyImageSize, DtyNumber, DtyPath, DtyVector3,
 };
 use slots::prelude::{BoolValue, NumberValue, PathValue, Value, Vector3Value};
-use slots::{InheritedRole, SimpleType, SlotType};
+use slots::{InheritedRole, SimpleType, SlotType, TypeKind};
 use std::path::PathBuf;
 use utils::Result;
 
 /// A model file rendered by `DtnPbrDeferredRenderer` through an orbit camera.
-/// Outputs the lit image, tonemapped. The camera pins are left for the caller to feed - see
+/// Outputs the lit image, `Radiance`. The camera pins are left for the caller to feed - see
 /// `156-Scene Node.md`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
@@ -73,9 +73,12 @@ impl DtnScene {
     }
 }
 
+/// What its renderer outputs (`DtnPbrDeferredRenderer`): `Radiance`.
 impl DynOutputNode for DtnScene {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE))
+        DataType::Slot(SlotType::Simple(
+            SimpleType::image(TypeKind::Radiance).with_alpha(),
+        ))
     }
 }
 

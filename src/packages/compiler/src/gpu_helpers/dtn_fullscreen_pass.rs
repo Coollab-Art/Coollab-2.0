@@ -144,6 +144,13 @@ impl DtnFullscreenPass {
         Ok(())
     }
 
+    /// Declares that its target holds `Radiance`: its output an image of it.
+    /// Errs on a `color_format` that can't hold `Radiance`.
+    pub fn declare_radiance_target(&mut self) -> Result<()> {
+        self.image_type = radiance_image_type_of_format(self.color_format)?;
+        Ok(())
+    }
+
     /// Declares that the uniform field `name` stores a value of
     /// `encoding`'s kind as `encoding`, which its reflected type cannot tell
     /// (a `u32` holding a bool): its pin, not plugged yet, then takes that

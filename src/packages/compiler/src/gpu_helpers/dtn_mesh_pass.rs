@@ -8,7 +8,7 @@ use runtime::operations::prelude::{
 };
 use runtime::operations::wgpu;
 use slots::{SimpleType, SlotType};
-use utils::{Result, ResultExt, internal_error};
+use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
 /// `DtnFullscreenPass`. `new` reflects both shader stages: the bind-group
@@ -177,6 +177,19 @@ impl DtnMeshPass {
             image_type,
         });
         result.into_connect_result()
+    }
+
+    /// Declares that the color target `name`, fed by `add_color_target`,
+    /// holds `Radiance`: its output an image of it. Errs on a name no target
+    /// has, or one whose format can't hold `Radiance`.
+    pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
+        let target = self
+            .color_targets
+            .iter_mut()
+            .find(|target| target.attachment.name == name)
+            .with_internal_context(|| format!("no color target is named '{name}'"))?;
+        target.image_type = radiance_image_type_of_format(target.state.format)?;
+        Ok(())
     }
 
     /// The color targets in `@location` order, as indices into `color_targets`.

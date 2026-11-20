@@ -1,4 +1,3 @@
-use crate::convert_image_with;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{
     DtnAllInOneComputePass, DtnConstantSampler, DtnFullscreenPass, DtnInitialColorAttachment,
@@ -16,7 +15,8 @@ use crate::renderer_3d::model_parsing::{
     LightData, MeshData, ModelData, TextureInfo, TextureSource,
 };
 use runtime::operations::prelude::{
-    DataType, DtyBool, DtyImageSize, DtyMatrix4, DtyPath, DtySampler, DtyVector3, FilePixels,
+    DataType, DtyBool, DtyColorAttachment, DtyImageSize, DtyMatrix4, DtyPath, DtySampler,
+    DtyVector3, FilePixels,
     MipmapMode, SamplerAddressMode, SamplerAddressModes, SamplerFilter,
 };
 use runtime::operations::wgpu;
@@ -26,10 +26,10 @@ use slots::prelude::{
     PathValue, RadianceValue, Vector4Value,
 };
 use slots::{
-    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
-    ColorAccepts, ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace,
-    DirectionStorage, Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part,
-    RadianceParts, RadianceToColor, RadianceUnit, SimpleType, SlotType, WireReading,
+    AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, ColorAccepts,
+    ColorParts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding,
+    FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceParts, RadianceToColor,
+    RadianceUnit, Shape, SimpleType, SlotType, TypeKind,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -48,17 +48,11 @@ const NORMAL_ENCODING: Encoding = Encoding::Direction3D {
     space: CoordinateSpace::World,
 };
 const ROUGHNESS_ENCODING: Encoding = Encoding::Normalized(NormalizedWidth::F16);
-/// The lit image the composite writes: light.
+/// The lit image the composite writes, and the renderer outputs:
+/// `Radiance`, which the root, or any reader of a `Color`, shows tonemapped.
 const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
     width: FloatWidth::F16,
     unit: RadianceUnit::Relative,
-    alpha: AlphaEncoding::Straight,
-};
-/// The tonemapped composite, still linear: the root converts it to the
-/// encoding its caller asks.
-const TONEMAPPED_ENCODING: Encoding = Encoding::Color {
-    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
-    space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
 const WORLD_POSITION_ENCODING: Encoding = Encoding::Position3D {
@@ -98,7 +92,7 @@ struct IblResources {
 /// Deferred PBR: one G-buffer `DtnMeshPass` per mesh writing its targets
 /// (`TARGETS`) plus depth, followed by SSAO compute and blur passes, then a single
 /// `DtnFullscreenPass` accumulating light into the composite target, and the
-/// skybox. Outputs the lit image, tonemapped as a wire tonemaps.
+/// skybox. Outputs the lit image, `Radiance`.
 #[derive(Debug, Clone, DataNode)]
 pub struct DtnPbrDeferredRenderer {
     pub label: Option<String>,
@@ -131,7 +125,10 @@ impl DtnPbrDeferredRenderer {
 
 impl DynOutputNode for DtnPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE))
+        DataType::Slot(SlotType::Simple(SimpleType::storing(
+            &COMPOSITE_ENCODING,
+            Shape::Image,
+        )))
     }
 }
 
@@ -181,6 +178,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             pass.output_size()?.connect(irr_size);
             pass.input_pin("output_irradiance")?
                 .connect(ibl_target(graph, irr_size)?)?;
+            pass.declare_radiance_target("output_irradiance")?;
             let count_x = graph.add_node(DtnConstant::new(IntegerValue(64)));
             let count_y = graph.add_node(DtnConstant::new(IntegerValue(32)));
             pass.invocation_count_x.connect(count_x);
@@ -219,6 +217,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             pass.output_size()?.connect(prefilter_size);
             pass.input_pin("output_prefiltered")?
                 .connect(ibl_target(graph, prefilter_size)?)?;
+            pass.declare_radiance_target("output_prefiltered")?;
             pass.invocation_count_x.connect(pf_count_x);
             pass.set_invocation_count_y(pf_count_y);
             pass.input_pin("t_environment")?
@@ -341,11 +340,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                             color.image.connect(previous.output_pin_named(target)?)?;
                             graph.add_node(color)
                         };
-                        pass.add_color_target(
-                            target,
-                            texture_format_of(&encoding)?.into(),
-                            attachment,
-                        )?;
+                        add_target(&mut pass, target, &encoding, attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnDepthStencilAttachment::new();
@@ -371,11 +366,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                                 .connect(graph.add_node(DtnConstant::new(clear_color)));
                             graph.add_node(attachment)?
                         };
-                        pass.add_color_target(
-                            target,
-                            texture_format_of(&encoding)?.into(),
-                            attachment,
-                        )?;
+                        add_target(&mut pass, target, &encoding, attachment)?;
                     }
                     let depth_attachment = {
                         let mut depth = DtnInitialDepthStencilAttachment::new(DEPTH_FORMAT);
@@ -655,6 +646,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
                     wgpu::ColorTargetState::from(texture_format_of(&COMPOSITE_ENCODING)?);
                 color_state.blend = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
                 pass.add_color_target("composite", color_state, attachment)?;
+                pass.declare_radiance_target("composite")?;
 
                 pass.input_pin("t_opaque_background")?
                     .connect(current_image)?;
@@ -773,7 +765,7 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             }
         }
 
-        let skybox_image = skybox_pass(
+        skybox_pass(
             graph,
             render_size,
             current_image,
@@ -782,10 +774,24 @@ impl TypedDataNode for DtnPbrDeferredRenderer {
             inv_view_proj,
             eye_pos,
             render_skybox,
-        )?;
-
-        tonemapped(graph, skybox_image.into_output_pin())
+        )
     }
+}
+
+/// Feeds the G-buffer target `name`, stored as `encoding`, with
+/// `attachment`: an image of its encoding's kind, the composite's
+/// `Radiance`.
+fn add_target(
+    pass: &mut DtnMeshPass,
+    name: &str,
+    encoding: &Encoding,
+    attachment: OutputPin<DtyColorAttachment>,
+) -> Result<()> {
+    pass.add_color_target(name, texture_format_of(encoding)?.into(), attachment)?;
+    if encoding.kind() == TypeKind::Radiance {
+        pass.declare_radiance_target(name)?;
+    }
+    Ok(())
 }
 
 /// The G-buffer's color targets, and what each holds: one per thing, each of
@@ -863,6 +869,7 @@ fn skybox_pass(
         TextureReads::All(linear_light()),
     )?;
     pass.label = Some("Skybox".into());
+    pass.declare_radiance_target()?;
     pass.input_pin("t_lit")?.connect(lit_image)?;
     pass.input_pin("t_environment")?.connect(env_image)?;
     pass.input_pin("s_environment")?.connect(env_sampler)?;
@@ -882,22 +889,6 @@ fn skybox_pass(
     pass.color_attachment.connect(composite);
 
     graph.add_node(pass)
-}
-
-/// The lit image shown as a display colour the way a wire from light into a
-/// display colour shows it by default: the same conversion, and the same
-/// ACES curve, as everywhere else.
-fn tonemapped(
-    graph: &mut IrGraph,
-    lit_image: OutputPin<TypedAtConstruction>,
-) -> Result<OutputPin<TypedAtConstruction>> {
-    convert_image_with(
-        graph,
-        lit_image,
-        BoundConversion::of_reading(WireReading::RadianceToColor(RadianceToColor::Tonemap)),
-        SimpleType::COLOR_IMAGE,
-        TONEMAPPED_ENCODING,
-    )
 }
 
 /// A bufferless fullscreen pass reading the G-buffer and accumulating light into
@@ -941,6 +932,7 @@ fn lighting_pass(
         ]),
     )?;
     pass.label = Some("Lighting".into());
+    pass.declare_radiance_target()?;
     pass.blend = Some(wgpu::BlendState {
         color: wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
