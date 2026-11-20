@@ -267,6 +267,7 @@ impl ImageData {
                 Key::of(&("mipmapped", self.key)),
                 &self.encoding,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )?
             .to_gpu_texture(ctx)?
@@ -378,24 +379,27 @@ impl ImageData {
     /// `key`, for a reader that samples above level 0: no other texture has
     /// levels (`240-Mipmaps Where Read.md`). Its alpha is removed as
     /// `alpha_removal` says where `target` has none, and each level filtered
-    /// as its type wants (`TexelConversion::through_filtering`). Without a
-    /// chain when `target`'s format can't be rendered into, which the levels
-    /// are made by.
+    /// as its type wants (`TexelConversion::through_filtering`). Level 0 is
+    /// read as `reading` says on the way (a tonemap). Without a chain when
+    /// `target`'s format can't be rendered into, which the levels are made by.
     pub fn mipmapped(
         &self,
         key: Key,
         target: &Encoding,
         alpha_removal: AlphaRemoval,
+        reading: TexelReading,
         ctx: &mut FrameContext<'_>,
     ) -> Result<ImageData> {
         let format = texture_format_of(target)?;
+        let reads = reading != TexelReading::default();
         if !renders_as_float(format, ctx.gpu.device.features()) {
-            return Ok(ImageData {
-                key,
-                ..self.converted_to(target, alpha_removal, key, ctx)?
-            });
+            let converted = match reads {
+                true => self.read_as(target, alpha_removal, reading, None, key, ctx)?,
+                false => self.converted_to(target, alpha_removal, key, ctx)?,
+            };
+            return Ok(ImageData { key, ..converted });
         }
-        let is_in_target = self.encoding.holds_as(target);
+        let is_in_target = self.encoding.holds_as(target) && !reads;
         let destination = match &self.content {
             // A loaded file goes straight into the chain, with no upload beside it.
             ImageContent::Cpu(cpu) if is_in_target && self.existing_upload(ctx).is_none() => {
@@ -418,11 +422,17 @@ impl ImageData {
                         source.base_level_view(),
                         &destination,
                         BlitSettings {
-                            conversion: TexelConversion::between(
-                                &self.encoding,
-                                target,
-                                alpha_removal,
-                            )?,
+                            conversion: match reads {
+                                true => TexelConversion::with_reading(
+                                    &self.encoding,
+                                    target,
+                                    alpha_removal,
+                                    reading,
+                                )?,
+                                false => {
+                                    TexelConversion::between(&self.encoding, target, alpha_removal)?
+                                }
+                            },
                             ..BlitSettings::exact_copy(size)
                         },
                     )?;

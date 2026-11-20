@@ -189,9 +189,8 @@ impl Output for WindowOutput {
 /// root's conversion), so a transparent pixel shows black rather than its
 /// colour. Otherwise premultiplied, but for a compositor that multiplies
 /// itself. An `*Srgb` format encodes in hardware, so it is handed linear
-/// light. A display colour is clamped into [0, 1] on the way (the window is a
-/// sink, `InRange::Display`); one of extended range (`Rgba16Float`) holds
-/// light.
+/// light. A display colour is clamped into [0, 1] on the way, by the root's
+/// conversion to it; one of extended range (`Rgba16Float`) holds light.
 fn surface_encoding(
     format: wgpu::TextureFormat,
     alpha_mode: wgpu::CompositeAlphaMode,
@@ -205,17 +204,14 @@ fn surface_encoding(
         | wgpu::CompositeAlphaMode::Inherit => AlphaEncoding::Premultiplied,
     };
     let in_range = |width, space| Encoding::Color {
-        width,
+        storage: ColorStorage::new(width, ColorRange::InRange),
         space,
         alpha,
     };
-    let halves = ColorWidth::Float {
-        width: FloatWidth::F16,
-        range: ColorRange::InRange,
-    };
+    let halves = NormalizedWidth::F16;
     Ok(match format {
         TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm => {
-            in_range(ColorWidth::U8, ColorSpace::Srgb)
+            in_range(NormalizedWidth::U8, ColorSpace::Srgb)
         }
         // More than 8 bits: rendered in halves, narrowed by the copy.
         TextureFormat::Rgb10a2Unorm => in_range(halves, ColorSpace::Srgb),

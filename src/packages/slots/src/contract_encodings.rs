@@ -1,5 +1,5 @@
 use crate::{
-    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorWidth, Encoding, NormalizedWidth,
+    AlphaEncoding, AlphaRemoval, ColorRange, ColorSpace, ColorStorage, Encoding, NormalizedWidth,
     SlotId, TypeKind,
 };
 use serde::{Deserialize, Serialize};
@@ -35,14 +35,16 @@ pub struct ColorAccepts {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AcceptedRange {
     Overshoot,
-    InRange(InRange),
+    InRange(ClampReason),
 }
 
 /// Why an input reads display colours in [0, 1] only, which decides whether
 /// the compiler's clamp of an overshoot is worth a warning
 /// (`271-Color and Radiance.md`).
+// TODO(Color) no contract declares `Required` or `Display` yet: the window
+// is clamped by the root's conversion, which reads no `Accepts`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
-pub enum InRange {
+pub enum ClampReason {
     /// Its effect needs [0, 1] (an invert, a LUT): the clamp is what it asks.
     Required,
     /// A sink showing or saving what it reads (an 8-bit window, a PNG): the
@@ -80,7 +82,7 @@ pub enum Produces {
 pub struct ColorProduces {
     pub space: Produced<ColorSpace>,
     pub alpha: Produced<AlphaEncoding>,
-    pub width: Produced<ColorWidth>,
+    pub storage: Produced<ColorStorage>,
 }
 
 /// One part of what an output produces.
@@ -138,7 +140,7 @@ impl Accepts {
         for &space in spaces {
             for &alpha in alphas {
                 for &width in widths {
-                    let width = ColorWidth::new(width, range);
+                    let width = ColorStorage::new(width, range);
                     if let Ok(encoding) = Encoding::color(kind, space, alpha, width) {
                         listed.push(encoding);
                     }
@@ -148,11 +150,10 @@ impl Accepts {
         Some(listed)
     }
 
-    /// Why it reads display colours in [0, 1] only, when every encoding it
-    /// accepts for `kind` holds no more: as it says, else by its storage
-    /// alone (an 8-bit width, a list of them). `None` when it keeps an
-    /// overshoot, or when what it accepts is known only at runtime.
-    pub fn in_range(&self, kind: &TypeKind) -> Option<InRange> {
+    /// `Some` when every encoding it accepts for `kind` holds [0, 1] only:
+    /// the reason it declares, else `ClampReason::Storage` (an 8-bit width).
+    /// `None` when it keeps an overshoot, or decides at runtime.
+    pub fn clamp_reason(&self, kind: &TypeKind) -> Option<ClampReason> {
         let listed = self.listed(kind)?;
         if listed.is_empty() || !listed.iter().all(Encoding::is_in_range) {
             return None;
@@ -162,7 +163,7 @@ impl Accepts {
                 range: AcceptedRange::InRange(why),
                 ..
             }) => *why,
-            Accepts::Color(_) | Accepts::List(_) => InRange::Storage,
+            Accepts::Color(_) | Accepts::List(_) => ClampReason::Storage,
         })
     }
 
@@ -175,12 +176,40 @@ impl Accepts {
         if listed.iter().any(|accepted| incoming.holds_as(accepted)) {
             return EncodingConversion::Accepted;
         }
-        match listed.first() {
-            Some(best) => EncodingConversion::To(*best),
+        match Accepts::best_target(&listed, Some(incoming)) {
+            Some(best) => EncodingConversion::To(best),
             // A contract accepting nothing fails its verification, so this is
             // never reached by a verified one.
             None => EncodingConversion::AtRuntime,
         }
+    }
+
+    /// The encoding of `listed` (best first) what arrives in `incoming` -
+    /// `None` when known only at runtime, which may overshoot - is converted
+    /// to: the first keeping an overshoot when what arrives may hold one,
+    /// else the first. `None` when `listed` is empty.
+    pub fn best_target(listed: &[Encoding], incoming: Option<&Encoding>) -> Option<Encoding> {
+        let may_overshoot = incoming.is_none_or(|incoming| !incoming.is_in_range());
+        let keeping_an_overshoot = listed
+            .iter()
+            .find(|encoding| encoding.kind().is_color() && !encoding.is_in_range());
+        match keeping_an_overshoot {
+            Some(best) if may_overshoot => Some(*best),
+            Some(_) | None => listed.first().copied(),
+        }
+    }
+
+    /// [`Self::best_target`] among those of `listed` of `incoming`'s own
+    /// kind, once what arrives is known: a display colour is not made light,
+    /// nor light a display colour, where the reader accepts its own kind.
+    /// `None` when it accepts none of it.
+    pub fn best_target_of_its_kind(listed: &[Encoding], incoming: &Encoding) -> Option<Encoding> {
+        let of_its_kind: Vec<Encoding> = listed
+            .iter()
+            .filter(|encoding| encoding.kind() == incoming.kind())
+            .copied()
+            .collect();
+        Self::best_target(&of_its_kind, Some(incoming))
     }
 }
 
@@ -204,16 +233,12 @@ mod tests {
         })
     }
 
-    fn color(space: ColorSpace, alpha: AlphaEncoding, width: ColorWidth) -> Encoding {
+    fn color(space: ColorSpace, alpha: AlphaEncoding, storage: ColorStorage) -> Encoding {
         Encoding::Color {
-            width,
+            storage,
             space,
             alpha,
         }
-    }
-
-    fn float(width: FloatWidth, range: ColorRange) -> ColorWidth {
-        ColorWidth::Float { width, range }
     }
 
     /// What arrives accepted passes; anything else is converted to the first
@@ -229,9 +254,9 @@ mod tests {
         let linear_f16 = color(
             ColorSpace::LinearSrgb,
             AlphaEncoding::Premultiplied,
-            float(FloatWidth::F16, ColorRange::Overshoot),
+            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         );
-        let srgb_u8_straight = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorWidth::U8);
+        let srgb_u8_straight = color(ColorSpace::Srgb, AlphaEncoding::Straight, ColorStorage::U8);
         assert_eq!(
             accepts.conversion(&TypeKind::Color, Some(&linear_f16)),
             EncodingConversion::Accepted
@@ -240,6 +265,40 @@ mod tests {
         assert_eq!(
             accepts.conversion(&TypeKind::Color, Some(&srgb_u8_straight)),
             EncodingConversion::To(linear_f16)
+        );
+    }
+
+    /// An overshoot arriving in an encoding not accepted is converted to the
+    /// first accepted that keeps it, though a narrower one is listed first.
+    #[test]
+    fn an_overshoot_is_converted_to_an_encoding_keeping_it() {
+        let isf_image = color_accepts(
+            vec![ColorSpace::Srgb],
+            vec![AlphaEncoding::Straight],
+            vec![NormalizedWidth::U8, NormalizedWidth::F16],
+            AcceptedRange::Overshoot,
+        );
+        let srgb = |storage| color(ColorSpace::Srgb, AlphaEncoding::Straight, storage);
+        let linear_overshoot = color(
+            ColorSpace::LinearSrgb,
+            AlphaEncoding::Premultiplied,
+            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+        );
+        assert_eq!(
+            isf_image.conversion(&TypeKind::Color, Some(&linear_overshoot)),
+            EncodingConversion::To(srgb(ColorStorage::float(
+                FloatWidth::F16,
+                ColorRange::Overshoot
+            )))
+        );
+        let linear_in_range = color(
+            ColorSpace::LinearSrgb,
+            AlphaEncoding::Premultiplied,
+            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
+        );
+        assert_eq!(
+            isf_image.conversion(&TypeKind::Color, Some(&linear_in_range)),
+            EncodingConversion::To(srgb(ColorStorage::U8))
         );
     }
 
@@ -259,7 +318,7 @@ mod tests {
         let arriving = color(
             ColorSpace::LinearSrgb,
             AlphaEncoding::Premultiplied,
-            float(FloatWidth::F16, ColorRange::InRange),
+            ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         );
         for kind in [TypeKind::Color, TypeKind::Radiance] {
             assert_eq!(
@@ -270,7 +329,7 @@ mod tests {
         let unorm = color(
             ColorSpace::Srgb,
             AlphaEncoding::Premultiplied,
-            ColorWidth::U8,
+            ColorStorage::U8,
         );
         assert_ne!(
             linear_f16(AcceptedRange::Overshoot).conversion(&TypeKind::Radiance, Some(&unorm)),
@@ -279,10 +338,10 @@ mod tests {
         let overshooting = color(
             ColorSpace::LinearSrgb,
             AlphaEncoding::Premultiplied,
-            float(FloatWidth::F16, ColorRange::Overshoot),
+            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         );
         assert_eq!(
-            linear_f16(AcceptedRange::InRange(InRange::Required))
+            linear_f16(AcceptedRange::InRange(ClampReason::Required))
                 .conversion(&TypeKind::Color, Some(&overshooting)),
             EncodingConversion::To(arriving),
             "clamped into range"
@@ -303,22 +362,25 @@ mod tests {
         };
         let required = srgb(
             vec![NormalizedWidth::F16],
-            AcceptedRange::InRange(InRange::Required),
+            AcceptedRange::InRange(ClampReason::Required),
         );
-        assert_eq!(required.in_range(&TypeKind::Color), Some(InRange::Required));
+        assert_eq!(
+            required.clamp_reason(&TypeKind::Color),
+            Some(ClampReason::Required)
+        );
         let eight_bits = srgb(vec![NormalizedWidth::U8], AcceptedRange::Overshoot);
         assert_eq!(
-            eight_bits.in_range(&TypeKind::Color),
-            Some(InRange::Storage)
+            eight_bits.clamp_reason(&TypeKind::Color),
+            Some(ClampReason::Storage)
         );
         let floats = srgb(
             vec![NormalizedWidth::U8, NormalizedWidth::F16],
             AcceptedRange::Overshoot,
         );
-        assert_eq!(floats.in_range(&TypeKind::Color), None);
+        assert_eq!(floats.clamp_reason(&TypeKind::Color), None);
         assert_eq!(
-            Accepts::only(Encoding::SRGB_U8_STRAIGHT).in_range(&TypeKind::Color),
-            Some(InRange::Storage)
+            Accepts::only(Encoding::SRGB_U8_STRAIGHT).clamp_reason(&TypeKind::Color),
+            Some(ClampReason::Storage)
         );
     }
 
@@ -340,7 +402,7 @@ mod tests {
         let incoming = color(
             ColorSpace::Srgb,
             AlphaEncoding::Straight,
-            float(FloatWidth::F32, ColorRange::Overshoot),
+            ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
         );
         assert_eq!(
             from_slot.conversion(&TypeKind::Color, Some(&incoming)),

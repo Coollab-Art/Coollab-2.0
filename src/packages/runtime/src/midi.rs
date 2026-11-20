@@ -1,7 +1,6 @@
 // See `58-MIDI Controller.md`
 // TODO(MIDI) moves into the `control` package as its first backend, its
-// mappings owning their ranges (step 8 of the slots plan); no app calls it
-// until then.
+// mappings owning their ranges; no app calls it until then.
 use crate::{SetOutcome, ValueKey, ValueStore, WriteOrigin};
 use slots::EditingSpec;
 use slots::prelude::*;
@@ -115,7 +114,7 @@ pub enum MidiAction {
     /// Continuously map the event's normalized value (0.0..1.0) onto the
     /// soft range, or the options, of `onto`: the mapping's own, copied from
     /// the input's editing spec when it is learned, so editing that spec
-    /// later never moves it (the slots plan's section H2).
+    /// later never moves it.
     MapContinuous { key: ValueKey, onto: EditingSpec },
 }
 
@@ -279,7 +278,7 @@ impl MidiManager {
 /// write a previous event of the frame queued. A mapping onto a value no
 /// compiled read declares, or declares of another type, does nothing.
 // TODO(MIDI) such a mapping is broken (its UiNode deleted, its input wired):
-// a state to show, not a silent no-op (the slots plan's section H).
+// a state to show, not a silent no-op.
 fn apply_action(action: &MidiAction, event: &MidiEvent, values: &mut ValueStore) -> Result<()> {
     let (key, value) = match action {
         MidiAction::SetValue { key, value } => {

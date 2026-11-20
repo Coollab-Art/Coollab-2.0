@@ -21,7 +21,9 @@ pub(super) trait ElementComponents: BufferElement {
 /// them, which the `BufferElement` impls below follow.
 macro_rules! with_element_type {
     ($encoding:expr, |$element:ident| $body:expr, $otherwise:expr) => {
-        match $encoding {
+        // By value, given an `Encoding` or a reference: its constants match
+        // as patterns only then.
+        match Encoding::clone(&$encoding) {
             Encoding::Number(FloatWidth::F32) => {
                 type $element = f32;
                 $body
@@ -63,27 +65,11 @@ macro_rules! with_element_type {
                 type $element = [f64; 4];
                 $body
             }
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Opaque,
-            } => {
+            Encoding::SRGB_F64_OPAQUE => {
                 type $element = OpaqueSrgbF64;
                 $body
             }
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Straight,
-            } => {
+            Encoding::SRGB_F64_STRAIGHT => {
                 type $element = StraightSrgbF64;
                 $body
             }
@@ -142,22 +128,8 @@ impl_buffer_element! {
     [f64; 2] => Encoding::Vector2(FloatWidth::F64), made_of f64;
     [f64; 3] => Encoding::Vector3(FloatWidth::F64), made_of f64;
     [f64; 4] => Encoding::Vector4(FloatWidth::F64), made_of f64;
-    OpaqueSrgbF64 => Encoding::Color {
-        width: ColorWidth::Float {
-            width: FloatWidth::F64,
-            range: ColorRange::InRange,
-        },
-        space: ColorSpace::Srgb,
-        alpha: AlphaEncoding::Opaque,
-    }, made_of f64;
-    StraightSrgbF64 => Encoding::Color {
-        width: ColorWidth::Float {
-            width: FloatWidth::F64,
-            range: ColorRange::InRange,
-        },
-        space: ColorSpace::Srgb,
-        alpha: AlphaEncoding::Straight,
-    }, made_of f64;
+    OpaqueSrgbF64 => Encoding::SRGB_F64_OPAQUE, made_of f64;
+    StraightSrgbF64 => Encoding::SRGB_F64_STRAIGHT, made_of f64;
     BoolByte => Encoding::Bool(BoolWidth::Native), made_of BoolByte;
 }
 

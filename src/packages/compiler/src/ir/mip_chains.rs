@@ -1,14 +1,17 @@
 //! Where a unit's images need a mip chain, and in which encoding. See
 //! `240-Mipmaps Where Read.md` and `259-Typed Data Textures.md`.
 
-use crate::encodings::{ImageConversion, ProducedEncodings, image_conversion, produced_encoding};
+use crate::encodings::{
+    ImageConversion, ProducedEncodings, clamp_warning, image_conversion, produced_encoding,
+};
 use crate::ir::{
     BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
 };
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::MipmapMode;
+use slots::BoundReading;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
-use utils::{OptionExt, Result, internal_error};
+use utils::{Error, OptionExt, Result, internal_error};
 
 /// Gives one `DtnMipmapped` to each image that some pass reads above level
 /// 0 in an encoding, its chain built in that encoding - the pass's
@@ -17,7 +20,7 @@ use utils::{OptionExt, Result, internal_error};
 /// encoding, at level 0 too, so both read one texture rather than the image
 /// beside its mipmapped copy. Runs before the other conversions
 /// (`insert_conversions`), which then leave the bindings it rewired alone.
-pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
+pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<Vec<Error>> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
     let mut known = ProducedEncodings::default();
@@ -36,10 +39,14 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
             .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.read_as.target))));
         mipmapped.also_accepted = read.read_as.also_accepted.clone();
         mipmapped.alpha_removal = read.read_as.alpha_removal;
+        mipmapped.reading = read.read_as.reading;
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
         mipmapped_of.push((read, mipmapped));
     }
     let mut rewires = Vec::new();
+    // Each binding rewired reads the chain as it is: what its conversion
+    // loses is warned of here.
+    let mut warnings = Vec::new();
     for (node_index, node) in graph.nodes.iter().enumerate() {
         for (slot_index, slot) in bindings_of(node).iter().enumerate() {
             if slot.sampling == TextureSampling::Ignored {
@@ -49,6 +56,13 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
                 continue;
             };
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
+                warnings.extend(clamp_warning(
+                    graph,
+                    node,
+                    &slot.name,
+                    read.image,
+                    &read.read_as,
+                ));
                 rewires.push((node_index, slot_index, *mipmapped));
             }
         }
@@ -65,7 +79,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
         // The chain is in what it accepts: nothing is left to convert.
         slot.resource.accepts.clear();
     }
-    Ok(())
+    Ok(warnings)
 }
 
 /// An image a pass reads, and how: in its own encoding when the pass
@@ -105,6 +119,8 @@ fn texture_read(
             })?,
             also_accepted: Vec::new(),
             alpha_removal: accepts.alpha_removal(),
+            reading: BoundReading::default(),
+            loses_an_overshoot: false,
         },
     };
     Ok(Some(TextureRead { image, read_as }))

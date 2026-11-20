@@ -2,7 +2,7 @@ use crate::data_graph::DataNode;
 use crate::ir::impl_ir_node;
 use crate::pin::{InputPin, named_by_pin};
 use runtime::operations::prelude::*;
-use slots::{AlphaRemoval, Encoding, Produces};
+use slots::{AlphaRemoval, BoundReading, Encoding, Produces};
 
 /// The image in the `target` encoding with its mip chain, for the passes
 /// that read it above level 0: `place_mip_chains` gives one to each such
@@ -25,6 +25,9 @@ pub struct DtnMipmapped {
     /// How an image with alpha loses it, for a `target` without: as its
     /// readers declare (`Accepts::alpha_removal`).
     pub alpha_removal: AlphaRemoval,
+    /// How its level 0 is read on the way (light shown as a display colour),
+    /// with the image's own encoding at runtime.
+    pub reading: BoundReading,
 }
 
 impl DtnMipmapped {

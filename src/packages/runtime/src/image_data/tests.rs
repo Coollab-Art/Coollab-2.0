@@ -220,10 +220,7 @@ fn a_16_bit_image_is_uploaded_in_halves() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let halves = Encoding::Color {
-        width: ColorWidth::Float {
-            width: FloatWidth::F16,
-            range: ColorRange::InRange,
-        },
+        storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };
@@ -265,6 +262,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )
             .unwrap();
@@ -280,6 +278,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 Key::of(&3u8),
                 &Encoding::SRGB_U8_STRAIGHT,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )
             .unwrap();
@@ -292,6 +291,7 @@ fn a_mipmapped_image_has_every_level_and_the_same_pixels() {
                 Key::of(&4u8),
                 &Encoding::SRGB_U8_STRAIGHT,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )
             .unwrap();
@@ -354,7 +354,13 @@ fn a_mip_level_of_directions_is_renormalised() {
     );
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = image
-            .mipmapped(Key::of(&2u8), &mapped, AlphaRemoval::default(), ctx)
+            .mipmapped(
+                Key::of(&2u8),
+                &mapped,
+                AlphaRemoval::default(),
+                TexelReading::default(),
+                ctx,
+            )
             .unwrap();
         let [x, y, z, _] = level_one_pixel(&mipmapped, ctx);
         assert!(x.abs_diff(218) <= 2 && y.abs_diff(218) <= 2, "{x} {y}");
@@ -380,6 +386,7 @@ fn a_mip_level_of_colours_is_filtered_in_linear_light() {
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )
             .unwrap();
@@ -407,7 +414,7 @@ fn rgba8_image(pixels: Vec<u8>, encoding: Encoding) -> ImageData {
 
 fn srgb_u8_opaque() -> Encoding {
     Encoding::Color {
-        width: ColorWidth::U8,
+        storage: ColorStorage::U8,
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Opaque,
     }
@@ -416,17 +423,25 @@ fn srgb_u8_opaque() -> Encoding {
 /// The two pixels of `image` once its alpha is removed as `alpha_removal`
 /// says.
 fn without_alpha(image: ImageData, alpha_removal: AlphaRemoval) -> [[u8; 4]; 2] {
+    let cpu = converted_to_rgba8(&image, &srgb_u8_opaque(), alpha_removal);
+    [cpu.get_pixel(0, 0).0, cpu.get_pixel(1, 0).0]
+}
+
+/// `image` converted to `target`, its alpha removed as `alpha_removal`
+/// says, its numbers as they are stored, read back in 8 bits.
+fn converted_to_rgba8(
+    image: &ImageData,
+    target: &Encoding,
+    alpha_removal: AlphaRemoval,
+) -> image::RgbaImage {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
-    let mut pixels = [[0; 4]; 2];
     in_frame(&runtime, &store, 1, |ctx| {
-        let opaque = image
-            .converted_to(&srgb_u8_opaque(), alpha_removal, Key::of(&2u8), ctx)
+        let converted = image
+            .converted_to(target, alpha_removal, Key::of(&2u8), ctx)
             .unwrap();
-        let cpu = opaque.to_cpu_image_rgba8(ctx).unwrap();
-        pixels = [cpu.get_pixel(0, 0).0, cpu.get_pixel(1, 0).0];
-    });
-    pixels
+        converted.to_cpu_image_rgba8(ctx).unwrap()
+    })
 }
 
 /// Over black, a colour loses its alpha as it shows, whether held straight
@@ -458,9 +473,17 @@ fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
     assert_eq!(black, [0, 0, 0, 255]);
 }
 
-const LINEAR_F32: Encoding = Encoding::Radiance {
+const LIGHT_F32: Encoding = Encoding::Radiance {
     width: FloatWidth::F32,
     unit: RadianceUnit::Relative,
+    alpha: AlphaEncoding::Straight,
+};
+
+/// Linear display colours, kept past 1: what a reading's result is read back
+/// in, a tonemap applying only into a display colour.
+const LINEAR_COLOR_F32: Encoding = Encoding::Color {
+    storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+    space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
 
@@ -476,7 +499,7 @@ fn hdr_image(key: u32, pixels: &[[f32; 3]]) -> ImageData {
         CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
             image::Rgba32FImage::from_vec(width, 1, channels).unwrap(),
         ))),
-        LINEAR_F32,
+        LIGHT_F32,
     )
 }
 
@@ -490,7 +513,7 @@ fn read_as_rgba8(
     reading: &slots::BoundReading,
 ) -> Vec<[u8; 4]> {
     in_frame(runtime, store, pull, |ctx| {
-        let reading = TexelReading::new(reading, image.encoding()).unwrap();
+        let reading = TexelReading::new(reading, image.encoding(), target).unwrap();
         let read = image
             .read_as(
                 target,
@@ -742,18 +765,11 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             (image, value, to, subtype)
         });
     // A display colour read as light, from its pixel in an sRGB image.
-    let lights = (3000..)
-        .zip([[0.6, 0.2, 0.05], [0.9, 0.5, 0.]])
-        .map(|(key, linear)| {
+    let lights = [[0.6, 0.2, 0.05], [0.9, 0.5, 0.]]
+        .into_iter()
+        .map(|linear| {
             let encoded = srgb(linear);
-            let image = ImageData::from_cpu(
-                Key::of(&key),
-                CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
-                    image::Rgba32FImage::from_vec(1, 1, vec![encoded.r, encoded.g, encoded.b, 1.])
-                        .unwrap(),
-                ))),
-                ColorValue::ENCODING,
-            );
+            let image = float_pixel([encoded.r, encoded.g, encoded.b, 1.], ColorValue::ENCODING);
             let subtype = BoundReading {
                 kind: Some(KindStep::Subtype),
                 fit: None,
@@ -785,7 +801,7 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
             other => panic!("case {index}: a {other:?} out"),
         };
         let pull = u64::try_from(index).unwrap() + 1;
-        let on_pixel = read_as_rgba8(&runtime, &store, pull, &image, &LINEAR_F32, &bound)[0];
+        let on_pixel = read_as_rgba8(&runtime, &store, pull, &image, &LINEAR_COLOR_F32, &bound)[0];
         for channel in 0..3 {
             let read = f32::from(on_pixel[channel]) / 255.;
             assert!(
@@ -799,14 +815,9 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
 /// The first pixel of `image` converted to `target`, its numbers as they
 /// are stored, read back in 8 bits.
 fn stored_after_conversion(image: &ImageData, target: &Encoding) -> [u8; 4] {
-    let runtime = Runtime::new_headless().unwrap();
-    let store = CacheStore::default();
-    in_frame(&runtime, &store, 1, |ctx| {
-        let converted = image
-            .converted_to(target, AlphaRemoval::default(), Key::of(&2u8), ctx)
-            .unwrap();
-        converted.to_cpu_image_rgba8(ctx).unwrap().get_pixel(0, 0).0
-    })
+    converted_to_rgba8(image, target, AlphaRemoval::default())
+        .get_pixel(0, 0)
+        .0
 }
 
 /// A one-pixel float image of `pixel`, held as `encoding`.
@@ -823,7 +834,7 @@ fn float_pixel(pixel: [f32; 4], encoding: Encoding) -> ImageData {
 /// Light converted to nits is scaled by the reference white.
 #[test]
 fn light_is_scaled_into_nits() {
-    let relative = float_pixel([0.002, 0.001, 0., 1.], LINEAR_F32);
+    let relative = float_pixel([0.002, 0.001, 0., 1.], LIGHT_F32);
     let nits = Encoding::Radiance {
         width: FloatWidth::F32,
         unit: RadianceUnit::Nits,
@@ -842,10 +853,7 @@ fn light_is_scaled_into_nits() {
 #[test]
 fn an_overshoot_is_clamped_into_an_encoding_in_range() {
     let linear = |range, alpha| Encoding::Color {
-        width: ColorWidth::Float {
-            width: FloatWidth::F32,
-            range,
-        },
+        storage: ColorStorage::float(FloatWidth::F32, range),
         space: ColorSpace::LinearSrgb,
         alpha,
     };
@@ -880,7 +888,13 @@ fn a_mip_level_without_alpha_averages_plainly() {
     let store = CacheStore::default();
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = red_hidden_beside_black()
-            .mipmapped(Key::of(&2u8), &srgb_u8_opaque(), AlphaRemoval::Drop, ctx)
+            .mipmapped(
+                Key::of(&2u8),
+                &srgb_u8_opaque(),
+                AlphaRemoval::Drop,
+                TexelReading::default(),
+                ctx,
+            )
             .unwrap();
         let [red, green, _, alpha] = level_one_pixel(&mipmapped, ctx);
         assert!(red.abs_diff(188) <= 2, "{red}");
@@ -896,16 +910,19 @@ fn a_mipmapped_image_is_in_its_target_encoding() {
     let runtime = Runtime::new_headless().unwrap();
     let store = CacheStore::default();
     let linear = Encoding::Color {
-        width: ColorWidth::Float {
-            width: FloatWidth::F16,
-            range: ColorRange::InRange,
-        },
+        storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
         space: ColorSpace::LinearSrgb,
         alpha: AlphaEncoding::Premultiplied,
     };
     in_frame(&runtime, &store, 1, |ctx| {
         let mipmapped = red(1)
-            .mipmapped(Key::of(&2u8), &linear, AlphaRemoval::default(), ctx)
+            .mipmapped(
+                Key::of(&2u8),
+                &linear,
+                AlphaRemoval::default(),
+                TexelReading::default(),
+                ctx,
+            )
             .unwrap();
         assert_eq!(mipmapped.encoding(), &linear);
         let texture = mipmapped.to_gpu_texture(ctx).unwrap();
@@ -960,6 +977,7 @@ fn a_mipmapped_image_is_not_written_in_place() {
                 Key::of(&2u8),
                 &Encoding::SRGB_U8_STRAIGHT,
                 AlphaRemoval::default(),
+                TexelReading::default(),
                 ctx,
             )
             .unwrap();

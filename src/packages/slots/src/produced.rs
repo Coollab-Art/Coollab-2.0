@@ -37,10 +37,10 @@ pub fn resolve_produced(
         Produces::Color(parts) => {
             let space = resolve_part(&parts.space, path, inputs, Encoding::color_space)?;
             let alpha = resolve_part(&parts.alpha, path, inputs, Encoding::alpha)?;
-            let width = resolve_part(&parts.width, path, inputs, Encoding::color_width)?;
-            match (kind, space, alpha, width) {
-                (Some(kind), Some(space), Some(alpha), Some(width)) => Some(
-                    Encoding::color(kind, space, alpha, width)
+            let storage = resolve_part(&parts.storage, path, inputs, Encoding::color_storage)?;
+            match (kind, space, alpha, storage) {
+                (Some(kind), Some(space), Some(alpha), Some(storage)) => Some(
+                    Encoding::color(kind, space, alpha, storage)
                         .internal_context("resolving a colour produced part by part")?,
                 ),
                 _ => None,
@@ -70,7 +70,7 @@ fn resolve_part<T: Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AlphaEncoding, ColorProduces, ColorRange, ColorSpace, ColorWidth, FloatWidth};
+    use crate::{AlphaEncoding, ColorProduces, ColorRange, ColorSpace, ColorStorage, FloatWidth};
 
     fn id(text: &str) -> SlotId {
         SlotId::new(text).unwrap()
@@ -105,10 +105,7 @@ mod tests {
         let produces = Produces::Color(ColorProduces {
             space: Produced::SameAs(id("image")),
             alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            }),
+            storage: Produced::Fixed(ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot)),
         });
         let resolved = resolve_produced(
             &produces,
@@ -120,10 +117,7 @@ mod tests {
         assert_eq!(
             resolved,
             Some(Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F16,
-                    range: ColorRange::Overshoot,
-                },
+                storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Premultiplied,
             })
@@ -132,10 +126,7 @@ mod tests {
         let picked = Produces::Color(ColorProduces {
             space: Produced::NamedBy(id("space")),
             alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            }),
+            storage: Produced::Fixed(ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot)),
         });
         assert_eq!(
             resolve_produced(

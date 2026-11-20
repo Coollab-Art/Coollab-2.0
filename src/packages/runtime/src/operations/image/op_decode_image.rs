@@ -55,7 +55,7 @@ impl FilePixels {
             },
             // In range even as floats: a 16-bit file holds [0, 1].
             FilePixels::Color => Encoding::Color {
-                width: ColorWidth::new(normalized_width, ColorRange::InRange),
+                storage: ColorStorage::new(normalized_width, ColorRange::InRange),
                 space: ColorSpace::Srgb,
                 alpha: AlphaEncoding::Straight,
             },

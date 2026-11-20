@@ -259,7 +259,7 @@ mod tests {
     };
     use slots::{
         AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, ColorAccepts, ColorRange,
-        ColorSpace, ColorWidth, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
+        ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage, Encoding, FloatWidth,
         NormalizedWidth, Part,
     };
     use utils::Result;
@@ -557,10 +557,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
     #[test]
     fn a_mip_chain_is_built_in_the_encoding_its_reader_accepts() {
         let linear = |alpha| Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            },
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
             space: ColorSpace::LinearSrgb,
             alpha,
         };

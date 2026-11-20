@@ -1,9 +1,8 @@
 use crate::prelude::{ColorValue, RadianceValue};
 use crate::slot_type::MemberMatch;
 use crate::{
-    AlphaEncoding, BoolWidth, Bundle, ColorRange, ColorSpace, ColorWidth, ElementRole, Encoding,
-    FloatWidth, IntWidth, Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding,
-    TypeKind,
+    BoolWidth, Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Role,
+    SimpleType, SlotType, TimeEncoding, TypeKind,
 };
 use std::ops::Deref;
 use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -153,17 +152,11 @@ impl SimpleType {
     // need a form of in text.
     pub fn column_encoding(&self) -> Result<Encoding> {
         match self.kind() {
-            // What a CSV's colours usually are, as a picker shows them.
-            TypeKind::Color => Ok(Encoding::Color {
-                width: ColorWidth::Float {
-                    width: FloatWidth::F64,
-                    range: ColorRange::InRange,
-                },
-                space: ColorSpace::Srgb,
-                alpha: match self.wrappers().with_alpha {
-                    true => AlphaEncoding::Straight,
-                    false => AlphaEncoding::Opaque,
-                },
+            // sRGB in [0, 1], what a CSV's colours usually are: the parser
+            // refuses a component outside it.
+            TypeKind::Color => Ok(match self.wrappers().with_alpha {
+                true => Encoding::SRGB_F64_STRAIGHT,
+                false => Encoding::SRGB_F64_OPAQUE,
             }),
             kind @ (TypeKind::Radiance
             | TypeKind::Normalized

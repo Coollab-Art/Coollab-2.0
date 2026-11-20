@@ -25,11 +25,11 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
     let format = match encoding {
         // A linear colour in 8 bits would band: `Encoding::color` refuses it.
         Encoding::Color {
-            width: ColorWidth::U8,
+            storage: ColorStorage::U8,
             space: ColorSpace::LinearSrgb,
             ..
         } => None,
-        Encoding::Color { width, .. } => four_channels(width.storage()),
+        Encoding::Color { storage, .. } => four_channels(storage.width()),
         Encoding::Radiance { width, .. } | Encoding::Vector4(width) => four_floats(*width),
         Encoding::Direction3D { storage, .. } => match storage {
             DirectionStorage::Mapped(width) => four_channels(*width),
@@ -60,10 +60,7 @@ pub fn texture_format_of(encoding: &Encoding) -> Result<wgpu::TextureFormat> {
 pub fn encoding_of_format(format: wgpu::TextureFormat) -> Result<Encoding> {
     use wgpu::TextureFormat;
     let srgb = |width| Encoding::Color {
-        width: ColorWidth::Float {
-            width,
-            range: ColorRange::Overshoot,
-        },
+        storage: ColorStorage::float(width, ColorRange::Overshoot),
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     };

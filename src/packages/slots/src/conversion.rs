@@ -33,7 +33,8 @@ pub enum WireReading {
     NormalizedToNumber(NormalizedToNumber),
     /// Light shown on a display: a creative choice, tonemapped by default.
     RadianceToColor(RadianceToColor),
-    /// A display colour or light read as one number.
+    /// A display colour or light read as one number, a display colour
+    /// widened to light first.
     ColorToNumber(ColorToNumber),
     DurationToNumber(TimeUnit),
     TimePointToNumber(TimeUnit),
@@ -420,6 +421,12 @@ impl BoundConversion {
 }
 
 impl KindStep {
+    /// Whether it yields display colours in [0, 1] only: light shown on a
+    /// display, tonemapped or clamped.
+    pub fn yields_in_range(&self) -> bool {
+        matches!(self, KindStep::Reading(WireReading::RadianceToColor(_)))
+    }
+
     /// The step from a value of `from` to one of another kind, `to`, a
     /// reading at its default; `None` when no step makes sense. A kind
     /// reaching an entry through a subkind (`Integer` into `Normalized`,
@@ -781,7 +788,7 @@ mod tests {
     #[test]
     fn the_tonemap_is_what_a_wire_from_light_converts_by_default() {
         use crate::{Plug, PlugEnd, PlugTo, SimpleType, SlotType, plug};
-        let color_image = SlotType::Simple(SimpleType::image(TypeKind::Color).with_alpha());
+        let color_image = SlotType::Simple(SimpleType::COLOR_IMAGE);
         let Plug::Allowed(offer) = plug(PlugEnd::new(&SlotType::IMAGE), PlugTo::new(&color_image))
         else {
             panic!("light plugs into a display colour");

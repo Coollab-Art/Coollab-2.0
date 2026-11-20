@@ -48,27 +48,11 @@ impl BufferData {
             Encoding::Vector4(FloatWidth::F64) => {
                 Value::Vector4(Vector4Value(self.at::<[f64; 4]>(index)?.into()))
             }
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Opaque,
-            } => {
+            Encoding::SRGB_F64_OPAQUE => {
                 let OpaqueSrgbF64([r, g, b]) = self.at(index)?;
                 srgb([r, g, b, 1.0])
             }
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Straight,
-            } => {
+            Encoding::SRGB_F64_STRAIGHT => {
                 let StraightSrgbF64(rgba) = self.at(index)?;
                 srgb(rgba)
             }
@@ -147,28 +131,12 @@ impl BufferData {
             Encoding::Vector4(FloatWidth::F64) => {
                 column!(Value::Vector4(Vector4Value(vector)) => vector.to_array())
             }
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Opaque,
-            } => column!(Value::Color(color) => OpaqueSrgbF64([
+            Encoding::SRGB_F64_OPAQUE => column!(Value::Color(color) => OpaqueSrgbF64([
                 color.r.into(),
                 color.g.into(),
                 color.b.into(),
             ])),
-            Encoding::Color {
-                width:
-                    ColorWidth::Float {
-                        width: FloatWidth::F64,
-                        range: ColorRange::InRange,
-                    },
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Straight,
-            } => column!(Value::Color(color) => StraightSrgbF64([
+            Encoding::SRGB_F64_STRAIGHT => column!(Value::Color(color) => StraightSrgbF64([
                 color.r.into(),
                 color.g.into(),
                 color.b.into(),

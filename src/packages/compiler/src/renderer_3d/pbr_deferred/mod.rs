@@ -27,9 +27,9 @@ use slots::prelude::{
 };
 use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Backdrop, BoolWidth, BoundConversion,
-    ColorAccepts, ColorRange, ColorSpace, ColorWidth, CoordinateSpace, DirectionStorage, Encoding,
-    FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceUnit, SimpleType,
-    SlotType, TypeKind,
+    ColorAccepts, ColorRange, ColorSpace, ColorStorage, CoordinateSpace, DirectionStorage,
+    Encoding, FloatWidth, InheritedRole, LengthUnit, NormalizedWidth, Part, RadianceUnit,
+    SimpleType, SlotType,
 };
 use utils::OptionExt;
 use utils::Result;
@@ -37,10 +37,7 @@ use utils::Result;
 /// The surface's colour, linear: 8 bits would band it. A masked surface's
 /// alpha only decides whether it is drawn. A reflectance, in [0, 1].
 const ALBEDO_ENCODING: Encoding = Encoding::Color {
-    width: ColorWidth::Float {
-        width: FloatWidth::F16,
-        range: ColorRange::InRange,
-    },
+    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Opaque,
 };
@@ -57,15 +54,10 @@ const COMPOSITE_ENCODING: Encoding = Encoding::Radiance {
     unit: RadianceUnit::Relative,
     alpha: AlphaEncoding::Straight,
 };
-/// What the renderer outputs: the composite tonemapped (`tonemapped`).
-pub(crate) const DISPLAY_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
 /// The tonemapped composite, still linear: the root converts it to the
 /// encoding its caller asks.
 const TONEMAPPED_ENCODING: Encoding = Encoding::Color {
-    width: ColorWidth::Float {
-        width: FloatWidth::F16,
-        range: ColorRange::InRange,
-    },
+    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Straight,
 };
@@ -139,7 +131,7 @@ impl DtnPbrDeferredRenderer {
 
 impl DynOutputNode for DtnPbrDeferredRenderer {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::Simple(DISPLAY_IMAGE))
+        DataType::Slot(SlotType::Simple(SimpleType::COLOR_IMAGE))
     }
 }
 
@@ -900,7 +892,7 @@ fn tonemapped(
         graph,
         lit_image,
         BoundConversion::tonemap(),
-        DISPLAY_IMAGE,
+        SimpleType::COLOR_IMAGE,
         TONEMAPPED_ENCODING,
     )
 }

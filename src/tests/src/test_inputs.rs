@@ -2,8 +2,7 @@
 //! inputs and the inherited roles it reads, each named by its slot id in a
 //! variant's `inputs`. What a variant leaves unnamed, the driver fills: an
 //! input at its default, a role from the driver's own fixed values and the
-//! variant's `clock` (the test-side version of the slots plan's "Auto and
-//! overrides").
+//! variant's `clock`.
 
 use crate::test_definition::TestClock;
 use compiler::data_graph::ErasedDataNode;

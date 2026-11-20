@@ -1,11 +1,12 @@
 use super::produced::{ProducedEncodings, produced_encoding};
+use crate::convert::target_of_reading;
 use crate::data_graph::DataNode;
-use crate::ir::{DtnConstant, DtnConvertImage, IrGraph, output_spec};
+use crate::ir::{DtnConstant, DtnConvertImage, IrGraph, IrNode, output_spec};
 use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction};
 use slots::prelude::{ColorValue, ImageEncodingValue, RadianceValue};
 use slots::{
-    Accepts, AlphaRemoval, Encoding, EncodingConversion, InRange, Shape, SimpleType, SlotType,
-    TypeKind,
+    Accepts, AlphaRemoval, BoundConversion, BoundReading, ClampReason, Encoding,
+    EncodingConversion, Shape, SimpleType, SlotType, TypeKind,
 };
 use utils::{Error, OptionExt, Result, internal_error, unsupported_error, user_error};
 
@@ -27,6 +28,12 @@ pub(crate) struct ImageConversion {
     /// How it loses its alpha for a `target` without, as the input declares
     /// (`Accepts::alpha_removal`).
     pub(crate) alpha_removal: AlphaRemoval,
+    /// Light shown as a display colour: the tonemap, else nothing.
+    pub(crate) reading: BoundReading,
+    /// Whether a display colour past 1 is clamped into `target`, in [0, 1]
+    /// only by its storage (`ClampReason::Storage`): what it held is lost,
+    /// which `clamp_warning` warns of.
+    pub(crate) loses_an_overshoot: bool,
 }
 
 pub(super) fn add_conversion(
@@ -46,6 +53,7 @@ pub(super) fn add_conversion(
     conversion.target.connect(target);
     conversion.also_accepted = pending.conversion.also_accepted.clone();
     conversion.alpha_removal = pending.conversion.alpha_removal;
+    conversion.reading = pending.conversion.reading;
     // An encoding conversion keeps the type of what it converts.
     if let Some(simple) = image_type.as_slot().and_then(SlotType::as_simple) {
         conversion.output_type = simple.clone();
@@ -124,12 +132,15 @@ pub(super) fn pending_conversion_to_leader(
     if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
         return Ok(None);
     }
+    let reading = light_shown_as(&agreed.kind(), produced.as_ref());
     Ok(Some(PendingConversion {
         from,
         conversion: ImageConversion {
             target: agreed,
             also_accepted: Vec::new(),
             alpha_removal: accepts.alpha_removal(),
+            loses_an_overshoot: loses_an_overshoot(accepts, produced.as_ref(), &agreed, &reading),
+            reading,
         },
     }))
 }
@@ -184,7 +195,9 @@ pub(super) fn leaf_conversion(
 /// what arrives - an image of `produced_kind` in `produced`, `None` when
 /// known only at runtime - is not accepted; `None` when it is. The input
 /// reads images of its accepted encodings' kind (for a colour accepted part
-/// by part, `read_kind`): an image of another kind is our wiring bug.
+/// by part, `read_kind`): an image of another kind is our wiring bug. Light
+/// read where display colours are is shown through the tonemap, as a wire
+/// reads it by default (`271-Color and Radiance.md`).
 pub(crate) fn image_conversion(
     produced_kind: &TypeKind,
     accepts: &Accepts,
@@ -208,52 +221,98 @@ pub(crate) fn image_conversion(
             produced.kind()
         ));
     }
-    let (target, also_accepted) = match accepts.conversion(&kind, produced) {
-        EncodingConversion::Accepted => return Ok(None),
-        EncodingConversion::To(target) => (target, Vec::new()),
-        EncodingConversion::AtRuntime => match accepts.listed(&kind) {
-            Some(mut accepted) => {
-                // What arrives may be either colour kind, in range or not:
-                // it is converted to the first encoding accepted that keeps
-                // an overshoot, any other accepted passing as it is.
-                let mut best = 0;
-                if let (Accepts::Color(_), Some(other)) = (accepts, other_color_kind(kind)) {
-                    for encoding in accepts.listed(&other).unwrap_or_default() {
-                        if !accepted.contains(&encoding) {
-                            accepted.push(encoding);
-                        }
-                    }
-                    best = accepted
-                        .iter()
-                        .position(|encoding| !encoding.is_in_range())
-                        .unwrap_or(0);
-                }
-                if best >= accepted.len() {
-                    return Err(internal_error!(
-                        "the input `{name}` accepts no {kind:?} encoding"
-                    ));
-                }
-                let best = accepted.remove(best);
-                (best, accepted)
-            }
-            None => {
-                return Err(unsupported_error!(
-                    "an input whose encoding is another input's"
-                ));
-            }
-        },
+    let reading = light_shown_as(&kind, produced);
+    let (target, also_accepted) = if reading != BoundReading::default() && produced.is_some() {
+        let listed = accepts.listed(&kind).with_internal_context(|| {
+            format!("the input `{name}` reads light whose encoding is another input's")
+        })?;
+        // What the tonemap yields is in [0, 1]: the first accepted holds it.
+        let shown = listed
+            .first()
+            .with_internal_context(|| format!("the input `{name}` accepts no {kind:?}"))?;
+        (target_of_reading(*shown, &reading), Vec::new())
+    } else {
+        match accepts.conversion(&kind, produced) {
+            EncodingConversion::Accepted => return Ok(None),
+            EncodingConversion::To(target) => (target, Vec::new()),
+            EncodingConversion::AtRuntime => runtime_target(accepts, kind, name)?,
+        }
     };
     Ok(Some(ImageConversion {
+        loses_an_overshoot: loses_an_overshoot(accepts, produced, &target, &reading),
         target,
         also_accepted,
         alpha_removal: accepts.alpha_removal(),
+        reading,
     }))
+}
+
+/// Whether what arrives in `produced` - `None` when known only at runtime,
+/// never warned of - converted into `target`, loses an overshoot clamped by
+/// the storage of a reader accepting `accepts` alone. Light shown through a
+/// `reading` (a tonemap) is not clamped.
+fn loses_an_overshoot(
+    accepts: &Accepts,
+    produced: Option<&Encoding>,
+    target: &Encoding,
+    reading: &BoundReading,
+) -> bool {
+    *reading == BoundReading::default()
+        && produced.is_some_and(|produced| produced.is_clamped_into(target))
+        && accepts.clamp_reason(&target.kind()) == Some(ClampReason::Storage)
+}
+
+/// The reading of an image arriving in `produced` - `None` when known only
+/// at runtime - read as `kind`: light read as a display colour is shown
+/// through the tonemap, as a wire reads it by default. One known only at
+/// runtime may be light: the tonemap is then skipped for a display colour
+/// (`TexelReading::new`).
+fn light_shown_as(kind: &TypeKind, produced: Option<&Encoding>) -> BoundReading {
+    let shows_light = *kind == TypeKind::Color
+        && produced.is_none_or(|produced| produced.kind() == TypeKind::Radiance);
+    match shows_light {
+        true => BoundConversion::tonemap().reading,
+        false => BoundReading::default(),
+    }
+}
+
+/// What an image known only at runtime, arriving at an input named `name`
+/// reading `kind` as `accepts` says, is converted to (`Accepts::best_target`),
+/// and the other encodings it passes through as. What arrives may be either
+/// colour kind, in range or not.
+fn runtime_target(
+    accepts: &Accepts,
+    kind: TypeKind,
+    name: &str,
+) -> Result<(Encoding, Vec<Encoding>)> {
+    let Some(mut accepted) = accepts.listed(&kind) else {
+        return Err(unsupported_error!(
+            "an input whose encoding is another input's"
+        ));
+    };
+    let other_color_kind = match kind {
+        TypeKind::Color => Some(TypeKind::Radiance),
+        TypeKind::Radiance => Some(TypeKind::Color),
+        _ => None,
+    };
+    if let (Accepts::Color(_), Some(other)) = (accepts, other_color_kind) {
+        for encoding in accepts.listed(&other).unwrap_or_default() {
+            if !accepted.contains(&encoding) {
+                accepted.push(encoding);
+            }
+        }
+    }
+    let best = Accepts::best_target(&accepted, None)
+        .with_internal_context(|| format!("the input `{name}` accepts no {kind:?} encoding"))?;
+    accepted.retain(|encoding| *encoding != best);
+    Ok((best, accepted))
 }
 
 /// The kind an input accepting colours part by part reads one of `kind` as:
 /// its own, unless it lists no encoding of it (light, where only sRGB is
-/// read) - then a display colour, which keeps light's numbers in a float
-/// width. Every IR image pin is typed light (`DtyImage`), whatever arrives.
+/// read) - then a display colour, light shown through the tonemap
+/// (`image_conversion`). Every IR image pin is typed `DataType::IMAGE`,
+/// light, the widest colour kind, whatever arrives.
 fn read_kind(accepts: &Accepts, kind: TypeKind) -> TypeKind {
     match accepts.listed(&kind) {
         Some(listed) if listed.is_empty() => TypeKind::Color,
@@ -261,54 +320,47 @@ fn read_kind(accepts: &Accepts, kind: TypeKind) -> TypeKind {
     }
 }
 
-/// The colour kind that is not `kind`, for a colour.
-fn other_color_kind(kind: TypeKind) -> Option<TypeKind> {
-    match kind {
-        TypeKind::Color => Some(TypeKind::Radiance),
-        TypeKind::Radiance => Some(TypeKind::Color),
-        _ => None,
+/// The warning `conversion` of what `from` makes, before the input
+/// `input` of `reader`, deserves when it loses an overshoot
+/// (`ImageConversion::loses_an_overshoot`). One whose effect needs [0, 1],
+/// or a sink, asks the clamp: silent. Light is tonemapped, not clamped.
+/// Attached to the UiNode that placed `reader`, if one did. See
+/// `271-Color and Radiance.md`.
+pub(crate) fn clamp_warning(
+    graph: &IrGraph,
+    reader: &IrNode,
+    input: &str,
+    from: OutputPinAddress,
+    conversion: &ImageConversion,
+) -> Option<Error> {
+    if !conversion.loses_an_overshoot {
+        return None;
     }
+    let named =
+        |label: Option<&str>| label.map_or("a node".to_owned(), |label| format!("'{label}'"));
+    let producer = named(graph.nodes.get(from.node.0).and_then(DataNode::label));
+    let warning = user_error!(
+        "{} reads its '{input}' in 8 bits or as [0, 1]: what {producer} makes past 1 is clamped",
+        named(reader.label()),
+    )
+    .fix(format!(
+        "bring what {producer} makes into [0, 1] first, or read it where floats are kept"
+    ));
+    Some(match reader {
+        IrNode::Call(call) => call.attach_to_placing_node(warning),
+        _ => warning,
+    })
 }
 
-/// The warning `pending`, before `pin`, deserves: an overshoot - a display
-/// colour past 1, or light - clamped into a reader in [0, 1] only by its
-/// storage (`InRange::Storage`), which loses what it held. One whose effect
-/// needs [0, 1], or a sink, asks the clamp: silent. See
-/// `271-Color and Radiance.md`.
-pub(super) fn clamp_warning(
-    graph: &IrGraph,
-    known: &mut ProducedEncodings,
-    reader: &dyn DataNode,
-    pin: &dyn InputPinView,
-    pending: &PendingConversion,
-) -> Result<Option<Error>> {
-    let Some(accepts) = pin.root_accepts() else {
-        return Ok(None);
-    };
-    let target = &pending.conversion.target;
-    let Some(produced) = produced_encoding(graph, known, pending.from)? else {
-        return Ok(None);
-    };
-    let loses_an_overshoot = produced.kind().is_color()
-        && !produced.is_in_range()
-        && target.is_in_range()
-        && accepts.in_range(&TypeKind::Color) == Some(InRange::Storage);
-    if !loses_an_overshoot {
-        return Ok(None);
+impl PendingConversion {
+    /// [`clamp_warning`], for the input `input` of `reader` it is pending
+    /// before.
+    pub(super) fn clamp_warning(
+        &self,
+        graph: &IrGraph,
+        reader: &IrNode,
+        input: &str,
+    ) -> Option<Error> {
+        clamp_warning(graph, reader, input, self.from, &self.conversion)
     }
-    let producer = graph
-        .nodes
-        .get(pending.from.node.0)
-        .and_then(DataNode::label)
-        .unwrap_or("a node");
-    let reader = reader.label().unwrap_or("a node");
-    Ok(Some(
-        user_error!(
-            "'{reader}' reads its '{}' in 8 bits or as [0, 1]: what '{producer}' makes past 1 is clamped",
-            pin.name()
-        )
-        .fix(format!(
-            "bring what '{producer}' makes into [0, 1] first, or read it where floats are kept"
-        )),
-    ))
 }

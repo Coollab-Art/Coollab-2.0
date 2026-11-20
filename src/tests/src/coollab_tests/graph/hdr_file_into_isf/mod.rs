@@ -24,14 +24,14 @@ const PASS_THROUGH: SceneId = SceneId::from_raw(2);
 
 pub fn test() -> Result<Project> {
     let photo = ui_node("photo", UiNodeKind::Scene(SceneCall::new(PHOTO)));
-    let shown = ui_node(
+    let pass_through = ui_node(
         "pass through",
         UiNodeKind::Scene(SceneCall::new(PASS_THROUGH)),
     );
     let image = ui_node("image", UiNodeKind::Output(image_output()?));
     let graph = UiGraph {
         scene: ROOT,
-        nodes: vec![photo, shown, image],
+        nodes: vec![photo, pass_through, image],
         connections: vec![
             wire(0, "image", 1, "input_image")?,
             wire(1, "image", 2, GRAPH_UI_NODE_PIN)?,
@@ -45,7 +45,9 @@ pub fn test() -> Result<Project> {
     })
 }
 
-/// The photo and the ISF, as a project copies them from the library.
+/// The photo and the ISF, as a project copies them from the library. The
+/// photo is the model tests' own, which the graph test
+/// `conversion/tonemapped_hdr_image` reads too: one copy of a 1.5 MB file.
 fn scenes() -> Result<CallableScenes> {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut scenes = CallableScenes::new();

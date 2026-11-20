@@ -94,5 +94,5 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 
 ## Design friction, from step 7 items 11-14 (Values and Input defaults as inputs no wire feeds)
 
-- The colour widget is egui's picker, which works in linear [0, 1]: an HDR colour above 1 comes back clamped once edited (`TODO(Color)` in `inspector.rs`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.
+- The colour widget is egui's picker, which works in linear [0, 1]: a display colour typed past 1 comes back clamped once edited (`TODO(Color)` in `inspector/value_widgets.rs`; light is edited as a colour plus an intensity in stops, `light_editor`), and its popup reports no release, so a picker's edits merge into one undo entry until the next command.
 - An `EditingSpec`'s soft range has both ends or none: an ISF input with a MIN and no MAX loses its MIN, and ISF's per-axis Point2D MIN/MAX became one range over both axes (`270-Editing Specs and Authored Defaults.md`). A one-sided range, or a range per component, if a widget needs one?

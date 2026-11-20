@@ -10,7 +10,7 @@ use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour,
     ResizePlacement,
 };
-use slots::{InheritedRole, Shape, SlotType};
+use slots::{BoundConversion, InheritedRole, Shape, SimpleType, SlotType, TypeKind};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error, unsupported_error};
 
@@ -84,7 +84,17 @@ fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Er
     let outputs = graph.add_erased_node(root);
     for (name, output) in outputs.iter() {
         if is_image(&output.data_type()) {
-            let fitted = fitted_and_encoded(&mut graph, output.try_typed::<DtyImage>()?)?;
+            let is_display_color = output
+                .data_type()
+                .as_slot()
+                .and_then(SlotType::as_simple)
+                .map(SimpleType::kind)
+                == Some(&TypeKind::Color);
+            let fitted = fitted_and_encoded(
+                &mut graph,
+                output.try_typed::<DtyImage>()?,
+                is_display_color,
+            )?;
             graph.add_output(name, fitted);
         } else {
             graph.add_output(name, output.clone());
@@ -106,10 +116,13 @@ fn holds_an_image_in_a_bundle(data_type: &DataType) -> bool {
 
 /// `image` fitted to the render size, in the encoding its driver asks: a
 /// conversion alone when it already has that size, nothing when it is in
-/// that encoding too.
+/// that encoding too. Unless it `is_display_color`, light in it is shown
+/// through the tonemap where its driver asks a display colour, as a wire
+/// reads it by default (`271-Color and Radiance.md`).
 fn fitted_and_encoded(
     graph: &mut DataGraph,
     image: OutputPin<DtyImage>,
+    is_display_color: bool,
 ) -> Result<OutputPin<DtyImage>> {
     let output_encoding = graph
         .role_parameter(&InheritedRole::OutputEncoding)
@@ -122,6 +135,9 @@ fn fitted_and_encoded(
         },
     );
     fitted.label = Some("Fit to the render size".into());
+    if !is_display_color {
+        fitted.reading = BoundConversion::tonemap().reading;
+    }
     fitted.image.connect(image);
     fitted.target.connect(output_encoding);
     graph.add_node(fitted).try_typed::<DtyImage>()

@@ -89,9 +89,6 @@ fn apply_reading(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
     if ((steps & READ_AVERAGE) != 0u) {
         rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
     }
-    if ((steps & READ_CLAMP_UNIT) != 0u) {
-        rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-    }
     if ((steps & READ_TONEMAP) != 0u) {
         rgb = aces_fitted(rgb);
     }

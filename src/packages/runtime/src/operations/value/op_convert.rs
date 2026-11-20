@@ -137,16 +137,13 @@ fn single_kind_of(data_type: &DataType) -> Result<TypeKind> {
 }
 
 fn without_alpha(value: &Value, removal: AlphaRemoval) -> Result<Value> {
-    let removed = |color: &ColorValue| {
-        let [r, g, b, a] =
-            removal.removed_from([color.r, color.g, color.b, color.a], ColorSpace::Srgb);
-        ColorValue::new(r, g, b, a)
-    };
     match value {
-        Value::Color(color) => Ok(Value::Color(removed(color))),
+        Value::Color(color) => {
+            let [r, g, b, a] = removal.removed_from(color.channels(), ColorSpace::Srgb);
+            Ok(Value::Color(ColorValue::new(r, g, b, a)))
+        }
         Value::Radiance(light) => {
-            let [r, g, b, a] =
-                removal.removed_from([light.r, light.g, light.b, light.a], ColorSpace::LinearSrgb);
+            let [r, g, b, a] = removal.removed_from(light.channels(), ColorSpace::LinearSrgb);
             Ok(Value::Radiance(RadianceValue::new(r, g, b, a)))
         }
         other => Err(internal_error!(
@@ -195,7 +192,9 @@ fn read_as(value: &Value, reading: &WireReading, to_kind: TypeKind) -> Result<Op
         },
         WireReading::RadianceToColor(reading) => {
             let Value::Radiance(light) = widened_to(value, TypeKind::Radiance)? else {
-                return Err(internal_error!("a colour widened into something else"));
+                return Err(internal_error!(
+                    "a value widened into something other than light"
+                ));
             };
             let linear = [light.r, light.g, light.b];
             let shown = match reading {
@@ -551,7 +550,7 @@ mod tests {
         else {
             panic!("an integer read as a colour is one");
         };
-        for channel in [white.r, white.g, white.b, white.a] {
+        for channel in white.channels() {
             assert!((channel - 1.).abs() < 1e-6, "{white:?}");
         }
     }

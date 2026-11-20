@@ -23,7 +23,11 @@ fn main(
     // convert the mesher's sRGB colour from (a vertex buffer is bare floats),
     // and a colour value has no conversion of its space either: once one of
     // them has, the compiler converts it and this decode goes.
-    out.color = vec4f(srgb_to_linear(color.rgb), color.a);
+    // Clamped into [0, 1], which the image it is drawn into declares it holds:
+    // a text colour typed past 1 is clipped.
+    // TODO(Color) keep it, in an image declared overshooting, without warning
+    // every 8-bit reader of a text in range.
+    out.color = vec4f(srgb_to_linear(clamp(color.rgb, vec3f(0.0), vec3f(1.0))), color.a);
     return out;
 }
 

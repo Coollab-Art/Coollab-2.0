@@ -6,7 +6,7 @@ use runtime::NodeId;
 use runtime::operations::prelude::{DataType, DtyEvent, DtyTimePoint};
 use runtime::operations::{TickRate, UpdateRate};
 use slots::{BoundTypes, ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, Role};
-use utils::Result;
+use utils::{Error, Result};
 
 /// A call of a unit compiled on its own - a scene placed in a graph - with
 /// one input pin per input slot of its callee and one output per output
@@ -44,6 +44,15 @@ pub struct DtnCall {
 }
 
 impl DtnCall {
+    /// `error`, attached to the UiNode that placed the call, if one did:
+    /// what a UI points at.
+    pub(crate) fn attach_to_placing_node(&self, error: Error) -> Error {
+        match self.placed_by {
+            Some(node) => error.attach(node),
+            None => error,
+        }
+    }
+
     /// A call of `callee`, whose entry function takes and returns what
     /// `interface` declares, its generic slots bound as `bound_types` says (the
     /// callee compiled for those types), one input pin per input and one

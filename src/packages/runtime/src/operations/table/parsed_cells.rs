@@ -25,8 +25,8 @@ impl ParsedCells {
             | Encoding::Vector3(FloatWidth::F64)
             | Encoding::Vector4(FloatWidth::F64)
             | Encoding::Color {
-                width:
-                    ColorWidth::Float {
+                storage:
+                    ColorStorage::Float {
                         width: FloatWidth::F64,
                         ..
                     },

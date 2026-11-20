@@ -11,9 +11,11 @@
 //! value arriving at a uniform field of another kind than the field stores (a
 //! date in a `vec4`, an enum in an `int`) to that kind. It runs once per
 //! unit, after expansion and before codegen, in `compile_unit`, the only way
-//! to codegen. A display colour overshooting read where only [0, 1] is held
-//! is clamped by its conversion, a warning where that loses what the
-//! overshoot held (`clamp_warning`, `271-Color and Radiance.md`). See `254-Encodings as Contracts.md`.
+//! to codegen. A display colour past 1 read by an input holding only
+//! [0, 1] is clamped by its conversion; `clamp_warning` warns when the clamp
+//! loses what the input could otherwise have used. Light read as a display
+//! colour is tonemapped instead (`271-Color and Radiance.md`). See
+//! `254-Encodings as Contracts.md`.
 //!
 //! A Bundle input's parts accept encodings each: the pass first rebuilds one
 //! a part of which needs a conversion member by member
@@ -23,8 +25,7 @@ mod conversions;
 mod produced;
 mod rebundle;
 
-use conversions::clamp_warning;
-pub(crate) use conversions::{ImageConversion, image_conversion};
+pub(crate) use conversions::{ImageConversion, clamp_warning, image_conversion};
 pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
@@ -46,8 +47,8 @@ use utils::{Error, OptionExt, Result, internal_error};
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<Vec<Error>> {
     let mut value_conversions = SharedConversions::default();
     convert_subtypes(graph, &mut value_conversions)?;
-    place_mip_chains(graph)?;
-    let warnings = convert_encodings(graph)?;
+    let mut warnings = place_mip_chains(graph)?;
+    warnings.extend(convert_encodings(graph)?);
     convert_uniform_fields(graph, &mut value_conversions)?;
     Ok(warnings)
 }
@@ -155,7 +156,7 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<Vec<Error>> {
                     None => pending_conversion_of(graph, &mut known, *pin)?,
                 };
                 if let Some(conversion) = conversion {
-                    warnings.extend(clamp_warning(graph, &mut known, node, *pin, &conversion)?);
+                    warnings.extend(conversion.clamp_warning(graph, node, pin.name()));
                     pending.push((pin_index, conversion));
                 }
             }
@@ -233,33 +234,26 @@ mod tests {
     use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
     use crate::pin::{InputPinView, IntoOutputPin};
     use crate::test_utils::codegen_blocking;
+    use runtime::NodeId;
     use runtime::operations::UpdateRate;
     use runtime::operations::prelude::Operand;
     use runtime::operations::prelude::{
         DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,
     };
     use slots::{
-        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ColorAccepts,
-        ColorRange, ColorSpace, ColorWidth, FloatWidth, InRange, InputSlot, InputSlotContract,
-        Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part, Produces, SimpleType,
-        SlotId,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BoundTypes, BundleContract, ClampReason,
+        ColorAccepts, ColorRange, ColorSpace, ColorStorage, FloatWidth, InputSlot,
+        InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract, Part,
+        Produces, SimpleType, SlotId,
     };
-    use slots::{Accepts, Encoding, SlotType, TypeKind};
+    use slots::{Accepts, BoundConversion, Encoding, RadianceUnit, SlotType, TypeKind};
 
     /// An image arriving in an encoding its reader accepts goes straight in;
     /// another gets a conversion, and the graph still codegens.
     #[test]
     fn a_conversion_is_inserted_only_on_a_mismatch() {
-        let linear_premultiplied = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::InRange,
-            },
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Premultiplied,
-        };
         for (arriving, converts) in [
-            (linear_premultiplied, false),
+            (linear_premultiplied(), false),
             (Encoding::SRGB_U8_STRAIGHT, true),
         ] {
             let mut graph = IrGraph::new();
@@ -293,14 +287,7 @@ mod tests {
     /// two sRGB images, only the one read as linear light is converted.
     #[test]
     fn a_bundle_input_converts_each_part_as_it_accepts() {
-        let linear_premultiplied = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::InRange,
-            },
-            space: ColorSpace::LinearSrgb,
-            alpha: AlphaEncoding::Premultiplied,
-        };
+        let linear_premultiplied = linear_premultiplied();
         let image_member = |id: &str, accepted: Encoding| {
             InputSlotContract::new(
                 SlotId::new(id).unwrap(),
@@ -380,10 +367,7 @@ mod tests {
 
     fn linear_premultiplied() -> Encoding {
         Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::InRange,
-            },
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
             space: ColorSpace::LinearSrgb,
             alpha: AlphaEncoding::Premultiplied,
         }
@@ -429,9 +413,15 @@ mod tests {
         assert_eq!(image_conversions(&graph), 1, "only the first is converted");
     }
 
-    /// The warnings of a graph feeding an image in `arriving` to a call
-    /// whose input accepts `accepts`.
-    fn warnings_reading(arriving: Encoding, accepts: Accepts) -> Vec<utils::Error> {
+    /// The UiNode placing the call `converted_reading` builds.
+    fn reader() -> NodeId {
+        NodeId::new(0, 1)
+    }
+
+    /// A graph feeding an image in `arriving` to a call, placed by `reader()`,
+    /// whose input accepts `accepts`, its conversions inserted, and their
+    /// warnings.
+    fn converted_reading(arriving: Encoding, accepts: Accepts) -> (IrGraph, Vec<utils::Error>) {
         let interface = Interface {
             inputs: vec![InputSlot::new(InputSlotContract::new(
                 SlotId::new("image").unwrap(),
@@ -463,10 +453,16 @@ mod tests {
             UpdateRate::EveryFrame,
         )
         .unwrap();
+        call.placed_by = Some(reader());
         call.input_pin("image").unwrap().connect(image).unwrap();
         let call = graph.add_node(call).output_pin().unwrap();
         graph.set_output(call);
-        insert_conversions(&mut graph).unwrap()
+        let warnings = insert_conversions(&mut graph).unwrap();
+        (graph, warnings)
+    }
+
+    fn warnings_reading(arriving: Encoding, accepts: Accepts) -> Vec<utils::Error> {
+        converted_reading(arriving, accepts).1
     }
 
     fn srgb_straight(width: NormalizedWidth, range: AcceptedRange) -> Accepts {
@@ -485,23 +481,23 @@ mod tests {
     #[test]
     fn only_a_clamp_by_storage_alone_warns() {
         let overshoot = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            },
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
             space: ColorSpace::Srgb,
             alpha: AlphaEncoding::Straight,
         };
         let in_8_bits = |range| srgb_straight(NormalizedWidth::U8, range);
+        let warnings = warnings_reading(overshoot, in_8_bits(AcceptedRange::Overshoot));
+        assert_eq!(warnings.len(), 1);
         assert_eq!(
-            warnings_reading(overshoot, in_8_bits(AcceptedRange::Overshoot)).len(),
-            1
+            warnings[0].find::<NodeId>(),
+            Some(&reader()),
+            "at its reader"
         );
         assert_eq!(
             warnings_reading(overshoot, Accepts::only(Encoding::SRGB_U8_STRAIGHT)).len(),
             1
         );
-        for why in [InRange::Required, InRange::Display] {
+        for why in [ClampReason::Required, ClampReason::Display] {
             let reader = in_8_bits(AcceptedRange::InRange(why));
             assert!(warnings_reading(overshoot, reader).is_empty());
         }
@@ -509,6 +505,40 @@ mod tests {
         assert!(warnings_reading(overshoot, floats).is_empty());
         let in_range = Encoding::SRGB_U8_STRAIGHT;
         assert!(warnings_reading(in_range, in_8_bits(AcceptedRange::Overshoot)).is_empty());
+    }
+
+    /// Light read where display colours are is tonemapped into [0, 1], not
+    /// clamped, so loses nothing worth a warning; a display colour gets no
+    /// reading.
+    #[test]
+    fn light_into_a_display_colour_is_tonemapped() {
+        let light = Encoding::Radiance {
+            width: FloatWidth::F16,
+            unit: RadianceUnit::Relative,
+            alpha: AlphaEncoding::Straight,
+        };
+        let floats = srgb_straight(NormalizedWidth::F16, AcceptedRange::Overshoot);
+        let (graph, warnings) = converted_reading(light, floats.clone());
+        assert!(warnings.is_empty());
+        let conversion = graph
+            .nodes
+            .iter()
+            .find_map(|node| match node {
+                IrNode::ConvertImage(conversion) => Some(conversion),
+                _ => None,
+            })
+            .expect("light is converted");
+        assert_eq!(conversion.reading, BoundConversion::tonemap().reading);
+        let overshoot = Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
+        };
+        let (graph, _) = converted_reading(overshoot, floats);
+        assert!(graph.nodes.iter().all(|node| match node {
+            IrNode::ConvertImage(conversion) => conversion.reading.kind.is_none(),
+            _ => true,
+        }));
     }
 
     /// A callee's output declared the same as an input is what that input

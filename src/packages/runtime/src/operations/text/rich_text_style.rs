@@ -23,7 +23,7 @@ impl RichTextStyle {
         Ok(Self {
             font_size: font_size.0 as f32,
             font_unit: ctx.resolve_enum(font_unit)?,
-            color: [color.r, color.g, color.b, color.a],
+            color: color.channels(),
         })
     }
 

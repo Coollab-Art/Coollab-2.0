@@ -1,9 +1,7 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{
-    BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, REFERENCE_WHITE_IN_NITS, TimeEncoding,
-};
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, TimeEncoding};
 use std::collections::BTreeMap;
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -174,13 +172,13 @@ fn write_ubo_bytes(
         }
         (
             Encoding::Color {
-                width: ColorWidth::Float { width: F32, range },
+                storage: ColorStorage::Float { width: F32, range },
                 ..
             },
             ValueRef::Color(color),
         ) => {
             let written =
-                straight_color_written(color_channels(color), encoding, &ColorValue::ENCODING)
+                channels_as_field_holds(color.channels(), encoding, &ColorValue::ENCODING)
                     .ok_or_else(mismatch)?;
             // Clamped into the range the field holds, as the compiler narrows
             // an image's overshoot (`ColorRange`).
@@ -196,17 +194,11 @@ fn write_ubo_bytes(
             },
             ValueRef::Radiance(light),
         ) => {
-            let written = straight_color_written(
-                [light.r, light.g, light.b, light.a],
-                encoding,
-                &RadianceValue::ENCODING,
-            )
-            .ok_or_else(mismatch)?;
+            let written =
+                channels_as_field_holds(light.channels(), encoding, &RadianceValue::ENCODING)
+                    .ok_or_else(mismatch)?;
             let [red, green, blue, alpha] = written;
-            let scale = match unit {
-                RadianceUnit::Relative => 1.,
-                RadianceUnit::Nits => REFERENCE_WHITE_IN_NITS,
-            };
+            let scale = unit.reference_white();
             write_floats(
                 buffer,
                 [red * scale, green * scale, blue * scale, alpha].map(f64::from),
@@ -254,27 +246,22 @@ fn write_ubo_bytes(
     Ok(None)
 }
 
-/// A colour value's channels, straight as `held_in` holds them, as a field
-/// of `encoding` holds them: composited over black for a field without
-/// alpha, the one way a value loses its alpha (`leaf_conversion`, in the
-/// compiler). `None` for a field in another space or alpha.
-fn straight_color_written(
+/// `None` when `field` is in another space or alpha than `held_in`, which
+/// holds `straight`; a field without alpha gets them composited over black,
+/// the one way a value loses its alpha (`leaf_conversion`, in the compiler).
+fn channels_as_field_holds(
     straight: [f32; 4],
-    encoding: &Encoding,
+    field: &Encoding,
     held_in: &Encoding,
 ) -> Option<[f32; 4]> {
-    let space = encoding
+    let space = field
         .color_space()
         .filter(|space| Some(*space) == held_in.color_space())?;
-    match encoding.alpha() {
+    match field.alpha() {
         Some(AlphaEncoding::Opaque) => Some(AlphaRemoval::default().removed_from(straight, space)),
-        _ if encoding.has_same_space_and_alpha(held_in) => Some(straight),
+        _ if field.has_same_space_and_alpha(held_in) => Some(straight),
         _ => None,
     }
-}
-
-fn color_channels(color: &ColorValue) -> [f32; 4] {
-    [color.r, color.g, color.b, color.a]
 }
 
 fn write_floats<const N: usize>(buffer: &mut Vec<u8>, components: [f64; N]) {
@@ -416,10 +403,7 @@ mod tests {
     fn a_colour_without_alpha_is_written_composited_over_black() {
         let color = Value::Color(ColorValue::new(1., 0., 1., 0.5));
         let opaque = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F32,
-                range: ColorRange::Overshoot,
-            },
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
             space: ColorSpace::Srgb,
             alpha: AlphaEncoding::Opaque,
         };

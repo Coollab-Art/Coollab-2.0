@@ -9,7 +9,7 @@ use scene_format::SceneId;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
 use slots::{
-    Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorWidth, EditingSpec, Encoding,
+    Accepts, AlphaEncoding, ClockRole, ColorRange, ColorSpace, ColorStorage, EditingSpec, Encoding,
     FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, NormalizedWidth,
     OutputSlot, OutputSlotContract, Produces, Shape, SimpleType, SlotId, SlotPath, SlotType,
     TypeKind,
@@ -643,10 +643,7 @@ pub(crate) fn image_working_encoding(simple: &SimpleType) -> Result<Encoding> {
             kind,
             ColorSpace::LinearSrgb,
             alpha,
-            ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            },
+            ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
         ),
         TypeKind::Normalized => Ok(Encoding::Normalized(NormalizedWidth::F16)),
         TypeKind::Number => Ok(Encoding::Number(FloatWidth::F16)),

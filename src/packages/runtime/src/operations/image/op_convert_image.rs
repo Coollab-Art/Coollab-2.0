@@ -1,6 +1,6 @@
 use crate::prelude::*;
-use slots::BoundReading;
 use slots::prelude::ImageEncodingValue;
+use slots::{Accepts, BoundReading};
 
 /// `image` in the `target` encoding and, `fitted`, at its size, placed and
 /// filtered as it says: itself when it already is both
@@ -14,7 +14,7 @@ pub struct OpConvertImage {
     pub image: InputPin<DtyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader
-    /// accepts. Only when not `fitted`, and reading nothing.
+    /// accepts. Only when not `fitted`, and reading nothing at runtime.
     pub also_accepted: Vec<Encoding>,
     /// How an image with alpha loses it, for a `target` without.
     pub alpha_removal: AlphaRemoval,
@@ -34,12 +34,13 @@ impl Execute for OpConvertImage {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let image = ctx.resolve(&self.image)?;
         let ImageEncodingValue(target) = ctx.resolve(&self.target)?;
+        let target = target_of_its_kind(image.encoding(), target, &self.also_accepted);
         let key = ctx.output_key(0);
         let fitted = match &self.fitted {
             Some(fitted) => Some((ctx.resolve(&fitted.target_size)?.0, fitted.behaviour)),
             None => None,
         };
-        let reading = TexelReading::new(&self.reading, image.encoding())?;
+        let reading = TexelReading::new(&self.reading, image.encoding(), &target)?;
         let converted = if reading != TexelReading::default() {
             image.read_as(
                 &target,
@@ -78,6 +79,24 @@ impl Execute for OpConvertImage {
         };
         Ok(ExecuteOutcome::Ready(vec![Data::Image(converted)]))
     }
+}
+
+/// `target`, or the best of `target` and `also_accepted` of the kind of an
+/// image `encoded` so, when `target` is a colour of the other kind: the
+/// compiler, which knew neither kind, merged both kinds' encodings, and a
+/// display colour must not be made light, which a display tonemaps.
+pub(crate) fn target_of_its_kind(
+    encoded: &Encoding,
+    target: Encoding,
+    also_accepted: &[Encoding],
+) -> Encoding {
+    if target.kind() == encoded.kind() || also_accepted.is_empty() {
+        return target;
+    }
+    let candidates: Vec<Encoding> = std::iter::once(target)
+        .chain(also_accepted.iter().copied())
+        .collect();
+    Accepts::best_target_of_its_kind(&candidates, encoded).unwrap_or(target)
 }
 
 impl OpTraits for OpConvertImage {

@@ -117,10 +117,10 @@ fn light_editor(ui: &mut Ui, light: &mut RadianceValue) -> bool {
     } else {
         (0., 1.)
     };
-    let mut hue = [light.r / scale, light.g / scale, light.b / scale, light.a];
+    let mut tint = [light.r / scale, light.g / scale, light.b / scale, light.a];
     ui.horizontal(|ui| {
         let (picked, picker_ended) =
-            color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut hue));
+            color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut tint));
         let dragged = ui.add(
             egui::DragValue::new(&mut stops)
                 .speed(0.05)
@@ -128,7 +128,7 @@ fn light_editor(ui: &mut Ui, light: &mut RadianceValue) -> bool {
         );
         if picked.changed() || dragged.changed() {
             let intensity = stops.exp2();
-            let [r, g, b, a] = hue;
+            let [r, g, b, a] = tint;
             *light = RadianceValue::new(r * intensity, g * intensity, b * intensity, a);
         }
         picker_ended || dragged.drag_stopped() || dragged.lost_focus()

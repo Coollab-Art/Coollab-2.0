@@ -559,11 +559,7 @@ impl DtnCall {
     /// `error`, of its callee, as the error of the UiNode that placed the call:
     /// what a UI points at.
     fn at_node(&self, error: Error) -> Error {
-        let error = error.context(format!("the node '{}'", self.label));
-        match self.placed_by {
-            Some(node) => error.attach(node),
-            None => error,
-        }
+        self.attach_to_placing_node(error.context(format!("the node '{}'", self.label)))
     }
 
     /// `module`'s entry reads each parameter as the argument part at its

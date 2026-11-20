@@ -34,4 +34,8 @@ impl RadianceValue {
     pub const fn new(r: f32, g: f32, b: f32, a: f32) -> Self {
         Self { r, g, b, a }
     }
+
+    pub const fn channels(self) -> [f32; 4] {
+        [self.r, self.g, self.b, self.a]
+    }
 }

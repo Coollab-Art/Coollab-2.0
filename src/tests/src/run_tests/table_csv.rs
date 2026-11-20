@@ -65,7 +65,7 @@ fn cell_text(value: &Value, encoding: &Encoding) -> Result<String> {
         Value::Bool(bool) => bool_cell_text(bool.0).to_owned(),
         Value::Text(text) => text.0.clone(),
         Value::Color(color) => {
-            let components = [color.r, color.g, color.b, color.a].map(f64::from);
+            let components = color.channels().map(f64::from);
             match csv_components(encoding) {
                 Some(names) => joined(&components[..names.len()]),
                 None => return Err(internal_error!("a colour column stored as {encoding:?}")),

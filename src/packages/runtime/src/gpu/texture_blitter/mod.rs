@@ -5,8 +5,8 @@
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use slots::{
     Affine, AlphaEncoding, AlphaRemoval, Backdrop, BoundFit, BoundReading, ColorRange, ColorSpace,
-    ColorToNumber, ColorWidth, DirectionStorage, Encoding, FloatWidth, KindStep,
-    NormalizedToNumber, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, Rounding,
+    ColorStorage, ColorToNumber, DirectionStorage, Encoding, FloatWidth, KindStep,
+    NormalizedToNumber, REFERENCE_WHITE_IN_NITS, RadianceToColor, RadianceUnit, Rounding, TypeKind,
     WireReading,
 };
 use utils::{ImageSize, Rect, Result, internal_error, unsupported_error};
@@ -96,10 +96,7 @@ impl TexelConversion {
         // A number read as a grey is a level of linear light, which the
         // reading copies from its first channel into the others.
         let grey_source = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F32,
-                range: ColorRange::Overshoot,
-            },
+            storage: ColorStorage::float(FloatWidth::F32, ColorRange::Overshoot),
             space: ColorSpace::LinearSrgb,
             alpha: AlphaEncoding::Opaque,
         };
@@ -108,7 +105,6 @@ impl TexelConversion {
             Some(
                 PixelKindStep::Luminance
                 | PixelKindStep::Average
-                | PixelKindStep::ClampUnit
                 | PixelKindStep::Tonemap
                 | PixelKindStep::Remap(_)
                 | PixelKindStep::Round(_),
@@ -162,7 +158,6 @@ pub enum PixelKindStep {
     Grey,
     Luminance,
     Average,
-    ClampUnit,
     Tonemap,
     Remap(Affine),
     Round(Rounding),
@@ -170,11 +165,10 @@ pub enum PixelKindStep {
 
 /// The name the shaders know each flag of a [`TexelReading`] by, the flag
 /// being the bit at its index: a kind step's, then a fit's.
-const READING_FLAGS: [&str; 12] = [
+const READING_FLAGS: [&str; 11] = [
     "READ_GREY",
     "READ_LUMINANCE",
     "READ_AVERAGE",
-    "READ_CLAMP_UNIT",
     "READ_TONEMAP",
     "READ_KIND_AFFINE",
     "READ_ROUND",
@@ -186,12 +180,12 @@ const READING_FLAGS: [&str; 12] = [
 ];
 
 impl TexelReading {
-    /// What an image encoded as `from` is read as, per pixel. Errs on a
-    /// kind step no image is converted by.
-    pub fn new(reading: &BoundReading, from: &Encoding) -> Result<Self> {
+    /// What an image encoded as `from` is read as, per pixel, into `to`.
+    /// Errs on a kind step no image is converted by.
+    pub fn new(reading: &BoundReading, from: &Encoding, to: &Encoding) -> Result<Self> {
         Ok(Self {
             kind: match &reading.kind {
-                Some(step) => pixel_kind_step(step, from)?,
+                Some(step) => pixel_kind_step(step, from, to)?,
                 None => None,
             },
             fit: reading.fit,
@@ -203,7 +197,6 @@ impl TexelReading {
             PixelKindStep::Grey => "READ_GREY",
             PixelKindStep::Luminance => "READ_LUMINANCE",
             PixelKindStep::Average => "READ_AVERAGE",
-            PixelKindStep::ClampUnit => "READ_CLAMP_UNIT",
             PixelKindStep::Tonemap => "READ_TONEMAP",
             PixelKindStep::Remap(_) => "READ_KIND_AFFINE",
             PixelKindStep::Round(Rounding::Round) => "READ_ROUND",
@@ -230,7 +223,6 @@ impl TexelReading {
                 PixelKindStep::Grey
                 | PixelKindStep::Luminance
                 | PixelKindStep::Average
-                | PixelKindStep::ClampUnit
                 | PixelKindStep::Tonemap
                 | PixelKindStep::Round(_),
             )
@@ -254,13 +246,18 @@ fn affine_params(affine: Affine) -> [f32; 4] {
     [affine.scale.0 as f32, affine.offset.0 as f32, 0., 0.]
 }
 
-/// What `step` does to each pixel of an image encoded as `from`: nothing
-/// where only its type changes (a display colour read as light is decoded
-/// by its encoding conversion), and nothing to an image clamped or
-/// tonemapped into [0, 1], its encoding showing it is there already. Errs on
-/// a step no image is converted by.
-fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindStep>> {
-    let is_in_range = from.is_in_range();
+/// What `step` does to each pixel of an image encoded as `from`, into `to`:
+/// nothing where only its type changes (a display colour read as light is
+/// decoded by its encoding conversion). Only light shown as a display colour
+/// is tonemapped: a display colour typed as light (an IR image pin) is
+/// clamped like any other, by the encoding conversion into `to`, in [0, 1]
+/// (`KindStep::yields_in_range`), as a clamp's reading is. Errs on a step no
+/// image is converted by.
+fn pixel_kind_step(
+    step: &KindStep,
+    from: &Encoding,
+    to: &Encoding,
+) -> Result<Option<PixelKindStep>> {
     Ok(match step {
         KindStep::Subtype => (!from.kind().is_color()).then_some(PixelKindStep::Grey),
         KindStep::ShaderStorage => {
@@ -273,11 +270,10 @@ fn pixel_kind_step(step: &KindStep, from: &Encoding) -> Result<Option<PixelKindS
             WireReading::NormalizedToNumber(NormalizedToNumber::Remap(range)) => {
                 Some(PixelKindStep::Remap(range.from_unit()))
             }
-            WireReading::RadianceToColor(RadianceToColor::Clamp) => {
-                (!is_in_range).then_some(PixelKindStep::ClampUnit)
-            }
+            WireReading::RadianceToColor(RadianceToColor::Clamp) => None,
             WireReading::RadianceToColor(RadianceToColor::Tonemap) => {
-                (!is_in_range).then_some(PixelKindStep::Tonemap)
+                (from.kind() == TypeKind::Radiance && to.kind() == TypeKind::Color)
+                    .then_some(PixelKindStep::Tonemap)
             }
             WireReading::ColorToNumber(ColorToNumber::Luminance) => Some(PixelKindStep::Luminance),
             WireReading::ColorToNumber(ColorToNumber::Average) => Some(PixelKindStep::Average),
@@ -311,21 +307,21 @@ pub(crate) struct TexelParams {
 /// once averaged (`TexelSteps::between`); plain numbers as they are. Its
 /// width is the formats'. A colour composited over its backdrop is too, its
 /// alpha set to 1 once there. Light is filtered relative to the reference
-/// white, with all it holds: an average, or a composite over a backdrop in
-/// range, of colours in [0, 1] stays there, and anything else is clamped
-/// after, if its target is in range.
+/// white, with all it holds. Its range is `from`'s: filtering colours in
+/// [0, 1] keeps them there; an overshoot is clamped afterwards if `to` is in
+/// range.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
     let keeps_alpha = to.has_alpha() || is_composited_into(from, to, alpha_removal);
     match to {
         Encoding::Color { .. } | Encoding::Radiance { .. } => Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F32,
-                range: if from.is_in_range() {
+            storage: ColorStorage::float(
+                FloatWidth::F32,
+                if from.is_in_range() {
                     ColorRange::InRange
                 } else {
                     ColorRange::Overshoot
                 },
-            },
+            ),
             space: ColorSpace::LinearSrgb,
             alpha: if keeps_alpha {
                 AlphaEncoding::Premultiplied
@@ -452,8 +448,8 @@ impl TexelSteps {
             ));
         }
         // An overshoot read where only [0, 1] is: clamped, in straight light.
-        let clamps = to.is_in_range() && !from.is_in_range();
-        let is_nits = |encoding: &Encoding| encoding.light_unit() == Some(RadianceUnit::Nits);
+        let clamps = from.is_clamped_into(to);
+        let is_nits = |encoding: &Encoding| encoding.radiance_unit() == Some(RadianceUnit::Nits);
         // Premultiplied colours are multiplied in their own space: one
         // changing space, or clamped, is unpremultiplied first, and
         // premultiplied after. Dropping an alpha keeps the straight colour.
@@ -768,7 +764,7 @@ mod tests {
 
     fn srgb_u8(alpha: AlphaEncoding) -> Encoding {
         Encoding::Color {
-            width: ColorWidth::U8,
+            storage: ColorStorage::U8,
             space: ColorSpace::Srgb,
             alpha,
         }
@@ -776,10 +772,7 @@ mod tests {
 
     fn linear_f16(alpha: AlphaEncoding) -> Encoding {
         Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::InRange,
-            },
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
             space: ColorSpace::LinearSrgb,
             alpha,
         }
@@ -797,13 +790,10 @@ mod tests {
     /// a premultiplied one unpremultiplied around it. Nothing clamps what is
     /// in range already.
     #[test]
-    fn an_overshoot_is_clamped_into_an_encoding_in_range() {
+    fn an_overshoot_into_an_encoding_in_range_gets_a_clamp_step() {
         let premultiplied = AlphaEncoding::Premultiplied;
         let overshoot = Encoding::Color {
-            width: ColorWidth::Float {
-                width: FloatWidth::F16,
-                range: ColorRange::Overshoot,
-            },
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
             space: ColorSpace::LinearSrgb,
             alpha: premultiplied,
         };
@@ -839,27 +829,35 @@ mod tests {
         assert!(resampled.per_texel.from_nits && resampled.after_filtering.to_nits);
     }
 
-    /// Light is tonemapped into a display colour, which an image in range
-    /// already is not.
+    /// Light shown as a display colour is tonemapped; a display colour,
+    /// even overshooting, is not, nor light kept as light.
     #[test]
-    fn only_what_may_overshoot_is_tonemapped() {
+    fn only_light_into_a_display_colour_is_tonemapped() {
         let tonemap = KindStep::Reading(WireReading::RadianceToColor(RadianceToColor::Tonemap));
-        let reading = |from: &Encoding| {
+        let reading = |from: &Encoding, to: &Encoding| {
             TexelReading::new(
                 &BoundReading {
                     kind: Some(tonemap),
                     fit: None,
                 },
                 from,
+                to,
             )
             .unwrap()
             .kind
         };
-        assert_eq!(
-            reading(&light(RadianceUnit::Relative, AlphaEncoding::Straight)),
-            Some(PixelKindStep::Tonemap)
-        );
-        assert_eq!(reading(&Encoding::SRGB_U8_STRAIGHT), None);
+        let straight = AlphaEncoding::Straight;
+        let light = light(RadianceUnit::Relative, straight);
+        let display = srgb_u8(straight);
+        assert_eq!(reading(&light, &display), Some(PixelKindStep::Tonemap));
+        assert_eq!(reading(&light, &light), None);
+        let overshoot = Encoding::Color {
+            storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+            space: ColorSpace::LinearSrgb,
+            alpha: straight,
+        };
+        assert_eq!(reading(&overshoot, &display), None);
+        assert_eq!(reading(&Encoding::SRGB_U8_STRAIGHT, &display), None);
     }
 
     const OVER_BLACK: AlphaRemoval = AlphaRemoval::CompositeOver(Backdrop::BLACK);

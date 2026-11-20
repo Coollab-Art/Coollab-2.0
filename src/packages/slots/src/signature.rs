@@ -820,7 +820,7 @@ impl Signature {
             Produces::Color(ColorProduces {
                 space,
                 alpha,
-                width,
+                storage,
             }) => {
                 if !kind.is_color() {
                     return Err(user_error!("a {kind:?} produces no colour parts"));
@@ -832,7 +832,7 @@ impl Signature {
                     [
                         produced_slot(space),
                         produced_slot(alpha),
-                        produced_slot(width),
+                        produced_slot(storage),
                     ]
                     .into_iter()
                     .flatten(),
@@ -1084,7 +1084,7 @@ fn verify_domain(slot_type: &SlotType, domain: Option<&Domain>) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{
-        AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorSpace, ColorWidth, ElementRole,
+        AcceptedRange, BoolWidth, ClockRole, ColorAccepts, ColorSpace, ColorStorage, ElementRole,
         FloatWidth, IntWidth, NormalizedWidth,
     };
 
@@ -1140,11 +1140,7 @@ mod tests {
 
     fn image_output(name: &str) -> OutputSlotContract {
         let encoding = Encoding::SRGB_U8_STRAIGHT;
-        OutputSlotContract::new(
-            id(name),
-            SimpleType::image(TypeKind::Color).with_alpha(),
-            Produces::Fixed(encoding),
-        )
+        OutputSlotContract::new(id(name), SimpleType::COLOR_IMAGE, Produces::Fixed(encoding))
     }
 
     fn signature(inputs: Vec<InputSlotContract>) -> Signature {
@@ -1191,7 +1187,7 @@ mod tests {
             id("tint"),
             slot_type,
             Accepts::only(Encoding::Color {
-                width: ColorWidth::U8,
+                storage: ColorStorage::U8,
                 space: ColorSpace::Srgb,
                 alpha,
             }),

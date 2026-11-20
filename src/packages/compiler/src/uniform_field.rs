@@ -9,7 +9,7 @@
 
 use runtime::operations::prelude::DataType;
 use slots::{
-    BoolWidth, ColorWidth, Encoding, FloatWidth, IntWidth, Shape, SimpleType, SlotType,
+    BoolWidth, ColorStorage, Encoding, FloatWidth, IntWidth, Shape, SimpleType, SlotType,
     TimeEncoding, TypeKind,
 };
 use utils::{Result, unsupported_error};
@@ -32,7 +32,7 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
         Encoding::Vector4(F32)
         | Encoding::Radiance { width: F32, .. }
         | Encoding::Color {
-            width: ColorWidth::Float { width: F32, .. },
+            storage: ColorStorage::Float { width: F32, .. },
             ..
         } => "vec4",
         Encoding::IntVector2(I32) => "ivec2",

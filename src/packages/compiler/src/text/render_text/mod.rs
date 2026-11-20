@@ -12,16 +12,13 @@ use runtime::operations::wgpu;
 use runtime::texture_format_of;
 use slots::InheritedRole;
 use slots::prelude::ColorValue;
-use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorWidth, Encoding, FloatWidth};
+use slots::{Accepts, AlphaEncoding, ColorRange, ColorSpace, ColorStorage, Encoding, FloatWidth};
 use utils::Result;
 
 /// Linear and premultiplied, so glyphs blend as light does, edges included.
-/// In range: a glyph's colour is a display colour, blended over others.
+/// In range: the vertex shader clamps a glyph's colour into [0, 1].
 const COLOR_ENCODING: Encoding = Encoding::Color {
-    width: ColorWidth::Float {
-        width: FloatWidth::F16,
-        range: ColorRange::InRange,
-    },
+    storage: ColorStorage::float(FloatWidth::F16, ColorRange::InRange),
     space: ColorSpace::LinearSrgb,
     alpha: AlphaEncoding::Premultiplied,
 };

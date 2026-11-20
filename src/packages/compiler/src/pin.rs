@@ -241,25 +241,26 @@ fn connect_checked<K: PinKind>(
 /// Whether a producer of `produced` may be connected to a pin of
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`), a
 /// single value of a subtype, which `insert_conversions` converts
-/// (`is_subtype_conversion`), or an image whose kind is erased
-/// (`is_erased_image_into`). The compiler's half of `slots::plug`: what it
+/// (`is_subtype_conversion`), or an IR image pin into an image of a colour
+/// kind (`is_ir_image_into_color_image`). The compiler's half of
+/// `slots::plug`: what it
 /// connects without a conversion DataNode spelled out, an
 /// `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
-        || is_erased_image_into(produced, expected)
+        || is_ir_image_into_color_image(produced, expected)
 }
 
-/// Whether `produced` is an image typed only as one (`DataType::IMAGE`, an
-/// IR image pin, whose colour kind is erased) going into an image of a
+/// Whether `produced` is an IR image pin (`DataType::IMAGE`, typed light,
+/// the widest colour kind, whatever it holds) going into an image of a
 /// colour kind: its encoding says what it holds, and `insert_conversions`
-/// converts it into what its reader accepts. Light wired into a display
-/// colour by the user is shown through a wire's reading before it gets
-/// here (`slots::plug`).
+/// converts it into what its reader accepts, light into a display colour
+/// through the tonemap. Light wired into a display colour by the user is
+/// shown through a wire's reading before it gets here (`slots::plug`).
 // TODO(Color) each DataNode declaring the kind of the image it outputs
 // would make this needless (`271-Color and Radiance.md`).
-fn is_erased_image_into(produced: &DataType, expected: &DataType) -> bool {
+fn is_ir_image_into_color_image(produced: &DataType, expected: &DataType) -> bool {
     let Some(SlotType::Simple(expected_image)) = expected.as_slot() else {
         return false;
     };
@@ -587,20 +588,20 @@ mod tests {
         assert!(mismatching.connect(producer).is_err());
     }
 
-    /// A display colour image is light, so it plugs into an image typed only
-    /// as one; that one, its kind erased, connects into an image of display
-    /// colours, its encoding saying what it holds; an image of vectors does
-    /// not.
+    /// A display colour image is light, so it plugs into an IR image pin
+    /// (`DataType::IMAGE`, typed light); that one connects into an image of
+    /// display colours, its encoding saying what it holds; an image of
+    /// vectors does not.
     #[test]
-    fn an_image_plugs_into_one_of_its_kind_or_whose_kind_is_erased() {
-        use slots::{SimpleType, SlotType, TypeKind};
+    fn a_colour_image_plugs_into_an_ir_image_pin_and_back_but_not_vectors() {
+        use slots::TypeKind;
         let image_of =
             |kind| DataType::Slot(SlotType::Simple(SimpleType::image(kind).with_alpha()));
         let address = OutputPinAddress::new(NodeIndex(0));
 
-        let mut light_pin = InputPin::new_typed("a", DataType::IMAGE);
+        let mut ir_image_pin = InputPin::new_typed("a", DataType::IMAGE);
         assert!(
-            light_pin
+            ir_image_pin
                 .connect(OutputPin::new_typed(address, image_of(TypeKind::Color)))
                 .is_ok()
         );

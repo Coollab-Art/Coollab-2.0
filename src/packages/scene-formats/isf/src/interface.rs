@@ -12,7 +12,7 @@ use slots::{
     AcceptedRange, Accepts, AlphaEncoding, AlphaRemoval, Archetype, ArchetypePart, BoolWidth,
     ColorAccepts, ColorSpace, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, Interface, NormalizedWidth, OptionId, OutputSlot, OutputSlotContract, Part,
-    Produces, Role, Shape, SimpleType, SlotId, TypeKind,
+    Produces, Role, Shape, SimpleType, SlotId,
 };
 use std::collections::HashSet;
 use utils::{OptionExt, Result, ResultExt, internal_error};
@@ -149,9 +149,9 @@ fn input_slot(
         // A display colour: light wired in is shown first, tonemapped by
         // default.
         // TODO(Color) a filter's output follows its first image input, light
-        // staying light (step 13b of the slots plan).
+        // staying light.
         isf::InputType::Image {} => (
-            SimpleType::image(TypeKind::Color).with_alpha(),
+            SimpleType::COLOR_IMAGE,
             image_accepts(),
             None,
             EditingSpec::default(),
@@ -215,7 +215,7 @@ mod tests {
     use super::*;
     use crate::compile::ParsedStages;
     use crate::parse_isf;
-    use slots::SlotType;
+    use slots::ColorStorage;
     use slots::{Archetype, ClockRole};
 
     fn interface(inputs: &str) -> (Interface, Vec<String>) {
@@ -314,23 +314,28 @@ mod tests {
         );
     }
 
-    /// The output is what the last pass renders into: 8-bit unless it asks
-    /// for floats.
+    /// The output is a display colour the last pass renders: in 8 bits unless
+    /// it asks for floats, which keep an overshoot.
     #[test]
-    fn the_output_is_an_sdr_image_unless_the_last_pass_renders_floats() {
-        let output_type = |passes: &str| {
+    fn the_output_overshoots_only_when_the_last_pass_renders_floats() {
+        let output = |passes: &str| {
             let source = format!(
                 r#"/*{{ "PASSES": [{passes}] }}*/ void main() {{ gl_FragColor = vec4(0.0); }}"#
             );
             let (interface, _) = interface_of_source(&source);
-            interface.outputs[0].contract.slot_type()
+            let output = interface.outputs[0].contract.simple().unwrap().clone();
+            let Produces::Fixed(encoding) = output.produces else {
+                panic!("an ISF's output encoding is fixed");
+            };
+            (output.slot_type, encoding)
         };
-        assert_eq!(output_type("{}").single_kind(), None);
-        assert_ne!(output_type("{}"), SlotType::IMAGE);
-        assert_eq!(
-            output_type(r#"{ "TARGET": "a" }, { "FLOAT": true }"#),
-            SlotType::IMAGE
-        );
+        let color_image = SimpleType::COLOR_IMAGE;
+        let (eight_bits, eight_bits_encoding) = output("{}");
+        assert_eq!(eight_bits, color_image);
+        assert_eq!(eight_bits_encoding.color_storage(), Some(ColorStorage::U8));
+        let (floats, floats_encoding) = output(r#"{ "TARGET": "a" }, { "FLOAT": true }"#);
+        assert_eq!(floats, color_image);
+        assert!(!floats_encoding.is_in_range(), "a float pass overshoots");
     }
 
     #[test]

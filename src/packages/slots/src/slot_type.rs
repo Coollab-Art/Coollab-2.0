@@ -732,6 +732,8 @@ impl SimpleType {
     /// What an image is when nothing says more: light with alpha, the widest
     /// colour kind, which every colour image is a subtype of.
     pub const IMAGE: SimpleType = SimpleType::image(TypeKind::Radiance).with_alpha();
+    /// Display colours with alpha: what an ISF reads and shows.
+    pub const COLOR_IMAGE: SimpleType = SimpleType::image(TypeKind::Color).with_alpha();
 
     pub fn new(kind: TypeKind, shape: Shape, wrappers: Wrappers) -> Result<Self> {
         if wrappers.maybe_infinite && !kind.is_numeric() {
@@ -1086,8 +1088,9 @@ impl TypeKind {
 fn superkinds(kind: TypeKind) -> &'static [TypeKind] {
     match kind {
         TypeKind::Integer => &[TypeKind::Number],
-        // `Normalized` into `Number` has two readings (as is, remapped), so
-        // its grey is a step of its own.
+        // `Normalized` is no subkind of `Number` (two readings: as is,
+        // remapped), so it lists `Color` itself rather than reaching it
+        // through `Number`.
         TypeKind::Normalized | TypeKind::Number => &[TypeKind::Color],
         TypeKind::Color => &[TypeKind::Radiance],
         TypeKind::Text => &[TypeKind::RichText],
