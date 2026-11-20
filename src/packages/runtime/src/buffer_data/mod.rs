@@ -247,7 +247,7 @@ pub fn buffer_element_size_in_bytes(encoding: &Encoding) -> Result<u64> {
 }
 
 /// The typed array behind a `BufferData`, seen as bytes: a `Vec<T>` of the
-/// element type its tag names, so the bytes are aligned for it.
+/// element type its buffer's encoding names, so the bytes are aligned for it.
 trait ElementBytes: Send + Sync {
     fn bytes(&self) -> &[u8];
     /// How many elements, not bytes.
@@ -414,7 +414,7 @@ impl BufferData {
     /// Its first `count` elements, all of them when it has fewer, as a
     /// buffer of `key`: on the CPU a copy of them, on the GPU the same
     /// buffer, bound over a shorter range.
-    pub fn first(&self, key: Key, count: usize) -> Result<BufferData> {
+    pub fn first_elements(&self, key: Key, count: usize) -> Result<BufferData> {
         let count = count.min(self.len());
         let content = match &self.content {
             BufferContent::Cpu(elements) => {
@@ -427,7 +427,7 @@ impl BufferData {
                     })?;
                 BufferContent::Cpu(elements_from_bytes(&self.encoding, bytes)?)
             }
-            BufferContent::Text(texts) => BufferContent::Text(Arc::new(texts.first(count))),
+            BufferContent::Text(texts) => BufferContent::Text(Arc::new(texts.first_texts(count))),
             BufferContent::Gpu { buffer, .. } => BufferContent::Gpu {
                 buffer: buffer.clone(),
                 size_in_bytes: count as u64 * buffer_element_size_in_bytes(&self.encoding)?,
@@ -686,16 +686,16 @@ mod tests {
     #[test]
     fn its_first_elements_are_kept_in_order() {
         let numbers = BufferData::from_cpu(Key::of(&0u8), vec![1.0f32, 2.0, 3.0]);
-        let first = numbers.first(Key::of(&1u8), 2).unwrap();
+        let first = numbers.first_elements(Key::of(&1u8), 2).unwrap();
         assert_eq!(first.elements::<f32>().unwrap(), [1.0, 2.0]);
-        assert_eq!(numbers.first(Key::of(&2u8), 7).unwrap().len(), 3);
+        assert_eq!(numbers.first_elements(Key::of(&2u8), 7).unwrap().len(), 3);
         let mut texts = TextColumnBuilder::new();
         for text in ["un", "deux", "trois"] {
             texts.push(text);
         }
         let texts = BufferData::from_texts(Key::of(&3u8), texts.build());
         let first: Vec<_> = texts
-            .first(Key::of(&4u8), 2)
+            .first_elements(Key::of(&4u8), 2)
             .unwrap()
             .texts()
             .unwrap()
@@ -703,7 +703,7 @@ mod tests {
             .map(str::to_owned)
             .collect();
         assert_eq!(first, ["un", "deux"]);
-        assert!(texts.first(Key::of(&5u8), 0).unwrap().is_empty());
+        assert!(texts.first_elements(Key::of(&5u8), 0).unwrap().is_empty());
     }
 
     #[test]

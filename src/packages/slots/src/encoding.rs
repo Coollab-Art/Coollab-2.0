@@ -161,7 +161,7 @@ pub enum ColorSpace {
 impl ColorSpace {
     /// A channel of this space in linear light, as `texel_conversion.wgsl`
     /// decodes it.
-    pub fn decoded(self, channel: f32) -> f32 {
+    pub fn channel_to_linear(self, channel: f32) -> f32 {
         match self {
             ColorSpace::Srgb if channel <= 0.04045 => channel / 12.92,
             ColorSpace::Srgb => ((channel + 0.055) / 1.055).powf(2.4),
@@ -171,7 +171,7 @@ impl ColorSpace {
 
     /// A channel in linear light encoded in this space, as
     /// `texel_conversion.wgsl` encodes it.
-    pub fn encoded(self, linear: f32) -> f32 {
+    pub fn channel_from_linear(self, linear: f32) -> f32 {
         match self {
             ColorSpace::Srgb if linear <= 0.0031308 => linear * 12.92,
             ColorSpace::Srgb => 1.055 * linear.powf(1. / 2.4) - 0.055,
@@ -224,7 +224,8 @@ impl AlphaRemoval {
     pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4], space: ColorSpace) -> [f32; 4] {
         match self {
             AlphaRemoval::CompositeOverBlack => {
-                let composited = |channel| space.encoded(space.decoded(channel) * alpha);
+                let composited =
+                    |channel| space.channel_from_linear(space.channel_to_linear(channel) * alpha);
                 [composited(red), composited(green), composited(blue), 1.]
             }
             AlphaRemoval::Drop => [red, green, blue, 1.],
@@ -385,92 +386,84 @@ impl Encoding {
     }
 
     /// Whether `other` holds the same values in the same way but for its
-    /// width - and, for a direction, whether it is mapped: a copy between
-    /// them only rewrites each texel's number format.
-    pub fn differs_only_in_width(&self, other: &Encoding) -> bool {
-        match (self, other) {
-            (Encoding::Number(_), Encoding::Number(_))
-            | (Encoding::Integer(_), Encoding::Integer(_))
-            | (Encoding::Normalized(_), Encoding::Normalized(_))
-            | (Encoding::SignedNormalized(_), Encoding::SignedNormalized(_))
-            | (Encoding::Bool(_), Encoding::Bool(_))
-            | (Encoding::Event(_), Encoding::Event(_))
-            | (Encoding::Phase(_), Encoding::Phase(_))
-            | (Encoding::Direction2D(_), Encoding::Direction2D(_))
-            | (Encoding::Frequency(_), Encoding::Frequency(_))
-            | (Encoding::ImageSize(_), Encoding::ImageSize(_))
-            | (Encoding::Depth(_), Encoding::Depth(_))
-            | (Encoding::RelativeDepth(_), Encoding::RelativeDepth(_))
-            | (Encoding::Vector2(_), Encoding::Vector2(_))
-            | (Encoding::Vector3(_), Encoding::Vector3(_))
-            | (Encoding::Vector4(_), Encoding::Vector4(_))
-            | (Encoding::IntVector2(_), Encoding::IntVector2(_))
-            | (Encoding::IntVector3(_), Encoding::IntVector3(_))
-            | (Encoding::IntVector4(_), Encoding::IntVector4(_))
-            | (Encoding::Matrix3(_), Encoding::Matrix3(_))
-            | (Encoding::Matrix4(_), Encoding::Matrix4(_)) => true,
-            (
-                Encoding::SdrColor { space, alpha, .. } | Encoding::Color { space, alpha, .. },
-                Encoding::SdrColor {
-                    space: other_space,
-                    alpha: other_alpha,
-                    ..
-                }
-                | Encoding::Color {
-                    space: other_space,
-                    alpha: other_alpha,
-                    ..
-                },
-            ) => space == other_space && alpha == other_alpha,
-            (Encoding::Angle { unit, .. }, Encoding::Angle { unit: other, .. })
-            | (Encoding::Rotation2D { unit, .. }, Encoding::Rotation2D { unit: other, .. }) => {
-                unit == other
+    /// storage - its width and, for a direction, whether it is mapped: a copy
+    /// between them only rewrites each texel's number format.
+    pub fn differs_only_in_storage(&self, other: &Encoding) -> bool {
+        let (kind, other_kind) = (self.kind(), other.kind());
+        // An SDR colour and a colour of any range differ only in range.
+        if kind != other_kind && !(kind.is_color() && other_kind.is_color()) {
+            return false;
+        }
+        match *self {
+            Encoding::Number(_)
+            | Encoding::Integer(_)
+            | Encoding::Normalized(_)
+            | Encoding::SignedNormalized(_)
+            | Encoding::Bool(_)
+            | Encoding::Text
+            | Encoding::RichText
+            | Encoding::Path
+            | Encoding::Enum
+            | Encoding::Event(_)
+            | Encoding::Phase(_)
+            | Encoding::Direction2D(_)
+            | Encoding::Frequency(_)
+            | Encoding::ImageSize(_)
+            | Encoding::TimePoint(_)
+            | Encoding::Duration(_)
+            | Encoding::Date
+            | Encoding::Depth(_)
+            | Encoding::RelativeDepth(_)
+            | Encoding::ImageEncoding
+            | Encoding::Vector2(_)
+            | Encoding::Vector3(_)
+            | Encoding::Vector4(_)
+            | Encoding::IntVector2(_)
+            | Encoding::IntVector3(_)
+            | Encoding::IntVector4(_)
+            | Encoding::Matrix3(_)
+            | Encoding::Matrix4(_) => true,
+            Encoding::SdrColor { .. } | Encoding::Color { .. } => {
+                self.has_same_space_and_alpha(other)
             }
-            (Encoding::Length { unit, .. }, Encoding::Length { unit: other, .. })
-            | (Encoding::Position2D { unit, .. }, Encoding::Position2D { unit: other, .. })
-            | (
-                Encoding::Displacement2D { unit, .. },
-                Encoding::Displacement2D { unit: other, .. },
-            )
-            | (Encoding::Size2D { unit, .. }, Encoding::Size2D { unit: other, .. }) => {
-                unit == other
+            Encoding::Angle { unit, .. } => {
+                matches!(other, Encoding::Angle { unit: other, .. } if *other == unit)
             }
-            (
-                Encoding::Position3D { unit, space, .. },
-                Encoding::Position3D {
-                    unit: other_unit,
-                    space: other_space,
-                    ..
-                },
-            ) => unit == other_unit && space == other_space,
-            (
-                Encoding::Direction3D { space, .. },
-                Encoding::Direction3D {
-                    space: other_space, ..
-                },
-            ) => space == other_space,
-            (Encoding::TimePoint(_), Encoding::TimePoint(_))
-            | (Encoding::Duration(_), Encoding::Duration(_)) => true,
-            (Encoding::Text, Encoding::Text)
-            | (Encoding::RichText, Encoding::RichText)
-            | (Encoding::Path, Encoding::Path)
-            | (Encoding::Enum, Encoding::Enum)
-            | (Encoding::Date, Encoding::Date)
-            | (Encoding::ImageEncoding, Encoding::ImageEncoding) => true,
-            // Two kinds: no copy turns one into the other.
-            _ => false,
+            Encoding::Rotation2D { unit, .. } => {
+                matches!(other, Encoding::Rotation2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Length { unit, .. } => {
+                matches!(other, Encoding::Length { unit: other, .. } if *other == unit)
+            }
+            Encoding::Position2D { unit, .. } => {
+                matches!(other, Encoding::Position2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Displacement2D { unit, .. } => {
+                matches!(other, Encoding::Displacement2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Size2D { unit, .. } => {
+                matches!(other, Encoding::Size2D { unit: other, .. } if *other == unit)
+            }
+            Encoding::Position3D { unit, space, .. } => matches!(
+                other,
+                Encoding::Position3D { unit: other_unit, space: other_space, .. }
+                    if *other_unit == unit && *other_space == space
+            ),
+            Encoding::Direction3D { space, .. } => matches!(
+                other,
+                Encoding::Direction3D { space: other_space, .. } if *other_space == space
+            ),
         }
     }
 
-    /// Whether it stores integers without a sign, which only a slot whose
-    /// domain is at or above 0 may declare.
-    pub fn is_unsigned(&self) -> bool {
+    /// The width of its integer components, for an encoding of integers.
+    pub fn int_width(&self) -> Option<IntWidth> {
         match self {
             Encoding::Integer(width)
             | Encoding::ImageSize(width)
             | Encoding::IntVector2(width)
             | Encoding::IntVector3(width)
-            | Encoding::IntVector4(width) => width.is_unsigned(),
+            | Encoding::IntVector4(width) => Some(*width),
             Encoding::Number(_)
             | Encoding::Normalized(_)
             | Encoding::SignedNormalized(_)
@@ -503,8 +496,62 @@ impl Encoding {
             | Encoding::Vector3(_)
             | Encoding::Vector4(_)
             | Encoding::Matrix3(_)
-            | Encoding::Matrix4(_) => false,
+            | Encoding::Matrix4(_) => None,
         }
+    }
+
+    /// A colour's width, whatever its range.
+    pub fn color_width(&self) -> Option<NormalizedWidth> {
+        match self {
+            Encoding::SdrColor { width, .. } => Some(*width),
+            Encoding::Color { width, .. } => Some(match width {
+                FloatWidth::F16 => NormalizedWidth::F16,
+                FloatWidth::F32 => NormalizedWidth::F32,
+                FloatWidth::F64 => NormalizedWidth::F64,
+            }),
+            Encoding::Number(_)
+            | Encoding::Integer(_)
+            | Encoding::Normalized(_)
+            | Encoding::SignedNormalized(_)
+            | Encoding::Bool(_)
+            | Encoding::Text
+            | Encoding::RichText
+            | Encoding::Path
+            | Encoding::Enum
+            | Encoding::Event(_)
+            | Encoding::Angle { .. }
+            | Encoding::Phase(_)
+            | Encoding::Length { .. }
+            | Encoding::Position2D { .. }
+            | Encoding::Position3D { .. }
+            | Encoding::Displacement2D { .. }
+            | Encoding::Direction2D(_)
+            | Encoding::Direction3D { .. }
+            | Encoding::Rotation2D { .. }
+            | Encoding::Frequency(_)
+            | Encoding::Size2D { .. }
+            | Encoding::ImageSize(_)
+            | Encoding::TimePoint(_)
+            | Encoding::Duration(_)
+            | Encoding::Date
+            | Encoding::Depth(_)
+            | Encoding::RelativeDepth(_)
+            | Encoding::ImageEncoding
+            | Encoding::Vector2(_)
+            | Encoding::Vector3(_)
+            | Encoding::Vector4(_)
+            | Encoding::IntVector2(_)
+            | Encoding::IntVector3(_)
+            | Encoding::IntVector4(_)
+            | Encoding::Matrix3(_)
+            | Encoding::Matrix4(_) => None,
+        }
+    }
+
+    /// Whether it stores integers without a sign, which only a slot whose
+    /// domain is at or above 0 may declare.
+    pub fn is_unsigned(&self) -> bool {
+        self.int_width().is_some_and(IntWidth::is_unsigned)
     }
 
     /// Whether this encoding stores values of `kind`.
@@ -629,15 +676,15 @@ mod tests {
             DirectionStorage::Mapped(NormalizedWidth::U8),
             CoordinateSpace::Tangent,
         );
-        assert!(mapped.differs_only_in_width(&direction(
+        assert!(mapped.differs_only_in_storage(&direction(
             DirectionStorage::Float(FloatWidth::F16),
             CoordinateSpace::Tangent
         )));
-        assert!(!mapped.differs_only_in_width(&direction(
+        assert!(!mapped.differs_only_in_storage(&direction(
             DirectionStorage::Mapped(NormalizedWidth::U8),
             CoordinateSpace::World
         )));
-        assert!(!mapped.differs_only_in_width(&Encoding::Vector3(FloatWidth::F16)));
+        assert!(!mapped.differs_only_in_storage(&Encoding::Vector3(FloatWidth::F16)));
     }
 
     /// By default a colour shows over black what it would over anything,

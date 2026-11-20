@@ -9,9 +9,8 @@ use super::store::{StoredGraph, StoredNode};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
-use coollab_formats::ui_graph::reads_rows;
-use egui_noodle::{Graph, InPin, InputId, Wire};
-use slots::BoundTypes;
+use egui_noodle::{Graph, InPin, Wire};
+use slots::Placement;
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
 use utils::{Result, internal_error};
@@ -131,12 +130,12 @@ impl Document {
     /// The authored table `scene` read again, its rows edited: its columns
     /// change only with the scene, read whole again.
     fn project_table(&mut self, scene: SceneId) -> Result<()> {
-        let Some(table) = store::table_read(&self.loro, scene)? else {
+        let Some(table) = store::read_table(&self.loro, scene)? else {
             return Ok(()); // Gone: the scene's own change projects that.
         };
         self.note_table(scene, &table);
         if let Some(projected) = self.scenes.get_mut(&scene) {
-            projected.source = SceneSource::Table(table);
+            projected.source = SceneSource::AuthoredTable(table);
         }
         Ok(())
     }
@@ -159,7 +158,7 @@ impl Document {
 
     /// Brings the scenes in line with the Loro document read whole, changing
     /// only what differs so the graphs' revisions only move for a real
-    /// change. A scene read from a file whose source or assets changed is
+    /// change. A format scene whose source or assets changed is
     /// derived again, and the UiNodes placing it read their pins anew.
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
@@ -221,9 +220,9 @@ impl Document {
                 .is_some_and(|previous| previous.name != name);
             let source = match source {
                 SceneSource::Format(source) => SceneSource::Format(source),
-                SceneSource::Table(table) => {
+                SceneSource::AuthoredTable(table) => {
                     self.note_table(id, &table);
-                    SceneSource::Table(table)
+                    SceneSource::AuthoredTable(table)
                 }
                 SceneSource::Graph(graph) => {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
@@ -381,11 +380,8 @@ impl Document {
                         .map(|(node, shown)| {
                             let payload = &shown.payload;
                             let pin_values_and_split_pins = format!(
-                                "{:?} {:?} {:?} {:?}",
-                                payload.pin_values,
-                                payload.split_pins,
-                                payload.bound_types,
-                                payload.inputs_reading_rows
+                                "{:?} {:?} {:?}",
+                                payload.pin_values, payload.split_pins, payload.placement
                             );
                             let has_interface = payload.interface.is_some();
                             (
@@ -461,16 +457,15 @@ impl GraphSource {
         Ok(())
     }
 
-    /// [`Self::project_wires`], then each UiNode's generic inputs bound to
-    /// the types of what is wired into them, and the inputs reading rows
-    /// found, again until both settle: a wire from a member of a generic
-    /// output only shows once its UiNode is bound. Returns the UiNodes whose
-    /// wires or pins changed.
+    /// [`Self::project_wires`], then each UiNode's placement derived from
+    /// what is wired into it, again until both settle: a wire from a member
+    /// of a generic output only shows once its UiNode is bound. Returns the
+    /// UiNodes whose wires or pins changed.
     fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
         let mut touched = self.project_wires()?;
         // Each round settles at least one more UiNode down a chain.
         for _ in 0..=self.graph.nodes().count() {
-            let rebound = self.bind_inputs();
+            let rebound = self.project_bindings();
             if rebound.is_empty() {
                 return Ok(touched);
             }
@@ -482,70 +477,38 @@ impl GraphSource {
         ))
     }
 
-    /// Binds each UiNode's generic inputs to the types of the outputs wired
-    /// into them, and finds the inputs reading rows of the Table or the
-    /// column wired into them, producers first, so a chain of UiNodes keeping
-    /// "the same Table", or each applied to every row, carries its types
-    /// through, as the compile does (`coollab_formats::ui_graph`). One wired
-    /// nothing, or what it does not take, leaves its UiNode unbound, showing
-    /// the types it declares: the compile says why. Returns the UiNodes
-    /// whose bound types or inputs reading rows changed.
-    fn bind_inputs(&mut self) -> BTreeSet<NodeId> {
+    /// Each UiNode's placement (`Interface::placement`, which the compile
+    /// places it by) derived from the types of the outputs wired into it,
+    /// producers first, so a chain of UiNodes keeping "the same Table", or
+    /// each applied to every row, carries its types through. One that does
+    /// not place - a generic input wired nothing, or what it does not take -
+    /// is left unbound, showing the types it declares: the compile says why.
+    /// Returns the UiNodes whose placement changed.
+    fn project_bindings(&mut self) -> BTreeSet<NodeId> {
         let mut rebound = BTreeSet::new();
         for id in self.dependency_order() {
             let Some(node) = self.graph.node(id) else {
                 continue;
             };
-            let bound_types = match node.payload.interface.as_deref() {
-                Some(interface) if interface.is_generic() => interface
-                    .bind(|input| {
+            let placement = match node.payload.interface.as_deref() {
+                Some(interface) => interface
+                    .placement(|input| {
                         let input = input_id(input.as_str());
                         let source = self.graph.sources_of(InPin { node: id, input }).next()?;
                         let producer = &self.graph.node(source.node)?.payload;
                         Some(producer.output_pin(source.output)?.slot_type)
                     })
-                    .unwrap_or_default(),
-                Some(_) | None => BoundTypes::default(),
+                    .unwrap_or_else(|_| interface.unbound_placement()),
+                None => Placement::default(),
             };
-            let inputs_reading_rows = self.inputs_reading_rows(id, &bound_types);
             if let Some(node) = self.graph.node_mut(id)
-                && (node.payload.bound_types != bound_types
-                    || node.payload.inputs_reading_rows != inputs_reading_rows)
+                && node.payload.placement != placement
             {
-                node.payload.bound_types = bound_types;
-                node.payload.inputs_reading_rows = inputs_reading_rows;
+                node.payload.placement = placement;
                 rebound.insert(id);
             }
         }
         rebound
-    }
-
-    /// The inputs of the UiNode `id`, its generic ones bound to
-    /// `bound_types`, reading one row at a time of what is wired into them.
-    fn inputs_reading_rows(&self, id: NodeId, bound_types: &BoundTypes) -> BTreeSet<InputId> {
-        let Some(node) = self.graph.node(id) else {
-            return BTreeSet::new();
-        };
-        node.payload
-            .scene_inputs()
-            .filter_map(|slot| {
-                let contract = &slot.contract;
-                let input = input_id(contract.id.as_str());
-                let source = self.graph.sources_of(InPin { node: id, input }).next()?;
-                let wired = self
-                    .graph
-                    .node(source.node)?
-                    .payload
-                    .output_pin(source.output)?
-                    .slot_type;
-                let input_type = bound_types
-                    .type_of(&contract.id)
-                    .cloned()
-                    .unwrap_or_else(|| contract.slot_type());
-                reads_rows(&wired, &contract.id, &input_type, contract.role.as_ref())
-                    .then_some(input)
-            })
-            .collect()
     }
 
     /// Every UiNode, each after those wired into it; a cycle is cut where
@@ -558,11 +521,9 @@ impl GraphSource {
                 .or_default()
                 .push(wire.from.node);
         }
-        let mut order = Vec::new();
-        let mut visited = BTreeSet::new();
-        for (id, _) in self.graph.nodes() {
-            push_producers_first(id, &producers, &mut visited, &mut order);
-        }
+        let (order, _) = utils::producers_first(self.graph.nodes().map(|(id, _)| id), |id| {
+            producers.get(&id).cloned().unwrap_or_default()
+        });
         order
     }
 
@@ -604,20 +565,4 @@ impl GraphSource {
         }
         Ok(touched)
     }
-}
-
-/// Pushes `id` onto `order` after the UiNodes wired into it, each once.
-fn push_producers_first(
-    id: NodeId,
-    producers: &BTreeMap<NodeId, Vec<NodeId>>,
-    visited: &mut BTreeSet<NodeId>,
-    order: &mut Vec<NodeId>,
-) {
-    if !visited.insert(id) {
-        return;
-    }
-    for producer in producers.get(&id).into_iter().flatten() {
-        push_producers_first(*producer, producers, visited, order);
-    }
-    order.push(id);
 }

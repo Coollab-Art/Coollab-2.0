@@ -170,10 +170,10 @@ fn add_image_node(
     load_image.label = Some(label);
     load_image.content_hash = file.content_hash;
     load_image.path.connect(path_source);
-    let node = graph.add_node(load_image);
+    let image = graph.add_node(load_image);
     entries.push(SharedImageEntry {
         name: name.to_owned(),
-        producer: node,
+        producer: image,
         accepts: image_accepts(),
     });
 

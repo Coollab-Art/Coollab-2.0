@@ -1,5 +1,6 @@
 //! The compiler's entry points, and the signature check a gated container's
-//! body goes through.
+//! body goes through. A scene format hands out a graph and never compiles it
+//! (`258-Scenes Hand Out a Graph.md`).
 
 use crate::data_graph::{DataGraph, DataNode, ErasedDataNode};
 use crate::encodings::insert_conversions;
@@ -9,7 +10,7 @@ use runtime::operations::prelude::{
     DataType, DtyImage, DtyImageEncoding, InterpolationFilter, Module, ResizeBehaviour,
     ResizePlacement,
 };
-use slots::{InheritedRole, Role, Shape, SlotType};
+use slots::{InheritedRole, Shape, SlotType};
 use tasks::TaskContext;
 use utils::{Error, Result, internal_error, unsupported_error};
 
@@ -149,13 +150,13 @@ pub(crate) fn verify_signature(
         .collect();
     if actual_parameters != parameters {
         return Err(internal_error!(
-            "this container needs a body taking {parameters:?}, but the node it holds takes {actual_parameters:?}"
+            "this container needs a body taking {parameters:?}, but the DataNode it holds takes {actual_parameters:?}"
         ));
     }
     for pin in pins.iter().skip(parameters.len()) {
-        if !pin.role().is_some_and(Role::is_inherited) {
+        if !pin.is_inherited() {
             return Err(internal_error!(
-                "this container needs a body taking {parameters:?}, but the node it holds also takes '{}'",
+                "this container needs a body taking {parameters:?}, but the DataNode it holds also takes '{}'",
                 pin.name()
             ));
         }
@@ -182,7 +183,7 @@ mod tests {
     use crate::test_utils::compile_blocking;
     use runtime::operations::prelude::{DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
-    use slots::{Bundle, InheritedRole, Member, SlotId};
+    use slots::{Bundle, InheritedRole, Member, Role, SlotId};
     use utils::ImageSize;
 
     /// An image root of its own size is fitted to the render size its
@@ -199,7 +200,7 @@ mod tests {
                 .entry_function()
                 .operations
                 .iter()
-                .any(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.target_size.is_some()))
+                .any(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.fitted.is_some()))
         );
     }
 
@@ -222,7 +223,7 @@ mod tests {
         let fits = function
             .operations
             .iter()
-            .filter(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.target_size.is_some()))
+            .filter(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.fitted.is_some()))
             .count();
         assert_eq!(fits, 2);
     }

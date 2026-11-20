@@ -26,12 +26,13 @@
 //! input reads one row at a time, the inputs wired a single value give it
 //! to every row, and each output of the UiNode is a column, one value per
 //! row - a wire from it carries the column, which a next UiNode taking one
-//! value applies itself to in turn. Which inputs read rows is
-//! [`reads_rows`], which the editor asks to mark the wire.
+//! value applies itself to in turn. What is bound and which inputs read rows
+//! is the UiNode's `slots::Placement` (`Interface::placement`): the one rule
+//! its pins' types follow.
 
 use compiler::data_graph::{DataGraph, DataNode, DynOutputNode};
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnBundle, DtnBundleMember, DtnCall, DtnForEachRow};
+use compiler::ir::{DtnBundle, DtnBundleMember, DtnForEachRow};
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{
     BoundFunction, BoundSlots, plug_unwired_image_inputs_with,
@@ -40,7 +41,7 @@ use compiler::{
 use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::ColorValue;
-use slots::{BoundTypes, Bundle, Interface, Member, Role, SlotId, SlotPath, SlotType};
+use slots::{BoundTypes, Bundle, Interface, Member, Placement, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
 
@@ -121,7 +122,7 @@ pub fn build_data_graph(
                 .attach(node.authored_id),
             Err(_) => error.context("the node '?'"),
         };
-        let node_warnings = add_node(ui_graph, scenes, &mut graph, &mut producers, index)
+        let node_warnings = place_ui_node(ui_graph, scenes, &mut graph, &mut producers, index)
             .map_err(|error| at_node(error.context("building it")))?;
         warnings.extend(node_warnings.into_iter().map(at_node));
     }
@@ -138,7 +139,7 @@ pub fn build_data_graph(
 
 /// One UiNode into the graph, its inputs wired or filled in, and its scene's
 /// interface warnings.
-fn add_node(
+fn place_ui_node(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     graph: &mut DataGraph,
@@ -152,14 +153,11 @@ fn add_node(
     // Each generic input is bound to the type of what is wired into it
     // whole, an output of a UiNode placed before it, and so already bound.
     let interface = scene.interface()?;
-    let bound_types = interface.bind(|input| {
+    let placement = interface.placement(|input| {
         let producer = wired.get(&SlotPath::of_slot(input.clone()))?;
         producer.data_type().as_slot().cloned()
     })?;
-    let bound = BoundSlots {
-        functions: picked_functions(scenes, &ui_node.picks, interface, &bound_types)?,
-        types: bound_types,
-    };
+    let bound = bound_slots_of(scenes, ui_node, interface, &placement)?;
     let (mut node, warnings) = scene.place(&ui_node.instance_label, &bound, ui_node.update_rate)?;
     node.placed_by = Some(ui_node.authored_id);
 
@@ -175,32 +173,54 @@ fn add_node(
         wired: &wired,
         composed: &composed,
     };
-    let per_row = inputs_reading_rows(&node, &wired)?;
-    let outputs = if per_row.is_empty() {
+    let outputs = if placement.is_per_row() {
+        let mut node = DtnForEachRow::new(node, &placement.rows_read)?;
+        connect_and_plug(graph, &mut node, &wiring)?;
+        per_row_outputs(graph, node)?
+    } else {
         connect_and_plug(graph, &mut node, &wiring)?;
         graph.add_node(node)
-    } else {
-        let mut node = DtnForEachRow::new(node, &per_row)?;
-        connect_and_plug(graph, &mut node, &wiring)?;
-        let Some(SlotType::Bundle { bundle, .. }) = node.data_type().as_slot().cloned() else {
-            return Err(internal_error!(
-                "a UiNode applied to every row gives no Table"
-            ));
-        };
-        let table = graph.add_node(node);
-        // Each output its column.
-        let columns = bundle
-            .members()
-            .iter()
-            .map(|member| {
-                let column = read_member(graph, table.clone(), bundle.clone(), &member.id)?;
-                Ok((member.id.to_string(), column))
-            })
-            .collect::<Result<_>>()?;
-        OutputPins::new(columns)
     };
     producers.insert(index, outputs);
     Ok(warnings)
+}
+
+/// What `ui_node`, placing a scene of `interface` as `placement` says, binds
+/// it to: its types, and the scene picked for each of its function slots.
+fn bound_slots_of(
+    scenes: &CallableScenes,
+    ui_node: &UiNode,
+    interface: &Interface,
+    placement: &Placement,
+) -> Result<BoundSlots> {
+    Ok(BoundSlots {
+        functions: picked_functions(scenes, &ui_node.picks, interface, &placement.bound_types)?,
+        types: placement.bound_types.clone(),
+    })
+}
+
+/// `for_each_row` into the graph, each column of the Table it gathers an
+/// output of its own: what a UiNode applied to every row gives.
+fn per_row_outputs(graph: &mut DataGraph, for_each_row: DtnForEachRow) -> Result<OutputPins> {
+    let Some(table) = for_each_row
+        .data_type()
+        .as_slot()
+        .and_then(SlotType::as_table)
+    else {
+        return Err(internal_error!(
+            "a UiNode applied to every row gives no Table"
+        ));
+    };
+    let gathered = graph.add_node(for_each_row);
+    let columns = table
+        .members()
+        .iter()
+        .map(|member| {
+            let column = read_member(graph, gathered.clone(), table.bundle().clone(), &member.id)?;
+            Ok((member.id.to_string(), column))
+        })
+        .collect::<Result<_>>()?;
+    Ok(OutputPins::new(columns))
 }
 
 /// The scene `picks` names for each function slot of `interface`, at a
@@ -232,55 +252,16 @@ fn picked_functions(
             .verify_fit(picked_interface, bound_types)
             .with_context(|| format!("{} does not fit it", picked_as()))
             .fix("pick another scene in its dropdown")?;
-        let callee = scene.callee(&BoundSlots::default());
+        let callee = scene.callee_for(&BoundSlots::default());
         let function = BoundFunction::new(picked_interface.clone(), callee)?;
         functions.insert(slot.id.clone(), function);
     }
     Ok(functions)
 }
 
-/// The inputs of `call` that read rows of the Table, or column, `wired`
-/// into them (an implicit map), each with the type wired into it.
-fn inputs_reading_rows(
-    call: &DtnCall,
-    wired: &BTreeMap<SlotPath, OutputPin<TypedAtConstruction>>,
-) -> Result<BTreeMap<String, SlotType>> {
-    let mut per_row = BTreeMap::new();
-    for (path, producer) in wired {
-        let Some(wired_type) = producer.data_type().as_slot().cloned() else {
-            continue;
-        };
-        if path.member.is_root()
-            && DtnForEachRow::row_source(call, path.slot.as_str(), &wired_type)?.is_some()
-        {
-            per_row.insert(path.slot.to_string(), wired_type);
-        }
-    }
-    Ok(per_row)
-}
-
-/// Whether a wire carrying `wired` into the input `input` of a UiNode,
-/// which takes `input_type` and plays `role`, applies the UiNode to every
-/// row: what the editor marks on the wire. A wire that cannot be read at
-/// all is not, the compile says why.
-pub fn reads_rows(
-    wired: &SlotType,
-    input: &SlotId,
-    input_type: &SlotType,
-    role: Option<&Role>,
-) -> bool {
-    wired
-        .row_source_for(&Member {
-            id: input.clone(),
-            slot_type: input_type.clone(),
-            role: role.cloned(),
-        })
-        .is_ok_and(|source| source.is_some())
-}
-
 /// Connects the inputs of `node` as `wiring` wires them, then plugs those
-/// left unwired. The roles it reads, `add_node` forwards to the graph's
-/// caller: the driver, at the root.
+/// left unwired, but the roles it reads: `DataGraph::add_node` forwards
+/// those.
 fn connect_and_plug(graph: &mut DataGraph, node: &mut dyn DataNode, wiring: &Wiring) -> Result<()> {
     connect_inputs(graph, node, wiring)?;
     plug_unwired_image_inputs_with(graph, node, |graph, _| {
@@ -526,41 +507,21 @@ fn node_at(ui_graph: &UiGraph, index: UiNodeIndex) -> Result<&UiNode> {
 /// The UiNodes `root` depends on, dependency-first (a post-order walk up the
 /// wires). Errors on a cycle, which a `DataGraph` cannot express.
 fn upstream_of_root(ui_graph: &UiGraph) -> Result<Vec<UiNodeIndex>> {
-    #[derive(Clone, Copy, PartialEq)]
-    enum Mark {
-        InProgress,
-        Done,
+    let (order, cycle_at) = utils::producers_first([ui_graph.root], |index| {
+        ui_graph
+            .connections
+            .iter()
+            .filter(|connection| connection.to == index)
+            .map(|connection| connection.from)
+            .collect()
+    });
+    if let Some(index) = cycle_at {
+        let name = node_at(ui_graph, index).map_or("?", |node| &node.instance_label);
+        return Err(
+            user_error!("the nodes form a cycle, passing through '{name}'")
+                .fix("remove one of the wires in the loop"),
+        );
     }
-
-    fn visit(
-        ui_graph: &UiGraph,
-        index: UiNodeIndex,
-        marks: &mut HashMap<UiNodeIndex, Mark>,
-        order: &mut Vec<UiNodeIndex>,
-    ) -> Result<()> {
-        match marks.get(&index) {
-            Some(Mark::Done) => return Ok(()),
-            Some(Mark::InProgress) => {
-                let name = node_at(ui_graph, index).map_or("?", |node| &node.instance_label);
-                return Err(
-                    user_error!("the nodes form a cycle, passing through '{name}'")
-                        .fix("remove one of the wires in the loop"),
-                );
-            }
-            None => {}
-        }
-        node_at(ui_graph, index)?; // Reject a dangling index before recursing.
-        marks.insert(index, Mark::InProgress);
-        for connection in ui_graph.connections.iter().filter(|c| c.to == index) {
-            visit(ui_graph, connection.from, marks, order)?;
-        }
-        marks.insert(index, Mark::Done);
-        order.push(index);
-        Ok(())
-    }
-
-    let mut order = Vec::new();
-    visit(ui_graph, ui_graph.root, &mut HashMap::new(), &mut order)?;
     Ok(order)
 }
 
@@ -861,7 +822,7 @@ void main() {
         let module = || {
             let scene = scenes.get(GENERATOR_ID).unwrap();
             scene
-                .callee(&BoundSlots::default())
+                .callee_for(&BoundSlots::default())
                 .compiled()
                 .unwrap()
                 .module
@@ -1119,13 +1080,13 @@ void main() {
                     }
                     NumberScene::Rows => {
                         let (interface, _) = self.interface()?;
-                        let SlotType::Bundle { bundle, .. } =
-                            interface.outputs[0].contract.slot_type()
-                        else {
-                            unreachable!("a Bundle contract is a Bundle");
-                        };
+                        let table = interface.outputs[0]
+                            .contract
+                            .slot_type()
+                            .as_table()
+                            .expect("the rows are a Table");
                         let path = graph.add_node(DtnConstant::new(PathValue::new("rows.csv")));
-                        let mut rows = DtnLoadCsv::new(bundle)?;
+                        let mut rows = DtnLoadCsv::new(table)?;
                         rows.path.connect(path);
                         let rows = graph.add_node(rows);
                         graph.add_output("rows", rows);
@@ -1260,7 +1221,10 @@ void main() {
             for picked in [DOUBLE_X_ID, TAKES_NUMBER_ID] {
                 let scenes = number_scenes();
                 compile_against(&rows_on_each_row(Some(picked)), &scenes).unwrap();
-                let callee = scenes.get(picked).unwrap().callee(&BoundSlots::default());
+                let callee = scenes
+                    .get(picked)
+                    .unwrap()
+                    .callee_for(&BoundSlots::default());
                 assert!(callee.compiled().is_ok(), "{picked}");
             }
         }
@@ -1405,6 +1369,30 @@ void main() {
                 per_row.arguments[..],
                 [RowArgument::Row { .. }, RowArgument::Shared(_)]
             ));
+        }
+
+        /// An input left unwired on a UiNode applied to every row reads the
+        /// variable its pin sets, scoped by the UiNode's instance label as
+        /// when it is not applied per row.
+        #[test]
+        fn an_unwired_input_of_a_ui_node_applied_per_row_reads_its_pins_variable() {
+            let ui_graph = UiGraph {
+                nodes: vec![
+                    ui_node(ROWS_ID, "rows"),
+                    ui_node(TAKES_NUMBER_AND_FACTOR_ID, "takes"),
+                ],
+                connections: vec![connection(0, "rows", 1, "x")],
+                root: UiNodeIndex(1),
+            };
+            let module = compile_against(&ui_graph, &number_scenes()).unwrap();
+            let factor = compiler::variable_id_of_unwired_pin("takes", "factor", "factor");
+            assert!(
+                module
+                    .all_variables()
+                    .unwrap()
+                    .iter()
+                    .any(|(id, _)| *id == factor)
+            );
         }
 
         /// A UiNode applied to every row gives a column, which applies the

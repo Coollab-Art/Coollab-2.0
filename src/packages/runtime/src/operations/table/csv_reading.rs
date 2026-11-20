@@ -1,40 +1,6 @@
 use crate::prelude::*;
-use slots::{BoolWidth, IntWidth, SimpleType, SlotId, TypeKind};
+use slots::SlotId;
 use std::ops::RangeInclusive;
-
-/// How a parsed cell of a Table's column of type `column` is stored, its
-/// shape aside. Errs on a type a column can't hold yet.
-pub fn csv_cell_encoding(column: &SimpleType) -> Result<Encoding> {
-    let with_alpha = column.wrappers().with_alpha;
-    let encoding = match column.kind() {
-        TypeKind::Number => Encoding::Number(FloatWidth::F64),
-        TypeKind::Integer => Encoding::Integer(IntWidth::I64),
-        TypeKind::Text => Encoding::Text,
-        TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
-        TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
-        TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
-        TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
-        // What a CSV's colours usually are, as a picker shows them.
-        TypeKind::SdrColor => {
-            return Ok(Encoding::SdrColor {
-                width: NormalizedWidth::F64,
-                space: ColorSpace::Srgb,
-                alpha: match with_alpha {
-                    true => AlphaEncoding::Straight,
-                    false => AlphaEncoding::Opaque,
-                },
-            });
-        }
-        kind => return Err(unsupported_error!("a Table's column of {kind:?}")),
-    };
-    match with_alpha {
-        true => Err(unsupported_error!(
-            "a Table's column of {:?} with alpha",
-            column.kind()
-        )),
-        false => Ok(encoding),
-    }
-}
 
 /// The names of the components a cell stored as `encoding` holds, each
 /// read from a CSV column of its own (`position x`, `position y`); `None`

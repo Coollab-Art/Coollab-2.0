@@ -1,19 +1,15 @@
-use crate::Callee;
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{DtnCall, IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use runtime::operations::{AuthoredId, csv_cell_encoding};
-use slots::{
-    Bundle, Encoding, Member, MemberPath, Produces, RowSource, Shape, SimpleType, SlotId, SlotType,
-};
+use slots::{Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// A call made once per row - a UiNode applied to every row of a Table
 /// wired into an input taking one value (an implicit map). An argument fed
 /// a Table, or one of its columns, reads it one row at a time
-/// (`SlotType::row_source_for`), the others are shared by every row; each
+/// (`slots::Placement::rows_read`), the others are shared by every row; each
 /// output of its callee is gathered into a column of the Table it outputs.
 /// Its callee is compiled once, like a call's, then called per row on the
 /// CPU (`OpForEachRow`): one doing GPU work, or outputting an image, is
@@ -21,134 +17,122 @@ use utils::{OptionExt, Result, ResultExt, user_error};
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnForEachRow {
+    /// What the call made per row is labelled, and its unwired inputs'
+    /// variables scoped by: its call's, until set.
     pub label: String,
-    /// The UiNode applied to every row, if one is: what each row's state is
-    /// kept under, as a call's.
-    pub placed_by: Option<AuthoredId>,
-    callee: Callee,
-    /// One per input of its callee, as a `DtnCall`'s, one read per row typed
-    /// as what is wired into it.
-    arguments: Vec<InputPin<TypedAtConstruction>>,
-    /// Per argument, in order: the type its callee takes, and where it reads
-    /// its rows when it does.
-    argument_reads: Vec<(DataType, Option<RowSource>)>,
-    /// What it outputs: a column per output of its callee.
-    table: Bundle,
-    /// How each column of `table` is stored.
-    columns: Vec<Encoding>,
+    /// The call made per row: the UiNode placing it, its callee, and what
+    /// its callee takes - one value where a row is read. Its own arguments
+    /// stay unwired: `arguments` are wired instead.
+    pub(crate) call: DtnCall,
+    /// One per argument of `call`, in order.
+    #[data_node(pin_in = "pin")]
+    arguments: Vec<RowArgumentPin>,
+    /// One per output of its callee, in order.
+    columns: Vec<GatheredColumn>,
+    /// What it outputs: the Table of `columns`' members.
+    table: Table,
+}
+
+/// An argument of a call made per row: typed as what is wired into it, a
+/// Table or a column where it reads one row at a time.
+#[derive(Debug, Clone)]
+pub(crate) struct RowArgumentPin {
+    pub(crate) pin: InputPin<TypedAtConstruction>,
+    pub(crate) row_source: Option<RowSource>,
+}
+
+/// A column a call made per row gathers one of its callee's outputs into.
+#[derive(Debug, Clone)]
+pub(crate) struct GatheredColumn {
+    pub(crate) member: Member,
+    /// How its values are stored (`SimpleType::column_encoding`).
+    pub(crate) encoding: Encoding,
 }
 
 impl DtnForEachRow {
-    /// Where the argument `argument` of `call` reads its rows when `wired`
-    /// is wired into it: `None` for one taking it whole, as a call would.
-    /// A user error when it takes one value and `wired` is a Table with no
-    /// column for it (`SlotType::row_source_for`).
-    pub fn row_source(
-        call: &DtnCall,
-        argument: &str,
-        wired: &SlotType,
-    ) -> Result<Option<RowSource>> {
-        let Some(pin) = call.arguments().iter().find(|pin| pin.name == argument) else {
-            return Ok(None);
-        };
-        let Some(slot_type) = pin.data_type().as_slot().cloned() else {
-            return Ok(None);
-        };
-        wired.row_source_for(&Member {
-            id: SlotId::new(argument)?,
-            slot_type,
-            role: pin.role.clone(),
-        })
-    }
-
-    /// `call` made once per row of what `per_row` says is wired into its
-    /// arguments reading rows, by name. Refuses a call at a fixed rate, and
-    /// an output that is no single value a column holds.
-    pub fn new(call: DtnCall, per_row: &BTreeMap<String, SlotType>) -> Result<Self> {
-        let mut reads = Vec::new();
-        for pin in call.arguments() {
-            let read = match per_row.get(&pin.name) {
-                Some(wired) => Some(
-                    Self::row_source(&call, &pin.name, wired)?.with_internal_context(|| {
-                        format!("'{}' is made per row, but reads no row", pin.name)
-                    })?,
-                ),
-                None => None,
-            };
-            reads.push((pin.data_type(), read));
+    /// `call` made once per row of what `rows_read` says is wired into its
+    /// arguments reading rows, by id (`slots::Interface::placement`). Refuses
+    /// a call at a fixed rate, and an output that is no single value a
+    /// column holds.
+    pub fn new(call: DtnCall, rows_read: &BTreeMap<SlotId, RowRead>) -> Result<Self> {
+        if call.fixed_rate().is_some() {
+            return Err(unsupported_error!(
+                "a scene applied to every row updating at a fixed rate"
+            )
+            .fix("set it to update every frame, or wire single values into it"));
         }
-        let parts = call.into_parts().ok_or_else(|| {
-            user_error!("applied to every row, it cannot update at a fixed rate yet")
-                .fix("set it to update every frame, or wire single values into it")
-        })?;
-        let arguments = parts
-            .arguments
-            .into_iter()
-            .map(|pin| match per_row.get(&pin.name) {
-                Some(wired) => {
-                    let mut per_row = InputPin::new_typed(&pin.name, DataType::Slot(wired.clone()));
-                    per_row.label = pin.label;
-                    per_row.description = pin.description;
-                    per_row
+        if let Some(id) = rows_read
+            .keys()
+            .find(|id| !call.arguments().iter().any(|pin| pin.name == id.as_str()))
+        {
+            return Err(internal_error!(
+                "'{id}' reads rows, but the call takes no '{id}'"
+            ));
+        }
+        let arguments = call
+            .arguments()
+            .iter()
+            .map(|argument| {
+                let read = rows_read
+                    .iter()
+                    .find_map(|(id, read)| (id.as_str() == argument.name).then_some(read));
+                let Some(read) = read else {
+                    return RowArgumentPin {
+                        pin: argument.clone(),
+                        row_source: None,
+                    };
+                };
+                let mut pin =
+                    InputPin::new_typed(&argument.name, DataType::Slot(read.wired.clone()));
+                pin.label = argument.label.clone();
+                pin.description = argument.description.clone();
+                RowArgumentPin {
+                    pin,
+                    row_source: Some(read.source),
                 }
-                None => pin,
             })
             .collect();
-        let mut members = Vec::new();
-        let mut columns = Vec::new();
-        for (output, role) in parts.outputs {
-            let column = column_of(&output)?;
-            columns.push(csv_cell_encoding(&column).with_context(|| {
-                format!(
-                    "applied to every row, its output '{}' is gathered into a column",
-                    output.name
-                )
-            })?);
-            members.push(Member {
-                id: SlotId::new(&output.name)?,
-                slot_type: SlotType::Simple(column),
-                role,
-            });
-        }
+        let columns = call
+            .output_pin_specs()
+            .into_iter()
+            .zip(call.output_roles())
+            .map(|(output, role)| gathered_column(&output, role.clone()))
+            .collect::<Result<Vec<_>>>()?;
+        let table = Table::new(
+            columns.iter().map(|column| column.member.clone()).collect(),
+            Vec::new(),
+        )?;
         Ok(Self {
-            label: parts.label,
-            placed_by: parts.placed_by,
-            callee: parts.callee,
+            label: call.label.clone(),
+            call,
             arguments,
-            argument_reads: reads,
-            table: Bundle::table(members, Vec::new())?,
             columns,
+            table,
         })
     }
 
-    pub fn callee(&self) -> &Callee {
-        &self.callee
-    }
-
-    pub(crate) fn arguments(&self) -> &[InputPin<TypedAtConstruction>] {
+    pub(crate) fn arguments(&self) -> &[RowArgumentPin] {
         &self.arguments
     }
 
-    pub(crate) fn argument_reads(&self) -> &[(DataType, Option<RowSource>)] {
-        &self.argument_reads
+    pub(crate) fn columns(&self) -> &[GatheredColumn] {
+        &self.columns
     }
 
-    pub(crate) fn columns(&self) -> &[Encoding] {
-        &self.columns
+    pub(crate) fn table(&self) -> &Table {
+        &self.table
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]`
     // generates: each column made on the CPU, in its fixed encoding.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         let produces = self
-            .table
-            .members()
+            .columns
             .iter()
-            .zip(&self.columns)
-            .map(|(member, encoding)| {
+            .map(|column| {
                 (
-                    MemberPath::root().then(&member.id),
-                    Produces::Fixed(*encoding),
+                    MemberPath::root().then(&column.member.id),
+                    Produces::Fixed(column.encoding),
                 )
             })
             .collect();
@@ -156,29 +140,31 @@ impl DtnForEachRow {
     }
 }
 
-/// The column the output `output` of a call made per row is gathered into:
-/// one of its values per row. Refuses an image, and any other output of
-/// more than one value.
-fn column_of(output: &OutputPinSpec) -> Result<SimpleType> {
-    let refused = |what: &str| {
-        user_error!(
-            "applied to every row, its output '{}' is {what}, which a column of a Table cannot hold yet",
-            output.name
-        )
-        .fix("wire single values into it instead of a table")
-    };
-    match output.data_type.as_slot() {
-        Some(slot_type) if slot_type.is_image() => Err(refused("an image")),
-        Some(SlotType::Simple(simple)) if simple.shape() == Shape::Single => {
-            Ok(simple.clone().in_shape(Shape::Buffer))
-        }
-        Some(_) | None => Err(refused(&format!("a {}", output.data_type))),
-    }
+/// The column the output `output`, playing `role`, of a call made per row
+/// is gathered into (`SlotType::gathered_into_column`).
+fn gathered_column(output: &OutputPinSpec, role: Option<slots::Role>) -> Result<GatheredColumn> {
+    let id = SlotId::new(&output.name)?;
+    let slot_type = output
+        .data_type
+        .as_slot()
+        .with_internal_context(|| format!("the call's output '{id}' is a {}", output.data_type))?;
+    let column = slot_type.gathered_into_column(&id)?;
+    let encoding = column.column_encoding().with_context(|| {
+        format!("applied to every row, its output '{id}' is gathered into a column")
+    })?;
+    Ok(GatheredColumn {
+        member: Member {
+            id,
+            slot_type: slots::SlotType::Simple(column),
+            role,
+        },
+        encoding,
+    })
 }
 
 impl DynOutputNode for DtnForEachRow {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table.clone()))
+        DataType::Slot(self.table.slot_type())
     }
 }
 
@@ -198,6 +184,7 @@ impl IntoIrNode for DtnForEachRow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Callee;
     use crate::data_graph::{DataGraph, ErasedDataNode};
     use crate::image::flat_color_image;
     use crate::ir::{DtnConstant, DtnImageSize, DtnParameterDyn, DtnSplitImageSize};
@@ -206,7 +193,7 @@ mod tests {
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
         Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,
-        OutputSlotContract, TypeKind,
+        OutputSlotContract, SimpleType, SlotType, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -267,7 +254,29 @@ mod tests {
             slot_type: SlotType::column_of(TypeKind::Number),
             role: None,
         };
-        SlotType::bundle(Bundle::table(vec![column("x"), column("y")], vec![]).unwrap())
+        Table::new(vec![column("x"), column("y")], vec![])
+            .unwrap()
+            .slot_type()
+    }
+
+    /// The inputs `reading` of `interface` each reading the rows of a
+    /// [`table`] wired into it.
+    fn rows_read(interface: &Interface, reading: &[&str]) -> BTreeMap<SlotId, RowRead> {
+        reading
+            .iter()
+            .map(|name| {
+                let contract = &interface.input(name).unwrap().contract;
+                let source = table()
+                    .row_source_for(&contract.as_member(contract.slot_type()))
+                    .unwrap()
+                    .unwrap();
+                let read = RowRead {
+                    wired: table(),
+                    source,
+                };
+                (id(name), read)
+            })
+            .collect()
     }
 
     /// The op calling the body per row, of the graph's one output.
@@ -291,7 +300,7 @@ mod tests {
         let (interface, body) = passing_x_and_y();
         let mut graph = DataGraph::new();
         let rows = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = BTreeMap::from([("x".to_owned(), table()), ("y".to_owned(), table())]);
+        let per_row = rows_read(&interface, &["x", "y"]);
         let mut for_each_row = DtnForEachRow::new(call(&interface, body), &per_row).unwrap();
         for input in ["x", "y"] {
             for_each_row
@@ -320,7 +329,7 @@ mod tests {
         let (interface, body) = passing_x_and_y();
         let mut graph = DataGraph::new();
         let rows = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = BTreeMap::from([("x".to_owned(), table())]);
+        let per_row = rows_read(&interface, &["x"]);
         let mut for_each_row = DtnForEachRow::new(call(&interface, body), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();
         let one = graph.add_node(DtnConstant::new(NumberValue(1.0)));
@@ -344,9 +353,9 @@ mod tests {
             outputs: vec![output("image", SimpleType::IMAGE)],
             functions: Vec::new(),
         };
-        let per_row = BTreeMap::from([("x".to_owned(), table())]);
+        let per_row = rows_read(&interface, &["x"]);
         let made = DtnForEachRow::new(call(&interface, Box::new(DataGraph::new())), &per_row);
-        assert_eq!(made.unwrap_err().kind(), utils::ErrorKind::User);
+        assert_eq!(made.unwrap_err().kind(), utils::ErrorKind::Unsupported);
     }
 
     /// A body making an image to measure it works on the GPU, which is not
@@ -372,7 +381,7 @@ mod tests {
         };
         let mut graph = DataGraph::new();
         let rows = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(table())));
-        let per_row = BTreeMap::from([("x".to_owned(), table())]);
+        let per_row = rows_read(&interface, &["x"]);
         let mut for_each_row =
             DtnForEachRow::new(call(&interface, Box::new(body)), &per_row).unwrap();
         for_each_row.input_pin("x").unwrap().connect(rows).unwrap();
@@ -380,6 +389,6 @@ mod tests {
         graph.set_output(gathered);
 
         let error = for_each_row_op(graph).unwrap_err();
-        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert_eq!(error.kind(), utils::ErrorKind::Unsupported);
     }
 }

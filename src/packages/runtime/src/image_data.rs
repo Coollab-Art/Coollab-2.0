@@ -261,11 +261,9 @@ impl ImageData {
 
     /// The image at `target_size`, placed and filtered as `settings` say, in
     /// `target`'s encoding, its alpha removed as `alpha_removal` says where
-    /// `target` has none, under `key`: only converted when already at that
-    /// size (`converted_to`); otherwise decoded, filtered as its type wants -
-    /// a colour in linear premultiplied light - and encoded in one blit, on
-    /// the GPU, uploading a CPU image first - straight into its mip chain
-    /// when a linear filter shrinks it.
+    /// `target` has none, under `key`. Filtered as its type wants
+    /// (`TexelConversion::through_filtering`); on the GPU, a CPU image
+    /// uploaded first.
     pub fn resampled(
         &self,
         target_size: ImageSize,
@@ -279,7 +277,7 @@ impl ImageData {
         if source_size == target_size {
             return self.converted_to(target, alpha_removal, key, ctx);
         }
-        let conversion = TexelConversion::filtering(&self.encoding, target, alpha_removal)?;
+        let conversion = TexelConversion::through_filtering(&self.encoding, target, alpha_removal)?;
         let format = texture_format_of(target)?;
         ctx.frame.count(Counter::Resizes);
         let destination_rect = settings
@@ -404,16 +402,11 @@ impl ImageData {
 
     /// The image in `target`'s encoding with its whole mip chain, under
     /// `key`, for a reader that samples above level 0: no other texture has
-    /// levels (`240-Mipmaps Where Read.md`). Level 0 is converted into
-    /// `target` on its way into the chain, its alpha removed as
-    /// `alpha_removal` says where `target` has none, and each smaller level filtered
-    /// from the one above as the type wants (`TexelConversion::filtering`) - a
-    /// colour in linear premultiplied light (one without alpha
-    /// unpremultiplied), a direction averaged then renormalised, plain
-    /// numbers averaged - then stored in `target`, in one
-    /// pass per level. Only converted when `target`'s format can't be
-    /// rendered into (the levels are made by rendering `vec4f`); itself when
-    /// it already has its chain in `target`.
+    /// levels (`240-Mipmaps Where Read.md`). Its alpha is removed as
+    /// `alpha_removal` says where `target` has none, and each level filtered
+    /// as its type wants (`TexelConversion::through_filtering`). Without a
+    /// chain when `target`'s format can't be rendered into, which the levels
+    /// are made by.
     pub fn mipmapped(
         &self,
         key: Key,
@@ -466,7 +459,7 @@ impl ImageData {
         // Level 0 is in `target` already: no alpha is left to remove.
         ctx.generate_mipmaps(
             &destination,
-            TexelConversion::filtering(target, target, AlphaRemoval::default())?,
+            TexelConversion::through_filtering(target, target, AlphaRemoval::default())?,
         )?;
         Ok(ImageData::from_gpu(key, destination, *target))
     }

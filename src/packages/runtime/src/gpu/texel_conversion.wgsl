@@ -1,14 +1,8 @@
-// `TexelSteps`' flags, applied in the order `converted` lists them. `TexelConversion::flags` puts
-// the steps done to each texel in the low sixteen bits, those done after
+// `TexelSteps`' flags, applied in the order `converted` lists them: their
+// constants (`UNPREMULTIPLY`, ...) are written before this file by
+// `texel_conversion_wgsl`, from the Rust that sets them. `TexelConversion::flags`
+// puts the steps done to each texel in the low sixteen bits, those done after
 // filtering in the next sixteen.
-const UNPREMULTIPLY: u32 = 1u;
-const DECODE_SRGB: u32 = 2u;
-const UNMAP_DIRECTION: u32 = 4u;
-const NORMALIZE: u32 = 8u;
-const ENCODE_SRGB: u32 = 16u;
-const MAP_DIRECTION: u32 = 32u;
-const PREMULTIPLY: u32 = 64u;
-const MAKE_OPAQUE: u32 = 128u;
 
 fn per_texel(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
     return converted(texel, conversion & 65535u);
@@ -48,16 +42,16 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
     return texel;
 }
 
-fn srgb_to_linear(c: f32) -> f32 {
-    if (c <= 0.04045) {
-        return c / 12.92;
+fn srgb_to_linear(channel: f32) -> f32 {
+    if (channel <= 0.04045) {
+        return channel / 12.92;
     }
-    return pow((c + 0.055) / 1.055, 2.4);
+    return pow((channel + 0.055) / 1.055, 2.4);
 }
 
-fn linear_to_srgb(c: f32) -> f32 {
-    if (c <= 0.0031308) {
-        return c * 12.92;
+fn linear_to_srgb(channel: f32) -> f32 {
+    if (channel <= 0.0031308) {
+        return channel * 12.92;
     }
-    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+    return 1.055 * pow(channel, 1.0 / 2.4) - 0.055;
 }

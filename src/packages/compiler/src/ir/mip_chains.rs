@@ -1,11 +1,11 @@
 //! Where a unit's images need a mip chain, and in which encoding. See
-//! `240-Mipmaps Where Read.md`.
+//! `240-Mipmaps Where Read.md` and `259-Typed Data Textures.md`.
 
-use crate::encodings::{ImageConversion, image_conversion, produced_encoding};
+use crate::encodings::{ImageConversion, ProducedEncodings, image_conversion, produced_encoding};
 use crate::ir::{
     BindingSlot, DtnConstant, DtnMipmapped, IrGraph, IrNode, TextureSampling, output_spec,
 };
-use crate::pin::{IntoOutputPin, OutputPin, OutputPinAddress};
+use crate::pin::{InputPinView, IntoOutputPin, OutputPin, OutputPinAddress};
 use runtime::operations::prelude::MipmapMode;
 use slots::prelude::{EnumValueBridge, ImageEncodingValue, Value};
 use utils::{OptionExt, Result, internal_error};
@@ -20,8 +20,9 @@ use utils::{OptionExt, Result, internal_error};
 pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
     // In the order the passes read them, so the graph comes out the same every
     // time.
-    let mut mipmapped_of: Vec<(MipRead, OutputPinAddress)> = Vec::new();
-    for read in reads_above_level_zero(graph)? {
+    let mut known = ProducedEncodings::default();
+    let mut mipmapped_of: Vec<(TextureRead, OutputPinAddress)> = Vec::new();
+    for read in reads_above_level_zero(graph, &mut known)? {
         if mipmapped_of.iter().any(|(of, _)| *of == read) {
             continue;
         }
@@ -30,11 +31,11 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
             read.image,
             output_spec(&graph.nodes, read.image)?.data_type,
         ))?;
-        mipmapped.target.connect(
-            graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.conversion.target))),
-        );
-        mipmapped.also_accepted = read.conversion.also_accepted.clone();
-        mipmapped.alpha_removal = read.conversion.alpha_removal;
+        mipmapped
+            .target
+            .connect(graph.add_atomic(DtnConstant::new(ImageEncodingValue(read.read_as.target))));
+        mipmapped.also_accepted = read.read_as.also_accepted.clone();
+        mipmapped.alpha_removal = read.read_as.alpha_removal;
         let mipmapped = graph.add_node(mipmapped).into_output_pin().address;
         mipmapped_of.push((read, mipmapped));
     }
@@ -44,7 +45,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
             if slot.sampling == TextureSampling::Ignored {
                 continue;
             }
-            let Some(read) = mip_read(graph, slot)? else {
+            let Some(read) = texture_read(graph, &mut known, slot)? else {
                 continue;
             };
             if let Some((_, mipmapped)) = mipmapped_of.iter().find(|(of, _)| *of == read) {
@@ -56,7 +57,7 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
         let node = graph
             .nodes
             .get_mut(node_index)
-            .internal_context("a node index out of the graph")?;
+            .internal_context("an IrNode index out of the graph")?;
         let slot = bindings_of_mut(node)
             .and_then(|bindings| bindings.get_mut(slot_index))
             .internal_context("a binding out of its pass")?;
@@ -71,21 +72,19 @@ pub(crate) fn place_mip_chains(graph: &mut IrGraph) -> Result<()> {
 /// accepts it, otherwise converted to the best accepted, the others passed
 /// through as they are when the image's own is known only at runtime.
 #[derive(Clone, PartialEq, Eq)]
-struct MipRead {
+struct TextureRead {
     image: OutputPinAddress,
-    conversion: ImageConversion,
+    read_as: ImageConversion,
 }
 
 /// How `slot`'s pass reads what it binds there; `None` for a binding
 /// declaring nothing it accepts (no sampled texture), or unplugged.
-fn mip_read(graph: &IrGraph, slot: &BindingSlot) -> Result<Option<MipRead>> {
-    let (Some(image), Some(accepts)) = (
-        slot.resource.from,
-        slot.resource
-            .accepts
-            .iter()
-            .find_map(|(path, accepts)| path.is_root().then_some(accepts)),
-    ) else {
+fn texture_read(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    slot: &BindingSlot,
+) -> Result<Option<TextureRead>> {
+    let (Some(image), Some(accepts)) = (slot.resource.from, slot.resource.root_accepts()) else {
         return Ok(None);
     };
     let data_type = slot.resource.data_type();
@@ -94,9 +93,8 @@ fn mip_read(graph: &IrGraph, slot: &BindingSlot) -> Result<Option<MipRead>> {
         .and_then(|slot_type| slot_type.as_simple())
         .with_internal_context(|| format!("the texture `{}` is bound a {data_type:?}", slot.name))?
         .kind();
-    let produced = produced_encoding(graph, image)?;
-    let conversion = match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())?
-    {
+    let produced = produced_encoding(graph, known, image)?;
+    let read_as = match image_conversion(produced_kind, accepts, &slot.name, produced.as_ref())? {
         Some(conversion) => conversion,
         None => ImageConversion {
             target: produced.with_internal_context(|| {
@@ -109,12 +107,15 @@ fn mip_read(graph: &IrGraph, slot: &BindingSlot) -> Result<Option<MipRead>> {
             alpha_removal: accepts.alpha_removal(),
         },
     };
-    Ok(Some(MipRead { image, conversion }))
+    Ok(Some(TextureRead { image, read_as }))
 }
 
 /// How the images the passes read above level 0 are read, in the order the
 /// passes bind them.
-fn reads_above_level_zero(graph: &IrGraph) -> Result<Vec<MipRead>> {
+fn reads_above_level_zero(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+) -> Result<Vec<TextureRead>> {
     let mut reads = Vec::new();
     for node in &graph.nodes {
         let bindings = bindings_of(node);
@@ -141,7 +142,7 @@ fn reads_above_level_zero(graph: &IrGraph) -> Result<Vec<MipRead>> {
             if !reads_levels {
                 continue;
             }
-            match mip_read(graph, slot)? {
+            match texture_read(graph, known, slot)? {
                 Some(read) => reads.push(read),
                 // Every sampled texture declares what it accepts
                 // (`TextureReads`).

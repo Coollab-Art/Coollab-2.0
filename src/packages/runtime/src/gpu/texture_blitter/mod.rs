@@ -50,7 +50,7 @@ impl TexelConversion {
         // Composited in linear premultiplied light, where a colour is
         // filtered: one set of steps can't both reach it and leave it.
         if composites_over_black(from, to, alpha_removal) {
-            return Self::filtering(from, to, alpha_removal);
+            return Self::through_filtering(from, to, alpha_removal);
         }
         Ok(Self {
             per_texel: TexelSteps::between(from, to, alpha_removal)?,
@@ -61,7 +61,11 @@ impl TexelConversion {
     /// From texels encoded as `from` to texels encoded as `to`, filtered in
     /// between as their type wants (`filtered_in`), an alpha removed as
     /// `alpha_removal` says: what a resampling and a mip level need.
-    pub fn filtering(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
+    pub fn through_filtering(
+        from: &Encoding,
+        to: &Encoding,
+        alpha_removal: AlphaRemoval,
+    ) -> Result<Self> {
         let filtered_in = filtered_in(from, to, alpha_removal);
         Ok(Self {
             per_texel: TexelSteps::between(from, &filtered_in, alpha_removal)?,
@@ -170,7 +174,7 @@ impl TexelSteps {
                     ..Self::default()
                 })
             }
-            _ if from.differs_only_in_width(to) => Ok(Self::default()),
+            _ if from.differs_only_in_storage(to) => Ok(Self::default()),
             _ if from.kind() == to.kind() => Err(unsupported_error!(
                 "converting an image from {from:?} to {to:?}"
             )),
@@ -216,16 +220,39 @@ impl TexelSteps {
         })
     }
 
-    fn flags(self) -> u32 {
-        u32::from(self.unpremultiply)
-            | u32::from(self.decode_srgb) << 1
-            | u32::from(self.unmap_direction) << 2
-            | u32::from(self.normalize) << 3
-            | u32::from(self.encode_srgb) << 4
-            | u32::from(self.map_direction) << 5
-            | u32::from(self.premultiply) << 6
-            | u32::from(self.make_opaque) << 7
+    /// Each step, by the name the shaders know its flag by, the flag being
+    /// the bit at its index.
+    fn steps(self) -> [(&'static str, bool); 8] {
+        [
+            ("UNPREMULTIPLY", self.unpremultiply),
+            ("DECODE_SRGB", self.decode_srgb),
+            ("UNMAP_DIRECTION", self.unmap_direction),
+            ("NORMALIZE", self.normalize),
+            ("ENCODE_SRGB", self.encode_srgb),
+            ("MAP_DIRECTION", self.map_direction),
+            ("PREMULTIPLY", self.premultiply),
+            ("MAKE_OPAQUE", self.make_opaque),
+        ]
     }
+
+    fn flags(self) -> u32 {
+        self.steps()
+            .iter()
+            .enumerate()
+            .fold(0, |flags, (bit, (_, on))| flags | u32::from(*on) << bit)
+    }
+}
+
+/// `texel_conversion.wgsl`, preceded by the constants naming each of
+/// `TexelSteps`' flags, which it reads: written once, by [`TexelSteps::flags`].
+pub(crate) fn texel_conversion_wgsl() -> String {
+    let constants: String = TexelSteps::default()
+        .steps()
+        .iter()
+        .enumerate()
+        .map(|(bit, (name, _))| format!("const {name}: u32 = {}u;\n", 1u32 << bit))
+        .collect();
+    constants + include_str!("../texel_conversion.wgsl")
 }
 
 impl BlitSettings {
@@ -321,11 +348,7 @@ impl TextureBlitter {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("blit.wgsl"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("blit.wgsl"),
-                    include_str!("../texel_conversion.wgsl")
-                )
-                .into(),
+                (include_str!("blit.wgsl").to_owned() + &texel_conversion_wgsl()).into(),
             ),
         });
 
@@ -424,6 +447,30 @@ mod tests {
     use super::*;
     use slots::CoordinateSpace;
 
+    /// The shader applies every step the Rust sets, under the name of the
+    /// constant written for its flag.
+    #[test]
+    fn the_shader_reads_every_step_s_flag() {
+        let shader = include_str!("../texel_conversion.wgsl");
+        for (name, _) in TexelSteps::default().steps() {
+            assert!(
+                shader.contains(&format!("(steps & {name})")),
+                "texel_conversion.wgsl applies no step {name}"
+            );
+        }
+        let all = TexelSteps {
+            unpremultiply: true,
+            make_opaque: true,
+            decode_srgb: true,
+            unmap_direction: true,
+            normalize: true,
+            encode_srgb: true,
+            map_direction: true,
+            premultiply: true,
+        };
+        assert_eq!(all.flags(), 0xFF, "one bit per step");
+    }
+
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
         Encoding::Direction3D { storage, space }
     }
@@ -437,7 +484,7 @@ mod tests {
             CoordinateSpace::Tangent,
         );
         let conversion =
-            TexelConversion::filtering(&mapped, &mapped, AlphaRemoval::default()).unwrap();
+            TexelConversion::through_filtering(&mapped, &mapped, AlphaRemoval::default()).unwrap();
         assert!(conversion.per_texel.unmap_direction);
         assert!(conversion.after_filtering.normalize);
         assert!(conversion.after_filtering.map_direction);
@@ -554,7 +601,7 @@ mod tests {
     fn a_colour_without_alpha_is_filtered_unpremultiplied() {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
         let conversion =
-            TexelConversion::filtering(&opaque, &opaque, AlphaRemoval::default()).unwrap();
+            TexelConversion::through_filtering(&opaque, &opaque, AlphaRemoval::default()).unwrap();
         assert!(!conversion.per_texel.premultiply);
         assert!(!conversion.after_filtering.unpremultiply);
         assert!(conversion.per_texel.decode_srgb && conversion.after_filtering.encode_srgb);
@@ -567,7 +614,7 @@ mod tests {
     #[test]
     fn a_colour_losing_its_alpha_is_filtered_as_its_removal_wants() {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
-        let composited = TexelConversion::filtering(
+        let composited = TexelConversion::through_filtering(
             &Encoding::SRGB_U8_STRAIGHT,
             &opaque,
             AlphaRemoval::CompositeOverBlack,
@@ -583,9 +630,12 @@ mod tests {
             )
             .unwrap()
         );
-        let dropped =
-            TexelConversion::filtering(&Encoding::SRGB_U8_STRAIGHT, &opaque, AlphaRemoval::Drop)
-                .unwrap();
+        let dropped = TexelConversion::through_filtering(
+            &Encoding::SRGB_U8_STRAIGHT,
+            &opaque,
+            AlphaRemoval::Drop,
+        )
+        .unwrap();
         assert!(dropped.per_texel.make_opaque && !dropped.per_texel.premultiply);
     }
 

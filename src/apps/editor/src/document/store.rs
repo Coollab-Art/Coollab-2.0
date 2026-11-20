@@ -4,7 +4,7 @@
 //! map of UiNodes keyed by id and a map of wires keyed by the input they plug
 //! into, which holds one. A UiNode is a map of what was authored, its position
 //! and, created with it, a map of its pin values and one of its split pins,
-//! keyed by `PinAddress::key`. A scene read from a file
+//! keyed by `PinAddress::key`. A format scene
 //! holds its source, with its files located at assets, as one value, which
 //! an update replaces whole. An authored table holds a map of its columns
 //! keyed by id - each a map of its name, kind, alpha, role and rank - with a movable
@@ -47,7 +47,8 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
-/// The kind of a scene read from a file.
+/// The kind of a format scene, stored as `file`, which documents already
+/// hold.
 const FILE_SCENE: &str = "file";
 const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
@@ -74,6 +75,9 @@ const ROWS: &str = "rows";
 const ROW_ORDER: &str = "row_order";
 const ROLE: &str = "role";
 const WITH_ALPHA: &str = "with_alpha";
+/// The fields of a column [`set_column`] writes, each on its own, which an
+/// undo keeps a teammate's change to.
+const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, WITH_ALPHA, ROLE];
 
 /// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
@@ -170,7 +174,7 @@ pub(super) struct ColumnFields {
     #[serde(default)]
     role: Option<Role>,
     #[serde(default)]
-    created: u64,
+    creation_rank: u64,
 }
 
 impl ColumnFields {
@@ -180,7 +184,7 @@ impl ColumnFields {
             kind: column.kind,
             with_alpha: column.with_alpha,
             role: column.role.clone(),
-            created: column.created,
+            creation_rank: column.creation_rank,
         }
     }
 }
@@ -199,7 +203,7 @@ pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -
     Ok(())
 }
 
-/// A scene read from a file: its UiNodes name it.
+/// A format scene: its UiNodes name it.
 pub(super) fn insert_format_scene(
     doc: &LoroDoc,
     id: SceneId,
@@ -259,7 +263,7 @@ pub(super) fn set_tags(doc: &LoroDoc, id: SceneId, tags: &BTreeSet<String>) -> R
 }
 
 /// What the scene at `id` holds and where it came from replaced: the newer
-/// version of its origin. An authored table it was becomes read from a file
+/// version of its origin. An authored table it was becomes a format scene
 /// again, its cells gone with its edits.
 pub(super) fn update_format_scene(
     doc: &LoroDoc,
@@ -294,9 +298,13 @@ pub(super) fn insert_table_scene(
     write_table(&scene, table)
 }
 
-/// The scene at `id`, read from a file, holds `table` from now on: its
-/// name, tags and origin kept.
-pub(super) fn make_table(doc: &LoroDoc, id: SceneId, table: &AuthoredTable) -> Result<()> {
+/// The scene at `id`, a table read from a CSV, holds `table` from now on:
+/// its name, tags and origin kept.
+pub(super) fn convert_to_authored_table(
+    doc: &LoroDoc,
+    id: SceneId,
+    table: &AuthoredTable,
+) -> Result<()> {
     write_table(&scene(doc, id)?, table)
 }
 
@@ -370,15 +378,17 @@ pub(super) fn set_column(doc: &LoroDoc, scene: SceneId, column: &Column) -> Resu
     let (columns, _) = table_part(doc, scene, COLUMNS, COLUMN_ORDER)?;
     let map = child_map(&columns, &column.id.to_string())
         .with_internal_context(|| format!("column {} is not in table {scene}", column.id))?;
-    let context = "could not write a column";
-    map.insert(NAME, column.name.as_str())
-        .internal_context(context)?;
-    map.insert(KIND, to_loro(&column.kind)?)
-        .internal_context(context)?;
-    map.insert(WITH_ALPHA, column.with_alpha)
-        .internal_context(context)?;
-    map.insert(ROLE, to_loro(&column.role)?)
-        .internal_context(context)
+    let values: [LoroValue; 4] = [
+        column.name.as_str().into(),
+        to_loro(&column.kind)?,
+        column.with_alpha.into(),
+        to_loro(&column.role)?,
+    ];
+    for (field, value) in COLUMN_FIELDS.into_iter().zip(values) {
+        map.insert(field, value)
+            .internal_context("could not write a column")?;
+    }
+    Ok(())
 }
 
 /// The column `column`, its cells left in the rows, ignored, for an undo to
@@ -452,7 +462,7 @@ fn remove_from_order(order: &LoroMovableList, key: &str) -> Result<()> {
 
 /// The table `scene` as `scenes` reads it: `None` once it is not there, or
 /// not a table.
-pub(super) fn table_read(doc: &LoroDoc, scene: SceneId) -> Result<Option<AuthoredTable>> {
+pub(super) fn read_table(doc: &LoroDoc, scene: SceneId) -> Result<Option<AuthoredTable>> {
     let Some(map) = child_map(&doc.get_map(SCENES), &scene.to_string()) else {
         return Ok(None);
     };
@@ -500,7 +510,7 @@ fn authored_table(
                     kind: fields.kind,
                     with_alpha: fields.with_alpha,
                     role: fields.role,
-                    created: fields.created,
+                    creation_rank: fields.creation_rank,
                 })
             })
             .collect::<Result<_>>()?,
@@ -778,7 +788,12 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 column_order,
                 rows,
                 row_order,
-            } => SceneSource::Table(authored_table(columns, &column_order, rows, &row_order)?),
+            } => SceneSource::AuthoredTable(authored_table(
+                columns,
+                &column_order,
+                rows,
+                &row_order,
+            )?),
             SourceFields::Unread => {
                 return Err(user_error!(
                     "the scene '{}' was saved by another version of Coollab, and this one cannot read it",
@@ -905,7 +920,7 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
             (child_map(&old_scene, COLUMNS), child_map(&scene, COLUMNS))
         {
             for (old_column, column) in common_children(&old_columns, &columns) {
-                for field in [NAME, KIND, ROLE] {
+                for field in COLUMN_FIELDS {
                     keep_other_change(&old_column, &column, field, me)?;
                 }
             }

@@ -1,24 +1,17 @@
-//! What a placement makes of its scene's generic slots, and what a
-//! producer's declared encodings stand for once its inputs are known: the
-//! two halves of one rule, an output declared the same as an input
-//! (`OutputContent::SameAs`, `Produces::SameAs`) is what that input received.
-//!
-//! The halves run at two moments, because what they read exists at two
-//! moments. A type is bound when a UiNode is placed (`Interface::bind`), from
-//! the types of the outputs wired in: the call needs its pins' types to be
-//! wired at all, and a compiled scene is compiled once per set of bound types. An
-//! encoding is resolved after expansion (`resolve_produced`, which the
-//! compiler's conversion pass calls along the wires), since most producers
-//! only exist then - a composite's output is the attachment of a pass inside
-//! it.
+//! What a placement makes of its scene's generic slots: an output declared
+//! the same as an input (`OutputContent::SameAs`) is what that input
+//! received. A type is bound when a UiNode is placed (`Interface::bind`),
+//! from the types of the outputs wired in: the call needs its pins' types to
+//! be wired at all, and a compiled scene is compiled once per set of bound
+//! types. The encodings those parts are produced in are resolved later,
+//! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
 
-use crate::signature::{columns_added_leaf_produces, same_as_leaf_produces};
 use crate::{
-    Accepts, Encoding, FloatWidth, InputSlotContract, Interface, MemberPath, NormalizedWidth,
-    OutputContent, OutputSlotContract, Produced, Produces, SlotId, SlotType, TypeKind,
+    Accepts, InputSlotContract, Interface, MemberPath, OutputContent, OutputSlotContract, Produces,
+    SlotId, SlotType, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, ResultExt, user_error};
+use utils::{OptionExt, Result, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`): each the type of what is wired into it.
@@ -30,6 +23,15 @@ pub struct BoundTypes {
 }
 
 impl BoundTypes {
+    /// The one generic input `input` bound to `bound`, as `Interface::bind`
+    /// would bind it: for a DataNode checking a function against the Table
+    /// it is placed on.
+    pub fn binding(input: SlotId, bound: SlotType) -> Self {
+        Self {
+            types: BTreeMap::from([(input, bound)]),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.types.is_empty()
     }
@@ -37,6 +39,13 @@ impl BoundTypes {
     /// The type the generic input `input` is bound to.
     pub fn type_of(&self, input: &SlotId) -> Option<&SlotType> {
         self.types.get(input)
+    }
+
+    /// [`Self::type_of`], where `input` must be bound: an internal error
+    /// otherwise.
+    pub fn require(&self, input: &SlotId) -> Result<&SlotType> {
+        self.type_of(input)
+            .with_internal_context(|| format!("the generic input `{input}` is not bound"))
     }
 }
 
@@ -79,13 +88,10 @@ impl InputSlotContract {
     /// Its type at a placement binding it `bound_types`: its declared one,
     /// unless it is generic.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
-        if !self.generic {
-            return Ok(self.slot_type());
+        match self.generic {
+            true => bound_types.require(&self.id).cloned(),
+            false => Ok(self.slot_type()),
         }
-        bound_types
-            .type_of(&self.id)
-            .cloned()
-            .with_internal_context(|| format!("the generic input `{}` is not bound", self.id))
     }
 
     /// `leaf_accepts` at a placement binding it `bound_types`: a generic input's
@@ -129,9 +135,10 @@ impl OutputSlotContract {
     /// generic input received is that input's bound type.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
-            OutputContent::SameAs(same_as) => bound(bound_types, &same_as.input).cloned(),
-            OutputContent::ColumnsAdded(added) => bound(bound_types, &added.table.input)?
-                .with_columns_of(bound(bound_types, &added.added.input)?),
+            OutputContent::SameAs(same_as) => bound_types.require(&same_as.input).cloned(),
+            OutputContent::ColumnsAdded(columns_added) => bound_types
+                .require(&columns_added.base.input)?
+                .with_columns_of(bound_types.require(&columns_added.columns_from.input)?),
             OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
     }
@@ -144,98 +151,18 @@ impl OutputSlotContract {
         bound_types: &BoundTypes,
     ) -> Result<Vec<(MemberPath, Produces)>> {
         match &self.content {
-            OutputContent::SameAs(same_as) => Ok(same_as_leaf_produces(
-                same_as,
+            OutputContent::SameAs(same_as) => Ok(same_as_produces(
                 &self.bound_type(bound_types)?,
+                &same_as.input,
             )),
-            OutputContent::ColumnsAdded(added) => Ok(columns_added_leaf_produces(
-                added,
+            OutputContent::ColumnsAdded(columns_added) => Ok(columns_added_produces(
                 &self.bound_type(bound_types)?,
-                bound(bound_types, &added.added.input)?,
+                bound_types.require(&columns_added.columns_from.input)?,
+                &columns_added.base.input,
+                &columns_added.columns_from.input,
             )),
             OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.leaf_produces()),
         }
-    }
-}
-
-/// The type the generic input `input` is bound to.
-fn bound<'a>(bound_types: &'a BoundTypes, input: &SlotId) -> Result<&'a SlotType> {
-    bound_types
-        .type_of(input)
-        .with_internal_context(|| format!("the generic input `{input}` is not bound"))
-}
-
-/// The inputs of a producer whose declared encodings [`resolve_produced`]
-/// reads, as the wires into them make them.
-pub trait ProducerInputs {
-    /// The encoding the input `input` received at `path`, after the
-    /// conversion in front of it; `None` when known only at runtime.
-    fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Encoding>>;
-
-    /// The encoding the input `input` holds as its value (a conversion's
-    /// target); `None` when known only at runtime.
-    fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>>;
-}
-
-/// The encoding `produces`, declared for the part at `path` of an output,
-/// a value of `kind` when known, stands for once its producer's `inputs`
-/// are known: `None` when only the data says, at runtime. The one reading of
-/// what any producer declares - a scene's output, a pass's attachment, a
-/// conversion - each followed along the wires into it.
-pub fn resolve_produced(
-    produces: &Produces,
-    kind: Option<&TypeKind>,
-    path: &MemberPath,
-    inputs: &mut impl ProducerInputs,
-) -> Result<Option<Encoding>> {
-    Ok(match produces {
-        Produces::Fixed(encoding) => Some(*encoding),
-        Produces::SameAs(input) => inputs.received(input, path)?,
-        Produces::NamedBy(input) => inputs.held(input)?,
-        Produces::AtRuntime => None,
-        Produces::Color(parts) => {
-            let space = resolve_part(&parts.space, path, inputs, Encoding::color_space)?;
-            let alpha = resolve_part(&parts.alpha, path, inputs, Encoding::alpha)?;
-            let width = resolve_part(&parts.width, path, inputs, color_width)?;
-            match (kind, space, alpha, width) {
-                (Some(kind), Some(space), Some(alpha), Some(width)) => Some(
-                    Encoding::color(kind, space, alpha, width)
-                        .internal_context("resolving a colour produced part by part")?,
-                ),
-                _ => None,
-            }
-        }
-    })
-}
-
-/// One part of a colour's encoding, as [`resolve_produced`] resolves it. A
-/// part an input names holds a value (a space picked at runtime): it is
-/// known only then.
-fn resolve_part<T: Copy>(
-    produced: &Produced<T>,
-    path: &MemberPath,
-    inputs: &mut impl ProducerInputs,
-    part_of: impl Fn(&Encoding) -> Option<T>,
-) -> Result<Option<T>> {
-    Ok(match produced {
-        Produced::Fixed(part) => Some(*part),
-        Produced::SameAs(input) => inputs
-            .received(input, path)?
-            .and_then(|encoding| part_of(&encoding)),
-        Produced::NamedBy(_) | Produced::AtRuntime => None,
-    })
-}
-
-/// A colour's width, whatever its range.
-fn color_width(encoding: &Encoding) -> Option<NormalizedWidth> {
-    match encoding {
-        Encoding::SdrColor { width, .. } => Some(*width),
-        Encoding::Color { width, .. } => Some(match width {
-            FloatWidth::F16 => NormalizedWidth::F16,
-            FloatWidth::F32 => NormalizedWidth::F32,
-            FloatWidth::F64 => NormalizedWidth::F64,
-        }),
-        _ => None,
     }
 }
 
@@ -243,8 +170,8 @@ fn color_width(encoding: &Encoding) -> Option<NormalizedWidth> {
 mod tests {
     use super::*;
     use crate::{
-        AlphaEncoding, BundleContract, ColorProduces, ColorSpace, ElementRole, InputSlot,
-        OutputSlot, Role, Signature, SimpleType,
+        BundleContract, ElementRole, Encoding, FloatWidth, InputSlot, OutputSlot, Role, Signature,
+        SimpleType, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -291,7 +218,7 @@ mod tests {
             role,
         };
         SlotType::bundle(
-            crate::Bundle::table(
+            crate::Table::new(
                 vec![
                     member("size", TypeKind::Number, None),
                     member(
@@ -359,7 +286,7 @@ mod tests {
                 role: None,
             })
             .collect();
-        SlotType::bundle(crate::Bundle::table(columns, vec![]).unwrap())
+        SlotType::bundle(crate::Table::new(columns, vec![]).unwrap())
     }
 
     /// The second Table's column of an id the first has replaces it where
@@ -411,7 +338,7 @@ mod tests {
         let interface = sorts_positions();
         assert!(interface.bind(|_| None).is_err());
         let no_position = SlotType::bundle(
-            crate::Bundle::table(
+            crate::Table::new(
                 vec![crate::Member {
                     id: id("size"),
                     slot_type: SlotType::column_of(TypeKind::Number),
@@ -450,69 +377,5 @@ mod tests {
             outputs: Vec::new(),
         };
         generic.verify().unwrap();
-    }
-
-    /// Inputs answering from a table: what each received, and what each
-    /// holds.
-    struct Known(Vec<(&'static str, Encoding)>);
-
-    impl ProducerInputs for Known {
-        fn received(&mut self, input: &SlotId, _: &MemberPath) -> Result<Option<Encoding>> {
-            Ok(self.find(input))
-        }
-        fn held(&mut self, input: &SlotId) -> Result<Option<Encoding>> {
-            Ok(self.find(input))
-        }
-    }
-
-    impl Known {
-        fn find(&self, input: &SlotId) -> Option<Encoding> {
-            self.0
-                .iter()
-                .find_map(|(name, encoding)| (*name == input.as_str()).then_some(*encoding))
-        }
-    }
-
-    /// A colour produced part by part takes each part from where it says:
-    /// its space from what an input received, its width fixed.
-    #[test]
-    fn a_colour_is_resolved_part_by_part() {
-        let mut inputs = Known(vec![("image", Encoding::SRGB_U8_STRAIGHT)]);
-        let produces = Produces::Color(ColorProduces {
-            space: Produced::SameAs(id("image")),
-            alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(NormalizedWidth::F16),
-        });
-        let resolved = resolve_produced(
-            &produces,
-            Some(&TypeKind::SdrColor),
-            &MemberPath::root(),
-            &mut inputs,
-        )
-        .unwrap();
-        assert_eq!(
-            resolved,
-            Some(Encoding::SdrColor {
-                width: NormalizedWidth::F16,
-                space: ColorSpace::Srgb,
-                alpha: AlphaEncoding::Premultiplied,
-            })
-        );
-        // A part picked at runtime leaves the whole known only then.
-        let picked = Produces::Color(ColorProduces {
-            space: Produced::NamedBy(id("space")),
-            alpha: Produced::Fixed(AlphaEncoding::Premultiplied),
-            width: Produced::Fixed(NormalizedWidth::F16),
-        });
-        assert_eq!(
-            resolve_produced(
-                &picked,
-                Some(&TypeKind::SdrColor),
-                &MemberPath::root(),
-                &mut inputs
-            )
-            .unwrap(),
-            None
-        );
     }
 }

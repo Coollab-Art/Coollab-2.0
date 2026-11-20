@@ -12,7 +12,7 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
 use slots::{
-    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Role, Shape, Side,
+    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Side,
     SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
@@ -45,17 +45,14 @@ pub struct GraphNode {
     /// as "nothing known yet" rather than "this UiNode takes nothing".
     /// See `181-Pins Belong to the Node.md`.
     pub(super) interface: Option<Arc<Interface>>,
-    /// The types its scene's generic inputs are bound to by what is wired
-    /// into them, which its pins show (`Interface::bind`); empty while
-    /// nothing binds them, its pins showing the types they declare. Derived
-    /// by the projection, from the wires shown, as the compile binds them
-    /// (`coollab_formats::ui_graph`).
-    pub(super) bound_types: BoundTypes,
-    /// Its inputs reading one row at a time of the Table, or the column,
-    /// wired into them: the UiNode is applied to every row, each of its
-    /// outputs a column (`coollab_formats::ui_graph::reads_rows`). Derived
-    /// by the projection with `bound_types`.
-    pub(super) inputs_reading_rows: BTreeSet<InputId>,
+    /// What its scene's interface is where it is placed, from the types
+    /// wired into it (`Interface::placement`, which the compile places it
+    /// by): its generic inputs bound, its inputs reading one row at a time of
+    /// a Table wired into them, and the type of each of its outputs - a
+    /// column while it is applied to every row. Its pins show it. Unbound,
+    /// its pins showing the types they declare, while it does not place.
+    /// Derived by the projection, from the wires shown.
+    pub(super) placement: Placement,
     /// What separates this UiNode from the other placements of its scene: the
     /// variable-ID scope of its unwired pins. Set with `interface`.
     pub(super) instance_label: String,
@@ -197,8 +194,7 @@ impl GraphNode {
             pin_values,
             split_pins,
             interface: None,
-            bound_types: BoundTypes::default(),
-            inputs_reading_rows: BTreeSet::new(),
+            placement: Placement::default(),
             instance_label: String::new(),
         }
     }
@@ -208,6 +204,10 @@ impl GraphNode {
     pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
         self.interface = scenes.interface(self.scene()).cloned();
+        self.placement = match &self.interface {
+            Some(interface) => interface.unbound_placement(),
+            None => Placement::default(),
+        };
     }
 
     /// What the UiNode is called: its scene's name.
@@ -300,7 +300,7 @@ impl GraphNode {
     /// The types its scene's generic inputs are bound to: what a scene
     /// picked for a function slot is checked against.
     pub fn bound_types(&self) -> &BoundTypes {
-        &self.bound_types
+        &self.placement.bound_types
     }
 
     /// Its scene's input with this id - see [`input_id`].
@@ -317,8 +317,7 @@ impl GraphNode {
     pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
         self.interface
             .iter()
-            .flat_map(|interface| interface.inputs.iter())
-            .filter(|slot| !slot.contract.role.as_ref().is_some_and(Role::is_inherited))
+            .flat_map(|interface| interface.positional_inputs())
     }
 
     /// The outputs of its scene; none while its interface is unknown.
@@ -335,6 +334,7 @@ impl GraphNode {
         let slots = self.scene_inputs().map(|slot| {
             let contract = &slot.contract;
             let slot_type = self
+                .placement
                 .bound_types
                 .type_of(&contract.id)
                 .cloned()
@@ -347,29 +347,22 @@ impl GraphNode {
     /// Whether its input `input` reads one row at a time of what is wired
     /// into it: the wire applies the UiNode to every row.
     pub fn reads_rows(&self, input: InputId) -> bool {
-        self.inputs_reading_rows.contains(&input)
+        self.placement
+            .rows_read
+            .keys()
+            .any(|id| input_id(id.as_str()) == input)
     }
 
-    /// The output pins to draw and wire, as [`Self::input_pins`]: one of
-    /// what bound inputs received of the type it is bound to, and each a
-    /// column, one value per row, while the UiNode is applied to every row.
+    /// The output pins to draw and wire, as [`Self::input_pins`]: each of
+    /// the type its placement gives it, none for an output it gives no type
+    /// (an image, applied to every row).
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
-        let slots = self.scene_outputs().map(|slot| {
-            let contract = &slot.contract;
-            // Unbound, it shows the type it declares.
-            let slot_type = contract
-                .bound_type(&self.bound_types)
-                .unwrap_or_else(|_| contract.slot_type());
-            let slot_type = match slot_type {
-                SlotType::Simple(single)
-                    if single.shape() == Shape::Single && !self.inputs_reading_rows.is_empty() =>
-                {
-                    SlotType::Simple(single.in_shape(Shape::Buffer))
-                }
-                slot_type => slot_type,
-            };
-            (&contract.id, slot.label(), slot_type)
-        });
+        let slots = self
+            .scene_outputs()
+            .zip(&self.placement.output_types)
+            .filter_map(|(slot, slot_type)| {
+                Some((&slot.contract.id, slot.label(), slot_type.clone()?))
+            });
         self.pins_of(Side::Output, slots, |path| output_id(&path.to_string()))
     }
 

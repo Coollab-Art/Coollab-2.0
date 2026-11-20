@@ -15,7 +15,7 @@ impl Execute for OpKeepFirstElements {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let count = usize::try_from(ctx.resolve(&self.count)?.0).unwrap_or(0);
         let kept = match ctx.resolve_data(self.buffer.from)? {
-            Data::Buffer(buffer) => buffer.first(ctx.output_key(0), count)?,
+            Data::Buffer(buffer) => buffer.first_elements(ctx.output_key(0), count)?,
             other => {
                 return Err(internal_error!(
                     "the first elements of a {}, not a buffer",

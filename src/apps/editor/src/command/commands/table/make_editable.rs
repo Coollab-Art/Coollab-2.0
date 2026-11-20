@@ -6,7 +6,7 @@ use crate::command::{
 use crate::document::SceneId;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use table::TableRows;
+use table::RowsLocation;
 #[cfg(target_arch = "wasm32")]
 use utils::unsupported_in_browser;
 use utils::{OptionExt, Result, internal_error};
@@ -28,7 +28,7 @@ impl Command for MakeEditable {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let scene = scene_or_shown(ctx, self.scene)?;
         let table = csv_table_of(ctx.document, scene)?;
-        let TableRows::Csv(rows) = &table.rows else {
+        let RowsLocation::Csv(rows) = &table.rows else {
             return Err(internal_error!("table {scene} is not read from a CSV file"));
         };
         let asset = ctx.document.asset(*rows).with_internal_context(|| {

@@ -110,6 +110,21 @@ impl Interface {
             .find(|input| input.contract.id.as_str() == id)
     }
 
+    /// Its inputs but those playing an inherited role, which its caller
+    /// fills: those a wire, or a parameter, feeds - in order.
+    pub fn positional_inputs(&self) -> impl Iterator<Item = &InputSlot> {
+        self.inputs
+            .iter()
+            .filter(|input| !input.contract.is_inherited())
+    }
+
+    /// Errors on the first slot that breaks a rule a declaration must
+    /// follow: its [`Signature`]'s, then its function slots'.
+    pub fn verify(&self) -> Result<()> {
+        self.signature().verify()?;
+        self.verify_function_slots()
+    }
+
     /// The input playing `part`; archetype parts are played once at most.
     pub fn input_playing(&self, part: ArchetypePart) -> Option<&InputSlot> {
         self.inputs

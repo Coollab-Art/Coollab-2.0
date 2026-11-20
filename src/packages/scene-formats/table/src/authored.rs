@@ -3,8 +3,8 @@
 //! one renames a column while the other adds a row. What the editor's
 //! document holds, and the tables store is filled from.
 
-use crate::{ColumnDeclaration, CsvCells, TableRows, TableSource, column_type};
-use runtime::operations::{csv_cell_encoding, csv_components};
+use crate::{ColumnDeclaration, CsvCells, RowsLocation, TableSource, column_type};
+use runtime::operations::csv_components;
 use runtime::{ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
 use slots::{Role, SimpleType, SlotId, TypeKind};
@@ -40,7 +40,7 @@ pub struct Column {
     pub role: Option<Role>,
     /// Its rank among the columns made in its table, ties broken by id: which
     /// of two columns of one name came second.
-    pub created: u64,
+    pub creation_rank: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -59,11 +59,10 @@ impl Column {
     }
 
     /// What a cell nobody wrote holds: 0 for each number, a colour's alpha
-    /// 1, no text otherwise.
-    pub fn initial_cell_text(&self) -> &'static str {
-        csv_cell_encoding(&self.column_type()).map_or("", |encoding| {
-            runtime::operations::initial_cell_text(&encoding)
-        })
+    /// 1, no text otherwise. Errs on a kind no column holds.
+    pub fn initial_cell_text(&self) -> Result<&'static str> {
+        let encoding = self.column_type().column_encoding()?;
+        Ok(runtime::operations::initial_cell_text(&encoding))
     }
 }
 
@@ -73,7 +72,8 @@ impl AuthoredTable {
     /// of two alike suffixed (`size_2`).
     pub fn slot_ids(&self) -> Vec<SlotId> {
         let mut by_creation: Vec<usize> = (0..self.columns.len()).collect();
-        by_creation.sort_by_key(|&index| (self.columns[index].created, self.columns[index].id));
+        by_creation
+            .sort_by_key(|&index| (self.columns[index].creation_rank, self.columns[index].id));
         let names = by_creation
             .iter()
             .map(|&index| self.columns[index].name.as_str());
@@ -105,39 +105,40 @@ impl AuthoredTable {
     pub fn source<Location>(&self, table: TableId) -> TableSource<Location> {
         TableSource {
             columns: self.declarations(),
-            rows: TableRows::Authored {
+            rows: RowsLocation::Authored {
                 table,
                 columns: self.columns.iter().map(|column| column.id).collect(),
             },
         }
     }
 
-    /// The column whose member is `id` ([`Self::slot_ids`]).
-    pub fn column(&self, id: &SlotId) -> Option<&Column> {
-        let index = self.slot_ids().iter().position(|slot_id| slot_id == id)?;
-        self.columns.get(index)
+    /// Each column, by its member's id ([`Self::slot_ids`]).
+    pub fn columns_by_slot_id(&self) -> BTreeMap<SlotId, &Column> {
+        self.slot_ids().into_iter().zip(&self.columns).collect()
     }
 
-    /// The cell of `row` in `column`, written or not.
-    pub fn cell<'a>(row: &'a Row, column: &Column) -> &'a str {
-        row.cells
-            .get(&column.id)
-            .map_or(column.initial_cell_text(), String::as_str)
+    /// The cell of `row` in `column`, written or not. Errs, for one nobody
+    /// wrote, on a kind no column holds.
+    pub fn cell<'a>(row: &'a Row, column: &Column) -> Result<&'a str> {
+        match row.cells.get(&column.id) {
+            Some(text) => Ok(text),
+            None => column.initial_cell_text(),
+        }
     }
 
     /// What a column made next ranks.
-    pub fn next_created(&self) -> u64 {
+    pub fn next_creation_rank(&self) -> u64 {
         self.columns
             .iter()
-            .map(|column| column.created + 1)
+            .map(|column| column.creation_rank + 1)
             .max()
             .unwrap_or(0)
     }
 
     /// Its cells by column, the ones nobody wrote included: what the tables
-    /// store holds.
-    pub fn cells(&self) -> TableCells {
-        TableCells {
+    /// store holds. Errs on a column of a kind no column holds.
+    pub fn cells(&self) -> Result<TableCells> {
+        Ok(TableCells {
             row_count: self.rows.len(),
             columns: self
                 .columns
@@ -146,18 +147,18 @@ impl AuthoredTable {
                     let texts = self
                         .rows
                         .iter()
-                        .map(|row| Self::cell(row, column).to_owned())
-                        .collect();
-                    (column.id, texts)
+                        .map(|row| Ok(Self::cell(row, column)?.to_owned()))
+                        .collect::<Result<_>>()?;
+                    Ok((column.id, texts))
                 })
-                .collect(),
-        }
+                .collect::<Result<_>>()?,
+        })
     }
 
     /// The columns `declarations` read from `csv`, under ids `new_id` draws:
     /// each named by its label, or its id, and holding the cells of the CSV
     /// column its id finds - a vector's or a colour's, of one CSV column per
-    /// component, joined by spaces (`CsvCells::column_indexes`). The CSV's
+    /// component, joined by spaces (`CsvCells::component_column_indexes`). The CSV's
     /// other columns are left out.
     pub fn from_csv(
         csv: &CsvCells,
@@ -166,7 +167,7 @@ impl AuthoredTable {
     ) -> Result<Self> {
         let mut columns = Vec::new();
         let mut indexes = Vec::new();
-        for (created, declaration) in (0..).zip(declarations) {
+        for (creation_rank, declaration) in (0..).zip(declarations) {
             columns.push(Column {
                 id: ColumnId::from_raw(new_id()?),
                 name: declaration
@@ -176,9 +177,10 @@ impl AuthoredTable {
                 kind: declaration.kind,
                 with_alpha: declaration.with_alpha,
                 role: declaration.role.clone(),
-                created,
+                creation_rank,
             });
-            indexes.push(csv.column_indexes(&declaration.id, &declaration.column_type()));
+            indexes
+                .push(csv.component_column_indexes(&declaration.id, &declaration.column_type())?);
         }
         let rows = csv
             .rows()
@@ -212,12 +214,8 @@ impl AuthoredTable {
         let components: Vec<Option<&[&str]>> = self
             .columns
             .iter()
-            .map(|column| {
-                csv_cell_encoding(&column.column_type())
-                    .ok()
-                    .and_then(|encoding| csv_components(&encoding))
-            })
-            .collect();
+            .map(|column| Ok(csv_components(&column.column_type().column_encoding()?)))
+            .collect::<Result<_>>()?;
         let header = self
             .columns
             .iter()
@@ -234,25 +232,24 @@ impl AuthoredTable {
             .rows
             .iter()
             .map(|row| {
-                self.columns
-                    .iter()
-                    .zip(&components)
-                    .flat_map(|(column, components)| {
-                        let text = Self::cell(row, column);
-                        match components {
-                            Some(components) => {
-                                let mut parts = text.split_whitespace();
+                let mut texts = Vec::new();
+                for (column, components) in self.columns.iter().zip(&components) {
+                    let text = Self::cell(row, column)?;
+                    match components {
+                        Some(components) => {
+                            let mut parts = text.split_whitespace();
+                            texts.extend(
                                 components
                                     .iter()
-                                    .map(|_| parts.next().unwrap_or("").to_owned())
-                                    .collect()
-                            }
-                            None => vec![text.to_owned()],
+                                    .map(|_| parts.next().unwrap_or("").to_owned()),
+                            );
                         }
-                    })
-                    .collect()
+                        None => texts.push(text.to_owned()),
+                    }
+                }
+                Ok(texts)
             })
-            .collect();
+            .collect::<Result<_>>()?;
         CsvCells::new(header, rows).to_csv()
     }
 }
@@ -261,14 +258,14 @@ impl AuthoredTable {
 mod tests {
     use super::*;
 
-    fn column(id: u64, name: &str, kind: TypeKind, created: u64) -> Column {
+    fn column(id: u64, name: &str, kind: TypeKind, creation_rank: u64) -> Column {
         Column {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind,
             with_alpha: false,
             role: None,
-            created,
+            creation_rank,
         }
     }
 
@@ -322,7 +319,7 @@ mod tests {
                 cells: [(word.id, "star".to_owned()), (removed, "9".to_owned())].into(),
             }],
         };
-        let cells = table.cells();
+        let cells = table.cells().unwrap();
         assert_eq!(cells.row_count, 1);
         assert_eq!(cells.columns[&x.id], ["0"]);
         assert_eq!(cells.columns[&word.id], ["star"]);
@@ -348,9 +345,12 @@ mod tests {
         })
         .unwrap();
         assert_eq!(slot_ids(&table), ["word_weight", "x", "x_2"]);
+        let columns = table.columns_by_slot_id();
         let cell = |id: &str| {
-            let column = table.column(&SlotId::new(id).unwrap()).unwrap();
-            AuthoredTable::cell(&table.rows[0], column).to_owned()
+            let column = columns[&SlotId::new(id).unwrap()];
+            AuthoredTable::cell(&table.rows[0], column)
+                .unwrap()
+                .to_owned()
         };
         assert_eq!(cell("x_2"), "3");
         assert_eq!(cell("word_weight"), "1");
@@ -380,17 +380,24 @@ mod tests {
 star,1,2.5,1,0,0.5,0.25
 ",
         );
-        let position = table.column(&SlotId::new("position").unwrap()).unwrap();
+        let columns = table.columns_by_slot_id();
+        let position = columns[&SlotId::new("position").unwrap()];
         assert_eq!(position.name, "Position");
         assert_eq!(position.kind, TypeKind::Vector2);
         assert_eq!(
             position.role,
             Some(Role::Element(slots::ElementRole::Position))
         );
-        assert_eq!(AuthoredTable::cell(&table.rows[0], position), "1 2.5");
-        let tint = table.column(&SlotId::new("tint").unwrap()).unwrap();
+        assert_eq!(
+            AuthoredTable::cell(&table.rows[0], position).unwrap(),
+            "1 2.5"
+        );
+        let tint = columns[&SlotId::new("tint").unwrap()];
         assert!(tint.with_alpha);
-        assert_eq!(AuthoredTable::cell(&table.rows[0], tint), "1 0 0.5 0.25");
+        assert_eq!(
+            AuthoredTable::cell(&table.rows[0], tint).unwrap(),
+            "1 0 0.5 0.25"
+        );
 
         let exported = table.to_csv().unwrap();
         assert_eq!(imported(&exported), table);
@@ -404,6 +411,6 @@ star,1,2.5,1,0,0.5,0.25
             with_alpha: true,
             ..column(1, "tint", TypeKind::SdrColor, 0)
         };
-        assert_eq!(tint.initial_cell_text(), "0 0 0 1");
+        assert_eq!(tint.initial_cell_text().unwrap(), "0 0 0 1");
     }
 }

@@ -6,23 +6,23 @@ use crate::prelude::*;
 use std::collections::HashMap;
 
 /// The rows of one table: how many, and what tells each apart.
-pub(super) struct TableRows {
+pub(super) struct RowIdentities {
     count: usize,
     /// One per row, `None` when the table has no element ids.
     ids: Option<Vec<Key>>,
 }
 
-impl TableRows {
+impl RowIdentities {
     /// `count` rows, each told apart by its element id in `element_ids`
     /// when the table has them. A user error when two rows share one,
     /// naming the table by what it is wired into.
-    pub(super) fn read(
+    pub(super) fn identified(
         count: usize,
         element_ids: Option<&BufferData>,
         wired_into: &str,
     ) -> Result<Self> {
         let Some(element_ids) = element_ids else {
-            return Ok(TableRows { count, ids: None });
+            return Ok(RowIdentities { count, ids: None });
         };
         let mut ids = Vec::with_capacity(element_ids.len());
         let mut seen = HashMap::with_capacity(element_ids.len());
@@ -36,7 +36,7 @@ impl TableRows {
             }
             ids.push(id);
         }
-        Ok(TableRows {
+        Ok(RowIdentities {
             count,
             ids: Some(ids),
         })
@@ -59,7 +59,10 @@ impl TableRows {
 /// or, when a table has no element ids, with the row at its index, every
 /// table then counting as many rows. `wired_into` names each table, for a
 /// user error on two counts that differ.
-pub(super) fn paired_rows(tables: &[TableRows], wired_into: &[&str]) -> Result<Vec<Vec<usize>>> {
+pub(super) fn paired_rows(
+    tables: &[RowIdentities],
+    wired_into: &[&str],
+) -> Result<Vec<Vec<usize>>> {
     let Some(first) = tables.first() else {
         return Err(internal_error!("the rows of no table are paired"));
     };
@@ -105,6 +108,17 @@ pub(super) fn paired_rows(tables: &[TableRows], wired_into: &[&str]) -> Result<V
     }
 }
 
+/// The column `data` holds: what rows are read and paired out of.
+pub(super) fn resolved_column(data: Data) -> Result<BufferData> {
+    match data {
+        Data::Buffer(column) => Ok(column),
+        other => Err(internal_error!(
+            "rows are read out of a {}, not a column",
+            <&str>::from(&other)
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -117,8 +131,8 @@ mod tests {
     /// second left out.
     #[test]
     fn rows_with_element_ids_are_paired_by_them() {
-        let first = TableRows::read(3, Some(&ids(&[7, 8, 9])), "first").unwrap();
-        let second = TableRows::read(2, Some(&ids(&[9, 7])), "second").unwrap();
+        let first = RowIdentities::identified(3, Some(&ids(&[7, 8, 9])), "first").unwrap();
+        let second = RowIdentities::identified(2, Some(&ids(&[9, 7])), "second").unwrap();
         assert_eq!(
             paired_rows(&[first, second], &["first", "second"]).unwrap(),
             [vec![0, 1], vec![2, 0]]
@@ -131,16 +145,16 @@ mod tests {
     fn rows_without_element_ids_are_paired_by_index_if_the_counts_agree() {
         let paired = paired_rows(
             &[
-                TableRows::read(2, None, "a").unwrap(),
-                TableRows::read(2, None, "b").unwrap(),
+                RowIdentities::identified(2, None, "a").unwrap(),
+                RowIdentities::identified(2, None, "b").unwrap(),
             ],
             &["a", "b"],
         );
         assert_eq!(paired.unwrap(), [vec![0, 0], vec![1, 1]]);
         let mismatched = paired_rows(
             &[
-                TableRows::read(2, None, "a").unwrap(),
-                TableRows::read(3, None, "b").unwrap(),
+                RowIdentities::identified(2, None, "a").unwrap(),
+                RowIdentities::identified(3, None, "b").unwrap(),
             ],
             &["a", "b"],
         );
@@ -149,6 +163,6 @@ mod tests {
 
     #[test]
     fn two_rows_of_one_element_id_are_refused() {
-        assert!(TableRows::read(2, Some(&ids(&[4, 4])), "table").is_err());
+        assert!(RowIdentities::identified(2, Some(&ids(&[4, 4])), "table").is_err());
     }
 }

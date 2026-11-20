@@ -20,7 +20,7 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
     let column = |id: ColumnId, kind| TableColumn {
         id,
         name: id.to_string(),
-        encoding: crate::operations::csv_cell_encoding(&slots::SimpleType::single(kind)).unwrap(),
+        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
     };
     let mut schema = vec![column(VALUE, TypeKind::Number)];
     if with_ids {

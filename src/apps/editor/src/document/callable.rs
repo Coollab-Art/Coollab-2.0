@@ -91,7 +91,7 @@ pub(super) fn refresh_callable_scenes(
     for (id, scene) in stored {
         let source = match &scene.source {
             SceneSource::Format(source) => Cow::Borrowed(source),
-            SceneSource::Table(table) => {
+            SceneSource::AuthoredTable(table) => {
                 Cow::Owned(FormatSource::Table(table.source(table_id(*id))))
             }
             SceneSource::Graph(_) => continue,

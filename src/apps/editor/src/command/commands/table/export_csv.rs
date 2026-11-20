@@ -52,18 +52,19 @@ pub(super) mod task {
     use crate::preview_png::WriteMode;
     use std::path::PathBuf;
     use std::time::Duration;
+    use table::AuthoredTable;
     use tasks::{
         Family, InPerform, KeyPolicy, Lane, OnQuit, Task, TaskContext, TaskKey, UserCancel,
         Visibility, WhenUnwanted,
     };
     use utils::{AlreadyExists, Result, user_error};
 
-    /// Writes a table's CSV, made on the UI thread from the document, on the
-    /// Blocking lane.
+    /// Writes a table as a CSV, encoded and written on the Blocking lane, as
+    /// it was when asked.
     #[derive(Debug)]
     pub struct WriteCsv {
         pub path: PathBuf,
-        pub text: String,
+        pub table: AuthoredTable,
         pub mode: WriteMode,
     }
 
@@ -115,22 +116,72 @@ pub(super) mod task {
         }
 
         async fn run(self, task: TaskContext) -> Result<CommandOutput> {
-            let Self { path, text, mode } = self;
-            task.blocking(move || match mode {
-                WriteMode::CreateNew { replace_command_id } => {
-                    if files::exists(&path) {
-                        return Err(user_error!("'{}' already exists", path.display())
-                            .fix(format!(
-                                "use `{replace_command_id}` to replace it, or choose another path"
-                            ))
-                            .attach(AlreadyExists { path }));
+            let Self { path, table, mode } = self;
+            task.blocking(move || {
+                let text = table.to_csv()?;
+                match mode {
+                    WriteMode::CreateNew { replace_command_id } => {
+                        if files::exists(&path) {
+                            return Err(user_error!("'{}' already exists", path.display())
+                                .fix(format!(
+                                    "use `{replace_command_id}` to replace it, or choose another path"
+                                ))
+                                .attach(AlreadyExists { path }));
+                        }
+                        files::create_new_file(&path, text.as_bytes())
                     }
-                    files::create_new_file(&path, text.as_bytes())
+                    WriteMode::Replace => files::write_file(&path, text.as_bytes()),
                 }
-                WriteMode::Replace => files::write_file(&path, text.as_bytes()),
             })
             .await??;
             Ok(CommandOutput::Nothing)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use runtime::ColumnId;
+        use table::{Column, Row, RowId};
+        use tasks::{Config, Tasks};
+
+        /// The task encodes the table it was handed, off the UI thread.
+        #[test]
+        fn the_task_writes_the_table_it_was_handed_as_a_csv() {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("export.csv");
+            let x = Column {
+                id: ColumnId::from_raw(1),
+                name: "x".to_owned(),
+                kind: slots::TypeKind::Number,
+                with_alpha: false,
+                role: None,
+                creation_rank: 0,
+            };
+            let table = AuthoredTable {
+                rows: vec![Row {
+                    id: RowId::from_raw(1),
+                    cells: [(x.id, "2".to_owned())].into(),
+                }],
+                columns: vec![x],
+            };
+            let tasks = Tasks::new(Config {
+                cpu_workers: 1,
+                blocking_workers: 1,
+                worker_stack_size: None,
+            })
+            .unwrap();
+            let write = WriteCsv {
+                path: path.clone(),
+                table,
+                mode: WriteMode::Replace,
+            };
+            tasks
+                .run_and_wait("export", move |task| write.run(task))
+                .unwrap();
+            tasks.shutdown();
+            let written = std::fs::read_to_string(&path).unwrap();
+            assert_eq!(written.lines().collect::<Vec<_>>(), ["x", "2"]);
         }
     }
 }

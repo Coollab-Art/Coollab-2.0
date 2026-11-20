@@ -7,8 +7,8 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
-use slots::{Bundle, Narrowing, SlotType};
-use utils::user_error;
+use slots::{Narrowing, SlotType, Table};
+use utils::unsupported_error;
 
 impl Lower for DtnRenderPass {
     fn lowers_to(&self) -> LowersTo {
@@ -382,13 +382,13 @@ impl Lower for DtnSortOrder {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let parts = codegen.resolve_input_parts(&self.table)?;
         let columns = self
-            .table_bundle()
+            .table_type()
             .columns()
             .map(|column| {
                 Ok(NamedColumn {
                     id: column.id.to_string(),
                     column: UntypedInputPin {
-                        from: column_part(self.table_bundle(), &parts, column)?,
+                        from: column_part(self.table_type(), &parts, column)?,
                     },
                 })
             })
@@ -411,20 +411,20 @@ impl Lower for DtnPairRows {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let mut tables = Vec::new();
-        for (pin, bundle) in self.tables.iter().zip(self.bundles()) {
+        for (pin, table) in self.tables.iter().zip(self.table_types()) {
             let parts = codegen.resolve_input_parts(pin)?;
-            let counted = bundle
+            let counted = table
                 .columns()
                 .next()
                 .with_internal_context(|| format!("the Table '{}' has no column", pin.name))?;
-            let element_ids = bundle
-                .element_ids()
-                .map(|ids| column_part(bundle, &parts, ids))
+            let element_ids = table
+                .element_id_column()
+                .map(|ids| column_part(table, &parts, ids))
                 .transpose()?;
             tables.push(PairedTable {
                 wired_into: pin.name.clone(),
                 counted: UntypedInputPin {
-                    from: column_part(bundle, &parts, counted)?,
+                    from: column_part(table, &parts, counted)?,
                 },
                 element_ids: element_ids.map(|from| UntypedInputPin { from }),
             });
@@ -438,13 +438,37 @@ impl Lower for DtnPairRows {
 }
 
 /// The operand of the column `column` among `parts`, those of a Table of
-/// `bundle`.
-fn column_part(bundle: &Bundle, parts: &[Operand], column: &slots::Member) -> Result<Operand> {
-    bundle
+/// `table`.
+fn column_part(table: &Table, parts: &[Operand], column: &slots::Member) -> Result<Operand> {
+    table
         .leaf_range(&column.id)
         .and_then(|range| parts.get(range.start))
         .copied()
         .with_internal_context(|| format!("the column `{}` is no part of its Table", column.id))
+}
+
+impl Lower for DtnConvertImage {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let fitted = match &self.fitted {
+            Some(fitted) => Some(FitTo {
+                target_size: codegen.lower_pin(&fitted.target_size)?,
+                behaviour: fitted.behaviour,
+            }),
+            None => None,
+        };
+        let operation = OpConvertImage {
+            label: self.label.clone(),
+            image: codegen.lower_pin(&self.image)?,
+            target: codegen.lower_pin(&self.target)?,
+            also_accepted: self.also_accepted.clone(),
+            alpha_removal: self.alpha_removal,
+            fitted,
+        };
+        Ok(codegen.add_operation(Operation::ConvertImage(operation)))
+    }
 }
 
 impl Lower for DtnColumnsToImage {
@@ -470,17 +494,7 @@ impl Lower for DtnCall {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let compiled = self
-            .callee()
-            .compiled()
-            .map_err(|error| self.at_node(error))?;
-        self.verify_module_matches(&compiled.module)?;
-        codegen.warnings.extend(
-            compiled
-                .warnings
-                .iter()
-                .map(|warning| self.at_node(warning.clone())),
-        );
+        let compiled = self.compiled_callee(codegen)?;
         // A Bundle argument passes one parameter per part.
         let mut arguments = Vec::new();
         for pin in self.arguments() {
@@ -491,13 +505,7 @@ impl Lower for DtnCall {
                     .map(|from| UntypedInputPin { from }),
             );
         }
-        if let Some(node) = self.placed_by
-            && !codegen.placed_calls.insert(node)
-        {
-            return Err(internal_error!(
-                "the node {node:?} placed two calls in one function: their states would be one"
-            ));
-        }
+        self.note_placement(codegen)?;
         let operation = OpCall {
             label: Some(self.label.clone()),
             function: codegen.builder.link(&compiled.module),
@@ -510,6 +518,37 @@ impl Lower for DtnCall {
 }
 
 impl DtnCall {
+    /// Its callee compiled, checked against what it is called with, its
+    /// warnings added to the unit's - each, like its errors, the UiNode's
+    /// that placed the call.
+    fn compiled_callee<'a>(&'a self, codegen: &mut Codegen<'_>) -> Result<&'a crate::Compiled> {
+        let compiled = self
+            .callee()
+            .compiled()
+            .map_err(|error| self.at_node(error))?;
+        self.verify_module_matches(&compiled.module)?;
+        codegen.warnings.extend(
+            compiled
+                .warnings
+                .iter()
+                .map(|warning| self.at_node(warning.clone())),
+        );
+        Ok(compiled)
+    }
+
+    /// Notes the UiNode that placed it, if one did: one placing two calls in
+    /// one function would give them one state, a bug.
+    fn note_placement(&self, codegen: &mut Codegen<'_>) -> Result<()> {
+        if let Some(node) = self.placed_by
+            && !codegen.placed_calls.insert(node)
+        {
+            return Err(internal_error!(
+                "the UiNode {node:?} placed two calls in one function: their states would be one"
+            ));
+        }
+        Ok(())
+    }
+
     /// At a fixed rate, its rate and the clock its ticks are scheduled on.
     fn lower_fixed_rate(&self, codegen: &mut Codegen<'_>) -> Result<Option<FixedRate>> {
         let Some((rate, current_time, time_jump)) = self.fixed_rate() else {
@@ -586,44 +625,33 @@ impl DtnCall {
     }
 }
 
-/// Its callee linked like a call's, then called per row: each argument
-/// reading rows passes the operand of its column, the tables they read
-/// told apart by their parts, so two arguments wired from one Table read
-/// one row of it.
+/// Its call's callee checked and linked as a call's, then called per row:
+/// each argument reading rows passes the operand of its column, the tables
+/// they read told apart by their parts, so two arguments wired from one
+/// Table read one row of it.
 impl Lower for DtnForEachRow {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
-        let at_node = |error: Error| {
-            let error = error.context(format!("the node '{}'", self.label));
-            match self.placed_by {
-                Some(node) => error.attach(node),
-                None => error,
-            }
-        };
-        let compiled = self.callee().compiled().map_err(at_node)?;
-        self.verify_module_matches(&compiled.module)?;
+        let mut call = self.call.clone();
+        call.label = self.label.clone();
+        let compiled = call.compiled_callee(codegen)?;
         if compiled
             .module
             .functions()
             .any(|(_, function)| function.operations.iter().any(Operation::records_gpu_work))
         {
-            return Err(at_node(
-                user_error!(
-                    "applied to every row, it works on the GPU, which is not done per row yet"
-                )
-                .fix("wire single values into it instead of a table"),
+            return Err(call.at_node(
+                unsupported_error!("a scene working on the GPU applied to every row")
+                    .fix("wire single values into it instead of a table"),
             ));
         }
-        codegen
-            .warnings
-            .extend(compiled.warnings.iter().cloned().map(at_node));
         let mut arguments = Vec::new();
         let mut tables: Vec<(Vec<Operand>, RowTable)> = Vec::new();
-        for (pin, (_, read)) in self.arguments().iter().zip(self.argument_reads()) {
-            let parts = codegen.resolve_input_parts(pin)?;
-            let Some(read) = read else {
+        for argument in self.arguments() {
+            let parts = codegen.resolve_input_parts(&argument.pin)?;
+            let Some(read) = argument.row_source else {
                 arguments.extend(
                     parts
                         .into_iter()
@@ -648,7 +676,7 @@ impl Lower for DtnForEachRow {
                     tables.push((
                         parts.clone(),
                         RowTable {
-                            wired_into: pin.name.clone(),
+                            wired_into: argument.pin.name.clone(),
                             element_ids,
                         },
                     ));
@@ -657,55 +685,20 @@ impl Lower for DtnForEachRow {
             };
             arguments.push(RowArgument::Row { table, column });
         }
-        if let Some(node) = self.placed_by
-            && !codegen.placed_calls.insert(node)
-        {
-            return Err(internal_error!(
-                "the node {node:?} placed two calls in one function: their states would be one"
-            ));
-        }
+        call.note_placement(codegen)?;
         let operation = OpForEachRow {
-            label: Some(self.label.clone()),
+            label: Some(call.label.clone()),
             body: codegen.builder.link(&compiled.module),
             arguments,
             tables: tables.into_iter().map(|(_, table)| table).collect(),
-            columns: self.columns().to_vec(),
-            placed_by: self.placed_by,
+            columns: self
+                .columns()
+                .iter()
+                .map(|column| column.encoding)
+                .collect(),
+            placed_by: call.placed_by,
         };
         Ok(codegen.add_operation(Operation::ForEachRow(operation)))
-    }
-}
-
-impl DtnForEachRow {
-    /// `module`'s entry reads each parameter as its callee's argument part
-    /// at its index is typed, a row's value for one reading rows, and
-    /// returns a value of each column's.
-    fn verify_module_matches(&self, module: &Module) -> Result<()> {
-        let entry = module.entry_function();
-        let arguments: Vec<DataType> = self
-            .argument_reads()
-            .iter()
-            .flat_map(|(data_type, _)| leaf_data_types(data_type))
-            .collect();
-        for (index, parameter) in &entry.parameters {
-            if arguments.get(*index) != Some(&parameter.data_type) {
-                return Err(internal_error!(
-                    "'{}', made per row, reads its parameter {index} as {:?}, but its argument there is {:?}",
-                    self.label,
-                    parameter.data_type,
-                    arguments.get(*index)
-                ));
-            }
-        }
-        if entry.outputs.len() != self.columns().len() {
-            return Err(internal_error!(
-                "'{}', made per row, gathers {} columns, but its function returns {}",
-                self.label,
-                self.columns().len(),
-                entry.outputs.len()
-            ));
-        }
-        Ok(())
     }
 }
 

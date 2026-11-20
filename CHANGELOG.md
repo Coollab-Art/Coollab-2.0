@@ -31,6 +31,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
   - **Insert into a wire**: double-click a wire, or click the `+` that appears when hovering it, to insert a node there; or drop a node onto a wire to splice it in (hold `Alt` to move past wires); the neighbouring nodes slide aside to make room.
   - **Add**: right-click empty space, or press `A`, to place a node there.
 - **Several scenes per project**, and scenes to share as files.
+- **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -127,3 +128,13 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Tables: make one with "New table" (command palette or the Project tab), edit its cells, rows and columns in the new Table tab, and use its columns in your graph; editing a cell updates the preview without recompiling
 - ✨ Import a CSV file as a table; "Edit its cells here" in the Table tab makes it editable
 - ✨ Right-click a pin that groups several values (a table) to split it into one pin per value, and right-click again to fold it back
+- ✨ Several people editing one table at the same time keep each other's changes, cell by cell, and editing a cell no longer recompiles the graph
+- ✨ Export a table as a CSV file (Table tab)
+- 🤏 A CSV's `position x` / `position y` (or `color r` / `g` / `b` / `a`) columns are imported as one position or colour column
+- ✨ Tables can hold true / false values, shown as checkboxes
+- ✨ Wire a table into an input that takes one value, and the node runs once per row, giving a table back: the wire shows double
+- 🟦 Table nodes: Keep the first rows, Sort (by a column, ascending or descending), Filter (keeps the rows a scene you pick says yes to), Add columns (joins two tables row by row)
+- 🐛 The images an ISF shader reads, and passes it hands to each other, are no longer converted to 16-bit floats on the way: they arrive as they are, at no cost
+- 🐛 A 3D model's normal maps, and the colours of its smaller mip levels, are read as what they are: an opaque material's labels no longer turn black in the distance
+- 🐛 A 3D model's environment image (a JPEG or a PNG) lights it with its real colours instead of washed-out ones
+- 🤏 Half-transparent pixels show in the preview as they would over black, computed in linear light

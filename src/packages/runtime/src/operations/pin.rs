@@ -505,7 +505,7 @@ mod tests {
                 role: None,
             }]
         };
-        let table = DataType::Slot(SlotType::bundle(Bundle::table(column(), vec![]).unwrap()));
+        let table = DataType::Slot(slots::Table::new(column(), vec![]).unwrap().slot_type());
         let loose = DataType::Slot(SlotType::bundle(Bundle::new(column(), false).unwrap()));
         assert!(!loose.plugs_into(&table));
         assert!(table.plugs_into(&loose));

@@ -1,4 +1,4 @@
-use super::row_pairing::{TableRows, paired_rows};
+use super::row_pairing::{RowIdentities, paired_rows, resolved_column};
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 
@@ -29,13 +29,13 @@ impl Execute for OpPairRows {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
         let mut tables = Vec::with_capacity(self.tables.len());
         for table in &self.tables {
-            let count = column(ctx, table.counted.from)?.len();
+            let count = resolved_column(ctx.resolve_data(table.counted.from)?)?.len();
             let element_ids = table
                 .element_ids
                 .as_ref()
-                .map(|element_ids| column(ctx, element_ids.from))
+                .map(|element_ids| resolved_column(ctx.resolve_data(element_ids.from)?))
                 .transpose()?;
-            tables.push(TableRows::read(
+            tables.push(RowIdentities::identified(
                 count,
                 element_ids.as_ref(),
                 &table.wired_into,
@@ -65,17 +65,6 @@ impl Execute for OpPairRows {
             })
             .collect::<Result<_>>()?;
         Ok(ExecuteOutcome::Ready(outputs))
-    }
-}
-
-/// The column `from` holds.
-fn column(ctx: &mut GpuContext, from: Operand) -> Result<BufferData> {
-    match ctx.resolve_data(from)? {
-        Data::Buffer(column) => Ok(column),
-        other => Err(internal_error!(
-            "rows are paired by a {}, not a column",
-            <&str>::from(&other)
-        )),
     }
 }
 

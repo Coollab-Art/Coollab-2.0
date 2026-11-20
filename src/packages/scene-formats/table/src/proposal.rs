@@ -5,9 +5,7 @@
 //! column.
 
 use crate::ColumnDeclaration;
-use runtime::operations::{
-    CsvRows, csv_cell_encoding, csv_column_ids, parse_bool_cell, parse_float_cell,
-};
+use runtime::operations::{CsvRows, csv_column_ids, parse_bool_cell, parse_float_cell};
 use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
 use strum::IntoEnumIterator;
 use utils::Result;
@@ -122,7 +120,7 @@ fn merges_of(headers: &[String], ids: &[SlotId]) -> Result<Vec<Merge>> {
             continue;
         }
         for merged_type in merged_types() {
-            let encoding = csv_cell_encoding(&merged_type)?;
+            let encoding = merged_type.column_encoding()?;
             let positions: Option<Vec<usize>> = csv_column_ids(&stem, &encoding)?
                 .iter()
                 .map(|component| ids.iter().position(|id| id == component))

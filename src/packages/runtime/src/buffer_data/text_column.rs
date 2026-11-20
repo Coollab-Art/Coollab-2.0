@@ -39,17 +39,26 @@ impl TextColumn {
         self.text.get(start..end)
     }
 
+    // Every end is in `text`, on a char boundary, each after the one
+    // before: the builder pushes whole `str`s. So every index below `len`
+    // reads a text, and every end slices `text`.
+
     pub fn iter(&self) -> impl Iterator<Item = &str> {
-        (0..self.len()).filter_map(|index| self.get(index))
+        (0..self.len()).map(|index| {
+            let text = self.get(index);
+            debug_assert!(text.is_some(), "text {index} of a column ends out of it");
+            text.unwrap_or_default()
+        })
     }
 
     /// Its first `count` texts, all of them when it has fewer.
-    pub fn first(&self, count: usize) -> TextColumn {
+    pub fn first_texts(&self, count: usize) -> TextColumn {
         let ends: Vec<usize> = self.ends.iter().copied().take(count).collect();
         let end = ends.last().copied().unwrap_or(0);
+        let text = self.text.get(..end);
+        debug_assert!(text.is_some(), "a column's texts end at {end}, out of it");
         TextColumn {
-            // Every end is a char boundary: the builder pushes whole `str`s.
-            text: self.text.get(..end).unwrap_or_default().to_owned(),
+            text: text.unwrap_or_default().to_owned(),
             ends,
         }
     }

@@ -9,7 +9,6 @@ use slots::{AlphaRemoval, Encoding, Produces};
 /// (`insert_conversions`). Fitted to a size too (`fitted`), it decodes,
 /// filters in linear premultiplied light and encodes in one blit.
 #[derive(Debug, Clone, DataNode)]
-#[data_node(op = OpConvertImage)]
 pub struct DtnConvertImage {
     pub label: Option<String>,
     pub image: InputPin<DtyImage>,
@@ -20,8 +19,16 @@ pub struct DtnConvertImage {
     /// How an image with alpha loses it, for a `target` without: as its
     /// reader declares (`Accepts::alpha_removal`).
     pub alpha_removal: AlphaRemoval,
-    pub(crate) target_size: Option<InputPin<DtyImageSize>>,
-    pub(crate) fit: Option<ResizeBehaviour>,
+    #[data_node(pin_in = "target_size")]
+    pub(crate) fitted: Option<Fitting>,
+}
+
+/// The size a converted image is fitted to, and how
+/// (`DtnConvertImage::fitted`).
+#[derive(Debug, Clone)]
+pub(crate) struct Fitting {
+    pub(crate) target_size: InputPin<DtyImageSize>,
+    pub(crate) behaviour: ResizeBehaviour,
 }
 
 impl DtnConvertImage {
@@ -35,8 +42,10 @@ impl DtnConvertImage {
         let mut size = InputPin::new("target_size");
         size.connect(target_size);
         Self {
-            target_size: Some(size),
-            fit: Some(fit),
+            fitted: Some(Fitting {
+                target_size: size,
+                behaviour: fit,
+            }),
             ..Self::default()
         }
     }

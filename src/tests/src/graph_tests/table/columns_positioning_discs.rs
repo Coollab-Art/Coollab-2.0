@@ -12,19 +12,20 @@ use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use slots::{Bundle, Member, SlotId, SlotType, TypeKind};
+use slots::{Member, SlotId, SlotType, Table, TypeKind};
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let (table, bundle) = table(&mut graph)?;
+    let (table, table_type) = table(&mut graph)?;
     let render_size = graph.render_size();
     let discs = {
         let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
         for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
-            let mut member = DtnBundleMember::new(bundle.clone(), &SlotId::new(column)?)?;
+            let mut member =
+                DtnBundleMember::new(table_type.bundle().clone(), &SlotId::new(column)?)?;
             member.bundle.connect(table.clone())?;
             pass.input_pin(binding)?.connect(graph.add_node(member))?;
         }
@@ -34,8 +35,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// `CSV` parsed into a Table, and the Bundle it is.
-fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundle)> {
+/// `CSV` parsed into a Table, and its type.
+fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -43,7 +44,7 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundl
             role: None,
         })
     };
-    let bundle = Bundle::table(
+    let table_type = Table::new(
         vec![
             column("name", TypeKind::Text)?,
             column("x", TypeKind::Number)?,
@@ -52,11 +53,11 @@ fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundl
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(bundle.clone())?;
+    let mut parse = DtnParseCsv::new(table_type.clone())?;
     parse
         .bytes
         .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), bundle))
+    Ok((graph.add_node(parse), table_type))
 }
 
 const CSV: &str = r"name,x,y,radius

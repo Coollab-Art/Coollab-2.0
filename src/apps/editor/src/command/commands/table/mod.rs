@@ -37,10 +37,9 @@ use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
 use coollab_scenes::FormatSource;
-use runtime::operations::csv_cell_encoding;
 use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
-use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, TableRows, TableSource, column_type};
+use table::{AuthoredTable, COLUMN_KINDS, Column, RowId, RowsLocation, TableSource, column_type};
 use utils::{Result, ResultExt, user_error};
 
 // Why a command acting on a table defaults to the one shown:
@@ -91,7 +90,7 @@ pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<
     match source {
         Some(FormatSource::Table(
             table @ TableSource {
-                rows: TableRows::Csv(_),
+                rows: RowsLocation::Csv(_),
                 ..
             },
         )) => Ok(table),
@@ -101,7 +100,10 @@ pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<
 
 /// The column of the table at `scene` whose member is `column`.
 fn column_of<'a>(document: &'a Document, scene: SceneId, column: &SlotId) -> Result<&'a Column> {
-    table_of(document, scene)?.column(column).ok_or_else(|| {
+    let found = table_of(document, scene)?
+        .columns_by_slot_id()
+        .remove(column);
+    found.ok_or_else(|| {
         user_error!("table {scene} has no column `{column}`")
             .fix("pick one of its columns: someone may have removed this one")
     })
@@ -175,7 +177,7 @@ fn require_column_type(kind: TypeKind, with_alpha: bool) -> Availability {
             ),
         };
     }
-    match csv_cell_encoding(&column_type(kind, with_alpha)) {
+    match column_type(kind, with_alpha).column_encoding() {
         Ok(_) => Availability::Available,
         Err(error) => Availability::from(&error),
     }
@@ -187,18 +189,18 @@ fn new_id() -> Result<u64> {
     random_u64().context("could not draw a random id for a table's column or row")
 }
 
-/// Writes the authored table at `scene` as a CSV at `path`, off the UI
-/// thread.
+/// Writes the authored table at `scene` as a CSV at `path`, encoded and
+/// written off the UI thread.
 fn start_csv_export(
     ctx: &mut CommandContext,
     scene: SceneId,
     path: &Path,
     mode: WriteMode,
 ) -> Result<CommandCompletion> {
-    let text = table_of(ctx.document, scene)?.to_csv()?;
+    let table = table_of(ctx.document, scene)?.clone();
     let handle = ctx.tasks.spawn(export_csv::task::WriteCsv {
         path: PathBuf::from(path),
-        text,
+        table,
         mode,
     })?;
     Ok(CommandCompletion::Pending(handle))

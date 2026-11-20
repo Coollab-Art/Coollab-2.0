@@ -1,5 +1,5 @@
 use crate::gpu::cache_store::PooledTexture;
-use crate::gpu::texture_blitter::TexelConversion;
+use crate::gpu::texture_blitter::{TexelConversion, texel_conversion_wgsl};
 use crate::prelude::FrameEncoder;
 use utils::ImageSize;
 use wgpu::{
@@ -55,11 +55,7 @@ impl MipmapPipeline {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mipmap.wgsl"),
             source: wgpu::ShaderSource::Wgsl(
-                concat!(
-                    include_str!("mipmap.wgsl"),
-                    include_str!("texel_conversion.wgsl")
-                )
-                .into(),
+                (include_str!("mipmap.wgsl").to_owned() + &texel_conversion_wgsl()).into(),
             ),
         });
         let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {

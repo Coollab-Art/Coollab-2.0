@@ -91,9 +91,16 @@ fn show_table(ui: &mut Ui, scene: SceneId, table: &AuthoredTable, commands: &mut
                             }
                         });
                         for (column, slot_id) in table.columns.iter().zip(&slot_ids) {
-                            row.col(|ui| {
-                                let text = AuthoredTable::cell(cells, column);
-                                show_cell(ui, scene, index, column, slot_id, text, commands);
+                            row.col(|ui| match AuthoredTable::cell(cells, column) {
+                                Ok(text) => {
+                                    show_cell(ui, scene, index, column, slot_id, text, commands);
+                                }
+                                // A kind no column holds: the table's scene
+                                // leaves the column out, and says so.
+                                Err(error) => {
+                                    let why = Enabled::when(false, error.to_string());
+                                    widgets::add_enabled(ui, why, egui::Label::new(""));
+                                }
                             });
                         }
                     });

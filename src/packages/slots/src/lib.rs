@@ -4,8 +4,9 @@
 //! its interface; a DataNode's pins still carry a `ValueMetadata` until they
 //! switch to slots. An interface may be generic, an input bound to the type
 //! wired into it when placed, an output the same as it or two Tables merged
-//! ([`BoundTypes`]), and
-//! may call a function, a scene picked when placed ([`FunctionSlot`]). See
+//! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which
+//! the compile and the editor share), and may call a function, a scene
+//! picked when placed ([`FunctionSlot`]). See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 
 // So the `EnumValueBridge` derive's emitted `::slots::...` paths resolve inside
@@ -18,13 +19,16 @@ mod domain;
 mod encoding;
 mod function_slot;
 mod interface;
+mod placement;
 mod plug;
 pub mod prelude;
+mod produced;
 mod role;
 mod rows;
 mod signature;
 mod slot_id;
 mod slot_type;
+mod table;
 mod val_angle;
 mod val_bool;
 mod val_color;
@@ -72,12 +76,15 @@ pub use domain::*;
 pub use encoding::*;
 pub use function_slot::*;
 pub use interface::*;
+pub use placement::*;
 pub use plug::*;
+pub use produced::*;
 pub use role::*;
 pub use rows::*;
 pub use signature::*;
 pub use slot_id::{OptionId, SlotId};
 pub use slot_type::*;
+pub use table::*;
 // The `EnumValueBridge` trait and its derive macro, re-exported under the same
 // `slots::EnumValueBridge` path (the path the derive's generated impl targets)
 // so `#[derive(slots::EnumValueBridge)]` brings both - same trait+derive

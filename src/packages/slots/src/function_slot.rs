@@ -5,10 +5,10 @@
 //! placed: the pick is bound as a generic input's type is
 //! ([`BoundTypes`]), a compiled scene is compiled once per pick, and
 //! picking another recompiles. A wire carrying a function will feed the
-//! same slot.
+//! same slot. See `262-Function Slots.md`.
 
-use crate::{Archetype, BoundTypes, Interface, Member, Role, Shape, SimpleType, SlotId, SlotType};
-use utils::{Result, ResultExt, user_error};
+use crate::{Archetype, BoundTypes, Interface, Member, Shape, SimpleType, SlotId, SlotType};
+use utils::{Result, ResultExt, unsupported_error, user_error};
 
 /// An input taking a function, which a scene picked for it is
 /// ([`FunctionConstraint::verify_fit`]).
@@ -60,26 +60,25 @@ impl FunctionConstraint {
     /// Inputs playing an inherited role are no row's: their caller fills
     /// them.
     pub fn verify_fit(&self, candidate: &Interface, bound_types: &BoundTypes) -> Result<()> {
-        if candidate.is_generic() || !candidate.functions.is_empty() {
-            return Err(user_error!(
-                "it takes any type, or a function, which a picked scene cannot yet"
-            ));
+        if candidate.is_generic() {
+            return Err(unsupported_error!(
+                "a picked scene taking any type, as a generic input does"
+            )
+            .fix("pick a scene whose inputs each take one type"));
+        }
+        if !candidate.functions.is_empty() {
+            return Err(
+                unsupported_error!("a picked scene calling a function of its own")
+                    .fix("pick a scene with no function slot"),
+            );
         }
         match self {
             FunctionConstraint::OnRow { table, gives } => {
                 verify_gives(candidate, gives)?;
                 let row = bound_types.type_of(table);
-                for input in &candidate.inputs {
+                for input in candidate.positional_inputs() {
                     let contract = &input.contract;
-                    if contract.role.as_ref().is_some_and(Role::is_inherited) {
-                        continue;
-                    }
-                    let member = Member {
-                        id: contract.id.clone(),
-                        slot_type: contract.slot_type(),
-                        role: contract.role.clone(),
-                    };
-                    verify_reads_a_row(&member, row)
+                    verify_reads_a_row(&contract.as_member(contract.slot_type()), row)
                         .with_context(|| format!("its input '{}'", contract.id))?;
                 }
                 Ok(())
@@ -140,16 +139,13 @@ fn verify_reads_a_row(member: &Member, row: Option<&SlotType>) -> Result<()> {
 
 impl Interface {
     /// Its function slot `id`.
-    pub fn function(&self, id: &SlotId) -> Option<&FunctionSlot> {
+    pub fn function_slot(&self, id: &SlotId) -> Option<&FunctionSlot> {
         self.functions.iter().find(|function| &function.id == id)
     }
 
-    /// Errors on the first slot that breaks a rule a declaration must
-    /// follow: its [`Signature`](crate::Signature)'s, then a function slot
-    /// sharing an id with another slot, or called on the rows of what is no
-    /// generic input.
-    pub fn verify(&self) -> Result<()> {
-        self.signature().verify()?;
+    /// Errors on the first function slot sharing an id with another slot, or
+    /// called on the rows of what is no generic input.
+    pub(crate) fn verify_function_slots(&self) -> Result<()> {
         let mut ids: Vec<&SlotId> = self
             .inputs
             .iter()
@@ -185,8 +181,8 @@ impl Interface {
 mod tests {
     use super::*;
     use crate::{
-        Accepts, ArchetypePart, Bundle, BundleContract, Encoding, FloatWidth, InputSlot,
-        InputSlotContract, OutputSlot, OutputSlotContract, Produces, TypeKind,
+        Accepts, ArchetypePart, BundleContract, Encoding, FloatWidth, InputSlot, InputSlotContract,
+        OutputSlot, OutputSlotContract, Produces, Role, Table, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -236,9 +232,8 @@ mod tests {
             slot_type: SlotType::column_of(TypeKind::Number),
             role: None,
         };
-        let table = SlotType::bundle(
-            Bundle::table(vec![column("size"), column("weight")], vec![]).unwrap(),
-        );
+        let table =
+            SlotType::bundle(Table::new(vec![column("size"), column("weight")], vec![]).unwrap());
         let filter = filter();
         filter.bind(|_| Some(table.clone())).unwrap()
     }

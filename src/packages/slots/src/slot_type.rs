@@ -150,9 +150,9 @@ impl SlotType {
         SlotType::Simple(SimpleType::shaped(kind, Shape::Buffer))
     }
 
-    pub fn bundle(bundle: Bundle) -> Self {
+    pub fn bundle(bundle: impl Into<Bundle>) -> Self {
         SlotType::Bundle {
-            bundle,
+            bundle: bundle.into(),
             optional: false,
         }
     }
@@ -826,32 +826,6 @@ impl Bundle {
         })
     }
 
-    /// A Table: `columns`, buffers sharing one length, and `table_wide`
-    /// members that apply to the whole Table (a sample rate). Errors on a
-    /// column that is not a buffer, or a table-wide member that is not a
-    /// single value.
-    pub fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<Self> {
-        if let Some(column) = columns
-            .iter()
-            .find(|column| column.slot_type.column_type().is_none())
-        {
-            return Err(user_error!(
-                "the column `{}` of a Table is not a buffer",
-                column.id
-            ));
-        }
-        if let Some(value) = table_wide
-            .iter()
-            .find(|value| value.slot_type.single_kind().is_none())
-        {
-            return Err(user_error!(
-                "`{}`, a value of a whole Table, is not a single value",
-                value.id
-            ));
-        }
-        Bundle::new(columns.into_iter().chain(table_wide).collect(), true)
-    }
-
     /// Members `BundleContract::new` already verified through [`Self::new`].
     pub(crate) fn from_verified_members(members: Vec<Member>, shared_extent: bool) -> Self {
         Self {
@@ -908,50 +882,14 @@ impl Bundle {
     pub fn has_shared_extent(&self) -> bool {
         self.shared_extent
     }
-
-    /// This Table with the members of the Table `added` beside its own: each
-    /// replacing its member of the same id, where it is, the others after
-    /// them, in order. A user error when either is no Table, or the two
-    /// give two members one archetype part.
-    pub fn with_columns_of(&self, added: &Bundle) -> Result<Bundle> {
-        if !self.shared_extent || !added.shared_extent {
-            return Err(user_error!(
-                "columns are added to a Table, from a Table: a Bundle whose members share no length is neither"
-            ));
-        }
-        let replacing = |member: &Member| {
-            added
-                .members
-                .iter()
-                .find(|replacing| replacing.id == member.id)
-                .unwrap_or(member)
-                .clone()
-        };
-        let kept = self.members.iter().map(replacing);
-        let beside = added
-            .members
-            .iter()
-            .filter(|member| !self.members.iter().any(|own| own.id == member.id))
-            .cloned();
-        Bundle::new(kept.chain(beside).collect(), true)
-    }
 }
 
 impl SlotType {
-    /// [`Bundle::with_columns_of`], of two Tables. A user error when either
-    /// is no Table.
+    /// [`crate::Table::with_columns_of`], of two Tables. A user error when
+    /// either is no Table.
     pub fn with_columns_of(&self, added: &SlotType) -> Result<SlotType> {
-        match (self, added) {
-            (
-                SlotType::Bundle {
-                    bundle,
-                    optional: false,
-                },
-                SlotType::Bundle {
-                    bundle: added,
-                    optional: false,
-                },
-            ) => Ok(SlotType::bundle(bundle.with_columns_of(added)?)),
+        match (self.as_table(), added.as_table()) {
+            (Some(table), Some(added)) => Ok(table.with_columns_of(&added)?.slot_type()),
             _ => Err(user_error!(
                 "the columns of a {added} are added to a {self}, but only a Table has columns"
             )),
@@ -963,6 +901,11 @@ impl TypeKind {
     /// The kinds with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
         crate::Domain::of_kind(self).is_some()
+    }
+
+    /// A colour, of any range.
+    pub fn is_color(&self) -> bool {
+        matches!(self, TypeKind::SdrColor | TypeKind::Color)
     }
 
     /// `self` is `other`, or reaches it through the direct subkind relations
@@ -1100,7 +1043,7 @@ mod tests {
     }
 
     fn table(columns: Vec<Member>, table_wide: Vec<Member>) -> Result<SlotType> {
-        Bundle::table(columns, table_wide).map(SlotType::bundle)
+        crate::Table::new(columns, table_wide).map(|table| table.slot_type())
     }
 
     /// A Table of no column is what "any Table" is: every Table is a subtype

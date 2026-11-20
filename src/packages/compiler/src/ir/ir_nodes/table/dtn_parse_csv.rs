@@ -1,9 +1,8 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::csv_cell_encoding;
 use runtime::operations::prelude::*;
-use slots::{Bundle, SlotType};
+use slots::Table;
 use utils::{OptionExt, Result, ResultExt};
 
 /// Parses a CSV file's bytes (`OpParseCsv`) and outputs the Table, a Bundle
@@ -14,15 +13,15 @@ pub struct DtnParseCsv {
     pub label: Option<String>,
     pub bytes: InputPin<DtyBytes>,
     /// What it outputs: a Table of columns alone.
-    table: Bundle,
+    table: Table,
     /// How each column of `table` is parsed, in its order.
     schema: Vec<CsvColumn>,
 }
 
 impl DtnParseCsv {
     /// Errs on a member of `table` that is not a column, or a column of a
-    /// kind a CSV can't hold yet (`csv_cell_encoding`).
-    pub fn new(table: Bundle) -> Result<Self> {
+    /// kind a CSV can't hold yet (`SimpleType::column_encoding`).
+    pub fn new(table: Table) -> Result<Self> {
         let schema = csv_schema(&table)?;
         Ok(dtn_parse_csv_with_pins!({ label: None, table, schema }))
     }
@@ -37,7 +36,7 @@ impl DtnParseCsv {
     }
 }
 
-fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
+fn csv_schema(table: &Table) -> Result<Vec<CsvColumn>> {
     table
         .members()
         .iter()
@@ -50,7 +49,8 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
             })?;
             Ok(CsvColumn {
                 id: member.id.clone(),
-                encoding: csv_cell_encoding(column)
+                encoding: column
+                    .column_encoding()
                     .with_context(|| format!("in the column `{}`", member.id))?,
             })
         })
@@ -59,7 +59,7 @@ fn csv_schema(table: &Bundle) -> Result<Vec<CsvColumn>> {
 
 impl DynOutputNode for DtnParseCsv {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table.clone()))
+        DataType::Slot(self.table.slot_type())
     }
 }
 

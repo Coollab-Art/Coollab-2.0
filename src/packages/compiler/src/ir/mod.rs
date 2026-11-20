@@ -228,7 +228,7 @@ impl IrNode {
     fn callees(&self) -> Vec<&Callee> {
         match self {
             IrNode::Call(call) => vec![call.callee()],
-            IrNode::ForEachRow(for_each_row) => vec![for_each_row.callee()],
+            IrNode::ForEachRow(for_each_row) => vec![for_each_row.call.callee()],
             IrNode::Switcher(switcher) => switcher.callees(),
             IrNode::MatchOption(match_option) => vec![match_option.some(), match_option.none()],
             IrNode::StateRead(read) => vec![&read.state.initial],

@@ -125,20 +125,9 @@ impl DtnCall {
         &self.arguments
     }
 
-    /// What it is made of, for a `DtnForEachRow` making it once per row:
-    /// its callee, its arguments, and each output with the role it plays.
-    /// `None` at a fixed rate, which a call made per row does not keep.
-    pub(crate) fn into_parts(self) -> Option<CallParts> {
-        if self.tick_rate.is_some() {
-            return None;
-        }
-        Some(CallParts {
-            label: self.label,
-            placed_by: self.placed_by,
-            callee: self.callee,
-            arguments: self.arguments,
-            outputs: self.outputs.into_iter().zip(self.output_roles).collect(),
-        })
+    /// The role each of its outputs plays, in order.
+    pub(crate) fn output_roles(&self) -> &[Option<Role>] {
+        &self.output_roles
     }
 
     /// The argument named `argument` shares the encoding of the one this
@@ -153,15 +142,6 @@ impl DtnCall {
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         self.outputs.clone()
     }
-}
-
-/// A `DtnCall` taken apart (`DtnCall::into_parts`).
-pub(crate) struct CallParts {
-    pub label: String,
-    pub placed_by: Option<AuthoredId>,
-    pub callee: Callee,
-    pub arguments: Vec<InputPin<TypedAtConstruction>>,
-    pub outputs: Vec<(OutputPinSpec, Option<Role>)>,
 }
 
 impl TypedDataNode for DtnCall {

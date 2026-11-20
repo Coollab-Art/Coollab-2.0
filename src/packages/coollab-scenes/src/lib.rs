@@ -102,7 +102,7 @@ impl SceneInLibrary {
     pub fn built_in(scene: &BuiltInScene) -> Result<Self> {
         let id = SceneInLibraryId::built_in(scene);
         let (entry, _) = Self::from_source(&id, FormatSource::BuiltIn(scene.source()))
-            .with_internal_context(|| format!("listing the built-in node '{}'", scene.id))?;
+            .with_internal_context(|| format!("listing the built-in scene '{}'", scene.id))?;
         Ok(entry)
     }
 

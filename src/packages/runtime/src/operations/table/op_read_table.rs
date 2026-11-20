@@ -27,7 +27,7 @@ pub struct TableColumn {
     pub id: ColumnId,
     /// What the user calls it: what an error names.
     pub name: String,
-    /// One that [`super::csv_cell_encoding`] gives.
+    /// One that `SimpleType::column_encoding` gives.
     pub encoding: Encoding,
 }
 
@@ -103,7 +103,6 @@ fn read_table(
 
 #[cfg(test)]
 mod tests {
-    use super::super::csv_cell_encoding;
     use super::*;
     use slots::{SimpleType, TypeKind};
 
@@ -114,7 +113,7 @@ mod tests {
         TableColumn {
             id,
             name: id.to_string(),
-            encoding: csv_cell_encoding(&SimpleType::single(kind)).unwrap(),
+            encoding: SimpleType::single(kind).column_encoding().unwrap(),
         }
     }
 
@@ -188,7 +187,9 @@ mod tests {
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
         let cells = cells(&[(WORD, &["star"])]);
         let straight = TableColumn {
-            encoding: csv_cell_encoding(&SimpleType::single(TypeKind::SdrColor).with_alpha())
+            encoding: SimpleType::single(TypeKind::SdrColor)
+                .with_alpha()
+                .column_encoding()
                 .unwrap(),
             ..column(WEIGHT, TypeKind::SdrColor)
         };

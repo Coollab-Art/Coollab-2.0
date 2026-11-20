@@ -17,8 +17,7 @@ fn reading(columns: &[(ColumnId, TypeKind)]) -> Arc<Module> {
         .map(|(id, kind)| TableColumn {
             id: *id,
             name: id.to_string(),
-            encoding: crate::operations::csv_cell_encoding(&slots::SimpleType::single(*kind))
-                .unwrap(),
+            encoding: slots::SimpleType::single(*kind).column_encoding().unwrap(),
         })
         .collect();
     let entry = Function {

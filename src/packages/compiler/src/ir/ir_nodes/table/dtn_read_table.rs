@@ -1,10 +1,9 @@
 use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::csv_cell_encoding;
 use runtime::operations::prelude::*;
 use runtime::{ColumnId, TableId};
-use slots::{Bundle, SlotType};
+use slots::Table;
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// Reads an authored table from the simulation's tables store
@@ -16,7 +15,7 @@ pub struct DtnReadTable {
     pub label: Option<String>,
     table_id: TableId,
     /// What it outputs: a Table of columns alone.
-    table: Bundle,
+    table: Table,
     /// How each column of `table` is read, in its order.
     schema: Vec<TableColumn>,
 }
@@ -24,9 +23,9 @@ pub struct DtnReadTable {
 impl DtnReadTable {
     /// The table `table_id`, its column `columns[i]` read as the member `i`
     /// of `table`. Errs on a member that is not a column, a column of a
-    /// kind a table can't hold yet (`csv_cell_encoding`), or as many ids as
-    /// members.
-    pub fn new(table_id: TableId, table: Bundle, columns: &[(ColumnId, String)]) -> Result<Self> {
+    /// kind a table can't hold yet (`SimpleType::column_encoding`), or a
+    /// number of ids other than the number of members.
+    pub fn new(table_id: TableId, table: Table, columns: &[(ColumnId, String)]) -> Result<Self> {
         if columns.len() != table.members().len() {
             return Err(internal_error!(
                 "a Table of {} columns read from {} columns of a table",
@@ -45,7 +44,8 @@ impl DtnReadTable {
                 Ok(TableColumn {
                     id: *id,
                     name: name.clone(),
-                    encoding: csv_cell_encoding(column)
+                    encoding: column
+                        .column_encoding()
                         .with_context(|| format!("in the column `{}`", member.id))?,
                 })
             })
@@ -74,7 +74,7 @@ impl DtnReadTable {
 
 impl DynOutputNode for DtnReadTable {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table.clone()))
+        DataType::Slot(self.table.slot_type())
     }
 }
 
@@ -95,7 +95,7 @@ impl IntoIrNode for DtnReadTable {
 mod tests {
     use super::*;
     use crate::test_utils::codegen_blocking;
-    use slots::{Member, SlotId, TypeKind};
+    use slots::{Member, SlotId, SlotType, TypeKind};
 
     fn column(id: &str, kind: TypeKind) -> Member {
         Member {
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn a_table_read_from_the_store_codegens_to_one_output_per_column() {
-        let table = Bundle::table(
+        let table = Table::new(
             vec![
                 column("x", TypeKind::Number),
                 column("word", TypeKind::Text),

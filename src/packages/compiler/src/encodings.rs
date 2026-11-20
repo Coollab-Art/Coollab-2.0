@@ -34,12 +34,7 @@ use slots::{
 use std::collections::HashMap;
 use utils::{OptionExt, Result, internal_error, unsupported_error};
 
-/// Inserts the conversions `graph` needs: a mip chain in the encoding they
-/// accept for the images passes read above level 0, then one conversion
-/// before each other input receiving an image in an encoding it does not
-/// accept, then one before each uniform field taking another kind than it
-/// stores, each shared by every input needing the same conversion of the
-/// same producer.
+/// The pass the module's `//!` describes, on `graph`.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
     place_mip_chains(graph)?;
     convert_encodings(graph)?;
@@ -49,24 +44,26 @@ pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
 /// The encoding half of [`insert_conversions`].
 fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
     rebundle_per_member(graph)?;
-    let mut conversions: HashMap<Rewire, OutputPin<TypedAtConstruction>> = HashMap::new();
+    let mut conversions: HashMap<PendingConversion, OutputPin<TypedAtConstruction>> =
+        HashMap::new();
+    let mut known = ProducedEncodings::default();
     // Only the IrNodes present before the conversions: they accept whatever
     // arrives.
     let original_count = graph.nodes.len();
     for consumer in 0..original_count {
-        let mut rewires = Vec::new();
+        let mut pending = Vec::new();
         {
             let node = graph
                 .nodes
                 .get(consumer)
-                .internal_context("a node index out of the graph")?;
+                .internal_context("an IrNode index out of the graph")?;
             let pins = node.input_pins();
             for (pin_index, pin) in pins.iter().enumerate() {
                 let shared_with = match node {
                     IrNode::Call(call) => call.shares_encoding_with(pin.name()),
                     _ => None,
                 };
-                let rewire = match shared_with {
+                let conversion = match shared_with {
                     Some(leader) => {
                         let leader = pins
                             .iter()
@@ -74,32 +71,36 @@ fn convert_encodings(graph: &mut IrGraph) -> Result<()> {
                             .with_internal_context(|| {
                                 format!("`{}` shares the encoding of `{leader}`, which it has no pin for", pin.name())
                             })?;
-                        shared_conversion(graph, *pin, *leader)?
+                        pending_conversion_to_leader(graph, &mut known, *pin, *leader)?
                     }
-                    None => conversion_needed(graph, *pin)?,
+                    None => pending_conversion_of(graph, &mut known, *pin)?,
                 };
-                if let Some(rewire) = rewire {
-                    rewires.push((pin_index, rewire));
+                if let Some(conversion) = conversion {
+                    pending.push((pin_index, conversion));
                 }
             }
         }
-        for (pin_index, rewire) in rewires {
-            let converted = match conversions.get(&rewire) {
+        if !pending.is_empty() {
+            // What its outputs produce follows its inputs, rewired now.
+            known = ProducedEncodings::default();
+        }
+        for (pin_index, conversion) in pending {
+            let converted = match conversions.get(&conversion) {
                 Some(converted) => converted.clone(),
                 None => {
-                    let converted = add_conversion(graph, &rewire)?;
-                    conversions.insert(rewire, converted.clone());
+                    let converted = add_conversion(graph, &conversion)?;
+                    conversions.insert(conversion, converted.clone());
                     converted
                 }
             };
             let node = graph
                 .nodes
                 .get_mut(consumer)
-                .internal_context("a node index out of the graph")?;
+                .internal_context("an IrNode index out of the graph")?;
             let mut pins = node.input_pins_mut();
             let pin = pins
                 .get_mut(pin_index)
-                .internal_context("an input pin out of its node")?;
+                .internal_context("an input pin out of its IrNode")?;
             pin.connect_dyn(converted)?;
         }
     }
@@ -159,13 +160,15 @@ fn convert_uniform_fields(graph: &mut IrGraph) -> Result<()> {
 /// what their part does: its conversions are then inserted before those
 /// pins, as before any simple input. What it adds lowers to no operation.
 fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
+    // Rebuilding a Bundle from its producer's members changes no encoding.
+    let mut known = ProducedEncodings::default();
     for consumer in 0..graph.nodes.len() {
         let mut splits = Vec::new();
         {
             let node = graph
                 .nodes
                 .get(consumer)
-                .internal_context("a node index out of the graph")?;
+                .internal_context("an IrNode index out of the graph")?;
             for (pin_index, pin) in node.input_pins().iter().enumerate() {
                 let data_type = pin.data_type();
                 let (Some(wanted @ SlotType::Bundle { .. }), Some(from)) =
@@ -177,7 +180,7 @@ fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
                     continue;
                 }
                 let matched = matched_paths(graph, from, wanted)?;
-                if a_leaf_needs_a_conversion(graph, *pin, from, &matched)? {
+                if a_leaf_needs_a_conversion(graph, &mut known, *pin, from, &matched)? {
                     splits.push((
                         pin_index,
                         from,
@@ -201,11 +204,11 @@ fn rebundle_per_member(graph: &mut IrGraph) -> Result<()> {
             let node = graph
                 .nodes
                 .get_mut(consumer)
-                .internal_context("a node index out of the graph")?;
+                .internal_context("an IrNode index out of the graph")?;
             let mut pins = node.input_pins_mut();
             let pin = pins
                 .get_mut(pin_index)
-                .internal_context("an input pin out of its node")?;
+                .internal_context("an input pin out of its IrNode")?;
             pin.connect_dyn(rebuilt)?;
         }
     }
@@ -254,6 +257,7 @@ fn matched_paths(
 /// conversion, as it would once rebuilt into a simple pin of its own.
 fn a_leaf_needs_a_conversion(
     graph: &IrGraph,
+    known: &mut ProducedEncodings,
     pin: &dyn InputPinView,
     from: OutputPinAddress,
     matched: &[MatchedPath],
@@ -264,7 +268,7 @@ fn a_leaf_needs_a_conversion(
             continue;
         };
         let conversion = leaf_conversion(&leaf.wanted_type, accepts, pin.name(), || {
-            produced_encoding_read_as(graph, from, &produced_type, &leaf.produced)
+            produced_encoding_read_as(graph, known, from, &produced_type, &leaf.produced)
         })?;
         if conversion.is_some() {
             return Ok(true);
@@ -348,7 +352,7 @@ fn rebuilt_bundle(
 
 /// A conversion to insert before an input.
 #[derive(PartialEq, Eq, Hash)]
-struct Rewire {
+struct PendingConversion {
     from: OutputPinAddress,
     conversion: ImageConversion,
 }
@@ -366,31 +370,34 @@ pub(crate) struct ImageConversion {
     pub(crate) alpha_removal: AlphaRemoval,
 }
 
-fn add_conversion(graph: &mut IrGraph, rewire: &Rewire) -> Result<OutputPin<TypedAtConstruction>> {
+fn add_conversion(
+    graph: &mut IrGraph,
+    pending: &PendingConversion,
+) -> Result<OutputPin<TypedAtConstruction>> {
     let image = OutputPin::new_typed(
-        rewire.from,
-        output_spec(&graph.nodes, rewire.from)?.data_type,
+        pending.from,
+        output_spec(&graph.nodes, pending.from)?.data_type,
     );
     let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(
-        rewire.conversion.target,
+        pending.conversion.target,
     )));
     let mut conversion = DtnConvertImage::new();
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
-    conversion.also_accepted = rewire.conversion.also_accepted.clone();
-    conversion.alpha_removal = rewire.conversion.alpha_removal;
+    conversion.also_accepted = pending.conversion.also_accepted.clone();
+    conversion.alpha_removal = pending.conversion.alpha_removal;
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
 /// The conversion `pin` needs (`leaf_conversion`).
-fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<Rewire>> {
+fn pending_conversion_of(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    pin: &dyn InputPinView,
+) -> Result<Option<PendingConversion>> {
     // A Bundle's parts are rebuilt into simple pins first
     // (`rebundle_per_member`).
-    let accepts = pin
-        .accepts()
-        .iter()
-        .find_map(|(path, accepts)| path.is_root().then_some(accepts));
-    let (Some(accepts), Some(from)) = (accepts, pin.from()) else {
+    let (Some(accepts), Some(from)) = (pin.root_accepts(), pin.from()) else {
         return Ok(None);
     };
     let Some(simple) = pin
@@ -401,9 +408,9 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
         return Ok(None);
     };
     let conversion = leaf_conversion(&simple, accepts, pin.name(), || {
-        produced_encoding(graph, from)
+        produced_encoding(graph, known, from)
     })?;
-    Ok(conversion.map(|conversion| Rewire { from, conversion }))
+    Ok(conversion.map(|conversion| PendingConversion { from, conversion }))
 }
 
 /// The conversion `pin`, which shares its encoding with `leader`
@@ -411,29 +418,26 @@ fn conversion_needed(graph: &IrGraph, pin: &dyn InputPinView) -> Result<Option<R
 /// converted, so the two agree - a blend's two layers. Only an image's
 /// encoding can disagree; what `leader` receives must be known when
 /// compiling, and accepted by `pin`.
-fn shared_conversion(
+fn pending_conversion_to_leader(
     graph: &IrGraph,
+    known: &mut ProducedEncodings,
     pin: &dyn InputPinView,
     leader: &dyn InputPinView,
-) -> Result<Option<Rewire>> {
-    let is_image = |pin: &dyn InputPinView| {
-        pin.data_type()
-            .as_slot()
-            .and_then(SlotType::as_simple)
-            .is_some_and(|simple| simple.shape() == Shape::Image)
-    };
+) -> Result<Option<PendingConversion>> {
+    let is_image =
+        |pin: &dyn InputPinView| pin.data_type().as_slot().is_some_and(SlotType::is_image);
     if !is_image(pin) || !is_image(leader) {
-        return conversion_needed(graph, pin);
+        return pending_conversion_of(graph, known, pin);
     }
     let (Some(from), Some(leader_from)) = (pin.from(), leader.from()) else {
         return Ok(None);
     };
-    let agreed = match conversion_needed(graph, leader)? {
-        Some(Rewire { conversion, .. }) if conversion.also_accepted.is_empty() => {
+    let agreed = match pending_conversion_of(graph, known, leader)? {
+        Some(PendingConversion { conversion, .. }) if conversion.also_accepted.is_empty() => {
             Some(conversion.target)
         }
         Some(_) => None,
-        None => produced_encoding(graph, leader_from)?,
+        None => produced_encoding(graph, known, leader_from)?,
     };
     let Some(agreed) = agreed else {
         return Err(unsupported_error!(
@@ -443,9 +447,7 @@ fn shared_conversion(
         ));
     };
     let accepts = pin
-        .accepts()
-        .iter()
-        .find_map(|(path, accepts)| path.is_root().then_some(accepts))
+        .root_accepts()
         .with_internal_context(|| format!("the image `{}` accepts nothing", pin.name()))?;
     if accepts.conversion(&agreed.kind(), Some(&agreed)) != EncodingConversion::Accepted {
         return Err(internal_error!(
@@ -454,11 +456,11 @@ fn shared_conversion(
             leader.name()
         ));
     }
-    let produced = produced_encoding(graph, from)?;
+    let produced = produced_encoding(graph, known, from)?;
     if produced.is_some_and(|produced| produced.holds_as(&agreed)) {
         return Ok(None);
     }
-    Ok(Some(Rewire {
+    Ok(Some(PendingConversion {
         from,
         conversion: ImageConversion {
             target: agreed,
@@ -485,7 +487,7 @@ fn leaf_conversion(
     if simple.shape() == Shape::Image {
         return image_conversion(kind, accepts, name, produced_encoding()?.as_ref());
     }
-    if !is_color(kind) {
+    if !kind.is_color() {
         return Ok(None);
     }
     match accepts.conversion(kind, Some(&ColorValue::ENCODING)) {
@@ -529,13 +531,13 @@ pub(crate) fn image_conversion(
     // image pin is typed a colour of any range (`DtyImage`).
     let kind = match (accepts, produced) {
         (Accepts::List(listed), _) => listed.first().map_or(*produced_kind, Encoding::kind),
-        (Accepts::Color(_), Some(produced)) if is_color(&produced.kind()) => produced.kind(),
-        (Accepts::Color(_), _) if is_color(produced_kind) => *produced_kind,
+        (Accepts::Color(_), Some(produced)) if produced.kind().is_color() => produced.kind(),
+        (Accepts::Color(_), _) if produced_kind.is_color() => *produced_kind,
         (Accepts::Color(_), _) => TypeKind::Color,
     };
     if let Some(produced) = produced
         && produced.kind() != kind
-        && !(is_color(&produced.kind()) && is_color(&kind))
+        && !(produced.kind().is_color() && kind.is_color())
     {
         return Err(internal_error!(
             "the input `{name}` reads images of {kind:?}, but receives one of {:?}",
@@ -572,17 +574,20 @@ pub(crate) fn image_conversion(
     }))
 }
 
-fn is_color(kind: &TypeKind) -> bool {
-    matches!(kind, TypeKind::SdrColor | TypeKind::Color)
-}
+/// What [`produced_encoding`] found of each part of each output, while the
+/// wiring it followed stays as it was: a pass rewiring an input starts a new
+/// one. Each wire is followed once, however many inputs read through it.
+#[derive(Default)]
+pub(crate) struct ProducedEncodings(HashMap<(OutputPinAddress, MemberPath), Option<Encoding>>);
 
 /// The encoding what `from` produces is in, when the compiler knows it;
 /// `None` when only the data says, at runtime.
 pub(crate) fn produced_encoding(
     graph: &IrGraph,
+    known: &mut ProducedEncodings,
     from: OutputPinAddress,
 ) -> Result<Option<Encoding>> {
-    produced_encoding_at(graph, from, &MemberPath::root())
+    produced_encoding_at(graph, known, from, &MemberPath::root())
 }
 
 /// `produced_encoding` of the leaf at `path` of what `from` produces, a
@@ -590,6 +595,23 @@ pub(crate) fn produced_encoding(
 /// as codegen finds it (`SlotType::matched_leaves`).
 fn produced_encoding_at(
     graph: &IrGraph,
+    known: &mut ProducedEncodings,
+    from: OutputPinAddress,
+    path: &MemberPath,
+) -> Result<Option<Encoding>> {
+    let key = (from, path.clone());
+    if let Some(found) = known.0.get(&key) {
+        return Ok(*found);
+    }
+    let found = followed_encoding_at(graph, known, from, path)?;
+    known.0.insert(key, found);
+    Ok(found)
+}
+
+/// [`produced_encoding_at`], followed along the wires.
+fn followed_encoding_at(
+    graph: &IrGraph,
+    known: &mut ProducedEncodings,
     from: OutputPinAddress,
     path: &MemberPath,
 ) -> Result<Option<Encoding>> {
@@ -597,14 +619,14 @@ fn produced_encoding_at(
     let node = graph
         .nodes
         .get(index)
-        .internal_context("a pin wired to a node out of the graph")?;
+        .internal_context("a pin wired to an IrNode out of the graph")?;
     match node {
         IrNode::BundleMember(member) => {
             let Some(bundle) = member.bundle.from else {
                 return Ok(None);
             };
             let in_bundle = MemberPath::root().then(&member.member().id).joined(path);
-            produced_encoding_read_as(graph, bundle, &member.bundle.data_type(), &in_bundle)
+            produced_encoding_read_as(graph, known, bundle, &member.bundle.data_type(), &in_bundle)
         }
         IrNode::Bundle(bundle) => {
             let filled_by = path.split_first().and_then(|(first, rest)| {
@@ -617,7 +639,7 @@ fn produced_encoding_at(
             let Some((from, wanted, rest)) = filled_by else {
                 return Ok(None);
             };
-            produced_encoding_read_as(graph, from, &wanted, &rest)
+            produced_encoding_read_as(graph, known, from, &wanted, &rest)
         }
         // Every other IrNode declares what it produces on its output
         // (`OutputPinSpec::produces`), followed along the wires into it; a
@@ -641,7 +663,7 @@ fn produced_encoding_at(
                 produces,
                 kind.as_ref(),
                 path,
-                &mut WiredInputs { graph, node },
+                &mut WiredInputs { graph, known, node },
             )
         }
     }
@@ -652,6 +674,7 @@ fn produced_encoding_at(
 /// resolves.
 struct WiredInputs<'a> {
     graph: &'a IrGraph,
+    known: &'a mut ProducedEncodings,
     node: &'a IrNode,
 }
 
@@ -673,7 +696,9 @@ impl WiredInputs<'_> {
 impl ProducerInputs for WiredInputs<'_> {
     fn received(&mut self, input: &SlotId, path: &MemberPath) -> Result<Option<Encoding>> {
         match self.producer(input)? {
-            Some((from, wanted)) => produced_encoding_read_as(self.graph, from, &wanted, path),
+            Some((from, wanted)) => {
+                produced_encoding_read_as(self.graph, self.known, from, &wanted, path)
+            }
             None => Ok(None),
         }
     }
@@ -694,7 +719,7 @@ impl ProducerInputs for WiredInputs<'_> {
                 }
             },
             Some(_) => None,
-            None => return Err(internal_error!("a pin wired to a node out of the graph")),
+            None => return Err(internal_error!("a pin wired to an IrNode out of the graph")),
         })
     }
 }
@@ -703,12 +728,13 @@ impl ProducerInputs for WiredInputs<'_> {
 /// reading `from` asks: the leaf of what `from` produces standing for it.
 fn produced_encoding_read_as(
     graph: &IrGraph,
+    known: &mut ProducedEncodings,
     from: OutputPinAddress,
     wanted: &DataType,
     path: &MemberPath,
 ) -> Result<Option<Encoding>> {
     match path_in_producer(graph, from, wanted, path)? {
-        Some(produced_path) => produced_encoding_at(graph, from, &produced_path),
+        Some(produced_path) => produced_encoding_at(graph, known, from, &produced_path),
         None => Ok(None),
     }
 }

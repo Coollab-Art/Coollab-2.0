@@ -71,7 +71,7 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each UiNode as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What the UiNodes placing each scene read from a file call - derived,
+    /// What the UiNodes placing each format scene call - derived,
     /// never stored: when its scene or one of its assets changes, or off the
     /// UI thread when the project opens (`derive_callable_scenes`).
     callable_scenes: CallableScenes,
@@ -190,7 +190,7 @@ impl Document {
         for (id, scene) in self.called_scenes() {
             if used_scenes.contains(&id) {
                 used_assets.extend(scene.assets());
-            } else if scene.is_imported() {
+            } else if scene.is_listed_in_project() {
                 unused.imported.push(id);
             } else {
                 unused.library.push(id);
@@ -297,7 +297,7 @@ impl Document {
     pub fn imported_scenes(&self) -> Vec<(SceneId, &SceneInProject)> {
         let mut imported: Vec<_> = self
             .called_scenes()
-            .filter(|(id, scene)| scene.is_imported() && self.interface(*id).is_some())
+            .filter(|(id, scene)| scene.is_listed_in_project() && self.interface(*id).is_some())
             .collect();
         imported.sort_by_key(|(_, scene)| scene.name());
         imported
@@ -327,8 +327,8 @@ impl Document {
         self.scenes.contains_key(&id)
     }
 
-    /// The graph of `scene`; `None` for a scene read from a file, or one that
-    /// is not there.
+    /// The graph of `scene`; `None` for a format scene or an authored table,
+    /// or one that is not there.
     pub fn scene_graph(&self, scene: SceneId) -> Option<&Graph<GraphNode, NodeId>> {
         Some(self.scenes.get(&scene)?.graph_source()?.graph())
     }

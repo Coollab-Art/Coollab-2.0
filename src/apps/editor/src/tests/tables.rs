@@ -52,8 +52,10 @@ pub(super) fn authored(editor: &TestEditor, scene: SceneId) -> AuthoredTable {
 /// The cell of `row` in the column whose pin is `column`.
 pub(super) fn cell(editor: &TestEditor, scene: SceneId, row: usize, column: &str) -> String {
     let table = authored(editor, scene);
-    let column = table.column(&id(column)).unwrap();
-    AuthoredTable::cell(&table.rows[row], column).to_owned()
+    let column = table.columns_by_slot_id()[&id(column)];
+    AuthoredTable::cell(&table.rows[row], column)
+        .unwrap()
+        .to_owned()
 }
 
 /// The ids of the members of the Table the scene outputs: what its pins
@@ -707,7 +709,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
 
 /// A table wired into an input taking one number applies its UiNode to
 /// every row: the wire is drawn double. That UiNode makes an image, which
-/// no row can give yet: the compile says so.
+/// no row can give yet: its pin is not drawn, and the compile says so.
 #[test]
 fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
     let mut editor = TestEditor::new();
@@ -747,10 +749,11 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
 
     let applied = &editor.document().node(post).unwrap().payload;
     assert!(applied.reads_rows(wire.to.input));
+    assert!(applied.output_pins().is_empty());
     let line = editor.node_graph().canvas.layout().wire(wire).unwrap().line;
     assert_eq!(line, egui_noodle::WireLine::Double);
     while let Some(error) = editor.take_error() {
-        assert_eq!(error.kind(), utils::ErrorKind::User);
+        assert_eq!(error.kind(), utils::ErrorKind::Unsupported);
     }
 }
 

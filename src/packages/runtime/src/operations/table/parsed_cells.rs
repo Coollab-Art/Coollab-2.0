@@ -17,7 +17,7 @@ pub(super) enum ParsedCells {
 }
 
 impl ParsedCells {
-    /// Errs on an encoding [`super::csv_cell_encoding`] never gives.
+    /// Errs on an encoding `SimpleType::column_encoding` never gives.
     pub(super) fn of(encoding: Encoding) -> Result<Self> {
         match encoding {
             Encoding::Number(FloatWidth::F64)
@@ -35,7 +35,7 @@ impl ParsedCells {
             Encoding::Bool(BoolWidth::Native) => Ok(ParsedCells::Bools(Vec::new())),
             Encoding::Text => Ok(ParsedCells::Texts(TextColumnBuilder::new())),
             encoding => Err(internal_error!(
-                "a Table column stored as {encoding:?}, which `csv_cell_encoding` never gives"
+                "a Table column stored as {encoding:?}, which `SimpleType::column_encoding` never gives"
             )),
         }
     }
@@ -91,28 +91,21 @@ impl ParsedCells {
     /// `count` cells of what a cell nobody wrote holds
     /// ([`super::initial_cell_text`]).
     pub(super) fn push_initial(&mut self, count: usize) -> Result<()> {
-        match self {
-            ParsedCells::Floats { encoding, floats } => {
-                let parts: Vec<&str> = initial_cell_text(encoding).split_whitespace().collect();
-                let mut initial = Vec::new();
-                parse_float_cell(encoding, &parts, &mut initial)?;
-                for _ in 0..count {
-                    floats.extend_from_slice(&initial);
-                }
-            }
-            ParsedCells::Integers(integers) => integers.extend(std::iter::repeat_n(0, count)),
-            ParsedCells::Bools(bools) => {
-                let initial = initial_cell_text(&Encoding::Bool(BoolWidth::Native));
-                let initial = BoolByte::from(parse_bool_cell(initial)?);
-                bools.extend(std::iter::repeat_n(initial, count));
-            }
-            ParsedCells::Texts(texts) => {
-                for _ in 0..count {
-                    texts.push("");
-                }
-            }
+        let initial = initial_cell_text(&self.encoding());
+        for _ in 0..count {
+            self.push(initial)?;
         }
         Ok(())
+    }
+
+    /// How each of its cells is stored.
+    fn encoding(&self) -> Encoding {
+        match self {
+            ParsedCells::Floats { encoding, .. } => *encoding,
+            ParsedCells::Integers(_) => Encoding::Integer(IntWidth::I64),
+            ParsedCells::Bools(_) => Encoding::Bool(BoolWidth::Native),
+            ParsedCells::Texts(_) => Encoding::Text,
+        }
     }
 
     pub(super) fn into_buffer(self, key: Key) -> Result<BufferData> {

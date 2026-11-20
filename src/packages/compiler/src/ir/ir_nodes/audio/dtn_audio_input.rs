@@ -2,7 +2,7 @@ use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
 use crate::pin::{OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::operations::prelude::*;
-use slots::{Bundle, ChannelRole, Member, Role, SlotId, SlotType, TypeKind};
+use slots::{ChannelRole, Member, Role, SlotId, SlotType, Table, TypeKind};
 use std::time::Duration;
 use utils::Result;
 
@@ -19,7 +19,7 @@ pub struct DtnAudioInput {
     pub output_sample_count: Option<u32>,
     /// Its columns, fixed when compiling: a device of another layout is
     /// laid out onto them.
-    table: Bundle,
+    table: Table,
 }
 
 impl DtnAudioInput {
@@ -57,7 +57,7 @@ impl DtnAudioInput {
 /// The Table of audio in `channels`: a `Buffer<Number>` column per channel,
 /// playing its role, and the sample rate, `sample_rate`, for the whole
 /// Table.
-pub fn audio_table(channels: &[ChannelRole]) -> Result<Bundle> {
+pub fn audio_table(channels: &[ChannelRole]) -> Result<Table> {
     let columns = channels
         .iter()
         .map(|channel| Member {
@@ -71,12 +71,12 @@ pub fn audio_table(channels: &[ChannelRole]) -> Result<Bundle> {
         slot_type: SlotType::single(TypeKind::Frequency),
         role: None,
     };
-    Bundle::table(columns, vec![sample_rate])
+    Table::new(columns, vec![sample_rate])
 }
 
 impl DynOutputNode for DtnAudioInput {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table.clone()))
+        DataType::Slot(self.table.slot_type())
     }
 }
 

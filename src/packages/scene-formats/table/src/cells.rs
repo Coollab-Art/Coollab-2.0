@@ -1,7 +1,7 @@
 //! A CSV's cells, as text: what importing one reads, and exporting a table
 //! writes.
 
-use runtime::operations::{CsvRows, csv_cell_encoding, csv_column_ids};
+use runtime::operations::{CsvRows, csv_column_ids};
 use slots::{SimpleType, SlotId};
 use utils::{Result, ResultExt};
 
@@ -61,13 +61,17 @@ impl CsvCells {
     /// the runtime reads them: one per component of a vector's or a
     /// colour's (`csv_column_ids`), its own otherwise. `None` when one is
     /// missing.
-    pub fn column_indexes(&self, id: &SlotId, column_type: &SimpleType) -> Option<Vec<usize>> {
-        let ids = match csv_cell_encoding(column_type) {
-            Ok(encoding) => csv_column_ids(id, &encoding).ok()?,
+    pub fn component_column_indexes(
+        &self,
+        id: &SlotId,
+        column_type: &SimpleType,
+    ) -> Result<Option<Vec<usize>>> {
+        let ids = match column_type.column_encoding() {
+            Ok(encoding) => csv_column_ids(id, &encoding)?,
             // No table holds it: it is left out of the Table anyway.
             Err(_) => vec![id.clone()],
         };
-        ids.iter().map(|id| self.column_index(id)).collect()
+        Ok(ids.iter().map(|id| self.column_index(id)).collect())
     }
 
     /// The cell of `row` (from 0) in `column`.

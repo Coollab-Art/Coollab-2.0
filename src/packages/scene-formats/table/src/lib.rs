@@ -1,6 +1,6 @@
 //! A Table as a scene: no input, the Table as its output. Its source is the
 //! schema - the columns, each a member contract with its label - and where
-//! its rows are ([`TableRows`]): a CSV file located as its holder locates it,
+//! its rows are ([`RowsLocation`]): a CSV file located as its holder locates it,
 //! an import, or the tables store of the simulation reading it, for a table
 //! authored in an app ([`AuthoredTable`]), so an edit to its cells is read
 //! again by the table's version with no recompile. A change to the schema
@@ -21,18 +21,17 @@ use compiler::data_graph::DataGraph;
 use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
 use proposal::propose_columns;
-use runtime::operations::csv_cell_encoding;
 use runtime::{ColumnId, TableId};
 use scene_format::{FileOnDisk, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
     ArchetypePart, BundleContract, Interface, OutputSlot, OutputSlotContract, Produces, Role,
-    Shape, SimpleType, SlotId, SlotType, TypeKind,
+    Shape, SimpleType, SlotId, TypeKind,
 };
 use std::path::Path;
 use tasks::TaskContext;
-use utils::{Error, OptionExt, Result, ResultExt, internal_error};
+use utils::{Error, OptionExt, Result, ResultExt};
 
 /// The name the rows' file goes by in `files_by_name` and `try_map_files`,
 /// the same in every table source read from a CSV.
@@ -44,7 +43,7 @@ pub struct TableSource<Location> {
     /// In the Table's order.
     #[schemars(with = "Vec<serde_json::Value>")]
     pub columns: Vec<ColumnDeclaration>,
-    pub rows: TableRows<Location>,
+    pub rows: RowsLocation<Location>,
 }
 
 /// Where a Table's rows are.
@@ -52,7 +51,7 @@ pub struct TableSource<Location> {
 // A CSV's location as it is, so a source stored before authored tables
 // existed reads as it was written.
 #[serde(untagged)]
-pub enum TableRows<Location> {
+pub enum RowsLocation<Location> {
     /// A CSV whose header gives each column its id (`CsvRows`) - a vector's
     /// or a colour's, one per component (`csv_column_ids`) - located as its
     /// holder locates it.
@@ -87,7 +86,7 @@ pub struct ColumnDeclaration {
 }
 
 /// The kinds a column can be declared as, each of which a CSV holds
-/// (`csv_cell_encoding`).
+/// (`SimpleType::column_encoding`).
 pub const COLUMN_KINDS: [TypeKind; 8] = [
     TypeKind::Number,
     TypeKind::Integer,
@@ -117,8 +116,8 @@ impl<Location> TableSource<Location> {
     /// Its file, by name: none for an authored table.
     pub fn files_by_name(&self) -> impl Iterator<Item = (&str, &Location)> {
         let file = match &self.rows {
-            TableRows::Csv(location) => Some((ROWS_FILE_KEY, location)),
-            TableRows::Authored { .. } => None,
+            RowsLocation::Csv(location) => Some((ROWS_FILE_KEY, location)),
+            RowsLocation::Authored { .. } => None,
         };
         file.into_iter()
     }
@@ -130,8 +129,8 @@ impl<Location> TableSource<Location> {
         mut locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
     ) -> std::result::Result<TableSource<To>, E> {
         let rows = match &self.rows {
-            TableRows::Csv(location) => TableRows::Csv(locate(ROWS_FILE_KEY, location)?),
-            TableRows::Authored { table, columns } => TableRows::Authored {
+            RowsLocation::Csv(location) => RowsLocation::Csv(locate(ROWS_FILE_KEY, location)?),
+            RowsLocation::Authored { table, columns } => RowsLocation::Authored {
                 table: *table,
                 columns: columns.clone(),
             },
@@ -144,7 +143,9 @@ impl<Location> TableSource<Location> {
 
     /// Its output: a Table of the columns a table can hold, and the index of
     /// each of them in `columns`. Also why each other column is left out.
-    fn table(&self) -> Result<(OutputSlotContract, Vec<usize>, Vec<Error>)> {
+    fn output_contract_and_kept_columns(
+        &self,
+    ) -> Result<(OutputSlotContract, Vec<usize>, Vec<Error>)> {
         let mut left_out = Vec::new();
         let mut kept = Vec::new();
         let mut contracts = Vec::new();
@@ -185,7 +186,7 @@ impl ColumnDeclaration {
     /// Errs on a kind a table column can't hold yet.
     fn contract(&self) -> Result<OutputSlotContract> {
         let column_type = self.column_type();
-        let encoding = csv_cell_encoding(&column_type)?;
+        let encoding = column_type.column_encoding()?;
         let contract =
             OutputSlotContract::new(self.id.clone(), column_type, Produces::Fixed(encoding));
         Ok(match &self.role {
@@ -221,7 +222,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
             columns: propose_columns(&bytes)
                 .with_context(|| format!("reading the table '{}'", path.display()))?,
             // As `FileOnDisk::hashed` would, without reading the file again.
-            rows: TableRows::Csv(FileOnDisk {
+            rows: RowsLocation::Csv(FileOnDisk {
                 path: path.to_owned(),
                 content_hash: Some(utils::stable_hash_of_bytes(&bytes)),
             }),
@@ -232,7 +233,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
     /// project written by hand) is left out, with a warning: the others still
     /// load.
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
-        let (table, _, left_out) = self.table()?;
+        let (table, _, left_out) = self.output_contract_and_kept_columns()?;
         Ok((
             Interface {
                 inputs: Vec::new(),
@@ -251,21 +252,22 @@ impl SceneFormat for TableSource<FileOnDisk> {
         _: &BoundSlots,
         _: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
-        let (table, kept, _) = self.table()?;
-        let SlotType::Bundle { bundle, .. } = table.slot_type() else {
-            return Err(internal_error!("a Table is not a Bundle"));
-        };
+        let (table, kept, _) = self.output_contract_and_kept_columns()?;
+        let table_type = table
+            .slot_type()
+            .as_table()
+            .internal_context("a table scene outputs no Table")?;
         let mut graph = DataGraph::new();
         let table = match &self.rows {
-            TableRows::Csv(file) => {
+            RowsLocation::Csv(file) => {
                 let path = graph.add_node(DtnConstant::new(PathValue::new(file.path.clone())));
-                let mut load = DtnLoadCsv::new(bundle)?;
+                let mut load = DtnLoadCsv::new(table_type)?;
                 load.label = Some(scene_name.to_owned());
                 load.content_hash = file.content_hash;
                 load.path.connect(path);
                 graph.add_node(load)
             }
-            TableRows::Authored { table, columns } => {
+            RowsLocation::Authored { table, columns } => {
                 let read_as = kept
                     .iter()
                     .map(|&index| {
@@ -276,7 +278,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
                         Ok((*id, name.to_owned()))
                     })
                     .collect::<Result<Vec<_>>>()?;
-                let mut read = DtnReadTable::new(*table, bundle, &read_as)?;
+                let mut read = DtnReadTable::new(*table, table_type, &read_as)?;
                 read.label = Some(scene_name.to_owned());
                 graph.add_node(read)
             }
@@ -289,6 +291,7 @@ impl SceneFormat for TableSource<FileOnDisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slots::SlotType;
 
     fn columns(csv: &str) -> Vec<ColumnDeclaration> {
         propose_columns(csv.as_bytes()).unwrap()
@@ -297,7 +300,7 @@ mod tests {
     fn source(columns: Vec<ColumnDeclaration>) -> TableSource<FileOnDisk> {
         TableSource {
             columns,
-            rows: TableRows::Csv(FileOnDisk {
+            rows: RowsLocation::Csv(FileOnDisk {
                 path: "table.csv".into(),
                 content_hash: None,
             }),
@@ -378,7 +381,7 @@ mod tests {
     fn where_the_rows_are_round_trips_through_json() {
         let stored = r#"{"columns": [], "rows": {"path": "t.csv", "content_hash": null}}"#;
         let read: TableSource<FileOnDisk> = serde_json::from_str(stored).unwrap();
-        assert!(matches!(read.rows, TableRows::Csv(_)));
+        assert!(matches!(read.rows, RowsLocation::Csv(_)));
 
         let authored = TableSource::<FileOnDisk> {
             columns: columns(
@@ -386,7 +389,7 @@ mod tests {
 1
 ",
             ),
-            rows: TableRows::Authored {
+            rows: RowsLocation::Authored {
                 table: TableId::from_raw(3),
                 columns: vec![ColumnId::from_raw(4)],
             },
@@ -408,7 +411,7 @@ mod tests {
         assert_eq!(source.columns.len(), 2);
         assert!(matches!(
             source.rows,
-            TableRows::Csv(FileOnDisk {
+            RowsLocation::Csv(FileOnDisk {
                 content_hash: Some(_),
                 ..
             })

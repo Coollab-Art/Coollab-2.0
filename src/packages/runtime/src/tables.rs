@@ -1,18 +1,15 @@
 //! The tables an app authors, which a module reads by id (`OpReadTable`):
 //! a store a simulation holds, which its owner fills from what it authored
-//! (the editor from its document, a player from its project) and updates
-//! when a table changes. Each entry is at a version, which keys what reads
+//! and updates when a table changes. Each entry is at a version, which keys what reads
 //! it, so an edit re-keys only that table's readers and nothing is hashed
 //! per frame. An early piece of the value store, beside the blackboard
 //! until it replaces both (`257-Authored Tables in the Document.md`).
 
 use crate::prelude::*;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 utils::hex_id!(
-    /// Identifies an authored table for as long as it exists: the editor's
-    /// is its scene's id.
+    /// Identifies an authored table for as long as it exists.
     TableId,
     "table"
 );
@@ -35,19 +32,14 @@ pub struct TableCells {
 /// The tables a simulation's module reads, each at a version.
 #[derive(Debug, Clone, Default)]
 pub struct AuthoredTables {
-    tables: BTreeMap<TableId, (u64, Arc<TableCells>)>,
-    /// Moves at every change: what tells a call reading tables that one
-    /// may have moved (`ExternalLeaf::AuthoredTables`).
-    generation: u64,
-}
-
-/// Versions are drawn from one counter for the whole process, so two stores
-/// (a simulation's and the one replacing it) never give two contents one
-/// version, and the cache store, shared by every simulation, never mixes
-/// them up.
-fn next_version() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
+    /// Each version is unique for the whole process (`Key::unique`), so two
+    /// stores (a simulation's and the one replacing it) never give two
+    /// contents one version, and the cache store, shared by every
+    /// simulation, never mixes them up.
+    tables: BTreeMap<TableId, (Key, Arc<TableCells>)>,
+    /// Moves at every change, `None` before the first: what tells a call
+    /// reading tables that one may have moved (`ExternalLeaf::AuthoredTables`).
+    generation: Option<Key>,
 }
 
 impl AuthoredTables {
@@ -57,14 +49,14 @@ impl AuthoredTables {
 
     /// The table `id` holds `cells` from now on, at a new version.
     pub fn set(&mut self, id: TableId, cells: TableCells) {
-        let version = next_version();
+        let version = Key::unique();
         self.tables.insert(id, (version, Arc::new(cells)));
-        self.generation = version;
+        self.generation = Some(version);
     }
 
     pub fn remove(&mut self, id: TableId) {
         if self.tables.remove(&id).is_some() {
-            self.generation = next_version();
+            self.generation = Some(Key::unique());
         }
     }
 
@@ -73,13 +65,13 @@ impl AuthoredTables {
     }
 
     /// The table `id` and its version; `None` when the store lacks it.
-    pub(crate) fn get(&self, id: TableId) -> Option<(u64, &Arc<TableCells>)> {
+    pub(crate) fn get(&self, id: TableId) -> Option<(Key, &Arc<TableCells>)> {
         self.tables
             .get(&id)
             .map(|(version, cells)| (*version, cells))
     }
 
-    pub(crate) fn generation(&self) -> u64 {
+    pub(crate) fn generation(&self) -> Option<Key> {
         self.generation
     }
 }

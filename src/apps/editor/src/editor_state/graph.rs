@@ -402,7 +402,12 @@ impl EditorState {
         for (scene, table) in self.document.tables() {
             let changed_at = self.document.table_changed_at(scene);
             if tables_held.get(&scene) != Some(&changed_at) {
-                store.set(table_id(scene), table.cells());
+                match table.cells() {
+                    Ok(cells) => store.set(table_id(scene), cells),
+                    Err(error) => self
+                        .errors
+                        .report(error.context("filling in the table's cells"), None),
+                }
                 tables_held.insert(scene, changed_at);
             }
         }

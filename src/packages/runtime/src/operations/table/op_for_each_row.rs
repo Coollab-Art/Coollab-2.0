@@ -1,4 +1,4 @@
-use super::row_pairing::{TableRows, paired_rows};
+use super::row_pairing::{RowIdentities, paired_rows, resolved_column};
 use crate::operations::AuthoredId;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
@@ -13,7 +13,8 @@ use slots::prelude::Value;
 /// its table has one, else its index. So a row keeps its state through a
 /// sort, and a row whose values did not change is not called again. Several
 /// tables are paired row by row: by their element ids when each has them,
-/// else by their index, which then must count as many rows in each.
+/// else by their index, which then must count as many rows in each. See
+/// `263-Table Operations.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpForEachRow {
     pub label: Option<String>,
@@ -25,7 +26,7 @@ pub struct OpForEachRow {
     #[input_pins]
     pub tables: Vec<RowTable>,
     /// How each output of `body` is gathered, in its order: a column of
-    /// this encoding, a Table's (`csv_cell_encoding`).
+    /// this encoding, a Table's (`SimpleType::column_encoding`).
     pub columns: Vec<Encoding>,
     /// The UiNode applied to every row, if one is: what each row's state is
     /// kept under, across a recompile, as a call's.
@@ -67,15 +68,21 @@ impl OpForEachRow {
         Key::of(&(label, body, arguments, tables, columns))
     }
 
-    /// The arguments every row's call reads from a pin, in order.
-    fn shared_pins(&self) -> Vec<Operand> {
+    /// The arguments every row's call reads from a pin, each with its
+    /// position among `arguments`. Their order is `argument_pins`', which a
+    /// planned call's `PlannedArgument::Pin` indexes.
+    fn shared_arguments(&self) -> impl Iterator<Item = (usize, &UntypedInputPin)> {
         self.arguments
             .iter()
-            .filter_map(|argument| match argument {
-                RowArgument::Shared(pin) => Some(pin.from),
+            .enumerate()
+            .filter_map(|(position, argument)| match argument {
+                RowArgument::Shared(pin) => Some((position, pin)),
                 RowArgument::Row { .. } => None,
             })
-            .collect()
+    }
+
+    fn shared_pins(&self) -> Vec<Operand> {
+        self.shared_arguments().map(|(_, pin)| pin.from).collect()
     }
 
     /// A call per row, the tables paired, each passed its row's elements.
@@ -89,14 +96,21 @@ impl OpForEachRow {
             .map(|table| table.wired_into.as_str())
             .collect();
         let paired = paired_rows(&tables, &wired_into)?;
-        let columns: Vec<Option<BufferData>> = self
-            .arguments
-            .iter()
-            .map(|argument| match argument {
-                RowArgument::Shared(_) => Ok(None),
-                RowArgument::Row { column, .. } => buffer(ctx, column.from).map(Some),
-            })
-            .collect::<Result<_>>()?;
+        let mut sources = Vec::with_capacity(self.arguments.len());
+        for argument in &self.arguments {
+            sources.push(match argument {
+                RowArgument::Shared(_) => None,
+                RowArgument::Row { table, column } => {
+                    Some((*table, resolved_column(ctx.resolve_data(column.from)?)?))
+                }
+            });
+        }
+        let mut shared_index = vec![None; self.arguments.len()];
+        for (index, (position, _)) in self.shared_arguments().enumerate() {
+            if let Some(slot) = shared_index.get_mut(position) {
+                *slot = Some(index);
+            }
+        }
         let mut identities = Vec::with_capacity(paired.len());
         let mut calls = Vec::with_capacity(paired.len());
         for rows in paired {
@@ -107,27 +121,7 @@ impl OpForEachRow {
                     .map(|(table, &row)| table.identity(row))
                     .collect::<Result<Vec<_>>>()?,
             );
-            // Its index among the shared arguments: what `shared_pins` lists.
-            let mut shared = 0;
-            let mut arguments = Vec::with_capacity(self.arguments.len());
-            for (argument, column) in self.arguments.iter().zip(&columns) {
-                arguments.push(match (argument, column) {
-                    (RowArgument::Shared(_), _) => {
-                        let pin = PlannedArgument::Pin(shared);
-                        shared += 1;
-                        pin
-                    }
-                    (RowArgument::Row { table, .. }, Some(column)) => {
-                        let row = *rows
-                            .get(*table)
-                            .with_internal_context(|| format!("no table {table} is paired"))?;
-                        PlannedArgument::Data(KeyedData::of_value(column.element_value(row)?))
-                    }
-                    (RowArgument::Row { .. }, None) => {
-                        return Err(internal_error!("a row's column was not read"));
-                    }
-                });
-            }
+            let arguments = row_arguments(&rows, &sources, &shared_index)?;
             identities.push(identity);
             calls.push(PlannedCall::whole(CallIndex::Repeated(identity), arguments));
         }
@@ -136,8 +130,8 @@ impl OpForEachRow {
 
     /// The rows of the table at `table`: as many as its first column read,
     /// each told apart by its element id when it has them
-    /// (`TableRows::read`).
-    fn rows_of(&self, table: usize, ctx: &PlanContext<'_>) -> Result<TableRows> {
+    /// (`RowIdentities::identified`).
+    fn rows_of(&self, table: usize, ctx: &PlanContext<'_>) -> Result<RowIdentities> {
         let read = self
             .tables
             .get(table)
@@ -150,25 +144,42 @@ impl OpForEachRow {
                 RowArgument::Shared(_) | RowArgument::Row { .. } => None,
             })
             .with_internal_context(|| format!("no argument reads a row of table {table}"))?;
-        let count = buffer(ctx, column.from)?.len();
+        let count = resolved_column(ctx.resolve_data(column.from)?)?.len();
         let element_ids = read
             .element_ids
             .as_ref()
-            .map(|element_ids| buffer(ctx, element_ids.from))
+            .map(|element_ids| resolved_column(ctx.resolve_data(element_ids.from)?))
             .transpose()?;
-        TableRows::read(count, element_ids.as_ref(), &read.wired_into)
+        RowIdentities::identified(count, element_ids.as_ref(), &read.wired_into)
     }
 }
 
-/// The column `from` holds, which a plan reads.
-fn buffer(ctx: &PlanContext<'_>, from: Operand) -> Result<BufferData> {
-    match ctx.resolve_data(from)? {
-        Data::Buffer(buffer) => Ok(buffer),
-        other => Err(internal_error!(
-            "a row is read out of a {}, not a column",
-            <&str>::from(&other)
-        )),
-    }
+/// What each argument of the call on the paired `rows` gets: a shared one,
+/// its pin at `shared_index`; one reading rows, from its column in
+/// `sources`, the element of its table's row.
+fn row_arguments(
+    rows: &[usize],
+    sources: &[Option<(usize, BufferData)>],
+    shared_index: &[Option<usize>],
+) -> Result<Vec<PlannedArgument>> {
+    sources
+        .iter()
+        .zip(shared_index)
+        .map(|(source, shared)| match (source, shared) {
+            (None, Some(index)) => Ok(PlannedArgument::Pin(*index)),
+            (Some((table, column)), None) => {
+                let row = *rows
+                    .get(*table)
+                    .with_internal_context(|| format!("no table {table} is paired"))?;
+                Ok(PlannedArgument::Data(KeyedData::of_value(
+                    column.element_value(row)?,
+                )))
+            }
+            (None, None) | (Some(_), Some(_)) => Err(internal_error!(
+                "an argument both shared and reading rows, or neither"
+            )),
+        })
+        .collect()
 }
 
 impl Execute for OpForEachRow {

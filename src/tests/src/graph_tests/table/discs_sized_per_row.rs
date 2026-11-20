@@ -20,29 +20,29 @@ use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{
-    Accepts, BoundTypes, Bundle, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
+    Accepts, BoundTypes, ElementRole, Encoding, FloatWidth, InputSlot, InputSlotContract,
     Interface, Member, OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId,
-    SlotType, TypeKind,
+    SlotType, Table, TypeKind,
 };
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let (rows, table) = rows(&mut graph)?;
     let discs = {
-        let call = DtnCall::new(
+        let interface = disc_interface()?;
+        let disc = DtnCall::new(
             "disc",
-            &disc_interface()?,
+            &interface,
             &BoundTypes::default(),
             Callee::compiling("disc", disc()?),
             UpdateRate::EveryFrame,
         )?;
-        let per_row = BTreeMap::from([
-            ("center".to_owned(), table.clone()),
-            ("weight".to_owned(), table),
-        ]);
-        let mut discs = DtnForEachRow::new(call, &per_row)?;
+        let placement = interface.placement(|input| match input.as_str() {
+            "scale" => Some(SlotType::single(TypeKind::Number)),
+            _ => Some(table.clone()),
+        })?;
+        let mut discs = DtnForEachRow::new(disc, &placement.rows_read)?;
         discs.input_pin("center")?.connect(rows.clone())?;
         discs.input_pin("weight")?.connect(rows)?;
         let scale = graph.add_node(DtnConstant::new(NumberValue(12.0)));
@@ -54,26 +54,37 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
         pass.output_size()?.connect(render_size);
         one_invocation_per_pixel(&mut graph, &mut pass, render_size);
-        let Some(SlotType::Bundle { bundle, .. }) = discs.data_type().as_slot().cloned() else {
-            return Err(utils::internal_error!(
-                "a scene applied per row gives a Table"
-            ));
-        };
-        for (binding, column) in [("centers", "center"), ("radii", "radius")] {
-            let mut member = DtnBundleMember::new(bundle.clone(), &SlotId::new(column)?)?;
-            member.bundle.connect(discs.clone())?;
-            pass.input_pin(binding)?.connect(graph.add_node(member))?;
-        }
+        bind_disc_columns(&mut graph, &mut pass, &discs)?;
         graph.add_node(pass)
     };
     graph.set_output(drawn.output_pin_named("image")?);
     Ok(Box::new(graph))
 }
 
+/// Binds the `center` and `radius` columns of `discs`, the Table a scene
+/// applied per row gives, to `pass`'s `centers` and `radii`.
+fn bind_disc_columns(
+    graph: &mut DataGraph,
+    pass: &mut DtnAllInOneComputePass,
+    discs: &OutputPin<TypedAtConstruction>,
+) -> Result<()> {
+    let Some(table) = discs.data_type().as_slot().and_then(SlotType::as_table) else {
+        return Err(utils::internal_error!(
+            "a scene applied per row gives a Table"
+        ));
+    };
+    for (binding, column) in [("centers", "center"), ("radii", "radius")] {
+        let mut member = DtnBundleMember::new(table.bundle().clone(), &SlotId::new(column)?)?;
+        member.bundle.connect(discs.clone())?;
+        pass.input_pin(binding)?.connect(graph.add_node(member))?;
+    }
+    Ok(())
+}
+
 /// `CSV` parsed into a Table of a `position` column, playing the role of an
 /// element's position, and a `weight` column, and the type of that Table.
 fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotType)> {
-    let bundle = Bundle::table(
+    let table = Table::new(
         vec![
             Member {
                 id: SlotId::new("position")?,
@@ -88,11 +99,11 @@ fn rows(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, SlotTy
         ],
         vec![],
     )?;
-    let mut parse = DtnParseCsv::new(bundle.clone())?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
     parse
         .bytes
         .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
-    Ok((graph.add_node(parse), SlotType::bundle(bundle)))
+    Ok((graph.add_node(parse), table.slot_type()))
 }
 
 /// Takes a disc's `center`, an element's position, its `weight` and a

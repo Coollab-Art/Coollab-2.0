@@ -85,14 +85,15 @@ pub struct SameAsInput {
     pub declared: SlotType,
 }
 
-/// An output of the Table the generic input `table` is bound to, the
-/// columns of the one `added` is bound to beside its own, one of the same id
-/// replacing its own (`SlotType::with_columns_of`): an Add columns' Table.
-/// Each of its parts is produced as the input it comes from received it.
+/// An output of the Table the generic input `base` is bound to, the
+/// columns of the one `columns_from` is bound to beside its own, one of the
+/// same id replacing its own (`SlotType::with_columns_of`): an Add columns'
+/// Table. Each of its parts is produced as the input it comes from received
+/// it.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub struct ColumnsAdded {
-    pub table: SameAsInput,
-    pub added: SameAsInput,
+    pub base: SameAsInput,
+    pub columns_from: SameAsInput,
     /// The two declared types merged, which it is known as until a
     /// placement binds them.
     pub declared: SlotType,
@@ -193,6 +194,22 @@ impl InputSlotContract {
         Self {
             generic: true,
             ..self
+        }
+    }
+
+    /// Whether it plays an inherited role: its caller fills it, never a
+    /// wire or a parameter.
+    pub fn is_inherited(&self) -> bool {
+        self.role.as_ref().is_some_and(Role::is_inherited)
+    }
+
+    /// What a Bundle member standing for it is matched by, at the type
+    /// `slot_type` it takes (its bound one, for a generic input).
+    pub fn as_member(&self, slot_type: SlotType) -> Member {
+        Member {
+            id: self.id.clone(),
+            slot_type,
+            role: self.role.clone(),
         }
     }
 
@@ -298,26 +315,26 @@ impl OutputSlotContract {
         }
     }
 
-    /// An output of the Table the generic `table` received, the columns of
-    /// the one the generic `added` received added to it. A user error when
-    /// either is declared no Table.
+    /// An output of the Table the generic `base` received, the columns of
+    /// the one the generic `columns_from` received added to it. A user error
+    /// when either is declared no Table.
     pub fn columns_added(
         id: SlotId,
-        table: &InputSlotContract,
-        added: &InputSlotContract,
+        base: &InputSlotContract,
+        columns_from: &InputSlotContract,
     ) -> Result<Self> {
         let same_as = |input: &InputSlotContract| SameAsInput {
             input: input.id.clone(),
             declared: input.slot_type(),
         };
-        let (table, added) = (same_as(table), same_as(added));
+        let (base, columns_from) = (same_as(base), same_as(columns_from));
         Ok(Self {
             id,
             role: None,
             content: OutputContent::ColumnsAdded(ColumnsAdded {
-                declared: table.declared.with_columns_of(&added.declared)?,
-                table,
-                added,
+                declared: base.declared.with_columns_of(&columns_from.declared)?,
+                base,
+                columns_from,
             }),
         })
     }
@@ -357,7 +374,7 @@ impl OutputSlotContract {
             OutputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
-            OutputContent::ColumnsAdded(added) => added.declared.clone(),
+            OutputContent::ColumnsAdded(columns_added) => columns_added.declared.clone(),
         }
     }
 
@@ -367,10 +384,15 @@ impl OutputSlotContract {
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
         match &self.content {
             OutputContent::SameAs(same_as) => {
-                return same_as_leaf_produces(same_as, &same_as.declared);
+                return same_as_produces(&same_as.declared, &same_as.input);
             }
-            OutputContent::ColumnsAdded(added) => {
-                return columns_added_leaf_produces(added, &added.declared, &added.added.declared);
+            OutputContent::ColumnsAdded(columns_added) => {
+                return columns_added_produces(
+                    &columns_added.declared,
+                    &columns_added.columns_from.declared,
+                    &columns_added.base.input,
+                    &columns_added.columns_from.input,
+                );
             }
             OutputContent::Simple(_) | OutputContent::Bundle(_) => {}
         }
@@ -382,27 +404,25 @@ impl OutputSlotContract {
     }
 }
 
-/// Each part of `slot_type`, what `same_as` gives, produced as its input
-/// received the same part.
-pub(crate) fn same_as_leaf_produces(
-    same_as: &SameAsInput,
-    slot_type: &SlotType,
-) -> Vec<(MemberPath, Produces)> {
+/// Each part of `slot_type`, produced as the input `input` received the
+/// same part: what an output the same as `input` gives.
+pub fn same_as_produces(slot_type: &SlotType, input: &SlotId) -> Vec<(MemberPath, Produces)> {
     slot_type
         .leaves()
         .into_iter()
-        .map(|(path, _)| (path, Produces::SameAs(same_as.input.clone())))
+        .map(|(path, _)| (path, Produces::SameAs(input.clone())))
         .collect()
 }
 
-/// Each part of `slot_type`, what `added` gives with `added_type` the type
-/// of its added columns, produced as the input it comes from received the
-/// same part: `added.added` for a member of `added_type`, `added.table`
-/// otherwise.
-pub(crate) fn columns_added_leaf_produces(
-    added: &ColumnsAdded,
+/// Each part of `slot_type`, the Table `base` received with the columns of
+/// `added_type`, received by `columns_from`, added: produced as the input it
+/// comes from received the same part - `columns_from` for a member of
+/// `added_type`, `base` otherwise.
+pub fn columns_added_produces(
     slot_type: &SlotType,
     added_type: &SlotType,
+    base: &SlotId,
+    columns_from: &SlotId,
 ) -> Vec<(MemberPath, Produces)> {
     let added_ids: Vec<&SlotId> = match added_type {
         SlotType::Bundle { bundle, .. } => {
@@ -415,8 +435,8 @@ pub(crate) fn columns_added_leaf_produces(
         .into_iter()
         .map(|(path, _)| {
             let from = match path.split_first() {
-                Some((id, _)) if added_ids.contains(&id) => &added.added.input,
-                Some(_) | None => &added.table.input,
+                Some((id, _)) if added_ids.contains(&id) => columns_from,
+                Some(_) | None => base,
             };
             (path, Produces::SameAs(from.clone()))
         })
@@ -584,15 +604,24 @@ impl Signature {
     /// used and compiled as its Bundle is, so it says neither.
     fn verify_input(&self, input: &InputSlotContract) -> Result<()> {
         let slot_type = input.slot_type();
-        verify_generic(input)?;
         match &input.content {
             InputContent::Simple(simple) => {
+                if input.generic {
+                    return Err(user_error!(
+                        "a generic input is a Bundle: it takes any Bundle holding its members"
+                    ));
+                }
                 self.verify_accepts(simple)?;
                 self.verify_same_encoding_as(simple)?;
                 verify_domain(&slot_type, simple.domain.as_ref())?;
                 verify_options(&slot_type, &simple.options)?;
             }
             InputContent::Bundle(bundle) => {
+                // A generic input's bound may be a Table of no column, which
+                // every Table is a subtype of.
+                if !input.generic {
+                    verify_not_empty(bundle)?;
+                }
                 for member in bundle.members() {
                     verify_bundle_member(member)
                         .and_then(|()| self.verify_input(member))
@@ -634,19 +663,19 @@ impl Signature {
                 }
             }
             OutputContent::SameAs(same_as) => self.verify_same_as(same_as)?,
-            OutputContent::ColumnsAdded(added) => {
-                self.verify_same_as(&added.table)?;
-                self.verify_same_as(&added.added)?;
-                let declared = added
-                    .table
+            OutputContent::ColumnsAdded(columns_added) => {
+                self.verify_same_as(&columns_added.base)?;
+                self.verify_same_as(&columns_added.columns_from)?;
+                let declared = columns_added
+                    .base
                     .declared
-                    .with_columns_of(&added.added.declared)?;
-                if declared != added.declared {
+                    .with_columns_of(&columns_added.columns_from.declared)?;
+                if declared != columns_added.declared {
                     return Err(user_error!(
                         "it is declared a {}, but adds the columns of `{}` to `{}`, a {declared}",
-                        added.declared,
-                        added.added.input,
-                        added.table.input
+                        columns_added.declared,
+                        columns_added.columns_from.input,
+                        columns_added.base.input
                     ));
                 }
             }
@@ -669,7 +698,7 @@ impl Signature {
             }
             Accepts::Color(colors) => colors,
         };
-        if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
+        if !kind.is_color() {
             return Err(user_error!("a {kind:?} accepts no colour parts"));
         }
         self.verify_reads_inputs(
@@ -761,7 +790,7 @@ impl Signature {
                 alpha,
                 width,
             }) => {
-                if !matches!(kind, TypeKind::SdrColor | TypeKind::Color) {
+                if !kind.is_color() {
                     return Err(user_error!("a {kind:?} produces no colour parts"));
                 }
                 if let Produced::Fixed(alpha) = alpha {
@@ -891,19 +920,6 @@ impl Signature {
             }
         }
         false
-    }
-}
-
-/// Only a whole input of a Bundle type is generic, and only a generic input
-/// is a Table of no column: any other slot would pass no part at all.
-fn verify_generic(input: &InputSlotContract) -> Result<()> {
-    match &input.content {
-        InputContent::Bundle(bundle) if !input.generic => verify_not_empty(bundle),
-        InputContent::Bundle(_) => Ok(()),
-        InputContent::Simple(_) if input.generic => Err(user_error!(
-            "a generic input is a Bundle: it takes any Bundle holding its members"
-        )),
-        InputContent::Simple(_) => Ok(()),
     }
 }
 

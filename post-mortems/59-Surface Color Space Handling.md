@@ -12,7 +12,7 @@ Two-pronged approach:
 
 1. **Prefer a non-sRGB surface format** - `prefer_non_srgb_surface_format()` picks the first non-sRGB format from the adapter's supported list. When the surface is non-sRGB (e.g. `Bgra8Unorm`), sRGB values pass through unchanged with zero overhead.
 
-2. **Fallback sRGB->linear conversion in the blit shader** - ~~`TextureBlitter` stores an optional second pipeline using the `fs_main_srgb_to_linear` entry point, created only when the destination format is sRGB. The caller passes `src_is_srgb: bool` at `blit()` time to select the correct pipeline.~~ The blit's one fragment shader applies the `ColorConversion` its uniform says, which decodes sRGB before an `*Srgb` destination since `254-Encodings as Contracts.md`. The sRGB->linear conversion in the shader cancels out the hardware's linear->sRGB encoding, preserving the original values.
+2. **Fallback sRGB->linear conversion in the blit shader** - ~~`TextureBlitter` stores an optional second pipeline using the `fs_main_srgb_to_linear` entry point, created only when the destination format is sRGB. The caller passes `src_is_srgb: bool` at `blit()` time to select the correct pipeline.~~ The blit's one fragment shader applies the ~~`ColorConversion`~~ `TexelConversion` (`259-Typed Data Textures.md`) its uniform says, which decodes sRGB before an `*Srgb` destination since `254-Encodings as Contracts.md`. The sRGB->linear conversion in the shader cancels out the hardware's linear->sRGB encoding, preserving the original values.
 
 ## Alternatives considered
 

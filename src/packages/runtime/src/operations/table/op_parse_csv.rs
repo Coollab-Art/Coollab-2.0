@@ -23,7 +23,7 @@ pub struct OpParseCsv {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CsvColumn {
     pub id: SlotId,
-    /// One that [`super::csv_cell_encoding`] gives.
+    /// One that `SimpleType::column_encoding` gives.
     pub encoding: Encoding,
 }
 
@@ -109,14 +109,13 @@ fn parse_csv(bytes: &[u8], schema: &[CsvColumn], keys: Vec<Key>) -> Result<Vec<B
 
 #[cfg(test)]
 mod tests {
-    use super::super::csv_cell_encoding;
     use super::*;
     use slots::{SimpleType, TypeKind};
 
     fn column(id: &str, kind: TypeKind) -> CsvColumn {
         CsvColumn {
             id: SlotId::new(id).unwrap(),
-            encoding: csv_cell_encoding(&SimpleType::single(kind)).unwrap(),
+            encoding: SimpleType::single(kind).column_encoding().unwrap(),
         }
     }
 
@@ -250,7 +249,9 @@ mod tests {
         let csv = "color r,color g,color b,color a\n1,0.5,0,0.25\n";
         let opaque = column("color", TypeKind::SdrColor);
         let straight = CsvColumn {
-            encoding: csv_cell_encoding(&SimpleType::single(TypeKind::SdrColor).with_alpha())
+            encoding: SimpleType::single(TypeKind::SdrColor)
+                .with_alpha()
+                .column_encoding()
                 .unwrap(),
             ..opaque.clone()
         };

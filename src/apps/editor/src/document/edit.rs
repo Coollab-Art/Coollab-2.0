@@ -13,7 +13,7 @@ use egui_noodle::{InputId, Wire};
 use runtime::ColumnId;
 use slots::prelude::Value;
 use std::collections::BTreeSet;
-use table::{AuthoredTable, Column, Row, RowId};
+use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
 use utils::{OptionExt, Result, internal_error};
 
 /// An atomic change to the document. Kept few: anything a command wants to
@@ -37,9 +37,9 @@ pub enum Edit {
         id: SceneId,
         name: String,
     },
-    /// A scene read from a file: a library entry's copy, a file imported. The
-    /// assets it reads must be there: what it runs is derived from them - with
-    /// no file read, so it is cheap.
+    /// A format scene: a library entry's copy, a file imported, a built-in
+    /// scene. The assets it reads must be there: what it runs is derived from
+    /// them - with no file read, so it is cheap.
     AddFormatScene {
         id: SceneId,
         scene: PortableScene,
@@ -69,7 +69,7 @@ pub enum Edit {
         origin: Option<Origin>,
         table: AuthoredTable,
     },
-    /// The scene, read from a file, becomes an authored table holding
+    /// The scene, a table read from a CSV, becomes an authored table holding
     /// `table`: its name, tags and origin kept.
     MakeTable {
         id: SceneId,
@@ -81,7 +81,7 @@ pub enum Edit {
         column: Column,
         at: usize,
     },
-    /// The name, kind and role of the column `column.id`.
+    /// The name, kind, alpha and role of the column `column.id`.
     SetColumn {
         scene: SceneId,
         column: Column,
@@ -241,7 +241,7 @@ impl Edit {
             Edit::UpdateFormatScene { id, origin, source } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
                     return Err(internal_error!(
-                        "updating scene {id}, which was not read from a file"
+                        "updating scene {id}, which is no format scene"
                     ));
                 }
                 verify_assets(&source, "updating")?;
@@ -277,15 +277,19 @@ impl Edit {
                 store::insert_table_scene(loro, id, &name, origin.as_ref(), &table)?;
             }
             Edit::MakeTable { id, table } => {
-                if verify_scene(id, "making a table of")?
-                    .format_source()
-                    .is_none()
-                {
+                let reads_a_csv = matches!(
+                    verify_scene(id, "making a table of")?.format_source(),
+                    Some(FormatSource::Table(TableSource {
+                        rows: RowsLocation::Csv(_),
+                        ..
+                    }))
+                );
+                if !reads_a_csv {
                     return Err(internal_error!(
-                        "making a table of scene {id}, which was not read from a file"
+                        "making an authored table of scene {id}, which reads no CSV"
                     ));
                 }
-                store::make_table(loro, id, &table)?;
+                store::convert_to_authored_table(loro, id, &table)?;
             }
             Edit::AddColumn { scene, column, at } => {
                 let table = verify_table(scene, "adding a column to")?;
@@ -690,14 +694,14 @@ mod tests {
         }
     }
 
-    fn number_column(id: u64, name: &str, created: u64) -> Column {
+    fn number_column(id: u64, name: &str, creation_rank: u64) -> Column {
         Column {
             id: ColumnId::from_raw(id),
             name: name.to_owned(),
             kind: slots::TypeKind::Number,
             with_alpha: false,
             role: None,
-            created,
+            creation_rank,
         }
     }
 
@@ -732,6 +736,35 @@ mod tests {
     fn slot_ids(document: &Document, scene: SceneId) -> Vec<String> {
         let ids = table(document, scene).slot_ids();
         ids.iter().map(ToString::to_string).collect()
+    }
+
+    /// Only a table read from a CSV becomes an authored one: a built-in
+    /// scene, though a format scene, has no rows to author.
+    #[test]
+    fn only_a_csv_table_is_made_an_authored_table() {
+        let mut document = Document::new();
+        let id = new_scene_id().unwrap();
+        Edit::AddFormatScene {
+            id,
+            scene: PortableScene {
+                name: "Sort".to_owned(),
+                origin: None,
+                source: FormatSource::BuiltIn(coollab_formats::BuiltInSource {
+                    id: "table.sort".to_owned(),
+                }),
+            },
+        }
+        .apply(&mut document)
+        .unwrap();
+        let made = Edit::MakeTable {
+            id,
+            table: AuthoredTable {
+                columns: vec![number_column(1, "x", 0)],
+                rows: Vec::new(),
+            },
+        }
+        .apply(&mut document);
+        assert_eq!(made.unwrap_err().kind(), utils::ErrorKind::Internal);
     }
 
     /// Undoing then redoing lands exactly where the edit did, for every
@@ -806,7 +839,7 @@ mod tests {
         let mut second = Document::new();
         second.import(&[first.export()]).unwrap();
         for (document, id) in [(&mut first, 2), (&mut second, 3)] {
-            let created = table(document, scene).next_created();
+            let created = table(document, scene).next_creation_rank();
             Edit::AddColumn {
                 scene,
                 column: number_column(id, "size", created),
@@ -856,7 +889,7 @@ mod tests {
             .unwrap();
         }
         first.import(&[second.export()]).unwrap();
-        let cells = table(&first, scene).cells();
+        let cells = table(&first, scene).cells().unwrap();
         assert_eq!(cells.columns[&X], ["5"]);
         assert_eq!(cells.columns[&y.id], ["7"]);
     }
@@ -872,12 +905,12 @@ mod tests {
             .apply(&mut document)
             .unwrap();
         history.commit_entry(&mut document).unwrap();
-        let cells = table(&document, scene).cells();
+        let cells = table(&document, scene).cells().unwrap();
         assert!(cells.columns.is_empty());
         assert_eq!(cells.row_count, 1);
 
         history.undo(&mut document).unwrap();
-        assert_eq!(table(&document, scene).cells().columns[&X], ["1"]);
+        assert_eq!(table(&document, scene).cells().unwrap().columns[&X], ["1"]);
     }
 
     /// The interface is the columns': a cell edit leaves the scene's

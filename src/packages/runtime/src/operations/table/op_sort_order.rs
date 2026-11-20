@@ -1,3 +1,4 @@
+use crate::jobs::{Job, JobLane};
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::{BoolValue, TextValue};
@@ -26,8 +27,9 @@ pub struct NamedColumn {
     pub column: UntypedInputPin,
 }
 
-impl Execute for OpSortOrder {
-    fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+/// A whole Table sorted is slow work: a job.
+impl ExecuteJob for OpSortOrder {
+    fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let TextValue(key) = ctx.resolve(&self.key)?;
         let BoolValue(descending) = ctx.resolve(&self.descending)?;
         let Some(named) = self.columns.iter().find(|named| named.id == key) else {
@@ -46,11 +48,16 @@ impl Execute for OpSortOrder {
                 ));
             }
         };
-        let order = sort_order(&column, descending)
-            .with_context(|| format!("sorting the rows by `{key}`"))?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Buffer(
-            BufferData::from_cpu(ctx.output_key(0), order),
-        )]))
+        let output_key = ctx.output_key(0);
+        Ok(Job {
+            name: ctx.op_label()?.to_owned(),
+            lane: JobLane::Cpu,
+            run: Box::new(move || {
+                let order = sort_order(&column, descending)
+                    .with_context(|| format!("sorting the rows by `{key}`"))?;
+                Ok(vec![Data::Buffer(BufferData::from_cpu(output_key, order))])
+            }),
+        })
     }
 }
 
@@ -127,6 +134,22 @@ impl OpTraits for OpSortOrder {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sorting a whole Table is slow work, which never runs inside the frame.
+    #[test]
+    fn a_sort_runs_as_a_job() {
+        let pin = |index| Operand::Parameter(index);
+        let sort = OpSortOrder {
+            label: None,
+            columns: vec![NamedColumn {
+                id: "x".to_owned(),
+                column: UntypedInputPin { from: pin(0) },
+            }],
+            key: InputPin::new(pin(1)),
+            descending: InputPin::new(pin(2)),
+        };
+        assert!(Operation::SortOrder(sort).is_job());
+    }
 
     /// Equal keys keep their rows' order, ascending and descending alike.
     #[test]

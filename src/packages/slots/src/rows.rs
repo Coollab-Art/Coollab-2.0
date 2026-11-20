@@ -6,8 +6,8 @@
 //! it whole.
 
 use crate::slot_type::MemberMatch;
-use crate::{Bundle, ElementRole, Member, Role, Shape, SlotType};
-use utils::{Result, user_error};
+use crate::{Member, Shape, SimpleType, SlotId, SlotType};
+use utils::{Result, internal_error, unsupported_error, user_error};
 
 /// Where an input taking one value reads it, one row at a time, in what is
 /// wired into it ([`SlotType::row_source_for`]).
@@ -38,13 +38,15 @@ impl SlotType {
             return Ok(None);
         };
         let (column, column_leaf, element_ids_leaf) = match self {
-            SlotType::Simple(column) if column.shape() == Shape::Buffer => (column, 0, None),
+            SlotType::Simple(column) if column.shape() == Shape::Buffer => {
+                (column.clone(), 0, None)
+            }
             SlotType::Simple(_) => return Ok(None),
-            SlotType::Bundle { bundle, optional } => {
-                if !bundle.has_shared_extent() || *optional {
+            SlotType::Bundle { .. } => {
+                let Some(table) = self.as_table() else {
                     return Ok(None);
-                }
-                let found = match bundle.find(input) {
+                };
+                let found = match table.find(input) {
                     MemberMatch::Found(found) => found,
                     MemberMatch::Missing | MemberMatch::Ambiguous => {
                         return Err(no_column_for(input));
@@ -53,15 +55,22 @@ impl SlotType {
                 let Some(column) = found.slot_type.column_type() else {
                     return Err(no_column_for(input));
                 };
-                let leaf = |member: &Member| bundle.leaf_range(&member.id).map(|range| range.start);
+                let leaf = |member: &Member| {
+                    table
+                        .leaf_range(&member.id)
+                        .map(|range| range.start)
+                        .ok_or_else(|| {
+                            internal_error!("the member `{}` is no part of its Table", member.id)
+                        })
+                };
                 (
-                    column,
-                    leaf(found).unwrap_or(0),
-                    bundle.element_ids().and_then(leaf),
+                    column.clone(),
+                    leaf(found)?,
+                    table.element_id_column().map(leaf).transpose()?,
                 )
             }
         };
-        let element = column.clone().in_shape(Shape::Single);
+        let element = column.in_shape(Shape::Single);
         if &element != wanted {
             return Err(user_error!(
                 "the input '{}' takes a {}, but the column wired into it holds {}s",
@@ -76,22 +85,25 @@ impl SlotType {
             element_ids_leaf,
         }))
     }
-}
 
-impl Bundle {
-    /// The column naming each row: the one playing `ElementRole::Id`, else
-    /// the one of its id, `element_id`. `None` when it has none, or two
-    /// play the role.
-    pub fn element_ids(&self) -> Option<&Member> {
-        let role = ElementRole::Id;
-        let wanted = Member {
-            id: role.slot_id(),
-            slot_type: SlotType::column_of(crate::TypeKind::Integer),
-            role: Some(Role::Element(role)),
+    /// The column the output `output` of a scene applied to every row gives,
+    /// one of its values per row. Unsupported for an image, or any other
+    /// output of more than one value: a column of them is undesigned.
+    pub fn gathered_into_column(&self, output: &SlotId) -> Result<SimpleType> {
+        let refused = |what: &str| {
+            unsupported_error!(
+                "a column of a Table holding {what}, which the output '{output}' of a scene applied to every row gives"
+            )
+            .fix("wire single values into it instead of a table")
         };
-        match self.find(&wanted) {
-            MemberMatch::Found(found) if found.slot_type.column_type().is_some() => Some(found),
-            MemberMatch::Found(_) | MemberMatch::Missing | MemberMatch::Ambiguous => None,
+        match self {
+            slot_type if slot_type.is_image() => Err(refused("images")),
+            SlotType::Simple(simple) if simple.shape() == Shape::Single => {
+                Ok(simple.clone().in_shape(Shape::Buffer))
+            }
+            SlotType::Simple(_) | SlotType::Bundle { .. } => {
+                Err(refused(&format!("values of a {self}")))
+            }
         }
     }
 }
@@ -116,7 +128,7 @@ fn no_column_for(input: &Member) -> utils::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{SlotId, TypeKind};
+    use crate::{ElementRole, Role, Table, TypeKind};
 
     fn member(id: &str, slot_type: SlotType, role: Option<Role>) -> Member {
         Member {
@@ -139,7 +151,7 @@ mod tests {
     }
 
     fn table(columns: Vec<Member>) -> SlotType {
-        SlotType::bundle(Bundle::table(columns, vec![]).unwrap())
+        Table::new(columns, vec![]).unwrap().slot_type()
     }
 
     /// The column of the input's id, its leaf counted among the Table's.
@@ -229,7 +241,7 @@ mod tests {
         let rows = table(vec![column("x", TypeKind::Number, None)]);
         let any_table = member(
             "table",
-            SlotType::bundle(Bundle::table(vec![], vec![]).unwrap()),
+            Table::new(vec![], vec![]).unwrap().slot_type(),
             None,
         );
         assert_eq!(rows.row_source_for(&any_table).unwrap(), None);

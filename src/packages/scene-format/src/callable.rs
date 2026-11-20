@@ -5,8 +5,8 @@ use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
 use runtime::operations::UpdateRate;
 use slots::Interface;
+use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use utils::{Error, OptionExt, Result};
@@ -34,13 +34,18 @@ pub struct CallableScene {
     interface_warnings: Vec<Error>,
     source_hash: u64,
     /// By what they are compiled for, each made on the first placement
-    /// binding it. Keyed by the scene's id, source hash and bound slots,
-    /// so two scenes of the same content share one compile in flight. See
-    /// `230-Scene Compiles as Tasks.md`.
-    callees: Arc<Mutex<HashMap<BoundSlots, Callee>>>,
+    /// binding it, the least recently placed first. Keyed by the scene's
+    /// id, source hash and bound slots, so two scenes of the same content
+    /// share one compile in flight. See `230-Scene Compiles as Tasks.md`.
+    callees: Arc<Mutex<Vec<(BoundSlots, Callee)>>>,
     #[derivative(Debug = "ignore")]
     new_callee: Arc<NewCallee>,
 }
+
+/// How many callees a scene keeps, the least recently placed dropped first:
+/// a generic scene would otherwise keep a compile for every type it was ever
+/// bound to (`CallableScene::callee_for`).
+const KEPT_CALLEES: usize = 16;
 
 /// Makes the callee compiling a scene for what a placement binds.
 type NewCallee = dyn Fn(&BoundSlots) -> Callee + Send + Sync;
@@ -147,11 +152,20 @@ impl CallableScene {
     }
 
     /// Its compile for `bound`, which every UiNode placing it so shares.
-    pub fn callee(&self, bound: &BoundSlots) -> Callee {
-        utils::lock(&self.callees)
-            .entry(bound.clone())
-            .or_insert_with(|| (self.new_callee)(bound))
-            .clone()
+    /// It keeps those of its [`KEPT_CALLEES`] latest placements only: a
+    /// placement whose callee it dropped gets a new one, which compiles
+    /// again.
+    pub fn callee_for(&self, bound: &BoundSlots) -> Callee {
+        let mut callees = utils::lock(&self.callees);
+        let callee = match callees.iter().position(|(of, _)| of == bound) {
+            Some(index) => callees.remove(index).1,
+            None => (self.new_callee)(bound),
+        };
+        callees.push((bound.clone(), callee.clone()));
+        if callees.len() > KEPT_CALLEES {
+            callees.remove(0);
+        }
+        callee
     }
 
     /// A `DtnCall` placing it, labelled `label`, its generic slots bound as
@@ -170,7 +184,7 @@ impl CallableScene {
             label,
             self.interface()?,
             &bound.types,
-            self.callee(bound),
+            self.callee_for(bound),
             update_rate,
         )?;
         Ok((call, self.interface_warnings.clone()))
@@ -256,8 +270,8 @@ mod tests {
     use serde::{Deserialize, Serialize};
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{
-        Bundle, Member, OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType,
-        TypeKind,
+        Accepts, BundleContract, Encoding, InputSlot, InputSlotContract, IntWidth, Member,
+        OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, Table, TypeKind,
     };
     use std::path::Path;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -295,7 +309,7 @@ mod tests {
 
         fn interface(&self) -> Result<(Interface, Vec<Error>)> {
             if self.keeps_first_rows {
-                return Ok((DtnKeepFirstRows::interface()?, Vec::new()));
+                return Ok((first_rows_interface(), Vec::new()));
             }
             let interface = Interface {
                 inputs: Vec::new(),
@@ -327,15 +341,36 @@ mod tests {
             let [table, count] = &parameters[..] else {
                 panic!("the first rows take a Table and a count");
             };
-            let Some(SlotType::Bundle { bundle, .. }) = table.data_type().as_slot().cloned() else {
+            let Some(bundle) = table.data_type().as_slot().and_then(SlotType::as_table) else {
                 panic!("the first rows are bound to a Table");
             };
-            let mut kept = DtnKeepFirstRows::new(bundle)?;
+            let mut kept = DtnKeepFirstRows::new(bundle);
             kept.table.connect(table.clone())?;
             kept.count.connect(count.clone().try_typed::<DtyInteger>()?);
             let kept = graph.add_node(kept);
             graph.set_output(kept);
             Ok((graph, Vec::new()))
+        }
+    }
+
+    /// Any Table, generic, and how many of its rows to keep; the same Table
+    /// out.
+    fn first_rows_interface() -> Interface {
+        let any_table = InputSlotContract::bundle(
+            SlotId::new("table").unwrap(),
+            BundleContract::new(Vec::new(), true).unwrap(),
+        )
+        .generic();
+        let kept = OutputSlotContract::same_as(SlotId::new("kept").unwrap(), &any_table);
+        let count = InputSlotContract::new(
+            SlotId::new("count").unwrap(),
+            SimpleType::single(TypeKind::Integer),
+            Accepts::only(Encoding::Integer(IntWidth::I64)),
+        );
+        Interface {
+            inputs: vec![InputSlot::new(any_table), InputSlot::new(count)],
+            outputs: vec![OutputSlot::new(kept)],
+            functions: Vec::new(),
         }
     }
 
@@ -380,13 +415,13 @@ mod tests {
         let second = CallableScene::from_source(ID, "a", 7, source.clone());
         compile_both_at_once(&first, &second);
         assert_eq!(source.compiles.load(Ordering::Relaxed), 1);
-        assert!(first.callee(&BoundSlots::default()).compiled().is_ok());
-        assert!(second.callee(&BoundSlots::default()).compiled().is_ok());
+        assert!(first.callee_for(&BoundSlots::default()).compiled().is_ok());
+        assert!(second.callee_for(&BoundSlots::default()).compiled().is_ok());
     }
 
     /// A Table of `columns` numbers, loaded from a CSV.
     fn numbers_table(graph: &mut DataGraph, columns: &[&str]) -> OutputPin<TypedAtConstruction> {
-        let table = Bundle::table(
+        let table = Table::new(
             columns
                 .iter()
                 .map(|id| Member {
@@ -442,8 +477,16 @@ mod tests {
             let call = graph.add_node(call);
             graph.set_output(call.output_pin().unwrap());
         }
-        assert!(scene.callee(&placed[0]).is_same(&scene.callee(&placed[1])));
-        assert!(!scene.callee(&placed[0]).is_same(&scene.callee(&placed[2])));
+        assert!(
+            scene
+                .callee_for(&placed[0])
+                .is_same(&scene.callee_for(&placed[1]))
+        );
+        assert!(
+            !scene
+                .callee_for(&placed[0])
+                .is_same(&scene.callee_for(&placed[2]))
+        );
         let tasks = Tasks::new(Config {
             cpu_workers: 1,
             blocking_workers: 0,
@@ -458,8 +501,39 @@ mod tests {
         tasks.shutdown();
         assert_eq!(source.compiles.load(Ordering::Relaxed), 2);
         for bound in &placed {
-            assert!(scene.callee(bound).compiled().is_ok());
+            assert!(scene.callee_for(bound).compiled().is_ok());
         }
+    }
+
+    /// A generic scene placed on more types than it keeps callees for drops
+    /// the least recently placed: placing it so again makes a new one.
+    #[test]
+    fn a_scene_keeps_the_callees_of_its_latest_placements_only() {
+        let source = Counted {
+            keeps_first_rows: true,
+            ..Counted::default()
+        };
+        let scene = CallableScene::from_source(ID, "first rows", 7, source);
+        let interface = scene.interface().unwrap().clone();
+        let bound: Vec<BoundSlots> = (0..=KEPT_CALLEES)
+            .map(|index| {
+                let column = Member {
+                    id: SlotId::new(format!("x{index}")).unwrap(),
+                    slot_type: SlotType::column_of(TypeKind::Number),
+                    role: None,
+                };
+                let table = Table::new(vec![column], vec![]).unwrap().slot_type();
+                BoundSlots::of_types(interface.bind(|_| Some(table.clone())).unwrap())
+            })
+            .collect();
+        let first = scene.callee_for(&bound[0]);
+        let latest: Vec<Callee> = bound[1..]
+            .iter()
+            .map(|bound| scene.callee_for(bound))
+            .collect();
+        assert!(!scene.callee_for(&bound[0]).is_same(&first));
+        let last = bound.last().unwrap();
+        assert!(scene.callee_for(last).is_same(latest.last().unwrap()));
     }
 
     #[test]

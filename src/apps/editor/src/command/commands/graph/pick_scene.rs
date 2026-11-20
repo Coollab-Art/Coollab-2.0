@@ -68,11 +68,10 @@ impl Command for PickScene {
             .constraint
             .verify_fit(interface, node.payload.bound_types())
             .with_context(|| format!("{} does not fit \"{}\"", self.scene.name(), self.slot))
+            .fix("pick one of the scenes its dropdown lists")
         {
             Ok(()) => Availability::Available,
-            Err(error) => Availability::Unavailable {
-                reason: format!("{error} - pick one of the scenes its dropdown lists"),
-            },
+            Err(error) => Availability::from(&error),
         }
     }
 

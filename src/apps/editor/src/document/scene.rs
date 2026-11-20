@@ -40,7 +40,7 @@ pub struct SceneInProject<G = GraphSource> {
 pub enum SceneSource<G = GraphSource> {
     Graph(G),
     Format(FormatSource<AssetId>),
-    Table(AuthoredTable),
+    AuthoredTable(AuthoredTable),
 }
 
 /// A node graph the user authors, as the canvas shows it.
@@ -54,8 +54,8 @@ pub struct GraphSource {
     pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
 }
 
-/// A scene read from a file, or built in, as it travels: what an edit adds, what the
-/// clipboard carries.
+/// A format scene, as it travels: what an edit adds, what the clipboard
+/// carries.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PortableScene {
@@ -111,8 +111,8 @@ impl<G> SceneInProject<G> {
         self.origin.as_ref()
     }
 
-    /// Its source, for a scene read from a file or built in; `None` for a
-    /// graph or an authored table.
+    /// Its source, for a format scene; `None` for a graph or an authored
+    /// table.
     pub fn format_source(&self) -> Option<&FormatSource<AssetId>> {
         self.source.format_source()
     }
@@ -120,14 +120,14 @@ impl<G> SceneInProject<G> {
     pub fn graph_source(&self) -> Option<&G> {
         match &self.source {
             SceneSource::Graph(graph) => Some(graph),
-            SceneSource::Format(_) | SceneSource::Table(_) => None,
+            SceneSource::Format(_) | SceneSource::AuthoredTable(_) => None,
         }
     }
 
     /// Its table, for an authored one.
     pub fn table(&self) -> Option<&AuthoredTable> {
         match &self.source {
-            SceneSource::Table(table) => Some(table),
+            SceneSource::AuthoredTable(table) => Some(table),
             SceneSource::Graph(_) | SceneSource::Format(_) => None,
         }
     }
@@ -139,18 +139,18 @@ impl<G> SceneInProject<G> {
             .unwrap_or_default()
     }
 
-    /// Whether the Project lists it: a scene UiNodes place - read from a file
+    /// Whether the Project lists it: a scene UiNodes place - a format scene
     /// or an authored table - not placed from a library.
-    pub fn is_imported(&self) -> bool {
+    pub fn is_listed_in_project(&self) -> bool {
         self.graph_source().is_none() && !matches!(self.origin, Some(Origin::Library { .. }))
     }
 }
 
 impl<G> SceneSource<G> {
-    /// Its source, for a scene read from a file or built in.
+    /// Its source, for a format scene.
     pub fn format_source(&self) -> Option<&FormatSource<AssetId>> {
         match self {
-            SceneSource::Graph(_) | SceneSource::Table(_) => None,
+            SceneSource::Graph(_) | SceneSource::AuthoredTable(_) => None,
             SceneSource::Format(source) => Some(source),
         }
     }

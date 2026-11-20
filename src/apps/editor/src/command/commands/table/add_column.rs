@@ -54,7 +54,7 @@ impl Command for AddColumn {
             kind: self.kind,
             with_alpha: self.with_alpha,
             role: None,
-            created: table.next_created(),
+            creation_rank: table.next_creation_rank(),
         };
         let at = table.columns.len();
         ctx.apply(Edit::AddColumn { scene, column, at })?;

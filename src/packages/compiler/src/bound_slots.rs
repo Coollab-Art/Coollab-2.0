@@ -38,7 +38,7 @@ impl BoundSlots {
     }
 
     /// The function picked for the slot `id`.
-    pub fn function(&self, id: &SlotId) -> Result<&BoundFunction> {
+    pub fn picked_function(&self, id: &SlotId) -> Result<&BoundFunction> {
         self.functions
             .get(id)
             .with_internal_context(|| format!("no function is picked for `{id}`"))

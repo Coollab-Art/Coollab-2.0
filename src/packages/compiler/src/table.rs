@@ -15,16 +15,12 @@ use crate::ir::{
     IrGraph,
 };
 use crate::load_file::load_and_decode_dyn;
-use crate::pin::{
-    InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction, same_as_pin,
-};
+use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::{DataType, DtyBool, DtyBuffer, DtyInteger, DtyPath, DtyText};
 use runtime::operations::{UpdateRate, csv_column_ids};
-use slots::prelude::{BoolMetadata, IntegerMetadata, TextMetadata, ValueMetadata};
 use slots::{
-    Accepts, BoolWidth, BoundTypes, Bundle, BundleContract, Encoding, FunctionConstraint,
-    FunctionSlot, InputSlot, InputSlotContract, IntWidth, Interface, Member, MemberPath,
-    OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, TypeKind,
+    BoundTypes, Bundle, FunctionConstraint, Member, MemberPath, Produces, SimpleType, SlotId,
+    SlotType, Table, TypeKind, columns_added_produces, same_as_produces,
 };
 use std::sync::Arc;
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -46,7 +42,7 @@ pub struct DtnLoadCsv {
 
 impl DtnLoadCsv {
     /// Errs as `DtnParseCsv::new` does.
-    pub fn new(table: Bundle) -> Result<Self> {
+    pub fn new(table: Table) -> Result<Self> {
         Ok(dtn_load_csv_with_pins!({
             label: None,
             content_hash: None,
@@ -226,11 +222,9 @@ impl TypedDataNode for DtnForEachColumn {
 }
 
 /// Keeps the first `count` rows of a Table, whatever its columns: built
-/// against the Table it is placed on, a generic input bound to the type of
-/// what is wired into it ([`Self::interface`]), it keeps the first elements
-/// of each column (`DtnKeepFirstElements`), carries the table-wide members
-/// through as they are, and rebuilds the Table of the same type
-/// (`DtnBundle`).
+/// against the Table it is placed on, it keeps the first elements of each
+/// column (`DtnKeepFirstElements`), carries the table-wide members through
+/// as they are, and rebuilds the Table of the same type (`DtnBundle`).
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnKeepFirstRows {
@@ -238,67 +232,29 @@ pub struct DtnKeepFirstRows {
     pub table: InputPin<TypedAtConstruction>,
     pub count: InputPin<DtyInteger>,
     /// The Table it is built against.
-    table_bundle: Bundle,
+    table_type: Table,
 }
 
 impl DtnKeepFirstRows {
-    /// Built against `table`, the type it is placed on. Errs on a Bundle
-    /// that is no Table.
-    pub fn new(table: Bundle) -> Result<Self> {
-        if !table.has_shared_extent() {
-            return Err(internal_error!(
-                "the first rows of a Bundle whose members share no length"
-            ));
-        }
-        Ok(Self {
+    /// Built against `table`, the type it is placed on.
+    pub fn new(table: Table) -> Self {
+        Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(SlotType::bundle(table.clone()))),
+            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
             count: InputPin::new("count"),
-            table_bundle: table,
-        })
-    }
-
-    /// What it takes and gives as a scene: any Table, generic, and how many
-    /// of its rows to keep; the same Table out.
-    pub fn interface() -> Result<Interface> {
-        let any_table = InputSlotContract::bundle(
-            SlotId::new("table")?,
-            BundleContract::new(Vec::new(), true)?,
-        )
-        .generic();
-        let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &any_table);
-        let mut count = InputSlot::new(InputSlotContract::new(
-            SlotId::new("count")?,
-            SimpleType::single(TypeKind::Integer),
-            Accepts::only(Encoding::Integer(IntWidth::I64)),
-        ));
-        count.editing_spec = Some(ValueMetadata::Integer(IntegerMetadata {
-            default: 10,
-            min: Some(0),
-            max: None,
-            steps: None,
-        }));
-        Ok(Interface {
-            inputs: vec![InputSlot::new(any_table), count],
-            outputs: vec![OutputSlot::new(kept)],
-            functions: Vec::new(),
-        })
+            table_type: table,
+        }
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        let produces = SlotType::bundle(self.table_bundle.clone())
-            .leaves()
-            .into_iter()
-            .map(|(path, _)| (path, same_as_pin(&self.table.name)))
-            .collect();
-        vec![OutputPinSpec::new("kept", self.data_type()).with_produces(produces)]
+        vec![same_table_spec("kept", &self.table_type, &self.table.name)]
     }
 }
 
 impl DynOutputNode for DtnKeepFirstRows {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table_bundle.clone()))
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 
@@ -307,9 +263,9 @@ impl TypedDataNode for DtnKeepFirstRows {
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
         let count = self.count.require_producer()?;
-        let bundle = &self.table_bundle;
-        table_of(graph, self.label.as_deref(), bundle, |graph, member| {
-            let value = member_of(graph, bundle, &table, member)?;
+        let table_type = &self.table_type;
+        table_of(graph, self.label.as_deref(), table_type, |graph, member| {
+            let value = member_of(graph, table_type, &table, member)?;
             if member.slot_type.column_type().is_none() {
                 return Ok(value);
             }
@@ -336,59 +292,26 @@ pub struct DtnSortRows {
     pub key: InputPin<DtyText>,
     pub descending: InputPin<DtyBool>,
     /// The Table it is built against.
-    table_bundle: Bundle,
+    table_type: Table,
 }
 
 impl DtnSortRows {
-    /// Built against `table`, the type it is placed on. Errs on a Bundle
-    /// that is no Table.
-    pub fn new(table: Bundle) -> Result<Self> {
-        if !table.has_shared_extent() {
-            return Err(internal_error!(
-                "the rows of a Bundle whose members share no length are sorted"
-            ));
-        }
-        Ok(Self {
+    /// Built against `table`, the type it is placed on.
+    pub fn new(table: Table) -> Self {
+        Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(SlotType::bundle(table.clone()))),
+            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
             key: InputPin::new("key"),
             descending: InputPin::new("descending"),
-            table_bundle: table,
-        })
-    }
-
-    /// What it takes and gives as a scene: any Table, generic, the id of
-    /// the column to sort it by and whether descending; the same Table out.
-    // TODO(Tables) a dropdown of the bound Table's columns for `key`, once
-    // an editing spec can follow what a generic input is bound to: until
-    // then the user types the column's id.
-    pub fn interface() -> Result<Interface> {
-        let table = any_table("table")?;
-        let sorted = OutputSlotContract::same_as(SlotId::new("sorted")?, &table);
-        let mut key = InputSlot::new(InputSlotContract::new(
-            SlotId::new("key")?,
-            SimpleType::single(TypeKind::Text),
-            Accepts::only(Encoding::Text),
-        ));
-        key.editing_spec = Some(ValueMetadata::Text(TextMetadata::default()));
-        let mut descending = InputSlot::new(InputSlotContract::new(
-            SlotId::new("descending")?,
-            SimpleType::single(TypeKind::Bool),
-            Accepts::only(Encoding::Bool(BoolWidth::Native)),
-        ));
-        descending.editing_spec = Some(ValueMetadata::Bool(BoolMetadata::default()));
-        Ok(Interface {
-            inputs: vec![InputSlot::new(table), key, descending],
-            outputs: vec![OutputSlot::new(sorted)],
-            functions: Vec::new(),
-        })
+            table_type: table,
+        }
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
         vec![same_table_spec(
             "sorted",
-            &self.table_bundle,
+            &self.table_type,
             &self.table.name,
         )]
     }
@@ -396,7 +319,7 @@ impl DtnSortRows {
 
 impl DynOutputNode for DtnSortRows {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table_bundle.clone()))
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 
@@ -404,9 +327,9 @@ impl TypedDataNode for DtnSortRows {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
-        let bundle = &self.table_bundle;
+        let table_type = &self.table_type;
         let order = {
-            let mut order = DtnSortOrder::new(bundle.clone())?;
+            let mut order = DtnSortOrder::new(table_type.clone());
             order.label = self.label.clone();
             order.table.connect(table.clone())?;
             order.key.connect(self.key.require_producer()?);
@@ -415,8 +338,8 @@ impl TypedDataNode for DtnSortRows {
                 .connect(self.descending.require_producer()?);
             graph.add_node(order)
         };
-        table_of(graph, self.label.as_deref(), bundle, |graph, member| {
-            let value = member_of(graph, bundle, &table, member)?;
+        table_of(graph, self.label.as_deref(), table_type, |graph, member| {
+            let value = member_of(graph, table_type, &table, member)?;
             rows_picked(graph, self.label.as_deref(), member, value, order)
         })
     }
@@ -436,66 +359,48 @@ pub struct DtnFilterRows {
     /// The predicate called per row, its Table not connected yet.
     predicate: DtnCallOnEachRow,
     /// The Table it is built against.
-    table_bundle: Bundle,
+    table_type: Table,
 }
 
 impl DtnFilterRows {
     /// Built against `table`, the type it is placed on, calling `predicate`.
-    /// A user error when the predicate reads what a row lacks, or gives
-    /// other than one Bool (`DtnCallOnEachRow::new`).
-    pub fn new(table: Bundle, predicate: &BoundFunction) -> Result<Self> {
-        let predicate = DtnCallOnEachRow::new(table.clone(), predicate)?;
-        match &predicate.output_pin_specs()[..] {
-            [passes] if passes.data_type == DataType::column_of(TypeKind::Bool) => {}
-            outputs => {
-                return Err(user_error!(
-                    "a Filter's predicate gives {} outputs, not one Bool",
-                    outputs.len()
-                )
-                .fix("pick a scene giving one Bool"));
-            }
-        }
+    /// A user error when the predicate does not fit
+    /// [`Self::predicate_constraint`].
+    pub fn new(table: Table, predicate: &BoundFunction) -> Result<Self> {
+        let table_input = SlotId::new("table")?;
+        Self::predicate_constraint()?
+            .verify_fit(
+                &predicate.interface,
+                &BoundTypes::binding(table_input, table.slot_type()),
+            )
+            .context("its predicate does not fit it")
+            .fix("pick a scene reading members of a row and giving one Bool")?;
         Ok(Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(SlotType::bundle(table.clone()))),
-            predicate,
-            table_bundle: table,
+            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            predicate: DtnCallOnEachRow::new(table.clone(), predicate)?,
+            table_type: table,
         })
     }
 
-    /// What it takes and gives as a scene: any Table, generic, and a
-    /// predicate picked among the scenes reading a row of it and giving a
-    /// Bool; the same Table out.
-    pub fn interface() -> Result<Interface> {
-        let table = any_table("table")?;
-        let kept = OutputSlotContract::same_as(SlotId::new("kept")?, &table);
-        let predicate = FunctionSlot::new(
-            SlotId::new("predicate")?,
-            FunctionConstraint::OnRow {
-                table: table.id.clone(),
-                gives: vec![SimpleType::single(TypeKind::Bool)],
-            },
-        );
-        Ok(Interface {
-            inputs: vec![InputSlot::new(table)],
-            outputs: vec![OutputSlot::new(kept)],
-            functions: vec![predicate],
+    /// What its predicate is: called on each row of its input `table`, it
+    /// gives one Bool.
+    pub fn predicate_constraint() -> Result<FunctionConstraint> {
+        Ok(FunctionConstraint::OnRow {
+            table: SlotId::new("table")?,
+            gives: vec![SimpleType::single(TypeKind::Bool)],
         })
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![same_table_spec(
-            "kept",
-            &self.table_bundle,
-            &self.table.name,
-        )]
+        vec![same_table_spec("kept", &self.table_type, &self.table.name)]
     }
 }
 
 impl DynOutputNode for DtnFilterRows {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.table_bundle.clone()))
+        DataType::Slot(self.table_type.slot_type())
     }
 }
 
@@ -503,7 +408,7 @@ impl TypedDataNode for DtnFilterRows {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
-        let bundle = &self.table_bundle;
+        let table_type = &self.table_type;
         let kept_rows = {
             let mut predicate = self.predicate;
             predicate.label = self.label.clone();
@@ -514,8 +419,8 @@ impl TypedDataNode for DtnFilterRows {
             kept_rows.mask.connect(passes)?;
             graph.add_node(kept_rows)
         };
-        table_of(graph, self.label.as_deref(), bundle, |graph, member| {
-            let value = member_of(graph, bundle, &table, member)?;
+        table_of(graph, self.label.as_deref(), table_type, |graph, member| {
+            let value = member_of(graph, table_type, &table, member)?;
             rows_picked(graph, self.label.as_deref(), member, value, kept_rows)
         })
     }
@@ -525,7 +430,7 @@ impl TypedDataNode for DtnFilterRows {
 /// else by their index, both then counting as many rows (`DtnPairRows`, the
 /// pairing of a UiNode applied to every row) - into a Table of the columns
 /// of both, a column of `added` replacing one of `table` with its id
-/// (`Bundle::with_columns_of`). Built against the two Tables it is placed
+/// (`Table::with_columns_of`). Built against the two Tables it is placed
 /// on; table-wide members are carried through, `added`'s replacing too.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
@@ -533,73 +438,59 @@ pub struct DtnAddColumns {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
     pub added: InputPin<TypedAtConstruction>,
-    table_bundle: Bundle,
-    added_bundle: Bundle,
+    table_type: Table,
+    added_type: Table,
     /// What it outputs: both merged.
-    merged: Bundle,
+    merged: Table,
 }
 
 impl DtnAddColumns {
     /// Built against `table` and `added`, the types it is placed on. A user
     /// error when the two give two members one archetype part
-    /// (`Bundle::with_columns_of`).
-    pub fn new(table: Bundle, added: Bundle) -> Result<Self> {
+    /// (`Table::with_columns_of`).
+    pub fn new(table: Table, added: Table) -> Result<Self> {
         let merged = table.with_columns_of(&added)?;
-        let pin = |name: &str, bundle: &Bundle| {
-            InputPin::new_typed(name, DataType::Slot(SlotType::bundle(bundle.clone())))
+        let pin = |name: &str, table: &Table| {
+            InputPin::new_typed(name, DataType::Slot(table.slot_type()))
         };
         Ok(Self {
             label: None,
             table: pin("table", &table),
             added: pin("added", &added),
-            table_bundle: table,
-            added_bundle: added,
+            table_type: table,
+            added_type: added,
             merged,
-        })
-    }
-
-    /// What it takes and gives as a scene: two Tables, each generic; the
-    /// first with the columns of the second out.
-    pub fn interface() -> Result<Interface> {
-        let table = any_table("table")?;
-        let added = any_table("added")?;
-        let merged = OutputSlotContract::columns_added(SlotId::new("merged")?, &table, &added)?;
-        Ok(Interface {
-            inputs: vec![InputSlot::new(table), InputSlot::new(added)],
-            outputs: vec![OutputSlot::new(merged)],
-            functions: Vec::new(),
         })
     }
 
     /// Whether the member `member` of the merged Table is `added`'s.
     fn is_added(&self, member: &SlotId) -> bool {
-        self.added_bundle
+        self.added_type
             .members()
             .iter()
             .any(|added| &added.id == member)
     }
 
-    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates:
-    // each part produced as the input it comes from received it.
+    // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]`
+    // generates: each part produced as the input it comes from received it.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        let produces = SlotType::bundle(self.merged.clone())
-            .leaves()
-            .into_iter()
-            .map(|(path, _)| {
-                let from = match path.split_first() {
-                    Some((member, _)) if self.is_added(member) => &self.added.name,
-                    Some(_) | None => &self.table.name,
-                };
-                (path, same_as_pin(from))
-            })
-            .collect();
+        let produces = match (SlotId::new(&self.table.name), SlotId::new(&self.added.name)) {
+            (Ok(base), Ok(columns_from)) => columns_added_produces(
+                &self.merged.slot_type(),
+                &self.added_type.slot_type(),
+                &base,
+                &columns_from,
+            ),
+            // Known at runtime only, for a pin no slot id names.
+            _ => Vec::new(),
+        };
         vec![OutputPinSpec::new("merged", self.data_type()).with_produces(produces)]
     }
 }
 
 impl DynOutputNode for DtnAddColumns {
     fn data_type(&self) -> DataType {
-        DataType::Slot(SlotType::bundle(self.merged.clone()))
+        DataType::Slot(self.merged.slot_type())
     }
 }
 
@@ -610,8 +501,8 @@ impl TypedDataNode for DtnAddColumns {
         let added = self.added.require_producer()?;
         let paired = {
             let mut paired = DtnPairRows::new(vec![
-                (self.table.name.clone(), self.table_bundle.clone()),
-                (self.added.name.clone(), self.added_bundle.clone()),
+                (self.table.name.clone(), self.table_type.clone()),
+                (self.added.name.clone(), self.added_type.clone()),
             ])?;
             paired.label = self.label.clone();
             for (pin, table) in paired.tables.iter_mut().zip([&table, &added]) {
@@ -626,61 +517,53 @@ impl TypedDataNode for DtnAddColumns {
             self.label.as_deref(),
             &self.merged,
             |graph, member| {
-                let (bundle, from, rows) = match self.is_added(&member.id) {
-                    true => (&self.added_bundle, &added, added_rows),
-                    false => (&self.table_bundle, &table, table_rows),
+                let (table_type, from, rows) = match self.is_added(&member.id) {
+                    true => (&self.added_type, &added, added_rows),
+                    false => (&self.table_type, &table, table_rows),
                 };
-                let value = member_of(graph, bundle, from, member)?;
+                let value = member_of(graph, table_type, from, member)?;
                 rows_picked(graph, self.label.as_deref(), member, value, rows)
             },
         )
     }
 }
 
-/// Any Table, a generic input `id`: bound to the Table wired into it.
-fn any_table(id: &str) -> Result<InputSlotContract> {
-    Ok(
-        InputSlotContract::bundle(SlotId::new(id)?, BundleContract::new(Vec::new(), true)?)
-            .generic(),
-    )
+/// An output `name` of `table`, received by the input pin `input`, each of
+/// its parts produced as it received it.
+fn same_table_spec(name: &str, table: &Table, input: &str) -> OutputPinSpec {
+    let slot_type = table.slot_type();
+    let produces = match SlotId::new(input) {
+        Ok(input) => same_as_produces(&slot_type, &input),
+        // Known at runtime only, for a pin no slot id names.
+        Err(_) => Vec::new(),
+    };
+    OutputPinSpec::new(name, DataType::Slot(slot_type)).with_produces(produces)
 }
 
-/// An output `name` of the Table of `bundle` received by the input `input`,
-/// each of its parts produced as it received it.
-fn same_table_spec(name: &str, bundle: &Bundle, input: &str) -> OutputPinSpec {
-    let table = SlotType::bundle(bundle.clone());
-    let produces = table
-        .leaves()
-        .into_iter()
-        .map(|(path, _)| (path, same_as_pin(input)))
-        .collect();
-    OutputPinSpec::new(name, DataType::Slot(table)).with_produces(produces)
-}
-
-/// A Table of `bundle`, each of its members made by `member` (`DtnBundle`).
+/// A Table of `table`, each of its members made by `member` (`DtnBundle`).
 fn table_of(
     graph: &mut IrGraph,
     label: Option<&str>,
-    bundle: &Bundle,
+    table: &Table,
     mut member: impl FnMut(&mut IrGraph, &Member) -> Result<OutputPin<TypedAtConstruction>>,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut rebuilt = DtnBundle::new(bundle.clone());
+    let mut rebuilt = DtnBundle::new(table.bundle().clone());
     rebuilt.label = label.map(str::to_owned);
-    for each in bundle.members() {
+    for each in table.members() {
         let made = member(graph, each)?;
         rebuilt.input_pin(each.id.as_str())?.connect(made)?;
     }
     Ok(graph.add_node(rebuilt))
 }
 
-/// The member `member` of `table`, a Table of `bundle`.
+/// The member `member` of `table`, a Table of `table_type`.
 fn member_of(
     graph: &mut IrGraph,
-    bundle: &Bundle,
+    table_type: &Table,
     table: &OutputPin<TypedAtConstruction>,
     member: &Member,
 ) -> Result<OutputPin<TypedAtConstruction>> {
-    let mut value = DtnBundleMember::new(bundle.clone(), &member.id)?;
+    let mut value = DtnBundleMember::new(table_type.bundle().clone(), &member.id)?;
     value.bundle.connect(table.clone())?;
     Ok(graph.add_node(value))
 }
@@ -715,26 +598,26 @@ fn member_label(label: Option<&str>, member: &Member) -> Option<String> {
 /// function reads the member of the row standing for it, as the implicit map
 /// finds one (`SlotType::row_source_for`), and each of its outputs is
 /// gathered into a column, its outputs in the function's order. What a
-/// Filter tells the rows it keeps with.
+/// Filter tells the rows it keeps with. Over a `DtnForEachRow`, it takes the
+/// Table on one pin, feeding every argument, and gives each column as an
+/// output of its own.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnCallOnEachRow {
     pub label: Option<String>,
     pub table: InputPin<TypedAtConstruction>,
-    /// The call made per row, its arguments reading the row not connected
-    /// yet.
-    rows: DtnForEachRow,
-    /// The names of its arguments reading the row: every input of the
-    /// function but those playing an inherited role, which its caller fills.
-    reading_rows: Vec<String>,
+    /// The call made per row, its arguments not connected yet.
+    for_each_row: DtnForEachRow,
+    /// Its arguments reading the row: every input of the function but those
+    /// playing an inherited role, which its caller fills.
+    row_arguments: Vec<SlotId>,
 }
 
 impl DtnCallOnEachRow {
     /// `function` called on each row of `table`. A user error when the
     /// function takes what no member of a row stands for, or gives what a
-    /// column cannot hold (`DtnForEachRow::new`).
-    pub fn new(table: Bundle, function: &BoundFunction) -> Result<Self> {
-        let table_type = SlotType::bundle(table);
+    /// column cannot hold.
+    pub fn new(table: Table, function: &BoundFunction) -> Result<Self> {
         let call = DtnCall::new(
             "on each row",
             &function.interface,
@@ -742,46 +625,39 @@ impl DtnCallOnEachRow {
             function.callee().clone(),
             UpdateRate::EveryFrame,
         )?;
-        let reading_rows: Vec<String> = function
+        let placement = function.interface.placement(|_| Some(table.slot_type()))?;
+        if let Some(input) = function
             .interface
-            .inputs
-            .iter()
-            .filter(|input| !input.contract.role.as_ref().is_some_and(Role::is_inherited))
-            .map(|input| input.contract.id.to_string())
-            .collect();
-        let per_row = reading_rows
-            .iter()
-            .map(|name| (name.clone(), table_type.clone()))
-            .collect();
+            .positional_inputs()
+            .find(|input| !placement.rows_read.contains_key(&input.contract.id))
+        {
+            return Err(user_error!(
+                "its input '{}' takes a {}, which is not one value of a row",
+                input.contract.id,
+                input.contract.slot_type()
+            )
+            .fix("call a scene taking single values"));
+        }
         Ok(Self {
             label: None,
-            table: InputPin::new_typed("table", DataType::Slot(table_type)),
-            rows: DtnForEachRow::new(call, &per_row)?,
-            reading_rows,
+            table: InputPin::new_typed("table", DataType::Slot(table.slot_type())),
+            for_each_row: DtnForEachRow::new(call, &placement.rows_read)?,
+            row_arguments: placement.rows_read.into_keys().collect(),
         })
-    }
-
-    /// The columns it gathers, one per output of its function, in order.
-    fn columns(&self) -> Result<Bundle> {
-        match self.rows.data_type() {
-            DataType::Slot(SlotType::Bundle { bundle, .. }) => Ok(bundle),
-            other => Err(internal_error!("a call on each row gathers a {other}")),
-        }
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]`
     // generates: each column made on the CPU, in its fixed encoding.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        let Ok(columns) = self.columns() else {
-            return Vec::new();
-        };
-        columns
-            .members()
+        self.for_each_row
+            .columns()
             .iter()
-            .zip(self.rows.columns())
-            .map(|(member, encoding)| {
-                OutputPinSpec::new(member.id.as_str(), DataType::Slot(member.slot_type.clone()))
-                    .with_produces(vec![(MemberPath::root(), Produces::Fixed(*encoding))])
+            .map(|column| {
+                OutputPinSpec::new(
+                    column.member.id.as_str(),
+                    DataType::Slot(column.member.slot_type.clone()),
+                )
+                .with_produces(vec![(MemberPath::root(), Produces::Fixed(column.encoding))])
             })
             .collect()
     }
@@ -791,21 +667,23 @@ impl TypedDataNode for DtnCallOnEachRow {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
-        let columns = self.columns()?;
-        let mut rows = self.rows;
+        let mut for_each_row = self.for_each_row;
         if let Some(label) = self.label {
-            rows.label = label;
+            for_each_row.label = label;
         }
-        for name in &self.reading_rows {
-            rows.input_pin(name)?.connect(table.clone())?;
+        let columns = for_each_row.table().clone();
+        for id in &self.row_arguments {
+            for_each_row
+                .input_pin(id.as_str())?
+                .connect(table.clone())?;
         }
-        let gathered = graph.add_node(rows);
+        let gathered = graph.add_node(for_each_row);
         let outputs = columns
             .members()
             .iter()
             .map(|member| {
                 let column = {
-                    let mut column = DtnBundleMember::new(columns.clone(), &member.id)?;
+                    let mut column = DtnBundleMember::new(columns.bundle().clone(), &member.id)?;
                     column.bundle.connect(gathered.clone())?;
                     graph.add_node(column)
                 };
@@ -823,7 +701,10 @@ mod tests {
     use crate::test_utils::codegen_blocking;
     use runtime::operations::prelude::{Operation, OperationKind};
     use slots::prelude::PathValue;
-    use slots::{ChannelRole, Role, SlotId, TypeKind};
+    use slots::{
+        Accepts, ChannelRole, Encoding, InputSlot, InputSlotContract, Interface, OutputSlot,
+        OutputSlotContract, Role,
+    };
     use std::time::Duration;
 
     /// A 2-channel Table into a per-column FFT: one FFT per column, gathered
@@ -877,7 +758,7 @@ mod tests {
     /// among them.
     #[test]
     fn a_table_loaded_from_a_csv_codegens_to_one_output_per_column() {
-        let table = Bundle::table(
+        let table = Table::new(
             vec![
                 column("weight", TypeKind::Number),
                 column("count", TypeKind::Integer),
@@ -907,7 +788,7 @@ mod tests {
             slot_type: SlotType::single(TypeKind::Number),
             role: None,
         };
-        let table = Bundle::table(
+        let table = Table::new(
             vec![
                 column("weight", TypeKind::Number),
                 column("word", TypeKind::Text),
@@ -915,10 +796,10 @@ mod tests {
             vec![rate],
         )
         .unwrap();
-        let table_type = DataType::Slot(SlotType::bundle(table.clone()));
+        let table_type = DataType::Slot(table.slot_type());
         let mut graph = IrGraph::new();
         let produced = graph.add_node(DtnParameterDyn::new(0, table_type.clone()));
-        let mut kept = DtnKeepFirstRows::new(table).unwrap();
+        let mut kept = DtnKeepFirstRows::new(table);
         kept.table.connect(produced).unwrap();
         kept.count
             .connect(graph.add_node(DtnConstant::new(slots::prelude::IntegerValue(2))));
@@ -934,13 +815,6 @@ mod tests {
             .count();
         assert_eq!(cuts, 2, "one per column");
         assert_eq!(function.outputs.len(), 3);
-    }
-
-    #[test]
-    fn the_interface_of_the_first_rows_is_generic() {
-        let interface = DtnKeepFirstRows::interface().unwrap();
-        interface.signature().verify().unwrap();
-        assert!(interface.is_generic());
     }
 
     #[test]
@@ -997,13 +871,13 @@ mod tests {
     }
 
     /// A Table of the numbers `x` and `y`, as parameter 0 of `graph`.
-    fn x_and_y(graph: &mut DataGraph) -> (Bundle, OutputPin<TypedAtConstruction>) {
-        let table = Bundle::table(
+    fn x_and_y(graph: &mut DataGraph) -> (Table, OutputPin<TypedAtConstruction>) {
+        let table = Table::new(
             vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
             vec![],
         )
         .unwrap();
-        let table_type = DataType::Slot(SlotType::bundle(table.clone()));
+        let table_type = DataType::Slot(table.slot_type());
         let parameter = graph.add_node(DtnParameterDyn::new(0, table_type));
         (table, parameter)
     }
@@ -1036,7 +910,7 @@ mod tests {
     /// A row with no member for what the function takes cannot call it.
     #[test]
     fn a_function_reading_a_member_the_rows_lack_is_refused() {
-        let table = Bundle::table(vec![column("y", TypeKind::Number)], vec![]).unwrap();
+        let table = Table::new(vec![column("y", TypeKind::Number)], vec![]).unwrap();
         let refused = DtnCallOnEachRow::new(table, &doubling_x());
         assert_eq!(refused.unwrap_err().kind(), utils::ErrorKind::User);
     }
@@ -1054,13 +928,13 @@ mod tests {
 
     /// A Table of a column `word` of texts and `weight` of numbers, and a
     /// table-wide `rate`.
-    fn words() -> Bundle {
+    fn words() -> Table {
         let rate = Member {
             id: SlotId::new("rate").unwrap(),
             slot_type: SlotType::single(TypeKind::Number),
             role: None,
         };
-        Bundle::table(
+        Table::new(
             vec![
                 column("word", TypeKind::Text),
                 column("weight", TypeKind::Number),
@@ -1076,11 +950,8 @@ mod tests {
     fn sorting_any_table_gathers_each_column_in_one_order() {
         let table = words();
         let mut graph = DataGraph::new();
-        let rows = graph.add_node(DtnParameterDyn::new(
-            0,
-            DataType::Slot(SlotType::bundle(table.clone())),
-        ));
-        let mut sorted = DtnSortRows::new(table.clone()).unwrap();
+        let rows = graph.add_node(DtnParameterDyn::new(0, DataType::Slot(table.slot_type())));
+        let mut sorted = DtnSortRows::new(table.clone());
         sorted.table.connect(rows).unwrap();
         sorted
             .key
@@ -1091,7 +962,7 @@ mod tests {
             .descending
             .connect(graph.add_node(DtnConstant::new(slots::prelude::BoolValue(true))));
         let sorted = graph.add_node(sorted);
-        assert_eq!(sorted.data_type(), DataType::Slot(SlotType::bundle(table)));
+        assert_eq!(sorted.data_type(), DataType::Slot(table.slot_type()));
         graph.set_output(sorted);
         assert_eq!(count_of(graph.clone(), OperationKind::SortOrder), 1);
         assert_eq!(
@@ -1145,7 +1016,7 @@ mod tests {
         let mut kept = DtnFilterRows::new(table.clone(), &x_is_positive()).unwrap();
         kept.table.connect(rows).unwrap();
         let kept = graph.add_node(kept);
-        assert_eq!(kept.data_type(), DataType::Slot(SlotType::bundle(table)));
+        assert_eq!(kept.data_type(), DataType::Slot(table.slot_type()));
         graph.set_output(kept);
         assert_eq!(count_of(graph.clone(), OperationKind::ForEachRow), 1);
         assert_eq!(count_of(graph, OperationKind::GatherElements), 2);
@@ -1164,12 +1035,12 @@ mod tests {
     /// the rows are paired once, each column gathered from its own Table.
     #[test]
     fn adding_columns_merges_the_two_tables() {
-        let first = Bundle::table(
+        let first = Table::new(
             vec![column("x", TypeKind::Number), column("y", TypeKind::Number)],
             vec![],
         )
         .unwrap();
-        let second = Bundle::table(
+        let second = Table::new(
             vec![
                 column("size", TypeKind::Number),
                 column("x", TypeKind::Integer),
@@ -1178,10 +1049,10 @@ mod tests {
         )
         .unwrap();
         let mut graph = DataGraph::new();
-        let parameter = |graph: &mut DataGraph, index, bundle: &Bundle| {
+        let parameter = |graph: &mut DataGraph, index, table: &Table| {
             graph.add_node(DtnParameterDyn::new(
                 index,
-                DataType::Slot(SlotType::bundle(bundle.clone())),
+                DataType::Slot(table.slot_type()),
             ))
         };
         let mut merged = DtnAddColumns::new(first.clone(), second.clone()).unwrap();
@@ -1214,17 +1085,5 @@ mod tests {
         graph.set_output(merged);
         assert_eq!(count_of(graph.clone(), OperationKind::PairRows), 1);
         assert_eq!(count_of(graph, OperationKind::GatherElements), 3);
-    }
-
-    #[test]
-    fn the_interfaces_of_the_table_operations_are_generic() {
-        for interface in [
-            DtnSortRows::interface().unwrap(),
-            DtnFilterRows::interface().unwrap(),
-            DtnAddColumns::interface().unwrap(),
-        ] {
-            interface.signature().verify().unwrap();
-            assert!(interface.is_generic());
-        }
     }
 }

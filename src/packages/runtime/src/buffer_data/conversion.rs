@@ -112,15 +112,10 @@ pub(super) fn converted<Source: ElementComponents, Target: ElementComponents>(
 
 /// The integers an encoding's components hold.
 fn integer_range(encoding: &Encoding) -> (i64, i64) {
-    match encoding {
-        Encoding::Integer(width) | Encoding::IntVector2(width) | Encoding::IntVector4(width) => {
-            match width {
-                IntWidth::I32 => (i64::from(i32::MIN), i64::from(i32::MAX)),
-                IntWidth::U32 => (0, i64::from(u32::MAX)),
-                IntWidth::I64 => (i64::MIN, i64::MAX),
-            }
-        }
-        _ => (i64::MIN, i64::MAX),
+    match encoding.int_width() {
+        Some(IntWidth::I32) => (i64::from(i32::MIN), i64::from(i32::MAX)),
+        Some(IntWidth::U32) => (0, i64::from(u32::MAX)),
+        Some(IntWidth::I64) | None => (i64::MIN, i64::MAX),
     }
 }
 
@@ -169,7 +164,7 @@ fn conversion_wgsl(from: &Encoding, to: &Encoding) -> Result<String> {
         wgsl_type(from).ok_or_else(unsupported)?,
         wgsl_type(to).ok_or_else(unsupported)?,
     );
-    let clamped = match (integer_width(from), integer_width(to)) {
+    let clamped = match (from.int_width(), to.int_width()) {
         (Some(IntWidth::I32), Some(IntWidth::U32)) => format!("max(value, {from_type}(0))"),
         (Some(IntWidth::U32), Some(IntWidth::I32)) => {
             format!("min(value, {from_type}(2147483647u))")
@@ -215,13 +210,4 @@ fn wgsl_type(encoding: &Encoding) -> Option<String> {
         Encoding::IntVector4(width) => format!("vec4<{}>", component(width)?),
         _ => return None,
     })
-}
-
-fn integer_width(encoding: &Encoding) -> Option<IntWidth> {
-    match encoding {
-        Encoding::Integer(width) | Encoding::IntVector2(width) | Encoding::IntVector4(width) => {
-            Some(*width)
-        }
-        _ => None,
-    }
 }

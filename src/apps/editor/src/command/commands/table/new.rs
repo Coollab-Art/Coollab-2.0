@@ -31,14 +31,14 @@ impl Command for New {
         let columns = ["x", "y"]
             .into_iter()
             .zip(0..)
-            .map(|(name, created)| {
+            .map(|(name, creation_rank)| {
                 Ok(Column {
                     id: ColumnId::from_raw(new_id()?),
                     name: name.to_owned(),
                     kind: TypeKind::Number,
                     with_alpha: false,
                     role: None,
-                    created,
+                    creation_rank,
                 })
             })
             .collect::<Result<Vec<_>>>()?;

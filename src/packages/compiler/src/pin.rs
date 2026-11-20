@@ -437,6 +437,18 @@ pub trait InputPinView {
     fn role(&self) -> Option<&Role>;
     fn accepts(&self) -> &[(MemberPath, Accepts)];
     fn from(&self) -> Option<OutputPinAddress>;
+    /// What it accepts at its root, a simple pin's encodings; `None` where
+    /// it declares nothing there (a Bundle's parts list theirs at their own
+    /// paths).
+    fn root_accepts(&self) -> Option<&Accepts> {
+        self.accepts()
+            .iter()
+            .find_map(|(path, accepts)| path.is_root().then_some(accepts))
+    }
+    /// Whether it plays an inherited role: its caller fills it.
+    fn is_inherited(&self) -> bool {
+        self.role().is_some_and(Role::is_inherited)
+    }
     /// The object-safe connect primitive: a type-erased pin can only be checked
     /// at connect time. It takes the already-erased producer because object-safe
     /// methods can't be generic - prefer the generic `connect` below, which
