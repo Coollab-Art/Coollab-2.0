@@ -3,15 +3,16 @@
 //! received. A type is bound when a UiNode is placed (`Interface::bind`),
 //! from the types of the outputs wired in: the call needs its pins' types to
 //! be wired at all, and a compiled scene is compiled once per set of bound
-//! types. The encodings those parts are produced in are resolved later,
+//! types. A generic input is a Bundle (any Table holding its members) or
+//! "any colour" (a display colour or light, one value or an image). The encodings those parts are produced in are resolved later,
 //! after expansion (`resolve_produced`). See `260-Generic Interfaces.md`.
 
 use crate::{
     Accepts, InputSlotContract, Interface, MemberPath, OutputContent, OutputSlotContract, Produces,
-    SlotId, SlotType, columns_added_produces, same_as_produces,
+    SimpleType, SlotId, SlotType, TypeKind, columns_added_produces, same_as_produces,
 };
 use std::collections::BTreeMap;
-use utils::{OptionExt, Result, user_error};
+use utils::{OptionExt, Result, internal_error, user_error};
 
 /// The types a placement binds its scene's generic inputs to
 /// (`InputSlotContract::generic`): each the type of what is wired into it.
@@ -55,7 +56,9 @@ impl Interface {
     }
 
     /// Binds each generic input to the type `wired` gives for it, what is
-    /// wired into it whole. Errs, as the user's, on a generic input wired
+    /// wired into it whole: a Bundle to that type, "any colour" to the
+    /// colour kind of what is wired into it, a display colour when nothing
+    /// is (`bound_colour`). Errs, as the user's, on a generic Bundle wired
     /// nothing, or a type its declared one is no supertype of.
     pub fn bind(&self, wired: impl Fn(&SlotId) -> Option<SlotType>) -> Result<BoundTypes> {
         let mut types = BTreeMap::new();
@@ -64,6 +67,11 @@ impl Interface {
                 continue;
             }
             let declared = input.slot_type();
+            if let Some(simple) = input.simple() {
+                let bound = bound_colour(&input.id, &simple.slot_type, wired(&input.id))?;
+                types.insert(input.id.clone(), bound);
+                continue;
+            }
             let Some(bound) = wired(&input.id) else {
                 return Err(user_error!(
                     "nothing is wired into '{}', which takes any {declared}",
@@ -84,6 +92,37 @@ impl Interface {
     }
 }
 
+/// What the "any colour" input `input`, declared `declared`, is bound to
+/// with `wired` wired into it: its declared shape and alpha, of light when
+/// light is wired, else of a display colour - a display colour or a grey
+/// wired, or nothing, which an image black or a value set on it plugs. A
+/// user error on a type that is no colour.
+fn bound_colour(
+    input: &SlotId,
+    declared: &SimpleType,
+    wired: Option<SlotType>,
+) -> Result<SlotType> {
+    let declared_type = SlotType::Simple(declared.clone());
+    let kind = match wired {
+        None => TypeKind::Color,
+        Some(wired) if !wired.is_subtype_of(&declared_type) => {
+            return Err(user_error!(
+                "'{input}' takes any colour, but a {wired} is wired into it"
+            )
+            .fix("wire a colour into it"));
+        }
+        Some(wired) => match wired.as_simple().map(SimpleType::kind) {
+            Some(TypeKind::Radiance) => TypeKind::Radiance,
+            Some(_) | None => TypeKind::Color,
+        },
+    };
+    Ok(SlotType::Simple(SimpleType::new(
+        kind,
+        declared.shape(),
+        declared.wrappers(),
+    )?))
+}
+
 impl InputSlotContract {
     /// Its type at a placement binding it `bound_types`: its declared one,
     /// unless it is generic.
@@ -94,11 +133,12 @@ impl InputSlotContract {
         }
     }
 
-    /// `leaf_accepts` at a placement binding it `bound_types`: a generic input's
-    /// declared parts at the paths of the parts standing for them in the
-    /// type it is bound to, which may find a member by its role under
-    /// another id. Its other parts are listed nowhere: they take what
-    /// arrives.
+    /// `leaf_accepts` at a placement binding it `bound_types`: a generic
+    /// Bundle's declared parts at the paths of the parts standing for them
+    /// in the type it is bound to, which may find a member by its role under
+    /// another id - its other parts are listed nowhere: they take what
+    /// arrives; "any colour" what it declares, for the colour kind it is
+    /// bound to (`ColorAccepts::of_kind`).
     pub fn bound_leaf_accepts(
         &self,
         bound_types: &BoundTypes,
@@ -108,6 +148,18 @@ impl InputSlotContract {
             return Ok(declared_accepts);
         }
         let bound = self.bound_type(bound_types)?;
+        if let Some(simple) = self.simple() {
+            let (Accepts::Color(colors), Some(bound)) = (&simple.accepts, bound.as_simple()) else {
+                return Err(internal_error!(
+                    "`{}`, any colour, accepts no colours part by part, or is bound to a {bound}",
+                    self.id
+                ));
+            };
+            return Ok(vec![(
+                MemberPath::root(),
+                Accepts::Color(colors.of_kind(bound.kind())),
+            )]);
+        }
         let matched = bound
             .matched_leaf_paths(&self.slot_type())
             .with_internal_context(|| {
@@ -164,8 +216,9 @@ impl OutputSlotContract {
 mod tests {
     use super::*;
     use crate::{
-        BundleContract, ElementRole, Encoding, FloatWidth, InputSlot, OutputSlot, Role, Signature,
-        SimpleType, TypeKind,
+        AcceptedRange, AlphaEncoding, AlphaRemoval, BundleContract, ColorAccepts, ColorSpace,
+        ElementRole, Encoding, FloatWidth, InputSlot, NormalizedWidth, OutputSlot, Part, Role,
+        Shape, Signature, SimpleType, TypeKind,
     };
 
     fn id(text: &str) -> SlotId {
@@ -345,21 +398,147 @@ mod tests {
         assert!(interface.bind(|_| Some(no_position.clone())).is_err());
     }
 
-    /// Only a whole Bundle input is generic, and only it may be a Table of
-    /// no column.
+    /// What an ISF filter reads: sRGB at any width, an overshoot kept.
+    fn srgb_any_width() -> Accepts {
+        Accepts::Color(ColorAccepts {
+            spaces: Part::List(vec![ColorSpace::Srgb]),
+            alphas: Part::List(vec![AlphaEncoding::Straight]),
+            widths: Part::List(vec![
+                NormalizedWidth::U8,
+                NormalizedWidth::F16,
+                NormalizedWidth::F32,
+            ]),
+            range: AcceptedRange::Overshoot,
+            alpha_removal: AlphaRemoval::default(),
+        })
+    }
+
+    /// A blur's interface: an image of any colour, and the same out.
+    fn blurs() -> Interface {
+        let image =
+            InputSlotContract::new(id("image"), SimpleType::IMAGE, srgb_any_width()).generic();
+        let blurred = OutputSlotContract::same_as(id("blurred"), &image);
+        Interface {
+            inputs: vec![InputSlot::new(image)],
+            outputs: vec![OutputSlot::new(blurred)],
+            functions: Vec::new(),
+        }
+    }
+
     #[test]
-    fn a_generic_input_is_a_bundle() {
-        let simple = InputSlotContract::new(
-            id("x"),
+    fn a_generic_image_of_any_colour_verifies() {
+        blurs().signature().verify().unwrap();
+    }
+
+    /// Light stays light; a display colour, a grey and nothing wired (a
+    /// black image plugs it) bind a display colour; the input keeps the
+    /// shape and alpha it declares.
+    #[test]
+    fn a_generic_colour_input_binds_the_colour_kind_wired_into_it() {
+        let interface = blurs();
+        let bound_kind = |wired: Option<SlotType>| {
+            let bound_types = interface.bind(|_| wired.clone()).unwrap();
+            let output = interface.outputs[0].contract.bound_type(&bound_types);
+            let bound = output.unwrap();
+            assert_eq!(bound.as_simple().unwrap().shape(), Shape::Image);
+            assert!(bound.as_simple().unwrap().wrappers().with_alpha);
+            *bound.as_simple().unwrap().kind()
+        };
+        let image = |kind| Some(SlotType::Simple(SimpleType::image(kind)));
+        assert_eq!(bound_kind(image(TypeKind::Radiance)), TypeKind::Radiance);
+        assert_eq!(bound_kind(image(TypeKind::Color)), TypeKind::Color);
+        assert_eq!(
+            bound_kind(Some(SlotType::single(TypeKind::Number))),
+            TypeKind::Color
+        );
+        assert_eq!(bound_kind(None), TypeKind::Color);
+        assert!(interface.bind(|_| image(TypeKind::Text)).is_err());
+    }
+
+    /// Bound to a display colour, it accepts what it declares; bound to
+    /// light, the same widths of light, which is always linear and never in
+    /// a unorm width.
+    #[test]
+    fn a_generic_colour_input_accepts_its_bound_kind() {
+        let interface = blurs();
+        let input = &interface.inputs[0].contract;
+        let accepts_when_bound_to = |kind| {
+            let bound_types = interface
+                .bind(|_| Some(SlotType::Simple(SimpleType::image(kind))))
+                .unwrap();
+            let [(path, accepts)] = &input.bound_leaf_accepts(&bound_types).unwrap()[..] else {
+                panic!("a simple input has one leaf");
+            };
+            assert!(path.is_root());
+            accepts.listed(&kind).unwrap()
+        };
+        assert_eq!(
+            accepts_when_bound_to(TypeKind::Color),
+            srgb_any_width().listed(&TypeKind::Color).unwrap()
+        );
+        let light = accepts_when_bound_to(TypeKind::Radiance);
+        assert_eq!(light.len(), 2, "F16 and F32: {light:?}");
+        assert!(light.iter().all(|encoding| {
+            matches!(encoding, Encoding::Radiance { .. }) && !encoding.is_in_range()
+        }));
+    }
+
+    /// A simple generic input is "any colour", single or an image, whose
+    /// accepted widths can hold light.
+    #[test]
+    fn a_generic_simple_input_is_any_colour() {
+        let verifies = |slot_type: SimpleType, accepts: Accepts| {
+            Signature {
+                inputs: vec![InputSlotContract::new(id("x"), slot_type, accepts).generic()],
+                outputs: Vec::new(),
+            }
+            .verify()
+            .is_ok()
+        };
+        assert!(verifies(
+            SimpleType::single(TypeKind::Radiance).with_alpha(),
+            srgb_any_width()
+        ));
+        assert!(!verifies(
             SimpleType::single(TypeKind::Number),
             Accepts::only(Encoding::Number(FloatWidth::F32)),
-        )
-        .generic();
-        let signature = Signature {
-            inputs: vec![simple],
-            outputs: Vec::new(),
-        };
-        assert!(signature.verify().is_err());
+        ));
+        assert!(
+            !verifies(SimpleType::COLOR_IMAGE, srgb_any_width()),
+            "a display colour binds only itself"
+        );
+        assert!(!verifies(
+            SimpleType::shaped(TypeKind::Radiance, Shape::Buffer).with_alpha(),
+            srgb_any_width()
+        ));
+        assert!(
+            !verifies(
+                SimpleType::IMAGE,
+                Accepts::only(Encoding::Radiance {
+                    width: FloatWidth::F16,
+                    unit: crate::RadianceUnit::Relative,
+                    alpha: AlphaEncoding::Straight,
+                })
+            ),
+            "accepted part by part, to be built for either kind"
+        );
+        let eight_bits_only = Accepts::Color(ColorAccepts {
+            widths: Part::List(vec![NormalizedWidth::U8]),
+            ..match srgb_any_width() {
+                Accepts::Color(colors) => colors,
+                Accepts::List(_) => unreachable!(),
+            }
+        });
+        assert!(
+            !verifies(SimpleType::IMAGE, eight_bits_only),
+            "light fits no unorm width"
+        );
+    }
+
+    /// Only a whole Bundle input, or "any colour", is generic, and only a
+    /// Bundle may be a Table of no column.
+    #[test]
+    fn a_generic_input_is_a_bundle() {
         let any_table = BundleContract::<InputSlotContract>::new(vec![], true).unwrap();
         let not_generic = Signature {
             inputs: vec![InputSlotContract::bundle(id("table"), any_table.clone())],

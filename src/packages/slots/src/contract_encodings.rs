@@ -30,6 +30,36 @@ pub struct ColorAccepts {
     pub alpha_removal: AlphaRemoval,
 }
 
+impl ColorAccepts {
+    /// The same, for colours of `kind`: light is linear, so it is accepted
+    /// in linear light only, at the float widths listed. What a generic
+    /// colour input accepts once bound (`InputSlotContract::bound_leaf_accepts`).
+    pub fn of_kind(&self, kind: &TypeKind) -> ColorAccepts {
+        match kind {
+            TypeKind::Radiance => ColorAccepts {
+                spaces: Part::List(vec![ColorSpace::LinearSrgb]),
+                widths: match &self.widths {
+                    Part::List(widths) => Part::List(
+                        widths
+                            .iter()
+                            .copied()
+                            .filter(|&width| {
+                                matches!(
+                                    ColorStorage::new(width, ColorRange::Overshoot),
+                                    ColorStorage::Float { .. }
+                                )
+                            })
+                            .collect(),
+                    ),
+                    Part::NamedBy(slot) => Part::NamedBy(slot.clone()),
+                },
+                ..self.clone()
+            },
+            _ => self.clone(),
+        }
+    }
+}
+
 /// Which display colours an input reads: an overshoot kept in a float
 /// width, or [0, 1] only, saying why.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

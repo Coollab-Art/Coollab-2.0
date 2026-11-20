@@ -252,6 +252,17 @@ pub fn connects(produced: &DataType, expected: &DataType) -> bool {
         || is_ir_image_into_color_image(produced, expected)
 }
 
+/// The type of what `producer` outputs, which a placement binds a generic
+/// input wired to it to (`slots::Interface::placement`): its pin's type. An
+/// IR image pin is typed light (`DataType::IMAGE`) whatever it holds, so
+/// "any colour" wired to one is bound to light, and what it outputs shown
+/// through the tonemap - a PNG through it included.
+// TODO(Color) each image DataNode declaring the kind it outputs would be
+// read here, the one place a binding asks it (`271-Color and Radiance.md`).
+pub fn produced_slot_type(producer: &OutputPin<TypedAtConstruction>) -> Option<SlotType> {
+    producer.data_type().as_slot().cloned()
+}
+
 /// Whether `produced` is an IR image pin (`DataType::IMAGE`, typed light,
 /// the widest colour kind, whatever it holds) going into an image of a
 /// colour kind: its encoding says what it holds, and `insert_conversions`

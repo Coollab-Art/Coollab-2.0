@@ -4,8 +4,8 @@
 //! its semantics (its contract, its default) apart from how a UI edits it
 //! (its [`EditingSpec`]), and whether a wire may feed it ([`Wiring`]). A
 //! DataNode's pins carry the same default and editing spec until they switch
-//! to slots. An interface may be generic, an input bound to the type
-//! wired into it when placed, an output the same as it or two Tables merged
+//! to slots. An interface may be generic, an input (a Bundle, or any
+//! colour) bound to the type wired into it when placed, an output the same as it or two Tables merged
 //! ([`BoundTypes`]: what a placement makes of it is one [`Placement`], which
 //! the compile and the editor share), and may call a function, a scene
 //! picked when placed ([`FunctionSlot`]). Whether a slot plugs into another,

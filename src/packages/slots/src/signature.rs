@@ -25,7 +25,10 @@ pub struct InputSlotContract {
     /// Table" - rather than read as its declared type: a Sort takes every
     /// Table whole, its extra columns included, and an output the same as it
     /// (`OutputContent::SameAs`) gives them back. Its declared members still
-    /// accept what they list; the others take what arrives. See [`BoundTypes`].
+    /// accept what they list; the others take what arrives. A simple input
+    /// is generic only as "any colour", declared light and bound to the
+    /// colour kind wired into it: a blur of a display colour gives one, of
+    /// light light. See [`BoundTypes`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub generic: bool,
     #[serde(default, skip_serializing_if = "Feeding::takes_a_wire")]
@@ -638,12 +641,16 @@ impl Signature {
         let slot_type = input.slot_type();
         match &input.content {
             InputContent::Simple(simple) => {
-                if input.generic {
-                    return Err(user_error!(
-                        "a generic input is a Bundle: it takes any Bundle holding its members"
-                    ));
-                }
-                self.verify_accepts(simple)?;
+                // "Any colour" accepts what it declares when bound to a
+                // display colour, its light part checked on its own.
+                let accepted_kind = match input.generic {
+                    true => {
+                        verify_any_colour(simple)?;
+                        &TypeKind::Color
+                    }
+                    false => simple.slot_type.kind(),
+                };
+                self.verify_accepts(simple, accepted_kind)?;
                 self.verify_same_encoding_as(simple)?;
                 verify_domain(&slot_type, simple.domain.as_ref())?;
                 verify_options(&slot_type, &simple.options)?;
@@ -718,10 +725,10 @@ impl Signature {
         Ok(())
     }
 
-    /// What `input` accepts holds its kind, accepts something, reads only
-    /// inputs that exist, and stores an alpha exactly for a type with one.
-    fn verify_accepts(&self, input: &SimpleInput) -> Result<()> {
-        let kind = input.slot_type.kind();
+    /// What `input` accepts holds `kind`, its kind (or the display colour
+    /// "any colour" may be bound to), accepts something, reads only inputs
+    /// that exist, and stores an alpha exactly for a type with one.
+    fn verify_accepts(&self, input: &SimpleInput, kind: &TypeKind) -> Result<()> {
         let colors = match &input.accepts {
             Accepts::List(list) => {
                 verify_encodings(kind, list)?;
@@ -962,6 +969,33 @@ fn verify_not_empty<Slot>(bundle: &BundleContract<Slot>) -> Result<()> {
         true => Err(user_error!("it is a Bundle of no member")
             .fix("declare its members, or make it a generic input")),
         false => Ok(()),
+    }
+}
+
+/// A simple generic input is "any colour", bound to a display colour or to
+/// light: declared light, the widest colour kind, as one value or an image,
+/// accepting colours part by part, at a float width light fits.
+fn verify_any_colour(input: &SimpleInput) -> Result<()> {
+    if *input.slot_type.kind() != TypeKind::Radiance
+        || !matches!(input.slot_type.shape(), Shape::Single | Shape::Image)
+    {
+        return Err(user_error!(
+            "a generic input is a Bundle, or any colour, but it is declared a {}",
+            SlotType::Simple(input.slot_type.clone())
+        )
+        .fix("declare it light (`Radiance`), single or an image, or make it a Bundle"));
+    }
+    let Accepts::Color(colors) = &input.accepts else {
+        return Err(user_error!(
+            "a generic colour input accepts colours part by part, to be bound to either kind"
+        ));
+    };
+    match Accepts::Color(colors.of_kind(&TypeKind::Radiance)).listed(&TypeKind::Radiance) {
+        Some(listed) if listed.is_empty() => Err(user_error!(
+            "a generic colour input lists no float width, which light needs"
+        )
+        .fix("list a float width")),
+        Some(_) | None => Ok(()),
     }
 }
 

@@ -10,7 +10,9 @@ use crate::{
 use compiler::data_graph::DataGraph;
 use compiler::image::flat_color_image;
 use compiler::ir::{DtnConstant, DtnForEachRow, DtnStoredReadDyn};
-use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
+use compiler::pin::{
+    IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction, produced_slot_type,
+};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::EntryDeclaration;
 use runtime::operations::prelude::DataType;
@@ -210,7 +212,7 @@ fn place_scene(
     let interface = scene.interface()?;
     let placement = interface.placement(|input| {
         let wire = wired.get(&SlotPath::of_slot(input.clone()))?;
-        wire.producer.data_type().as_slot().cloned()
+        produced_slot_type(&wire.producer)
     })?;
     let bound = bound_slots_of(scenes, scene_call, interface, &placement)?;
     let update_rate = ui_node
