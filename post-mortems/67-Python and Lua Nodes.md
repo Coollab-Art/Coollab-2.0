@@ -20,7 +20,7 @@ True zero-copy GPU<->scripting-language sharing with wgpu is **not practical in 
 What **is** achievable, and what we will rely on:
 
 1. **Zero copy at the Rust<->script boundary.** A Rust struct exposing Python's buffer protocol (PyO3) or a userdata in Lua/Rhai backed by a `Vec<u8>` lets `numpy.asarray(buf)` (Python) or `image:pixels()` (Lua) view the same memory without copying.
-2. **Reuse the existing GPU<->CPU plumbing.** `ImageData::to_cpu_image_rgba8` and `submit_readback` (in [image_data.rs](../../../src/packages/runtime/src/image_data.rs)) already do the readback; `as_gpu_texture` does the upload. Used today by `RtnVideoPlayer`. Script nodes hook into the same path.
+2. **Reuse the existing GPU<->CPU plumbing.** `ImageData::to_cpu_image_rgba8` and `submit_readback` (in [image_data/readback.rs](../src/packages/runtime/src/image_data/readback.rs)) already do the readback; `as_gpu_texture` does the upload. Used today by `RtnVideoPlayer`. Script nodes hook into the same path.
 3. **Consecutive CPU nodes never bounce through the GPU.** `ImageData::from_cpu` defers GPU upload until a GPU node consumes the output, so a chain of CPU/Python nodes stays on CPU end-to-end.
 
 **Net cost per script node:**
