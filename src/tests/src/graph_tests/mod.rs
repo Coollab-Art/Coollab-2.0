@@ -11,6 +11,7 @@
 mod _extras_soak;
 mod atomic;
 mod compute;
+mod conversion;
 mod failing;
 mod math;
 mod renderer_3d;
@@ -40,6 +41,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(_extras_soak::tests());
     all.extend(atomic::tests());
     all.extend(compute::tests());
+    all.extend(conversion::tests());
     all.extend(failing::tests());
     all.extend(math::tests());
     all.extend(renderer_3d::tests());

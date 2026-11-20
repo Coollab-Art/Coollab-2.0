@@ -6,10 +6,10 @@ use crate::shader_interface::{
 };
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
-    BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, RoundingMode, ShaderStage,
-    WriteMode,
+    BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
+use slots::{KindConversion, Rounding};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
@@ -252,8 +252,9 @@ fn workgroup_count_for(
         math.input_pin("invocations")?.connect(as_float)?;
         graph.add_node(math)
     };
-    let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Ceil);
-    rounded.float.connect(divided);
+    let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
+    rounded.kind = Some(KindConversion::NumberToInteger(Rounding::Ceil));
+    rounded.input.connect(divided)?;
     Ok(graph.add_node(rounded))
 }
 

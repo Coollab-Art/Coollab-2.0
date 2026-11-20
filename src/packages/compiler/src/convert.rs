@@ -1,49 +1,67 @@
 //! Inserting a conversion DataNode when the target type is only known at runtime -
-//! the kind a uniform field stores, the number an ISF size expression reads.
-//! The compile-time counterpart is `DtnConvertTo::<DtyX>::new` spelled
-//! directly. Conversions are always explicit
-//! DataNodes; nothing here is ever applied implicitly by a `connect`. See
+//! the kind a uniform field stores, the type of the input a subtype or a wire
+//! feeds. The compile-time counterpart is `DtnConvertTo::<DtyX>::new_from`
+//! spelled directly. Conversions are always explicit DataNodes; a `connect`
+//! that accepts a subtype only lets `insert_conversions` add one. See
 //! `120-Convert Redesign.md`.
 
 use crate::data_graph::GraphBuilder;
 use crate::ir::DtnConvertTo;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
 use runtime::operations::prelude::*;
+use slots::{AlphaRemoval, FitToDomain, KindConversion};
 use utils::{Result, internal_error};
 
-/// `producer` itself when it already has type `to`, else `convert_to`. What a
-/// caller wiring a producer into a typed pin wants - an ISF size expression's -
-/// since a same-type "conversion" would be a no-op DataNode in the graph.
-pub fn convert_to_if_needed(
+/// Inserts a `DtnConvertTo` converting `producer` to `to` the one way there
+/// is - a subtype's, or into the kind a shader stores it as.
+pub fn convert_to(
     graph: &mut impl GraphBuilder,
     producer: impl IntoOutputPin,
     to: DataType,
 ) -> Result<OutputPin<TypedAtConstruction>> {
     let producer = producer.into_output_pin();
-    if producer.data_type() == to {
-        Ok(producer)
-    } else {
-        convert_to(graph, producer, to)
-    }
+    let kind = canonical_kind_conversion(&producer.data_type(), &to);
+    convert_as(
+        graph,
+        producer,
+        to,
+        ValueConversion {
+            kind: Some(kind),
+            ..ValueConversion::default()
+        },
+    )
 }
 
-macro_rules! define_convert_to {
+/// The parts of a value conversion, as `OpConvert` applies them: a wire's
+/// `slots::Conversion`, its domain fit bound to the target's domain.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ValueConversion {
+    pub kind: Option<KindConversion>,
+    pub alpha: Option<AlphaRemoval>,
+    pub domain: Option<FitToDomain>,
+}
+
+macro_rules! define_convert_as {
     ($($variant:ident => $value:ty, $meta:ty;)*) => {
-        /// Inserts an `DtnConvertTo` node converting `producer` to `to`, for a
-        /// target type only known at runtime (e.g. a reflected UBO field) -
-        /// reifies the `DataType` into the statically-typed DataNode. Errs on a
-        /// non-value target (there is no conversion *to* an `Image`, a
-        /// `Shader`, ...).
-        pub fn convert_to(
+        /// Inserts a `DtnConvertTo` converting `producer` to `to` as
+        /// `conversion` says, for a target type only known at runtime (e.g.
+        /// a reflected UBO field) - reifies the `DataType` into the
+        /// statically-typed DataNode. Errs on a non-value target (there is no
+        /// conversion *to* an `Image`, a `Shader`, ...).
+        pub fn convert_as(
             graph: &mut impl GraphBuilder,
             producer: impl IntoOutputPin,
             to: DataType,
+            conversion: ValueConversion,
         ) -> Result<OutputPin<TypedAtConstruction>> {
             let producer = producer.into_output_pin();
             let from = producer.data_type();
             $(
                 if to == pastey::paste! { DataType::[<$variant:snake:upper>] } {
                     let mut convert = pastey::paste! { DtnConvertTo::<[<Dty $variant>]>::new_from(from) };
+                    convert.kind = conversion.kind;
+                    convert.alpha = conversion.alpha;
+                    convert.domain = conversion.domain;
                     convert.input.connect(producer)?;
                     return Ok(graph.add_node(convert).into_output_pin());
                 }
@@ -52,7 +70,7 @@ macro_rules! define_convert_to {
         }
     };
 }
-slots::for_each_value_variant!(define_convert_to);
+slots::for_each_value_variant!(define_convert_as);
 
 #[cfg(test)]
 mod tests {
@@ -61,25 +79,6 @@ mod tests {
     use crate::ir::IrGraph;
     use slots::prelude::{ImageSizeValue, NumberValue};
     use utils::ImageSize;
-
-    /// `convert_to_if_needed` inserts the explicit convert a differently-typed
-    /// producer needs, and passes a matching one through untouched.
-    #[test]
-    fn convert_to_if_needed_converts_only_when_needed() {
-        let mut graph = IrGraph::new();
-        let size = graph
-            .add_node(DtnConstant::new(ImageSizeValue(ImageSize::ONE_PIXEL)))
-            .into_output_pin();
-        let converted = convert_to_if_needed(&mut graph, size.clone(), DataType::VECTOR2).unwrap();
-        assert_eq!(converted.data_type(), DataType::VECTOR2);
-        assert_ne!(converted.address, size.address);
-
-        let float = graph
-            .add_node(DtnConstant::new(NumberValue(0.0)))
-            .into_output_pin();
-        let untouched = convert_to_if_needed(&mut graph, float.clone(), DataType::NUMBER).unwrap();
-        assert_eq!(untouched.address, float.address);
-    }
 
     /// `convert_to` reifies a runtime `DataType` into the statically-typed
     /// `DtnConvertTo` node - same graph shape as spelling the type at compile

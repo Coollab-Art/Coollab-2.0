@@ -601,7 +601,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 alpha_removal,
             })
         };
-        for alpha_removal in [AlphaRemoval::CompositeOverBlack, AlphaRemoval::Drop] {
+        for alpha_removal in [AlphaRemoval::default(), AlphaRemoval::Drop] {
             let converted =
                 compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Off).unwrap();
             let conversion = converted

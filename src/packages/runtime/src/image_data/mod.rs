@@ -208,8 +208,51 @@ impl ImageData {
             return self.converted_to(target, alpha_removal, key, ctx);
         }
         let conversion = TexelConversion::through_filtering(&self.encoding, target, alpha_removal)?;
-        let format = texture_format_of(target)?;
         ctx.frame.count(Counter::Resizes);
+        self.blitted(target_size, settings, target, conversion, key, ctx)
+    }
+
+    /// The image in `target`'s encoding, each pixel read as `reading` says
+    /// (a wire's tonemap, its remap), at `fitted`'s size, placed and filtered
+    /// as it says, or at its own, under `key`. Never itself: even in
+    /// `target`, its pixels change.
+    pub fn read_as(
+        &self,
+        target: &Encoding,
+        alpha_removal: AlphaRemoval,
+        reading: TexelReading,
+        fitted: Option<(ImageSize, ResizeBehaviour)>,
+        key: Key,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<ImageData> {
+        let conversion = TexelConversion::reading(&self.encoding, target, alpha_removal, reading)?;
+        let (target_size, settings) = match fitted {
+            Some(fitted) => fitted,
+            None => (
+                self.size()?,
+                ResizeBehaviour {
+                    placement: ResizePlacement::Stretch,
+                    filter: InterpolationFilter::Nearest,
+                },
+            ),
+        };
+        self.blitted(target_size, settings, target, conversion, key, ctx)
+    }
+
+    /// The image blitted into a texture of `target_size` in `target`'s
+    /// encoding, placed and filtered as `settings` say, its texels converted
+    /// as `conversion` says.
+    fn blitted(
+        &self,
+        target_size: ImageSize,
+        settings: ResizeBehaviour,
+        target: &Encoding,
+        conversion: TexelConversion,
+        key: Key,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<ImageData> {
+        let source_size = self.size()?;
+        let format = texture_format_of(target)?;
         let destination_rect = settings
             .placement
             .destination_rect(source_size.aspect_ratio(), Rect::from_size(target_size));

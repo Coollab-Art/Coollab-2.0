@@ -4,8 +4,9 @@
 // fraction with vendor-specific precision, which made renders differ between
 // e.g. macOS and Windows. See `132-Texture Sampling and VVISF Parity.md`.
 use slots::{
-    AlphaEncoding, AlphaRemoval, ColorSpace, DirectionStorage, Encoding, FloatWidth,
-    NormalizedWidth,
+    AlphaEncoding, AlphaRemoval, Backdrop, Bound, ColorSpace, ColorToNumber, ColorToSdrColor,
+    DirectionStorage, DomainFit, Encoding, FitToDomain, FloatWidth, KindConversion,
+    NormalizedToNumber, NormalizedWidth, Rounding, TypeKind,
 };
 use utils::{ImageSize, Rect, Result, internal_error, unsupported_error};
 use wgpu::{
@@ -34,12 +35,16 @@ pub struct BlitSettings {
 
 /// What a blit, or a mip level's generation, does to texels: `per_texel`
 /// to each texel it reads, then `after_filtering` to the value it filters
-/// from them. A texel is a colour, a direction or plain numbers, each
-/// filtered as its type wants. See `254-Encodings as Contracts.md`.
+/// from them, which it also reads as `reading` says, in linear straight
+/// light. A texel is a colour, a direction or plain numbers, each filtered
+/// as its type wants. See `254-Encodings as Contracts.md`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub struct TexelConversion {
     pub per_texel: TexelSteps,
     pub after_filtering: TexelSteps,
+    /// What a colour is composited over (`TexelSteps::composite`).
+    pub backdrop: Backdrop,
+    pub reading: TexelReading,
 }
 
 impl TexelConversion {
@@ -49,12 +54,12 @@ impl TexelConversion {
     pub fn between(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Result<Self> {
         // Composited in linear premultiplied light, where a colour is
         // filtered: one set of steps can't both reach it and leave it.
-        if composites_over_black(from, to, alpha_removal) {
+        if composites(from, to, alpha_removal) {
             return Self::through_filtering(from, to, alpha_removal);
         }
         Ok(Self {
             per_texel: TexelSteps::between(from, to, alpha_removal)?,
-            after_filtering: TexelSteps::default(),
+            ..Self::default()
         })
     }
 
@@ -70,7 +75,37 @@ impl TexelConversion {
         Ok(Self {
             per_texel: TexelSteps::between(from, &filtered_in, alpha_removal)?,
             after_filtering: TexelSteps::between(&filtered_in, to, alpha_removal)?,
+            backdrop: match alpha_removal {
+                AlphaRemoval::CompositeOver(backdrop) => backdrop,
+                AlphaRemoval::Drop => Backdrop::BLACK,
+            },
+            reading: TexelReading::default(),
         })
+    }
+
+    /// [`Self::through_filtering`], each filtered texel then read as
+    /// `reading` says (a tonemap, a remap), in linear straight light: a
+    /// premultiplied one is unpremultiplied around it.
+    pub fn reading(
+        from: &Encoding,
+        to: &Encoding,
+        alpha_removal: AlphaRemoval,
+        reading: TexelReading,
+    ) -> Result<Self> {
+        let mut conversion = Self::through_filtering(from, to, alpha_removal)?;
+        if reading == TexelReading::default() {
+            return Ok(conversion);
+        }
+        let filtered = filtered_in(from, to, alpha_removal);
+        if filtered.alpha() == Some(AlphaEncoding::Premultiplied)
+            && !composites(from, to, alpha_removal)
+        {
+            conversion.after_filtering.unpremultiply = true;
+            conversion.after_filtering.premultiply |=
+                to.alpha() == Some(AlphaEncoding::Premultiplied);
+        }
+        conversion.reading = reading;
+        Ok(conversion)
     }
 
     /// `per_texel`'s flags in the low sixteen bits, `after_filtering`'s in
@@ -78,6 +113,187 @@ impl TexelConversion {
     pub(crate) fn flags(self) -> u32 {
         self.per_texel.flags() | self.after_filtering.flags() << 16
     }
+
+    /// What `texel_conversion.wgsl`'s `TexelParams` holds.
+    fn params(self) -> TexelParams {
+        let [red, green, blue] = self.backdrop.in_linear_light();
+        TexelParams {
+            backdrop: [red, green, blue, 1.],
+            kind: self.reading.kind,
+            fit: self.reading.fit,
+            reading: self.reading.flags(),
+            _padding: [0; 3],
+        }
+    }
+}
+
+/// How a filtered texel is read, in linear straight light, before it is
+/// encoded: the per-pixel half of a wire's kind conversion and domain fit
+/// (`slots::Conversion`). Compared and hashed by its floats' bits.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TexelReading {
+    pub steps: ReadingSteps,
+    /// `KIND_AFFINE`'s scale and offset, then unused.
+    pub kind: [f32; 4],
+    /// `FIT_CLAMP`'s bounds, or `FIT_WRAP`'s start and (third) period, or
+    /// `FIT_AFFINE`'s (third) scale and (fourth) offset.
+    pub fit: [f32; 4],
+}
+
+/// The steps of a [`TexelReading`], in this order: a kind conversion
+/// (grey, luminance, average, a clamp to [0, 1], a tonemap, a scale and
+/// offset, a rounding), then a domain fit (clamp, wrap, remap).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct ReadingSteps {
+    pub grey: bool,
+    pub luminance: bool,
+    pub average: bool,
+    pub clamp_unit: bool,
+    pub tonemap: bool,
+    pub kind_affine: bool,
+    pub round: bool,
+    pub floor: bool,
+    pub ceil: bool,
+    pub fit_clamp: bool,
+    pub fit_wrap: bool,
+    pub fit_affine: bool,
+}
+
+impl TexelReading {
+    /// What an image encoded as `from` is read as, per pixel, through
+    /// `kind` then `fit`. An SDR image passes a colour clamp or tonemap as it
+    /// is: its encoding shows it is in [0, 1] already. Errs on a kind no
+    /// image is converted by.
+    pub fn new(
+        kind: Option<&KindConversion>,
+        fit: Option<&FitToDomain>,
+        from: &Encoding,
+    ) -> Result<Self> {
+        let mut reading = Self::default();
+        let steps = &mut reading.steps;
+        match kind {
+            None => {}
+            Some(KindConversion::Subtype) => steps.grey = !from.kind().is_color(),
+            Some(KindConversion::Stored) => {
+                return Err(internal_error!("an image is never stored as another kind"));
+            }
+            Some(KindConversion::NumberToInteger(rounding)) => match rounding {
+                Rounding::Round => steps.round = true,
+                Rounding::Floor => steps.floor = true,
+                Rounding::Ceil => steps.ceil = true,
+            },
+            Some(KindConversion::NormalizedToNumber(NormalizedToNumber::AsIs)) => {}
+            Some(KindConversion::NormalizedToNumber(NormalizedToNumber::Remap(range))) => {
+                steps.kind_affine = true;
+                reading.kind = [(range.max - range.min) as f32, range.min as f32, 0., 0.];
+            }
+            Some(KindConversion::ColorToSdrColor(reading)) => {
+                let is_sdr = from.kind() == TypeKind::SdrColor;
+                match reading {
+                    ColorToSdrColor::Clamp => steps.clamp_unit = !is_sdr,
+                    ColorToSdrColor::Tonemap => steps.tonemap = !is_sdr,
+                }
+            }
+            Some(KindConversion::ColorToNumber(ColorToNumber::Luminance)) => steps.luminance = true,
+            Some(KindConversion::ColorToNumber(ColorToNumber::Average)) => steps.average = true,
+            Some(
+                kind @ (KindConversion::DurationToNumber(_)
+                | KindConversion::TimePointToNumber(_)
+                | KindConversion::FrequencyToNumber(_)
+                | KindConversion::Size2DToImageSize(_)),
+            ) => {
+                return Err(unsupported_error!("converting an image by {kind:?}"));
+            }
+        }
+        if let Some(FitToDomain { fit, domain }) = fit {
+            let value = |bound: Bound, unbounded: f32| match bound {
+                Bound::Unbounded => unbounded,
+                Bound::Inclusive(value) | Bound::Exclusive(value) => value as f32,
+            };
+            let (min, max) = (
+                value(domain.min(), f32::NEG_INFINITY),
+                value(domain.max(), f32::INFINITY),
+            );
+            match fit {
+                DomainFit::Wrap if domain.is_bounded() => {
+                    steps.fit_wrap = true;
+                    reading.fit = [min, max, max - min, 0.];
+                }
+                DomainFit::Remap(range) if domain.is_bounded() => {
+                    steps.fit_affine = true;
+                    let span = (range.max - range.min) as f32;
+                    let scale = if span == 0. { 0. } else { (max - min) / span };
+                    reading.fit = [min, max, scale, min - range.min as f32 * scale];
+                }
+                DomainFit::Clamp | DomainFit::Wrap | DomainFit::Remap(_) => {
+                    steps.fit_clamp = true;
+                    reading.fit = [min, max, 0., 0.];
+                }
+            }
+        }
+        Ok(reading)
+    }
+
+    /// Each step, by the name the shaders know its flag by, the flag being
+    /// the bit at its index.
+    fn steps(self) -> [(&'static str, bool); 12] {
+        let steps = self.steps;
+        [
+            ("READ_GREY", steps.grey),
+            ("READ_LUMINANCE", steps.luminance),
+            ("READ_AVERAGE", steps.average),
+            ("READ_CLAMP_UNIT", steps.clamp_unit),
+            ("READ_TONEMAP", steps.tonemap),
+            ("READ_KIND_AFFINE", steps.kind_affine),
+            ("READ_ROUND", steps.round),
+            ("READ_FLOOR", steps.floor),
+            ("READ_CEIL", steps.ceil),
+            ("FIT_CLAMP", steps.fit_clamp),
+            ("FIT_WRAP", steps.fit_wrap),
+            ("FIT_AFFINE", steps.fit_affine),
+        ]
+    }
+
+    fn flags(self) -> u32 {
+        self.steps()
+            .iter()
+            .enumerate()
+            .fold(0, |flags, (bit, (_, on))| flags | u32::from(*on) << bit)
+    }
+
+    fn bits(&self) -> (ReadingSteps, [u32; 4], [u32; 4]) {
+        (
+            self.steps,
+            self.kind.map(f32::to_bits),
+            self.fit.map(f32::to_bits),
+        )
+    }
+}
+
+impl PartialEq for TexelReading {
+    fn eq(&self, other: &Self) -> bool {
+        self.bits() == other.bits()
+    }
+}
+
+impl Eq for TexelReading {}
+
+impl std::hash::Hash for TexelReading {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.bits().hash(hasher);
+    }
+}
+
+/// Matches `TexelParams` in `texel_conversion.wgsl` (uniform layout: three
+/// `vec4<f32>` and a `u32`, padded to a 16-byte multiple).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct TexelParams {
+    backdrop: [f32; 4],
+    kind: [f32; 4],
+    fit: [f32; 4],
+    reading: u32,
+    _padding: [u32; 3],
 }
 
 /// Where texels encoded as `from`, to be encoded as `to`, are filtered,
@@ -89,7 +305,7 @@ impl TexelConversion {
 /// width is the formats'. A colour composited over black is too, its alpha
 /// set to 1 once there.
 fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> Encoding {
-    let keeps_alpha = to.has_alpha() || composites_over_black(from, to, alpha_removal);
+    let keeps_alpha = to.has_alpha() || composites(from, to, alpha_removal);
     match to {
         Encoding::SdrColor { .. } | Encoding::Color { .. } => Encoding::SdrColor {
             width: NormalizedWidth::F32,
@@ -110,10 +326,8 @@ fn filtered_in(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> E
 
 /// Whether a colour encoded as `from` loses its alpha into `to` as it shows
 /// over black: its light times its alpha.
-fn composites_over_black(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> bool {
-    from.has_alpha()
-        && to.alpha() == Some(AlphaEncoding::Opaque)
-        && alpha_removal == AlphaRemoval::CompositeOverBlack
+fn composites(from: &Encoding, to: &Encoding, alpha_removal: AlphaRemoval) -> bool {
+    from.has_alpha() && to.alpha() == Some(AlphaEncoding::Opaque) && alpha_removal.composites()
 }
 
 /// What is done to a texel, in this order: unpremultiply, set its alpha to
@@ -124,9 +338,13 @@ pub struct TexelSteps {
     pub unpremultiply: bool,
     /// Into a colour with alpha from one without (`AlphaEncoding::Opaque`),
     /// whose alpha channel holds 1; out of one, its alpha dropped
-    /// (`AlphaRemoval::Drop`), or composited over black from linear
-    /// premultiplied light, which is what it shows over black.
+    /// (`AlphaRemoval::Drop`), or composited once in linear premultiplied
+    /// light (`composite`).
     pub make_opaque: bool,
+    /// Out of a colour in linear premultiplied light, compositing it over
+    /// `TexelConversion::backdrop` before its alpha is set to 1: adding
+    /// the backdrop where its alpha leaves room.
+    pub composite: bool,
     pub decode_srgb: bool,
     pub unmap_direction: bool,
     pub normalize: bool,
@@ -197,7 +415,7 @@ impl TexelSteps {
         let alpha_changes = from_alpha != to_alpha;
         // A colour in linear premultiplied light is what it shows over
         // black: compositing it only sets its alpha to 1.
-        let composites = composites_over_black(from, to, alpha_removal);
+        let composites = composites(from, to, alpha_removal);
         let is_linear_premultiplied =
             (from_space, from_alpha) == (ColorSpace::LinearSrgb, AlphaEncoding::Premultiplied);
         if composites && !is_linear_premultiplied {
@@ -213,6 +431,7 @@ impl TexelSteps {
                 && (alpha_changes || space_changes)
                 && !composites,
             make_opaque: alpha_changes && !(from_alpha.has_alpha() && to_alpha.has_alpha()),
+            composite: composites,
             decode_srgb: space_changes && from_space == ColorSpace::Srgb,
             encode_srgb: space_changes && to_space == ColorSpace::Srgb,
             premultiply: premultiplied(to_alpha) && (alpha_changes || space_changes),
@@ -222,7 +441,7 @@ impl TexelSteps {
 
     /// Each step, by the name the shaders know its flag by, the flag being
     /// the bit at its index.
-    fn steps(self) -> [(&'static str, bool); 8] {
+    fn steps(self) -> [(&'static str, bool); 9] {
         [
             ("UNPREMULTIPLY", self.unpremultiply),
             ("DECODE_SRGB", self.decode_srgb),
@@ -232,6 +451,7 @@ impl TexelSteps {
             ("MAP_DIRECTION", self.map_direction),
             ("PREMULTIPLY", self.premultiply),
             ("MAKE_OPAQUE", self.make_opaque),
+            ("COMPOSITE", self.composite),
         ]
     }
 
@@ -256,15 +476,19 @@ pub(crate) fn texel_conversion_shader(
 }
 
 /// `texel_conversion.wgsl`, preceded by the constants naming each of
-/// `TexelSteps`' flags, which it reads: written once, by [`TexelSteps::flags`].
+/// `TexelSteps`' and `TexelReading`'s flags, which it reads: written once, by
+/// [`TexelSteps::flags`] and `TexelReading::flags`.
 fn texel_conversion_wgsl() -> String {
-    let constants: String = TexelSteps::default()
-        .steps()
-        .iter()
-        .enumerate()
-        .map(|(bit, (name, _))| format!("const {name}: u32 = {}u;\n", 1u32 << bit))
-        .collect();
-    constants + include_str!("../texel_conversion.wgsl")
+    let constants = |steps: &[(&str, bool)]| -> String {
+        steps
+            .iter()
+            .enumerate()
+            .map(|(bit, (name, _))| format!("const {name}: u32 = {}u;\n", 1u32 << bit))
+            .collect()
+    };
+    constants(&TexelSteps::default().steps())
+        + &constants(&TexelReading::default().steps())
+        + include_str!("../texel_conversion.wgsl")
 }
 
 impl BlitSettings {
@@ -291,13 +515,14 @@ impl BlitSettings {
             },
             conversion: self.conversion.flags(),
             _padding: [0; 2],
+            texel: self.conversion.params(),
         };
         bytemuck::cast(params)
     }
 }
 
-/// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> + u32,
-/// padded to a 16-byte multiple).
+/// Matches the `BlitParams` struct in blit.wgsl (uniform layout: vec4<f32> +
+/// two u32, padded to a 16-byte multiple, then the `TexelParams`).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct BlitParams {
@@ -305,6 +530,7 @@ pub(crate) struct BlitParams {
     filter_mode: u32,
     conversion: u32,
     _padding: [u32; 2],
+    texel: TexelParams,
 }
 
 /// Texture Blitting (Copying) Utility
@@ -459,7 +685,8 @@ mod tests {
     #[test]
     fn the_shader_reads_every_step_s_flag() {
         let shader = include_str!("../texel_conversion.wgsl");
-        for (name, _) in TexelSteps::default().steps() {
+        let reading = TexelReading::default().steps();
+        for (name, _) in TexelSteps::default().steps().iter().chain(&reading) {
             assert!(
                 shader.contains(&format!("(steps & {name})")),
                 "texel_conversion.wgsl applies no step {name}"
@@ -468,6 +695,7 @@ mod tests {
         let all = TexelSteps {
             unpremultiply: true,
             make_opaque: true,
+            composite: true,
             decode_srgb: true,
             unmap_direction: true,
             normalize: true,
@@ -475,7 +703,7 @@ mod tests {
             map_direction: true,
             premultiply: true,
         };
-        assert_eq!(all.flags(), 0xFF, "one bit per step");
+        assert_eq!(all.flags(), 0x1FF, "one bit per step");
     }
 
     fn directions(storage: DirectionStorage, space: CoordinateSpace) -> Encoding {
@@ -536,6 +764,7 @@ mod tests {
             from_straight.after_filtering,
             TexelSteps {
                 make_opaque: true,
+                composite: true,
                 encode_srgb: true,
                 ..TexelSteps::default()
             }
@@ -552,6 +781,7 @@ mod tests {
             from_linear.after_filtering,
             TexelSteps {
                 make_opaque: true,
+                composite: true,
                 ..TexelSteps::default()
             }
         );
@@ -595,7 +825,7 @@ mod tests {
     #[test]
     fn a_colour_without_alpha_gains_an_alpha_of_one() {
         let opaque = srgb_u8(AlphaEncoding::Opaque);
-        for alpha_removal in [AlphaRemoval::CompositeOverBlack, AlphaRemoval::Drop] {
+        for alpha_removal in [AlphaRemoval::default(), AlphaRemoval::Drop] {
             let into_straight =
                 TexelSteps::between(&opaque, &Encoding::SRGB_U8_STRAIGHT, alpha_removal).unwrap();
             assert!(into_straight.make_opaque && !into_straight.premultiply);
@@ -624,7 +854,7 @@ mod tests {
         let composited = TexelConversion::through_filtering(
             &Encoding::SRGB_U8_STRAIGHT,
             &opaque,
-            AlphaRemoval::CompositeOverBlack,
+            AlphaRemoval::default(),
         )
         .unwrap();
         assert!(composited.per_texel.premultiply);
@@ -633,7 +863,7 @@ mod tests {
             TexelConversion::between(
                 &Encoding::SRGB_U8_STRAIGHT,
                 &opaque,
-                AlphaRemoval::CompositeOverBlack
+                AlphaRemoval::default()
             )
             .unwrap()
         );

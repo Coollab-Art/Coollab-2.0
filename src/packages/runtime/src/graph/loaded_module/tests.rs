@@ -8,12 +8,12 @@ use crate::operations::{
     OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration,
     StateId,
 };
-use crate::operations::{OpConvertFloatToInt, RoundingMode};
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
 use crate::{OpProfiler, OpSample, Runtime, Simulation};
 use slots::prelude::*;
 use slots::{InheritedRole, Role};
+use slots::{KindConversion, Rounding};
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -267,10 +267,15 @@ fn executed_anywhere(simulation: &Simulation) -> usize {
 /// An int computed by an op from the float variable `id`: what only the
 /// pull computes.
 fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
-    Operation::ConvertFloatToInt(OpConvertFloatToInt {
+    Operation::Convert(OpConvert {
         label: None,
-        rounding: RoundingMode::Round,
-        float: InputPin::new(variable(pool, id)),
+        input: UntypedInputPin {
+            from: variable(pool, id),
+        },
+        to: DataType::INTEGER,
+        kind: Some(KindConversion::NumberToInteger(Rounding::Round)),
+        alpha: None,
+        domain: None,
     })
 }
 
@@ -580,6 +585,9 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
                 },
             },
             to: DataType::NUMBER,
+            kind: Some(KindConversion::Subtype),
+            alpha: None,
+            domain: None,
         })
     };
     let function = Function {
@@ -1584,6 +1592,9 @@ fn the_workgroup_count_chain_divides_exactly() {
                     label: None,
                     input: UntypedInputPin { from: invocations },
                     to: DataType::NUMBER,
+                    kind: Some(KindConversion::Subtype),
+                    alpha: None,
+                    domain: None,
                 }),
                 Operation::MathExpression(OpMathExpression {
                     label: None,
@@ -1594,10 +1605,13 @@ fn the_workgroup_count_chain_divides_exactly() {
                     .unwrap(),
                     inputs: vec![InputPin::new(output_of(0))],
                 }),
-                Operation::ConvertFloatToInt(OpConvertFloatToInt {
+                Operation::Convert(OpConvert {
                     label: None,
-                    rounding: RoundingMode::Ceil,
-                    float: InputPin::new(output_of(1)),
+                    input: UntypedInputPin { from: output_of(1) },
+                    to: DataType::INTEGER,
+                    kind: Some(KindConversion::NumberToInteger(Rounding::Ceil)),
+                    alpha: None,
+                    domain: None,
                 }),
             ],
             constants: pool.constants,

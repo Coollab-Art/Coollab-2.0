@@ -110,7 +110,6 @@ pub enum IrNode {
     ImageSizeFromComponents(DtnImageSizeFromComponents),
     ColumnsToImage(DtnColumnsToImage),
     Convert(ConvertNode),
-    ConvertFloatToInt(DtnConvertFloatToInt),
     // Boxed: the pins plus the held scenes and transition make it the largest
     // variant by far.
     Switcher(Box<DtnSwitcher>),
@@ -196,7 +195,6 @@ macro_rules! with_node {
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::ColumnsToImage($node) => $body,
             IrNode::Convert($node) => $body,
-            IrNode::ConvertFloatToInt($node) => $body,
             IrNode::Switcher($node) => $body,
             IrNode::OrbitCamera($node) => $body,
             IrNode::AudioInput($node) => $body,
@@ -283,7 +281,6 @@ impl IrNode {
             | IrNode::ImageSizeFromComponents(_)
             | IrNode::ColumnsToImage(_)
             | IrNode::Convert(_)
-            | IrNode::ConvertFloatToInt(_)
             | IrNode::OrbitCamera(_)
             | IrNode::AudioInput(_)
             | IrNode::Fft(_)

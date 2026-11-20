@@ -111,6 +111,8 @@ impl Document {
                 from_output: output.path,
                 to: index_of(wire.to.node)?,
                 to_input: input.path,
+                // TODO(Editor) the wire's stored conversion, once the document keeps one.
+                conversion: None,
             });
         }
 

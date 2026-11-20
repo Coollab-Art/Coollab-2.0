@@ -36,11 +36,11 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
     let max_texel = src_dims - vec2<i32>(1);
     let p00 = clamp(vec2<i32>(base), vec2<i32>(0), max_texel);
     let p11 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), max_texel);
-    let c00 = per_texel(textureLoad(source_texture, p00, 0), CONVERSION);
-    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), 0), CONVERSION);
-    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), 0), CONVERSION);
-    let c11 = per_texel(textureLoad(source_texture, p11, 0), CONVERSION);
-    return after_filtering(mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y), CONVERSION);
+    let c00 = per_texel(textureLoad(source_texture, p00, 0), CONVERSION, NO_TEXEL_PARAMS);
+    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), 0), CONVERSION, NO_TEXEL_PARAMS);
+    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), 0), CONVERSION, NO_TEXEL_PARAMS);
+    let c11 = per_texel(textureLoad(source_texture, p11, 0), CONVERSION, NO_TEXEL_PARAMS);
+    return after_filtering(mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y), CONVERSION, NO_TEXEL_PARAMS);
 }
 
 // `texel_conversion.wgsl` follows, appended by `MipmapShader::new`.

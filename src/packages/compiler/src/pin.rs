@@ -19,7 +19,7 @@
 
 use crate::data_graph::DataNode;
 use derivative::Derivative;
-use runtime::operations::prelude::{DataType, PinKind, WithDataType};
+use runtime::operations::prelude::{DataType, PinKind, WithDataType, is_convertible};
 use slots::prelude::ValueMetadata;
 use slots::{Accepts, InheritedRole, MemberPath, Produces, Role, SlotId};
 use utils::{Error, Result, internal_error, list_by_similarity, user_error};
@@ -223,7 +223,7 @@ fn connect_checked<K: PinKind>(
     address: OutputPinAddress,
     producer_data_type: DataType,
 ) -> Result<()> {
-    if !producer_data_type.plugs_into(&pin.data_type()) {
+    if !connects(&producer_data_type, &pin.data_type()) {
         return Err(user_error!(
             "cannot connect a {:?} producer to the '{}' pin, which expects {:?}",
             producer_data_type,
@@ -233,6 +233,30 @@ fn connect_checked<K: PinKind>(
     }
     pin.from = Some(address);
     Ok(())
+}
+
+/// Whether a producer of `produced` may be connected to a pin of
+/// `expected`: one that plugs in as it is (`DataType::plugs_into`), or a
+/// single value of a subtype, which `insert_conversions` converts
+/// (`is_subtype_conversion`).
+fn connects(produced: &DataType, expected: &DataType) -> bool {
+    produced.plugs_into(expected) || is_subtype_conversion(produced, expected)
+}
+
+/// Whether a single value of `produced` reaches a pin of `expected` through
+/// the conversion of a subtype, which the runtime performs
+/// (`is_convertible`): what `insert_conversions` inserts an `OpConvert`
+/// for. Never between an optional and a non-optional value.
+pub(crate) fn is_subtype_conversion(produced: &DataType, expected: &DataType) -> bool {
+    let (Some(from), Some(to)) = (produced.as_slot(), expected.as_slot()) else {
+        return false;
+    };
+    produced != expected
+        && from.single_kind().is_some()
+        && to.single_kind().is_some()
+        && from.is_optional() == to.is_optional()
+        && from.is_subtype_of(to)
+        && is_convertible(produced, expected)
 }
 
 /// An editable input pin. `from` is `None` while unplugged mid-edit; `codegen`

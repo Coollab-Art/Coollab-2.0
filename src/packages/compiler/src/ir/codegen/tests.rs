@@ -1509,31 +1509,42 @@ fn codegens_an_image_size_split_and_rebuilt() {
     ));
 }
 
-/// A `Float -> Int` conversion carries its rounding policy into the op,
-/// rather than going through the generic parameterless convert.
+/// An integer wired into a pin taking a number, its subtype, connects; the
+/// compiled graph spells the widening out, so the op reads the number it
+/// declares.
 #[test]
-fn codegens_float_to_uint_with_its_rounding() {
+fn a_subtype_connects_and_is_converted_explicitly() {
     let mut graph = IrGraph::new();
-
-    let float = graph.add_node(test_variable("scale", DataType::NUMBER));
-    let rounded = {
-        let mut rounded = DtnConvertFloatToInt::new(RoundingMode::Round);
-        rounded.float.connect(float).unwrap();
-        graph.add_node(rounded)
+    let count = graph.add_node(test_variable("count", DataType::INTEGER));
+    let halved = {
+        let mut halved = DtnMathExpression::new("{count} / 2");
+        halved.input_pin("count").unwrap().connect(count).unwrap();
+        graph.add_node(halved)
     };
-    graph.set_output(rounded);
+    graph.set_output(halved);
 
     let module = codegen_blocking(&graph).unwrap();
-    let function = module.entry_function();
-    let convert = function
+    let widened = module
+        .entry_function()
         .operations
         .iter()
         .find_map(|op| match op {
-            Operation::ConvertFloatToInt(convert_float_to_int) => Some(convert_float_to_int),
+            Operation::Convert(convert) => Some(convert),
             _ => None,
         })
-        .expect("expected a ConvertFloatToInt operation");
-    assert!(matches!(convert.rounding, RoundingMode::Round));
+        .expect("the integer is widened by an explicit op");
+    assert_eq!(widened.kind, Some(slots::KindConversion::Subtype));
+    assert_eq!(widened.to, DataType::NUMBER);
+}
+
+/// What is no subtype still refuses to connect.
+#[test]
+fn a_number_does_not_connect_into_an_integer() {
+    let mut graph = IrGraph::new();
+    let scale = graph.add_node(test_variable("scale", DataType::NUMBER));
+    let mut split = DtnImageSizeFromComponents::new();
+    let refused = split.width.connect(scale);
+    assert!(refused.is_err());
 }
 
 /// A scene of a red image, compiled on its own, and its interface.

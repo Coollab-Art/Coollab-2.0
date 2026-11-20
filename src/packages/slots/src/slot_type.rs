@@ -947,6 +947,12 @@ impl TypeKind {
                 .iter()
                 .any(|superkind| superkind.is_subkind_of(other))
     }
+
+    /// The kinds it converts into directly, with a single sensible reading:
+    /// the steps of a subtype conversion.
+    pub fn superkinds(self) -> &'static [TypeKind] {
+        superkinds(self)
+    }
 }
 
 /// The kinds `kind` converts into with a single sensible reading: a value kept

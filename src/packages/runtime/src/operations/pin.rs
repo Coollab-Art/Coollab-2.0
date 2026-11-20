@@ -91,8 +91,8 @@ macro_rules! value_kind_default_metadata {
 /// The `DataType` of one value kind: a slot of that kind, a colour's with
 /// alpha, which a `ColorValue` holds (`ColorValue::ENCODING`).
 // TODO(Color) a slot without alpha, of values or of images, plugs nothing
-// with alpha until a wire policy drops it (`Policy::DropAlpha`), or a value
-// without alpha of its own.
+// with alpha until a wire drops it (an `OpConvert` whose alpha step is
+// `AlphaRemoval::Drop`), or a value without alpha of its own.
 macro_rules! value_kind_data_type {
     (Color) => {
         DataType::Slot(SlotType::Simple(

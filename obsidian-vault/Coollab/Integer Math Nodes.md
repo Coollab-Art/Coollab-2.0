@@ -1,6 +1,6 @@
 [[Compiler]]
 
-`DtnMathExpression` speaks floats only, so every integer computation in a graph round-trips through it: `DtnConvertTo::<DtyNumber>` -> expression -> `DtnConvertFloatToInt`. Three nodes for what is one integer operation.
+`DtnMathExpression` speaks floats only, so every integer computation in a graph round-trips through it: `DtnConvertTo::<DtyNumber>` (or an integer connected straight into the expression, a subtype the compiler converts) -> expression -> `DtnConvertTo::<DtyInteger>` rounding (`KindConversion::NumberToInteger`). Three nodes for what is one integer operation.
 
 - Live users: `DtnAllInOneComputePass`'s invocation -> workgroup ceil-div (see [[Compute Shader]]), and ISF's render-size expressions (`DtnIsfRenderSizeExpression`).
 - **The correctness cliff is gone.** It used to be at 2^24, where `f32` stops representing every integer, and a ceil-div past it came up a whole workgroup short. `Value::Number` is now f64, exact to 2^53 - past the entire `u32` range - so the round-trip is exact for every count a dispatch or a render size can hold. `the_workgroup_count_never_under_or_over_dispatches` now covers the full range rather than stopping at the old ceiling.

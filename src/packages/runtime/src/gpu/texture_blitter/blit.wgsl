@@ -13,6 +13,8 @@ struct BlitParams {
     filter_mode: u32,
     // `TexelConversion::flags`: what is done to each texel, and after filtering.
     conversion: u32,
+    // `TexelConversion::params`: what it composites over and reads with.
+    texel: TexelParams,
 }
 
 @group(0) @binding(0)
@@ -38,10 +40,10 @@ fn sample_bilinear_at_level(uv: vec2<f32>, level: i32) -> vec4<f32> {
     let max_texel = dims - vec2<i32>(1);
     let p00 = clamp(vec2<i32>(base), vec2<i32>(0), max_texel);
     let p11 = clamp(vec2<i32>(base) + vec2<i32>(1), vec2<i32>(0), max_texel);
-    let c00 = per_texel(textureLoad(source_texture, p00, level), params.conversion);
-    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), level), params.conversion);
-    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), level), params.conversion);
-    let c11 = per_texel(textureLoad(source_texture, p11, level), params.conversion);
+    let c00 = per_texel(textureLoad(source_texture, p00, level), params.conversion, params.texel);
+    let c10 = per_texel(textureLoad(source_texture, vec2<i32>(p11.x, p00.y), level), params.conversion, params.texel);
+    let c01 = per_texel(textureLoad(source_texture, vec2<i32>(p00.x, p11.y), level), params.conversion, params.texel);
+    let c11 = per_texel(textureLoad(source_texture, p11, level), params.conversion, params.texel);
     return mix(mix(c00, c10, frac.x), mix(c01, c11, frac.x), frac.y);
 }
 
@@ -66,7 +68,7 @@ fn sample_linear(uv: vec2<f32>) -> vec4<f32> {
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
     let dims = vec2<i32>(textureDimensions(source_texture));
     let texel = clamp(vec2<i32>(floor(uv * vec2<f32>(dims))), vec2<i32>(0), dims - vec2<i32>(1));
-    return per_texel(textureLoad(source_texture, texel, 0), params.conversion);
+    return per_texel(textureLoad(source_texture, texel, 0), params.conversion, params.texel);
 }
 
 fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
@@ -82,7 +84,7 @@ fn blit_color(frag_coord: vec2<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
-    return after_filtering(blit_color(position.xy), params.conversion);
+    return after_filtering(blit_color(position.xy), params.conversion, params.texel);
 }
 
 // `texel_conversion.wgsl` follows, appended by `TextureBlitter::new`.

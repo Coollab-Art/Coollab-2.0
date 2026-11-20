@@ -1,7 +1,9 @@
 //! The pass making every input's declaration a contract the compiler
 //! satisfies: where what arrives at an input is not what it declares, it
 //! inserts an explicit conversion IrNode before it, one per producer and
-//! target, shared by every input needing it. An image arriving in an encoding
+//! target, shared by every input needing it. A single value of a subtype of
+//! the input's type (an integer into a number), which `connect` accepts, is
+//! converted to it (`convert_subtypes`). An image arriving in an encoding
 //! the input does not accept - a colour in another space, a direction mapped
 //! into 8 bits where floats are read - is converted to the input's best
 //! accepted one; one a pass reads above level 0 gets a mip chain built in
@@ -24,8 +26,8 @@ pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_to;
 use crate::data_graph::DataNode;
-use crate::ir::{IrGraph, IrNode, place_mip_chains};
-use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
+use crate::ir::{IrGraph, IrNode, output_spec, place_mip_chains};
+use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction, is_subtype_conversion};
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
     PendingConversion, add_conversion, pending_conversion_of, pending_conversion_to_leader,
@@ -37,9 +39,55 @@ use utils::{OptionExt, Result, internal_error};
 
 /// The pass the module's `//!` describes, on `graph`.
 pub(crate) fn insert_conversions(graph: &mut IrGraph) -> Result<()> {
+    convert_subtypes(graph)?;
     place_mip_chains(graph)?;
     convert_encodings(graph)?;
     convert_uniform_fields(graph)
+}
+
+/// Feeds each input wired a single value of a subtype of its own type,
+/// which `connect` accepts (`is_subtype_conversion`: an integer into a
+/// number), through the `OpConvert` of that subtype: one per producer and
+/// type, shared by every input needing it. The runtime then receives exactly
+/// what each op and call declares.
+fn convert_subtypes(graph: &mut IrGraph) -> Result<()> {
+    let mut to_convert = Vec::new();
+    for (consumer, node) in graph.nodes.iter().enumerate() {
+        for (pin_index, pin) in node.input_pins().iter().enumerate() {
+            let Some(from) = pin.from() else {
+                continue;
+            };
+            let produced = output_spec(&graph.nodes, from)?.data_type;
+            let expected = pin.data_type();
+            if is_subtype_conversion(&produced, &expected) {
+                let producer = OutputPin::new_typed(from, produced);
+                to_convert.push((consumer, pin_index, producer, expected));
+            }
+        }
+    }
+    let mut conversions: HashMap<(OutputPinAddress, DataType), OutputPin<TypedAtConstruction>> =
+        HashMap::new();
+    for (consumer, pin_index, producer, target) in to_convert {
+        let key = (producer.address, target.clone());
+        let converted = match conversions.get(&key) {
+            Some(converted) => converted.clone(),
+            None => {
+                let converted = convert_to(graph, producer, target)?;
+                conversions.insert(key, converted.clone());
+                converted
+            }
+        };
+        let node = graph
+            .nodes
+            .get_mut(consumer)
+            .internal_context("an IrNode index out of the graph")?;
+        let mut pins = node.input_pins_mut();
+        let pin = pins
+            .get_mut(pin_index)
+            .internal_context("an input pin out of its IrNode")?;
+        pin.connect_dyn(converted)?;
+    }
+    Ok(())
 }
 
 /// The encoding half of [`insert_conversions`].

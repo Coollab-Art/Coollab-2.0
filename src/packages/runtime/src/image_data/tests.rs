@@ -447,6 +447,78 @@ fn removing_alpha_composites_over_black_by_default() {
     );
 }
 
+/// Over a white backdrop, a transparent pixel shows white, whatever colour
+/// its alpha hid; an opaque one shows itself.
+#[test]
+fn compositing_over_a_backdrop_shows_it_where_alpha_leaves_room() {
+    let white = AlphaRemoval::CompositeOver(slots::Backdrop {
+        red: 1.,
+        green: 1.,
+        blue: 1.,
+    });
+    let [hidden_red, black] = without_alpha(red_hidden_beside_black(), white);
+    assert_eq!(hidden_red, [255, 255, 255, 255]);
+    assert_eq!(black, [0, 0, 0, 255]);
+}
+
+/// The two pixels of an HDR image of linear `levels`, read as `kind`
+/// into 8-bit sRGB.
+fn read_hdr(levels: [f32; 2], kind: slots::KindConversion) -> [[u8; 4]; 2] {
+    let runtime = Runtime::new_headless().unwrap();
+    let store = CacheStore::default();
+    let pixels: Vec<f32> = levels
+        .iter()
+        .flat_map(|&level| [level, level, level, 1.])
+        .collect();
+    let hdr = ImageData::from_cpu(
+        Key::of(&1u8),
+        CpuImage(Arc::new(image::DynamicImage::ImageRgba32F(
+            image::Rgba32FImage::from_vec(2, 1, pixels).unwrap(),
+        ))),
+        Encoding::Color {
+            width: FloatWidth::F32,
+            space: ColorSpace::LinearSrgb,
+            alpha: AlphaEncoding::Straight,
+        },
+    );
+    let mut read = [[0; 4]; 2];
+    in_frame(&runtime, &store, 1, |ctx| {
+        let reading = TexelReading::new(Some(&kind), None, hdr.encoding()).unwrap();
+        let sdr = hdr
+            .read_as(
+                &Encoding::SRGB_U8_STRAIGHT,
+                AlphaRemoval::default(),
+                reading,
+                None,
+                Key::of(&2u8),
+                ctx,
+            )
+            .unwrap();
+        let cpu = sdr.to_cpu_image_rgba8(ctx).unwrap();
+        read = [cpu.get_pixel(0, 0).0, cpu.get_pixel(1, 0).0];
+    });
+    read
+}
+
+/// Tonemapped, an HDR highlight of 4 keeps a little room under white (ACES
+/// fitted: linear 0.909, sRGB 244) where a clamp burns it out, and a mid
+/// grey darkens.
+#[test]
+fn an_hdr_image_is_tonemapped_per_pixel() {
+    use slots::{ColorToSdrColor, KindConversion};
+    let [highlight, grey] = read_hdr(
+        [4., 0.18],
+        KindConversion::ColorToSdrColor(ColorToSdrColor::Tonemap),
+    );
+    assert!(highlight[0].abs_diff(244) <= 2, "{highlight:?}");
+    assert!(grey[0] < 118, "darker than an untouched 0.18: {grey:?}");
+    let [clamped, _] = read_hdr(
+        [4., 0.18],
+        KindConversion::ColorToSdrColor(ColorToSdrColor::Clamp),
+    );
+    assert_eq!(clamped, [255, 255, 255, 255]);
+}
+
 /// Dropping a straight alpha keeps the colour where alpha was 0.
 #[test]
 fn dropping_alpha_keeps_the_straight_colour() {

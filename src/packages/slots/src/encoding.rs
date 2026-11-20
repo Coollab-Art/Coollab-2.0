@@ -206,29 +206,93 @@ impl AlphaEncoding {
 }
 
 /// How a colour with alpha loses it, for a reader of colours without
-/// (`AlphaEncoding::Opaque`). Either way its alpha becomes 1.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+/// (`AlphaEncoding::Opaque`), or on a wire into one (a `Conversion`'s alpha
+/// step). Either way its alpha becomes 1.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum AlphaRemoval {
-    /// What it shows over black: its light times its alpha, multiplied in
-    /// linear light, as a colour is filtered. Transparent pixels turn black,
-    /// as an opaque window shows them.
-    #[default]
-    CompositeOverBlack,
+    /// What it shows over an opaque backdrop: its light times its alpha,
+    /// plus the backdrop's times the rest, mixed in linear light as a colour
+    /// is filtered. Over black by default: transparent pixels turn black, as
+    /// an opaque window shows them.
+    CompositeOver(Backdrop),
     /// Its straight colour, as it is even where alpha is 0: for a reader that
     /// says its alpha means nothing (a glTF material in OPAQUE mode).
     Drop,
+}
+
+impl Default for AlphaRemoval {
+    fn default() -> Self {
+        AlphaRemoval::CompositeOver(Backdrop::BLACK)
+    }
+}
+
+/// The opaque colour a colour is composited over, as a picker shows it: in
+/// sRGB (`ColorValue::ENCODING`'s space). Compared and hashed by its bits,
+/// as a `Domain`'s bounds are.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Backdrop {
+    pub red: f32,
+    pub green: f32,
+    pub blue: f32,
+}
+
+impl Backdrop {
+    pub const BLACK: Backdrop = Backdrop {
+        red: 0.,
+        green: 0.,
+        blue: 0.,
+    };
+
+    pub fn in_linear_light(self) -> [f32; 3] {
+        self.channels()
+            .map(|channel| ColorSpace::Srgb.channel_to_linear(channel))
+    }
+
+    fn channels(self) -> [f32; 3] {
+        [self.red, self.green, self.blue]
+    }
+}
+
+impl PartialEq for Backdrop {
+    fn eq(&self, other: &Self) -> bool {
+        self.channels().map(f32::to_bits) == other.channels().map(f32::to_bits)
+    }
+}
+
+impl Eq for Backdrop {}
+
+impl std::hash::Hash for Backdrop {
+    fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
+        self.channels().map(f32::to_bits).hash(hasher);
+    }
 }
 
 impl AlphaRemoval {
     /// `color`, straight in `space`, without its alpha: its alpha is 1.
     pub fn removed_from(self, [red, green, blue, alpha]: [f32; 4], space: ColorSpace) -> [f32; 4] {
         match self {
-            AlphaRemoval::CompositeOverBlack => {
-                let composited =
-                    |channel| space.channel_from_linear(space.channel_to_linear(channel) * alpha);
-                [composited(red), composited(green), composited(blue), 1.]
+            AlphaRemoval::CompositeOver(backdrop) => {
+                let [behind_red, behind_green, behind_blue] = backdrop.in_linear_light();
+                let composited = |channel, behind: f32| {
+                    space.channel_from_linear(
+                        space.channel_to_linear(channel) * alpha + behind * (1. - alpha),
+                    )
+                };
+                [
+                    composited(red, behind_red),
+                    composited(green, behind_green),
+                    composited(blue, behind_blue),
+                    1.,
+                ]
             }
             AlphaRemoval::Drop => [red, green, blue, 1.],
+        }
+    }
+
+    pub fn composites(self) -> bool {
+        match self {
+            AlphaRemoval::CompositeOver(_) => true,
+            AlphaRemoval::Drop => false,
         }
     }
 }
@@ -705,6 +769,26 @@ mod tests {
         assert_eq!(
             AlphaRemoval::Drop.removed_from(half_red, ColorSpace::Srgb),
             [1., 0.5, 0., 1.]
+        );
+    }
+
+    /// Over a white backdrop, transparent black shows white and opaque red
+    /// stays red: the backdrop fills what alpha leaves.
+    #[test]
+    fn compositing_over_a_backdrop_fills_what_alpha_leaves() {
+        let white = AlphaRemoval::CompositeOver(Backdrop {
+            red: 1.,
+            green: 1.,
+            blue: 1.,
+        });
+        let shown = white.removed_from([0., 0., 0., 0.], ColorSpace::Srgb);
+        assert!(
+            shown.iter().all(|channel| (channel - 1.).abs() < 1e-6),
+            "{shown:?}"
+        );
+        assert_eq!(
+            white.removed_from([1., 0., 0., 1.], ColorSpace::LinearSrgb),
+            [1., 0., 0., 1.]
         );
     }
 

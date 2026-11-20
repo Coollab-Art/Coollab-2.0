@@ -115,6 +115,11 @@ impl Domain {
         }
     }
 
+    /// Whether both its ends are bounds.
+    pub fn is_bounded(&self) -> bool {
+        !matches!(self.min, Bound::Unbounded) && !matches!(self.max, Bound::Unbounded)
+    }
+
     /// Every value of `other` is in `self`.
     pub fn contains(&self, other: &Domain) -> bool {
         lower_contains(self.min, other.min)

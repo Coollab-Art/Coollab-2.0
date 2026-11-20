@@ -90,7 +90,6 @@ pub enum Operation {
     ImageSizeFromComponents(OpImageSizeFromComponents),
     ColumnsToImage(OpColumnsToImage),
     Convert(OpConvert),
-    ConvertFloatToInt(OpConvertFloatToInt),
     Switcher(OpSwitcher),
     OrbitCamera(OpOrbitCamera),
     AudioInput(OpAudioInput),
@@ -161,7 +160,6 @@ macro_rules! for_each_operation {
             Operation::ImageSizeFromComponents($op) => $body,
             Operation::ColumnsToImage($op) => $body,
             Operation::Convert($op) => $body,
-            Operation::ConvertFloatToInt($op) => $body,
             Operation::Switcher($op) => $body,
             Operation::OrbitCamera($op) => $body,
             Operation::AudioInput($op) => $body,
@@ -231,7 +229,6 @@ impl Operation {
             Operation::PairRows(op) => RunsAs::Inline(op),
             Operation::ForEachRow(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
-            Operation::ConvertFloatToInt(op) => RunsAs::Inline(op),
             Operation::Switcher(op) => RunsAs::Inline(op),
             Operation::OrbitCamera(op) => RunsAs::Inline(op),
             Operation::AudioInput(op) => RunsAs::Inline(op),
@@ -332,7 +329,6 @@ impl Operation {
             | Operation::SplitImageSize(_)
             | Operation::ImageSizeFromComponents(_)
             | Operation::Convert(_)
-            | Operation::ConvertFloatToInt(_)
             | Operation::Switcher(_)
             | Operation::OrbitCamera(_)
             | Operation::AudioInput(_)

@@ -41,8 +41,8 @@ pub use crate::operations::text::{
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    Comparison, OpCompareNumbers, OpConvert, OpConvertFloatToInt, OpImageSizeFromComponents,
-    OpMathExpression, OpOrbitCamera, OpSplitImageSize, RoundingMode, convert_value, is_convertible,
+    Comparison, OpCompareNumbers, OpConvert, OpImageSizeFromComponents, OpMathExpression,
+    OpOrbitCamera, OpSplitImageSize, aces_fitted, canonical_kind_conversion, is_convertible,
 };
 pub use runtime_derive::{EnumDataType, InputPins};
 pub use std::path::PathBuf;

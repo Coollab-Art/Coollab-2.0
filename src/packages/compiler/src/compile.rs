@@ -116,7 +116,7 @@ fn fitted_and_encoded(
     fitted.label = Some("Fit to the render size".into());
     fitted.image.connect(image);
     fitted.target.connect(output_encoding);
-    Ok(graph.add_node(fitted))
+    graph.add_node(fitted).try_typed::<DtyImage>()
 }
 
 /// The expand phase alone: `node` into a fresh `IrGraph`, its outputs wired

@@ -1229,7 +1229,7 @@ fn linear_light() -> Accepts {
 /// `linear_light` without alpha, a colour with alpha composited over black:
 /// what the IBL maps and the albedo are read as.
 fn linear_light_without_alpha() -> Accepts {
-    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::CompositeOverBlack)
+    linear_light_stored(AlphaEncoding::Opaque, AlphaRemoval::default())
 }
 
 /// `linear_light` without alpha, a colour with alpha keeping its straight

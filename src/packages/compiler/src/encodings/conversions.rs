@@ -38,11 +38,16 @@ pub(super) fn add_conversion(
     let target = graph.add_atomic(DtnConstant::new(ImageEncodingValue(
         pending.conversion.target,
     )));
+    let image_type = image.data_type();
     let mut conversion = DtnConvertImage::new();
     conversion.image.connect_dyn(image)?;
     conversion.target.connect(target);
     conversion.also_accepted = pending.conversion.also_accepted.clone();
     conversion.alpha_removal = pending.conversion.alpha_removal;
+    // An encoding conversion keeps the type of what it converts.
+    if let Some(simple) = image_type.as_slot().and_then(SlotType::as_simple) {
+        conversion.output_type = simple.clone();
+    }
     Ok(graph.add_atomic(conversion).into_output_pin())
 }
 
@@ -160,7 +165,8 @@ pub(super) fn leaf_conversion(
             ))
         }
         // TODO(Color) a value without alpha of its own, or a wire policy
-        // (`Policy::DropAlpha`), would carry the drop to the uniform's write.
+        // (an `OpConvert` whose alpha step is `AlphaRemoval::Drop`), would
+        // carry the drop to the uniform's write.
         EncodingConversion::To(_) if accepts.alpha_removal() == AlphaRemoval::Drop => Err(
             unsupported_error!("dropping the alpha of a colour value at the input `{name}`"),
         ),

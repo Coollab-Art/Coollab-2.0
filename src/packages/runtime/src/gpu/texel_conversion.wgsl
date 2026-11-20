@@ -1,21 +1,41 @@
 // `TexelSteps`' flags, applied in the order `converted` lists them: their
 // constants (`UNPREMULTIPLY`, ...) are written before this file by
-// `texel_conversion_wgsl`, from the Rust that sets them. `TexelConversion::flags`
-// puts the steps done to each texel in the low sixteen bits, those done after
-// filtering in the next sixteen.
+// `texel_conversion_wgsl`, from the Rust that sets them, as are
+// `TexelReading`'s (`READ_GREY`, ...). `TexelConversion::flags` puts the steps
+// done to each texel in the low sixteen bits, those done after filtering in
+// the next sixteen. Only the value filtered is read (`read`).
 
-fn per_texel(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
-    return converted(texel, conversion & 65535u);
+// `TexelConversion::params`: the backdrop a colour is composited over, in
+// linear light, and what a filtered texel is read with.
+struct TexelParams {
+    backdrop: vec4<f32>,
+    // `READ_KIND_AFFINE`'s scale and offset.
+    kind: vec4<f32>,
+    // `FIT_CLAMP`'s bounds, `FIT_WRAP`'s start and (z) period, or
+    // `FIT_AFFINE`'s (z) scale and (w) offset.
+    fit: vec4<f32>,
+    reading: u32,
 }
 
-fn after_filtering(texel: vec4<f32>, conversion: u32) -> vec4<f32> {
-    return converted(texel, conversion >> 16u);
+// What a conversion with nothing to composite and nothing to read uses: a
+// mip level's.
+const NO_TEXEL_PARAMS: TexelParams = TexelParams(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), 0u);
+
+fn per_texel(texel: vec4<f32>, conversion: u32, params: TexelParams) -> vec4<f32> {
+    return converted(texel, conversion & 65535u, params, false);
 }
 
-fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
+fn after_filtering(texel: vec4<f32>, conversion: u32, params: TexelParams) -> vec4<f32> {
+    return converted(texel, conversion >> 16u, params, true);
+}
+
+fn converted(texel_in: vec4<f32>, steps: u32, params: TexelParams, reads: bool) -> vec4<f32> {
     var texel = texel_in;
     if ((steps & UNPREMULTIPLY) != 0u) {
         texel = vec4<f32>(texel.rgb / max(texel.a, 1e-6), texel.a);
+    }
+    if ((steps & COMPOSITE) != 0u) {
+        texel = vec4<f32>(texel.rgb + params.backdrop.rgb * (1.0 - texel.a), texel.a);
     }
     if ((steps & MAKE_OPAQUE) != 0u) {
         texel = vec4<f32>(texel.rgb, 1.0);
@@ -30,6 +50,9 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
         // A zero vector - a target cleared where nothing was drawn - stays zero.
         texel = vec4<f32>(texel.xyz / max(length(texel.xyz), 1e-20), texel.w);
     }
+    if (reads) {
+        texel = vec4<f32>(read(texel.rgb, params), texel.a);
+    }
     if ((steps & ENCODE_SRGB) != 0u) {
         texel = vec4<f32>(linear_to_srgb(texel.r), linear_to_srgb(texel.g), linear_to_srgb(texel.b), texel.a);
     }
@@ -40,6 +63,72 @@ fn converted(texel_in: vec4<f32>, steps: u32) -> vec4<f32> {
         texel = vec4<f32>(texel.rgb * texel.a, texel.a);
     }
     return texel;
+}
+
+// `TexelReading`'s steps, in linear straight light: a kind conversion, then a
+// domain fit. A number is the red channel, written to all three.
+fn read(rgb_in: vec3<f32>, params: TexelParams) -> vec3<f32> {
+    var rgb = rgb_in;
+    let steps = params.reading;
+    if ((steps & READ_GREY) != 0u) {
+        rgb = vec3<f32>(rgb.r);
+    }
+    if ((steps & READ_LUMINANCE) != 0u) {
+        rgb = vec3<f32>(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)));
+    }
+    if ((steps & READ_AVERAGE) != 0u) {
+        rgb = vec3<f32>((rgb.r + rgb.g + rgb.b) / 3.0);
+    }
+    if ((steps & READ_CLAMP_UNIT) != 0u) {
+        rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    if ((steps & READ_TONEMAP) != 0u) {
+        rgb = aces_fitted(rgb);
+    }
+    if ((steps & READ_KIND_AFFINE) != 0u) {
+        rgb = rgb * params.kind.x + params.kind.y;
+    }
+    if ((steps & READ_ROUND) != 0u) {
+        rgb = round(rgb);
+    }
+    if ((steps & READ_FLOOR) != 0u) {
+        rgb = floor(rgb);
+    }
+    if ((steps & READ_CEIL) != 0u) {
+        rgb = ceil(rgb);
+    }
+    if ((steps & FIT_CLAMP) != 0u) {
+        rgb = clamp(rgb, vec3<f32>(params.fit.x), vec3<f32>(params.fit.y));
+    }
+    if ((steps & FIT_WRAP) != 0u) {
+        let start = params.fit.x;
+        let period = params.fit.z;
+        rgb = start + (rgb - start) - period * floor((rgb - start) / period);
+    }
+    if ((steps & FIT_AFFINE) != 0u) {
+        rgb = rgb * params.fit.z + params.fit.w;
+    }
+    return rgb;
+}
+
+// ACES fitted (Stephen Hill's fit of the RRT and ODT), linear light to linear
+// light in [0, 1]: the same as `aces_fitted` in `op_convert.rs`.
+fn aces_fitted(color: vec3<f32>) -> vec3<f32> {
+    // Rows, as the Rust writes them: `transpose` makes them columns.
+    let input = transpose(mat3x3<f32>(
+        vec3<f32>(0.59719, 0.35458, 0.04823),
+        vec3<f32>(0.07600, 0.90834, 0.01566),
+        vec3<f32>(0.02840, 0.13383, 0.83777),
+    ));
+    let output = transpose(mat3x3<f32>(
+        vec3<f32>(1.60475, -0.53108, -0.07367),
+        vec3<f32>(-0.10208, 1.10813, -0.00605),
+        vec3<f32>(-0.00327, -0.07276, 1.07602),
+    ));
+    let v = input * color;
+    let a = v * (v + 0.0245786) - 0.000090537;
+    let b = v * (0.983729 * v + 0.432951) + 0.238081;
+    return clamp(output * (a / b), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 fn srgb_to_linear(channel: f32) -> f32 {
