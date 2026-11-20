@@ -9,7 +9,7 @@ use crate::{
 };
 use compiler::data_graph::DataGraph;
 use compiler::image::flat_color_image;
-use compiler::ir::{DtnForEachRow, DtnStoredReadDyn};
+use compiler::ir::{DtnConstant, DtnForEachRow, DtnStoredReadDyn};
 use compiler::pin::{IntoOutputPin, OutputPin, OutputPins, TypedAtConstruction};
 use compiler::{BoundFunction, BoundSlots, convert_implicitly};
 use runtime::EntryDeclaration;
@@ -213,9 +213,16 @@ fn place_scene(
         wire.producer.data_type().as_slot().cloned()
     })?;
     let bound = bound_slots_of(scenes, scene_call, interface, &placement)?;
-    let (mut node, mut warnings) =
-        scene.place(&ui_node.instance_label, &bound, ui_node.update_rate)?;
+    let (mut node, mut warnings) = scene.place(
+        &ui_node.instance_label,
+        &bound,
+        ui_node.update_rate.update_rate(),
+    )?;
     node.placed_by = Some(ui_node.id);
+    if let Some(rate) = ui_node.update_rate.rate() {
+        let rate = graph.add_node(DtnConstant::new(rate.clone()));
+        node.rate_pin()?.connect(rate);
+    }
 
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node

@@ -2,14 +2,17 @@ use super::*;
 use crate::data_graph::DataGraph;
 use crate::data_graph::ErasedDataNode;
 use crate::image::{flat_color_image, flat_color_initial};
+use crate::ir::UpdateRate;
 use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction};
 use crate::test_utils::{codegen_blocking, codegen_with_warnings, compile_blocking};
 use runtime::NodeId;
-use runtime::operations::UpdateRate;
+use runtime::operations::CallRate;
 use runtime::operations::wgpu;
 use runtime::{EntryDeclaration, SceneId, ValueKey};
 use slots::SlotPath;
-use slots::prelude::{ColorValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value};
+use slots::prelude::{
+    ColorValue, FrequencyValue, IntegerValue, NumberValue, PathValue, TimePointValue, Value,
+};
 use slots::{
     Accepts, BoundTypes, Bundle, BundleContract, Encoding, FloatWidth, InheritedRole, InputSlot,
     InputSlotContract, IntWidth, Interface, Member, OutputSlot, OutputSlotContract, Produces,
@@ -1645,6 +1648,47 @@ fn a_call_disagreeing_with_its_module_is_refused() {
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
     assert!(codegen_blocking(&graph).is_err());
+}
+
+/// A call at a rate of its own reads its rate from its pin, which must be
+/// wired, and the parts of the clock its rate reads from the graph holding
+/// it, which forwards them.
+#[test]
+fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
+    let (scene, interface) = red_scene();
+    let codegen_call = |update_rate: UpdateRate, wire_the_rate: bool| {
+        let mut graph = DataGraph::new();
+        let mut call = DtnCall::new(
+            "red",
+            &interface,
+            &BoundTypes::default(),
+            scene.clone(),
+            update_rate,
+        )
+        .unwrap();
+        if wire_the_rate {
+            let rate = graph.add_node(DtnConstant::new(FrequencyValue(240.0)));
+            call.rate_pin().unwrap().connect(rate);
+        }
+        let call = graph.add_node(call);
+        graph.set_output(call.output_pin().unwrap());
+        let module = compile_blocking(Box::new(graph))?;
+        let rate = module
+            .entry_function()
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                Operation::Call(call) => Some(call.rate.clone()),
+                _ => None,
+            })
+            .expect("expected a Call operation");
+        Ok::<_, Error>(rate)
+    };
+    let at_least = codegen_call(UpdateRate::AtLeast, true);
+    assert!(matches!(at_least, Ok(CallRate::AtLeast(_))), "{at_least:?}");
+    let fixed = codegen_call(UpdateRate::FIXED, true);
+    assert!(matches!(fixed, Ok(CallRate::Fixed(_))), "{fixed:?}");
+    assert!(codegen_call(UpdateRate::AtLeast, false).is_err());
 }
 
 /// An image carries its encoding: a callee returning a display colour image

@@ -107,10 +107,10 @@ pub(super) enum PullScope {
     /// The outputs and the sinks, the state stepped once.
     Step,
     /// The step half alone (`FunctionAnalysis::reachable_in_tick`), the
-    /// state stepped once: a tick of a fixed-rate call.
+    /// state stepped once: a tick of a call at a rate of its own.
     Tick,
-    /// The outputs alone, the state untouched: a render, or a fixed-rate
-    /// call's output half, its ticks run.
+    /// The outputs alone, the state untouched: a render, or the output half
+    /// of a call at a rate of its own, its ticks run.
     Render,
 }
 

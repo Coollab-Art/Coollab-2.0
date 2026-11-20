@@ -5,8 +5,8 @@ use crate::Result;
 use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::image::flat_color_image;
+use compiler::ir::UpdateRate;
 use compiler::ir::*;
-use runtime::operations::UpdateRate;
 use slots::prelude::*;
 use slots::{
     BoundTypes, Bundle, BundleContract, Encoding, InheritedRole, InputSlot, Interface, OutputSlot,

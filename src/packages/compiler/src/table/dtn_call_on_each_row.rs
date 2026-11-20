@@ -1,9 +1,9 @@
 use super::TABLE;
 use crate::BoundFunction;
 use crate::data_graph::{DataNode, TypedDataNode};
+use crate::ir::UpdateRate;
 use crate::ir::{DtnCall, DtnForEachRow, IrGraph};
 use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
-use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use slots::{BoundTypes, MemberPath, Produces, SlotId, Table};
 use utils::{Result, ResultExt};

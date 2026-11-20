@@ -4,7 +4,8 @@
 use super::*;
 use crate::Clock;
 use crate::NodeId;
-use crate::operations::{FixedRate, TickRate};
+use crate::operations::{CallRate, FixedRate};
+use slots::prelude::FrequencyValue;
 use slots::{ClockRole, SlotType};
 use std::time::Duration;
 
@@ -21,6 +22,7 @@ fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
         name: None,
     };
     let mut pool = Pool::default();
+    let rate = constant(&mut pool, Value::Frequency(FrequencyValue(10.0)));
     let entry = Function {
         parameters: BTreeMap::from([
             (0, clock_parameter(ClockRole::CurrentTime)),
@@ -32,8 +34,9 @@ fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Module> {
                 function: scene,
                 arguments: vec![],
                 placed_by: Some(NodeId::new(0, 1)),
-                fixed_rate: Some(FixedRate {
-                    rate: TickRate::new(Duration::from_millis(100), None).unwrap(),
+                rate: CallRate::Fixed(FixedRate {
+                    rate: InputPin::new(rate),
+                    max_ticks_per_frame: None,
                     current_time: InputPin::new(Operand::Parameter(0)),
                     time_jump: InputPin::new(Operand::Parameter(1)),
                 }),

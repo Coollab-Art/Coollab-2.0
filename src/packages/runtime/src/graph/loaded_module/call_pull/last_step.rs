@@ -43,9 +43,9 @@ impl CallPull<'_> {
         if self.store_access == StoreAccess::WarmUp {
             return false;
         }
-        // TODO(Runtime) a half settles nothing, so a fixed-rate call's callee
-        // is decided - every op keyed - every pull, even when nothing moved:
-        // settle each half on its own if it ever costs.
+        // TODO(Runtime) a half settles nothing, so the callee of a call at a
+        // rate of its own is decided - every op keyed - every pull, even when
+        // nothing moved: settle each half on its own if it ever costs.
         if !self.is_whole() {
             return false;
         }
@@ -156,8 +156,9 @@ impl CallPull<'_> {
         }
     }
 
-    /// It pulls the whole call as its store access does: not one of a
-    /// fixed-rate call's halves - a tick, or its output in a step.
+    /// It pulls the whole call as its store access does: not one of the
+    /// halves of a call at a rate of its own - a tick, or its output in a
+    /// step.
     fn is_whole(&self) -> bool {
         matches!(
             (self.scope, self.store_access),

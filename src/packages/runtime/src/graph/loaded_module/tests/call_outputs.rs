@@ -35,7 +35,7 @@ fn reading_outputs(read: &[usize]) -> Arc<Module> {
             function: scene,
             arguments: Vec::new(),
             placed_by: None,
-            fixed_rate: None,
+            rate: CallRate::EveryFrame,
         })],
         outputs: read
             .iter()

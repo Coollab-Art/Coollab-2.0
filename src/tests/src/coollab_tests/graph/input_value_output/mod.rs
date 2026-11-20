@@ -9,6 +9,7 @@
 use crate::Result;
 use crate::coollab_tests::Project;
 use crate::test_definition::Authored;
+use coollab_formats::ui_graph::UiUpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
@@ -16,7 +17,6 @@ use coollab_formats::{
 };
 use coollab_scenes::FormatSource;
 use runtime::NodeId;
-use runtime::operations::UpdateRate;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, NumberValue, Value};
 use slots::{EditingSpec, SimpleType, SlotId, SlotPath, SlotType, TypeKind};
@@ -108,7 +108,7 @@ fn ui_node(label: &str, kind: UiNodeKind) -> UiNode {
         instance_label: label.to_owned(),
         id: NodeId::new(0, utils::stable_hash(label)),
         kind,
-        update_rate: UpdateRate::EveryFrame,
+        update_rate: UiUpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
     }
 }

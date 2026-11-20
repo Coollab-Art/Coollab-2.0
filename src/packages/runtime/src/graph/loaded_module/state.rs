@@ -177,8 +177,8 @@ pub(crate) struct SimulationState {
     /// finds its past as it left it (`251-Fixed-Rate Calls.md`).
     pub(super) call_steps: HashMap<CallPath, CallSteps>,
     /// The step a call pulled now steps in: the simulation's, or a tick of a
-    /// fixed-rate call within it. A call counts one step per generation
-    /// (`count_step`).
+    /// call at a rate of its own within it. A call counts one step per
+    /// generation (`count_step`).
     pub(super) step_generation: u64,
     /// Hands each generation a fresh id.
     pub(super) generations_begun: u64,
@@ -266,8 +266,8 @@ impl SimulationState {
         }
     }
 
-    /// Enters a tick of a fixed-rate call, in which what it pulls steps
-    /// again: the generation to exit it to (`exit_tick`).
+    /// Enters a tick of a call at a rate of its own, in which what it pulls
+    /// steps again: the generation to exit it to (`exit_tick`).
     pub(super) fn enter_tick(&mut self) -> u64 {
         let tick = self.begin_generation();
         std::mem::replace(&mut self.step_generation, tick)
@@ -290,6 +290,25 @@ impl SimulationState {
 
     pub(crate) fn set_tick_schedule(&mut self, path: CallPath, schedule: TickSchedule) {
         self.call_steps.entry(path).or_default().tick_schedule = Some(schedule);
+    }
+
+    /// The index of the first substep the call at `path`, stepped every
+    /// frame in substeps, runs now: `None` when the current generation
+    /// already ran them, a step finishing one that was pending being the
+    /// same step.
+    pub(crate) fn substeps_to_run(&self, path: &CallPath) -> Option<i64> {
+        let Some(steps) = self.call_steps.get(path) else {
+            return Some(0);
+        };
+        (steps.substepped_in != Some(self.step_generation)).then_some(steps.next_substep_index)
+    }
+
+    /// The call at `path` ran `count` substeps in the current generation.
+    pub(crate) fn ran_substeps(&mut self, path: CallPath, count: i64) {
+        let generation = self.step_generation;
+        let steps = self.call_steps.entry(path).or_default();
+        steps.next_substep_index += count;
+        steps.substepped_in = Some(generation);
     }
 
     /// How many steps the call at `path` ran, the current one included.
@@ -361,6 +380,11 @@ pub(crate) struct CallSteps {
     pub counted_in: Option<u64>,
     /// When it ticks next, stepped at a fixed rate (`FixedRate`).
     pub tick_schedule: Option<TickSchedule>,
+    /// The index of its next substep, stepped every frame in substeps
+    /// (`Substeps`).
+    pub next_substep_index: i64,
+    /// The generation that ran its last substeps.
+    pub substepped_in: Option<u64>,
 }
 
 /// The simulation's state as a pull reaches it: a step changes it, a render

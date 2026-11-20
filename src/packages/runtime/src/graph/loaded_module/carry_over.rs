@@ -27,7 +27,8 @@ impl SimulationState {
         }
         let mut resolver = CallPathResolver::new(previous_module, module);
         // A call's steps, where the call still is: its states' pasts are
-        // counted in them, and a fixed-rate one's ticks scheduled with them.
+        // counted in them, and the ticks of one at a rate of its own
+        // scheduled or counted with them.
         for (path, steps) in &previous.call_steps {
             if resolver.resolve(path)?.is_some() {
                 self.call_steps.insert(path.clone(), *steps);

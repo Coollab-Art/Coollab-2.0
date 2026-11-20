@@ -10,10 +10,10 @@ A semantic, or role, per pin: what a pin means beyond its data type ([[Time]], [
 - A scene's interface - computed, never stored - and scene kinds beyond graphs: layers, timelines, switcher cards that are graph scenes ([[Scene]], `211-Scenes and Library Copies.md`).
 - The [[Image Switcher (Launchpad Node)]] back in the editor and the library (`224-Scenes as Called Functions.md`): its selection and its per-scene clocks become arguments of its calls, which removes the state it keeps of its own (`HACK(Switcher)`, `222-Flat Module.md`). Its "+" menu ([[Editor]]), whether `DtnSwitcher` splits into a data-level node and an atomic ([[Compiler]]), and the scene calls it puts in gated bodies (`231-Callees Compiled by the Compiler.md`) come with it. It is the first node needing structural state authored, which should not become another `UiNodeKind` variant ([[Node Identity]]).
 - What a `Source` is, and the key system finished without special cases: a state read as a `State` source, audio as a `Stepped` one, the switcher's state gone ([[Runtime]]).
-- A node's update rate set in the editor: the node's inspector and a document field, which `UiNode::update_rate` waits for (`TODO(Time)` in `apps/editor/src/document/translation.rs`); a badge ("1 Hz") on a node whose scene steps slower than the preview.
+- A node's update rate set in the editor (every frame, at least R Hz, or fixed, and the rate itself, a value of the call rather than the constant `UiUpdateRate` carries): the node's inspector and a document field, which `UiNode::update_rate` waits for (`TODO(Time)` in `apps/editor/src/document/translation.rs`); a badge ("1 Hz") on a node whose scene steps slower than the preview.
 - Retime: a node turning a clock into a clock, accumulating `frame_delta x speed`.
 - Interpolation helpers: a node lerping a scene's last two states by `tick_progress`; reading the role is enough to build it by hand meanwhile.
-- The live tick cap's default (4 per frame, `UpdateRate::fixed_at`) is a guess until measured.
+- The live tick cap's default (4 per frame, `UpdateRate::FIXED`) is a guess until measured.
 
 ## What the runtime guarantees it (`243-Planned Calls.md`)
 

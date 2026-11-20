@@ -305,8 +305,8 @@ impl<'a> CallPull<'a> {
         let (plan, warnings) = {
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
-                // A fixed-rate call's output half renders: its plans change
-                // nothing.
+                // The output half of a call at a rate of its own renders:
+                // its plans change nothing.
                 state: match self.scope {
                     PullScope::Step | PullScope::Tick => state.reborrow(),
                     PullScope::Render => StateAccess::Render(state.read()),

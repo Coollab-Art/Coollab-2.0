@@ -230,12 +230,12 @@ mod tests {
     use super::*;
     use crate::Callee;
     use crate::data_graph::DataGraph;
+    use crate::ir::UpdateRate;
     use crate::ir::{DtnBundle, DtnBundleMember};
     use crate::ir::{DtnCall, DtnConstant, DtnParameterDyn, DtnResizeImage, DtnUninitializedImage};
     use crate::pin::{InputPinView, IntoOutputPin};
     use crate::test_utils::codegen_blocking;
     use runtime::NodeId;
-    use runtime::operations::UpdateRate;
     use runtime::operations::prelude::Operand;
     use runtime::operations::prelude::{
         DataType, DtyImage, InterpolationFilter, Operation, ResizePlacement,

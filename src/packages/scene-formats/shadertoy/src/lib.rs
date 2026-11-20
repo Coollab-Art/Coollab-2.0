@@ -3,7 +3,7 @@
 
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode, TypedDataNode};
 use compiler::image::rendered_image_slot;
-use compiler::ir::{DtnCall, DtnConstant, IrGraph};
+use compiler::ir::{DtnCall, DtnConstant, IrGraph, UpdateRate};
 use compiler::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use compiler::{
     BuiltinUniform, Callee, GlslUniformBlock, RoleProducers, builtin_roles_read,
@@ -11,7 +11,6 @@ use compiler::{
 };
 use runtime::encoding_of_format;
 use runtime::operations::{
-    UpdateRate,
     prelude::{DataType, DtyImage, DtyImageSize},
     wgpu,
 };

@@ -482,9 +482,9 @@ mod test_scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use compiler::ir::UpdateRate;
     use compiler::ir::{DtnConstant, DtnConstantDyn};
     use compiler::table::DtnLoadCsv;
-    use runtime::operations::UpdateRate;
     use scene_format::{CallableScene, SceneHashes, SceneId};
     use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{Member, SlotType};

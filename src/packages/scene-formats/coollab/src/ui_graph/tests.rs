@@ -139,7 +139,7 @@ fn ui_node_of(kind: UiNodeKind, instance_label: &str) -> UiNode {
         instance_label: instance_label.into(),
         id: NodeId::new(0, utils::stable_hash(instance_label)),
         kind,
-        update_rate: UpdateRate::EveryFrame,
+        update_rate: UiUpdateRate::EveryFrame,
         split_inputs: BTreeSet::new(),
     }
 }
@@ -1425,8 +1425,7 @@ mod scenes_of_numbers {
             GRAPH_UI_NODE_PIN, GraphScene, InheritedInputDeclaration, InputDeclaration,
             OutputDeclaration, ValueDeclaration, graph_interface,
         };
-        use runtime::operations::TickRate;
-        use slots::prelude::{NumberValue, Value};
+        use slots::prelude::{FrequencyValue, NumberValue, Value};
         use slots::{BoundTypes, ClockRole, EditingSpec, InheritedRole, ValueRange};
 
         const CHILD_ID: SceneId = SceneId::from_raw(30);
@@ -1732,7 +1731,17 @@ mod scenes_of_numbers {
             };
             let at_fixed_rate = || {
                 let mut node = ui_node(GENERATOR_ID, "generator");
-                node.update_rate = UpdateRate::Fixed(TickRate::at(10.0).unwrap());
+                node.update_rate = UiUpdateRate::Fixed {
+                    rate: FrequencyValue(10.0),
+                    max_ticks_per_frame: None,
+                };
+                node
+            };
+            let at_least_at_a_rate = || {
+                let mut node = ui_node(GENERATOR_ID, "generator");
+                node.update_rate = UiUpdateRate::AtLeast {
+                    min_rate: FrequencyValue(240.0),
+                };
                 node
             };
             let time = InheritedRole::Clock(ClockRole::CurrentTime);
@@ -1755,6 +1764,18 @@ mod scenes_of_numbers {
                     vec![into_output(0, "image", 1)],
                     vec![
                         time.clone(),
+                        InheritedRole::Clock(ClockRole::TimeJump),
+                        InheritedRole::render_size(),
+                    ],
+                ),
+                (
+                    "a scene every frame, at least at a rate",
+                    vec![at_least_at_a_rate(), image_output()],
+                    vec![into_output(0, "image", 1)],
+                    vec![
+                        time.clone(),
+                        InheritedRole::Clock(ClockRole::FrameDelta),
+                        InheritedRole::Clock(ClockRole::FrameRate),
                         InheritedRole::Clock(ClockRole::TimeJump),
                         InheritedRole::render_size(),
                     ],

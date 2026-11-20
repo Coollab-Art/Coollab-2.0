@@ -540,7 +540,7 @@ fn a_call_showing_a_loading_scene_runs_again_once_it_is_loaded() {
             function: scene,
             arguments: vec![],
             placed_by: None,
-            fixed_rate: None,
+            rate: CallRate::EveryFrame,
         })],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
         ..Function::default()
@@ -641,7 +641,7 @@ fn sized_by_a_loading_scene() -> Arc<Module> {
                 function: scene,
                 arguments: vec![],
                 placed_by: None,
-                fixed_rate: None,
+                rate: CallRate::EveryFrame,
             }),
             Operation::ImageSize(OpImageSize {
                 label: None,

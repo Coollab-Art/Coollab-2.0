@@ -189,7 +189,7 @@ fn a_reused_call_is_named_by_the_profile() {
                     from: Operand::Parameter(0),
                 }],
                 placed_by: Some(NodeId::new(0, 7)),
-                fixed_rate: None,
+                rate: CallRate::EveryFrame,
             }),
             Operation::ImageSize(OpImageSize {
                 label: None,

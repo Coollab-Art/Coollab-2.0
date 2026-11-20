@@ -56,7 +56,7 @@ fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<NodeId>
             .map(|from| UntypedInputPin { from })
             .collect(),
         placed_by,
-        fixed_rate: None,
+        rate: CallRate::EveryFrame,
     })
 }
 

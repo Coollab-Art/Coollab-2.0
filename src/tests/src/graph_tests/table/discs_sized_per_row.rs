@@ -14,9 +14,9 @@ use crate::graph_tests::one_invocation_per_pixel;
 use compiler::Callee;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::ir::UpdateRate;
 use compiler::ir::*;
 use compiler::pin::{OutputPin, TypedAtConstruction};
-use runtime::operations::UpdateRate;
 use runtime::operations::prelude::DataType;
 use slots::prelude::NumberValue;
 use slots::{

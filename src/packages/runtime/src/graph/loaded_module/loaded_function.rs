@@ -201,8 +201,8 @@ pub(super) struct FunctionAnalysis {
     /// The step half or the output half: what a whole step may run.
     pub(super) reachable_in_step: Vec<bool>,
     /// The step half: what feeds a sink, an op whose plan changes the state
-    /// (a switcher's selection, a fixed-rate call's ticks), or a call of a
-    /// function with a step half of its own - what a tick runs
+    /// (a switcher's selection, the ticks of a call at a rate of its own),
+    /// or a call of a function with a step half of its own - what a tick runs
     /// (`CallHalf::Tick`, `251-Fixed-Rate Calls.md`).
     pub(super) reachable_in_tick: Vec<bool>,
     /// Its step half runs something: stepping it is no empty work.

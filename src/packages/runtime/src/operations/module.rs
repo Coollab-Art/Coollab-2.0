@@ -153,6 +153,7 @@ impl ModuleBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::operations::CallRate;
     use crate::operations::input_pin::{InputPin, UntypedInputPin};
     use crate::value_store::EntryDeclaration;
     use crate::{NodeId, SceneId};
@@ -169,7 +170,7 @@ mod tests {
                     from: Operand::Parameter(0),
                 }],
                 placed_by: None,
-                fixed_rate: None,
+                rate: CallRate::EveryFrame,
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             ..Function::default()

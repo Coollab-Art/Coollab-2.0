@@ -1,0 +1,9 @@
+// Each variant shows the spring after one second. At 240 Hz, 60 and 30 frames
+// per second both run 240 substeps of 1/240 s, and show the same position;
+// at 30 Hz and 30 frames per second, one step per frame, it has grown past
+// where it started.
+[
+  {name: "240hz_at_60fps", clock: {frames: [60]}},
+  {name: "240hz_at_30fps", clock: {timestep: 0.0333333333, frames: [30]}},
+  {name: "30hz_at_30fps", inputs: {min_rate: 30}, clock: {timestep: 0.0333333333, frames: [30]}},
+]

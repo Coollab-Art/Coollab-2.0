@@ -58,16 +58,17 @@ use crate::ui_node_kind::split_hashes;
 use crate::{OutputDeclaration, UiNodeKind};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
+use compiler::ir::UpdateRate;
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction};
 use place::place_ui_node;
 use runtime::NodeId;
-use runtime::operations::UpdateRate;
 use scene_format::{CallableScenes, SceneId};
-use slots::prelude::Value;
+use slots::prelude::{FrequencyValue, Value};
 use slots::{Conversion, InheritedRole, Interface, Role, SlotId, SlotPath};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::hash::{Hash, Hasher};
+use std::num::NonZeroU32;
 use utils::{Error, OptionExt, Result, internal_error, user_error};
 
 /// Addresses a UiNode within one [`UiGraph`].
@@ -86,7 +87,7 @@ pub struct UiNode {
     pub id: NodeId,
     pub kind: UiNodeKind,
     /// How often it steps its scene.
-    pub update_rate: UpdateRate,
+    pub update_rate: UiUpdateRate,
     /// The Bundle inputs, and members of them, the user split into their
     /// members' pins. Each member left unwired takes the rest's, or with no
     /// rest wired is plugged as an unwired input is. One its scene no longer
@@ -96,6 +97,56 @@ pub struct UiNode {
     /// the UiNodes placing it; `None` for any other, and for an Input
     /// whose type no value sets.
     pub input_default: Option<Value>,
+}
+
+/// How often a UiNode steps its scene, and at what rate: a constant, which
+/// placing it wires into its call's rate pin (`DtnCall::rate_pin`).
+// TODO(Time) a value of the call's, set from the UiNode's inspector, when the
+// rate gets its UI: the editor sets none yet.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UiUpdateRate {
+    EveryFrame,
+    /// Every frame, in substeps of at most one over `min_rate`.
+    AtLeast {
+        min_rate: FrequencyValue,
+    },
+    Fixed {
+        rate: FrequencyValue,
+        max_ticks_per_frame: Option<NonZeroU32>,
+    },
+}
+
+impl UiUpdateRate {
+    /// What its call is placed at.
+    pub fn update_rate(&self) -> UpdateRate {
+        match self {
+            Self::EveryFrame => UpdateRate::EveryFrame,
+            Self::AtLeast { .. } => UpdateRate::AtLeast,
+            &Self::Fixed {
+                max_ticks_per_frame,
+                ..
+            } => UpdateRate::Fixed {
+                max_ticks_per_frame,
+            },
+        }
+    }
+
+    /// The rate wired into its call's rate pin, but every frame.
+    pub fn rate(&self) -> Option<&FrequencyValue> {
+        match self {
+            Self::EveryFrame => None,
+            Self::AtLeast { min_rate: rate } | Self::Fixed { rate, .. } => Some(rate),
+        }
+    }
+}
+
+/// By its rate's bits: a rate set is never a NaN, which `TickRate` and
+/// `MinRate` refuse.
+impl Hash for UiUpdateRate {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.update_rate().hash(state);
+        self.rate().map(|rate| rate.0.to_bits()).hash(state);
+    }
 }
 
 impl UiNode {

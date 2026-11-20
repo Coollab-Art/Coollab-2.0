@@ -1,9 +1,9 @@
 use crate::{SceneFormat, SceneId};
 use compiler::data_graph::ErasedDataNode;
 use compiler::ir::DtnCall;
+use compiler::ir::UpdateRate;
 use compiler::{BoundSlots, Callee};
 use derivative::Derivative;
-use runtime::operations::UpdateRate;
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};

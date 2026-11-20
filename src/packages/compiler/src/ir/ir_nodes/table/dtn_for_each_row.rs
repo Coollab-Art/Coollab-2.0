@@ -1,5 +1,5 @@
 use crate::data_graph::{DataNode, DynOutputNode, GraphBuilder, TypedDataNode};
-use crate::ir::{DtnBundleMember, DtnCall, IntoIrNode, IrGraph, IrNode};
+use crate::ir::{DtnBundleMember, DtnCall, IntoIrNode, IrGraph, IrNode, UpdateRate};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::operations::prelude::*;
 use slots::{Bundle, Encoding, Member, MemberPath, Produces, RowRead, RowSource, SlotId, Table};
@@ -51,14 +51,17 @@ pub(crate) struct GatheredColumn {
 impl DtnForEachRow {
     /// `call` made once per row of what `rows_read` says is wired into its
     /// arguments reading rows, by id (`slots::Interface::placement`). Refuses
-    /// a call at a fixed rate, and an output that is no single value a
-    /// column holds.
+    /// a call at a rate of its own - `OpForEachRow` steps each row's once -
+    /// and an output that is no single value a column holds.
     pub fn new(call: DtnCall, rows_read: &BTreeMap<SlotId, RowRead>) -> Result<Self> {
-        if call.fixed_rate().is_some() {
-            return Err(unsupported_error!(
-                "a scene applied to every row updating at a fixed rate"
-            )
-            .fix("set it to update every frame, or wire single values into it"));
+        match call.update_rate() {
+            UpdateRate::EveryFrame => {}
+            UpdateRate::AtLeast | UpdateRate::Fixed { .. } => {
+                return Err(unsupported_error!(
+                    "a scene applied to every row updating at a rate of its own"
+                )
+                .fix("set it to update every frame, or wire single values into it"));
+            }
         }
         if let Some(id) = rows_read
             .keys()
@@ -202,7 +205,6 @@ mod tests {
     use crate::image::flat_color_image;
     use crate::ir::{DtnConstant, DtnImageSize, DtnParameterDyn, DtnSplitImageSize};
     use crate::test_utils::compile_blocking;
-    use runtime::operations::UpdateRate;
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{
         Accepts, BoundTypes, FloatWidth, InputSlot, InputSlotContract, Interface, OutputSlot,

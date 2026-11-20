@@ -7,9 +7,8 @@ use crate::UiNodeKind;
 use crate::ui_graph::{UiGraph, UiNodeIndex, build_scene_graph, upstream_of};
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use runtime::operations::UpdateRate;
 use scene_format::{CallableScenes, SceneFormat};
-use slots::{ClockRole, InheritedRole, InputSlot, Interface, OutputSlot, SlotId, SlotPath};
+use slots::{InheritedRole, InputSlot, Interface, OutputSlot, SlotId, SlotPath};
 use std::collections::HashSet;
 use tasks::TaskContext;
 use utils::{Error, Result, ResultExt};
@@ -105,7 +104,8 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (&str,
 /// those of each UiNode an Output depends on - a Time, Date or Render Size
 /// Input reading one, a placed scene's role inputs no wire overrides, the
 /// render size where an image input of one is plugged with black, the
-/// clock a UiNode at a fixed rate is ticked on. Its graph declares them
+/// parts of the clock a UiNode at a rate of its own steps by
+/// (`UpdateRate::clock_roles`). Its graph declares them
 /// before lowering any UiNode, in this order, so the parameters its calls
 /// pass are the ones its function reads: `build_scene_graph` checks the
 /// lowering read no other. A scene that does not load gives none: the
@@ -133,9 +133,8 @@ fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Vec<In
         let Some(scene) = node.kind.scene() else {
             continue;
         };
-        if let UpdateRate::Fixed(_) = node.update_rate {
-            add(InheritedRole::Clock(ClockRole::CurrentTime));
-            add(InheritedRole::Clock(ClockRole::TimeJump));
+        for &role in node.update_rate.update_rate().clock_roles() {
+            add(InheritedRole::Clock(role));
         }
         let Some(interface) = scenes.interface(scene) else {
             continue;

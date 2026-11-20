@@ -13,6 +13,7 @@ graph_tests!(
     },
     bundle_member_of_call,
     fixed_rate_call,
+    min_rate_call,
     flat_color_image,
     load_image {
         test_load_file,

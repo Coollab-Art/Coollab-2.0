@@ -30,8 +30,8 @@ pub(crate) struct Planner<Op> {
     /// samples, the scenes a switcher shows.
     pub reads_state: bool,
     /// Its plan changes the simulation's state in a step (a switcher's
-    /// selection, a fixed-rate call's schedule): it is of its function's
-    /// step half, which a tick runs.
+    /// selection, the ticks of a call at a rate of its own): it is of its
+    /// function's step half, which a tick runs.
     pub plan_changes_state: fn(&Op) -> bool,
     pub plan: fn(&Op, &mut PlanContext<'_>) -> Result<CallPlan>,
 }
@@ -47,7 +47,8 @@ pub(crate) struct CallPlan {
     pub planned: Planned,
     /// The steps of its callee to run before its calls are decided, one after
     /// the other, each a pull of the callee's step half made as it is
-    /// decided: a call stepping its callee at a fixed rate.
+    /// decided: a call stepping its callee at a rate of its own, its ticks
+    /// at a fixed rate or its substeps at a least one.
     pub ticks: Vec<PlannedCall>,
 }
 
@@ -107,15 +108,15 @@ impl PlannedCall {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CallHalf {
     /// All of it, as its caller is pulled: in a step - or a tick - its sinks
-    /// and its output, its state stepped once; in a render, or a fixed-rate
-    /// call's output half, its output alone.
+    /// and its output, its state stepped once; in a render, or the output
+    /// half of a call at a rate of its own, its output alone.
     Whole,
     /// Its step half alone (`FunctionAnalysis::reachable_in_tick`): one tick
-    /// of a call stepping its callee at a fixed rate
-    /// (`251-Fixed-Rate Calls.md`).
+    /// of a call stepping its callee at a rate of its own - at a least rate,
+    /// a substep (`251-Fixed-Rate Calls.md`).
     Tick,
-    /// Its output alone, its state not stepped: a fixed-rate call's output,
-    /// its ticks run.
+    /// Its output alone, its state not stepped: the output of a call at a
+    /// rate of its own, its ticks run.
     Output,
 }
 
@@ -167,7 +168,8 @@ impl PlanContext<'_> {
         self.warnings.push(warning);
     }
 
-    /// A fixed-rate call's output half, pulled in a step, renders
+    /// The output half of a call at a rate of its own, pulled in a step,
+    /// renders
     /// (`CallHalf::Output`).
     pub(crate) fn pull_kind(&self) -> PullKind {
         self.state.pull_kind()
@@ -230,6 +232,22 @@ impl PlanContext<'_> {
     pub(crate) fn set_tick_schedule(&mut self, schedule: TickSchedule) -> Result<()> {
         let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
         self.state.changeable()?.set_tick_schedule(path, schedule);
+        Ok(())
+    }
+
+    /// The index of the first substep the call stepping every frame in
+    /// substeps runs now, `None` when this step already ran them: kept with
+    /// its callee's steps, like a fixed rate's schedule.
+    pub(crate) fn substeps_to_run(&self) -> Result<Option<i64>> {
+        let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
+        Ok(self.state.read().substeps_to_run(&path))
+    }
+
+    /// The call ran `count` substeps: a step's work, an error in a render.
+    pub(crate) fn ran_substeps(&mut self, count: usize) -> Result<()> {
+        let (_, path) = self.callee_path(OpCall::FUNCTION_CALLEE)?;
+        let count = i64::try_from(count).internal_context("too many substeps to count")?;
+        self.state.changeable()?.ran_substeps(path, count);
         Ok(())
     }
 

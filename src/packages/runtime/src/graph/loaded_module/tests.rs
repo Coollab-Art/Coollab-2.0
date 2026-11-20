@@ -4,9 +4,9 @@ use crate::graph::pin_resolver::CallArgument;
 use crate::jobs::{Await, InlineSpawn, JobTable, ModeKind, Placeholder, PullJobs};
 use crate::operations::input_pin::{InputPin, UntypedInputPin};
 use crate::operations::{
-    OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize, OpLoadFile,
-    OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher, StateDeclaration,
-    StateId,
+    CallRate, OpAudioVolume, OpCall, OpConvert, OpDecodeImage, OpFlatColorImage, OpImageSize,
+    OpLoadFile, OpMatchOption, OpSplitImageSize, OpStateRead, OpStateWrite, OpSwitcher,
+    StateDeclaration, StateId,
 };
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
@@ -32,6 +32,7 @@ mod for_each_row;
 mod in_place;
 mod jobs;
 mod last_step;
+mod min_rate;
 mod planned_calls;
 mod profiling;
 
@@ -184,7 +185,7 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
                 function: scene,
                 arguments,
                 placed_by: None,
-                fixed_rate: None,
+                rate: CallRate::EveryFrame,
             })],
             parameters: BTreeMap::from([(0, render_size_parameter())]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
@@ -972,7 +973,7 @@ fn call(function: FunctionId, argument: Operand) -> Operation {
         function,
         arguments: vec![UntypedInputPin { from: argument }],
         placed_by: None,
-        fixed_rate: None,
+        rate: CallRate::EveryFrame,
     })
 }
 
@@ -1480,7 +1481,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
                 .map(|from| UntypedInputPin { from })
                 .collect(),
             placed_by: None,
-            fixed_rate: None,
+            rate: CallRate::EveryFrame,
         })
     };
     let entry = Function {

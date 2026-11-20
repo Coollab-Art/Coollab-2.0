@@ -1,9 +1,9 @@
 use crate::IsfSource;
 use compiler::data_graph::{DataNode, ErasedDataNode, TypedDataNode};
+use compiler::ir::UpdateRate;
 use compiler::ir::{DtnCall, IrGraph};
 use compiler::pin::{ConnectInto, InputPin, OutputPin, OutputPinSpec};
 use compiler::{BoundSlots, Callee, RoleProducers, connect_role_inputs};
-use runtime::operations::UpdateRate;
 use runtime::operations::prelude::{DataType, DtyImage, DtyImageSize};
 use scene_format::SceneFormat;
 use slots::{BoundTypes, InheritedRole};

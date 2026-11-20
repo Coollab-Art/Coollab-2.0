@@ -10,7 +10,6 @@ use compiler::data_graph::*;
 use compiler::image::flat_color_initial;
 use compiler::ir::*;
 use runtime::operations::prelude::{DtyImage, StateId};
-use runtime::operations::{TickRate, UpdateRate};
 use shadertoy::DtnShadertoy;
 use slots::prelude::*;
 use slots::{
@@ -21,13 +20,16 @@ use std::num::NonZeroUsize;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let call = graph.add_node(DtnCall::new(
+    let mut call = DtnCall::new(
         "ticking",
         &interface()?,
         &BoundTypes::default(),
         Callee::compiling("a ticking scene", scene()),
-        UpdateRate::Fixed(TickRate::at(10.0)?),
-    )?);
+        UpdateRate::FIXED,
+    )?;
+    call.rate_pin()?
+        .connect(graph.add_node(DtnConstant::new(FrequencyValue(10.0))));
+    let call = graph.add_node(call);
     graph.set_output(call.output_pin()?);
     Ok(Box::new(graph))
 }
