@@ -44,6 +44,7 @@ use crate::scope_recordings::ScopeRecordings;
 use crate::settings::Settings;
 use crate::ui_tree::{UiTreeRequest, WidgetQuery};
 use coollab_scenes::SceneLibrary;
+use egui_noodle::InPin;
 use serde::Serialize;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -405,6 +406,8 @@ pub enum CoalesceKey {
         node: NodeId,
         pin: String,
     },
+    /// The conversion of the wire into this input.
+    WireConversion(#[schemars(with = "schema::InPin")] InPin<NodeId>),
     /// A cell of a table's rows, its column by id.
     TableCell {
         scene: SceneId,

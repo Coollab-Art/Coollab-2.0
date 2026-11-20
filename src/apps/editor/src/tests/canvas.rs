@@ -2,13 +2,14 @@
 //! event into, and the undo entry that command lands in.
 
 use super::{
-    click_at, click_label, connect, double_click_at, drag, generator_into_post, is_shown, node_pos,
-    nodes, on_screen, place, preview_root, undo, wire_on_screen, wires,
+    click_at, click_label, connect, double_click_at, drag, generator_into_post, node_pos, nodes,
+    on_screen, place, preview_root, undo, wire_on_screen, wires,
 };
 use crate::command::commands::canvas::Select;
 use crate::document::test_support::wire;
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, PointerButton, Pos2, Vec2};
+use egui_kittest::kittest::Queryable;
 
 /// One undo puts a dragged UiNode back where the drag began, and the next
 /// drag is an entry of its own.
@@ -194,6 +195,21 @@ fn a_right_click_on_a_wire_deletes_it() {
     assert!(wires(&editor).is_empty());
 }
 
+/// A click selects the wire, and Delete removes it, as it does a UiNode.
+#[test]
+fn delete_removes_the_selected_wire() {
+    let mut editor = TestEditor::new();
+    let (generator, post) = generator_into_post(&mut editor);
+    let wire = wire(generator, post, "input_image");
+    let on_wire = wire_on_screen(&editor, wire);
+    click_at(&mut editor, on_wire, PointerButton::Primary);
+    assert!(editor.node_graph().canvas.selection().contains_wire(wire));
+
+    editor.ui().key_press(Key::Delete);
+    editor.settle();
+    assert!(wires(&editor).is_empty());
+}
+
 /// Keys acting on the editor are left to a dialog while it is open: an
 /// arrow key moves nothing behind it, Home frames nothing, A opens no menu.
 #[test]
@@ -202,6 +218,9 @@ fn editor_keys_do_nothing_behind_a_dialog() {
     let node = place(&mut editor, "generator.fs", Pos2::new(5000.0, 5000.0));
     let start = node_pos(&editor, node);
     let center = editor.node_graph().canvas.view.center;
+    // The Inspector names the node placed: only a menu would add more.
+    let named = |editor: &TestEditor| editor.ui().query_all_by_label("generator.fs").count();
+    let named_before = named(&editor);
     editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::E);
     editor.settle();
 
@@ -211,7 +230,7 @@ fn editor_keys_do_nothing_behind_a_dialog() {
     editor.settle();
     assert_eq!(node_pos(&editor, node), start);
     assert_eq!(editor.node_graph().canvas.view.center, center);
-    assert!(!is_shown(&editor, "generator.fs"), "the nodes menu opened");
+    assert_eq!(named(&editor), named_before, "the nodes menu opened");
 }
 
 /// F with nothing selected shows the whole graph rather than doing nothing.
@@ -222,6 +241,7 @@ fn f_with_nothing_selected_focuses_the_whole_graph() {
     editor
         .run_command(Select {
             nodes: Default::default(),
+            wires: Default::default(),
         })
         .unwrap();
     assert!(editor.node_graph().canvas.view.center.x < 1000.0);

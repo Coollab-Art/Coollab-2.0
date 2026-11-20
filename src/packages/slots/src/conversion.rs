@@ -9,7 +9,9 @@ use std::mem::discriminant;
 /// `plug` answers with one holding each part's default; a wire stores the one
 /// the user chose. Applied in order: the alpha step, the kind conversion,
 /// the domain fit.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct Conversion {
     /// `None` between two slots of one kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -24,7 +26,7 @@ pub struct Conversion {
 
 /// A value of one kind read as another: one variant per pair of kinds, each
 /// with only its own choices, the first one listed being the default.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum KindConversion {
     /// The single sensible conversion, which the user is never asked about
     /// (`SlotType::is_subtype_of`).
@@ -45,7 +47,9 @@ pub enum KindConversion {
     Size2DToImageSize(Rounding),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum Rounding {
     #[default]
     Round,
@@ -53,7 +57,9 @@ pub enum Rounding {
     Ceil,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum NormalizedToNumber {
     /// 0.7 stays 0.7.
     #[default]
@@ -63,7 +69,9 @@ pub enum NormalizedToNumber {
     Remap(ValueRange),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum ColorToSdrColor {
     #[default]
     Clamp,
@@ -73,7 +81,9 @@ pub enum ColorToSdrColor {
 }
 
 /// Read in linear light.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum ColorToNumber {
     /// Rec. 709's.
     #[default]
@@ -81,7 +91,9 @@ pub enum ColorToNumber {
     Average,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum TimeUnit {
     #[default]
     Seconds,
@@ -92,10 +104,12 @@ pub enum TimeUnit {
 }
 
 /// Beats per minute. Compared and hashed by its bits.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Tempo(pub f64);
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum FrequencyUnit {
     #[default]
     Hertz,
@@ -104,7 +118,9 @@ pub enum FrequencyUnit {
 }
 
 /// How a value is brought into the target's domain.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum DomainFit {
     #[default]
     Clamp,
@@ -124,7 +140,7 @@ pub struct FitToDomain {
 }
 
 /// The span `min..=max` of a remap. Compared and hashed by its bits.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ValueRange {
     pub min: f64,
     pub max: f64,

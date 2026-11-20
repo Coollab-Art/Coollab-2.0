@@ -114,6 +114,7 @@ fn nodes_off_screen_draw_nothing() {
     editor
         .run_command(Select {
             nodes: BTreeSet::new(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();

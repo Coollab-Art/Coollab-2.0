@@ -105,6 +105,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         let Interaction {
             frames,
             pins,
+            badges,
             insert_button,
             pointer,
             press_origin,
@@ -139,10 +140,21 @@ impl<I: NodeIdentifier> Canvas<I> {
                 self.gesture = Gesture::DraggingWire {
                     origin: *pin,
                     current: pointer,
+                    drop_targets: None,
                 };
             }
             if response.secondary_clicked() {
                 events.push(CanvasEvent::PinContextMenuRequested { pin: *pin });
+            }
+        }
+
+        for (wire, response) in badges {
+            if response.clicked() {
+                if modifiers.command {
+                    self.selection.toggle_wire(*wire);
+                } else {
+                    self.selection = Selection::of_wire(*wire);
+                }
             }
         }
 
@@ -233,14 +245,18 @@ impl<I: NodeIdentifier> Canvas<I> {
                 }
                 ended
             }
-            Gesture::DraggingWire { origin, current } => {
+            Gesture::DraggingWire {
+                origin,
+                current,
+                drop_targets,
+            } => {
                 if let Some(pointer) = pointer {
                     *current = pointer;
                 }
                 let ended = drag_ended(pins, origin);
                 if ended {
                     let target = self.layout.pin_at(*current, style.pin_hit_expansion);
-                    self.release_wire(*origin, target, *current, events);
+                    self.release_wire(*origin, target, drop_targets.as_ref(), *current, events);
                 }
                 ended
             }
@@ -306,10 +322,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         if background.clicked() {
             match self.hovered.wire {
                 Some(wire) if modifiers.command => self.selection.toggle_wire(wire),
-                Some(wire) => {
-                    self.selection.clear();
-                    self.selection.wires.insert(wire);
-                }
+                Some(wire) => self.selection = Selection::of_wire(wire),
                 None if !modifiers.command => self.selection.clear(),
                 None => {}
             }
@@ -428,6 +441,7 @@ mod tests {
             polyline,
             color: Color32::WHITE,
             line: crate::WireLine::Single,
+            badge: None,
         }
     }
 

@@ -225,6 +225,7 @@ fn large_graph() -> TestEditor {
         .run_command(Connect {
             from: image_output(generator),
             to: input(post, "input_image"),
+            fix: None,
         })
         .expect("the generator feeds the post-process");
     let mut row = 1.0;

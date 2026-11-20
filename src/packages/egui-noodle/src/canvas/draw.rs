@@ -3,11 +3,11 @@
 //! the `GraphLayout` the next frame reads.
 
 use super::{
-    Canvas, CanvasStyle, NodeContent, NodeLayout, WireEndpoints, WireLayout, WireLine, node_ui,
-    overlay, round_corners, route_wire,
+    Canvas, CanvasStyle, NodeContent, NodeLayout, WireBadge, WireEndpoints, WireLayout, WireLine,
+    node_ui, overlay, round_corners, route_wire,
 };
 use crate::{Graph, NodeIdentifier};
-use egui::{Rect, Shape, Stroke, Ui};
+use egui::{FontId, Painter, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 use std::collections::BTreeMap;
 
 /// How far past the panel a node may sit before its content is skipped.
@@ -92,6 +92,7 @@ impl<I: NodeIdentifier> Canvas<I> {
         content: &mut C,
         nodes: &BTreeMap<I, NodeLayout>,
         zoom: f32,
+        painter: &Painter,
         style: &CanvasStyle,
     ) -> Vec<WireLayout<I>> {
         let same_zoom = self.layout.to_global.scaling == zoom;
@@ -142,7 +143,7 @@ impl<I: NodeIdentifier> Canvas<I> {
                         tolerance,
                     ),
                 };
-                Some(WireLayout {
+                let mut layout = WireLayout {
                     wire: *wire,
                     from,
                     to,
@@ -151,7 +152,12 @@ impl<I: NodeIdentifier> Canvas<I> {
                     // produces, whatever the input it feeds is drawn as.
                     color: from_pin.color,
                     line: content.wire_line(wire),
-                })
+                    badge: None,
+                };
+                layout.badge = content
+                    .wire_badge(wire)
+                    .and_then(|text| badge_on(&layout, text, painter, style));
+                Some(layout)
             })
             .collect()
     }
@@ -203,8 +209,66 @@ impl<I: NodeIdentifier> Canvas<I> {
                 ));
             }
         }
+        // Over every wire, so one crossing it does not hide what it says.
+        for (wire, highlight) in wires.iter().zip(&highlights) {
+            if let Some(badge) = &wire.badge {
+                shapes.extend(badge_shapes(badge, wire, highlight.as_ref(), style));
+            }
+        }
         Shape::Vec(shapes)
     }
+}
+
+/// `text` on `wire`, laid out, `wire_badge_offset` short of its input pin.
+fn badge_on<I>(
+    wire: &WireLayout<I>,
+    text: String,
+    painter: &Painter,
+    style: &CanvasStyle,
+) -> Option<WireBadge> {
+    let galley = painter.layout_no_wrap(
+        text.clone(),
+        FontId::proportional(style.wire_badge_text_size),
+        style.wire_badge_text_color,
+    );
+    let padding = Vec2::new(1.0, 0.4) * style.wire_badge_text_size;
+    let size = galley.size() + padding;
+    let center = wire.point_from_end(style.wire_badge_offset + size.x / 2.0)?;
+    Some(WireBadge {
+        text,
+        rect: Rect::from_center_size(center, size),
+        galley,
+    })
+}
+
+/// A pill outlined in the wire's colour, or its highlight's, and its text.
+fn badge_shapes<I>(
+    badge: &WireBadge,
+    wire: &WireLayout<I>,
+    highlight: Option<&overlay::WireHighlight>,
+    style: &CanvasStyle,
+) -> [Shape; 3] {
+    let rounding = badge.rect.height() / 2.0;
+    let outline = match highlight {
+        Some(overlay::WireHighlight::Outline(color) | overlay::WireHighlight::Restroke(color)) => {
+            *color
+        }
+        None => wire.color,
+    };
+    [
+        Shape::rect_filled(badge.rect, rounding, style.wire_badge_fill),
+        Shape::rect_stroke(
+            badge.rect,
+            rounding,
+            Stroke::new(1.0, outline),
+            StrokeKind::Inside,
+        ),
+        Shape::galley(
+            badge.rect.center() - badge.galley.size() / 2.0,
+            badge.galley.clone(),
+            style.wire_badge_text_color,
+        ),
+    ]
 }
 
 /// How wide a wire drawn as `line` is, from one outer edge to the other: a

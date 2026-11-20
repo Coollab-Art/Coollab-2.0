@@ -50,10 +50,10 @@ use runtime::operations::{AuthoredId, UpdateRate};
 use scene_format::{CallableScenes, SceneId};
 use slots::prelude::{ColorValue, ImageEncodingValue};
 use slots::{
-    Accepts, AlphaEncoding, AlphaRemoval, BoundTypes, Bundle, ColorSpace, Conversion, Domain,
-    Encoding, FitToDomain, FloatWidth, InputContent, InputSlotContract, Interface, Member,
-    NormalizedWidth, OptionId, OutputContent, OutputSlotContract, Placement, Plug, PlugEnd, Shape,
-    SimpleType, SlotId, SlotPath, SlotType, TypeKind, plug,
+    Accepts, AlphaEncoding, BoundTypes, Bundle, ColorSpace, Conversion, Domain, Encoding,
+    FitToDomain, FloatWidth, InputSlotContract, Interface, Member, NormalizedWidth, OptionId,
+    OutputSlotContract, Placement, Plug, PlugEnd, Shape, SimpleType, SlotId, SlotPath, SlotType,
+    TypeKind, plug,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -301,7 +301,8 @@ fn wired_producers(
         let from_interface = scenes
             .get(node_at(ui_graph, connection.from)?.scene)?
             .interface()?;
-        let declared = output_contract_at(from_interface, &connection.from_output)
+        let declared = from_interface
+            .output_contract_at(&connection.from_output)
             .and_then(OutputSlotContract::simple);
         wired.insert(
             connection.to_input.clone(),
@@ -365,7 +366,7 @@ fn connect_inputs(
                 Some(wire) => {
                     let target = Target {
                         slot_type: &slot_type,
-                        contract: input_contract_at(wiring.interface, &input),
+                        contract: wiring.interface.input_contract_at(&input),
                         accepts: node
                             .input_pins()
                             .into_iter()
@@ -439,16 +440,8 @@ fn through_conversion(
     if !matches!(to_simple.shape(), Shape::Single | Shape::Image) {
         return unchanged;
     }
-    let declared = target.contract.and_then(InputSlotContract::simple);
-    let alpha_removal = declared.map_or_else(AlphaRemoval::default, |simple| {
-        simple.accepts.alpha_removal()
-    });
-    let to = PlugEnd {
-        slot_type: target.slot_type,
-        domain: declared.and_then(|simple| simple.domain.as_ref()),
-        options: declared.map_or(&[], |simple| simple.options.as_slice()),
-        alpha_removal,
-    };
+    let to = PlugEnd::of_input(target.slot_type, target.contract);
+    let alpha_removal = to.alpha_removal;
     let from = PlugEnd {
         domain: wire.domain.as_ref(),
         options: &wire.options,
@@ -577,40 +570,6 @@ fn working_encoding(simple: &SimpleType) -> Result<Encoding> {
     }
 }
 
-/// What `interface` declares of its input or member at `path`.
-fn input_contract_at<'a>(
-    interface: &'a Interface,
-    path: &SlotPath,
-) -> Option<&'a InputSlotContract> {
-    let mut contract = &interface.input(path.slot.as_str())?.contract;
-    for id in path.member.ids() {
-        let InputContent::Bundle(bundle) = &contract.content else {
-            return None;
-        };
-        contract = bundle.members().iter().find(|member| &member.id == id)?;
-    }
-    Some(contract)
-}
-
-/// What `interface` declares of its output or member at `path`.
-fn output_contract_at<'a>(
-    interface: &'a Interface,
-    path: &SlotPath,
-) -> Option<&'a OutputSlotContract> {
-    let mut contract = &interface
-        .outputs
-        .iter()
-        .find(|output| output.contract.id == path.slot)?
-        .contract;
-    for id in path.member.ids() {
-        let OutputContent::Bundle(bundle) = &contract.content else {
-            return None;
-        };
-        contract = bundle.members().iter().find(|member| &member.id == id)?;
-    }
-    Some(contract)
-}
-
 /// The Bundle at `path`, composed from its members: each from the wire into
 /// it, else from the rest - the wire into `path` itself, else `rest`, what
 /// the Bundle holding it takes it from. A value member with neither is
@@ -667,7 +626,7 @@ fn compose(
                 Some(wire) => {
                     let target = Target {
                         slot_type: &member.slot_type,
-                        contract: input_contract_at(wiring.interface, &member_path),
+                        contract: wiring.interface.input_contract_at(&member_path),
                         accepts: None,
                     };
                     let (converted, warning) =

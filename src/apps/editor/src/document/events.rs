@@ -22,7 +22,8 @@ pub(super) struct Touched {
     pub scenes: BTreeSet<SceneId>,
     /// By scene, the UiNodes added, removed or changed.
     pub nodes: BTreeMap<SceneId, BTreeSet<NodeId>>,
-    /// By scene, the wires added or removed, by the input they go into.
+    /// By scene, the wires added, removed or changed, by the input they go
+    /// into.
     pub wires: BTreeMap<SceneId, BTreeSet<InPin<NodeId>>>,
     /// The authored tables whose rows - their cells, their order - changed.
     pub table_rows: BTreeSet<SceneId>,
@@ -100,6 +101,11 @@ impl Touched {
                     .map(|key| wire_key_input(key).ok())
                     .collect::<Option<Vec<_>>>()?;
                 self.wires.entry(parse(scene)?).or_default().extend(inputs);
+            }
+            // Its source, or its conversion.
+            ["scenes", scene, "wires", key, ..] => {
+                let input = wire_key_input(key).ok()?;
+                self.wires.entry(parse(scene)?).or_default().insert(input);
             }
             ["assets", ..] => self.assets = true,
             ["sessions", ..] => self.sessions = true,

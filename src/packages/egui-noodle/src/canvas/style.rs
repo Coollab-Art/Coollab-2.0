@@ -65,6 +65,13 @@ pub struct CanvasStyle {
     pub edge_pan_margin: f32,
     pub edge_pan_speed: f32,
 
+    /// The text on a wire (`NodeContent::wire_badge`), in graph units.
+    pub wire_badge_text_size: f32,
+    pub wire_badge_text_color: Color32,
+    pub wire_badge_fill: Color32,
+    /// Graph units between a wire's input pin and its badge.
+    pub wire_badge_offset: f32,
+
     /// The `+` shown on a hovered wire, in graph units.
     pub insert_button_size: f32,
     pub insert_button_fill: Color32,
@@ -136,6 +143,11 @@ impl Default for CanvasStyle {
 
             edge_pan_margin: 40.0,
             edge_pan_speed: 800.0,
+
+            wire_badge_text_size: 10.0,
+            wire_badge_text_color: Color32::from_gray(220),
+            wire_badge_fill: Color32::from_gray(45),
+            wire_badge_offset: 28.0,
 
             insert_button_size: 14.0,
             insert_button_fill: Color32::from_gray(90),

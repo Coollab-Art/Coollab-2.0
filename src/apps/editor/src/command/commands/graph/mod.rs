@@ -12,7 +12,9 @@ pub(in crate::command) mod paste;
 pub(in crate::command) mod pick_scene;
 pub(in crate::command) mod portable_nodes;
 pub(in crate::command) mod recompose_pin;
+pub(in crate::command) mod reset_wire_conversion;
 pub(in crate::command) mod set_pin_value;
+pub(in crate::command) mod set_wire_conversion;
 pub(in crate::command) mod splice_node_into_wire;
 pub(in crate::command) mod split_pin;
 
@@ -30,7 +32,9 @@ pub use paste::Paste;
 pub use pick_scene::{PickScene, scenes_fitting};
 pub use portable_nodes::PortableNodes;
 pub use recompose_pin::RecomposePin;
+pub use reset_wire_conversion::ResetWireConversion;
 pub use set_pin_value::SetPinValue;
+pub use set_wire_conversion::SetWireConversion;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 pub use split_pin::SplitPin;
 
@@ -41,10 +45,11 @@ use egui_noodle::Wire;
 use slots::{Side, SlotPath, SlotType};
 use std::collections::BTreeSet;
 
-/// The edits that put `wire` in place. Every input holds one wire, so the
-/// input's current wire goes first - that is the command's job, not the
-/// graph's (`egui-noodle` allows several) nor the edit's (which refuses).
-/// Empty when the wire is already there.
+/// The edits that put `wire` in place. Every input holds one wire, so an
+/// input already wired is rewired in place - that is the command's job, not
+/// the graph's (`egui-noodle` allows several) nor `AddWire`'s (which
+/// refuses) - and the conversion chosen for its old source goes. Empty when
+/// the wire is already there.
 fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
     let Some(graph) = document.graph_of(wire.to.node) else {
         // `AddWire` reports the missing UiNode.
@@ -53,11 +58,30 @@ fn connect_edits(document: &Document, wire: Wire<NodeId>) -> Vec<Edit> {
     if graph.wires().contains(&wire) {
         return Vec::new();
     }
-    graph
-        .sources_of(wire.to)
-        .map(|from| Edit::RemoveWire(Wire { from, to: wire.to }))
-        .chain(std::iter::once(Edit::AddWire(wire)))
-        .collect()
+    // A wire the graph hides counts too: the document holds it.
+    if !document.holds_wire_into(wire.to) {
+        return vec![Edit::AddWire(wire)];
+    }
+    let mut edits = vec![Edit::Rewire(wire)];
+    if document.wire_conversion(wire.to).is_some() {
+        edits.push(Edit::SetWireConversion {
+            to: wire.to,
+            conversion: None,
+        });
+    }
+    edits
+}
+
+/// `wire`, or else the one wire selected, alone: what a command acting on a
+/// wire acts on when it is not named.
+fn wire_or_selected(ctx: &CommandContext, wire: Option<Wire<NodeId>>) -> Option<Wire<NodeId>> {
+    wire.or_else(|| {
+        let selection = ctx.node_graph.canvas.selection();
+        match (selection.nodes.is_empty(), selection.wires.len()) {
+            (true, 1) => selection.wires.first().copied(),
+            _ => None,
+        }
+    })
 }
 
 /// The edits that remove the UiNodes `nodes` - each with every wire touching

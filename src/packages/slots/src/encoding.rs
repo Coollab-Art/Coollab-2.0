@@ -208,7 +208,7 @@ impl AlphaEncoding {
 /// How a colour with alpha loses it, for a reader of colours without
 /// (`AlphaEncoding::Opaque`), or on a wire into one (a `Conversion`'s alpha
 /// step). Either way its alpha becomes 1.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub enum AlphaRemoval {
     /// What it shows over an opaque backdrop: its light times its alpha,
     /// plus the backdrop's times the rest, mixed in linear light as a colour
@@ -229,7 +229,7 @@ impl Default for AlphaRemoval {
 /// The opaque colour a colour is composited over, as a picker shows it: in
 /// sRGB (`ColorValue::ENCODING`'s space). Compared and hashed by its bits,
 /// as a `Domain`'s bounds are.
-#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct Backdrop {
     pub red: f32,
     pub green: f32,

@@ -17,16 +17,16 @@ pub use content::{GraphContent, PerformanceBadges};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, GraphNode, NodeId, Pin, SceneId};
+use crate::document::{Document, GraphNode, NodeId, Pin, SceneId, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
-use coollab_scenes::SceneLibrary;
+use crate::widgets::{self, Enabled};
 use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
-    AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Wire,
+    AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection, Wire,
 };
-use slots::{Side, SlotPath, SlotType};
+use slots::{QuickFix, Side, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
@@ -52,6 +52,18 @@ pub struct NodeGraphState {
     renaming: Option<(SceneId, String)>,
     /// The pin a right-click opened a menu for, while it is open.
     pin_menu: Option<PinMenu>,
+    /// The UiNodes offered to bridge a wire dropped on an input it does not
+    /// plug into, while the menu is open.
+    fix_menu: Option<FixMenu>,
+}
+
+/// The menu of the UiNodes that could bridge a wire whose types do not plug.
+struct FixMenu {
+    from: OutPin<NodeId>,
+    to: InPin<NodeId>,
+    fixes: Vec<QuickFix>,
+    /// Opened this frame: the popup is told to open, at the pointer.
+    opening: bool,
 }
 
 /// The menu of a pin: what splits or recomposes it.
@@ -73,6 +85,7 @@ impl NodeGraphState {
             stashed: BTreeMap::new(),
             renaming: None,
             pin_menu: None,
+            fix_menu: None,
         }
     }
 
@@ -119,25 +132,20 @@ impl NodeGraphState {
         self.last_single_selection = Some(id);
     }
 
-    pub fn set_selection(&mut self, nodes: BTreeSet<NodeId>) {
-        if let Some(&only) = single(&nodes) {
+    pub fn set_selection(&mut self, selection: Selection<NodeId>) {
+        if let Some(&only) = single(&selection.nodes) {
             self.last_single_selection = Some(only);
         }
-        self.canvas.set_selection(nodes);
+        self.canvas.set_selection(selection);
     }
 
     /// Draws the canvas and turns what the user did into commands. The menu
     /// the commands may open is drawn by the app, outside the dock, so it can
     /// be centred on screen.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "independent handles into the app, not a configuration to bundle"
-    )]
     pub fn show(
         &mut self,
         ui: &mut Ui,
         document: &Document,
-        library: &SceneLibrary,
         origins: &Origins,
         commands: &mut CommandQueue,
         errors: &Errors,
@@ -163,7 +171,6 @@ impl NodeGraphState {
             graph,
             &mut GraphContent::new(
                 document,
-                library,
                 &origins.updates,
                 commands,
                 errors.node_errors(),
@@ -243,10 +250,29 @@ impl NodeGraphState {
                     });
                 }
                 // The policy the canvas reports is the one `content` declared,
-                // which is `Single` for every input: the command knows.
-                CanvasEvent::ConnectRequested { from, to, .. } => {
-                    commands.push(commands::graph::Connect { from, to });
-                }
+                // which is `Single` for every input: the command knows. A
+                // wire whose types do not plug was only let through to offer
+                // what bridges it (`GraphContent::may_connect`).
+                CanvasEvent::ConnectRequested { from, to, .. } => match document.plug(from, to) {
+                    WirePlug::Refused { fixes, .. } if !fixes.is_empty() => {
+                        self.fix_menu = Some(FixMenu {
+                            from,
+                            to,
+                            fixes,
+                            opening: true,
+                        });
+                    }
+                    WirePlug::Allowed { .. }
+                    | WirePlug::RowsRead
+                    | WirePlug::Refused { .. }
+                    | WirePlug::Unknown => {
+                        commands.push(commands::graph::Connect {
+                            from,
+                            to,
+                            fix: None,
+                        });
+                    }
+                },
                 CanvasEvent::PinContextMenuRequested { pin } => {
                     if !pin_menu_items(document, pin).is_empty() {
                         self.pin_menu = Some(PinMenu { pin, opening: true });
@@ -257,6 +283,7 @@ impl NodeGraphState {
             }
         }
         self.show_pin_menu(ui, document, commands);
+        self.show_fix_menu(ui, commands);
 
         if let Some(&selected) = single(&self.canvas.selection().nodes) {
             self.last_single_selection = Some(selected);
@@ -303,6 +330,48 @@ impl NodeGraphState {
         });
         if shown.is_none() {
             self.pin_menu = None;
+        }
+    }
+
+    /// The UiNodes that could bridge the wire just dropped, at the pointer,
+    /// until a click closes it: each issues `graph.connect` with it as the
+    /// fix, greyed while this version has no scene for it.
+    fn show_fix_menu(&mut self, ui: &Ui, commands: &mut CommandQueue) {
+        let Some(menu) = &mut self.fix_menu else {
+            return;
+        };
+        let opening = std::mem::take(&mut menu.opening);
+        let (from, to) = (menu.from, menu.to);
+        let fixes = menu.fixes.clone();
+        let shown = egui::Popup::new(
+            ui.id().with("fix_menu"),
+            ui.ctx().clone(),
+            egui::PopupAnchor::PointerFixed,
+            ui.layer_id(),
+        )
+        .kind(egui::PopupKind::Menu)
+        .layout(egui::Layout::top_down_justified(egui::Align::Min))
+        .open_memory(opening.then_some(egui::SetOpenCommand::Bool(true)))
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClick)
+        .show(|ui| {
+            ui.label("These types do not plug. Insert:");
+            for fix in fixes {
+                let enabled = Enabled::when(
+                    coollab_formats::bridging(fix).is_some(),
+                    "not in this version yet",
+                );
+                let item = egui::Button::new(capitalized(fix.label()));
+                if widgets::add_enabled(ui, enabled, item).clicked() {
+                    commands.push(commands::graph::Connect {
+                        from,
+                        to,
+                        fix: Some(fix),
+                    });
+                }
+            }
+        });
+        if shown.is_none() {
+            self.fix_menu = None;
         }
     }
 
@@ -486,6 +555,15 @@ fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
         items.push(PinMenuItem::Recompose(parent));
     }
     items
+}
+
+/// `label` with its first letter upper case: "A Sample Image node".
+fn capitalized(label: &str) -> String {
+    let mut chars = label.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 /// The one element of a set, if it has exactly one.

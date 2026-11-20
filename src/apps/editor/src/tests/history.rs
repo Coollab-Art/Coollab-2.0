@@ -3,7 +3,7 @@
 use super::{connect, node_pos, nodes, place, redo, reload_library_file, undo, wires};
 use crate::command::commands;
 use crate::command::{Command, CommandCompletion, CommandOutput};
-use crate::document::test_support::{POST_PROCESS, entry_id, image_output, input, wire};
+use crate::document::test_support::{GENERATOR, entry_id, image_output, input, wire};
 use crate::test_harness::TestEditor;
 use egui::{Key, Modifiers, Pos2};
 
@@ -209,6 +209,7 @@ fn a_failing_batch_leaves_the_document_untouched() {
             Box::new(commands::graph::Connect {
                 from: image_output(a),
                 to: input(a, "input_image"),
+                fix: None,
             }),
         ],
     });
@@ -274,16 +275,10 @@ fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
     let mut editor = TestEditor::new();
     let a = add(&mut editor, "generator.fs");
     let x = add(&mut editor, "float_then_image.fs");
-    connect(&mut editor, a, x, "amount");
-    // An image into a float input: the user's mistake, which the preview
-    // reports.
-    assert_ne!(
-        editor.take_error().expect("the preview reports it").kind(),
-        utils::ErrorKind::Internal
-    );
+    connect(&mut editor, a, x, "input_image");
     let wired = wires(&editor);
-    // `amount` is gone from the shader.
-    reload_library_file(&mut editor, "float_then_image.fs", POST_PROCESS);
+    // Its image input is gone from the shader.
+    reload_library_file(&mut editor, "float_then_image.fs", GENERATOR);
     editor
         .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();
@@ -291,6 +286,4 @@ fn an_update_that_loses_an_input_hides_its_wire_and_undo_brings_it_back() {
 
     undo(&mut editor);
     assert_eq!(wires(&editor), wired);
-    // The image into a float again.
-    while editor.take_error().is_some() {}
 }

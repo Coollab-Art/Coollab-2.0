@@ -6,6 +6,7 @@ use crate::command::CommandQueue;
 use crate::command::commands::table::shown_table;
 use crate::document::Document;
 use crate::errors::Errors;
+use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
 use crate::preview::{Busy, PreviewTexture, show_preview};
 use crate::project::Origins;
@@ -24,7 +25,8 @@ pub enum Tab {
 pub struct TabViewerImpl<'a> {
     pub node_graph: &'a mut NodeGraphState,
     pub document: &'a Document,
-    /// What a function slot's dropdown lists, with the project's scenes.
+    /// What the Inspector's function slot dropdowns list, with the
+    /// project's scenes.
     pub library: &'a SceneLibrary,
     /// Where every tab puts what the user asked for. Read-only document,
     /// write-only commands: no tab changes anything directly.
@@ -71,16 +73,19 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                 self.node_graph.show(
                     ui,
                     self.document,
-                    self.library,
                     self.origins,
                     self.commands,
                     self.errors,
                     self.performance_badges,
                 );
             }
-            Tab::Inspector => {
-                ui.label("Select a node to see its properties.");
-            }
+            Tab::Inspector => show_inspector(
+                ui,
+                self.document,
+                self.node_graph,
+                self.library,
+                self.commands,
+            ),
             Tab::Project => show_project_tab(ui, self.document, self.origins, self.commands),
             Tab::Table => show_table_tab(
                 ui,

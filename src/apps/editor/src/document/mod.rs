@@ -17,6 +17,7 @@ mod events;
 mod node;
 mod node_id;
 mod person;
+mod plugging;
 mod projection;
 mod scene;
 mod scene_file;
@@ -41,6 +42,7 @@ pub use edit::Edit;
 pub use node::*;
 pub use node_id::{AssetId, NodeId, NodeIdMinter, SceneId, new_scene_id};
 pub use person::{Person, session_name};
+pub use plugging::WirePlug;
 pub use scene::*;
 pub use scene_file::*;
 

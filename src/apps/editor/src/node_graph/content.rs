@@ -1,20 +1,21 @@
 //! How Coollab's UiNodes look on the canvas: which pins they have, their
-//! title, and a dropdown per function slot picking the scene it calls.
+//! title, which wires may be drawn, and what a wire's badge says. What a
+//! UiNode is set to - its values, the scenes picked for its function slots -
+//! is edited in the Inspector, not in its body.
 //!
 //! A UiNode's pins are read off the UiNode itself - the interface the payload
 //! carries, taken from the same `CallableScene` the compiler places. There is
 //! no second description of a UiNode's shape here to drift out of step with
 //! it. See `181-Pins Belong to the Node.md`.
 
-use crate::command::commands::Placing;
-use crate::command::commands::graph::scenes_fitting;
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject};
+use crate::document::{Document, GraphNode, NewVersion, NodeId, SceneId, SceneInProject, WirePlug};
 use crate::preview_profile::PreviewProfile;
-use coollab_scenes::SceneLibrary;
+use crate::wire_conversion::short_label;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
-    ConnectionPolicy, InputId, InputSpec, NodeContent, OutputId, OutputSpec, Wire, WireLine,
+    ConnectionPolicy, InPin, InputId, InputSpec, NodeContent, OutPin, OutputId, OutputSpec, Wire,
+    WireLine,
 };
 use slots::{SlotType, TypeKind};
 use std::collections::BTreeMap;
@@ -27,8 +28,6 @@ use utils::{DurationSummary, in_milliseconds};
 /// type rather than asked for.
 pub struct GraphContent<'a> {
     document: &'a Document,
-    /// What a function slot's dropdown lists, with the project's scenes.
-    library: &'a SceneLibrary,
     /// The scenes whose origin holds a newer version, for the Update button.
     outdated: &'a BTreeMap<SceneId, NewVersion>,
     commands: &'a mut CommandQueue,
@@ -51,7 +50,6 @@ pub struct PerformanceBadges<'a> {
 impl<'a> GraphContent<'a> {
     pub fn new(
         document: &'a Document,
-        library: &'a SceneLibrary,
         outdated: &'a BTreeMap<SceneId, NewVersion>,
         commands: &'a mut CommandQueue,
         node_errors: BTreeMap<NodeId, String>,
@@ -60,7 +58,6 @@ impl<'a> GraphContent<'a> {
     ) -> Self {
         Self {
             document,
-            library,
             outdated,
             commands,
             node_errors,
@@ -184,46 +181,6 @@ impl NodeContent for GraphContent<'_> {
         }
     }
 
-    /// A dropdown per function slot of its scene, listing the scenes that
-    /// fit it: picking one issues `graph.pick_scene`. Built here until the
-    /// Inspector shows a UiNode's inputs.
-    fn body(&mut self, ui: &mut Ui, id: NodeId, node: &GraphNode) {
-        for slot in node.function_slots() {
-            let picked = node.picks().get(&slot.id).copied();
-            let shown = match picked {
-                None => "(none)".to_owned(),
-                Some(scene) => self
-                    .document
-                    .scene(scene)
-                    .map_or_else(|| "(gone)".to_owned(), |scene| scene.name().to_owned()),
-            };
-            ui.horizontal(|ui| {
-                ui.add(egui::Label::new(slot.label()).selectable(false));
-                egui::ComboBox::from_id_salt((id, slot.id.as_str()))
-                    .selected_text(shown)
-                    .show_ui(ui, |ui| {
-                        let fitting = scenes_fitting(self.document, self.library, node, slot);
-                        if fitting.is_empty() {
-                            ui.add(egui::Label::new("No scene fits").selectable(false));
-                        }
-                        for (name, placing) in fitting {
-                            let is_picked = matches!(
-                                placing,
-                                Placing::Scene(placed) if Some(placed) == picked
-                            );
-                            if ui.selectable_label(is_picked, name).clicked() {
-                                self.commands.push(commands::graph::PickScene {
-                                    node: id,
-                                    slot: slot.id.to_string(),
-                                    scene: placing,
-                                });
-                            }
-                        }
-                    });
-            });
-        }
-    }
-
     /// A wire applying the UiNode it feeds to every row of what it carries
     /// is drawn double.
     fn wire_line(&mut self, wire: &Wire<NodeId>) -> WireLine {
@@ -235,6 +192,22 @@ impl NodeContent for GraphContent<'_> {
             true => WireLine::Double,
             false => WireLine::Single,
         }
+    }
+
+    /// Allowed, or refused with UiNodes to bridge it, which the drop offers:
+    /// as `graph.connect` answers.
+    fn may_connect(&mut self, from: OutPin<NodeId>, to: InPin<NodeId>) -> bool {
+        self.document.plug(from, to).may_connect()
+    }
+
+    /// The conversion the wire applies, where it has a choice.
+    fn wire_badge(&mut self, wire: &Wire<NodeId>) -> Option<String> {
+        let plug = self.document.wire_plug(*wire)?;
+        let (applied, _) = plug.applied(self.document.wire_conversion(wire.to))?;
+        let WirePlug::Allowed { target_domain, .. } = plug else {
+            return None;
+        };
+        short_label(&applied, target_domain.as_ref())
     }
 
     /// A UiNode dropped on a wire takes the wire into its image input and hands

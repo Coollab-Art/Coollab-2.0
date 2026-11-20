@@ -9,7 +9,7 @@ use super::store::{StoredGraph, StoredNode};
 use super::{
     Changes, Document, GraphNode, GraphSource, NodeId, SceneId, SceneInProject, SceneSource, store,
 };
-use egui_noodle::{Graph, InPin, Wire};
+use egui_noodle::{InPin, Wire};
 use slots::Placement;
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
@@ -67,10 +67,16 @@ impl Document {
         }
         for (&scene, inputs) in &touched.wires {
             for &input in inputs {
-                let wire = store::wire_read(&self.loro, scene, input)?;
+                let read = store::wire_read(&self.loro, scene, input)?;
                 let graph = self.graph_source_mut(scene)?;
                 graph.stored_wires.retain(|stored| stored.to != input);
-                graph.stored_wires.extend(wire);
+                graph.conversions.remove(&input);
+                if let Some((wire, conversion)) = read {
+                    graph.stored_wires.insert(wire);
+                    graph
+                        .conversions
+                        .extend(conversion.map(|conversion| (input, conversion)));
+                }
             }
             scenes_to_rewire.insert(scene);
         }
@@ -264,11 +270,7 @@ impl Document {
             Some(SceneSource::Graph(scene)) => scene,
             _ => {
                 changes.scenes.insert(id);
-                GraphSource {
-                    order: stored.order,
-                    graph: Graph::new(),
-                    stored_wires: BTreeSet::new(),
-                }
+                GraphSource::new(stored.order)
             }
         };
         if scene.order != stored.order {
@@ -312,6 +314,7 @@ impl Document {
             }
         }
         scene.stored_wires = stored.wires;
+        scene.conversions = stored.conversions;
         changes.nodes.extend(scene.project_wires_and_bindings()?);
         Ok(scene)
     }
@@ -333,9 +336,15 @@ impl Document {
     }
 }
 
-/// A graph scene's wires, shown and stored, for a test to compare.
+/// A graph scene's wires, shown and stored, and their conversions, for a
+/// test to compare.
 #[cfg(test)]
-type SceneWires = (SceneId, Vec<Wire<NodeId>>, BTreeSet<Wire<NodeId>>);
+type SceneWires = (
+    SceneId,
+    Vec<Wire<NodeId>>,
+    BTreeSet<Wire<NodeId>>,
+    BTreeMap<InPin<NodeId>, slots::Conversion>,
+);
 
 /// A graph scene's UiNodes as shown, for a test to compare: their position,
 /// what they place, their pin values and split pins, whether their pins are
@@ -368,7 +377,12 @@ impl Document {
                     let graph = scene.graph_source()?;
                     let mut shown = graph.graph.wires().to_vec();
                     shown.sort();
-                    Some((*id, shown, graph.stored_wires.clone()))
+                    Some((
+                        *id,
+                        shown,
+                        graph.stored_wires.clone(),
+                        graph.conversions.clone(),
+                    ))
                 })
                 .collect()
         };
@@ -468,8 +482,9 @@ impl GraphSource {
 
     /// [`Self::project_wires`], then each UiNode's placement derived from
     /// what is wired into it, again until both settle: a wire from a member
-    /// of a generic output only shows once its UiNode is bound. Returns the
-    /// UiNodes whose wires or pins changed.
+    /// of a generic output only shows once its UiNode is bound. Then what
+    /// each wire takes to plug. Returns the UiNodes whose wires or pins
+    /// changed.
     fn project_wires_and_bindings(&mut self) -> Result<BTreeSet<NodeId>> {
         let mut touched = self.project_wires()?;
         let order = self.dependency_order();
@@ -477,6 +492,7 @@ impl GraphSource {
         for _ in 0..=order.len() {
             let rebound = self.project_bindings(&order);
             if rebound.is_empty() {
+                self.project_plugs();
                 return Ok(touched);
             }
             touched.extend(rebound);

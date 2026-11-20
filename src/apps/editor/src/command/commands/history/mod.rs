@@ -10,6 +10,7 @@ pub use undo::Undo;
 
 use crate::command::CommandContext;
 use crate::document::{Changes, NodeId};
+use egui_noodle::Selection;
 use std::collections::BTreeSet;
 
 /// Shows the scene an undo or a redo changed and selects the UiNodes it changed
@@ -41,6 +42,6 @@ fn show_changes(ctx: &mut CommandContext, changes: Changes) {
         .filter(|node| ctx.document.scene_of(*node) == Some(scene))
         .collect();
     if !changed.is_empty() {
-        ctx.node_graph.set_selection(changed);
+        ctx.node_graph.set_selection(Selection::of_nodes(changed));
     }
 }

@@ -66,8 +66,8 @@ impl StaticRisk for SpliceNodeIntoWire {
     const RISK: Risk = Risk::Undoable;
 }
 
-/// The edits that splice the UiNode `node` into `wire`: the wire goes, its
-/// source feeds `input`, `output` feeds its old target.
+/// The edits that splice the UiNode `node` into `wire`: `output` feeds the
+/// wire's target instead, and the wire's source feeds `input`.
 pub(super) fn splice_edits(
     document: &Document,
     wire: Wire<NodeId>,
@@ -75,24 +75,18 @@ pub(super) fn splice_edits(
     input: InputId,
     output: OutputId,
 ) -> Vec<Edit> {
-    let mut edits = vec![Edit::RemoveWire(wire)];
-    // `connect_edits` reads the document as it is *now*, before the removal
-    // above has been applied, so the old wire must be kept out of what it
-    // would displace: it is already in `edits`.
-    let into_node = Wire {
-        from: wire.from,
-        to: InPin { node, input },
-    };
+    // The old wire's input is rewired from the UiNode, which takes the old
+    // source in turn.
     let out_of_node = Wire {
         from: OutPin { node, output },
         to: wire.to,
     };
-    for connecting in [into_node, out_of_node] {
-        edits.extend(
-            connect_edits(document, connecting)
-                .into_iter()
-                .filter(|edit| !matches!(edit, Edit::RemoveWire(removed) if *removed == wire)),
-        );
-    }
-    edits
+    let into_node = Wire {
+        from: wire.from,
+        to: InPin { node, input },
+    };
+    [out_of_node, into_node]
+        .into_iter()
+        .flat_map(|connecting| connect_edits(document, connecting))
+        .collect()
 }

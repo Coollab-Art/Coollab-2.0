@@ -28,6 +28,7 @@ fn preview(editor: &mut TestEditor, node: NodeId) {
     editor
         .run_command(canvas::Select {
             nodes: [node].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();

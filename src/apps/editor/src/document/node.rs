@@ -217,6 +217,12 @@ impl GraphNode {
         }
     }
 
+    /// The interface of the scene it places; `None` while it is missing or
+    /// does not load.
+    pub fn interface(&self) -> Option<&Interface> {
+        self.interface.as_deref()
+    }
+
     pub fn instance_label(&self) -> &str {
         &self.instance_label
     }

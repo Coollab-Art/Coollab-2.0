@@ -9,8 +9,9 @@ use super::{
 };
 use coollab_scenes::FormatSource;
 use egui::Pos2;
-use egui_noodle::{InputId, Wire};
+use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
+use slots::Conversion;
 use slots::prelude::Value;
 use std::collections::BTreeSet;
 use table::{AuthoredTable, Column, Row, RowId, RowsLocation, TableSource};
@@ -147,6 +148,17 @@ pub enum Edit {
     /// The wire's input must be free.
     AddWire(Wire<NodeId>),
     RemoveWire(Wire<NodeId>),
+    /// The wire into `wire.to`, which must hold one, comes from `wire.from`
+    /// from now on: changed in place, its conversion kept, so a peer's
+    /// change to that conversion meanwhile holds.
+    Rewire(Wire<NodeId>),
+    /// The conversion chosen on the wire into `to`, which must hold one;
+    /// `None` puts each part back to its default. Recompiles: the
+    /// conversion is compiled into the graph.
+    SetWireConversion {
+        to: InPin<NodeId>,
+        conversion: Option<Conversion>,
+    },
     MoveNode {
         id: NodeId,
         to: Pos2,
@@ -417,6 +429,36 @@ impl Edit {
                     ));
                 }
                 store::remove_wire(loro, scene, wire)?;
+            }
+            Edit::Rewire(wire) => {
+                let scene = scene_of(wire.to.node, "rewiring to")?;
+                if scene_of(wire.from.node, "rewiring from")? != scene {
+                    return Err(internal_error!(
+                        "rewiring node {} to node {}, which are in different scenes",
+                        wire.from.node,
+                        wire.to.node
+                    ));
+                }
+                let stored_wires = &verify_graph(scene, "rewiring in")?.stored_wires;
+                if !stored_wires.iter().any(|stored| stored.to == wire.to) {
+                    return Err(internal_error!(
+                        "rewiring an input of node {} that holds no wire",
+                        wire.to.node
+                    ));
+                }
+                store::rewire(loro, scene, wire)?;
+            }
+            Edit::SetWireConversion { to, conversion } => {
+                let scene = scene_of(to.node, "setting the conversion of a wire into")?;
+                let stored_wires =
+                    &verify_graph(scene, "setting a wire's conversion in")?.stored_wires;
+                if !stored_wires.iter().any(|stored| stored.to == to) {
+                    return Err(internal_error!(
+                        "setting the conversion of a wire into node {}, which holds none there",
+                        to.node
+                    ));
+                }
+                store::set_wire_conversion(loro, scene, to, conversion.as_ref())?;
             }
             Edit::MoveNode { id, to } => {
                 store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
@@ -862,6 +904,53 @@ mod tests {
             .map(|column| column.name)
             .collect();
         assert_eq!(names.iter().filter(|name| *name == "size").count(), 2);
+    }
+
+    /// One person choosing a wire's conversion while another wires a new
+    /// source into its input: both keep theirs.
+    #[test]
+    fn two_peers_changing_a_wire_s_conversion_and_its_source_both_keep_theirs() {
+        let mut minter = NodeIdMinter::new().unwrap();
+        let mut first = Document::new();
+        let a = place(&mut first, &mut minter, "generator.fs");
+        let b = place(&mut first, &mut minter, "generator.fs");
+        let post = place(&mut first, &mut minter, "post.fs");
+        add_wire(&mut first, wire(a, post, "input_image"));
+        let mut second = Document::new();
+        second.import(&[first.export()]).unwrap();
+
+        let floor = Conversion {
+            kind: Some(slots::KindConversion::NumberToInteger(
+                slots::Rounding::Floor,
+            )),
+            ..Conversion::default()
+        };
+        let to = input(post, "input_image");
+        Edit::SetWireConversion {
+            to,
+            conversion: Some(floor),
+        }
+        .apply(&mut first)
+        .unwrap();
+        Edit::Rewire(wire(b, post, "input_image"))
+            .apply(&mut second)
+            .unwrap();
+        let (from_first, from_second) = (first.export(), second.export());
+        first.import(&[from_second]).unwrap();
+        second.import(&[from_first]).unwrap();
+
+        for document in [&first, &second] {
+            assert_eq!(
+                document.graph().wires(),
+                &[wire(b, post, "input_image")],
+                "the new source holds"
+            );
+            assert_eq!(
+                document.wire_conversion(to),
+                Some(&floor),
+                "the choice holds"
+            );
+        }
     }
 
     /// Two people writing two cells of one row both keep theirs.

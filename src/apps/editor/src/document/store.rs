@@ -2,7 +2,11 @@
 //! id, each holding its name, its place among the others, and - created with
 //! the scene, so two peers' first UiNodes in it can't overwrite each other - a
 //! map of UiNodes keyed by id and a map of wires keyed by the input they plug
-//! into, which holds one. A UiNode is a map of what was authored, its position
+//! into, which holds one. A wire is a map of its source - a UiNode and its
+//! output, each its own key - and, created with it, a map of the conversion
+//! chosen on it, a key per part, so a peer changing its source and another
+//! its conversion both keep theirs; one written before conversions existed
+//! is a plain value of its source, made a map once edited. A UiNode is a map of what was authored, its position
 //! and, created with it, a map of its pin values and one of its split pins,
 //! keyed by `PinAddress::key`. A format scene
 //! holds its source, with its files located at assets, as one value, which
@@ -37,7 +41,7 @@ use runtime::ColumnId;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use slots::prelude::Value;
-use slots::{Role, TypeKind};
+use slots::{Conversion, Role, TypeKind};
 use std::collections::{BTreeMap, BTreeSet};
 use table::{AuthoredTable, Column, Row, RowId};
 use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
@@ -78,6 +82,14 @@ const WITH_ALPHA: &str = "with_alpha";
 /// The fields of a column [`set_column`] writes, each on its own, which an
 /// undo keeps a teammate's change to.
 const COLUMN_FIELDS: [&str; 4] = [NAME, KIND, WITH_ALPHA, ROLE];
+/// Where a wire comes from: a UiNode, and its output.
+const WIRE_NODE: &str = "node";
+const WIRE_OUTPUT: &str = "output";
+const CONVERSION: &str = "conversion";
+/// The parts of a wire's conversion, as `slots::Conversion` names its fields.
+const CONVERSION_KIND: &str = "kind";
+const CONVERSION_ALPHA: &str = "alpha";
+const CONVERSION_DOMAIN: &str = "domain";
 
 /// A scene as the document holds it, a graph's UiNodes unparsed: comparing one
 /// with what was projected last tells whether it changed, without parsing
@@ -90,6 +102,8 @@ pub(super) struct StoredGraph {
     pub nodes: BTreeMap<NodeId, serde_json::Value>,
     /// Those whose UiNodes are gone included, for the caller to leave out.
     pub wires: BTreeSet<Wire<NodeId>>,
+    /// The conversion chosen on each wire that has one, by its input.
+    pub conversions: BTreeMap<InPin<NodeId>, Conversion>,
 }
 
 /// A scene's fields, as the Loro map holds them.
@@ -116,7 +130,7 @@ enum SourceFields {
         #[serde(default)]
         nodes: BTreeMap<String, serde_json::Value>,
         #[serde(default)]
-        wires: BTreeMap<String, WireSource>,
+        wires: BTreeMap<String, WireFields>,
     },
     File {
         source: FormatSource<AssetId>,
@@ -156,12 +170,17 @@ impl StoredNode {
     }
 }
 
-/// Where a wire comes from. Ids are written as decimal strings: an id is a
-/// 64-bit hash, which a Loro integer (signed) can't hold.
-#[derive(Serialize, Deserialize)]
-struct WireSource {
+/// A wire as its map holds it: where it comes from, and the conversion the
+/// user chose on it, each part under its own key - absent at its default.
+/// Ids are written as decimal strings: an id is a 64-bit hash, which a Loro
+/// integer (signed) can't hold. A wire written before conversions existed is
+/// a plain value of its source alone, which reads the same.
+#[derive(Deserialize)]
+struct WireFields {
     node: String,
     output: String,
+    #[serde(default)]
+    conversion: Conversion,
 }
 
 /// A column of an authored table, as its map holds it: its id is its key.
@@ -744,14 +763,102 @@ pub(super) fn set_split(
     .internal_context("could not write whether a pin is split")
 }
 
+/// A map of its source, and one of its conversion made with it, so two
+/// peers' first choices on it can't overwrite each other.
 pub(super) fn add_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
-    let source = WireSource {
-        node: wire.from.node.to_string(),
-        output: wire.from.output.0.to_string(),
+    let map = scene_child(doc, scene, WIRES)?
+        .insert_container(&wire_key(wire.to), LoroMap::new())
+        .internal_context("could not add a wire to the document")?;
+    write_wire_source(&map, wire.from)?;
+    map.insert_container(CONVERSION, LoroMap::new())
+        .internal_context("could not add a wire to the document")?;
+    Ok(())
+}
+
+/// The wire into `wire.to` comes from `wire.from` from now on: its source
+/// changes in place, so a peer's change to its conversion meanwhile holds.
+pub(super) fn rewire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
+    write_wire_source(&wire_map(doc, scene, wire.to)?, wire.from)
+}
+
+/// The conversion chosen on the wire into `to`, each part under its own key
+/// so two peers changing two of them both keep theirs; `None` puts every
+/// part back to its default.
+pub(super) fn set_wire_conversion(
+    doc: &LoroDoc,
+    scene: SceneId,
+    to: InPin<NodeId>,
+    conversion: Option<&Conversion>,
+) -> Result<()> {
+    let wire = wire_map(doc, scene, to)?;
+    let map = match child_map(&wire, CONVERSION) {
+        Some(map) => map,
+        None => wire
+            .insert_container(CONVERSION, LoroMap::new())
+            .internal_context("could not write a wire's conversion")?,
     };
-    scene_child(doc, scene, WIRES)?
-        .insert(&wire_key(wire.to), to_loro(&source)?)
-        .internal_context("could not add a wire to the document")
+    let conversion = conversion.copied().unwrap_or_default();
+    let parts: [(&str, Option<LoroValue>); 3] = [
+        (
+            CONVERSION_KIND,
+            conversion.kind.map(|kind| to_loro(&kind)).transpose()?,
+        ),
+        (
+            CONVERSION_ALPHA,
+            conversion.alpha.map(|alpha| to_loro(&alpha)).transpose()?,
+        ),
+        (
+            CONVERSION_DOMAIN,
+            conversion
+                .domain
+                .map(|domain| to_loro(&domain))
+                .transpose()?,
+        ),
+    ];
+    for (part, value) in parts {
+        match value {
+            Some(value) => map.insert(part, value),
+            // Only what is there: a delete is an op too, which would win
+            // over a peer's concurrent choice of the part.
+            None if map.get(part).is_some() => map.delete(part),
+            None => Ok(()),
+        }
+        .internal_context("could not write a wire's conversion")?;
+    }
+    Ok(())
+}
+
+/// The map of the wire into `to`; one stored in the plain form from before
+/// conversions existed is made a map first.
+// Two peers making the same old wire a map at once keep one of the two
+// maps: a change made in the other is lost, which only an old project can
+// meet, once per wire.
+fn wire_map(doc: &LoroDoc, scene: SceneId, to: InPin<NodeId>) -> Result<LoroMap> {
+    let wires = scene_child(doc, scene, WIRES)?;
+    let key = wire_key(to);
+    match wires.get(&key) {
+        Some(ValueOrContainer::Container(Container::Map(map))) => Ok(map),
+        Some(ValueOrContainer::Value(value)) => {
+            let wire = parse_wire(&key, from_loro(value)?)?.0;
+            let map = wires
+                .insert_container(&key, LoroMap::new())
+                .internal_context("could not write a wire")?;
+            write_wire_source(&map, wire.from)?;
+            map.insert_container(CONVERSION, LoroMap::new())
+                .internal_context("could not write a wire")?;
+            Ok(map)
+        }
+        Some(ValueOrContainer::Container(_)) => {
+            Err(internal_error!("wire {key} in the document is not a map"))
+        }
+        None => Err(internal_error!("no wire goes into {key} in scene {scene}")),
+    }
+}
+
+fn write_wire_source(map: &LoroMap, from: OutPin<NodeId>) -> Result<()> {
+    map.insert(WIRE_NODE, from.node.to_string())
+        .and_then(|()| map.insert(WIRE_OUTPUT, from.output.0.to_string()))
+        .internal_context("could not write where a wire comes from")
 }
 
 pub(super) fn remove_wire(doc: &LoroDoc, scene: SceneId, wire: Wire<NodeId>) -> Result<()> {
@@ -771,17 +878,24 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 order,
                 nodes,
                 wires,
-            } => SceneSource::Graph(StoredGraph {
-                order,
-                nodes: nodes
-                    .into_iter()
-                    .map(|(id, node)| Ok((id.parse()?, node)))
-                    .collect::<Result<_>>()?,
-                wires: wires
-                    .into_iter()
-                    .map(|(key, source)| parse_wire(&key, source))
-                    .collect::<Result<_>>()?,
-            }),
+            } => {
+                let mut stored_wires = BTreeSet::new();
+                let mut conversions = BTreeMap::new();
+                for (key, fields) in wires {
+                    let (wire, conversion) = parse_wire(&key, fields)?;
+                    stored_wires.insert(wire);
+                    conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
+                }
+                SceneSource::Graph(StoredGraph {
+                    order,
+                    nodes: nodes
+                        .into_iter()
+                        .map(|(id, node)| Ok((id.parse()?, node)))
+                        .collect::<Result<_>>()?,
+                    wires: stored_wires,
+                    conversions,
+                })
+            }
             SourceFields::File { source } => SceneSource::Format(source),
             SourceFields::Table {
                 columns,
@@ -830,19 +944,23 @@ pub(super) fn node_read(
     }
 }
 
-/// The wire into `to` of the graph scene `scene`, `None` once it is not
-/// there.
+/// The wire into `to` of the graph scene `scene`, and the conversion chosen
+/// on it; `None` once it is not there.
 pub(super) fn wire_read(
     doc: &LoroDoc,
     scene: SceneId,
     to: InPin<NodeId>,
-) -> Result<Option<Wire<NodeId>>> {
+) -> Result<Option<(Wire<NodeId>, Option<Conversion>)>> {
     let key = wire_key(to);
-    match scene_child(doc, scene, WIRES)?.get(&key) {
-        Some(ValueOrContainer::Value(value)) => Ok(Some(parse_wire(&key, from_loro(value)?)?)),
-        Some(_) => Err(internal_error!("wire {key} in the document is not a value")),
-        None => Ok(None),
-    }
+    let fields = match scene_child(doc, scene, WIRES)?.get(&key) {
+        Some(ValueOrContainer::Value(value)) => from_loro(value)?,
+        Some(ValueOrContainer::Container(Container::Map(map))) => from_loro(map.get_deep_value())?,
+        Some(ValueOrContainer::Container(_)) => {
+            return Err(internal_error!("wire {key} in the document is not a map"));
+        }
+        None => return Ok(None),
+    };
+    Ok(Some(parse_wire(&key, fields)?))
 }
 
 /// The input a wire key names: what replaces or removes the wire into it.
@@ -860,20 +978,18 @@ pub(super) fn parse_node(node: serde_json::Value) -> Result<StoredNode> {
     serde_json::from_value(node).internal_context("a node in the document is malformed")
 }
 
-fn parse_wire(key: &str, source: WireSource) -> Result<Wire<NodeId>> {
-    let (to_node, input) = key
-        .split_once('/')
-        .internal_context("a wire in the document is not keyed by its input")?;
-    Ok(Wire {
+/// The wire `fields` holds, and its conversion unless every part is at its
+/// default.
+fn parse_wire(key: &str, fields: WireFields) -> Result<(Wire<NodeId>, Option<Conversion>)> {
+    let wire = Wire {
         from: OutPin {
-            node: source.node.parse()?,
-            output: OutputId(parse_id(&source.output)?),
+            node: fields.node.parse()?,
+            output: OutputId(parse_id(&fields.output)?),
         },
-        to: InPin {
-            node: to_node.parse()?,
-            input: InputId(parse_id(input)?),
-        },
-    })
+        to: wire_key_input(key)?,
+    };
+    let conversion = (fields.conversion != Conversion::default()).then_some(fields.conversion);
+    Ok((wire, conversion))
 }
 
 /// After an undo: puts back every field the undo changed although another
@@ -912,6 +1028,22 @@ pub(super) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers) -> Result<(
                 (child_map(&old_scene, child), child_map(&scene, child))
             {
                 keep_other_changes_in(&old_child, &child, me)?;
+            }
+        }
+        // A wire's source and each part of its conversion, field by field.
+        if let (Some(old_wires), Some(wires)) =
+            (child_map(&old_scene, WIRES), child_map(&scene, WIRES))
+        {
+            for (old_wire, wire) in common_children(&old_wires, &wires) {
+                for field in [WIRE_NODE, WIRE_OUTPUT] {
+                    keep_other_change(&old_wire, &wire, field, me)?;
+                }
+                if let (Some(old_conversion), Some(conversion)) = (
+                    child_map(&old_wire, CONVERSION),
+                    child_map(&wire, CONVERSION),
+                ) {
+                    keep_other_changes_in(&old_conversion, &conversion, me)?;
+                }
             }
         }
         // A table's orders are lists: a teammate's move or insert the undo
@@ -1052,6 +1184,47 @@ pub(super) fn from_loro<T: DeserializeOwned>(value: LoroValue) -> Result<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A wire written before conversions existed - a plain value of its
+    /// source - reads with none, and becomes a map once one is chosen.
+    #[test]
+    fn a_wire_in_the_old_plain_form_reads_with_no_conversion() {
+        let doc = LoroDoc::new();
+        let scene = SceneId::from_raw(1);
+        insert_scene(&doc, scene, "Scene 1", 0.0).unwrap();
+        let to = InPin {
+            node: "1:2".parse::<NodeId>().unwrap(),
+            input: InputId(7),
+        };
+        let from = OutPin {
+            node: "1:1".parse::<NodeId>().unwrap(),
+            output: OutputId(3),
+        };
+        let plain = serde_json::json!({ "node": from.node.to_string(), "output": "3" });
+        scene_child(&doc, scene, WIRES)
+            .unwrap()
+            .insert(&wire_key(to), to_loro(&plain).unwrap())
+            .unwrap();
+
+        let read = |doc: &LoroDoc| match scenes(doc).unwrap().remove(&scene).unwrap().source {
+            SceneSource::Graph(graph) => (graph.wires, graph.conversions),
+            SceneSource::Format(_) | SceneSource::AuthoredTable(_) => panic!("a graph"),
+        };
+        let (wires, conversions) = read(&doc);
+        assert_eq!(wires, BTreeSet::from([Wire { from, to }]));
+        assert!(conversions.is_empty());
+
+        let chosen = Conversion {
+            kind: Some(slots::KindConversion::NumberToInteger(
+                slots::Rounding::Ceil,
+            )),
+            ..Conversion::default()
+        };
+        set_wire_conversion(&doc, scene, to, Some(&chosen)).unwrap();
+        let (wires, conversions) = read(&doc);
+        assert_eq!(wires, BTreeSet::from([Wire { from, to }]));
+        assert_eq!(conversions.get(&to), Some(&chosen));
+    }
 
     /// Never left out: the files it reads would then look unused, and a
     /// cleanup would remove them.

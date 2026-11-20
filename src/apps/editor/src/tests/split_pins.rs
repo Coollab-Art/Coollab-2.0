@@ -78,12 +78,13 @@ fn a_split_output_draws_its_members_under_it_and_undo_folds_it_back() {
 fn recomposing_removes_the_wires_of_its_members() {
     let mut editor = TestEditor::new();
     let node = table_node(&mut editor);
-    let post = place(&mut editor, "post.fs", Pos2::new(300.0, 0.0));
-    // The table back in the preview: a column wired into an image would
-    // not compile.
+    let post = place(&mut editor, "float_then_image.fs", Pos2::new(300.0, 0.0));
+    // The table back in the preview: the node applied to every row of a
+    // column gives images, which no column holds.
     editor
         .run_command(canvas::Select {
             nodes: [node].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor
@@ -100,7 +101,8 @@ fn recomposing_removes_the_wires_of_its_members() {
     editor
         .run_command(Connect {
             from: column,
-            to: input(post, "input_image"),
+            to: input(post, "amount"),
+            fix: None,
         })
         .unwrap();
     assert_eq!(wires(&editor).len(), 1);

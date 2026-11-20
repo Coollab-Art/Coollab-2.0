@@ -532,11 +532,13 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
                 output: output_id(table_output.as_str()),
             },
             to: input(placed, "table"),
+            fix: None,
         })
         .unwrap();
     editor
         .run_command(canvas::Select {
             nodes: [placed].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();
@@ -701,6 +703,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
     editor
         .run_command(canvas::Select {
             nodes: [first_rows].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();
@@ -743,6 +746,7 @@ fn a_table_into_an_input_of_one_number_draws_its_wire_double() {
         .run_command(Connect {
             from: wire.from,
             to: wire.to,
+            fix: None,
         })
         .unwrap();
     editor.settle();

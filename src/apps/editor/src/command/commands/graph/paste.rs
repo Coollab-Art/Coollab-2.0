@@ -6,6 +6,7 @@ use crate::command::{
 };
 use crate::document::{PortableNodes, SceneId};
 use egui::Pos2;
+use egui_noodle::Selection;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -33,7 +34,8 @@ impl Command for Paste {
             .map_or(egui::Vec2::ZERO, |top_left| self.at - top_left);
         let added = add_portable_nodes(ctx, nodes, self.scene, offset)?;
         ctx.node_graph.show_scene(self.scene);
-        ctx.node_graph.set_selection(added.into_values().collect());
+        ctx.node_graph
+            .set_selection(Selection::of_nodes(added.into_values()));
         Ok(CommandOutput::Nothing.into())
     }
 

@@ -4,12 +4,13 @@
 //! reads at assets of the project, so nothing it reads stays where it came
 //! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
-use super::{AssetId, GraphNode, NodeId};
+use super::{AssetId, GraphNode, NodeId, WirePlug};
 use coollab_scenes::{FormatSource, SceneInLibrary, SceneInLibraryId};
-use egui_noodle::{Graph, Wire};
+use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use slots::Conversion;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use table::AuthoredTable;
@@ -52,6 +53,12 @@ pub struct GraphSource {
     /// included - into an input its UiNode no longer declares - so they come
     /// back with their input.
     pub(super) stored_wires: BTreeSet<Wire<NodeId>>,
+    /// The conversion the user chose on each wire the document holds that
+    /// has one, by its input.
+    pub(super) conversions: BTreeMap<InPin<NodeId>, Conversion>,
+    /// What each wire shown takes to plug, by its input: derived with the
+    /// UiNodes' placements.
+    pub(super) plugs: BTreeMap<InPin<NodeId>, WirePlug>,
 }
 
 /// A format scene, as it travels: what an edit adds, what the clipboard
@@ -157,9 +164,25 @@ impl<G> SceneSource<G> {
 }
 
 impl GraphSource {
+    pub(super) fn new(order: f64) -> Self {
+        Self {
+            order,
+            graph: Graph::new(),
+            stored_wires: BTreeSet::new(),
+            conversions: BTreeMap::new(),
+            plugs: BTreeMap::new(),
+        }
+    }
+
     /// Read-only. Every change goes through an [`Edit`](super::Edit).
     pub fn graph(&self) -> &Graph<GraphNode, NodeId> {
         &self.graph
+    }
+
+    /// The conversion the user chose on the wire into `to`; `None` while
+    /// every part is at its default.
+    pub fn conversion(&self, to: InPin<NodeId>) -> Option<&Conversion> {
+        self.conversions.get(&to)
     }
 }
 

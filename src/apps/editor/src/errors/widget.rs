@@ -55,6 +55,7 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
             if go.clicked() {
                 commands.push(commands::canvas::Select {
                     nodes: nodes.iter().copied().collect(),
+                    wires: Default::default(),
                 });
                 commands.push(commands::canvas::Focus {
                     target: commands::canvas::FocusTarget::Nodes(nodes.clone()),
@@ -76,6 +77,7 @@ pub fn show_location_link(ui: &mut Ui, report: &Report, commands: &mut CommandQu
                 commands.push(commands::canvas::ShowPerformance { shown: Some(true) });
                 commands.push(commands::canvas::Select {
                     nodes: nodes.iter().copied().collect(),
+                    wires: Default::default(),
                 });
                 commands.push(commands::canvas::Focus {
                     target: commands::canvas::FocusTarget::Nodes(nodes.clone()),

@@ -2,7 +2,7 @@
 //! and what it leaves behind. Reading input and driving the machine lives in
 //! `input`; the snapping a node drag goes through lives in `snap`.
 
-use super::{Canvas, CanvasEvent, CanvasStyle, NodeMove, Selection, snap::Guide};
+use super::{Canvas, CanvasEvent, CanvasStyle, NodeContent, NodeMove, Selection, snap::Guide};
 use crate::{AnyPin, Graph, InPin, MovePhase, NodeIdentifier, OutPin, Wire};
 use egui::{Modifiers, Pos2, Rect, Response, Vec2};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,6 +42,10 @@ pub(super) enum Gesture<I> {
         /// `198-Input Arbitration.md`.
         origin: AnyPin<I>,
         current: Pos2,
+        /// The pins it may land on (`NodeContent::may_connect`), asked once
+        /// the drag is drawn for the first time: highlighted, and the only
+        /// ones its release connects to.
+        drop_targets: Option<BTreeSet<AnyPin<I>>>,
     },
     Cutting {
         /// The stroke so far, in graph space.
@@ -134,6 +138,8 @@ pub(super) type Interactors<K> = Vec<(K, Response)>;
 pub(super) struct Interaction<'a, I> {
     pub frames: &'a [(I, Response)],
     pub pins: &'a [(AnyPin<I>, Response)],
+    /// The wires' badges (`NodeContent::wire_badge`).
+    pub badges: &'a [(Wire<I>, Response)],
     pub insert_button: Option<&'a (Rect, Response)>,
     pub background: &'a Response,
     /// Graph space.
@@ -282,17 +288,23 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 
     /// What a wire drag becomes when it is released over `target`: a
-    /// connection to a compatible pin, a request for a node when released on
-    /// empty canvas, and otherwise nothing. Connecting into a `Single` input
-    /// displaces what was there, so dragging a fresh wire out of a wired
-    /// input and landing it replaces the old wire.
+    /// connection to one of its `drop_targets`, a request for a node when
+    /// released on empty canvas, and otherwise nothing. Connecting into a
+    /// `Single` input displaces what was there, so dragging a fresh wire out
+    /// of a wired input and landing it replaces the old wire.
     pub(super) fn release_wire(
         &self,
         origin: AnyPin<I>,
         target: Option<AnyPin<I>>,
+        drop_targets: Option<&BTreeSet<AnyPin<I>>>,
         pos: Pos2,
         events: &mut Vec<CanvasEvent<I>>,
     ) {
+        if let Some(target) = target
+            && !drop_targets.is_some_and(|targets| targets.contains(&target))
+        {
+            return;
+        }
         let (from, to) = match (origin, target) {
             (AnyPin::Out(from), Some(AnyPin::In(to)))
             | (AnyPin::In(to), Some(AnyPin::Out(from))) => (from, to),
@@ -359,8 +371,40 @@ impl<I: NodeIdentifier> Canvas<I> {
     }
 }
 
+impl<I: NodeIdentifier> Canvas<I> {
+    /// Asks `content` which pins the wire being dragged may land on, the
+    /// first frame it is drawn: once per pin and drag, not per frame.
+    pub(super) fn ask_drop_targets<C: NodeContent<Id = I>>(&mut self, content: &mut C) {
+        let Gesture::DraggingWire {
+            origin,
+            drop_targets,
+            ..
+        } = &mut self.gesture
+        else {
+            return;
+        };
+        if drop_targets.is_some() {
+            return;
+        }
+        let origin = *origin;
+        let targets = self
+            .layout
+            .nodes
+            .iter()
+            .flat_map(|(id, node)| node.pins(*id).map(|(pin, _)| pin))
+            .filter(|target| match (origin, *target) {
+                (AnyPin::Out(from), AnyPin::In(to)) | (AnyPin::In(to), AnyPin::Out(from)) => {
+                    can_connect(from, to) && content.may_connect(from, to)
+                }
+                (AnyPin::In(_), AnyPin::In(_)) | (AnyPin::Out(_), AnyPin::Out(_)) => false,
+            })
+            .collect();
+        *drop_targets = Some(targets);
+    }
+}
+
 /// The one rule the canvas itself imposes: a node does not wire into itself.
-/// Type compatibility is the application's, through the events it accepts.
+/// Type compatibility is the application's, through `NodeContent::may_connect`.
 pub(super) fn can_connect<I: NodeIdentifier>(from: OutPin<I>, to: InPin<I>) -> bool {
     from.node != to.node
 }

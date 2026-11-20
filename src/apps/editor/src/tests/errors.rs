@@ -209,11 +209,19 @@ fn a_build_error_shows_its_cause_and_where_it_is() {
         "float_then_image.fs",
         Pos2::new(5000.0, 5000.0),
     );
-    // An image into a float: the UiNode can't be built.
-    connect(&mut editor, image, orphan, "amount");
+    connect(&mut editor, image, orphan, "input_image");
+    // Its image input is a float now, the wire into it kept: the UiNode
+    // can't be built.
+    let image_now_a_float = r#"/*{ "INPUTS": [{ "NAME": "inputImage", "TYPE": "float" }] }*/
+void main() { gl_FragColor = vec4(inputImage); }"#;
+    reload_library_file(&mut editor, "float_then_image.fs", image_now_a_float);
+    editor
+        .run_command(commands::scene::UpdateAllFromOrigin)
+        .unwrap();
     editor
         .run_command(commands::canvas::Select {
             nodes: [orphan].into(),
+            wires: Default::default(),
         })
         .unwrap();
     let error = editor.take_error().expect("the node can't be built");

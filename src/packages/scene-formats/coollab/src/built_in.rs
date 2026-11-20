@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::{BoolMetadata, IntegerMetadata, TextMetadata, ValueMetadata};
 use slots::{
     Accepts, BoolWidth, BundleContract, Encoding, FunctionSlot, InputSlot, InputSlotContract,
-    IntWidth, Interface, OutputSlot, OutputSlotContract, SimpleType, SlotId, Table, TypeKind,
+    IntWidth, Interface, OutputSlot, OutputSlotContract, QuickFix, SimpleType, SlotId, Table,
+    TypeKind,
 };
 use std::path::Path;
 use tasks::TaskContext;
@@ -45,6 +46,9 @@ pub struct BuiltInScene {
     pub tab: &'static str,
     pub category: &'static str,
     interface: fn() -> Result<Interface>,
+    /// The wires `slots::plug` refuses that placing it between their two
+    /// ends bridges (`slots::QuickFix`): what the editor inserts for one.
+    pub bridges: &'static [QuickFix],
     /// Its input pins are named as the interface's inputs, its outputs in
     /// the interface's order; each function picked for it, it calls.
     data_node: fn(&BoundSlots) -> Result<Box<dyn ErasedDataNode>>,
@@ -56,6 +60,7 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: keep_first_rows_interface,
+    bridges: &[],
     data_node: |bound| {
         Ok(Box::new(DtnKeepFirstRows::new(bound_table(
             bound, "table",
@@ -69,6 +74,7 @@ const SORT: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: sort_interface,
+    bridges: &[],
     data_node: |bound| Ok(Box::new(DtnSortRows::new(bound_table(bound, "table")?))),
 };
 
@@ -78,6 +84,7 @@ const FILTER: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Rows",
     interface: filter_interface,
+    bridges: &[],
     data_node: |bound| {
         let predicate = bound.picked_function(&SlotId::new("predicate")?)?;
         Ok(Box::new(DtnFilterRows::new(
@@ -93,6 +100,7 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     tab: "Table",
     category: "Columns",
     interface: add_columns_interface,
+    bridges: &[],
     data_node: |bound| {
         Ok(Box::new(DtnAddColumns::new(
             bound_table(bound, "table")?,
@@ -114,10 +122,21 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,
     test_scenes::X_GREATER_THAN_Y,
+    test_scenes::SAMPLE_IMAGE,
 ];
 
 pub fn built_in_scenes() -> &'static [BuiltInScene] {
     BUILT_IN_SCENES
+}
+
+/// The built-in scene that bridges `fix`; `None` while this build has none.
+// TODO(Slots) Sample Image and Average Colour need an op reading an image
+// back into a value on the CPU, and a "default when absent" scene a generic
+// input bound to the Optional's inner type: none of the three exists yet.
+pub fn bridging(fix: QuickFix) -> Option<&'static BuiltInScene> {
+    BUILT_IN_SCENES
+        .iter()
+        .find(|scene| scene.bridges.contains(&fix))
 }
 
 impl BuiltInScene {
@@ -298,11 +317,34 @@ mod test_scenes {
     use compiler::table::DtnCallOnEachRow;
     use runtime::operations::Comparison;
     use slots::{
-        Accepts, Encoding, FloatWidth, FunctionConstraint, FunctionSlot, InputSlot,
-        InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Shape, SimpleType,
-        SlotId, TypeKind,
+        Accepts, AlphaEncoding, ColorSpace, Encoding, FloatWidth, FunctionConstraint, FunctionSlot,
+        InputSlot, InputSlotContract, Interface, NormalizedWidth, OutputSlot, OutputSlotContract,
+        Produces, QuickFix, Shape, SimpleType, SlotId, TypeKind,
     };
-    use utils::Result;
+    use utils::{Result, unsupported_error};
+
+    /// A colour image in, a colour out.
+    fn sample_image_interface() -> Result<Interface> {
+        let color = SimpleType::single(TypeKind::Color);
+        Ok(Interface {
+            inputs: vec![InputSlot::new(InputSlotContract::new(
+                SlotId::new("image")?,
+                color.clone().in_shape(Shape::Image),
+                Accepts::only(Encoding::color(
+                    &TypeKind::Color,
+                    ColorSpace::LinearSrgb,
+                    AlphaEncoding::Opaque,
+                    NormalizedWidth::F16,
+                )?),
+            ))],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("color")?,
+                color,
+                Produces::AtRuntime,
+            ))],
+            functions: Vec::new(),
+        })
+    }
 
     pub const ON_EACH_ROW: BuiltInScene = BuiltInScene {
         id: "test.on_each_row",
@@ -310,6 +352,7 @@ mod test_scenes {
         tab: "Test",
         category: "Rows",
         interface: on_each_row_interface,
+        bridges: &[],
         data_node: on_each_row,
     };
 
@@ -319,6 +362,7 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: || doubling_interface("x"),
+        bridges: &[],
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{x} * 2.0"))),
     };
 
@@ -328,6 +372,7 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: || doubling_interface("z"),
+        bridges: &[],
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
     };
 
@@ -337,7 +382,21 @@ mod test_scenes {
         tab: "Test",
         category: "Functions",
         interface: x_greater_than_y_interface,
+        bridges: &[],
         data_node: |_| Ok(Box::new(DtnCompareNumbers::new(Comparison::Greater))),
+    };
+
+    /// A stand-in for the Sample Image quick fix, which no build has yet:
+    /// what the editor places between an image and a value input. It only
+    /// declares its pins, and does not compile.
+    pub const SAMPLE_IMAGE: BuiltInScene = BuiltInScene {
+        id: "test.sample_image",
+        label: "Sample Image (stand-in)",
+        tab: "Test",
+        category: "Quick fixes",
+        interface: sample_image_interface,
+        bridges: &[QuickFix::SampleImage],
+        data_node: |_| Err(unsupported_error!("the Sample Image stand-in of the tests")),
     };
 
     fn number() -> SimpleType {

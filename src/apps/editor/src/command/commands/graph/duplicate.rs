@@ -7,7 +7,7 @@ use crate::command::{
 };
 use crate::document::{NodeId, PortableNodes};
 use egui::{Pos2, Rect};
-use egui_noodle::{InPin, Wire};
+use egui_noodle::{InPin, Selection, Wire};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -73,7 +73,8 @@ impl Command for Duplicate {
                 ctx.apply(edit)?;
             }
         }
-        ctx.node_graph.set_selection(added.into_values().collect());
+        ctx.node_graph
+            .set_selection(Selection::of_nodes(added.into_values()));
         Ok(CommandOutput::Nothing.into())
     }
 

@@ -1,7 +1,8 @@
 use super::{Selection, WireLine, distance_to_polyline, polyline_intersects_rect};
 use crate::{AnyPin, ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
-use egui::{Color32, Pos2, Rect, Vec2, emath::TSTransform};
+use egui::{Color32, Galley, Pos2, Rect, Vec2, emath::TSTransform};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Where everything was drawn last frame, in graph space. This is what the
 /// application hit-tests against to build its own gestures, and what the
@@ -67,6 +68,17 @@ pub struct WireLayout<I> {
     pub color: Color32,
     /// What its node content asked for (`NodeContent::wire_line`).
     pub line: WireLine,
+    /// What its node content wrote on it (`NodeContent::wire_badge`).
+    pub badge: Option<WireBadge>,
+}
+
+/// A text drawn on a wire, near its input end.
+#[derive(Clone, Debug)]
+pub struct WireBadge {
+    pub text: String,
+    /// Graph space: where it was drawn, which a click on selects the wire.
+    pub rect: Rect,
+    pub(super) galley: Arc<Galley>,
 }
 
 impl<I> Default for GraphLayout<I> {
@@ -178,6 +190,21 @@ impl<I> WireLayout<I> {
             .windows(2)
             .max_by(|a, b| a[0].distance_sq(a[1]).total_cmp(&b[0].distance_sq(b[1])))
             .map(|segment| (segment[0], segment[1]))
+    }
+
+    /// The point `distance` back along the wire from its input end, or its
+    /// output end on a wire shorter than that.
+    pub fn point_from_end(&self, distance: f32) -> Option<Pos2> {
+        let mut left = distance;
+        for segment in self.polyline.windows(2).rev() {
+            let (start, end) = (segment[0], segment[1]);
+            let length = start.distance(end);
+            if length >= left && length > 0.0 {
+                return Some(end.lerp(start, left / length));
+            }
+            left -= length;
+        }
+        self.polyline.first().copied()
     }
 
     pub fn insert_button_rect(&self, size: f32) -> Option<Rect> {
@@ -348,6 +375,7 @@ mod tests {
             polyline,
             color: Color32::WHITE,
             line: WireLine::Single,
+            badge: None,
         };
         let mut layout = layout_with(vec![(
             NodeId(7),
@@ -418,6 +446,7 @@ mod tests {
             ],
             color: Color32::WHITE,
             line: WireLine::Single,
+            badge: None,
         };
         let point = wire.point_off_insert_button().unwrap();
         assert!(distance_to_polyline(&wire.polyline, point) < 0.01);

@@ -7,7 +7,7 @@
 
 use super::{
     CanvasStyle, GraphLayout, NodeLayout, Selection, SelectionColor, WireEndpoints,
-    gestures::{Gesture, Hovered, InsertTarget, can_connect},
+    gestures::{Gesture, Hovered, InsertTarget},
     node_ui::{self, highlight},
     round_corners, route_wire, screen_stroke,
 };
@@ -81,13 +81,22 @@ pub(super) fn draw_overlay<I: NodeIdentifier>(
                 ));
             }
         }
-        Gesture::DraggingWire { origin, current } => {
+        Gesture::DraggingWire {
+            origin,
+            current,
+            drop_targets,
+        } => {
             let color = layout.pin_color(*origin).unwrap_or(Color32::GRAY);
+            let drop_targets = drop_targets.as_ref();
+            // Every pin it can land on, marked lightly.
+            for target in drop_targets.into_iter().flatten() {
+                draw_pin_highlight(painter, layout, *target, DROP_TARGET_GROWTH, style);
+            }
             // Over a pin it can land on, the preview is the wire as it will
             // be; elsewhere its loose end is the pointer.
             let target = layout
                 .pin_at(*current, style.pin_hit_expansion)
-                .filter(|target| compatible(*origin, *target));
+                .filter(|target| drop_targets.is_some_and(|targets| targets.contains(target)));
             if let Some(ends) = drag_ends(layout, *origin, target, *current) {
                 let route = route_wire(&ends, &style.wire_routing, 0.0);
                 painter.add(Shape::line(
@@ -100,7 +109,7 @@ pub(super) fn draw_overlay<I: NodeIdentifier>(
                 ));
             }
             if let Some(target) = target {
-                draw_pin_highlight(painter, layout, target, style);
+                draw_pin_highlight(painter, layout, target, LANDING_GROWTH, style);
             }
         }
     }
@@ -178,15 +187,6 @@ pub(super) fn wire_highlight<I: NodeIdentifier>(
         .then_some(WireHighlight::Outline(color))
 }
 
-fn compatible<I: NodeIdentifier>(origin: AnyPin<I>, target: AnyPin<I>) -> bool {
-    match (origin, target) {
-        (AnyPin::Out(from), AnyPin::In(to)) | (AnyPin::In(to), AnyPin::Out(from)) => {
-            can_connect(from, to)
-        }
-        _ => false,
-    }
-}
-
 /// The wire being dragged from `origin`, ready to route: between two drawn
 /// pins when it is over `target`, to a loose end at the pointer otherwise.
 fn drag_ends<I: NodeIdentifier>(
@@ -250,19 +250,26 @@ fn draw_insert_button(
     );
 }
 
-/// The pin a dragged wire would land on. Over every node, unlike a node's own
-/// pins: it is feedback for the drag, not part of the node.
+/// How much a pin a dragged wire may land on grows, as a share of its size;
+/// the one it would land on grows by [`LANDING_GROWTH`].
+const DROP_TARGET_GROWTH: f32 = 0.15;
+const LANDING_GROWTH: f32 = 0.35;
+
+/// A pin a dragged wire may land on, grown by `growth` of its size. Over
+/// every node, unlike a node's own pins: it is feedback for the drag, not
+/// part of the node.
 fn draw_pin_highlight<I: NodeIdentifier>(
     painter: &Painter,
     layout: &GraphLayout<I>,
     pin: AnyPin<I>,
+    growth: f32,
     style: &CanvasStyle,
 ) {
     if let (Some(rect), Some(color)) = (layout.pin_rect(pin), layout.pin_color(pin)) {
         node_ui::draw_pin(
             painter,
             style.pin_shape,
-            rect.expand(style.pin_size * 0.35),
+            rect.expand(style.pin_size * growth),
             highlight(color),
             style.pin_stroke,
         );

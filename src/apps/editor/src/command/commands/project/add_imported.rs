@@ -3,13 +3,13 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{AuthoredNode, Edit, NewVersion, NodeId, PortableScene, SceneId, SceneNode};
+use crate::document::{AuthoredNode, Edit, NewVersion, PortableScene, SceneId, SceneNode};
 use crate::project::{Imported, ImportedContent, PlaceAt};
 use coollab_scenes::FormatSource;
+use egui_noodle::Selection;
 use image_file::ImageSource;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::collections::BTreeSet;
 use utils::Result;
 
 /// Between the UiNodes of the scenes `place_at` places, side by side.
@@ -46,8 +46,7 @@ impl Command for AddImported {
                 nodes.push(id);
             }
             ctx.node_graph.show_scene(place_at.scene);
-            ctx.node_graph
-                .set_selection(nodes.into_iter().collect::<BTreeSet<NodeId>>());
+            ctx.node_graph.set_selection(Selection::of_nodes(nodes));
         }
         Ok(CommandOutput::Json(serde_json::json!({ "scenes": added })).into())
     }

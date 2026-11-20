@@ -19,6 +19,22 @@ impl<I> Default for Selection<I> {
 }
 
 impl<I: NodeIdentifier> Selection<I> {
+    /// These nodes and no wire.
+    pub fn of_nodes(nodes: impl IntoIterator<Item = I>) -> Self {
+        Self {
+            nodes: nodes.into_iter().collect(),
+            wires: BTreeSet::new(),
+        }
+    }
+
+    /// This wire alone.
+    pub fn of_wire(wire: Wire<I>) -> Self {
+        Self {
+            nodes: BTreeSet::new(),
+            wires: BTreeSet::from([wire]),
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.wires.is_empty()
     }

@@ -12,12 +12,16 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, ConnectionPolicy, Graph, InPin, InputId, InputSpec,
-    MovePhase, NodeContent, OutPin, OutputId, OutputSpec, Wire, testing,
+    MovePhase, NodeContent, OutPin, OutputId, OutputSpec, Selection, Wire, testing,
 };
 
 /// Every node has one input and one output, and a value to drag in its body.
 struct Content<'a> {
     value: &'a mut f32,
+    /// Answers `may_connect` for every pair.
+    wires_allowed: bool,
+    /// What every wire's badge reads.
+    badge: Option<&'a str>,
 }
 
 impl NodeContent for Content<'_> {
@@ -48,6 +52,14 @@ impl NodeContent for Content<'_> {
     fn body(&mut self, ui: &mut egui::Ui, _id: u32, _node: &()) {
         ui.add(egui::DragValue::new(self.value));
     }
+
+    fn may_connect(&mut self, _from: OutPin<u32>, _to: InPin<u32>) -> bool {
+        self.wires_allowed
+    }
+
+    fn wire_badge(&mut self, _wire: &Wire<u32>) -> Option<String> {
+        self.badge.map(str::to_owned)
+    }
 }
 
 struct App {
@@ -59,6 +71,10 @@ struct App {
     /// Moves the nodes only once a drag is `Finished`, as an application
     /// recording one change per drag does.
     only_finished_moves: bool,
+    /// What `Content::may_connect` answers.
+    wires_allowed: bool,
+    /// What every wire's badge reads.
+    badge: Option<&'static str>,
 }
 
 const LEFT: u32 = 0;
@@ -130,6 +146,8 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                     &app.graph,
                     &mut Content {
                         value: &mut app.value,
+                        wires_allowed: app.wires_allowed,
+                        badge: app.badge,
                     },
                     &CanvasStyle::default(),
                 );
@@ -153,6 +171,8 @@ fn harness_with(nodes: &[(u32, Pos2)], wires: &[Wire<u32>]) -> Harness<'static, 
                 events: Vec::new(),
                 value: 0.0,
                 only_finished_moves: false,
+                wires_allowed: true,
+                badge: None,
             },
         );
     harness.run();
@@ -249,6 +269,41 @@ fn dragging_from_an_output_to_an_input_connects_them() {
     assert_eq!(harness.state().graph.wires(), &[wire(LEFT, RIGHT)]);
 }
 
+/// The application refuses the pair: the input is no drop target, and the
+/// release connects nothing.
+#[test]
+fn a_wire_the_application_refuses_is_not_connected() {
+    let mut harness = harness();
+    harness.state_mut().wires_allowed = false;
+    let (output, input) = (output_pin(&harness, LEFT), input_pin(&harness, RIGHT));
+
+    drag(&mut harness, output, input);
+
+    assert!(harness.state().graph.wires().is_empty());
+    assert!(!emitted(&harness, |event| matches!(
+        event,
+        CanvasEvent::ConnectRequested { .. }
+    )));
+}
+
+/// A wire's badge is a button, named by its text, which selects the wire.
+#[test]
+fn clicking_a_wire_s_badge_selects_the_wire() {
+    let mut harness = harness_with_wire();
+    harness.state_mut().badge = Some("round");
+    // Drawn, then clickable from the frame after: what egui hit-tests.
+    harness.run();
+    harness.step();
+    assert!(harness.state().canvas.layout().wires[0].badge.is_some());
+
+    harness.get_by_label("round").click_accesskit();
+    harness.run();
+
+    let selection = harness.state().canvas.selection();
+    assert!(selection.nodes.is_empty());
+    assert!(selection.contains_wire(wire(LEFT, RIGHT)));
+}
+
 #[test]
 fn dragging_a_node_by_its_header_moves_it_by_the_drag() {
     let mut harness = harness();
@@ -330,7 +385,10 @@ fn a_drag_applied_only_on_release_moves_the_node_and_reports_real_moves_only() {
 #[test]
 fn dragging_a_selection_moves_every_node_in_it_alike() {
     let mut harness = harness();
-    harness.state_mut().canvas.set_selection([LEFT, RIGHT]);
+    harness
+        .state_mut()
+        .canvas
+        .set_selection(Selection::of_nodes([LEFT, RIGHT]));
     let left_start = harness.state().graph.node(LEFT).unwrap().pos;
     let right_start = harness.state().graph.node(RIGHT).unwrap().pos;
 
@@ -452,7 +510,10 @@ fn several_nodes_dropped_on_a_wire_are_not_spliced() {
         ],
         &[wire(LEFT, RIGHT)],
     );
-    harness.state_mut().canvas.set_selection([BELOW, 3]);
+    harness
+        .state_mut()
+        .canvas
+        .set_selection(Selection::of_nodes([BELOW, 3]));
     let grab = header(&harness, BELOW);
     let target = on_wire(&harness, wire(LEFT, RIGHT));
 
@@ -503,7 +564,10 @@ fn a_wire_released_on_a_pin_it_cannot_connect_to_does_nothing() {
 #[test]
 fn delete_removes_the_selection_with_the_pointer_over_the_canvas() {
     let mut harness = harness();
-    harness.state_mut().canvas.set_selection([LEFT]);
+    harness
+        .state_mut()
+        .canvas
+        .set_selection(Selection::of_nodes([LEFT]));
 
     harness.remove_cursor();
     harness.key_press(Key::Delete);

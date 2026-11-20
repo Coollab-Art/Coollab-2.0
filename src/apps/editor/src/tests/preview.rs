@@ -31,6 +31,7 @@ fn a_scene_that_does_not_compile_upstream_points_at_its_node() {
     editor
         .run_command(commands::canvas::Select {
             nodes: [post].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();

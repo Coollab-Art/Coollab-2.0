@@ -98,6 +98,8 @@ registry! {
     entry!(graph::split_pin::SplitPin),
     entry!(graph::recompose_pin::RecomposePin),
     entry!(graph::connect::Connect),
+    entry!(graph::set_wire_conversion::SetWireConversion),
+    entry!(graph::reset_wire_conversion::ResetWireConversion),
     entry!(graph::delete::Delete),
     entry!(graph::portable_nodes::PortableNodes),
     entry!(graph::copy::Copy),

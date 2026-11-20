@@ -1,4 +1,4 @@
-use crate::{ConnectionPolicy, InputId, NodeIdentifier, OutputId, Wire};
+use crate::{ConnectionPolicy, InPin, InputId, NodeIdentifier, OutPin, OutputId, Wire};
 use egui::{Color32, Ui};
 
 /// How the application draws its nodes. Content only: it sees each node's
@@ -60,6 +60,24 @@ pub trait NodeContent {
     fn wire_line(&mut self, wire: &Wire<Self::Id>) -> WireLine {
         let _ = wire;
         WireLine::Single
+    }
+
+    /// Whether a wire from `from` may land on `to`: what a dragged wire's
+    /// drop targets are highlighted by, and what releasing it on a pin asks
+    /// before reporting [`ConnectRequested`](super::CanvasEvent::ConnectRequested).
+    /// Asked once per pin when a wire drag starts. Defaults to every pair;
+    /// the canvas itself already refuses a node wired into itself.
+    fn may_connect(&mut self, from: OutPin<Self::Id>, to: InPin<Self::Id>) -> bool {
+        let _ = (from, to);
+        true
+    }
+
+    /// A short text drawn on `wire` near its input end - what the wire does
+    /// to what it carries, say - which a click selects the wire by. Defaults
+    /// to none.
+    fn wire_badge(&mut self, wire: &Wire<Self::Id>) -> Option<String> {
+        let _ = wire;
+        None
     }
 
     /// The pins a node offers when spliced into a wire: the input the wire's

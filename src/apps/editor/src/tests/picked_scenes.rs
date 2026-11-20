@@ -60,11 +60,13 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
                     output: output_id(table_output.as_str()),
                 },
                 to: input(on_each_row, "table"),
+                fix: None,
             })
             .unwrap();
         editor
             .run_command(canvas::Select {
                 nodes: [on_each_row].into(),
+                wires: Default::default(),
             })
             .unwrap();
         editor.settle();
@@ -256,6 +258,7 @@ fn a_pick_is_there_again_after_a_restart() {
     editor
         .run_command(canvas::Select {
             nodes: [on_each_row].into(),
+            wires: Default::default(),
         })
         .unwrap();
     editor.settle();

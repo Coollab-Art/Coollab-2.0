@@ -48,6 +48,7 @@ mod freeze_watchdog;
 mod gradient_editor;
 mod image_export_dialog;
 mod import_prompt;
+mod inspector;
 mod logging;
 mod node_graph;
 mod nodes_menu;
@@ -87,6 +88,7 @@ mod ui_tree;
 mod watching;
 mod whos_here;
 mod widgets;
+mod wire_conversion;
 
 use egui_winit::accesskit_winit;
 use std::sync::Arc;

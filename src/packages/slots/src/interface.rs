@@ -1,7 +1,7 @@
 use crate::prelude::ValueMetadata;
 use crate::{
-    Accepts, ArchetypePart, FunctionSlot, InheritedRole, InputSlotContract, OutputSlotContract,
-    Produces, Role, Signature, SimpleType, SlotId,
+    Accepts, ArchetypePart, FunctionSlot, InheritedRole, InputContent, InputSlotContract,
+    OutputContent, OutputSlotContract, Produces, Role, Signature, SimpleType, SlotId, SlotPath,
 };
 use utils::Result;
 
@@ -130,5 +130,32 @@ impl Interface {
         self.inputs
             .iter()
             .find(|input| input.contract.role == Some(Role::Archetype(part)))
+    }
+    /// What it declares of its input, or the member of one, at `path`.
+    pub fn input_contract_at(&self, path: &SlotPath) -> Option<&InputSlotContract> {
+        let mut contract = &self.input(path.slot.as_str())?.contract;
+        for id in path.member.ids() {
+            let InputContent::Bundle(bundle) = &contract.content else {
+                return None;
+            };
+            contract = bundle.members().iter().find(|member| &member.id == id)?;
+        }
+        Some(contract)
+    }
+
+    /// What it declares of its output, or the member of one, at `path`.
+    pub fn output_contract_at(&self, path: &SlotPath) -> Option<&OutputSlotContract> {
+        let mut contract = &self
+            .outputs
+            .iter()
+            .find(|output| output.contract.id == path.slot)?
+            .contract;
+        for id in path.member.ids() {
+            let OutputContent::Bundle(bundle) = &contract.content else {
+                return None;
+            };
+            contract = bundle.members().iter().find(|member| &member.id == id)?;
+        }
+        Some(contract)
     }
 }

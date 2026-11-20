@@ -40,12 +40,14 @@ impl Document {
         })
     }
 
-    /// Changes whenever a wire or a UiNode is added or removed in any scene.
+    /// Changes whenever a wire or a UiNode is added or removed in any scene,
+    /// or the conversion chosen on a wire changes: what it compiles to.
     pub fn topology_key(&self) -> u64 {
         session_hash_with(|hasher| {
             for (id, _, scene) in self.graph_scenes() {
                 id.hash(hasher);
                 scene.graph.topology_revision().hash(hasher);
+                scene.conversions.hash(hasher);
             }
         })
     }
@@ -54,9 +56,11 @@ impl Document {
     /// compiles, and its UiNodes: what an error pointing at one by its
     /// `AuthoredId` is looked up among.
     pub fn to_ui_graph(&self, root: NodeId) -> Result<(UiGraph, Vec<NodeId>)> {
-        let graph = self
-            .graph_of(root)
+        let source = self
+            .scene_of(root)
+            .and_then(|scene| self.scene(scene)?.graph_source())
             .with_internal_context(|| format!("compiling node {root}, which is in no scene"))?;
+        let graph = source.graph();
         // UiNode ids are sparse; `UiGraph` wants dense indices. `ids[index]` is
         // the UiNode at `UiNodeIndex(index)`, whatever order `nodes()` yields.
         let ids: Vec<NodeId> = graph.nodes().map(|(id, _)| id).collect();
@@ -111,8 +115,7 @@ impl Document {
                 from_output: output.path,
                 to: index_of(wire.to.node)?,
                 to_input: input.path,
-                // TODO(Editor) the wire's stored conversion, once the document keeps one.
-                conversion: None,
+                conversion: source.conversion(wire.to).copied(),
             });
         }
 

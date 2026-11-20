@@ -29,8 +29,10 @@ pub use style::*;
 pub use view::*;
 pub use wires::*;
 
-use crate::{Graph, NodeIdentifier};
-use egui::{LayerId, Painter, Pos2, Rect, Sense, Shape, Ui, UiBuilder, Vec2, emath::TSTransform};
+use crate::{Graph, NodeIdentifier, Wire};
+use egui::{
+    LayerId, Painter, Pos2, Rect, Response, Sense, Shape, Ui, UiBuilder, Vec2, emath::TSTransform,
+};
 use gestures::{Gesture, Interaction};
 use room::Room;
 use std::collections::{BTreeMap, BTreeSet};
@@ -113,12 +115,8 @@ impl<I: NodeIdentifier> Canvas<I> {
         self.selection.nodes.insert(id);
     }
 
-    /// Selects these nodes and nothing else.
-    pub fn set_selection(&mut self, nodes: impl IntoIterator<Item = I>) {
-        self.selection = Selection {
-            nodes: nodes.into_iter().collect(),
-            wires: BTreeSet::new(),
-        };
+    pub fn set_selection(&mut self, selection: Selection<I>) {
+        self.selection = selection;
     }
 
     /// What the pointer is over while nothing is being dragged.
@@ -261,6 +259,26 @@ impl<I: NodeIdentifier> Canvas<I> {
             )
         });
         self.update_hovered(pointer, over_canvas, style);
+        let badges: Vec<(Wire<I>, Response)> = self
+            .layout
+            .wires
+            .iter()
+            .filter_map(|wire| Some((wire.wire, wire.badge.as_ref()?)))
+            .map(|(wire, badge)| {
+                let response = canvas_ui
+                    .interact(
+                        badge.rect,
+                        canvas_ui.id().with(("wire_badge", wire)),
+                        Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                let text = badge.text.clone();
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text.clone())
+                });
+                (wire, response)
+            })
+            .collect();
         let insert_button = self
             .hovered
             .wire
@@ -281,6 +299,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             Interaction {
                 frames: &frames,
                 pins: &pins,
+                badges: &badges,
                 insert_button: insert_button.as_ref(),
                 background: &background,
                 pointer,
@@ -291,6 +310,7 @@ impl<I: NodeIdentifier> Canvas<I> {
             &mut events,
         );
         self.advance_slide(canvas_ui.ctx());
+        self.ask_drop_targets(content);
 
         grid::draw_grid(
             canvas_ui.painter(),
@@ -311,7 +331,14 @@ impl<I: NodeIdentifier> Canvas<I> {
             style,
             viewport,
         );
-        let wires = self.route_wires(graph, content, &nodes, to_global.scaling, style);
+        let wires = self.route_wires(
+            graph,
+            content,
+            &nodes,
+            to_global.scaling,
+            canvas_ui.painter(),
+            style,
+        );
         canvas_ui
             .painter()
             .set(wires_slot, self.wire_shapes(&wires, style));

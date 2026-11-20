@@ -1,8 +1,9 @@
 use crate::{
     AlphaRemoval, ColorToNumber, ColorToSdrColor, Conversion, Domain, DomainFit, FrequencyUnit,
-    KindConversion, NormalizedToNumber, OptionId, Rounding, Shape, SimpleType, SlotType, TimeUnit,
-    TypeKind,
+    InputSlotContract, KindConversion, NormalizedToNumber, OptionId, OutputSlotContract, Rounding,
+    Shape, SimpleType, SlotType, TimeUnit, TypeKind,
 };
+use serde::{Deserialize, Serialize};
 
 /// What plugging one slot into another takes in the user graph: the one
 /// predicate the editor, the compiler and an importer all ask. The compiled
@@ -18,7 +19,20 @@ pub enum Plug {
 
 /// A UiNode inserted to bridge what no conversion can: an operation with
 /// inputs of its own, not a reading of the value.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum QuickFix {
     SampleImage,
     AverageColor,
@@ -46,6 +60,33 @@ impl<'a> PlugEnd<'a> {
             domain: None,
             options: &[],
             alpha_removal: AlphaRemoval::default(),
+        }
+    }
+
+    /// An input of `slot_type` (its type where it is placed), with what
+    /// `contract` declares of its values when known.
+    pub fn of_input(slot_type: &'a SlotType, contract: Option<&'a InputSlotContract>) -> Self {
+        let Some(simple) = contract.and_then(InputSlotContract::simple) else {
+            return Self::new(slot_type);
+        };
+        Self {
+            slot_type,
+            domain: simple.domain.as_ref(),
+            options: &simple.options,
+            alpha_removal: simple.accepts.alpha_removal(),
+        }
+    }
+
+    /// An output of `slot_type` (its type where it is placed), with what
+    /// `contract` declares of its values when known.
+    pub fn of_output(slot_type: &'a SlotType, contract: Option<&'a OutputSlotContract>) -> Self {
+        let Some(simple) = contract.and_then(OutputSlotContract::simple) else {
+            return Self::new(slot_type);
+        };
+        Self {
+            domain: simple.domain.as_ref(),
+            options: &simple.options,
+            ..Self::new(slot_type)
         }
     }
 }

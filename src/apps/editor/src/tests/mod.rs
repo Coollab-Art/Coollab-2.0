@@ -29,6 +29,7 @@ mod split_pins;
 mod sync;
 mod tables;
 mod ui_costs;
+mod wires;
 
 use crate::command::commands::graph::{AddNode, Connect};
 use crate::document::NodeId;
@@ -56,6 +57,7 @@ fn connect(editor: &mut TestEditor, from: NodeId, to: NodeId, input_name: &str) 
         .run_command(Connect {
             from: image_output(from),
             to: input(to, input_name),
+            fix: None,
         })
         .unwrap();
 }

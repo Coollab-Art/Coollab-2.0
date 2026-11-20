@@ -37,8 +37,8 @@ pub enum CanvasEvent<I> {
         wires: Vec<Wire<I>>,
         bridges: Vec<Wire<I>>,
     },
-    /// A wire was dropped on a pin. `policy` is the input's, as the
-    /// application declared it.
+    /// A wire was dropped on a pin `NodeContent::may_connect` accepts.
+    /// `policy` is the input's, as the application declared it.
     ConnectRequested {
         from: OutPin<I>,
         to: InPin<I>,
