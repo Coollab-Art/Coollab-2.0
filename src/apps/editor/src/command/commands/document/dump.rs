@@ -70,6 +70,7 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
         "format_scenes": format_scenes,
         "shown_scene": node_graph.shown_scene(document),
         "preview_root": node_graph.preview_root(document),
+        "previewed_node": node_graph.previewed().node,
         "selection": node_graph.canvas.selection().nodes,
     })
 }
@@ -77,8 +78,18 @@ pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_
 fn node_json(id: NodeId, node: &Node<UiNode>) -> serde_json::Value {
     let payload = match node.payload.kind() {
         UiNodeKind::Scene(node) => json!({ "scene": node.scene }),
-        UiNodeKind::Input(input) => json!({ "input": input.id, "label": input.label }),
+        UiNodeKind::Input(input) => json!({
+            "input": input.id,
+            "label": input.label,
+            "editing_spec": input.editing_spec,
+        }),
+        UiNodeKind::InheritedInput(input) => json!({ "inherited_input": input.role }),
         UiNodeKind::Output(output) => json!({ "output": output.id, "label": output.label }),
+        UiNodeKind::Value(value) => json!({
+            "value": value.editing_spec.default_value(),
+            "label": value.label,
+            "editing_spec": value.editing_spec,
+        }),
     };
     // By pin name; a value whose pin is gone shows its input id.
     let pin_values: serde_json::Map<String, serde_json::Value> = node

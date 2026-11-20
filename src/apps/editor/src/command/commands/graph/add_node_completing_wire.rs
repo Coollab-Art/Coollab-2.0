@@ -38,13 +38,13 @@ impl Command for AddNodeCompletingWire {
             .placing
             .interface(ctx)
             .with_context(|| format!("{} is gone", self.placing.name()))?;
-        let image_input = primary_image_input_of(interface);
-        let image_output = image_output_of(interface).map(|output| OutPin { node: id, output });
-        let authored = placed_node(ctx, &self.placing)?;
+        let image_input = primary_image_input_of(&interface);
+        let image_output = image_output_of(&interface).map(|output| OutPin { node: id, output });
+        let kind = placed_node(ctx, &self.placing, scene)?;
         ctx.apply(Edit::AddNode {
             id,
             scene,
-            authored,
+            kind,
             pos: self.pos,
         })?;
         // A UiNode completing a wire into an existing UiNode's input is

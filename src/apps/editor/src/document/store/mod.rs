@@ -77,7 +77,9 @@ const SOURCE: &str = "source";
 const ORIGIN: &str = "origin";
 const NODES: &str = "nodes";
 const WIRES: &str = "wires";
-const AUTHORED: &str = "authored";
+/// What a UiNode is (`UiNodeKind`): keyed by the name it had first, which
+/// saved documents hold.
+const NODE_KIND: &str = "authored";
 const POS: &str = "pos";
 const PIN_VALUES: &str = "pin_values";
 const SPLIT_PINS: &str = "split_pins";
@@ -310,8 +312,8 @@ pub(super) fn field_at(path: &[Index]) -> Field {
     let parsed = match keys.as_slice() {
         [SCENES, scene, NAME] => scene.parse().ok().map(Field::SceneName),
         [SCENES, _, NODES, node, POS] => node.parse().ok().map(Field::NodePosition),
-        [SCENES, _, NODES, node, AUTHORED] => node.parse().ok().map(Field::Node),
-        [SCENES, _, NODES, node, AUTHORED, key] => node
+        [SCENES, _, NODES, node, NODE_KIND] => node.parse().ok().map(Field::Node),
+        [SCENES, _, NODES, node, NODE_KIND, key] => node
             .parse()
             .ok()
             .map(|node| Field::NodeKind(node, (*key).to_owned())),

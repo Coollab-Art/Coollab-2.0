@@ -55,7 +55,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
     for node in &ui_graph.nodes {
         let at_node = || format!("the node '{}'", node.instance_label);
         match &node.kind {
-            UiNodeKind::Scene(_) => {}
+            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => {}
             UiNodeKind::Input(input) => inputs.push(input.slot().with_context(at_node)?),
             UiNodeKind::Output(output) => outputs.push(output.slot().with_context(at_node)?),
         }
@@ -79,9 +79,10 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
 }
 
 /// The inherited roles the lowering of `ui_graph` reads, sorted by id:
-/// those of each scene its UiNodes place, the render size where an image
-/// input of one is plugged with black, the clock a UiNode at a fixed rate is
-/// ticked on. Its graph declares them first, in this order, so the
+/// those its Time, Date and Render Size Input UiNodes read, those of each
+/// scene its UiNodes place that no wire overrides, the render size where an
+/// image input of one is plugged with black, the clock a UiNode at a fixed
+/// rate is ticked on. Its graph declares them first, in this order, so the
 /// parameters its calls pass are the ones its function reads. A scene that
 /// does not load gives none: the graph does not build.
 fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Vec<InheritedRole> {
@@ -92,6 +93,9 @@ fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Vec<Inherited
         }
     };
     for (index, node) in ui_graph.nodes.iter().enumerate() {
+        if let UiNodeKind::InheritedInput(input) = &node.kind {
+            add(input.role.clone());
+        }
         let Some(scene) = node.kind.scene() else {
             continue;
         };
@@ -104,15 +108,17 @@ fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Vec<Inherited
         };
         for input in &interface.inputs {
             let contract = &input.contract;
-            if let Some(role) = contract.role.as_ref().and_then(|role| role.inherited()) {
-                add(role.clone());
-                continue;
-            }
             let path = SlotPath::of_slot(contract.id.clone());
             let wired = ui_graph
                 .connections
                 .iter()
                 .any(|wire| wire.to == UiNodeIndex(index) && wire.to_input == path);
+            if let Some(role) = contract.role.as_ref().and_then(|role| role.inherited()) {
+                if !wired {
+                    add(role.clone());
+                }
+                continue;
+            }
             if contract.slot_type().is_image() && !wired {
                 add(InheritedRole::render_size());
             }

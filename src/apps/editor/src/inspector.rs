@@ -2,13 +2,15 @@
 //! to, edited through the same commands as everywhere else. A wire shows
 //! the conversion it applies; a UiNode its scene's name, the values of its
 //! inputs nothing is wired into, and the scene picked for each of its
-//! function slots. A hint when nothing, or several things, are selected.
+//! function slots; a Value UiNode its label and value, an Input its label
+//! and default, an Output its label. A hint when nothing, or several
+//! things, are selected.
 
 use crate::command::commands::graph::{ResetWireConversion, scenes_fitting};
 use crate::command::commands::{Placing, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::command_button::command_button;
-use crate::document::{Document, NodeId, UiNode, WirePlug, input_id};
+use crate::document::{Document, NodeId, UiNode, UiNodeKind, WirePlug, input_id};
 use crate::node_graph::NodeGraphState;
 use crate::wire_conversion::ChoiceLabel;
 use coollab_scenes::SceneLibrary;
@@ -62,6 +64,37 @@ fn show_node(
     };
     let node = &node.payload;
     ui.heading(node.name(document.callable_scenes()));
+    match node.kind() {
+        UiNodeKind::Scene(_) => {}
+        UiNodeKind::Value(value) => {
+            label_editor(ui, id, &value.label, commands);
+            return value_editor(ui, id, "Value", &value.editing_spec, commands);
+        }
+        UiNodeKind::Input(input) => {
+            label_editor(ui, id, &input.label, commands);
+            hint(
+                ui,
+                "An input of the scene: the nodes placing the scene show a pin for it.",
+            );
+            return match &input.editing_spec {
+                Some(spec) => value_editor(ui, id, "Default", spec, commands),
+                None => hint(ui, "Only a wire gives it: it has no default to set."),
+            };
+        }
+        UiNodeKind::Output(output) => {
+            label_editor(ui, id, &output.label, commands);
+            return hint(
+                ui,
+                "An output of the scene: what is wired into it, it gives.",
+            );
+        }
+        UiNodeKind::InheritedInput(_) => {
+            return hint(
+                ui,
+                "What the scene inherits from the scene placing it, unless a wire into the pin playing it on the node placing it overrides it.",
+            );
+        }
+    }
     if node.interface().is_none() {
         return hint(ui, "Its scene does not load: nothing to set.");
     }
@@ -107,6 +140,102 @@ fn show_node(
             ui,
             "Nothing to set: each of its inputs is wired, or takes what only a wire gives.",
         );
+    }
+}
+
+/// The label of an Input, Output or Value UiNode, renamed with
+/// `graph.set_label` once the field loses the keyboard: each keystroke
+/// would rename the scene's input, and recompile.
+fn label_editor(ui: &mut Ui, id: NodeId, label: &str, commands: &mut CommandQueue) {
+    let typing = egui::Id::new(("inspector_label", id));
+    let mut text: String = ui
+        .data(|data| data.get_temp(typing))
+        .unwrap_or_else(|| label.to_owned());
+    let response = ui
+        .horizontal(|ui| {
+            ui.label("Label");
+            ui.text_edit_singleline(&mut text)
+        })
+        .inner;
+    if response.lost_focus() {
+        ui.data_mut(|data| data.remove::<String>(typing));
+        if text.trim() != label && !text.trim().is_empty() {
+            commands.push(graph::SetLabel {
+                node: id,
+                label: text,
+            });
+        }
+    } else if response.has_focus() {
+        ui.data_mut(|data| data.insert_temp(typing, text));
+    }
+}
+
+/// What a Value UiNode gives, or an Input's default (`what`), from its
+/// editing spec, and a number's range: `graph.set_value` and
+/// `graph.set_editing_spec`, coalesced while dragged.
+fn value_editor(
+    ui: &mut Ui,
+    id: NodeId,
+    what: &str,
+    spec: &ValueMetadata,
+    commands: &mut CommandQueue,
+) {
+    let mut released = false;
+    egui::Grid::new(("inspector_value", id))
+        .num_columns(2)
+        .show(ui, |ui| {
+            ui.label(what);
+            let value = spec.default_value();
+            if let Some((edited, response)) = value_widget(ui, &value, spec) {
+                if edited != value {
+                    commands.push(graph::SetValue {
+                        node: id,
+                        value: edited,
+                    });
+                }
+                released |= response.drag_stopped() || response.lost_focus();
+            }
+            ui.end_row();
+            if let ValueMetadata::Number(number) = spec {
+                ui.label("Range");
+                ui.horizontal(|ui| match (number.min, number.max) {
+                    (Some(mut min), Some(mut max)) => {
+                        let speed = ((max - min).abs() / 200.0).max(0.001);
+                        let low = ui.add(egui::DragValue::new(&mut min).speed(speed));
+                        let high = ui.add(egui::DragValue::new(&mut max).speed(speed));
+                        released |= low.drag_stopped() || low.lost_focus();
+                        released |= high.drag_stopped() || high.lost_focus();
+                        let mut ranged = number.clone();
+                        if ui.small_button("Remove").clicked() {
+                            (ranged.min, ranged.max) = (None, None);
+                        } else {
+                            (ranged.min, ranged.max) = (Some(min), Some(max));
+                        }
+                        if ranged != *number {
+                            commands.push(graph::SetEditingSpec {
+                                node: id,
+                                editing_spec: ValueMetadata::Number(ranged),
+                            });
+                        }
+                    }
+                    (_, _) => {
+                        if ui.small_button("Add a range").clicked() {
+                            let mut ranged = number.clone();
+                            (ranged.min, ranged.max) = (Some(0.0), Some(1.0));
+                            commands.push(graph::SetEditingSpec {
+                                node: id,
+                                editing_spec: ValueMetadata::Number(ranged),
+                            });
+                        }
+                    }
+                });
+                ui.end_row();
+            }
+        });
+    if released {
+        commands.push(history::EndEntry {
+            key: CoalesceKey::NodeValue(id),
+        });
     }
 }
 

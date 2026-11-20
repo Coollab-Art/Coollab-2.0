@@ -161,17 +161,25 @@ fn holding_an_arrow_key_nudges_in_one_undo_entry() {
     );
 }
 
-/// The preview renders the UiNode selected on its own: a click on another
-/// UiNode moves it there.
+/// The preview does not follow the selection: a click on another UiNode
+/// selects it, and the preview stays on the UiNode previewed.
 #[test]
-fn the_preview_follows_the_node_clicked() {
+fn the_preview_does_not_follow_the_node_clicked() {
     let mut editor = TestEditor::new();
     let (generator, post) = generator_into_post(&mut editor);
     assert_eq!(preview_root(&editor), Some(post));
 
     let header = editor.header_on_screen(generator);
     click_at(&mut editor, header, PointerButton::Primary);
-    assert_eq!(preview_root(&editor), Some(generator));
+    assert!(
+        editor
+            .node_graph()
+            .canvas
+            .selection()
+            .nodes
+            .contains(&generator)
+    );
+    assert_eq!(preview_root(&editor), Some(post));
 }
 
 /// A secondary click on empty canvas opens the nodes menu, and the UiNode

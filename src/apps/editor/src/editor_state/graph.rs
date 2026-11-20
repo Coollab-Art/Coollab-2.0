@@ -162,16 +162,18 @@ impl EditorState {
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
     pub(super) fn start_compile(&mut self) {
-        let Some(root) = self.node_graph.preview_root(&self.document) else {
-            // Nothing selected to preview; a compile in flight is dropped,
-            // and nothing is wrong with a graph that is not compiled.
+        let root = self.node_graph.preview_root(&self.document);
+        let Some(root) = root.filter(|root| !self.document.is_unwired_output(*root)) else {
+            // A scene with no Output UiNode, or nothing wired into it yet:
+            // the preview is empty, with a hint, a compile in flight is
+            // dropped, and nothing is wrong with a graph not compiled.
             self.compiling = None;
+            self.gpu_lane.simulation = None;
+            self.drop_preview_texture();
             self.errors.clear_status(&StatusKey::Compile);
             self.show_scene_warnings(Vec::new(), &[]);
             return;
         };
-        // TODO(Editor) the scene's output, a "preview this UiNode" action
-        // inspecting another (the plan's step 10b, item 7).
         let translated = self
             .document
             .scene_of(root)
@@ -326,8 +328,9 @@ impl EditorState {
         }
     }
 
-    /// Fills the variables the graph reads its unwired value pins through
-    /// from the document: the value the user set on the pin, or its default.
+    /// Fills the variables the graph reads its unwired value pins and its
+    /// Value UiNodes through from the document: the value the user set on
+    /// the pin, or its default, and each Value's value.
     /// The document is the only source, so an undo and a redo reach the
     /// preview the same way as an edit. Asked every frame, it does something
     /// only when the document's revision moved or the blackboard was seeded
@@ -348,6 +351,15 @@ impl EditorState {
             .graph_scenes()
             .flat_map(|(_, _, scene)| scene.graph().nodes().map(move |node| (scene.graph(), node)));
         for (graph, (id, node)) in nodes {
+            // A Value's, declared at the value it held when compiled.
+            if let (Some(variable), Some(spec)) = (
+                node.payload.value_variable(),
+                node.payload.kind().editing_spec(),
+            ) && let Some(variable) = self.gpu_lane.blackboard.get_mut(&variable)
+                && let Err(error) = variable.value.set_value(&spec.default_value())
+            {
+                misfits.insert(id, error);
+            }
             for pin in node.payload.scene_inputs() {
                 let Some(metadata) = &pin.editing_spec else {
                     continue; // Only a wire can feed it.
@@ -719,9 +731,9 @@ impl CompileKey {
 }
 
 /// What the editor shows and exports of a render's `outputs`: the first
-/// image, `None` when it has none.
-// TODO(Editor) let the user choose which image output the preview shows and
-// an export saves.
+/// image - the preview's graph gives one output, the scene's output the
+/// user picked or the UiNode they preview (`NodeGraphState::preview_root`) -
+/// `None` when it is no image.
 pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
     outputs.into_iter().find_map(|output| match output {
         Data::Image(image) => Some(image),

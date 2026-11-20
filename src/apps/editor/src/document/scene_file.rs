@@ -72,7 +72,9 @@ pub struct PortableAsset {
 #[serde(deny_unknown_fields)]
 pub struct PortableNode {
     pub id: NodeId,
-    pub authored: UiNodeKind,
+    /// Read under its first name too, which scene files saved before hold.
+    #[serde(alias = "authored")]
+    pub kind: UiNodeKind,
     pub pos: Pos2,
     pub pin_values: BTreeMap<InputId, Value>,
     #[serde(default)]
@@ -108,7 +110,7 @@ impl PortableNodes {
                 let node = document.node(*id)?;
                 Some(PortableNode {
                     id: *id,
-                    authored: node.payload.kind.clone(),
+                    kind: node.payload.kind.clone(),
                     pos: node.pos,
                     pin_values: node.payload.pin_values.clone(),
                     split_pins: node.payload.split_pins.clone(),
@@ -129,7 +131,7 @@ impl PortableNodes {
         // project lacks.
         let scenes: BTreeSet<SceneId> = portable
             .iter()
-            .flat_map(|node| node.authored.scenes())
+            .flat_map(|node| node.kind.scenes())
             .collect();
         let format_scenes = scenes
             .iter()

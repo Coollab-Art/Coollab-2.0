@@ -362,6 +362,9 @@ fn components_merge_into_one_column_read_from_the_file_or_the_document() {
         at: Pos2::ZERO,
     };
     let scene = import_csv_placed(&mut editor, CSV, Some(place_at));
+    let placed = node_placing(&editor, scene);
+    super::preview(&mut editor, placed);
+    editor.settle();
     let compiles = editor.compiles_ended();
     assert!(compiles > 0, "the preview reads the file");
     let position = |editor: &TestEditor| {
@@ -506,7 +509,7 @@ fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
 }
 
 /// Places the built-in scene `id` at `pos`, the table `table` wired into
-/// its input `table`, and selects it: answers its UiNode.
+/// its input `table`, and selects and previews it: answers its UiNode.
 fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> NodeId {
     let table_node = node_placing(editor, table);
     let scene = built_in_scenes()
@@ -518,9 +521,6 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
         scene: editor.shown_scene(),
         pos,
     });
-    editor.settle();
-    // Placed, it is previewed before anything is wired into it.
-    assert!(editor.take_error().is_some());
     let table_output = editor.document().interface(table).unwrap().outputs[0]
         .contract
         .id
@@ -541,6 +541,7 @@ fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> No
             wires: Default::default(),
         })
         .unwrap();
+    super::preview(editor, placed);
     editor.settle();
     placed
 }
@@ -706,6 +707,7 @@ fn a_built_in_scene_is_there_again_after_a_restart() {
             wires: Default::default(),
         })
         .unwrap();
+    super::preview(&mut editor, first_rows);
     editor.settle();
     assert_eq!(preview_rows(&mut editor), 1);
 }

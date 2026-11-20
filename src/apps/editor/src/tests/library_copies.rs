@@ -3,7 +3,7 @@
 //! user accepts it.
 
 use super::{place, reload_library_file, undo};
-use crate::command::commands::{canvas, render, scene};
+use crate::command::commands::{render, scene};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::NodeId;
 use crate::document::test_support::{POST_PROCESS_REORDERED, entry_id};
@@ -25,12 +25,7 @@ fn input_names(editor: &TestEditor, node: NodeId) -> Vec<String> {
 
 /// Shows the UiNode `node` in the preview, which compiles it.
 fn preview(editor: &mut TestEditor, node: NodeId) {
-    editor
-        .run_command(canvas::Select {
-            nodes: [node].into(),
-            wires: Default::default(),
-        })
-        .unwrap();
+    super::preview(editor, node);
     editor.settle();
 }
 

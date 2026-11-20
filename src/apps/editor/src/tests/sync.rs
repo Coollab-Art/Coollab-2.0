@@ -10,7 +10,7 @@
 use super::project::{files_under, folder};
 use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
-use crate::document::test_support::scene_authored;
+use crate::document::test_support::scene_kind;
 use crate::document::{
     AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_callable_scenes,
     input_id, session_name,
@@ -497,11 +497,11 @@ fn segments_arriving_out_of_order_show_once_both_are_there() {
     let mut teammate = Teammate::join(&folder(&editor));
     let scene = editor.document().graph_scenes().next().unwrap().0;
     let node = crate::document::NodeIdMinter::new().unwrap().mint();
-    let authored = scene_authored(&mut teammate.document, "generator.fs");
+    let kind = scene_kind(&mut teammate.document, "generator.fs");
     let added = teammate.change(Edit::AddNode {
         id: node,
         scene,
-        authored,
+        kind,
         pos: Pos2::ZERO,
     });
     let to = Pos2::new(250.0, 50.0);

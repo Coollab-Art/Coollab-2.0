@@ -1,6 +1,6 @@
 use super::tables::COLUMN_FIELDS;
 use super::{
-    ASSETS, AUTHORED, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, FILE, FOLLOWS_ORIGIN, NAME,
+    ASSETS, COLUMNS, CONTENT_HASH, CONVERSION, COPY_FROM, FILE, FOLLOWS_ORIGIN, NAME, NODE_KIND,
     NODES, ORDER, ORIGIN, PIN_VALUES, POS, REVISION, ROWS, SCENES, SOURCE, SPLIT_PINS, TAGS,
     WIRE_NODE, WIRE_OUTPUT, WIRES, child_map,
 };
@@ -31,9 +31,9 @@ pub(in crate::document) fn keep_others_changes(doc: &LoroDoc, before: &Frontiers
                 // What it is, field by field; whole, written before kinds
                 // were maps. Made a map by the undo or by the teammate, it
                 // is left as the undo leaves it.
-                match (child_map(&old_node, AUTHORED), child_map(&node, AUTHORED)) {
+                match (child_map(&old_node, NODE_KIND), child_map(&node, NODE_KIND)) {
                     (Some(old_kind), Some(kind)) => keep_other_changes_in(&old_kind, &kind, me)?,
-                    (None, None) => keep_other_change(&old_node, &node, AUTHORED, me)?,
+                    (None, None) => keep_other_change(&old_node, &node, NODE_KIND, me)?,
                     (Some(_), None) | (None, Some(_)) => {}
                 }
                 for child in [PIN_VALUES, SPLIT_PINS] {

@@ -1,6 +1,7 @@
 //! The node-graph canvas: the view over the `Document` the user edits. The app
 //! owns one `NodeGraphState`, calls `show` each frame, and reads
-//! `preview_root` to know what to render.
+//! `preview_root` to know what to render: the shown scene's output, or the
+//! UiNode "Preview this node" picked.
 //!
 //! The canvas is an `egui_noodle::Canvas`; it reports what the user did as
 //! events, and this module turns each into a command - it never touches the
@@ -17,7 +18,7 @@ pub use content::{GraphContent, PerformanceBadges};
 use crate::command::commands::Placing;
 use crate::command::keymap::{Chord, keyboard_is_free};
 use crate::command::{CoalesceKey, CommandQueue, commands};
-use crate::document::{Document, NodeId, Pin, SceneId, UiNode, WirePlug};
+use crate::document::{Document, NodeId, Pin, SceneId, UiNode, UiNodeKind, WirePlug};
 use crate::errors::{Errors, take_highlighted_nodes};
 use crate::project::{Origins, PlaceAt};
 use crate::theme::Palette;
@@ -26,7 +27,7 @@ use egui::{Key, Modifiers, Pos2, Ui, Vec2};
 use egui_noodle::{
     AnyPin, Canvas, CanvasEvent, CanvasStyle, Graph, InPin, MovePhase, OutPin, Selection, Wire,
 };
-use slots::{QuickFix, Side, SlotPath, SlotType};
+use slots::{QuickFix, Side, SlotId, SlotPath, SlotType};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use style::v1_style;
@@ -35,18 +36,17 @@ pub struct NodeGraphState {
     /// The shown scene's: its pan, zoom and selection.
     pub canvas: Canvas<NodeId>,
     pub style: CanvasStyle,
-    /// The last UiNode that was selected on its own. The preview follows it,
-    /// and placing a UiNode selects it, so the preview follows that too. A
-    /// multi-selection names no single UiNode to render, so it changes nothing.
-    /// Why the selection rather than the last UiNode in topological order:
-    /// `173-Editor Graph Preview.md`. A placeholder until the graph has a real
-    /// output.
+    /// The last UiNode that was selected on its own: the Table tab shows
+    /// its table. A multi-selection names no single UiNode, so it changes
+    /// nothing.
     last_single_selection: Option<NodeId>,
+    /// What the preview shows of the shown scene.
+    previewed: Previewed,
     /// The scene the canvas shows. `None` until the first frame shows one.
     shown: Option<SceneId>,
-    /// The other scenes' canvases and last single selections, as they were
-    /// left: switching back finds the view where it was.
-    stashed: BTreeMap<SceneId, (Canvas<NodeId>, Option<NodeId>)>,
+    /// The other scenes' views, as they were left: switching back finds
+    /// each where it was.
+    stashed: BTreeMap<SceneId, SceneView>,
     /// The scene whose name is being typed in the scene bar, and the name so
     /// far.
     renaming: Option<(SceneId, String)>,
@@ -55,6 +55,26 @@ pub struct NodeGraphState {
     /// The UiNodes offered to bridge a wire dropped on an input it does not
     /// plug into, while the menu is open.
     quick_fix_menu: Option<QuickFixMenu>,
+}
+
+/// What the preview shows of a scene: its output, or a UiNode inspected
+/// while building it. Never what is selected: inspecting is an explicit
+/// choice (`preview.show_node`), undone by `preview.show_output`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Previewed {
+    /// The UiNode "Preview this node" shows; `None` for the scene's output.
+    pub node: Option<NodeId>,
+    /// The output picked in the Preview tab, of a scene of several; `None`
+    /// for the first by label.
+    pub output: Option<SlotId>,
+}
+
+/// A scene's view, kept while another scene is shown.
+#[derive(Default)]
+struct SceneView {
+    canvas: Canvas<NodeId>,
+    last_single_selection: Option<NodeId>,
+    previewed: Previewed,
 }
 
 /// The menu of the UiNodes that could bridge a wire whose types do not plug.
@@ -81,6 +101,7 @@ impl NodeGraphState {
             canvas: Canvas::new(),
             style: v1_style(&Palette::dark()),
             last_single_selection: None,
+            previewed: Previewed::default(),
             shown: None,
             stashed: BTreeMap::new(),
             renaming: None,
@@ -107,24 +128,68 @@ impl NodeGraphState {
         if self.shown == Some(scene) {
             return;
         }
-        let (canvas, last_single_selection) = self
-            .stashed
-            .remove(&scene)
-            .unwrap_or_else(|| (Canvas::new(), None));
-        let previous = (
-            std::mem::replace(&mut self.canvas, canvas),
-            std::mem::replace(&mut self.last_single_selection, last_single_selection),
-        );
+        let view = self.stashed.remove(&scene).unwrap_or_default();
+        let previous = SceneView {
+            canvas: std::mem::replace(&mut self.canvas, view.canvas),
+            last_single_selection: std::mem::replace(
+                &mut self.last_single_selection,
+                view.last_single_selection,
+            ),
+            previewed: std::mem::replace(&mut self.previewed, view.previewed),
+        };
         if let Some(shown) = self.shown.replace(scene) {
             self.stashed.insert(shown, previous);
         }
     }
 
-    /// The UiNode the preview renders. Derived, so it cannot dangle: a deleted
-    /// UiNode simply stops being it.
+    /// The UiNode the preview renders: the one "Preview this node" picked
+    /// while it is in the shown scene, else the Output UiNode of the shown
+    /// scene picked in the Preview tab, else its first by label. `None` for
+    /// a scene with no Output UiNode: the preview shows a hint, never a
+    /// UiNode of its own choosing. Derived, so it cannot dangle.
     pub fn preview_root(&self, document: &Document) -> Option<NodeId> {
+        let graph = self.shown_graph(document)?;
+        if let Some(node) = self
+            .previewed
+            .node
+            .filter(|node| graph.node(*node).is_some())
+        {
+            return Some(node);
+        }
+        let outputs = output_nodes(graph);
+        let picked = self
+            .previewed
+            .output
+            .as_ref()
+            .and_then(|picked| outputs.iter().find(|output| &output.id == picked));
+        picked.or(outputs.first()).map(|output| output.node)
+    }
+
+    /// The last UiNode selected on its own while it is still there: what
+    /// the Table tab shows the table of.
+    pub fn last_single_selection(&self, document: &Document) -> Option<NodeId> {
         self.last_single_selection
-            .filter(|root| document.contains(*root))
+            .filter(|node| document.contains(*node))
+    }
+
+    /// What the preview shows of the shown scene.
+    pub fn previewed(&self) -> &Previewed {
+        &self.previewed
+    }
+
+    /// Previews `node`, which must be in the shown scene, rather than the
+    /// scene's output.
+    pub fn preview_node(&mut self, node: NodeId) {
+        self.previewed.node = Some(node);
+    }
+
+    /// Previews the shown scene's output again: `output` when one is
+    /// named, the one picked before otherwise.
+    pub fn preview_output(&mut self, output: Option<SlotId>) {
+        self.previewed.node = None;
+        if output.is_some() {
+            self.previewed.output = output;
+        }
     }
 
     pub fn select_only(&mut self, id: NodeId) {
@@ -557,6 +622,34 @@ fn menu_items_of<Id>(drawn: Pin<Id>) -> Vec<PinMenuItem> {
         items.push(PinMenuItem::Recompose(parent));
     }
     items
+}
+
+/// An Output UiNode of a scene: the output it declares, and its label.
+pub struct OutputNode {
+    pub node: NodeId,
+    pub id: SlotId,
+    pub label: String,
+}
+
+/// The Output UiNodes of `graph`, sorted by label, then by id, as the
+/// scene's interface lists its outputs.
+pub fn output_nodes(graph: &Graph<UiNode, NodeId>) -> Vec<OutputNode> {
+    let mut outputs: Vec<OutputNode> = graph
+        .nodes()
+        .filter_map(|(node, ui_node)| match ui_node.payload.kind() {
+            UiNodeKind::Output(output) => Some(OutputNode {
+                node,
+                id: output.id.clone(),
+                label: output.label.clone(),
+            }),
+            UiNodeKind::Scene(_)
+            | UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Value(_) => None,
+        })
+        .collect();
+    outputs.sort_by(|a, b| (&a.label, &a.id).cmp(&(&b.label, &b.id)));
+    outputs
 }
 
 /// The one element of a set, if it has exactly one.

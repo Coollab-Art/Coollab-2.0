@@ -10,7 +10,10 @@
 //! a parameter of the graph it is built into ([`build_scene_graph`]), and
 //! its Output UiNodes its outputs, each giving what is wired into it. Shown
 //! on its own ([`build_preview_graph`]), nothing feeds its inputs: each
-//! gives its default, as a pin left unwired does.
+//! gives its default, as a pin left unwired does. Its Time, Date and Render
+//! Size Input UiNodes read the graph's inherited inputs, its role
+//! parameters; its Value UiNodes a blackboard variable each, which the app
+//! writes, so editing one never recompiles.
 //!
 //! A Bundle pin the user split shows its members as pins of their own. A
 //! wire from a member of an output reads that member alone (a
@@ -45,7 +48,7 @@
 
 use crate::graph_scene::graph_interface;
 use crate::ui_node_kind::float_encoding;
-use crate::{InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind};
+use crate::{InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind, ValueDeclaration};
 use compiler::data_graph::{DataGraph, DataNode};
 use compiler::image::flat_color_image;
 use compiler::ir::{
@@ -168,7 +171,10 @@ pub fn build_scene_graph(
         .enumerate()
         .filter_map(|(index, node)| match &node.kind {
             UiNodeKind::Output(output) => Some((&output.id, UiNodeIndex(index))),
-            UiNodeKind::Scene(_) | UiNodeKind::Input(_) => None,
+            UiNodeKind::Scene(_)
+            | UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Value(_) => None,
         })
         .collect();
     if outputs.is_empty() {
@@ -288,6 +294,19 @@ fn place_ui_node(
                 Vec::new(),
             )
         }
+        // The graph's parameter playing it: what its caller passes, or for
+        // the graph shown on its own, its driver.
+        UiNodeKind::InheritedInput(input) => (
+            OutputPins::new(vec![(PIN.to_owned(), graph.role_parameter(&input.role))]),
+            Vec::new(),
+        ),
+        UiNodeKind::Value(value) => (
+            OutputPins::new(vec![(
+                PIN.to_owned(),
+                value_variable(graph, ui_node, value),
+            )]),
+            Vec::new(),
+        ),
         UiNodeKind::Output(output) => {
             place_output(ui_graph, scenes, graph, producers, index, output)?
         }
@@ -321,6 +340,26 @@ fn input_default(
         },
     );
     Ok(graph.add_node(variable).into_output_pin())
+}
+
+/// What the Value UiNode `ui_node`, holding `value`, gives: a blackboard
+/// variable, declared at the value it holds now, which the app writes again
+/// whenever it is edited - never a constant, so editing it never
+/// recompiles.
+fn value_variable(
+    graph: &mut DataGraph,
+    ui_node: &UiNode,
+    value: &ValueDeclaration,
+) -> OutputPin<TypedAtConstruction> {
+    let variable = DtnVariableDyn::declared(
+        value.variable(&ui_node.instance_label),
+        DataType::Slot(value.slot_type.clone()),
+        NamedVariable {
+            name: value.label.clone(),
+            value: value.editing_spec.with_default_value(),
+        },
+    );
+    graph.add_node(variable).into_output_pin()
 }
 
 /// What the Output UiNode at `index`, declaring `output`, gives: what is
@@ -2236,9 +2275,13 @@ void main() {
         /// interface, and a graph places another.
         mod graph_scenes {
             use super::*;
-            use crate::{GraphScene, InputDeclaration, OutputDeclaration, PIN, graph_interface};
-            use slots::BoundTypes;
-            use slots::prelude::{NumberMetadata, ValueMetadata};
+            use crate::{
+                GraphScene, InheritedInputDeclaration, InputDeclaration, OutputDeclaration, PIN,
+                ValueDeclaration, graph_interface,
+            };
+            use slots::prelude::{NumberMetadata, Value, ValueMetadata};
+            use slots::{BoundTypes, ClockRole, InheritedRole};
+            use std::hash::Hash;
 
             const CHILD_ID: SceneId = SceneId::from_raw(30);
             const PREDICATE_ID: SceneId = SceneId::from_raw(31);
@@ -2385,6 +2428,126 @@ void main() {
                     error.find::<AuthoredId>(),
                     Some(&graph.nodes[1].authored_id)
                 );
+            }
+
+            fn number_value(label: &str, value: f64) -> UiNode {
+                let value = ValueDeclaration {
+                    label: label.to_owned(),
+                    slot_type: SlotType::single(TypeKind::Number),
+                    editing_spec: ValueMetadata::Number(NumberMetadata {
+                        default: value,
+                        ..NumberMetadata::default()
+                    }),
+                };
+                ui_node_of(UiNodeKind::Value(value), &format!("{label} value"))
+            }
+
+            fn time_input() -> UiNode {
+                let input = InheritedInputDeclaration {
+                    role: InheritedRole::Clock(ClockRole::CurrentTime),
+                };
+                ui_node_of(UiNodeKind::InheritedInput(input), "time input")
+            }
+
+            /// A Value UiNode is read through a variable, declared at its
+            /// value, and its value is not in what keys the compile: editing
+            /// it recompiles nothing.
+            #[test]
+            fn a_value_is_read_through_a_variable_its_value_keying_nothing() {
+                let mut ui_graph = Previewed {
+                    graph: UiGraph {
+                        nodes: vec![
+                            number_value("speed", 0.7),
+                            ui_node(TAKES_NUMBER_ID, "takes"),
+                        ],
+                        connections: vec![from_input(0, 1, "x")],
+                    },
+                    root: UiNodeIndex(1),
+                };
+                let module = compile_against(&ui_graph, &number_scenes()).unwrap();
+                let UiNodeKind::Value(value) = &ui_graph.graph.nodes[0].kind else {
+                    panic!("the first UiNode is a Value");
+                };
+                let variable = value.variable("speed value");
+                let variables = module.all_variables().unwrap();
+                let (_, declared) = variables.iter().find(|(id, _)| *id == variable).unwrap();
+                assert_eq!(declared.value.to_value(), Value::Number(NumberValue(0.7)));
+
+                let key = |graph: &UiGraph| utils::session_hash_with(|hasher| graph.hash(hasher));
+                let before = key(&ui_graph.graph);
+                let UiNodeKind::Value(value) = &mut ui_graph.graph.nodes[0].kind else {
+                    panic!("the first UiNode is a Value");
+                };
+                value.editing_spec = ValueMetadata::Number(NumberMetadata {
+                    default: 0.2,
+                    ..NumberMetadata::default()
+                });
+                assert_eq!(key(&ui_graph.graph), before);
+            }
+
+            /// Reads the time the graph is called with, which it gives as
+            /// `now`.
+            fn clock_graph() -> UiGraph {
+                UiGraph {
+                    nodes: vec![time_input(), output("now", TypeKind::TimePoint)],
+                    connections: vec![into_output(0, PIN, 1)],
+                }
+            }
+
+            /// A Time Input UiNode adds the time to its graph's inputs,
+            /// which a graph placing it forwards from its own caller: the
+            /// root reads it from the driver.
+            #[test]
+            fn a_time_input_reads_the_time_forwarded_from_the_graph_placing_it() {
+                let scenes = with_scene(number_scenes(), CHILD_ID, clock_graph());
+                let interface = scenes.interface(CHILD_ID).unwrap();
+                let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
+                assert!(interface.inputs.iter().any(|input| {
+                    input.contract.role == Some(slots::Role::Inherited(current_time.clone()))
+                }));
+
+                let parent = Previewed {
+                    graph: UiGraph {
+                        nodes: vec![ui_node(CHILD_ID, "child")],
+                        connections: Vec::new(),
+                    },
+                    root: UiNodeIndex(0),
+                };
+                let module = compile_against(&parent, &scenes).unwrap();
+                let parameters = &module.entry_function().parameters;
+                assert!(parameters.values().any(|parameter| {
+                    parameter.role == Some(slots::Role::Inherited(current_time.clone()))
+                }));
+            }
+
+            /// A wire into the pin of an inherited input overrides it: the
+            /// graph placing the scene no longer inherits it.
+            #[test]
+            fn a_wired_inherited_input_is_not_forwarded() {
+                let scenes = with_scene(number_scenes(), CHILD_ID, clock_graph());
+                let now = ValueDeclaration {
+                    label: "now".to_owned(),
+                    slot_type: SlotType::single(TypeKind::TimePoint),
+                    editing_spec: ValueMetadata::TimePoint(Default::default()),
+                };
+                let current_time = InheritedRole::Clock(ClockRole::CurrentTime);
+                let parent = UiGraph {
+                    nodes: vec![
+                        ui_node_of(UiNodeKind::Value(now), "now"),
+                        ui_node(CHILD_ID, "child"),
+                    ],
+                    connections: vec![from_input(0, 1, current_time.slot_id().as_str())],
+                };
+                let interface = graph_interface(&parent, &scenes).unwrap();
+                assert!(interface.inputs.is_empty());
+                compile_against(
+                    &Previewed {
+                        graph: parent,
+                        root: UiNodeIndex(1),
+                    },
+                    &scenes,
+                )
+                .unwrap();
             }
 
             /// Whether a row's `x` is greater than itself: a predicate a

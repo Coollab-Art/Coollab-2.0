@@ -26,23 +26,23 @@ impl Command for PickScene {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let slot = SlotId::new(&self.slot)?;
         let scene = self.scene.scene(ctx)?;
-        let mut authored = ctx
+        let mut kind = ctx
             .document
             .node(self.node)
             .with_internal_context(|| format!("picking a scene for node {}", self.node))?
             .payload
             .kind()
             .clone();
-        let UiNodeKind::Scene(node) = &mut authored else {
+        let UiNodeKind::Scene(node) = &mut kind else {
             return Err(internal_error!(
                 "picking a scene for node {}, which places no scene",
                 self.node
             ));
         };
         node.picks.insert(slot, scene);
-        ctx.apply(Edit::SetAuthored {
+        ctx.apply(Edit::SetKind {
             id: self.node,
-            authored,
+            kind,
         })?;
         Ok(CommandOutput::Nothing.into())
     }
@@ -63,12 +63,17 @@ impl Command for PickScene {
                 ),
             };
         };
+        if let Placing::Graph(name) = &self.scene {
+            return Availability::Unavailable {
+                reason: format!("{name} is a node of a graph's own, not a scene"),
+            };
+        }
         let Some(interface) = self.scene.interface(ctx) else {
             return self.scene.require(ctx);
         };
         match slot
             .constraint
-            .verify_fit(interface, node.payload.bound_types())
+            .verify_fit(&interface, node.payload.bound_types())
             .with_context(|| format!("{} does not fit \"{}\"", self.scene.name(), self.slot))
             .fix("pick one of the scenes its dropdown lists")
         {

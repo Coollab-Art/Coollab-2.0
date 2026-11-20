@@ -4,10 +4,14 @@
 pub(in crate::command) mod recompile;
 pub(in crate::command) mod restart;
 pub(in crate::command) mod screenshot;
+pub(in crate::command) mod show_node;
+pub(in crate::command) mod show_output;
 
 pub use recompile::Recompile;
 pub use restart::Restart;
 pub use screenshot::Screenshot;
+pub use show_node::ShowNode;
+pub use show_output::ShowOutput;
 
 use crate::command::{Availability, CommandContext};
 
@@ -19,7 +23,7 @@ pub(in crate::command) fn preview_availability(ctx: &CommandContext) -> Availabi
     } else {
         Availability::Unavailable {
             reason:
-                "nothing has been rendered yet - select a node so the preview has something to show"
+                "nothing has been rendered yet - add an Output node to the scene, or preview a node with `preview.show_node`"
                     .to_owned(),
         }
     }

@@ -960,6 +960,50 @@ impl SlotType {
 }
 
 impl TypeKind {
+    /// What the user reads it as: "Number", "Position 2D".
+    pub fn label(&self) -> &'static str {
+        match self {
+            TypeKind::Number => "Number",
+            TypeKind::Integer => "Integer",
+            TypeKind::Normalized => "Normalized",
+            TypeKind::SignedNormalized => "Signed Normalized",
+            TypeKind::Bool => "Bool",
+            TypeKind::Text => "Text",
+            TypeKind::RichText => "Rich Text",
+            TypeKind::Path => "Path",
+            TypeKind::Enum => "Enum",
+            TypeKind::Event => "Event",
+            TypeKind::SdrColor => "SDR Color",
+            TypeKind::Color => "Color",
+            TypeKind::Angle => "Angle",
+            TypeKind::Phase => "Phase",
+            TypeKind::Length => "Length",
+            TypeKind::Position2D => "Position 2D",
+            TypeKind::Position3D => "Position 3D",
+            TypeKind::Displacement2D => "Displacement 2D",
+            TypeKind::Direction2D => "Direction 2D",
+            TypeKind::Direction3D => "Direction 3D",
+            TypeKind::Rotation2D => "Rotation 2D",
+            TypeKind::Frequency => "Frequency",
+            TypeKind::Size2D => "Size 2D",
+            TypeKind::ImageSize => "Image Size",
+            TypeKind::ImageEncoding => "Image Encoding",
+            TypeKind::TimePoint => "Time Point",
+            TypeKind::Duration => "Duration",
+            TypeKind::Date => "Date",
+            TypeKind::Depth => "Depth",
+            TypeKind::RelativeDepth => "Relative Depth",
+            TypeKind::Vector2 => "Vector 2",
+            TypeKind::Vector3 => "Vector 3",
+            TypeKind::Vector4 => "Vector 4",
+            TypeKind::IntVector2 => "Integer Vector 2",
+            TypeKind::IntVector3 => "Integer Vector 3",
+            TypeKind::IntVector4 => "Integer Vector 4",
+            TypeKind::Matrix3 => "Matrix 3",
+            TypeKind::Matrix4 => "Matrix 4",
+        }
+    }
+
     /// The kinds with a [`crate::Domain`], which alone may be infinite.
     pub fn is_numeric(&self) -> bool {
         crate::Domain::of_kind(self).is_some()

@@ -8,7 +8,7 @@ use super::tables::{authored, cell, new_table, node_placing};
 use crate::command::CommandCompletion;
 use crate::command::commands::Placing;
 use crate::command::commands::graph::{AddNode, Connect, PickScene, scenes_fitting};
-use crate::command::commands::{canvas, scene};
+use crate::command::commands::{preview, scene};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
 use crate::test_harness::TestEditor;
@@ -64,9 +64,8 @@ fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<Sce
             })
             .unwrap();
         editor
-            .run_command(canvas::Select {
-                nodes: [on_each_row].into(),
-                wires: Default::default(),
+            .run_command(preview::ShowNode {
+                node: Some(on_each_row),
             })
             .unwrap();
         editor.settle();
@@ -247,9 +246,8 @@ fn a_pick_is_there_again_after_a_restart() {
     let mut editor = editor.restart();
     assert_eq!(picked(&editor, on_each_row), copy);
     editor
-        .run_command(canvas::Select {
-            nodes: [on_each_row].into(),
-            wires: Default::default(),
+        .run_command(preview::ShowNode {
+            node: Some(on_each_row),
         })
         .unwrap();
     editor.settle();

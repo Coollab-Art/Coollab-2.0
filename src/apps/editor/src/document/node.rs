@@ -8,19 +8,20 @@
 
 use super::{NodeId, SceneId};
 use compiler::variable_id_of_unwired_pin;
+use coollab_formats::inherited_input_name;
 pub use coollab_formats::{SceneNode, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
-use slots::prelude::{Value, ValueMetadata};
+use slots::prelude::{Value, ValueMetadata, ValueRef};
 use slots::{
-    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Side,
-    SlotId, SlotPath, SlotType,
+    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role,
+    Side, SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use utils::{Error, OptionExt, Result, ResultExt, user_error};
+use utils::{Error, OptionExt, Result, ResultExt, unsupported_error, user_error};
 use variables::prelude::VariableId;
 
 /// A UiNode the user placed: what kind it is and what they authored on it,
@@ -121,6 +122,9 @@ pub struct Pin<Id> {
     pub label: String,
     /// Drawn with its members' pins under it - see [`PinAddress`].
     pub is_split: bool,
+    /// Plays an inherited role: on Auto unless a wire overrides it - see
+    /// [`UiNode::inherited_inputs`].
+    pub is_inherited: bool,
 }
 
 impl UiNode {
@@ -164,13 +168,17 @@ impl UiNode {
         };
     }
 
-    /// What the UiNode is called: its scene's name, or an Input's or
-    /// Output's label.
+    /// What the UiNode is called: its scene's name, the label of an Input,
+    /// an Output or a Value, or what an inherited input reads.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.kind {
             UiNodeKind::Scene(node) => scenes.name(node.scene).unwrap_or("(missing)").to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
+            UiNodeKind::InheritedInput(input) => {
+                format!("{} Input", inherited_input_name(&input.role))
+            }
             UiNodeKind::Output(output) => output.label.clone(),
+            UiNodeKind::Value(value) => value.label.clone(),
         }
     }
 
@@ -238,18 +246,21 @@ impl UiNode {
         self.kind.scenes()
     }
 
-    /// The scene it places; `None` for an Input or an Output.
+    /// The scene it places; `None` for a UiNode of the graph's own.
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()
     }
 
-    /// The scene picked for each function slot of its scene; none for an
-    /// Input or an Output.
+    /// The scene picked for each function slot of its scene; none for a
+    /// UiNode of the graph's own.
     pub fn picks(&self) -> &BTreeMap<SlotId, SceneId> {
         static NO_PICKS: BTreeMap<SlotId, SceneId> = BTreeMap::new();
         match &self.kind {
             UiNodeKind::Scene(node) => &node.picks,
-            UiNodeKind::Input(_) | UiNodeKind::Output(_) => &NO_PICKS,
+            UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_)
+            | UiNodeKind::Value(_) => &NO_PICKS,
         }
     }
 
@@ -273,15 +284,35 @@ impl UiNode {
             .find(|slot| input_id(slot.contract.id.as_str()) == input)
     }
 
-    /// The inputs of its scene that it draws, in declaration order. Not the
-    /// ones playing an inherited role, which the compiled graph forwards to
-    /// its caller.
-    // TODO(Slots) draw them dimmed, filled from the level above until the user
-    // overrides one (the plan's editor step).
+    /// The inputs of its scene a value or a wire sets, in declaration
+    /// order: not the ones playing an inherited role
+    /// ([`Self::inherited_inputs`]).
     pub fn scene_inputs(&self) -> impl Iterator<Item = &InputSlot> {
         self.interface
             .iter()
             .flat_map(|interface| interface.positional_inputs())
+    }
+
+    /// The inputs of its scene playing an inherited role (its time, its
+    /// render size...): drawn dimmed, on Auto - what the graph holding the
+    /// UiNode inherits in turn - unless a wire overrides one.
+    pub fn inherited_inputs(&self) -> impl Iterator<Item = &InputSlot> {
+        self.interface
+            .iter()
+            .flat_map(|interface| interface.inputs.iter())
+            .filter(|input| input.contract.role.as_ref().is_some_and(Role::is_inherited))
+    }
+
+    /// The variable the compiled graph reads a Value UiNode's value through;
+    /// `None` for the other kinds.
+    pub fn value_variable(&self) -> Option<VariableId> {
+        match &self.kind {
+            UiNodeKind::Value(value) => Some(value.variable(&self.instance_label)),
+            UiNodeKind::Scene(_)
+            | UiNodeKind::Input(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_) => None,
+        }
     }
 
     /// The outputs of its scene; none while its interface is unknown.
@@ -293,7 +324,7 @@ impl UiNode {
 
     /// The input pins to draw and wire: [`Self::scene_inputs`], each split
     /// one followed by its members' pins, a generic one of the type it is
-    /// bound to.
+    /// bound to, then [`Self::inherited_inputs`].
     pub fn input_pins(&self) -> Vec<Pin<InputId>> {
         let slots = self.scene_inputs().map(|slot| {
             let contract = &slot.contract;
@@ -305,7 +336,20 @@ impl UiNode {
                 .unwrap_or_else(|| contract.slot_type());
             (&contract.id, slot.label(), slot_type)
         });
-        self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()))
+        let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
+        pins.extend(self.inherited_inputs().map(|slot| {
+            let contract = &slot.contract;
+            let role = contract.role.as_ref().and_then(Role::inherited);
+            Pin {
+                id: input_id(contract.id.as_str()),
+                path: SlotPath::of_slot(contract.id.clone()),
+                slot_type: contract.slot_type(),
+                label: role.map_or_else(|| slot.label().to_owned(), inherited_input_name),
+                is_split: false,
+                is_inherited: true,
+            }
+        }));
+        pins
     }
 
     /// Whether its input `input` reads one row at a time of what is wired
@@ -399,6 +443,7 @@ impl UiNode {
             slot_type,
             label: label.clone(),
             is_split: !members.is_empty(),
+            is_inherited: false,
         });
         for (id, member_type) in members {
             let member = PinAddress {
@@ -477,4 +522,33 @@ pub fn image_output_of(interface: &Interface) -> Option<OutputId> {
 /// Whether `value` is exactly of `pin`'s type: no subtype, no conversion.
 pub fn pin_takes(pin: &InputSlot, value: &Value) -> bool {
     DataType::of_value(value).as_slot() == Some(&pin.contract.slot_type())
+}
+
+/// `spec`, its default `value`: what a Value UiNode gives, or an Input's
+/// default. A user error when `value` is of another type than `spec`
+/// edits.
+// TODO(Slots) every type, once step 7's `EditingSpec` holds the default
+// apart from how the value is edited.
+pub fn spec_with_default(spec: &ValueMetadata, value: &Value) -> Result<ValueMetadata> {
+    let mut spec = spec.clone();
+    match (&mut spec, value) {
+        (ValueMetadata::Number(spec), Value::Number(value)) => spec.default = value.0,
+        (ValueMetadata::Integer(spec), Value::Integer(value)) => spec.default = value.0,
+        (ValueMetadata::Normalized(spec), Value::Normalized(value)) => spec.default = value.0,
+        (ValueMetadata::Bool(spec), Value::Bool(value)) => spec.default = value.0,
+        (ValueMetadata::Text(spec), Value::Text(value)) => spec.default = value.0.clone(),
+        (ValueMetadata::Color(spec), Value::Color(value)) => spec.default = *value,
+        (ValueMetadata::SdrColor(spec), Value::SdrColor(value)) => spec.default = value.0,
+        (ValueMetadata::Vector2(spec), Value::Vector2(value)) => spec.default = value.0,
+        // Every other pair alike: a type not set this way yet, or a value
+        // of another type.
+        (spec, value) => {
+            let (takes, given) = (spec.variant_name(), ValueRef::from(value).variant_name());
+            return Err(match takes == given {
+                true => unsupported_error!("setting the value of a {takes} node"),
+                false => user_error!("it takes a {takes}, not a {given}"),
+            });
+        }
+    }
+    Ok(spec)
 }

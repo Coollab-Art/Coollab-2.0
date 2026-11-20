@@ -25,14 +25,14 @@ pub struct AddNode {
 impl Command for AddNode {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = ctx.node_ids.mint();
-        let authored = placed_node(ctx, &self.placing)?;
+        let kind = placed_node(ctx, &self.placing, self.scene)?;
         ctx.apply(Edit::AddNode {
             id,
             scene: self.scene,
-            authored,
+            kind,
             pos: self.pos,
         })?;
-        // What the user just made is what they want to see.
+        // What the user just made is what they want to set in the Inspector.
         ctx.node_graph.select_only(id);
         Ok(CommandOutput::Node(id).into())
     }

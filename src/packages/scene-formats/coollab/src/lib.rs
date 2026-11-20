@@ -1,6 +1,7 @@
 //! Coollab's own scene formats: the node graph the user authors on the canvas
 //! (`ui_graph`, a scene of its own through `GraphScene`: its Input and
-//! Output UiNodes are its interface, so a graph places another), the scenes
+//! Output UiNodes are its interface, so a graph places another, and its
+//! Value UiNodes values local to it), the scenes
 //! defined in Rust (`built_in`: a DataNode of `compiler` built against what
 //! its placement binds - its generic inputs' types, the scenes picked for
 //! its function slots), one day the layer stack, the timeline, the mixer.
@@ -17,5 +18,6 @@ mod ui_node_kind;
 pub use built_in::{BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use graph_scene::{GraphScene, graph_interface};
 pub use ui_node_kind::{
-    InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind, mint_slot_id,
+    InheritedInputDeclaration, InputDeclaration, OutputDeclaration, PIN, SceneNode, UiNodeKind,
+    ValueDeclaration, graph_ui_nodes, inherited_input_name, mint_slot_id,
 };

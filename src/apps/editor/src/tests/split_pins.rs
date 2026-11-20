@@ -4,7 +4,7 @@
 
 use super::{click_at, click_label, on_screen, place, redo, undo, wires};
 use crate::command::commands::graph::{Connect, RecomposePin, SplitPin};
-use crate::command::commands::{canvas, table};
+use crate::command::commands::{preview, table};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
@@ -82,10 +82,7 @@ fn recomposing_removes_the_wires_of_its_members() {
     // The table back in the preview: the node applied to every row of a
     // column gives images, which no column holds.
     editor
-        .run_command(canvas::Select {
-            nodes: [node].into(),
-            wires: Default::default(),
-        })
+        .run_command(preview::ShowNode { node: Some(node) })
         .unwrap();
     editor
         .run_command(SplitPin {

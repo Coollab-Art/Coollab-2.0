@@ -80,9 +80,9 @@ fn edit_setting(
             id: *id,
             to: store::from_loro::<Pos2>(value)?,
         },
-        Field::Node(id) => Edit::SetAuthored {
+        Field::Node(id) => Edit::SetKind {
             id: *id,
-            authored: store::from_loro::<UiNodeKind>(value)?,
+            kind: store::from_loro::<UiNodeKind>(value)?,
         },
         // What the UiNode is now, that field set to `value`.
         Field::NodeKind(id, key) => {
@@ -92,9 +92,9 @@ fn edit_setting(
             else {
                 return Ok(None);
             };
-            Edit::SetAuthored {
+            Edit::SetKind {
                 id: *id,
-                authored: store::kind_with_field(kind.get_deep_value(), key, value)?,
+                kind: store::kind_with_field(kind.get_deep_value(), key, value)?,
             }
         }
         Field::PinValue(id, input) => Edit::SetPinValue {

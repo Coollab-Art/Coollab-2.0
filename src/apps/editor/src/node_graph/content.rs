@@ -9,7 +9,7 @@
 //! it. See `181-Pins Belong to the Node.md`.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, NewVersion, NodeId, SceneId, SceneInProject, UiNode};
+use crate::document::{Document, NewVersion, NodeId, SceneId, SceneInProject, UiNode, UiNodeKind};
 use crate::preview_profile::PreviewProfile;
 use egui::{Color32, RichText, Stroke, StrokeKind, Ui};
 use egui_noodle::{
@@ -64,24 +64,83 @@ impl<'a> GraphContent<'a> {
             performance_badges,
         }
     }
+
+    /// The menu of the UiNode `id`, a right-click on its title away:
+    /// previewing it, converting a Value into an Input or back, and
+    /// following what each scene it runs came from (`scenes`).
+    fn node_menu(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode, scenes: &[SceneId]) {
+        if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
+            self.commands
+                .push(commands::preview::ShowNode { node: Some(id) });
+            ui.close();
+        }
+        match node.kind() {
+            UiNodeKind::Value(_) => {
+                if ui.button("Convert to input").clicked() {
+                    self.commands
+                        .push(commands::graph::ConvertToInput { node: Some(id) });
+                    ui.close();
+                }
+            }
+            UiNodeKind::Input(input) if input.editing_spec.is_some() => {
+                if ui.button("Convert to local value").clicked() {
+                    self.commands
+                        .push(commands::graph::ConvertToLocalValue { node: Some(id) });
+                    ui.close();
+                }
+            }
+            UiNodeKind::Input(_)
+            | UiNodeKind::Scene(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Output(_) => {}
+        }
+        // One per scene it runs: the one it places, then those picked for
+        // its function slots, each named once there are several.
+        let named = scenes.len() > 1;
+        for &scene in scenes {
+            let in_project = self.document.scene(scene);
+            let mut follows = in_project.is_some_and(SceneInProject::follows_origin);
+            let label = match (named, in_project) {
+                (true, Some(in_project)) => format!("Follow what {} came from", in_project.name()),
+                (true, None) | (false, _) => "Follow what it came from".to_owned(),
+            };
+            if ui
+                .checkbox(&mut follows, label)
+                .on_hover_text("Take each newer version of its file or library entry at once")
+                .changed()
+            {
+                self.commands
+                    .push(commands::scene::SetFollowsOrigin { scene, follows });
+                ui.close();
+            }
+        }
+    }
 }
 
 impl NodeContent for GraphContent<'_> {
     type Node = UiNode;
     type Id = NodeId;
 
-    /// A split input's own pin is its rest, which its members' pins override.
+    /// A split input's own pin is its rest, which its members' pins
+    /// override. An inherited input's is dimmed: it takes what the graph
+    /// holding the UiNode inherits, unless a wire overrides it.
     fn inputs(&mut self, node: &UiNode) -> Vec<InputSpec> {
         node.input_pins()
             .into_iter()
-            .map(|pin| InputSpec {
-                id: pin.id,
-                label: match pin.is_split {
-                    true => format!("{} (rest)", pin.label),
-                    false => pin.label.clone(),
-                },
-                color: pin_color_for(&pin.slot_type),
-                policy: ConnectionPolicy::Single,
+            .map(|pin| {
+                let color = pin_color_for(&pin.slot_type);
+                InputSpec {
+                    id: pin.id,
+                    label: match pin.is_split {
+                        true => format!("{} (rest)", pin.label),
+                        false => pin.label.clone(),
+                    },
+                    color: match pin.is_inherited {
+                        true => color.gamma_multiply(INHERITED_PIN_OPACITY),
+                        false => color,
+                    },
+                    policy: ConnectionPolicy::Single,
+                }
             })
             .collect()
     }
@@ -118,33 +177,12 @@ impl NodeContent for GraphContent<'_> {
                     .selectable(false)
                     .sense(egui::Sense::click()),
             );
-            if !scenes.is_empty() {
-                // One per scene it runs: the one it places, then those picked
-                // for its function slots, each named once there are several.
-                let named = scenes.len() > 1;
-                title.context_menu(|ui| {
-                    for scene in scenes {
-                        let in_project = self.document.scene(scene);
-                        let mut follows = in_project.is_some_and(SceneInProject::follows_origin);
-                        let label = match (named, in_project) {
-                            (true, Some(in_project)) => {
-                                format!("Follow what {} came from", in_project.name())
-                            }
-                            (true, None) | (false, _) => "Follow what it came from".to_owned(),
-                        };
-                        if ui
-                            .checkbox(&mut follows, label)
-                            .on_hover_text(
-                                "Take each newer version of its file or library entry at once",
-                            )
-                            .changed()
-                        {
-                            self.commands
-                                .push(commands::scene::SetFollowsOrigin { scene, follows });
-                            ui.close();
-                        }
-                    }
-                });
+            title.context_menu(|ui| self.node_menu(ui, id, node, &scenes));
+            if self.document.is_unused_input(id) {
+                ui.add(
+                    egui::Label::new(RichText::new("unused").weak().italics()).selectable(false),
+                )
+                .on_hover_text("Nothing reads this input: wire it into a node, or delete it");
             }
             if let Some(what) = self.node_errors.get(&id) {
                 ui.add(
@@ -210,6 +248,9 @@ impl NodeContent for GraphContent<'_> {
         Some((node.primary_image_input()?, node.image_output()?))
     }
 }
+
+/// How much of its colour an inherited input's pin keeps.
+const INHERITED_PIN_OPACITY: f32 = 0.35;
 
 const IMAGE_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0xb0);
 const NUMBER_PIN_COLOR: Color32 = Color32::from_rgb(0xb0, 0x00, 0x00);

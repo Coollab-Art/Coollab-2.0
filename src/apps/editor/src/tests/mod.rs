@@ -33,6 +33,7 @@ mod ui_costs;
 mod wires;
 
 use crate::command::commands::graph::{AddNode, Connect};
+use crate::command::commands::preview::ShowNode;
 use crate::document::NodeId;
 use crate::document::test_support::{entry_id, image_output, input, isf_entry};
 use crate::test_harness::TestEditor;
@@ -42,14 +43,21 @@ use egui_noodle::{Wire, testing};
 use std::collections::BTreeSet;
 
 /// Places a UiNode of the test library, top-left corner at `pos` in graph
-/// space.
+/// space, and previews it: the tests' scenes have no Output UiNode.
 fn place(editor: &mut TestEditor, name: &str, pos: Pos2) -> NodeId {
     let scene = editor.shown_scene();
-    editor.node(AddNode {
+    let node = editor.node(AddNode {
         placing: entry_id(name).into(),
         scene,
         pos,
-    })
+    });
+    preview(editor, node);
+    node
+}
+
+/// Previews `node` rather than its scene's output.
+fn preview(editor: &mut TestEditor, node: NodeId) {
+    editor.run_command(ShowNode { node: Some(node) }).unwrap();
 }
 
 /// `from`'s image output into `to`'s input named `input_name`.

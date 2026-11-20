@@ -219,10 +219,7 @@ void main() { gl_FragColor = vec4(inputImage); }"#;
         .run_command(commands::scene::UpdateAllFromOrigin)
         .unwrap();
     editor
-        .run_command(commands::canvas::Select {
-            nodes: [orphan].into(),
-            wires: Default::default(),
-        })
+        .run_command(commands::preview::ShowNode { node: Some(orphan) })
         .unwrap();
     let error = editor.take_error().expect("the node can't be built");
     assert!(error.has_context(), "a chain to show: {error:?}");

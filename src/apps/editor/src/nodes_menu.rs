@@ -1,7 +1,8 @@
 use crate::command::commands::Placing;
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, SceneId};
+use crate::document::{Document, SceneId, UiNodeKind};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
+use coollab_formats::graph_ui_nodes;
 use coollab_scenes::SceneLibrary;
 
 /// The two places the menu's scenes come from.
@@ -12,6 +13,8 @@ enum Source {
     Library,
     /// The project's own graphs, and what the user brought in.
     Project,
+    /// What a graph holds of its own: its values, inputs and outputs.
+    Graph,
 }
 
 /// One scene of the menu: its thumbnail over its name, clickable as a whole.
@@ -67,13 +70,48 @@ fn nodes_menu(
     ui.horizontal(|ui| {
         ui.selectable_value(&mut source, Source::Library, "Library");
         ui.selectable_value(&mut source, Source::Project, "Project");
+        ui.selectable_value(&mut source, Source::Graph, "Graph");
     });
     ui.data_mut(|data| data.insert_temp(source_id, source));
     ui.separator();
     match source {
         Source::Library => library_menu(ui, library),
         Source::Project => project_menu(ui, document, into),
+        Source::Graph => graph_menu(ui),
     }
+}
+
+/// The UiNodes a graph holds of its own, by what they are: its values, its
+/// inputs, its outputs. Buttons rather than tiles: there are many, and
+/// none has a picture to show.
+fn graph_menu(ui: &mut egui::Ui) -> Option<Placing> {
+    const HEADINGS: [&str; 3] = ["Values", "Inputs", "Outputs"];
+    let heading_of = |kind: &UiNodeKind| match kind {
+        UiNodeKind::Value(_) => Some(0),
+        UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(1),
+        UiNodeKind::Output(_) => Some(2),
+        UiNodeKind::Scene(_) => None,
+    };
+    let nodes = graph_ui_nodes();
+    let mut picked = None;
+    egui::ScrollArea::vertical()
+        .id_salt("nodes_menu_graph_scroll")
+        .show(ui, |ui| {
+            for (index, heading) in HEADINGS.iter().enumerate() {
+                ui.heading(*heading);
+                ui.horizontal_wrapped(|ui| {
+                    let under = nodes
+                        .iter()
+                        .filter(|(_, kind)| heading_of(kind) == Some(index));
+                    for (name, _) in under {
+                        if ui.button(name).clicked() && picked.is_none() {
+                            picked = Some(Placing::Graph(name.clone()));
+                        }
+                    }
+                });
+            }
+        });
+    picked
 }
 
 /// The project's graphs that may be placed in the graph scene `into`, then

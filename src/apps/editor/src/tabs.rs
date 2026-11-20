@@ -8,7 +8,7 @@ use crate::document::Document;
 use crate::errors::Errors;
 use crate::inspector::show_inspector;
 use crate::node_graph::{NodeGraphState, PerformanceBadges};
-use crate::preview::{Busy, PreviewTexture, show_preview};
+use crate::preview::{Busy, PreviewTexture, show_preview, show_previewed};
 use crate::project::Origins;
 use crate::project_tab::show_project_tab;
 use crate::table_tab::show_table_tab;
@@ -68,6 +68,7 @@ impl<'a> egui_dock::TabViewer for TabViewerImpl<'a> {
                     self.frames_per_second,
                     self.busy,
                 );
+                show_previewed(ui, self.document, self.node_graph, self.commands);
             }
             Tab::NodeGraph => {
                 self.node_graph.show(

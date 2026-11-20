@@ -146,12 +146,12 @@ fn place_quick_fix(
             .internal_context("bridging nodes that are gone, which availability refuses")?
     };
     let placing = Placing::Library(SceneInLibraryId::built_in(inserted));
-    let authored = placed_node(ctx, &placing)?;
+    let kind = placed_node(ctx, &placing, scene)?;
     let id = ctx.node_ids.mint();
     ctx.apply(Edit::AddNode {
         id,
         scene,
-        authored,
+        kind,
         pos,
     })?;
     let interface = ctx

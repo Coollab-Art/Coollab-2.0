@@ -80,3 +80,14 @@ bool ImGui::DockNodeBeginAmendTabBar(ImGuiDockNode* node)
 - A `GraphScene` holds a clone of every `CallableScene` of the project, to build against: it needs only those its UiNodes place.
 - An Input UiNode's default is its editing spec's (`ValueMetadata::default_value`), as every scene's input holds it; an image Input has no editing spec, so no default but black.
 - An Input or Output declares a stored, minted id: pasting one beside itself mints another (`Document::with_slot_id_free_in`); a UiNode placing a graph scene carries no copy of it to another project (`PortableNodes` holds format scenes and tables only).
+
+## Building a scene: deferred UX, from step 10b of the slots plan
+
+- A phantom output link: a scene with no Output UiNode shows an empty preview with a hint today. Better: the editor takes the last image of the chain as the output, drawn as a phantom link to an Output UiNode it creates on its own. The link isn't really there, so adding a UiNode at the end of the chain isn't hindered: the link then starts from the new end. To design as its own UX.
+- An Output UiNode freshly placed, nothing wired into it yet, shows a hint rather than the compile's "nothing is wired into the output" error. Placed in another scene, the same Output is an error on the UiNode placing it: should a graph scene with an unwired Output give nothing on that output instead, the way an unwired image input gives black?
+
+## Design friction, from step 10b items 4-7 (Values, Inputs, the preview)
+
+- A Value's value is its editing spec's default (`ValueMetadata`), as an Input's default is, so the conversion between them keeps one source; but setting it needs a match per type (`spec_with_default` in the editor's `document/node.rs`), which covers only the types the Inspector edits. Step 7's `EditingSpec`, holding the default apart, removes it.
+- An Input's default edit recompiles: the default is part of the interface the graphs placing the scene declare their pins by, and a `CallableScene` has one source hash for both its interface and its compile, so a new default must derive the scene again. A hash of what compiles, apart from what the interface shows? Step 7's value store.
+- The graph format's inputs, outputs and values take only the kinds whose CPU form it knows (`single_encoding` in `ui_node_kind.rs`: a column's, then Color, Normalized, Time Point, Duration, Date): the kinds with a unit or a space (Angle, Length, Position...) have no form their values are held in, so the nodes menu offers no Value, Input or Output of them. [[Pin Semantic]]

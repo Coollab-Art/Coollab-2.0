@@ -1,5 +1,5 @@
 use super::{
-    AUTHORED, KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child, to_loro,
+    KIND, NODE_KIND, NODES, PIN_VALUES, POS, SPLIT_PINS, child_map, from_loro, scene_child, to_loro,
 };
 use crate::document::{NodeId, PinAddress, SceneId, UiNodeKind};
 use egui::Pos2;
@@ -134,10 +134,10 @@ fn node(doc: &LoroDoc, scene: SceneId, id: NodeId) -> Result<LoroMap> {
 /// maps, becomes a map.
 fn write_kind(node: &LoroMap, kind: &UiNodeKind) -> Result<()> {
     let (variant, fields) = kind_fields(kind)?;
-    let map = match child_map(node, AUTHORED) {
+    let map = match child_map(node, NODE_KIND) {
         Some(map) => map,
         None => node
-            .insert_container(AUTHORED, LoroMap::new())
+            .insert_container(NODE_KIND, LoroMap::new())
             .internal_context("could not write a node")?,
     };
     let mut written: Vec<(String, LoroValue)> = vec![(KIND.to_owned(), variant.into())];
@@ -256,7 +256,7 @@ mod tests {
             .unwrap()
             .insert_container(&id.to_string(), LoroMap::new())
             .unwrap();
-        node.insert(AUTHORED, to_loro(&kind).unwrap()).unwrap();
+        node.insert(NODE_KIND, to_loro(&kind).unwrap()).unwrap();
         write_pos(&node, Pos2::ZERO).unwrap();
         for child in [PIN_VALUES, SPLIT_PINS] {
             node.insert_container(child, LoroMap::new()).unwrap();
@@ -268,7 +268,7 @@ mod tests {
         };
         assert_eq!(read(&doc), kind);
         set_kind(&doc, scene, id, &kind).unwrap();
-        assert!(child_map(&node, AUTHORED).is_some());
+        assert!(child_map(&node, NODE_KIND).is_some());
         assert_eq!(read(&doc), kind);
     }
 }

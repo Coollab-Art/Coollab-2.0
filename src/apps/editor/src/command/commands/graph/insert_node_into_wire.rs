@@ -31,8 +31,8 @@ impl Command for InsertNodeIntoWire {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let pins = self.placing.interface(ctx).map(|interface| {
             (
-                primary_image_input_of(interface),
-                image_output_of(interface),
+                primary_image_input_of(&interface),
+                image_output_of(&interface),
             )
         });
         let Some((Some(image_input), Some(image_output))) = pins else {
@@ -42,9 +42,13 @@ impl Command for InsertNodeIntoWire {
                 self.placing.name()
             ));
         };
+        let scene = ctx
+            .document
+            .scene_of(self.wire.to.node)
+            .internal_context("inserting into a wire of no scene")?;
         let id = ctx.node_ids.mint();
-        let authored = placed_node(ctx, &self.placing)?;
-        let payload = UiNode::new(ctx.document.callable_scenes(), authored.clone(), id);
+        let kind = placed_node(ctx, &self.placing, scene)?;
+        let payload = UiNode::new(ctx.document.callable_scenes(), kind.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the UiNode is then drawn at.
@@ -68,10 +72,9 @@ impl Command for InsertNodeIntoWire {
             )
         };
         let rect = Rect::from_center_size(self.center, size);
-        let (scene, graph) = ctx
+        let graph = ctx
             .document
-            .scene_of(self.wire.to.node)
-            .and_then(|scene| Some((scene, ctx.document.scene_graph(scene)?)))
+            .scene_graph(scene)
             .internal_context("inserting into a wire of no scene")?;
         let moves = ctx
             .node_graph
@@ -87,7 +90,7 @@ impl Command for InsertNodeIntoWire {
         ctx.apply(Edit::AddNode {
             id,
             scene,
-            authored,
+            kind,
             pos: rect.min,
         })?;
         for edit in splice_edits(ctx.document, self.wire, id, image_input, image_output) {
@@ -101,7 +104,7 @@ impl Command for InsertNodeIntoWire {
         let Some(interface) = self.placing.interface(ctx) else {
             return self.placing.require(ctx);
         };
-        if primary_image_input_of(interface).is_none() || image_output_of(interface).is_none() {
+        if primary_image_input_of(&interface).is_none() || image_output_of(&interface).is_none() {
             return Availability::Unavailable {
                 reason: format!(
                     "{} does not take an image and hand one on, so it cannot sit on a wire - place it beside the wire instead",

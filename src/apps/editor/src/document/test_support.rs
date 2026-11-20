@@ -182,7 +182,7 @@ pub fn update_copy(document: &mut Document, name: &str, source: &str) {
 }
 
 /// A UiNode running the document's copy of `name`, as a command would place.
-pub fn scene_authored(document: &mut Document, name: &str) -> UiNodeKind {
+pub fn scene_kind(document: &mut Document, name: &str) -> UiNodeKind {
     UiNodeKind::Scene(SceneNode::new(copy(document, name)))
 }
 
@@ -222,7 +222,7 @@ pub fn place(document: &mut Document, minter: &mut NodeIdMinter, name: &str) -> 
     Edit::AddNode {
         id,
         scene: scene(document),
-        authored: scene_authored(document, name),
+        kind: scene_kind(document, name),
         pos: Pos2::ZERO,
     }
     .apply(document)

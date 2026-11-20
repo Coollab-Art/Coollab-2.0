@@ -1,6 +1,8 @@
 pub(in crate::command) mod add_node;
 pub(in crate::command) mod add_node_completing_wire;
 pub(in crate::command) mod connect;
+pub(in crate::command) mod convert_to_input;
+pub(in crate::command) mod convert_to_local_value;
 pub(in crate::command) mod copy;
 pub(in crate::command) mod cut;
 pub(in crate::command) mod delete;
@@ -13,7 +15,10 @@ pub(in crate::command) mod pick_scene;
 pub(in crate::command) mod portable_nodes;
 pub(in crate::command) mod recompose_pin;
 pub(in crate::command) mod reset_wire_conversion;
+pub(in crate::command) mod set_editing_spec;
+pub(in crate::command) mod set_label;
 pub(in crate::command) mod set_pin_value;
+pub(in crate::command) mod set_value;
 pub(in crate::command) mod set_wire_conversion;
 pub(in crate::command) mod splice_node_into_wire;
 pub(in crate::command) mod split_pin;
@@ -21,6 +26,8 @@ pub(in crate::command) mod split_pin;
 pub use add_node::AddNode;
 pub use add_node_completing_wire::AddNodeCompletingWire;
 pub use connect::Connect;
+pub use convert_to_input::ConvertToInput;
+pub use convert_to_local_value::ConvertToLocalValue;
 pub use copy::Copy;
 pub use cut::Cut;
 pub use delete::Delete;
@@ -33,17 +40,21 @@ pub use pick_scene::{PickScene, scenes_fitting};
 pub use portable_nodes::PortableNodes;
 pub use recompose_pin::RecomposePin;
 pub use reset_wire_conversion::ResetWireConversion;
+pub use set_editing_spec::SetEditingSpec;
+pub use set_label::SetLabel;
 pub use set_pin_value::SetPinValue;
+pub use set_value::SetValue;
 pub use set_wire_conversion::SetWireConversion;
 pub use splice_node_into_wire::SpliceNodeIntoWire;
 pub use split_pin::SplitPin;
 
 use super::require_nodes;
 use crate::command::{Availability, CommandContext};
-use crate::document::{Document, Edit, NodeId};
+use crate::document::{Document, Edit, NodeId, UiNodeKind};
 use egui_noodle::Wire;
 use slots::{Side, SlotPath, SlotType};
 use std::collections::BTreeSet;
+use utils::OptionExt;
 
 /// The edits that put `wire` in place. Every input holds one wire, so an
 /// input already wired is rewired in place - that is the command's job, not
@@ -185,4 +196,55 @@ fn require_wire(ctx: &CommandContext, wire: Wire<NodeId>) -> Availability {
             reason: "that wire is no longer in the graph".to_owned(),
         }
     }
+}
+
+/// `node`, or else the one UiNode selected, alone: what a command acting on
+/// a UiNode acts on when it is not named.
+pub(in crate::command) fn node_or_selected(
+    ctx: &CommandContext,
+    node: Option<NodeId>,
+) -> Option<NodeId> {
+    node.or_else(|| {
+        let selection = ctx.node_graph.canvas.selection();
+        match (selection.nodes.len(), selection.wires.is_empty()) {
+            (1, true) => selection.nodes.first().copied(),
+            _ => None,
+        }
+    })
+}
+
+/// The UiNode a command acting on `node`, or else the one selected, acts
+/// on, and what it is; why it cannot run when there is none or it is gone.
+pub(in crate::command) fn available_node<'a>(
+    ctx: &'a CommandContext,
+    node: Option<NodeId>,
+) -> Result<(NodeId, &'a UiNodeKind), Availability> {
+    let Some(id) = node_or_selected(ctx, node) else {
+        return Err(Availability::Unavailable {
+            reason: "no node is selected - click a node, or pass `node`".to_owned(),
+        });
+    };
+    match ctx.document.node(id) {
+        Some(node) => Ok((id, node.payload.kind())),
+        None => Err(require_nodes(ctx, [&id])),
+    }
+}
+
+/// Replaces the UiNode `node`, or else the one selected, by the other kind
+/// of what it is (`UiNodeKind::converted`): a Value by an Input of its
+/// scene, minted an id no other of its scene has, or an Input by a Value.
+fn convert_node(ctx: &mut CommandContext, node: Option<NodeId>) -> utils::Result<()> {
+    let id = node_or_selected(ctx, node)
+        .internal_context("converting no node, which availability refuses")?;
+    let scene = ctx
+        .document
+        .scene_of(id)
+        .with_internal_context(|| format!("converting node {id}, which is in no scene"))?;
+    let taken = ctx.document.slot_ids_in(scene);
+    let kind = ctx
+        .document
+        .node(id)
+        .and_then(|node| node.payload.kind().converted(&taken))
+        .with_internal_context(|| format!("converting node {id}, which converts to nothing"))?;
+    ctx.apply(Edit::SetKind { id, kind })
 }

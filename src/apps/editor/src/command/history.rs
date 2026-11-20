@@ -442,14 +442,14 @@ mod tests {
 
         let c = minter.mint();
         let scene = scene(&mut document);
-        let authored = scene_authored(&mut document, "generator.fs");
+        let kind = scene_kind(&mut document, "generator.fs");
         command(
             &mut history,
             &mut document,
             vec![Edit::AddNode {
                 id: c,
                 scene,
-                authored,
+                kind,
                 pos: Pos2::ZERO,
             }],
             None,

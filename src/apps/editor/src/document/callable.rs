@@ -470,7 +470,7 @@ mod tests {
             Edit::AddNode {
                 id,
                 scene,
-                authored: kind,
+                kind,
                 pos: Pos2::ZERO,
             }
             .apply(document)
@@ -515,7 +515,7 @@ mod tests {
         fn post_scene(document: &mut Document, minter: &mut NodeIdMinter) -> (SceneId, NodeId) {
             let scene = new_graph(document, "Post scene");
             let input = add(document, minter, scene, image_input("source"));
-            let post_fs = scene_authored(document, "post.fs");
+            let post_fs = scene_kind(document, "post.fs");
             let post = add(document, minter, scene, post_fs);
             let output = add(document, minter, scene, image_output("image"));
             add_wire(
@@ -601,9 +601,9 @@ mod tests {
                 panic!("the input is an Input UiNode");
             };
             declaration.label = "Picture".to_owned();
-            Edit::SetAuthored {
+            Edit::SetKind {
                 id: input,
-                authored: UiNodeKind::Input(declaration),
+                kind: UiNodeKind::Input(declaration),
             }
             .apply(&mut document)
             .unwrap();
@@ -624,7 +624,7 @@ mod tests {
             let in_itself = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                authored: UiNodeKind::Scene(SceneNode::new(child)),
+                kind: UiNodeKind::Scene(SceneNode::new(child)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
@@ -639,7 +639,7 @@ mod tests {
             let through_its_child = Edit::AddNode {
                 id: minter.mint(),
                 scene: child,
-                authored: UiNodeKind::Scene(SceneNode::new(parent)),
+                kind: UiNodeKind::Scene(SceneNode::new(parent)),
                 pos: Pos2::ZERO,
             }
             .apply(&mut document);
@@ -711,9 +711,9 @@ mod tests {
                 label: "Speed".to_owned(),
                 ..declaration.clone()
             };
-            Edit::SetAuthored {
+            Edit::SetKind {
                 id: input,
-                authored: UiNodeKind::Input(relabelled),
+                kind: UiNodeKind::Input(relabelled),
             }
             .apply(&mut document)
             .unwrap();
@@ -724,9 +724,9 @@ mod tests {
                 })),
                 ..declaration
             };
-            Edit::SetAuthored {
+            Edit::SetKind {
                 id: input,
-                authored: UiNodeKind::Input(default_changed),
+                kind: UiNodeKind::Input(default_changed),
             }
             .apply(&mut peer)
             .unwrap();

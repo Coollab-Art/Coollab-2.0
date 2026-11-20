@@ -326,13 +326,44 @@ impl Document {
     /// scene `scene` holds another of that id: a parent's wires name it by
     /// that id, so two in one scene would be one.
     pub fn with_slot_id_free_in(&self, scene: SceneId, kind: UiNodeKind) -> UiNodeKind {
-        let taken: Vec<SlotId> = self
-            .scene_graph(scene)
+        kind.with_slot_id_not_in(&self.slot_ids_in(scene))
+    }
+
+    /// The ids of the inputs and outputs the Input and Output UiNodes of
+    /// the graph scene `scene` declare.
+    pub fn slot_ids_in(&self, scene: SceneId) -> Vec<SlotId> {
+        self.scene_graph(scene)
             .into_iter()
             .flat_map(|graph| graph.nodes())
             .filter_map(|(_, node)| node.payload.kind().slot_id().cloned())
-            .collect();
-        kind.with_slot_id_not_in(&taken)
+            .collect()
+    }
+
+    /// Whether `node` is an Output UiNode nothing is wired into yet: a
+    /// scene being built, which gives nothing to show.
+    pub fn is_unwired_output(&self, node: NodeId) -> bool {
+        let is_output = self
+            .node(node)
+            .is_some_and(|node| matches!(node.payload.kind(), UiNodeKind::Output(_)));
+        is_output
+            && self
+                .graph_of(node)
+                .is_some_and(|graph| !graph.wires().iter().any(|wire| wire.to.node == node))
+    }
+
+    /// Whether `node` is an Input UiNode, inherited or not, whose value no
+    /// wire takes anywhere: the scene declares an input nothing reads.
+    pub fn is_unused_input(&self, node: NodeId) -> bool {
+        let is_input = self.node(node).is_some_and(|node| {
+            matches!(
+                node.payload.kind(),
+                UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_)
+            )
+        });
+        is_input
+            && self
+                .graph_of(node)
+                .is_some_and(|graph| !graph.wires().iter().any(|wire| wire.from.node == node))
     }
 
     pub fn graph_scene_count(&self) -> usize {
@@ -742,7 +773,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            authored: UiNodeKind::Scene(SceneNode::new(image)),
+            kind: UiNodeKind::Scene(SceneNode::new(image)),
             pos: egui::Pos2::ZERO,
         }
         .apply(&mut document)

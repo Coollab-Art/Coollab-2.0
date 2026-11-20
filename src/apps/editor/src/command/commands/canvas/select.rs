@@ -13,9 +13,9 @@ use utils::Result;
 
 /// Select these nodes and wires and nothing else - both empty deselects
 /// everything. Selection is view state, so this is not undoable; it exists
-/// so a script or an agent can drive the selection-dependent commands and
-/// the Inspector, and so the preview, which follows a lone selected node,
-/// can be pointed at one.
+/// so a script or an agent can drive the selection-dependent commands, the
+/// Inspector and the Table tab. The preview does not follow it:
+/// `preview.show_node` picks what it shows.
 #[derive(Deserialize, JsonSchema)]
 pub struct Select {
     pub nodes: BTreeSet<NodeId>,
@@ -68,7 +68,5 @@ impl Command for Select {
 }
 
 impl StaticRisk for Select {
-    // TODO(Editor) an edit only while the selection decides which UiNode the
-    // preview renders; `Risk::NonDestructive` once the output is chosen properly.
-    const RISK: Risk = Risk::Undoable;
+    const RISK: Risk = Risk::NonDestructive;
 }

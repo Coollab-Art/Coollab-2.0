@@ -38,14 +38,16 @@ use crate::document::{
     AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
     PortableScene, SceneId, SceneNode, UiNodeKind, new_scene_id,
 };
+use coollab_formats::graph_ui_nodes;
 use coollab_scenes::SceneInLibraryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
 use schemars::JsonSchema;
 use slots::Interface;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
-use utils::{OptionExt, Result};
+use utils::{OptionExt, Result, user_error};
 
 /// Every command the palette offers: the ones that take no arguments, since
 /// the palette has none to give. `graph::AddNode` is not here -
@@ -142,13 +144,16 @@ fn require_scene(ctx: &CommandContext, scene: SceneId) -> Availability {
 }
 
 /// What a node is placed from: an entry of the library, which the project
-/// copies first, or a scene the project holds - one the user imported.
-/// Written `{ "library": <entry> }` or `{ "scene": "<id>" }`.
+/// copies first, a scene the project holds - one the user imported, or
+/// another graph - or a node of the graph's own, by its name in the nodes
+/// menu (`coollab_formats::graph_ui_nodes`). Written `{ "library": <entry>
+/// }`, `{ "scene": "<id>" }` or `{ "graph": "Number Input" }`.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placing {
     Library(SceneInLibraryId),
     Scene(SceneId),
+    Graph(String),
 }
 
 impl From<SceneInLibraryId> for Placing {
@@ -163,18 +168,20 @@ impl Placing {
         match self {
             Placing::Library(entry) => entry.name.clone(),
             Placing::Scene(scene) => format!("scene {scene}"),
+            Placing::Graph(name) => name.clone(),
         }
     }
 
     /// The pins of a UiNode placed from it; `None` when it is gone, or does not
     /// load.
-    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<&'a Interface> {
+    fn interface<'a>(&self, ctx: &'a CommandContext) -> Option<Cow<'a, Interface>> {
         match self {
             Placing::Library(entry) => ctx
                 .library
                 .find(entry)
-                .map(|entry| entry.interface().as_ref()),
-            Placing::Scene(scene) => ctx.document.interface(*scene),
+                .map(|entry| Cow::Borrowed(entry.interface().as_ref())),
+            Placing::Scene(scene) => ctx.document.interface(*scene).map(Cow::Borrowed),
+            Placing::Graph(name) => graph_ui_node(name)?.own_interface()?.ok().map(Cow::Owned),
         }
     }
 
@@ -186,17 +193,32 @@ impl Placing {
             (Placing::Scene(scene), None) => Availability::Unavailable {
                 reason: format!("scene {scene} is no longer in the project"),
             },
+            (Placing::Graph(name), None) => Availability::Unavailable {
+                reason: format!(
+                    "no node of a graph's own is named {name} - the nodes menu's Graph tab lists them"
+                ),
+            },
         }
     }
 
     /// The scene a UiNode placed from it runs: the project's copy of a library
-    /// entry, copied now if it has none, or the project's own scene.
+    /// entry, copied now if it has none, or the project's own scene. A node
+    /// of the graph's own runs none.
     fn scene(&self, ctx: &mut CommandContext) -> Result<SceneId> {
         match self {
             Placing::Library(entry) => ensure_copy(ctx, entry),
             Placing::Scene(scene) => Ok(*scene),
+            Placing::Graph(name) => Err(user_error!("{name} is no scene").fix("pick a scene")),
         }
     }
+}
+
+/// The UiNode of the graph's own named `name` in the nodes menu.
+fn graph_ui_node(name: &str) -> Option<UiNodeKind> {
+    graph_ui_nodes()
+        .into_iter()
+        .find(|(listed, _)| listed == name)
+        .map(|(_, kind)| kind)
 }
 
 /// What every command that names a library entry answers when it is not there.
@@ -235,12 +257,19 @@ fn add_format_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Sc
     Ok(id)
 }
 
-/// What placing `placing` puts in the graph: a UiNode running the project's
-/// copy of a library entry, or a scene of the project.
-fn placed_node(ctx: &mut CommandContext, placing: &Placing) -> Result<UiNodeKind> {
+/// What placing `placing` in the graph scene `scene` puts there: a UiNode
+/// running the project's copy of a library entry, or a scene of the
+/// project, or a UiNode of the graph's own, an Input or an Output declaring
+/// an id no other of `scene` declares.
+fn placed_node(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
     placing
         .interface(ctx)
         .with_context(|| format!("{} is gone", placing.name()))?;
+    if let Placing::Graph(name) = placing {
+        let kind = graph_ui_node(name)
+            .with_internal_context(|| format!("placing {name}, which no graph holds"))?;
+        return Ok(ctx.document.with_slot_id_free_in(scene, kind));
+    }
     Ok(UiNodeKind::Scene(SceneNode::new(placing.scene(ctx)?)))
 }
 
@@ -306,14 +335,14 @@ fn add_portable_nodes(
     for node in nodes.nodes {
         let id = ctx.node_ids.mint();
         added.insert(node.id, id);
-        let authored = node
-            .authored
+        let kind = node
+            .kind
             .with_scenes_renamed(|old| scenes.get(&old).copied().unwrap_or(old));
-        let authored = ctx.document.with_slot_id_free_in(scene, authored);
+        let kind = ctx.document.with_slot_id_free_in(scene, kind);
         ctx.apply(Edit::AddNode {
             id,
             scene,
-            authored,
+            kind,
             pos: node.pos + offset,
         })?;
         for (input, value) in node.pin_values {

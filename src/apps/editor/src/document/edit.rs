@@ -140,7 +140,7 @@ pub enum Edit {
     AddNode {
         id: NodeId,
         scene: SceneId,
-        authored: UiNodeKind,
+        kind: UiNodeKind,
         pos: Pos2,
     },
     /// With every wire touching it, those the graph hides included - into an
@@ -169,9 +169,9 @@ pub enum Edit {
     /// through `SetPinValue` only. One variant covers every authored field,
     /// present and future. A user error when it places, directly or through
     /// others, the scene it is in.
-    SetAuthored {
+    SetKind {
         id: NodeId,
-        authored: UiNodeKind,
+        kind: UiNodeKind,
     },
     /// The value of one of the UiNode's pins; `None` puts it back to its
     /// default. Recompiles nothing: a pin value is not part of what the UiNode
@@ -379,7 +379,7 @@ impl Edit {
             Edit::AddNode {
                 id,
                 scene,
-                authored,
+                kind,
                 pos,
             } => {
                 verify_graph(scene, "adding a node to")?;
@@ -388,8 +388,8 @@ impl Edit {
                         "adding node {id}, which the document already holds"
                     ));
                 }
-                document.verify_places_no_cycle(scene, &authored.scenes())?;
-                store::insert_node(loro, scene, id, &authored, pos)?;
+                document.verify_places_no_cycle(scene, &kind.scenes())?;
+                store::insert_node(loro, scene, id, &kind, pos)?;
             }
             Edit::RemoveNode(id) => {
                 let scene = scene_of(id, "removing")?;
@@ -466,10 +466,10 @@ impl Edit {
             Edit::MoveNode { id, to } => {
                 store::set_pos(loro, scene_of(id, "moving")?, id, to)?;
             }
-            Edit::SetAuthored { id, authored } => {
+            Edit::SetKind { id, kind } => {
                 let scene = scene_of(id, "editing")?;
-                document.verify_places_no_cycle(scene, &authored.scenes())?;
-                store::set_kind(loro, scene, id, &authored)?;
+                document.verify_places_no_cycle(scene, &kind.scenes())?;
+                store::set_kind(loro, scene, id, &kind)?;
             }
             Edit::SetPinValue { id, input, value } => {
                 let scene = scene_of(id, "setting a pin value on")?;
@@ -545,7 +545,7 @@ mod tests {
             Edit::AddNode {
                 id: c,
                 scene,
-                authored: scene_authored(&mut document, "generator.fs"),
+                kind: scene_kind(&mut document, "generator.fs"),
                 pos: Pos2::new(50.0, 60.0),
             },
             Edit::AddWire(wire(a, b, "input_image")),
@@ -553,9 +553,9 @@ mod tests {
                 id: a,
                 to: Pos2::new(1.0, 2.0),
             },
-            Edit::SetAuthored {
+            Edit::SetKind {
                 id: a,
-                authored: scene_authored(&mut document, "post.fs"),
+                kind: scene_kind(&mut document, "post.fs"),
             },
             // From the default to a value, then from one value to another.
             Edit::SetPinValue {
@@ -602,7 +602,7 @@ mod tests {
         Edit::AddNode {
             id,
             scene: scene(&mut document),
-            authored: scene_authored(&mut document, "post.fs"),
+            kind: scene_kind(&mut document, "post.fs"),
             pos: Pos2::new(7.0, 8.0),
         }
         .apply(&mut document)
@@ -661,7 +661,7 @@ mod tests {
         Edit::AddNode {
             id: d,
             scene: other_scene,
-            authored: scene_authored(&mut document, "post.fs"),
+            kind: scene_kind(&mut document, "post.fs"),
             pos: Pos2::ZERO,
         }
         .apply(&mut document)

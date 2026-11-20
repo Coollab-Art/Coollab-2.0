@@ -44,10 +44,10 @@ use utils::{Result, ResultExt, user_error};
 
 // Why a command acting on a table defaults to the one shown:
 // `191-Command Buttons and Key Bindings.md`.
-/// The table the Table tab shows: the scene of the UiNode the preview
-/// renders, when it places a table, authored or read from a CSV file.
+/// The table the Table tab shows: the scene of the UiNode last selected on
+/// its own, when it places a table, authored or read from a CSV file.
 pub fn shown_table(document: &Document, node_graph: &NodeGraphState) -> Option<SceneId> {
-    let node = node_graph.preview_root(document)?;
+    let node = node_graph.last_single_selection(document)?;
     let scene = document.node(node)?.payload.scene()?;
     let is_table =
         document.scene(scene)?.table().is_some() || csv_table_of(document, scene).is_ok();

@@ -2,7 +2,7 @@
 //! it back.
 
 use super::{generator_into_post, node_pos, nodes, place, preview_root, undo, wires};
-use crate::command::commands::{canvas, graph, tasks};
+use crate::command::commands::{canvas, graph, preview, tasks};
 use crate::command::{CommandCompletion, CommandOutput};
 use crate::document::test_support::{entry_id, image_output, wire};
 use crate::document::{input_id, output_id};
@@ -78,18 +78,24 @@ fn nudging_moves_by_the_delta_and_undoes() {
     assert_eq!(node_pos(&editor, node), start);
 }
 
-/// Selecting is view state: the preview follows a single selection, and
-/// nothing lands in the history.
+/// Selecting and previewing are view state: the preview does not follow a
+/// selection, previewing a node moves it, and nothing lands in the history.
 #[test]
-fn selecting_a_single_node_previews_it_without_an_undo_entry() {
+fn selecting_and_previewing_a_node_leave_no_undo_entry() {
     let mut editor = TestEditor::new();
     let generator = place(&mut editor, "generator.fs", Pos2::ZERO);
-    place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
+    let second = place(&mut editor, "generator.fs", Pos2::new(300.0, 0.0));
 
     editor
         .run_command(canvas::Select {
             nodes: BTreeSet::from([generator]),
             wires: Default::default(),
+        })
+        .unwrap();
+    assert_eq!(preview_root(&editor), Some(second));
+    editor
+        .run_command(preview::ShowNode {
+            node: Some(generator),
         })
         .unwrap();
     assert_eq!(preview_root(&editor), Some(generator));
