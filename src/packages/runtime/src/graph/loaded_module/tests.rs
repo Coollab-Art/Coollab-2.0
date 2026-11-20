@@ -11,8 +11,8 @@ use crate::operations::{
 use crate::operations::{OpShaderModule, ShaderLanguage, ShaderStage};
 use crate::operations::{OpUniformBuffer, Uniform};
 use crate::{
-    EntryDeclaration, NodeId, OpProfiler, OpSample, Origin, Runtime, SceneId, Simulation,
-    StoredRead, ValueKey,
+    EntryDeclaration, EntryParameter, NodeId, OpProfiler, OpSample, Origin, Runtime, SceneId,
+    Simulation, StoredRead, ValueKey, roles_only,
 };
 use slots::prelude::*;
 use slots::{BoundConversion, KindStep, Rounding, WireReading};
@@ -62,11 +62,11 @@ fn render_size_parameter() -> Parameter {
 
 /// What a driver rendering at `size` gives: the render size, and no other
 /// role.
-fn roles_at(size: ImageSize) -> impl Fn(&InheritedRole) -> Result<Value> {
-    move |role: &InheritedRole| match role {
+fn roles_at(size: ImageSize) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+    roles_only(move |role: &InheritedRole| match role {
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(size))),
         role => Err(internal_error!("no {role}")),
-    }
+    })
 }
 
 /// A container's `render_size` pin, forwarded to the role parameter of
@@ -915,9 +915,9 @@ fn a_running_simulation_reads_a_changed_file_again() {
     assert_eq!(simulation.state.executed_ops(), [OpIndex(0)]);
 }
 
-/// What `operations` output, the path the variable `path` names fed to
+/// What `operations` output, the path the stored value `path` holds fed to
 /// them; their functions added to `functions`.
-fn reading_a_variables_path(
+fn reading_a_stored_path(
     operations: impl FnOnce(&mut ModuleBuilder, Operand) -> Vec<Operation>,
 ) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
@@ -1040,14 +1040,14 @@ fn assert_follows_its_file(module: Arc<Module>) {
 
 #[test]
 fn a_file_a_variable_names_follows_its_version_and_its_root() {
-    assert_follows_its_file(reading_a_variables_path(|_, path| vec![load_file(path)]));
+    assert_follows_its_file(reading_a_stored_path(|_, path| vec![load_file(path)]));
 }
 
 /// The path reaches the read as a call's argument: the call decides its
 /// callee with the path's data.
 #[test]
 fn a_file_a_callee_reads_by_its_argument_follows_its_version() {
-    assert_follows_its_file(reading_a_variables_path(|functions, path| {
+    assert_follows_its_file(reading_a_stored_path(|functions, path| {
         vec![call(of_a_path(functions, true), path)]
     }));
 }
@@ -1055,7 +1055,7 @@ fn a_file_a_callee_reads_by_its_argument_follows_its_version() {
 /// The path is what an op outputs: deciding the read runs it first.
 #[test]
 fn a_file_whose_path_an_op_computes_follows_its_version() {
-    assert_follows_its_file(reading_a_variables_path(|functions, path| {
+    assert_follows_its_file(reading_a_stored_path(|functions, path| {
         vec![
             call(of_a_path(functions, false), path),
             load_file(output_of(0)),
@@ -1610,10 +1610,45 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
         .unwrap();
     let stepped = runtime.step::<Await>(
         &mut simulation,
-        &|role: &InheritedRole| Err(internal_error!("no {role}")),
+        &roles_only(|role: &InheritedRole| Err(internal_error!("no {role}"))),
         None,
     );
     assert!(stepped.is_err());
+}
+
+/// An entry parameter playing no inherited role - an input of the root
+/// itself - is asked of its driver by its index, and a role by the role.
+#[test]
+fn the_driver_gives_the_root_s_own_inputs_by_index() {
+    let entry = Function {
+        operations: vec![flat_color(Operand::Parameter(0), Operand::Parameter(1))],
+        parameters: BTreeMap::from([
+            (0, Parameter::new(DataType::of_value(&red()))),
+            (1, render_size_parameter()),
+        ]),
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        ..Function::default()
+    };
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
+    let at_size = roles_at(size());
+    let arguments = |parameter: EntryParameter<'_>| match parameter {
+        EntryParameter::Input(0) => Ok(green()),
+        parameter => at_size(parameter),
+    };
+    runtime
+        .step::<Await>(&mut simulation, &arguments, None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let image = only_image(
+        runtime
+            .render::<Await>(&simulation, &arguments, None)
+            .unwrap()
+            .into_done()
+            .unwrap(),
+    );
+    assert_eq!(first_pixel(&mut runtime, &image), [0, 255, 0, 255]);
 }
 
 /// The loss stays until a recovery succeeds: a pull after it renders again,
@@ -1653,7 +1688,7 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
-    let no_role = |role: &InheritedRole| Err(internal_error!("asked for the {role}"));
+    let no_role = roles_only(|role: &InheritedRole| Err(internal_error!("asked for the {role}")));
     runtime
         .step::<Await>(&mut simulation, &no_role, None)
         .unwrap()

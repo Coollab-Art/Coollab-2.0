@@ -4,10 +4,10 @@
 //! the target size is an ordinary pin, not secretly the render size.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
+use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 use utils::ImageSize;
@@ -15,7 +15,7 @@ use utils::ImageSize;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let source = graph.add_node(path_variable("source", SOURCE_HORIZONTAL));
+    let source = path_input(&mut graph, "source", SOURCE_HORIZONTAL);
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".into());
@@ -23,16 +23,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_node(test_stored_read::<DtyResizePlacement>(
+    let placement = graph.add_parameter_with_metadata::<DtyResizePlacement>(
         "placement",
-        "placement",
-        ResizePlacement::Fit.into(),
-    ));
-    let filter = graph.add_node(test_stored_read::<DtyInterpolationFilter>(
+        ValueWithMetadata::from(ResizePlacement::Fit).into_parts().1,
+    );
+    let filter = graph.add_parameter_with_metadata::<DtyInterpolationFilter>(
         "filter",
-        "filter",
-        InterpolationFilter::Nearest.into(),
-    ));
+        ValueWithMetadata::from(InterpolationFilter::Nearest)
+            .into_parts()
+            .1,
+    );
     let target_size = graph.add_node(DtnConstant::new(ImageSizeValue(ImageSize::new(32, 24)?)));
 
     let resize_image = {
@@ -48,11 +48,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn path_variable(name: &str, path: &str) -> DtnStoredRead<DtyPath> {
-    test_stored_read::<DtyPath>(
+/// An input of the test's root, a path at `path` unless a variant gives
+/// another.
+fn path_input(graph: &mut DataGraph, name: &str, path: &str) -> OutputPin<DtyPath> {
+    graph.add_parameter_with_metadata(
         name,
-        name,
-        ValueWithMetadata::Path(PathValue::new(path), PathMetadata::default()),
+        ValueMetadata::Path(PathMetadata {
+            default: path.into(),
+        }),
     )
 }
 

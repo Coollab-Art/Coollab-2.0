@@ -269,7 +269,7 @@ mod tests {
     }
 
     /// The pins exist before anything is wired, which is what lets the editor
-    /// show them and the variables plugger offer them.
+    /// show them and the stored-read plugger offer them.
     #[test]
     fn a_pin_is_declared_per_referenced_input() {
         let node = DtnIsfRenderSizeExpression::new(

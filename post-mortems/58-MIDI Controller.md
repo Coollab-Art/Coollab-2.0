@@ -60,8 +60,10 @@ All common MIDI message types, each normalized:
 The mapping table is a `HashMap<MidiEventId, MidiAction>`. `MidiEventId` is an enum with one variant per message type, each containing `device_name + channel + type-specific id`. This avoids any ID collisions between notes, programs, CCs, and pitch bend.
 
 `MidiAction` is either:
-- `SetValue { variable_id, value: VariableData }` - write a typed value directly
-- `MapContinuous { variable_id }` - interpolate the event's normalized value into the variable's min..max range
+- ~~`SetValue { variable_id, value: VariableData }` - write a typed value directly~~
+- ~~`MapContinuous { variable_id }` - interpolate the event's normalized value into the variable's min..max range~~
+
+(Since step 7 of the slots plan, which removed the `variables` crate, an action names a `ValueKey` and writes the simulation's value store through `set(.., Origin::Midi)`, its range read from the entry's editing spec. Nothing calls `midi.rs` until step 8 moves it into the `control` package.)
 
 ## Variable system refactor (done alongside MIDI)
 

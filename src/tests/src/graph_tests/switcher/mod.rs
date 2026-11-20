@@ -4,7 +4,7 @@
 //! `selects_scene` covers the selection itself, including the modulo wrap an
 //! unmapped MIDI button relies on. `transition` covers the crossfade, which is
 //! the only thing here that depends on *time* - so it drives the selector from
-//! the clock rather than from a variable the harness sets once.
+//! the clock rather than from an input the harness gives once.
 
 use crate::graph_tests;
 

@@ -20,8 +20,8 @@ pub struct DtnSwitcher {
     pub label: Option<String>,
     /// Which scene to show, wrapped into range. A pin rather than an ambient
     /// variable so the graph can drive it (a MIDI UiNode, an expression over
-    /// time); left unwired, the frontend plugs the blackboard variable that a
-    /// scene card, the inspector or OSC writes.
+    /// time); left unwired, the frontend plugs a read of the value store's
+    /// entry that a scene card, the inspector or OSC writes.
     pub active_scene: InputPin<DtyInteger>,
     /// In seconds. Exists only while a transition does - see `set_transition`.
     #[data_node(no_setter)]

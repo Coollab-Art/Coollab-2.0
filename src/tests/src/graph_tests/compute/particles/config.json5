@@ -2,6 +2,6 @@
   {
     // Frame 0 is the initial grid advanced once, frame 1 twice; by frame 10
     // each particle has drifted its own way.
-    frames: [0, 1, 10],
+    clock: { frames: [0, 1, 10] },
   },
 ]

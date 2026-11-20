@@ -1,10 +1,10 @@
 [
   {
     name: "false_red",
-    variables: { "Some Bool": false },
+    inputs: { some_bool: false },
   },
   {
     name: "true_green",
-    variables: { "Some Bool": true },
+    inputs: { some_bool: true },
   },
 ]

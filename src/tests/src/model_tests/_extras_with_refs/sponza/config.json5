@@ -2,7 +2,7 @@
 [
   {
     "ssim": 0.96, // 0.977 on lavapipe
-    "variables": {
+    "inputs": {
       "target": [0, 1, 0], // [x, y, z]
       "orbit": [0, 90, 90] // [radius, theta, phi]
     }

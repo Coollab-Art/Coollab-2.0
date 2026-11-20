@@ -19,7 +19,6 @@
 )]
 
 mod all_tests_to_run;
-mod apply_variable_overrides;
 mod benchmarking;
 mod compare_images;
 mod fs;
@@ -34,6 +33,7 @@ mod run_tests;
 mod shadertoy_tests;
 mod test_definition;
 mod test_discovery;
+mod test_inputs;
 mod test_kind;
 
 /// The engine's error, for the test infrastructure too: a test failure is
@@ -102,7 +102,7 @@ pub(crate) fn exit_code(result: Result<ExitCode>) -> ExitCode {
 
 /// Makes `paths` absolute, as named from where the run was launched, then
 /// moves to the crate root, so test data referenced by a relative path (e.g.
-/// a LoadImage `source` variable like "test-images/foo.png") resolves the same
+/// a LoadImage `source` input like "test-images/foo.png") resolves the same
 /// way no matter how the binary was launched - from `src/`, the repo root, or
 /// CI. The runner's own paths are already crate-root-relative.
 // TODO(Tests) resolve test data against the crate root where it is read

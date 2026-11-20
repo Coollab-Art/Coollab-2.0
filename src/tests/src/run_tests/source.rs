@@ -7,6 +7,7 @@ use crate::RunMode;
 use crate::graph_dump::dump_graph;
 use crate::reference_files::remove_stale_references;
 use crate::test_definition::{Source, TestDef, TestOutput};
+use crate::test_inputs::RootSignature;
 use compiler::compile_root;
 use compiler::data_graph::ErasedDataNode;
 use indicatif::ProgressBar;
@@ -115,8 +116,8 @@ fn run_single_source(
     };
 
     // The source's node is built and compiled once, and the module reused for every
-    // variant; variants differ only by the overrides written into each
-    // simulation's values. The phases are run separately so `--graph` can
+    // variant; variants differ only by the arguments the driver gives its
+    // root. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
     let data_node = match (source.build_node)() {
         Ok(data_node) => data_node,
@@ -141,7 +142,8 @@ fn run_single_source(
         }
     }
 
-    let (module, output) = match compile_source(&machine.tasks, test, data_node, &label) {
+    let (module, output, signature) = match compile_source(&machine.tasks, test, data_node, &label)
+    {
         Ok(compiled) => compiled,
         Err(message) => return fail_early(describe(&message)),
     };
@@ -149,6 +151,7 @@ fn run_single_source(
     let source_run = SourceRun {
         test,
         module: &module,
+        signature: &signature,
         name: source_name.as_deref(),
         role,
         output,
@@ -178,26 +181,31 @@ fn run_single_source(
 pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
     pub(super) module: &'a Arc<Module>,
+    /// What its root takes, which a variant's `inputs` name.
+    pub(super) signature: &'a RootSignature,
     pub(super) name: Option<&'a str>,
     pub(super) role: ReferenceRole<'a>,
     pub(super) output: TestOutput,
 }
 
 /// Compiles a source's built node, after checking what it outputs suits the
-/// test's variants. Its callees - the scenes it places, its gated bodies -
-/// compile in tasks of their own, as the editor's do.
+/// test's variants, and what its root takes. Its callees - the scenes it
+/// places, its gated bodies - compile in tasks of their own, as the editor's
+/// do.
 pub(crate) fn compile_source(
     tasks: &Tasks,
     test: &TestDef,
     data_node: Box<dyn ErasedDataNode>,
     label: &str,
-) -> Result<(Arc<Module>, TestOutput)> {
+) -> Result<(Arc<Module>, TestOutput, RootSignature)> {
     let output = test_output(data_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
+    let signature = RootSignature::of_root(data_node.as_ref())?;
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
         Ok(compile_root(data_node, &task).await?.0)
     })?;
-    Ok((Arc::new(module), output))
+    let signature = signature.reading_roles_of(&module);
+    Ok((Arc::new(module), output, signature))
 }
 
 /// What a test's graph produces, from the data type of its root node's output

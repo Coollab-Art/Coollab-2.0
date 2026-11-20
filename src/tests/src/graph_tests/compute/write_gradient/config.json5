@@ -2,4 +2,4 @@
 // of this test is the partial workgroups at the right and bottom edges, which a
 // wrong invocation->workgroup ceil-div would leave unwritten. The default size
 // (128x96) is an exact multiple and would prove nothing.
-[{ width: 131, height: 99 }]
+[{ inputs: { render_size: [131, 99] } }]

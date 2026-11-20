@@ -1,6 +1,6 @@
 [
-  { name: "scene_0", variables: { active_scene: 0 } },
-  { name: "scene_1", variables: { active_scene: 1 } },
-  { name: "scene_2", variables: { active_scene: 2 } },
-  { name: "wraps_out_of_range", variables: { active_scene: 3 } },
+  { name: "scene_0", inputs: { active_scene: 0 } },
+  { name: "scene_1", inputs: { active_scene: 1 } },
+  { name: "scene_2", inputs: { active_scene: 2 } },
+  { name: "wraps_out_of_range", inputs: { active_scene: 3 } },
 ]

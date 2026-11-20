@@ -13,7 +13,7 @@
 // OBJ back in here then.
 [
   {
-    "variables": {
+    "inputs": {
       "orbit": [2.4, 30, 60] // [radius, theta_degrees, phi_degrees]
     }
   }

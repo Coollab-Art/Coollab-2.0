@@ -30,7 +30,6 @@ members = [
   "packages/utils",
   "packages/slots",
   "packages/slots_derive",
-  "packages/variables",
   "tests",
   "tests/test-pattern-generator",
   "xtask",

@@ -1,5 +1,5 @@
 [
-    { name: "clamp",         variables: { address_mode: "Clamp" }, ssim: 0.975 },
-    { name: "repeat",        variables: { address_mode: "Repeat" } },
-    { name: "mirror_repeat", variables: { address_mode: "MirrorRepeat" } },
+    { name: "clamp",         inputs: { address_mode: "Clamp" }, ssim: 0.975 },
+    { name: "repeat",        inputs: { address_mode: "Repeat" } },
+    { name: "mirror_repeat", inputs: { address_mode: "MirrorRepeat" } },
 ]

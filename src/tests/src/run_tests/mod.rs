@@ -11,9 +11,9 @@ mod source;
 mod variant;
 
 pub use outcome::TestsSummary;
-pub(crate) use produced::{advance, clock_of_test_frame};
+pub(crate) use produced::advance;
 pub(crate) use source::compile_source;
-pub(crate) use variant::instantiate_variant;
+pub(crate) use variant::instantiate;
 
 use crate::RunMode;
 use crate::test_definition::TestDef;
@@ -115,7 +115,7 @@ pub fn run_tests(
                 * def
                     .variants
                     .iter()
-                    .map(|variant| variant.frames.len())
+                    .map(|variant| variant.clock.frames.len())
                     .sum::<usize>()
         })
         .sum::<usize>();

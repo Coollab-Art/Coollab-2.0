@@ -1,14 +1,14 @@
 //! Covers what `DtnMeshPass` cannot get from reflection: a per-instance step
-//! mode, and the `instance_start`/`instance_end` pins driven by variables. One
-//! triangle in slot 0 and three per-instance offsets in slot 1 give three
-//! magenta triangles; the config's sub-range overrides hide some of them.
+//! mode, and the `instance_start`/`instance_end` pins, inputs of the test's root.
+//! One triangle in slot 0 and three per-instance offsets in slot 1 give three
+//! magenta triangles; the config's sub-ranges hide some of them.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
+use compiler::pin::OutputPin;
 use runtime::operations::{prelude::DtyInteger, wgpu};
 use slots::Encoding;
 use slots::prelude::*;
@@ -60,8 +60,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         )?;
         // `vertex_end` is left absent: the three vertices the buffer holds are
         // exactly what we want drawn.
-        pass.set_instance_start(graph.add_node(uint_variable("instance_start", 0)));
-        pass.set_instance_end(graph.add_node(uint_variable("instance_end", 3)));
+        pass.set_instance_start(integer_input(&mut graph, "instance_start", 0));
+        pass.set_instance_end(integer_input(&mut graph, "instance_end", 3));
         graph.add_node(pass)
     };
 
@@ -70,12 +70,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// The json5 config overrides these per variant to render a sub-range.
-fn uint_variable(name: &str, default: u32) -> DtnStoredRead<DtyInteger> {
-    test_stored_read::<DtyInteger>(
+/// The json5 config gives these per variant to render a sub-range.
+fn integer_input(graph: &mut DataGraph, name: &str, default: u32) -> OutputPin<DtyInteger> {
+    graph.add_parameter_with_metadata(
         name,
-        name,
-        ValueWithMetadata::Integer(IntegerValue(default.into()), IntegerMetadata::default()),
+        ValueMetadata::Integer(IntegerMetadata {
+            default: default.into(),
+            ..IntegerMetadata::default()
+        }),
     )
 }
 

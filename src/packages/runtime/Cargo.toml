@@ -9,7 +9,6 @@ publish = false
 runtime_derive = {path = "../runtime_derive"}
 utils = {path = "../utils"}
 slots = {path = "../slots"}
-variables = {path = "../variables"}
 # External
 bytemuck = {workspace = true, features = ["derive", "extern_crate_alloc"]}
 chrono = {workspace = true}

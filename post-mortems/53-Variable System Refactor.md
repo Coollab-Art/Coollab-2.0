@@ -2,6 +2,8 @@
 
 *2026 April 1*
 
+*Superseded by step 7 of the slots plan, which removed the `variables` crate: each `Simulation` owns its value store (`runtime/src/value_store.rs`), written through `set(key, value, origin)` - describes the old variable system.*
+
 ## Context
 
 The variable system needed reworking for several reasons:

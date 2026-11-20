@@ -25,17 +25,35 @@ pub fn load_variants(json_path: &Path) -> Result<Vec<Variant>> {
                     .fix("give its `every` a number of frames"),
             );
         }
+        if let Some(soak) = &variant.soak
+            && soak
+                .inputs
+                .iter()
+                .any(|inputs| inputs.contains_key("render_size"))
+        {
+            return Err(user_error!(
+                "a soak in '{}' gives a render size in its `inputs`",
+                json_path.display()
+            )
+            .fix("cycle the render sizes through its `sizes`"));
+        }
+        variant.clock.of_frame(0).with_context(|| {
+            format!(
+                "reading the clock of a variant in '{}'",
+                json_path.display()
+            )
+        })?;
         if let Some(frame) = variant
             .counters
             .keys()
-            .find(|frame| !variant.frames.contains(frame))
+            .find(|frame| !variant.clock.frames.contains(frame))
         {
             return Err(user_error!(
                 "a variant in '{}' expects counters on frame {frame}, which it doesn't make (its frames: {:?})",
                 json_path.display(),
-                variant.frames
+                variant.clock.frames
             )
-            .fix("add the frame to its `frames`, or move the expectation to one of them"));
+            .fix("add the frame to its `clock.frames`, or move the expectation to one of them"));
         }
         // Variant names land in reference image filenames, so hold them to the
         // same snake_case rule as test names (enforced in `discovery`).

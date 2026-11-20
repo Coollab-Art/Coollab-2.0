@@ -54,11 +54,35 @@ pub struct Runtime {
     jobs: JobTable,
 }
 
-/// What the driver gives for each role the entry function reads: asked
-/// once per role parameter, so a scene reading no render size is never given
+/// What the driver gives for each parameter the entry function reads: asked
+/// once per parameter, so a scene reading no render size is never given
 /// one. Each driver answers every inherited role, giving an error for one it
-/// has no value of (`249-Role Parameters.md`).
-pub type RoleProvider<'a> = &'a dyn Fn(&InheritedRole) -> Result<Value>;
+/// has no value of (`249-Role Parameters.md`), and the root's own inputs, if
+/// it built a root with some: a test's do, the editor's never.
+pub type ArgumentProvider<'a> = &'a dyn Fn(EntryParameter<'_>) -> Result<Value>;
+
+/// A parameter of the entry function, as its driver is asked for it.
+#[derive(Debug, Clone, Copy)]
+pub enum EntryParameter<'a> {
+    /// The one playing this inherited role.
+    Role(&'a InheritedRole),
+    /// The one at this index, playing no inherited role: an input of the
+    /// root itself, which only the driver that built the root can name.
+    Input(usize),
+}
+
+/// The arguments of a driver giving `roles` alone, whose root has no inputs
+/// of its own: the editor's preview, an export.
+pub fn roles_only(
+    roles: impl Fn(&InheritedRole) -> Result<Value>,
+) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+    move |parameter| match parameter {
+        EntryParameter::Role(role) => roles(role),
+        EntryParameter::Input(index) => Err(internal_error!(
+            "the entry function's parameter {index} plays no inherited role, so no driver giving roles alone can give it"
+        )),
+    }
+}
 
 impl Runtime {
     pub fn new<W>(window: W, window_size: ImageSize) -> Result<Self>
@@ -366,7 +390,7 @@ impl Runtime {
     }
 
     /// Runs what moves the simulation - its sinks, a switcher's selection -
-    /// and its output, given what `roles` gives (the frame of the clock its
+    /// and its output, given what `arguments` gives (the frame of the clock its
     /// driver runs it on, `Clock`), which a render given the same then finds
     /// done. The one call that changes a simulation: once per frame, before
     /// rendering it. It begins by applying the values written to the
@@ -379,7 +403,7 @@ impl Runtime {
     pub fn step<M: EvaluationMode>(
         &mut self,
         simulation: &mut Simulation,
-        roles: RoleProvider<'_>,
+        arguments: ArgumentProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<()>> {
         let begins = !simulation.unfinished_step;
@@ -411,7 +435,7 @@ impl Runtime {
                     if begins {
                         state.begin_step();
                     }
-                    loaded.step_entry(state, roles, shared)
+                    loaded.step_entry(state, arguments, shared)
                 },
                 |outputs| {
                     *warnings = deduplicated(
@@ -433,7 +457,7 @@ impl Runtime {
     }
 
     /// Renders `simulation` as its last step left it - its values included,
-    /// whatever was written since - given what `roles` gives (an export answers the render size with its own): its outputs as
+    /// whatever was written since - given what `arguments` gives (an export answers the render size with its own): its outputs as
     /// they are, in order, each image of a root graph fitted to the render
     /// size by the graph itself (`253-Root Fitted to the Render Size.md`) -
     /// none for a graph with no output - or,
@@ -450,7 +474,7 @@ impl Runtime {
     pub fn render<M: EvaluationMode>(
         &mut self,
         simulation: &Simulation,
-        roles: RoleProvider<'_>,
+        arguments: ArgumentProvider<'_>,
         profiler: Option<&mut OpProfiler>,
     ) -> Result<M::Outcome<Vec<Data>>> {
         let (evaluation, held) = self.checked_pull::<M, Vec<Data>>(
@@ -464,7 +488,7 @@ impl Runtime {
             |shared| {
                 simulation
                     .loaded
-                    .render_entry(&simulation.state, roles, shared)
+                    .render_entry(&simulation.state, arguments, shared)
             },
             |outputs| {
                 outputs

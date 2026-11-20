@@ -1,7 +1,7 @@
 [
-    // The color comes from a Variable source, so each variant overrides it to a
-    // distinct opaque color. Verifies the color pin resolves through the
-    // blackboard and produces a solid image of that color.
-    { name: "green", variables: { color: [0, 1, 0, 1] } },
-    { name: "blue",  variables: { color: [0, 0, 1, 1] } },
+    // The color is an input of the root, so each variant gives it a distinct
+    // opaque color. Verifies the color pin reads the argument its driver gives
+    // and produces a solid image of that color.
+    { name: "green", inputs: { color: [0, 1, 0, 1] } },
+    { name: "blue",  inputs: { color: [0, 0, 1, 1] } },
 ]

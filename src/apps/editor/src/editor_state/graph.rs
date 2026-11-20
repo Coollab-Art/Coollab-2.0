@@ -18,8 +18,8 @@ use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use runtime::DeviceLost;
 use runtime::{
-    Clock, Data, ImageData, Live, LiveEvaluation, Origin, Runtime, RuntimeHandle, Simulation,
-    ValueKey,
+    Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Origin, Runtime, RuntimeHandle,
+    Simulation, ValueKey, roles_only,
 };
 use scene_format::CallableScenes;
 use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
@@ -740,14 +740,15 @@ pub(crate) fn first_image(outputs: Vec<Data>) -> Option<ImageData> {
 /// What the editor gives a scene for each role it reads: the size it is
 /// shown or exported at and the encoding it shows or saves it in, `date`,
 /// taken from the wall clock once per frame, and the frame of the preview's
-/// `clock` (`249-Role Parameters.md`).
+/// `clock` (`249-Role Parameters.md`). The root it builds has no inputs of
+/// its own.
 pub(crate) fn role_values(
     render_size: ImageSize,
     output_encoding: Encoding,
     date: DateValue,
     clock: Clock,
-) -> impl Fn(&InheritedRole) -> Result<Value> {
-    move |role| match role {
+) -> impl Fn(EntryParameter<'_>) -> Result<Value> {
+    roles_only(move |role: &InheritedRole| match role {
         InheritedRole::OutputEncoding => {
             Ok(Value::ImageEncoding(ImageEncodingValue(output_encoding)))
         }
@@ -755,7 +756,7 @@ pub(crate) fn role_values(
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
-    }
+    })
 }
 
 #[cfg(test)]

@@ -4,7 +4,6 @@
 //! covered exhaustively by the unit tests in `op_float_to_text.rs`.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
@@ -13,11 +12,13 @@ use slots::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let value = graph.add_node(test_stored_read::<DtyNumber>(
+    let value = graph.add_parameter_with_metadata::<DtyNumber>(
         "value",
-        "value",
-        ValueWithMetadata::Number(NumberValue(2.5), NumberMetadata::default()),
-    ));
+        ValueMetadata::Number(NumberMetadata {
+            default: 2.5,
+            ..NumberMetadata::default()
+        }),
+    );
 
     let mut text = DtnFloatToText::new(FloatTextFormat::Shortest);
     text.float.connect(value);

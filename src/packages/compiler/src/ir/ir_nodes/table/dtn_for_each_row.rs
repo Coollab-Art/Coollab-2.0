@@ -17,8 +17,7 @@ use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnForEachRow {
-    /// What the call made per row is labelled, and its unwired inputs'
-    /// variables scoped by: its call's, until set.
+    /// What the call made per row is labelled: its call's, until set.
     pub label: String,
     /// The call made per row: the UiNode placing it, its callee, and what
     /// its callee takes - one value where a row is read. Its own arguments

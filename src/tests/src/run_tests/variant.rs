@@ -5,12 +5,12 @@ use super::produced::{
     ComparisonSubject, Produced, compare_with_reference, inline_text, produce_up_to_target_frame,
     save_preview, save_reference,
 };
-use super::soak::run_soak;
+use super::soak::{Soaked, run_soak};
 use super::source::{ReferenceRole, SourceRun};
-use crate::apply_variable_overrides::apply_variable_overrides;
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
 use crate::test_definition::{TestOutput, Variant};
+use crate::test_inputs::TestInputs;
 use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
@@ -37,6 +37,7 @@ pub(super) fn run_single_variant(
     let SourceRun {
         test,
         module,
+        signature,
         name: source,
         role,
         output,
@@ -73,7 +74,7 @@ pub(super) fn run_single_variant(
     }
     // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before.
-    let mut simulation = match instantiate_variant(runtime, module, variant) {
+    let mut simulation = match instantiate(runtime, module) {
         Ok(simulation) => simulation,
         Err(error) => {
             results.push(failed(None, describe_error(&error)));
@@ -82,7 +83,7 @@ pub(super) fn run_single_variant(
     };
 
     // Sort frames so we can render them in order, only advancing forward.
-    let mut sorted_frames = variant.frames.clone();
+    let mut sorted_frames = variant.clock.frames.clone();
     sorted_frames.sort();
 
     let mut current_frame: u32 = 0;
@@ -137,20 +138,42 @@ pub(super) fn run_single_variant(
             TestOutput::Text => None,
         };
 
-        let inputs = variant.test_inputs(render_size);
-        if let Some(soak) = &variant.soak
-            && let Err(message) = run_soak(
-                runtime,
-                &mut simulation,
-                &inputs,
-                soak,
-                &mut current_frame,
-                target_frame,
-            )
-        {
-            results.push(failed(Some(target_frame), describe(&message)));
-            return results;
-        }
+        let inputs = match TestInputs::resolve(
+            &variant.inputs,
+            signature,
+            render_size,
+            variant.clock.clone(),
+        ) {
+            Ok(inputs) => inputs,
+            Err(message) => {
+                results.push(failed(Some(target_frame), describe(&message)));
+                return results;
+            }
+        };
+        let inputs = match &variant.soak {
+            None => inputs,
+            Some(soak) => {
+                let soaked = Soaked {
+                    soak,
+                    variant,
+                    signature,
+                    inputs: &inputs,
+                };
+                match run_soak(
+                    runtime,
+                    &mut simulation,
+                    &soaked,
+                    &mut current_frame,
+                    target_frame,
+                ) {
+                    Ok(inputs) => inputs,
+                    Err(message) => {
+                        results.push(failed(Some(target_frame), describe(&message)));
+                        return results;
+                    }
+                }
+            }
+        };
         let (produced, counted) = match produce_up_to_target_frame(
             runtime,
             &mut simulation,
@@ -291,7 +314,7 @@ fn render_size(
         })?;
         return ImageSize::new(width, height);
     }
-    let declared = variant.render_size();
+    let declared = variant.render_size()?;
     Ok(match config.run_mode {
         RunMode::Preview(PreviewSize::Resolution(size)) => size,
         RunMode::Preview(PreviewSize::Scale(scale)) => ImageSize::new_clamped(
@@ -305,19 +328,10 @@ fn render_size(
     })
 }
 
-/// A simulation of `module`, the variant's overrides written into its
-/// values for its first step.
-pub(crate) fn instantiate_variant(
-    runtime: &Runtime,
-    module: &Arc<Module>,
-    variant: &Variant,
-) -> Result<Simulation> {
-    let mut simulation = runtime
+/// A simulation of `module`: each variant runs its own, so no state - a
+/// feedback ring, a switcher's scene - carries over from the variant before.
+pub(crate) fn instantiate(runtime: &Runtime, module: &Arc<Module>) -> Result<Simulation> {
+    runtime
         .instantiate(module.clone())
-        .context("Failed to instantiate")?;
-    if !variant.variables.is_empty() {
-        apply_variable_overrides(&mut simulation, &variant.variables)
-            .context("Failed to apply variable overrides")?;
-    }
-    Ok(simulation)
+        .context("Failed to instantiate")
 }

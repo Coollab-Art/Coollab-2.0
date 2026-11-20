@@ -5,8 +5,9 @@ use super::Bench;
 use crate::Result;
 use crate::all_tests_to_run::all_tests;
 use crate::describe_error;
-use crate::run_tests::{advance, clock_of_test_frame, compile_source, instantiate_variant};
-use crate::test_definition::{TestDef, TestInputs, TestOutput, Variant};
+use crate::run_tests::{advance, compile_source, instantiate};
+use crate::test_definition::{TestDef, TestOutput, Variant};
+use crate::test_inputs::{RootSignature, TestInputs};
 use benchmark::{
     FrameMeasurement, Measurement, MemoryMeasurements, TestMeasurements, sample_until_precise,
 };
@@ -71,7 +72,7 @@ impl TestIdentity {
 struct VariantFrames {
     inputs: TestInputs,
     profiler: Option<OpProfiler>,
-    /// The next frame to run, on its clock (`clock_of_test_frame`).
+    /// The next frame to run, on its clock (`TestClock::of_frame`).
     frame: u32,
 }
 
@@ -139,14 +140,15 @@ impl Bench {
                 let started = Instant::now();
                 let node = (source.build_node)()?;
                 let label = test.label(source_name.as_deref());
-                let (module, output) = compile_source(&self.machine.tasks, &test, node, &label)?;
-                Ok::<_, utils::Error>((module, output, started.elapsed()))
+                let (module, output, signature) =
+                    compile_source(&self.machine.tasks, &test, node, &label)?;
+                Ok::<_, utils::Error>((module, output, signature, started.elapsed()))
             })();
             for (index, variant) in test.variants.iter().enumerate() {
                 let label = test.display_name(source_name.as_deref(), index, None);
                 let measurements = match &compiled {
-                    Ok((module, output, compile)) => {
-                        self.measure_variant(module, *output, variant, *compile)
+                    Ok((module, output, signature, compile)) => {
+                        self.measure_variant(module, *output, signature, variant, *compile)
                     }
                     Err(error) => Err(error.clone()),
                 };
@@ -160,18 +162,27 @@ impl Bench {
         &mut self,
         module: &Arc<Module>,
         output: TestOutput,
+        signature: &RootSignature,
         variant: &Variant,
         compile: Duration,
     ) -> Result<TestMeasurements> {
+        let render_size = match output {
+            TestOutput::Image => Some(variant.render_size()?),
+            TestOutput::Text => None,
+        };
         let mut frames = VariantFrames {
-            inputs: variant
-                .test_inputs((output == TestOutput::Image).then(|| variant.render_size())),
+            inputs: TestInputs::resolve(
+                &variant.inputs,
+                signature,
+                render_size,
+                variant.clock.clone(),
+            )?,
             profiler: self.is_profiled.then(OpProfiler::new),
             frame: 0,
         };
         if !self.driver_warmed_up {
             self.machine.runtime.clear_caches();
-            let mut simulation = instantiate_variant(&self.machine.runtime, module, variant)?;
+            let mut simulation = instantiate(&self.machine.runtime, module)?;
             self.timed_frame(&mut simulation, &mut frames)?;
             self.driver_warmed_up = true;
         }
@@ -179,8 +190,8 @@ impl Bench {
         self.machine.runtime.clear_caches();
         let heap_at_start = self.allocator.reset_peak();
         let started = Instant::now();
-        let mut simulation = instantiate_variant(&self.machine.runtime, module, variant)?;
-        let instantiate = started.elapsed();
+        let mut simulation = instantiate(&self.machine.runtime, module)?;
+        let instantiated = started.elapsed();
         let cold = self.timed_frame(&mut simulation, &mut frames)?;
         let mut tracked_vram_peak_bytes = cold.tracked_vram_bytes;
         // Dropped before the warm frames: what it holds would stay lent, and
@@ -194,7 +205,7 @@ impl Bench {
             warm_simulation = None;
             bench.machine.runtime.keep_only_device_objects_in_cache();
             let started = Instant::now();
-            let mut simulation = instantiate_variant(&bench.machine.runtime, module, variant)?;
+            let mut simulation = instantiate(&bench.machine.runtime, module)?;
             let instantiated = started.elapsed();
             let frame = bench.timed_frame(&mut simulation, &mut frames)?;
             warm_simulation = Some(simulation);
@@ -232,7 +243,7 @@ impl Bench {
 
         Ok(TestMeasurements {
             compile: Measurement::from_samples(&[compile]),
-            instantiate: Measurement::from_samples(&[instantiate]),
+            instantiate: Measurement::from_samples(&[instantiated]),
             cold_first_frame: measurement(&[cold]),
             warm_first_frame: measurement(&warm),
             steady_frame: measurement(&steady),
@@ -255,7 +266,7 @@ impl Bench {
             runtime,
             simulation,
             &frames.inputs,
-            &clock_of_test_frame(frames.frame),
+            frames.frame,
             frames.profiler.as_mut(),
         )?;
         frames.frame += 1;

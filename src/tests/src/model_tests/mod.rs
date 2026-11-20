@@ -22,12 +22,12 @@
 //! and why these tests declare no render size: `152-Model Reference Sets.md`.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_value_key;
+use crate::load_variants::load_variants;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
-use compiler::plug_unwired_value_inputs_with_stored_reads;
+use compiler::forward_unwired_value_inputs;
 use compiler::renderer_3d::DtnScene;
 use compiler::renderer_3d::model_parsing::importable_model_extensions;
 use std::path::Path;
@@ -54,18 +54,19 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
     })
 }
 
-/// The scene's camera pins read entries of the simulation's value store, so
-/// each variant in `config.json5` frames the model by overriding `orbit` /
-/// `target`.
+/// The scene's value pins are inputs of the test's root, so each variant in
+/// `config.json5` frames the model by giving its `orbit` / `target`. A model
+/// none of whose variants does is framed by its bounding box.
 fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let render_size = parent.render_size();
 
     let mut scene = DtnScene::new(path);
-    let config_path = path.with_file_name("config.json5");
-    let has_camera_config = std::fs::read_to_string(&config_path)
-        .map(|s| s.contains("\"orbit\"") || s.contains("\"target\""))
-        .unwrap_or(false);
+    let has_camera_config = load_variants(&path.with_file_name("config.json5"))?
+        .iter()
+        .any(|variant| {
+            variant.inputs.contains_key("orbit") || variant.inputs.contains_key("target")
+        });
 
     if !has_camera_config
         && let Ok(model) = compiler::renderer_3d::model_parsing::parse_model(path)
@@ -93,7 +94,7 @@ fn build_scene_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     }
 
     scene.render_size.connect(render_size);
-    plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut scene, test_value_key)?;
+    forward_unwired_value_inputs(&mut parent, &mut scene)?;
 
     let image = parent.add_node(scene);
     parent.set_output(image);

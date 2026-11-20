@@ -2,10 +2,11 @@
 //! transition, so a frame mid-switch is a readable blend of the two and the
 //! endpoints are exactly one scene or the other.
 //!
-//! The selector is driven from the clock (`floor(time * 2)`) rather than from a
-//! variable, because a switch is an *event in time* and the harness sets a
-//! variant's variables once for the whole run. This is what the `active_scene`
-//! pin buys over the ambient variable it replaced: the graph can compute it.
+//! The selector is driven from the clock (`floor(time * 2)`) rather than from an
+//! input of the root, because a switch is an *event in time* and the harness
+//! gives a variant's inputs once for the whole run. This is what the
+//! `active_scene` pin buys over the ambient variable it replaced: the graph can
+//! compute it.
 //!
 //! The switch therefore happens at t = 0.5 s = frame 30, and with a 0.25 s
 //! duration the crossfade runs to frame 45. The frames sampled sit at the start,

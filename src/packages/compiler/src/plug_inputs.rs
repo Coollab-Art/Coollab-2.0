@@ -2,8 +2,9 @@
 //!
 //! Compiled DataNodes expose their value inputs (ISF INPUTS, ...) as input pins
 //! and never decide who feeds them - that's the caller's call: an upstream DataNode,
-//! a constant, or (via this helper) a read of an entry of the simulation's
-//! value store, which the user can edit and drive with MIDI/OSC. See
+//! a constant, or (via these helpers) a read of an entry of the simulation's
+//! value store, which the user can edit and drive with MIDI/OSC, or an input
+//! of the graph itself, which its caller or driver gives. See
 //! `133-ISF Inputs as Boundary Ports.md`.
 //!
 //! **A frontend calls these; no compiler phase may.** Reading an unwired pin as
@@ -49,6 +50,20 @@ pub fn plug_unwired_value_inputs_with_stored_reads(
         };
         let producer = graph.add_node(DtnStoredReadDyn::new(key_of(pin.name())?, declaration));
         pin.connect(producer)?;
+    }
+    Ok(())
+}
+
+/// Make every still-unwired value input of `node` an input of `graph`, with
+/// its metadata ([`DataGraph::forward_input`]): what a driver giving the
+/// root's inputs as arguments (a test's) builds its root with. Call before
+/// appending `node` to the graph. Pins without metadata are left alone, as
+/// [`plug_unwired_value_inputs_with_stored_reads`] leaves them.
+pub fn forward_unwired_value_inputs(graph: &mut DataGraph, node: &mut dyn DataNode) -> Result<()> {
+    for pin in node.input_pins_mut() {
+        if pin.from().is_none() && !pin.is_inherited() && pin.metadata().is_some() {
+            graph.forward_input(pin)?;
+        }
     }
     Ok(())
 }
@@ -173,6 +188,31 @@ mod tests {
 
         assert!(declared_reads(parent).is_empty());
         assert!(node.input_pins()[0].from().is_none());
+    }
+
+    /// A forwarded input is declared on the graph as it was on the
+    /// DataNode, its default included: what a driver gives when told nothing.
+    #[test]
+    fn a_forwarded_value_input_keeps_its_metadata() {
+        let metadata = ValueMetadata::Number(NumberMetadata {
+            default: 0.25,
+            ..Default::default()
+        });
+        let mut node = node_with_ports([
+            InputPin::new_typed("amount", DataType::NUMBER).with_metadata(metadata.clone()),
+            InputPin::new_typed("mode", DataType::ENUM),
+        ]);
+
+        let mut parent = DataGraph::new();
+        forward_unwired_value_inputs(&mut parent, &mut node).unwrap();
+
+        let forwarded: Vec<(&str, Option<&ValueMetadata>)> = parent
+            .input_pins()
+            .iter()
+            .map(|pin| (pin.name(), pin.metadata()))
+            .collect();
+        assert_eq!(forwarded, [("amount", Some(&metadata))]);
+        assert!(node.input_pins()[0].from().is_some());
     }
 
     /// The factory sees each unwired image pin's name, so a caller can feed

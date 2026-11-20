@@ -1,7 +1,7 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Avocado
 [
   {
-    "variables": {
+    "inputs": {
       "target": [0, 0.0314, 0], // [x, y, z]
       "orbit": [0.091, 0, 90] // [radius, theta_degrees, phi_degrees]
     }

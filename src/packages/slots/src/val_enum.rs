@@ -190,7 +190,7 @@ pub trait EnumValueBridge: Sized + Copy + PartialEq + 'static {
 
     /// A label-only `Value::Enum` selected at `self`, no metadata - for a
     /// `Operand::Constant`. Use [`to_value_with_metadata`](Self::to_value_with_metadata) when the
-    /// dropdown metadata is also needed (e.g. a Blackboard variable).
+    /// dropdown metadata is also needed (e.g. a read of the value store).
     fn to_value(self) -> Value {
         Value::Enum(EnumValue::label_only(self.label()))
     }

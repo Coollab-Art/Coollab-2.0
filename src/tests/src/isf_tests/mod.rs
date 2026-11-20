@@ -3,16 +3,13 @@
 //! `shader.vs`, `config.json5`, assets). See `test_discovery`.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_value_key;
 use crate::test_definition::TestDef;
 use crate::test_discovery::{DiscoveredTest, KindLayout, discover_tests, sources_from_entries};
 use crate::test_kind::Kind;
 use compiler::data_graph::{DataGraph, ErasedDataNode};
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use compiler::{
-    BoundSlots, plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads,
-};
+use compiler::{BoundSlots, forward_unwired_value_inputs, plug_unwired_image_inputs_with};
 use isf::IsfSource;
 use runtime::operations::UpdateRate;
 use scene_format::{CallableScene, SceneId};
@@ -46,8 +43,8 @@ fn test_def(test: DiscoveredTest) -> Result<TestDef> {
 /// The ISF placed as the editor places a scene, a call of its own module,
 /// compiled as the editor compiles it. Every image input pin is wired to its
 /// own `DtnLoadImage` (see `test_image_for` for which picture); every value
-/// input pin reads an entry of the simulation's value store, so the config
-/// json5's per-variant overrides reach it.
+/// input pin is an input of the test's root, which its driver gives: a
+/// variant's `inputs` by the input's slot id, its default otherwise.
 fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
     let mut parent = DataGraph::new();
     let isf_stem = path
@@ -81,7 +78,7 @@ fn build_isf_graph(path: &Path) -> Result<Box<dyn ErasedDataNode>> {
             .connect(parent.add_node(DtnConstant::new(PathValue::new(image))));
         parent.add_node(load)
     })?;
-    plug_unwired_value_inputs_with_stored_reads(&mut parent, &mut node, test_value_key)?;
+    forward_unwired_value_inputs(&mut parent, &mut node)?;
     let output = parent.add_node(node).output_pin()?;
     parent.set_output(output);
 

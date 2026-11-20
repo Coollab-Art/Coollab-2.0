@@ -17,7 +17,7 @@
 //! every frame: Main before the UI, handing its slices the `EditorState`
 //! itself (a task applies its result by issuing a command, or by reaching
 //! what no command can); Gpu right after the live render, handing its slices
-//! the [`GpuLane`]: the `Runtime`, the preview's simulation and its variables.
+//! the [`GpuLane`]: the `Runtime` and the preview's simulation.
 
 mod dispatch;
 mod frame;
@@ -204,7 +204,7 @@ pub struct EditorState {
     tasks: Tasks,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
-    /// The runtime, the preview's simulation and its variables: what the
+    /// The runtime and the preview's simulation: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
     preview_texture: Option<PreviewTexture>,

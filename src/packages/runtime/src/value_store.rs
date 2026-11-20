@@ -19,14 +19,17 @@ use crate::operations::prelude::DataType;
 use crate::scene_id::SceneId;
 use slots::SlotPath;
 use slots::prelude::{Value, ValueMetadata, ValueRef};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use utils::{Result, internal_error};
+use web_time::Instant;
 
 /// Which entry of a value store: what a compiled read names, and what a
 /// write names. Each kind decides how long an entry lives and where it is
 /// shown; the entries are alike.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum ValueKey {
     /// The value of the input `slot` of the UiNode `node` of the graph scene
     /// `scene` while nothing is wired into it: one per placement, which a
@@ -52,7 +55,9 @@ utils::hex_id!(
 
 /// The app's own values, which its own controls show: none yet (the root
 /// clock's speed and pause come with its settings, `TODO(Time)`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum BuiltInValue {}
 
 impl fmt::Display for ValueKey {
@@ -71,10 +76,12 @@ impl fmt::Display for ValueKey {
 }
 
 /// Who wrote a value: what a write says of itself, never what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, strum::Display)]
 pub enum Origin {
     /// The document: an edit, a teammate's, an undo, a load.
     Document,
+    /// A MIDI controller, through its mappings (`midi.rs`).
+    Midi,
     /// A test giving the value it renders with.
     Test,
 }
@@ -110,12 +117,28 @@ pub struct StoredRead {
     pub declaration: EntryDeclaration,
 }
 
-/// A simulation's values, by key, and the writes waiting for its next step.
+/// A simulation's values, by key, the writes waiting for its next step, and
+/// the last writes its steps applied.
 #[derive(Debug, Default)]
 pub struct ValueStore {
     entries: BTreeMap<ValueKey, Entry>,
     queued: Vec<Write>,
+    /// The last [`APPLIED_WRITES_KEPT`] applied, oldest first.
+    applied: VecDeque<AppliedWrite>,
 }
+
+/// A write a step applied, changing its entry's value: what a "value
+/// changes" view lists.
+#[derive(Debug, Clone)]
+pub struct AppliedWrite {
+    pub key: ValueKey,
+    pub value: Value,
+    pub origin: Origin,
+    pub applied_at: Instant,
+}
+
+/// Enough to follow a drag or a fader, little enough to cost nothing.
+const APPLIED_WRITES_KEPT: usize = 256;
 
 #[derive(Debug)]
 struct Entry {
@@ -161,7 +184,7 @@ impl ValueStore {
         }
         Ok(Self {
             entries,
-            queued: Vec::new(),
+            ..Self::default()
         })
     }
 
@@ -189,10 +212,11 @@ impl ValueStore {
         Ok(())
     }
 
-    /// Applies the queued writes, in order, but those changing nothing: how
-    /// many changed a value.
+    /// Applies the queued writes, in order, but those changing nothing,
+    /// recording each: how many changed a value.
     pub(crate) fn apply_queued_writes(&mut self) -> usize {
         let mut applied = 0;
+        let applied_at = Instant::now();
         for write in std::mem::take(&mut self.queued) {
             // Its entry exists: `set` checked it, and no entry leaves a store.
             let Some(entry) = self.entries.get_mut(&write.key) else {
@@ -201,12 +225,27 @@ impl ValueStore {
             if entry.content == write.content {
                 continue;
             }
+            if self.applied.len() == APPLIED_WRITES_KEPT {
+                self.applied.pop_front();
+            }
+            self.applied.push_back(AppliedWrite {
+                key: write.key,
+                value: write.value.clone(),
+                origin: write.origin,
+                applied_at,
+            });
             entry.value = write.value;
             entry.content = write.content;
             entry.written_by = Some(write.origin);
             applied += 1;
         }
         applied
+    }
+
+    /// The last writes its steps applied, oldest first, whichever entry they
+    /// changed: a recompile keeps them.
+    pub fn applied_writes(&self) -> impl DoubleEndedIterator<Item = &AppliedWrite> {
+        self.applied.iter()
     }
 
     /// The value `key` holds, as the last step read it; `None` when no read
@@ -248,6 +287,7 @@ impl ValueStore {
     /// the new one.
     pub(crate) fn take_values_from(&mut self, mut previous: ValueStore) {
         previous.apply_queued_writes();
+        self.applied = std::mem::take(&mut previous.applied);
         for (key, entry) in &mut self.entries {
             if let Some(kept) = previous.entries.remove(key)
                 && kept.written_by.is_some()
@@ -333,6 +373,43 @@ mod tests {
             .set(key("amount"), number(0.75), Origin::Document)
             .unwrap();
         assert_eq!(store.apply_queued_writes(), 0);
+    }
+
+    /// What changed is recorded, the last writes only; a recompile keeps
+    /// them.
+    #[test]
+    fn the_applied_writes_are_recorded_and_bounded() {
+        let mut store = store();
+        for value in [0.25, 0.25, 0.75] {
+            store
+                .set(key("amount"), number(value), Origin::Midi)
+                .unwrap();
+        }
+        store.apply_queued_writes();
+        let recorded: Vec<&Value> = store.applied_writes().map(|write| &write.value).collect();
+        assert_eq!(recorded, [&number(0.25), &number(0.75)]);
+        assert!(
+            store
+                .applied_writes()
+                .all(|write| write.origin == Origin::Midi)
+        );
+
+        for step in 0..APPLIED_WRITES_KEPT {
+            store
+                .set(key("amount"), number(step as f64 + 1.0), Origin::Document)
+                .unwrap();
+            store.apply_queued_writes();
+        }
+        assert_eq!(store.applied_writes().count(), APPLIED_WRITES_KEPT);
+        let last = number(APPLIED_WRITES_KEPT as f64);
+        assert_eq!(
+            store.applied_writes().next_back().map(|write| &write.value),
+            Some(&last)
+        );
+
+        let mut next = self::store();
+        next.take_values_from(store);
+        assert_eq!(next.applied_writes().count(), APPLIED_WRITES_KEPT);
     }
 
     #[test]

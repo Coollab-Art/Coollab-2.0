@@ -236,6 +236,7 @@ impl EditorState {
             preview_texture,
             has_simulation: self.gpu_lane.simulation.is_some(),
         };
+        let preview_values = self.gpu_lane.simulation.as_ref().map(Simulation::values);
         let preview_size = &mut self.preview_size;
         let errors = &mut self.errors;
         let toasts = &mut self.toasts;
@@ -323,6 +324,7 @@ impl EditorState {
             preview_profile,
             frame_times,
             document,
+            preview_values,
         );
         show_progress_bars(ui, tasks, commands);
         show_errors_window(ui.ctx(), errors, commands);

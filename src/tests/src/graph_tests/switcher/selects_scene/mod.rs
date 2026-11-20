@@ -7,7 +7,6 @@
 //! mapped to it must not black the output out. See `54-Switcher Node.md`.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::DtyInteger;
@@ -19,11 +18,10 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut switcher = DtnSwitcher::new();
     switcher
         .active_scene
-        .connect(graph.add_node(test_stored_read::<DtyInteger>(
+        .connect(graph.add_parameter_with_metadata::<DtyInteger>(
             "active_scene",
-            "active_scene",
-            ValueWithMetadata::Integer(IntegerValue(0), IntegerMetadata::default()),
-        )));
+            ValueMetadata::Integer(IntegerMetadata::default()),
+        ));
     for color in [
         ColorValue::new(0.9, 0.1, 0.1, 1.0),
         ColorValue::new(0.1, 0.9, 0.1, 1.0),

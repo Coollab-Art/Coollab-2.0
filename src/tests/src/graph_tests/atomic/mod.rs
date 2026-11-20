@@ -17,7 +17,7 @@ graph_tests!(
     load_image {
         test_load_file,
         test_embedded_file,
-        test_from_variable,
+        test_from_stored_value,
     },
     load_hdr_image,
     load_image_no_file,

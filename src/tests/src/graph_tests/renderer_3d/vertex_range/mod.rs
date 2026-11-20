@@ -1,14 +1,14 @@
 //! Draws a sub-range of a vertex buffer holding three triangles, via the
 //! `vertex_start`/`vertex_end` pins (partial-mesh draws; see
 //! `130-Node Construction API.md`). The full range shows three magenta
-//! triangles; the config's overrides narrow it to a subset of them.
+//! triangles; the config's inputs narrow it to a subset of them.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
 use compiler::gpu_helpers::{DtnInitialColorAttachment, DtnMeshPass};
 use compiler::ir::*;
+use compiler::pin::OutputPin;
 use runtime::operations::{prelude::DtyInteger, wgpu};
 use slots::Encoding;
 use slots::prelude::*;
@@ -40,8 +40,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             wgpu::VertexStepMode::Vertex,
             three_triangles(),
         )?;
-        pass.set_vertex_start(graph.add_node(uint_variable("vertex_start", 0)));
-        pass.set_vertex_end(graph.add_node(uint_variable("vertex_end", 9)));
+        pass.set_vertex_start(integer_input(&mut graph, "vertex_start", 0));
+        pass.set_vertex_end(integer_input(&mut graph, "vertex_end", 9));
         graph.add_node(pass)
     };
 
@@ -67,11 +67,13 @@ fn three_triangles() -> Vec<f32> {
 }
 
 /// The json5 config overrides these per variant to render a sub-range.
-fn uint_variable(name: &str, default: u32) -> DtnStoredRead<DtyInteger> {
-    test_stored_read::<DtyInteger>(
+fn integer_input(graph: &mut DataGraph, name: &str, default: u32) -> OutputPin<DtyInteger> {
+    graph.add_parameter_with_metadata(
         name,
-        name,
-        ValueWithMetadata::Integer(IntegerValue(default.into()), IntegerMetadata::default()),
+        ValueMetadata::Integer(IntegerMetadata {
+            default: default.into(),
+            ..IntegerMetadata::default()
+        }),
     )
 }
 

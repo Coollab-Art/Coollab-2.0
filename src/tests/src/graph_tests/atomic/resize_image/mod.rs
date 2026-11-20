@@ -1,20 +1,20 @@
 //! `DtnResizeImage` targeting the render size, across the placement x filter
-//! matrix (the config drives all three of `source`, `placement` and `filter` as
-//! variables). Each variant shows the test pattern fitted/filled/stretched into the
+//! matrix (the config gives all three of `source`, `placement` and `filter` as
+//! the root's inputs). Each variant shows the test pattern fitted/filled/stretched into the
 //! render size with the chosen interpolation.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
+use compiler::pin::OutputPin;
 use runtime::operations::prelude::*;
 use slots::prelude::*;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let source = graph.add_node(path_variable("source", SOURCE_HORIZONTAL));
+    let source = path_input(&mut graph, "source", SOURCE_HORIZONTAL);
     let load_image = {
         let mut load_image = DtnLoadImage::new();
         load_image.label = Some("test pattern".into());
@@ -22,16 +22,16 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         graph.add_node(load_image)
     };
 
-    let placement = graph.add_node(test_stored_read::<DtyResizePlacement>(
+    let placement = graph.add_parameter_with_metadata::<DtyResizePlacement>(
         "placement",
-        "placement",
-        ResizePlacement::Fit.into(),
-    ));
-    let filter = graph.add_node(test_stored_read::<DtyInterpolationFilter>(
+        ValueWithMetadata::from(ResizePlacement::Fit).into_parts().1,
+    );
+    let filter = graph.add_parameter_with_metadata::<DtyInterpolationFilter>(
         "filter",
-        "filter",
-        InterpolationFilter::Linear.into(),
-    ));
+        ValueWithMetadata::from(InterpolationFilter::Linear)
+            .into_parts()
+            .1,
+    );
 
     let resize_image = {
         let mut resize = DtnResizeImage::new();
@@ -46,11 +46,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-fn path_variable(name: &str, path: &str) -> DtnStoredRead<DtyPath> {
-    test_stored_read::<DtyPath>(
+/// An input of the test's root, a path at `path` unless a variant gives
+/// another.
+fn path_input(graph: &mut DataGraph, name: &str, path: &str) -> OutputPin<DtyPath> {
+    graph.add_parameter_with_metadata(
         name,
-        name,
-        ValueWithMetadata::Path(PathValue::new(path), PathMetadata::default()),
+        ValueMetadata::Path(PathMetadata {
+            default: path.into(),
+        }),
     )
 }
 

@@ -1,8 +1,11 @@
-use super::click_label;
+use super::{click_label, place};
 use crate::command::commands::debug_options::{ResetAll, Set};
-use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, label};
+use crate::command::commands::graph;
+use crate::debug_options::{LOG_RECOMPILES, TASKS_MONITOR, VALUE_CHANGES, label};
 use crate::test_harness::TestEditor;
+use egui::Pos2;
 use egui_kittest::kittest::Queryable;
+use slots::prelude::{NumberValue, Value};
 
 fn switch_on(editor: &mut TestEditor, id: &str) {
     editor
@@ -51,4 +54,25 @@ fn ticking_an_option_in_the_debug_menu_switches_it_on() {
             .count(),
         2
     );
+}
+
+/// A value set on a pin is listed once a step applied it, with its UiNode's
+/// input and who wrote it.
+#[test]
+fn the_value_changes_window_lists_a_value_set_on_a_pin() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "float_then_image.fs", Pos2::ZERO);
+    editor
+        .run_command(graph::SetPinValue {
+            node,
+            pin: "amount".to_owned(),
+            value: Some(Value::Number(NumberValue(0.75))),
+        })
+        .unwrap();
+    switch_on(&mut editor, VALUE_CHANGES.id);
+    editor.settle();
+
+    let ui = editor.ui();
+    assert!(ui.query_by_label_contains(": amount (in ").is_some());
+    assert!(ui.query_by_label("Document").is_some());
 }

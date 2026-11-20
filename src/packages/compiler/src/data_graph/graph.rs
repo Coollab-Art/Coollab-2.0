@@ -1,11 +1,12 @@
 use crate::data_graph::{AddressedOutputs, DataNode, ErasedDataNode, ErasedOutputs, TypedDataNode};
 use crate::ir::{DtnParameterDyn, IrGraph};
 use crate::pin::{
-    InputPin, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec, OutputPins,
-    StaticPinKind, TypedAtConstruction,
+    InputPin, InputPinView, IntoOutputPin, NodeIndex, OutputPin, OutputPinAddress, OutputPinSpec,
+    OutputPins, StaticPinKind, TypedAtConstruction,
 };
 use crate::roles::{RoleProducers, connect_role_inputs, role_input};
 use runtime::operations::prelude::{DataType, DtyImageSize, WithDataType};
+use slots::prelude::ValueMetadata;
 use slots::{BoundTypes, InheritedRole, InputSlot, Role};
 use std::collections::HashMap;
 use utils::{Error, OptionExt, Result, ResultExt, internal_error};
@@ -24,12 +25,9 @@ pub struct DataGraph {
     nodes: Vec<Box<dyn ErasedDataNode>>,
     /// Named input pins the parent feeds. `DtnParameterDyn` nodes inside the body
     /// read them by index; a pin's `from` (set by the parent) is the external
-    /// producer.
-    // TODO(Compiler) should be `pub(crate)` like every other pin `Vec`, but a
-    // graph's input pins are a caller-authored *parameter signature* (the composer
-    // owns the names and metadata), and a `plug_inputs.rs` test extends this
-    // directly to build metadata-carrying pins. Needs a method that covers that first.
-    pub parameters: Vec<InputPin<TypedAtConstruction>>,
+    /// producer. A caller declares one with its metadata through
+    /// `forward_input`.
+    pub(crate) parameters: Vec<InputPin<TypedAtConstruction>>,
     /// Its parameters playing an inherited role, one per role, declared on
     /// first use: they follow the positional ones, whatever order the two
     /// were declared in.
@@ -114,6 +112,17 @@ impl DataGraph {
         OutputPin::new(self.add_parameter_dyn(name, T::data_type()).address)
     }
 
+    /// [`Self::add_parameter`], edited as `metadata` says: a UI's widget, and
+    /// the default a driver gives the entry function's when told nothing.
+    pub fn add_parameter_with_metadata<T: WithDataType + StaticPinKind + 'static>(
+        &mut self,
+        name: impl Into<String>,
+        metadata: ValueMetadata,
+    ) -> OutputPin<T> {
+        let pin = InputPin::new_typed(name, T::data_type()).with_metadata(metadata);
+        OutputPin::new(self.declare_parameter(pin).address)
+    }
+
     /// [`Self::add_parameter`], of a data type known only at runtime: a
     /// Bundle input, which is one parameter per part.
     pub fn add_parameter_dyn(
@@ -121,23 +130,42 @@ impl DataGraph {
         name: impl Into<String>,
         data_type: DataType,
     ) -> OutputPin<TypedAtConstruction> {
-        self.add_parameter_playing(name, data_type, None)
+        self.declare_parameter(InputPin::new_typed(name, data_type))
     }
 
-    /// [`Self::add_parameter_dyn`], the parameter playing `role`, which is
-    /// not an inherited one (those are [`Self::role_parameter`]s).
-    fn add_parameter_playing(
+    /// A parameter declared as `pin` is - its name, type, label,
+    /// description, editing metadata, role and accepted encodings - into
+    /// which `pin` is plugged: an input of a DataNode of the graph made an
+    /// input of the graph itself. A pin playing an inherited role is
+    /// forwarded already ([`Self::add_node`]): an internal error.
+    pub fn forward_input(&mut self, pin: &mut dyn InputPinView) -> Result<()> {
+        if pin.is_inherited() {
+            return Err(internal_error!(
+                "'{}' plays an inherited role, which its graph forwards on its own",
+                pin.name()
+            ));
+        }
+        let mut declared = InputPin::new_typed(pin.name(), pin.data_type());
+        declared.label = Some(pin.label().to_owned());
+        declared.description = pin.description().map(str::to_owned);
+        declared.metadata = pin.metadata().cloned();
+        declared.role = pin.role().cloned();
+        declared.accepts = pin.accepts().to_vec();
+        let producer = self.declare_parameter(declared);
+        pin.connect(producer)
+    }
+
+    /// The next positional parameter, declared as `pin`, whose role is no
+    /// inherited one (those are [`Self::role_parameter`]s), and the
+    /// producer reading it.
+    fn declare_parameter(
         &mut self,
-        name: impl Into<String>,
-        data_type: DataType,
-        role: Option<Role>,
+        pin: InputPin<TypedAtConstruction>,
     ) -> OutputPin<TypedAtConstruction> {
         let parameter_position = self.parameters.len();
-        let mut pin = InputPin::new_typed(name, data_type.clone());
-        pin.role = role.clone();
+        let mut parameter = DtnParameterDyn::new(parameter_position, pin.data_type());
+        parameter.role = pin.role.clone();
         self.parameters.push(pin);
-        let mut parameter = DtnParameterDyn::new(parameter_position, data_type);
-        parameter.role = role;
         let producer = self.add_node(parameter);
         self.parameter_nodes.insert(
             producer.address.node,
@@ -168,11 +196,14 @@ impl DataGraph {
                     roles = roles.with(role.clone(), self.role_parameter(role));
                     after_a_role = true;
                 }
-                None if !after_a_role => positional.push(self.add_parameter_playing(
-                    contract.id.as_str(),
-                    DataType::Slot(contract.bound_type(bound_types)?),
-                    contract.role.clone(),
-                )),
+                None if !after_a_role => {
+                    let mut pin = InputPin::new_typed(
+                        contract.id.as_str(),
+                        DataType::Slot(contract.bound_type(bound_types)?),
+                    );
+                    pin.role = contract.role.clone();
+                    positional.push(self.declare_parameter(pin));
+                }
                 None => {
                     return Err(internal_error!(
                         "the input '{}' plays no inherited role but follows one that does",

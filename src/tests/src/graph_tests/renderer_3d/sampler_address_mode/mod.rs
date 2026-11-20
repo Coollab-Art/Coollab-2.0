@@ -1,10 +1,9 @@
-//! `SamplerAddressMode` (Clamp / Repeat / MirrorRepeat, selected per variant by a
-//! variable). The fragment shader remaps the fullscreen `uv` to `[-0.5, 1.5]` so
+//! `SamplerAddressMode` (Clamp / Repeat / MirrorRepeat, selected per variant as
+//! an input of the test's root). The fragment shader remaps the fullscreen `uv` to `[-0.5, 1.5]` so
 //! most of the picture is outside the image, leaving the address mode to decide
 //! what that area shows.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::gpu_helpers::TextureReads;
@@ -31,11 +30,14 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         sampler
             .mipmap_mode
             .connect(graph.add_node(DtnConstant::new(MipmapMode::Linear)));
-        sampler.set_address_mode(graph.add_node(test_stored_read::<DtySamplerAddressMode>(
-            "address_mode",
-            "address_mode",
-            SamplerAddressMode::Clamp.into(),
-        )));
+        sampler.set_address_mode(
+            graph.add_parameter_with_metadata::<DtySamplerAddressMode>(
+                "address_mode",
+                ValueWithMetadata::from(SamplerAddressMode::Clamp)
+                    .into_parts()
+                    .1,
+            ),
+        );
         graph.add_node(sampler)
     };
 

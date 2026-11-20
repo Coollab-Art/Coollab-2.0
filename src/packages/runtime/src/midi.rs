@@ -1,11 +1,14 @@
 // See `58-MIDI Controller.md`
+// TODO(MIDI) moves into the `control` package as its first backend, its
+// mappings owning their ranges (step 8 of the slots plan); no app calls it
+// until then.
+use crate::{Origin, ValueKey, ValueStore};
 use slots::prelude::*;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use utils::{Error, Result};
 use utils::{ResultExt, lock, user_error};
-use variables::prelude::*;
 use web_time::Instant;
 
 pub struct MidiEvent {
@@ -102,16 +105,15 @@ impl MidiEvent {
     }
 }
 
-/// What happens when we receive a matching event.
+/// What happens when we receive a matching event: a write into a value of
+/// the simulation's store.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub enum MidiAction {
-    /// Set variable to a fixed value
-    SetValue {
-        variable_id: VariableId,
-        value: Value,
-    },
-    /// Continuously map the event's normalized value (0.0..1.0) to variable's min..max range.
-    MapContinuous { variable_id: VariableId },
+    /// Writes a fixed value.
+    SetValue { key: ValueKey, value: Value },
+    /// Continuously map the event's normalized value (0.0..1.0) to the
+    /// value's min..max range, which its editing spec gives.
+    MapContinuous { key: ValueKey },
 }
 
 pub struct MidiManager {
@@ -208,25 +210,22 @@ impl MidiManager {
         lock(&self.event_queue).drain(..).collect()
     }
 
-    /// Drain events and apply matching mappings to the blackboard. Returns any
-    /// per-event errors (e.g. a fader mapped to an unsupported variable type) for
-    /// the caller to surface; one failing event doesn't stop the rest.
-    pub fn drain_and_apply_events(&self, blackboard: &mut dyn VariableStore) -> Vec<Error> {
-        self.apply_events(&self.drain_events(), blackboard)
+    /// Drain events and write what matching mappings make of them into
+    /// `values`, for its next step. Returns any per-event errors (e.g. a
+    /// fader mapped to an unsupported value type) for the caller to surface;
+    /// one failing event doesn't stop the rest.
+    pub fn drain_and_apply_events(&self, values: &mut ValueStore) -> Vec<Error> {
+        self.apply_events(&self.drain_events(), values)
     }
 
     /// Apply a batch of events against the current mappings. Returns any per-event
     /// errors; one failing event doesn't stop the rest.
-    pub fn apply_events(
-        &self,
-        events: &[MidiEvent],
-        blackboard: &mut dyn VariableStore,
-    ) -> Vec<Error> {
+    pub fn apply_events(&self, events: &[MidiEvent], values: &mut ValueStore) -> Vec<Error> {
         let mut errors = Vec::new();
         for event in events {
             let event_id = event.to_id();
             if let Some(action) = self.mappings.get(&event_id)
-                && let Err(error) = apply_action(action, event, blackboard)
+                && let Err(error) = apply_action(action, event, values)
             {
                 errors.push(error);
             }
@@ -251,19 +250,16 @@ impl MidiManager {
         self.mappings = mappings;
     }
 
-    pub fn has_mapping_for_variable(&self, variable_id: &VariableId) -> bool {
+    pub fn has_mapping_for_value(&self, key: &ValueKey) -> bool {
         self.mappings.values().any(|action| match action {
-            MidiAction::SetValue {
-                variable_id: id, ..
-            }
-            | MidiAction::MapContinuous { variable_id: id } => *id == *variable_id,
+            MidiAction::SetValue { key: mapped, .. }
+            | MidiAction::MapContinuous { key: mapped } => mapped == key,
         })
     }
 
-    pub fn variable_for_event(&self, event_id: &MidiEventId) -> Option<&VariableId> {
+    pub fn value_for_event(&self, event_id: &MidiEventId) -> Option<&ValueKey> {
         self.mappings.get(event_id).map(|action| match action {
-            MidiAction::SetValue { variable_id, .. }
-            | MidiAction::MapContinuous { variable_id } => variable_id,
+            MidiAction::SetValue { key, .. } | MidiAction::MapContinuous { key } => key,
         })
     }
 
@@ -272,32 +268,36 @@ impl MidiManager {
     }
 }
 
-fn apply_action(
-    action: &MidiAction,
-    event: &MidiEvent,
-    blackboard: &mut dyn VariableStore,
-) -> Result<()> {
+/// Writes what `action` makes of `event` into `values`. A mapping onto a
+/// value no compiled read declares does nothing.
+// TODO(MIDI) such a mapping is broken (its UiNode deleted, its input wired):
+// a state to show, not a silent no-op (the slots plan's section H).
+fn apply_action(action: &MidiAction, event: &MidiEvent, values: &mut ValueStore) -> Result<()> {
     match action {
-        MidiAction::SetValue { variable_id, value } => {
-            if let Some(named_variable) = blackboard.get_mut(variable_id) {
-                named_variable.value.set_value(value)?;
+        MidiAction::SetValue { key, value } => {
+            if values.declaration(key).is_none() {
+                return Ok(());
             }
-            Ok(())
+            values.set(key.clone(), value.clone(), Origin::Midi)
         }
-        MidiAction::MapContinuous { variable_id } => {
+        MidiAction::MapContinuous { key } => {
             let Some(normalized_value) = event.continuous_value() else {
                 return Ok(());
             };
-            let Some(named_variable) = blackboard.get_mut(variable_id) else {
+            let (Some(declaration), Some(current)) = (values.declaration(key), values.value(key))
+            else {
                 return Ok(());
             };
-            apply_continuous_value(normalized_value, &mut named_variable.value)
+            let mut value = declaration.editing_spec.with_default_value();
+            value.set_value(current)?;
+            apply_continuous_value(normalized_value, &mut value)?;
+            values.set(key.clone(), value.to_value(), Origin::Midi)
         }
     }
 }
 
-/// Interpolate a normalized value (0.0..1.0) into the variable's min..max range.
-/// Errors for variable types a 0..1 fader can't drive (Vec2, Color, ...) so the
+/// Interpolate a normalized value (0.0..1.0) into the value's min..max range.
+/// Errors for value types a 0..1 fader can't drive (Vec2, Color, ...) so the
 /// caller can surface the bad mapping.
 pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetadata) -> Result<()> {
     match value {
@@ -376,7 +376,7 @@ pub fn apply_continuous_value(normalized_value: f64, value: &mut ValueWithMetada
         | ValueWithMetadata::ImageSize(_, _)
         | ValueWithMetadata::RichText(_, _) => {
             return Err(user_error!(
-                "a MIDI fader cannot drive a {} variable",
+                "a MIDI fader cannot drive a {} value",
                 value.value().variant_name()
             )
             .fix("map the fader to a single number, a Bool, an Enum or an Event instead"));

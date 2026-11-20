@@ -16,6 +16,7 @@ mod runtime_resources;
 #[cfg(not(target_arch = "wasm32"))]
 mod saved;
 mod tasks_monitor;
+mod value_changes;
 mod windows;
 
 pub use dummy_task::DummyTask;
@@ -60,6 +61,9 @@ utils::debug_options! {
     /// What the editor's frames take on the UI thread, phase by phase, the
     /// task slices by kind, and the frames that stood out.
     pub PROFILER_FRAME_TIMES: Window = "profiler.frame_times";
+    /// The last values the preview's steps changed, newest first: which
+    /// value, what to, and who wrote it.
+    pub VALUE_CHANGES: Window = "values.changes";
     /// Fail every compile with a pretend user error at the previewed UiNode:
     /// the error over the preview, the UiNode's badge, "Show me where".
     pub FAULT_COMPILE: Toggle = "fault.compile_error";

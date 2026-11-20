@@ -53,7 +53,7 @@ pub use buffer_data::{
 };
 pub use clock::Clock;
 pub use counters::{Counter, CounterSnapshot};
-pub use executor::{RoleProvider, Runtime};
+pub use executor::{ArgumentProvider, EntryParameter, Runtime, roles_only};
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
 pub use gpu::capture::{GpuCapture, GraphicsDebugger, graphics_debugger, verify_graphics_debugger};
 pub use gpu::readback::PendingReadback;
@@ -82,7 +82,8 @@ pub use scene_id::SceneId;
 pub use simulation::{DeviceLost, Simulation};
 pub use tables::{AuthoredTables, ColumnId, TableCells, TableId};
 pub use value_store::{
-    BuiltInValue, EntryDeclaration, Origin, SharedValueId, StoredRead, ValueKey, ValueStore,
+    AppliedWrite, BuiltInValue, EntryDeclaration, Origin, SharedValueId, StoredRead, ValueKey,
+    ValueStore,
 };
 pub use wall_clock::wall_clock_date;
 

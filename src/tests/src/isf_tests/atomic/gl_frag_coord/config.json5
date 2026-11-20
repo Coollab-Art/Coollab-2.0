@@ -1,6 +1,5 @@
 [
   {
-    width: 128,
-    height: 96,
+    inputs: { render_size: [128, 96] },
   },
 ]

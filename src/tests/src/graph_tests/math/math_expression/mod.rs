@@ -1,12 +1,11 @@
 //! Proves `DtnMathExpression` evaluates rather than merely parses: the expression
 //! mixes the three rounding functions with a division and a precedence trap
 //! (`1 + 2 * 3` is 7, not 9), so a wrong evaluation order or a missing built-in
-//! shows up as a different number rather than as a compile error. One input is a
-//! variable, which is what lets the variants push it across the boundaries where
-//! `floor`, `ceil` and `round` disagree.
+//! shows up as a different number rather than as a compile error. One input is an
+//! input of the test's root, which is what lets the variants push it across the
+//! boundaries where `floor`, `ceil` and `round` disagree.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use compiler::data_graph::*;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
@@ -15,11 +14,13 @@ use slots::prelude::*;
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let value = graph.add_node(test_stored_read::<DtyNumber>(
+    let value = graph.add_parameter_with_metadata::<DtyNumber>(
         "value",
-        "value",
-        ValueWithMetadata::Number(NumberValue(2.5), NumberMetadata::default()),
-    ));
+        ValueMetadata::Number(NumberMetadata {
+            default: 2.5,
+            ..NumberMetadata::default()
+        }),
+    );
 
     let mut expression = DtnMathExpression::new(
         "floor({value}) + ceil({value}) + round({value}) + {value} / 4 + 1 + 2 * 3",

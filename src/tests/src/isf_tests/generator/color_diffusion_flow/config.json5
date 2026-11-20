@@ -1,5 +1,5 @@
 [
   {
-    frames: [1], // Frame 0 is black because the code does `log(time)`
+    clock: { frames: [1] }, // Frame 0 is black because the code does `log(time)`
   },
 ]

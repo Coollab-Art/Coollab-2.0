@@ -13,7 +13,6 @@ scene-format = {path = "../../scene-format"}
 tasks = {path = "../../tasks"}
 utils = {path = "../../utils"}
 slots = {path = "../../slots"}
-variables = {path = "../../variables"}
 # External
 schemars = {workspace = true, features = ["derive"]}
 naga = {workspace = true, features = ["glsl-in", "wgsl-out"]}

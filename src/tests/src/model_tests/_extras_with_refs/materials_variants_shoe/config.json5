@@ -1,7 +1,7 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/MaterialsVariantsShoe
 [
   {
-    "variables": {
+    "inputs": {
       "target": [0.03, 0.06, 0], // [x, y, z]
       "orbit": [0.275, 35, 49] // [radius, theta_degrees, phi_degrees]
     }

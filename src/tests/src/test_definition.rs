@@ -1,15 +1,17 @@
 //! Defines a test to run
 
 use crate::Result;
+use crate::test_inputs::read_image_size;
 use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
 use runtime::{Clock, Counter};
 use serde::Deserialize;
-use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
-use slots::{Encoding, InheritedRole};
-use std::collections::{BTreeMap, HashMap};
+use slots::InheritedRole;
+use slots::prelude::TimePointValue;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use utils::{ImageSize, OptionExt, ResultExt, number_of_digits};
+use std::time::Duration;
+use utils::{ImageSize, ResultExt, number_of_digits, user_error};
 
 /// What a test's graph produces, and so what its reference file is. Not declared
 /// by the test: it is read off the root node's output pin before compiling
@@ -50,14 +52,13 @@ pub struct TestDef {
     /// Ways of producing this test's image, all of which must produce the *same*
     /// one - see `Source`. Most tests have exactly one.
     pub sources: Vec<Source>,
-    /// Variants to render (resolution + frames + variable overrides). Per-variant
-    /// variation is written into each simulation's values, not by rebuilding
-    /// the graph - so each source is compiled once and its module reused for every
-    /// variant.
+    /// Variants to render (the inputs given, the clock, the frames). A
+    /// variant's inputs are its root's arguments, not a rebuilt graph - so each
+    /// source is compiled once and its module reused for every variant.
     ///
-    /// Every key a variant overrides must exist in *every* source, which
-    /// `apply_variable_overrides` enforces by erroring on an unmatched key: a
-    /// source ignoring one would render two variants identically while they are
+    /// Every input a variant names must exist in *every* source, which
+    /// `TestInputs::resolve` enforces by erroring on an unknown name: a source
+    /// ignoring one would render two variants identically while they are
     /// compared against two different references. So that strictness is what
     /// makes a multi-source test coherent, not just a typo catcher
     /// (`158-Test Sources.md`).
@@ -108,28 +109,23 @@ impl Source {
     }
 }
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
 pub struct Variant {
     /// Goes into the reference image filename (`{test_name}-{variant_name}.png`
     /// when present; falls back to `{test_name}-variant{idx}.png` otherwise).
     #[serde(default)]
     pub name: Option<String>,
-    /// `None` when the config didn't declare one - which is the common case, and
-    /// is what lets a text test (which has no render size at all) reject a
-    /// declared width instead of silently ignoring it. Read them through
-    /// `render_size()`, never directly.
+    /// What the test's driver gives its root instead of what it would, by
+    /// slot id: the root's own inputs (an ISF's), and the inherited roles it
+    /// reads - `render_size` (`[width, height]`, read through
+    /// `render_size()`), `current_date`, even `current_time`, which then holds
+    /// on every frame. See `TestInputs::resolve`.
     #[serde(default)]
-    pub width: Option<u32>,
+    pub inputs: BTreeMap<String, serde_json::Value>,
+    /// How the driver runs time, and the frames it compares.
     #[serde(default)]
-    pub height: Option<u32>,
-    #[serde(default = "default_frames")]
-    pub frames: Vec<u32>,
-    #[serde(default)]
-    pub variables: HashMap<String, serde_json::Value>,
-    /// What the test driver gives the scene for the roles it reads, by the
-    /// role's slot id. The render size is `width` and `height`.
-    #[serde(default)]
-    pub inputs: RoleInputs,
+    pub clock: TestClock,
     /// Minimum SSIM this variant must reach to pass. `None` falls back to
     /// `DEFAULT_SSIM`. Loosen it for a variant whose render legitimately drifts
     /// across platforms in a way SSIM over-penalizes while the visual difference is still imperceptible (e.g. gaussian blur).
@@ -148,12 +144,14 @@ pub struct Variant {
 
 /// What changes during a soak, cycle after cycle.
 #[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct Soak {
     /// A cycle's length, in frames.
     pub every: u32,
-    /// The variables each cycle sets, in turn.
+    /// The inputs each cycle gives, in turn, over the variant's own: no
+    /// render size, which `sizes` cycles.
     #[serde(default)]
-    pub variables: Vec<HashMap<String, serde_json::Value>>,
+    pub inputs: Vec<BTreeMap<String, serde_json::Value>>,
     /// The render sizes of an image test's cycles, in turn.
     #[serde(default)]
     pub sizes: Vec<ImageSize>,
@@ -166,72 +164,87 @@ fn default_frames() -> Vec<u32> {
     vec![0]
 }
 
-/// The role values a variant gives instead of the fixed ones.
-#[derive(Deserialize, Debug, Clone, Default)]
+/// How a test's driver runs time: from `start_time`, `timestep` a frame,
+/// whatever the frame took to make, so every machine renders the same
+/// frames. Not an input of the root: `current_time`, `frame_delta`,
+/// `frame_index` and `frame_rate` all follow from it, consistently.
+#[derive(Deserialize, Debug, Clone)]
 #[serde(deny_unknown_fields)]
-pub struct RoleInputs {
-    /// `[year, month, day, seconds since midnight]`.
-    pub current_date: Option<[f64; 4]>,
+pub struct TestClock {
+    /// The time of frame 0, in seconds.
+    #[serde(default)]
+    pub start_time: f64,
+    /// How far each frame moves time, in seconds: 1/60 s unless given.
+    #[serde(default)]
+    pub timestep: Option<f64>,
+    /// The frames compared, each against a reference of its own; the ones
+    /// before are run too, unseen.
+    #[serde(default = "default_frames")]
+    pub frames: Vec<u32>,
 }
 
-/// What the test driver gives the scene for the roles it reads.
-#[derive(Debug, Clone)]
-pub struct TestInputs {
-    /// `None` for a test outputting a value, which has none.
-    pub render_size: Option<ImageSize>,
-    pub current_date: DateValue,
-}
-
-impl TestInputs {
-    /// What the driver gives for `role`, on the frame of `clock`.
-    pub fn role_value(&self, role: &InheritedRole, clock: &Clock) -> utils::Result<Value> {
-        match role {
-            InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
-            InheritedRole::RenderSize { .. } => self
-                .render_size
-                .map(|size| Value::ImageSize(ImageSizeValue(size)))
-                .context("the scene reads the render size, but it outputs a value, so it has none")
-                .fix("output an image, or read no render size"),
-            InheritedRole::CurrentDate => Ok(Value::Date(self.current_date.clone())),
-            InheritedRole::TickProgress => {
-                Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
-            }
-            // What a reference PNG holds.
-            InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
-                Encoding::SRGB_U8_STRAIGHT,
-            ))),
+impl Default for TestClock {
+    fn default() -> Self {
+        Self {
+            start_time: 0.0,
+            timestep: None,
+            frames: default_frames(),
         }
+    }
+}
+
+/// The timestep of a test's clock unless its variant gives one: 1/60 s,
+/// rounded to the nearest nanosecond.
+const DEFAULT_TIMESTEP: Duration = Duration::from_nanos(16_666_667);
+const DEFAULT_FRAME_RATE_IN_HERTZ: f64 = 60.0;
+
+impl TestClock {
+    /// The clock of frame `frame`: `start_time`, plus `frame` timesteps.
+    pub fn of_frame(&self, frame: u32) -> utils::Result<Clock> {
+        let (timestep, frame_rate_in_hertz) = match self.timestep {
+            None => (DEFAULT_TIMESTEP, DEFAULT_FRAME_RATE_IN_HERTZ),
+            Some(seconds) => (
+                Duration::try_from_secs_f64(seconds)
+                    .ok()
+                    .filter(|timestep| !timestep.is_zero())
+                    .ok_or_else(|| {
+                        user_error!("a clock's timestep of {seconds} s is no duration")
+                            .fix("give it a positive number of seconds")
+                    })?,
+                1.0 / seconds,
+            ),
+        };
+        Ok(Clock::of_fixed_step(
+            TimePointValue::from_seconds_f64(self.start_time).0,
+            u64::from(frame),
+            timestep,
+            frame_rate_in_hertz,
+        ))
     }
 }
 
 impl Variant {
-    /// Its `inputs`, at `render_size`, each defaulting to a fixed value, so
-    /// a render never depends on the machine's clock: the date is 2026-01-15
-    /// at noon.
-    pub fn test_inputs(&self, render_size: Option<ImageSize>) -> TestInputs {
-        let [year, month, day, seconds] =
-            self.inputs
-                .current_date
-                .unwrap_or([2026.0, 1.0, 15.0, 12.0 * 3600.0]);
-        TestInputs {
-            render_size,
-            current_date: DateValue(glam::DVec4::new(year, month, day, seconds)),
+    /// The size an image test renders this variant at: its
+    /// `inputs.render_size`. 128x96 is right for almost every test, so
+    /// declaring one is the exception - see `guidelines/testing.md`.
+    pub fn render_size(&self) -> utils::Result<ImageSize> {
+        match self
+            .inputs
+            .get(InheritedRole::render_size().slot_id().as_str())
+        {
+            Some(size) => read_image_size(size).context("reading the variant's render size"),
+            None => ImageSize::new(128, 96),
         }
-    }
-
-    /// The size an image test renders this variant at. 128x96 is right for almost
-    /// every test, so declaring one is the exception - see `guidelines/testing.md`.
-    pub fn render_size(&self) -> ImageSize {
-        ImageSize::new(self.width.unwrap_or(128), self.height.unwrap_or(96))
-            .expect("the declared render size must be a valid image size")
     }
 
     /// The keys this variant declares that only mean something for an image test,
     /// so a text test can reject them by name rather than ignore them.
     pub fn image_only_keys_declared(&self) -> Vec<&'static str> {
+        let render_size = InheritedRole::render_size().slot_id();
         [
-            self.width.map(|_| "width"),
-            self.height.map(|_| "height"),
+            self.inputs
+                .contains_key(render_size.as_str())
+                .then_some("inputs.render_size"),
             self.ssim.map(|_| "ssim"),
             self.soak
                 .as_ref()
@@ -241,22 +254,6 @@ impl Variant {
         .into_iter()
         .flatten()
         .collect()
-    }
-}
-
-impl Default for Variant {
-    fn default() -> Self {
-        Self {
-            name: None,
-            width: None,
-            height: None,
-            frames: default_frames(),
-            variables: HashMap::new(),
-            inputs: RoleInputs::default(),
-            ssim: None,
-            counters: BTreeMap::new(),
-            soak: None,
-        }
     }
 }
 
@@ -324,10 +321,10 @@ impl TestDef {
             }
         }
         if let Some(frame) = frame
-            && variant.frames.as_slice() != [0]
+            && variant.clock.frames.as_slice() != [0]
         {
             // Left-pad so all the refs of a given variant have the same number of digits and properly sort alphabetically
-            let digits = number_of_digits(variant.frames.iter().max().copied().unwrap_or(0));
+            let digits = number_of_digits(variant.clock.frames.iter().max().copied().unwrap_or(0));
             res.push_str(&format!("-frame{frame:0digits$}"));
         }
         res

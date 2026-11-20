@@ -2,8 +2,9 @@
 //! a store a simulation holds, which its owner fills from what it authored
 //! and updates when a table changes. Each entry is at a version, which keys what reads
 //! it, so an edit re-keys only that table's readers and nothing is hashed
-//! per frame. An early piece of the value store, beside the blackboard
-//! until it replaces both (`257-Authored Tables in the Document.md`).
+//! per frame. The value store's neighbour (`value_store.rs`), with the same
+//! idea of a key computed once at each write
+//! (`257-Authored Tables in the Document.md`).
 
 use crate::prelude::*;
 use std::collections::BTreeMap;

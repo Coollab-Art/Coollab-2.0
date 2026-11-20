@@ -37,21 +37,24 @@ impl Clock {
     }
 
     /// Frame `frame_index` of a clock moving by `frame_delta` each frame from
-    /// time 0: what `next` from `starting_at(0, ..)` reaches, without
-    /// stepping there.
+    /// `start_in_nanoseconds`: what `next` from `starting_at(start, ..)`
+    /// reaches, without stepping there.
     pub fn of_fixed_step(
+        start_in_nanoseconds: i64,
         frame_index: u64,
         frame_delta: Duration,
         frame_rate_in_hertz: f64,
     ) -> Self {
-        let start = Self::starting_at(0, frame_rate_in_hertz);
+        let start = Self::starting_at(start_in_nanoseconds, frame_rate_in_hertz);
         let Some(previous) = frame_index.checked_sub(1) else {
             return start;
         };
         let previous = Self {
             current_time_in_nanoseconds: frame_delta
                 .checked_mul(u32::try_from(previous).unwrap_or(u32::MAX))
-                .map_or(i64::MAX, |elapsed| DurationValue::from_duration(elapsed).0),
+                .map_or(i64::MAX, |elapsed| {
+                    start_in_nanoseconds.saturating_add(DurationValue::from_duration(elapsed).0)
+                }),
             frame_index: i64::try_from(previous).unwrap_or(i64::MAX),
             ..start
         };
@@ -138,11 +141,13 @@ mod tests {
 
     #[test]
     fn a_fixed_step_frame_is_where_stepping_reaches() {
-        let stepped = (0..3).fold(Clock::starting_at(0, 60.0), |clock, _| clock.next(FRAME));
-        assert_eq!(Clock::of_fixed_step(3, FRAME, 60.0), stepped);
+        let stepped = (0..3).fold(Clock::starting_at(1_000, 60.0), |clock, _| {
+            clock.next(FRAME)
+        });
+        assert_eq!(Clock::of_fixed_step(1_000, 3, FRAME, 60.0), stepped);
         assert_eq!(
-            Clock::of_fixed_step(0, FRAME, 60.0),
-            Clock::starting_at(0, 60.0)
+            Clock::of_fixed_step(1_000, 0, FRAME, 60.0),
+            Clock::starting_at(1_000, 60.0)
         );
     }
 

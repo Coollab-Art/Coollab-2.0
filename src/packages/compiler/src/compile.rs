@@ -55,8 +55,9 @@ pub(crate) async fn compile_expanded(
     codegen(graph, task).await
 }
 
-/// `root`, each image it outputs fitted to the render size.
-fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
+/// `root`, each image it outputs fitted to the render size, its own inputs
+/// still the first parameters, in order.
+fn fitted_to_render_size(mut root: Box<dyn ErasedDataNode>) -> Result<Box<dyn ErasedDataNode>> {
     let is_image = |data_type: &DataType| data_type.plugs_into(&DataType::IMAGE);
     let specs = root.output_pin_specs();
     // TODO(Slots) split a Bundle output by member and fit each image.
@@ -73,6 +74,11 @@ fn fitted_to_render_size(root: Box<dyn ErasedDataNode>) -> Result<Box<dyn Erased
         return Ok(root);
     }
     let mut graph = DataGraph::new();
+    for pin in root.input_pins_mut() {
+        if pin.from().is_none() && !pin.is_inherited() {
+            graph.forward_input(pin)?;
+        }
+    }
     let outputs = graph.add_erased_node(root);
     for (name, output) in outputs.iter() {
         if is_image(&output.data_type()) {
@@ -181,7 +187,7 @@ mod tests {
     use crate::ir::{DtnBundle, DtnConstant, DtnFlatColorImage};
     use crate::pin::{NodeIndex, OutputPinAddress, TypedAtConstruction};
     use crate::test_utils::compile_blocking;
-    use runtime::operations::prelude::{DtyNumber, Operation};
+    use runtime::operations::prelude::{DtyColor, DtyNumber, Operation};
     use slots::prelude::{ColorValue, ImageSizeValue, NumberValue};
     use slots::{Bundle, InheritedRole, Member, Role, SlotId};
     use utils::ImageSize;
@@ -226,6 +232,39 @@ mod tests {
             .filter(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.fitted.is_some()))
             .count();
         assert_eq!(fits, 2);
+    }
+
+    /// A root's own inputs stay the entry function's first parameters, in
+    /// order and as they are declared, its role parameters after them: what
+    /// a driver giving them by index (a test's) finds.
+    #[test]
+    fn a_fitted_root_keeps_its_own_inputs_first() {
+        let mut graph = DataGraph::new();
+        let size = graph.render_size();
+        let color = graph.add_parameter::<DtyColor>("color");
+        let _ = graph.add_parameter::<DtyNumber>("amount");
+        let image = {
+            let mut flat_color = DtnFlatColorImage::new();
+            flat_color.color.connect(color);
+            flat_color.size.connect(size);
+            graph.add_node(flat_color)
+        };
+        graph.set_output(image);
+        let root = fitted_to_render_size(Box::new(graph)).unwrap();
+        let names: Vec<&str> = root.input_pins().iter().map(|pin| pin.name()).collect();
+        assert_eq!(&names[..2], ["color", "amount"]);
+
+        let module = compile_blocking(root).unwrap();
+        let parameters = &module.entry_function().parameters;
+        assert_eq!(
+            parameters.get(&0).map(|parameter| &parameter.role),
+            Some(&None)
+        );
+        assert!(
+            parameters
+                .range(1..)
+                .all(|(_, parameter)| parameter.role.as_ref().is_some_and(Role::is_inherited))
+        );
     }
 
     /// A value has no size: it is left as it is, and reads no render size.

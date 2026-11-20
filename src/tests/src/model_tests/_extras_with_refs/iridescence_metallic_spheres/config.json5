@@ -1,7 +1,7 @@
 // More info on this test model and its uses here : https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/IridescenceMetallicSpheres
 [
   {
-    "variables": {
+    "inputs": {
       "target": [0, -3, 0], // [x, y, z]
       "orbit": [50, 45, 65] // [radius, theta_degrees, phi_degrees]
     }

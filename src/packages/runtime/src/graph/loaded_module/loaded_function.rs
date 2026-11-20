@@ -22,7 +22,7 @@ pub(super) struct LoadedFunction {
     /// Each of `Function::constants`' key, computed once.
     pub(super) constant_keys: Vec<Key>,
     pub(super) analysis: FunctionAnalysis,
-    /// What the function reads from outside its arguments - variables, the
+    /// What the function reads from outside its arguments - stored values, the
     /// render size, files - its callees' included.
     pub(super) leaves: Vec<ExternalLeaf>,
     /// The arguments a step of it reads: with `leaves`, all a pull of it

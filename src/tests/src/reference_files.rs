@@ -31,6 +31,7 @@ fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
         .enumerate()
         .flat_map(|(variant_index, variant)| {
             variant
+                .clock
                 .frames
                 .iter()
                 .map(move |&frame| (variant_index, frame))

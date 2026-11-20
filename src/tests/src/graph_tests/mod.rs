@@ -78,7 +78,7 @@ fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
 /// `name`/`group` is derived from the compile-time module path, which is the same
 /// either way. A folder-form test's `config.json5` is loaded as its variants
 /// (the same layout every other kind uses, see `test_discovery`); variants vary
-/// purely by the variable overrides they apply, so the graph is built once and
+/// purely by the inputs they give the root, so the graph is built once and
 /// reused for all of them.
 ///
 /// A braced list declares several *sources* instead: graphs built differently
@@ -211,7 +211,7 @@ fn config_json5_path(module_path: &str) -> PathBuf {
 
 /// Path to the 16:9 procedurally-generated test pattern. Regenerate
 /// via `cargo run -p test-pattern-generator` from `src/`. Tests that select an
-/// image through a `source` variable name it by relative path in their
+/// image through a `source` input name it by relative path in their
 /// `config.json5` instead (the runner pins the crate root as the working
 /// directory).
 pub(crate) fn horizontal_pattern() -> PathBuf {

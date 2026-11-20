@@ -153,7 +153,7 @@ impl Data {
 }
 
 /// The raw contents of a file, before anything has interpreted them. Not a
-/// `Value` kind, so it never reaches a project file or the blackboard; see
+/// `Value` kind, so it never reaches a project file or the value store; see
 /// `148-Load Image Split.md`.
 #[derive(Clone)]
 pub struct BytesData(pub Arc<Vec<u8>>);

@@ -15,7 +15,7 @@ use crate::operations::prelude::*;
 use utils::{Result, internal_error};
 
 /// The closed opcode set. What enters a function from elsewhere (constants,
-/// parameters, variables, the render size) is an `Operand`, not an op; subgraphs are inlined away by `codegen` (no variant), and a gated
+/// parameters, stored values, the render size) is an `Operand`, not an op; subgraphs are inlined away by `codegen` (no variant), and a gated
 /// body is a function an op calls. Each variant holds one `Op*` struct, run
 /// through `Execute`.
 #[derive(Debug, Clone, Hash, strum::IntoStaticStr, strum::EnumDiscriminants)]

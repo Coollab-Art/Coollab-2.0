@@ -108,7 +108,7 @@ A test has two independent axes:
 - **variants** - the same graph with different parameters. They *must* differ, so each gets its own reference (see *Custom Test Configuration*).
 - **sources** - different graphs expected to produce the *same* image. They *must* agree, so they share the variant's reference.
 
-Sources are how equivalence gets asserted rather than asserted-in-a-comment: the same model exported to glTF, PLY and STL (`model/core/unit_cube`), or the same picture reached through `DtnLoadFile`, `DtnEmbeddedFile` and a blackboard-driven path (`graph/atomic/load_image`). Declare them by dropping several entry files in the test folder (file-based kinds - the source is named after the extension), or with a braced list in `graph_tests!` (see *Adding a Graph Test*).
+Sources are how equivalence gets asserted rather than asserted-in-a-comment: the same model exported to glTF, PLY and STL (`model/core/unit_cube`), or the same picture reached through `DtnLoadFile`, `DtnEmbeddedFile` and a path read from the value store (`graph/atomic/load_image`). Declare them by dropping several entry files in the test folder (file-based kinds - the source is named after the extension), or with a braced list in `graph_tests!` (see *Adding a Graph Test*).
 
 The sharing is structural: a source cannot declare a reference of its own, and there is no per-source tolerance. A source that legitimately can't match is not a source of that test - it belongs to a sibling test whose subject is narrowed to what it *can* express, so the format keeps its coverage. `unit_cube` and `unit_cube_material` are that ladder: PLY and STL carry no material, so the colored cube is a separate test, with OBJ and glTF as its sources.
 
@@ -116,7 +116,7 @@ What that rule is *not* is licence to edit an input until it agrees. OBJ sits ou
 
 Two consequences worth knowing:
 
-- **Every key a variant overrides must exist in every source** (an unmatched key is a hard error). A source that ignored one would render two variants identically while they are compared against two different references. A variable a *single* source declares privately is fine - just keep it out of `config.json5`, the way `load_image`'s `test_from_variable` does.
+- **Every input a variant names must exist in every source** (a name the root has no input or role of is a hard error). A source that ignored one would render two variants identically while they are compared against two different references. A value a *single* source reads privately is fine - just keep it out of the root's inputs and out of `config.json5`, the way `load_image`'s `test_from_stored_value` does.
 - **In the write modes only the first source writes** the shared reference; the others are immediately compared against what it wrote, so `--update-refs` reports a disagreement between sources rather than silently keeping whichever ran last. A frame `--create-refs` skips because it already has a usable reference is skipped for *every* source, so no source is ever compared against a reference the run did not itself write.
 
 Output lines and `tmp/` files name the source (`model/core/unit_cube-obj`) so a failure says which one broke; references never do.
@@ -189,26 +189,24 @@ shader - e.g. `LoadImage`, `ResizeImage`, video / audio / NDI nodes.
    the reference PNG.
 5. Commit the `.rs` file and the reference PNG.
 
-### Parametrizing with variant variables
+### Parametrizing with the root's inputs
 
 For tests that need to exercise many combinations of the same graph (e.g.
-resize placements), declare the parameters as stored values in the build
-function and let a JSON5 config override them per variant. The graph is built
-**once** and reused for every variant; each variant differs only by the
-overrides written into its simulation's values (so the build function takes no
-arguments - see `atomic/resize_image/mod.rs`). A `DtnStoredRead` node carries
-the declaration of the value it reads, so declaring and reading is one call;
-`codegen` collects the declarations onto the unit's `Function`, and a
-simulation seeds its value store from `module.stored_reads()`.
+resize placements), declare the parameters as inputs of the test's root graph,
+each with its default, and let a JSON5 config give them per variant. The graph
+is built **once** and reused for every variant; each variant differs only by
+the arguments the driver gives its root (so the build function takes no
+arguments - see `atomic/resize_image/mod.rs`). An input's metadata is its
+default, what the driver gives when a variant names none, and how its JSON
+reads (an enum by label or by value).
 
 ```rust
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
-    let placement = graph.add_node(test_stored_read::<DtyResizePlacement>(
+    let placement = graph.add_parameter_with_metadata::<DtyResizePlacement>(
         "placement",
-        "placement",
-        ResizePlacement::Fit.into(),
-    ));
+        ValueWithMetadata::from(ResizePlacement::Fit).into_parts().1,
+    );
     // …wire `placement` into the node under test…
     Ok(Box::new(graph))
 }
@@ -217,8 +215,8 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 ```json5
 // config.json5 - inside the test's folder, beside its mod.rs
 [
-    { name: "fit",     variables: { placement: "Fit"     } },
-    { name: "stretch", variables: { placement: "Stretch" } },
+    { name: "fit",     inputs: { placement: "Fit"     } },
+    { name: "stretch", inputs: { placement: "Stretch" } },
 ]
 ```
 
@@ -235,16 +233,15 @@ variants:
 [
     {
         name: "high-res",
-        width: 256,
-        height: 192,
-        frames: [0, 10, 50],
-        variables: {
+        inputs: {
+            render_size: [256, 192],
             speed: 2.5,
             color: [1.0, 0.0, 0.0, 1.0],
             enabled: true,
         },
+        clock: { start_time: 2.5, frames: [0, 10, 50] },
     },
-    { frames: [0] },
+    { clock: { frames: [0] } },
 ]
 ```
 
@@ -253,18 +250,27 @@ All fields are optional:
 - `name`: descriptive variant name used in the reference image filename (see
   *Reference Image Naming* below). Without it the runner falls back to
   `variant{idx}`.
-- `width`/`height`: render resolution (default: 128x96). Rejected on a text test,
-  which renders nothing (see *What a test produces*).
-- `frames`: which frames to capture and compare (default: `[0]`).
-- `variables`: overrides written into the simulation's values before rendering.
-  For ISF tests, the key is an input's slot id (its `NAME`, normalized) or its
-  *display* name - its `LABEL` when it declares one, else its `NAME` (so an
-  input named `intensity` with `"LABEL": "Intensity"` is overridden as
-  `intensity` or `Intensity`). For graph tests, the
-  build function reads them at build time (see *Parametrizing* above). A key
-  matching no variable is a hard error, and it has to match in *every* source
-  (see *Sources*).
-- `inputs`: what the test driver gives the scene for the roles it reads, by the role's slot id. Today `current_date: [year, month, day, seconds since midnight]` (default: 2026-01-15 at noon, so no render depends on the machine's clock); the render size is `width`/`height`. The clock is not an input: frame `n` runs at `n / 60` s, frame 0 at 0 (`test_clock`).
+- `inputs`: the arguments the driver gives the test's root, each by its slot id
+  (`test_inputs.rs`). What a variant leaves out, the driver fills.
+  - **The root's own inputs**: an ISF's inputs, by slot id (its `NAME`,
+    normalized: `inputImage` is `input_image`), the camera of a model test
+    (`orbit`, `target`, ...), a graph test's parameters (see *Parametrizing*
+    above). Left out, an input takes its default.
+  - **The inherited roles the root reads**: `render_size: [width, height]`
+    (default 128x96; rejected on a text test, which renders nothing, see *What
+    a test produces*), `current_date: [year, month, day, seconds since
+    midnight]` (default 2026-01-15 at noon, so no render depends on the
+    machine's clock), even `current_time` (in seconds), which then holds on
+    every frame. Left out, a role follows the `clock`, or the driver's fixed
+    values.
+
+  A name the root has no input or role of is a hard error, and it has to match
+  in *every* source (see *Sources*).
+- `clock`: how the driver runs time, which is no input: `start_time` (the time
+  of frame 0, in seconds, default 0), `timestep` (how far each frame moves it,
+  in seconds, default 1/60), and `frames`, which frames to capture and compare
+  (default `[0]`). Frame `n` runs at `start_time + n * timestep`, its
+  `frame_delta` 0 on frame 0 and a timestep after, its `frame_index` `n`.
 - `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
@@ -277,9 +283,10 @@ All fields are optional:
   it; a count that differs fails the frame, naming the op kinds that counted.
   `--print-counters` prints what every frame counted (each variant then runs on
   an empty store). When to declare one: `guidelines/testing.md`.
-- `soak`: makes the frames before each of `frames` a soak - `every` frames, a
-  cycle begins, setting the next of its `variables` and of its `sizes`
-  (`{ width, height }`), and restarting the simulation with `restart: true` - and
+- `soak`: makes the frames before each of `clock.frames` a soak - `every` frames, a
+  cycle begins, giving the next of its `inputs` (over the variant's own, with no
+  `render_size`) and of its `sizes` (`{ width, height }`), and restarting the
+  simulation with `restart: true` - and
   fails when anything the runtime holds (its GPU objects and their bytes, its
   cache store's entries and bytes) peaks higher in the soak's second half than
   in its first. A soak runs on an empty cache store.
@@ -315,7 +322,7 @@ Reference files mirror the tests' own layout:
   reports the un-moved ones as orphans rather than failing silently.
 - `-{variant_id}` is the variant's `name` (if set) or `variant{idx}` (if not), and is
   OMITTED when the test has exactly one variant AND that variant is unnamed.
-- `-frame{n}` is OMITTED when the variant's `frames` is `[0]` (the implicit
+- `-frame{n}` is OMITTED when the variant's `clock.frames` is `[0]` (the implicit
   single-frame default).
 
 Whether a test is a file or a folder makes no difference here: a folder named

@@ -9,14 +9,15 @@
 //! becoming three different "correct" pictures.
 
 use crate::Result;
-use crate::apply_variable_overrides::test_stored_read;
 use crate::graph_tests::horizontal_pattern;
 use crate::graph_tests::load_horizontal_pattern;
 use compiler::data_graph::*;
 use compiler::image::DtnLoadImage;
 use compiler::ir::*;
 use runtime::operations::prelude::*;
+use runtime::{NodeId, SceneId, ValueKey};
 use slots::prelude::*;
+use slots::{SlotId, SlotPath};
 use std::sync::Arc;
 
 /// `DtnLoadImage` fed by a constant path, output straight to the graph.
@@ -48,20 +49,25 @@ pub fn test_embedded_file() -> Result<Box<dyn ErasedDataNode>> {
     Ok(Box::new(graph))
 }
 
-/// `DtnLoadImage` with its `path` pin driven by a *variable* rather than a
-/// constant, so the path is resolved through the value store at execute time.
-/// The variable is this source's own wiring, not a test parameter, so no variant
-/// overrides it - which is exactly why the other two sources can ignore it.
-pub fn test_from_variable() -> Result<Box<dyn ErasedDataNode>> {
+/// `DtnLoadImage` with its `path` pin reading an entry of the value store
+/// rather than a constant, as an unwired input of a UiNode does, so the path is
+/// resolved through the store at execute time. It is this source's own
+/// wiring, not an input of the root, so no variant gives it - which is exactly
+/// why the other two sources can ignore it.
+pub fn test_from_stored_value() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
 
-    let path = graph.add_node(test_stored_read::<DtyPath>(
-        "image_path",
-        "image path",
-        ValueWithMetadata::Path(
-            PathValue::new(horizontal_pattern()),
-            PathMetadata::default(),
-        ),
+    // The UiNode is made up: no graph scene places it.
+    let key = ValueKey::UnwiredNodeInput {
+        scene: SceneId::from_raw(0),
+        node: NodeId::new(0, 0),
+        slot: SlotPath::of_slot(SlotId::new("path")?),
+    };
+    let path = graph.add_node(DtnStoredRead::<DtyPath>::new(
+        key,
+        "image path".to_owned(),
+        Value::Path(PathValue::new(horizontal_pattern())),
+        ValueMetadata::Path(PathMetadata::default()),
     ));
 
     let load_image = {

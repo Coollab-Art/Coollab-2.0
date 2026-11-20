@@ -48,14 +48,12 @@
   
 - [ ] Also we need the Event variable type (cf ISF spec) to represent the press of a MIDI button for one frame (both Up and Down events, each true for one frame, and also a Pressed boolean true for the whole duration of the press)
   
-- `macro_rules! for_each_variable_variant!` for the 11-variant × 5-conversion mapping table in `variables/src/variable.rs`. Worth doing once a new variant is added, so the cost of adding one becomes visible. Must preserve the "explicit-variant in `match`" property (one macro arm per variant, no `_`). NB: an earlier attempt to combine `hash_data` and `write_var_data_ubo_bytes` through a shared byte-chunk visitor leaked the GPU UBO representation (`Bool`/`Event` as `u32`, `Time` as `f32` seconds) into the cache hash key - reverted. Lesson: a macro that emits each variant's mapping independently is fine, but a runtime helper that "produces bytes for both hashing and UBO upload" conflates two concerns that shouldn't share encoding.
 
 ## Followups from [83-Node Parameters as Variables](../../post-mortems/83-Node%20Parameters%20as%20Variables.md)
 
 - The "type as metadata" idea (line above: a Float whose type is Slider/Angle/Hue) was tried for file paths - a `String` with `kind: FreeText | FilePath` - and abandoned: a path has behavior (canonicalize + memoize) a bare string can't justify, so `Path` became its own `Variable` variant with canonicalization memoized on a `PathData` newtype. So `String` stays plain free-text. The general type-as-metadata question (Float -> Slider/Angle/Hue) is still open and unconfirmed - paths just turned out to want a real type, not a tag.
 - Render size is deliberately NOT a Variable - it's a per-`render()`-call ambient parameter, kept out of the [[Blackboard]] (which is for persistent global state). In the [[IrGraph and OpList]] it becomes a producer-node/pin, not a variable.
 - "Every parameter controllable by a Variable" is the north star; the generic mechanism (pins plugged into any node) lives in [[IrGraph and OpList]]. `Source<T> = Constant | Variable` is the shipped down-payment.
-- The `for_each_variable_variant!` macro (above) is now overdue: `String` and `Path` were both added this session by hand-editing every match arm. The cost of adding a variant is now very visible.
 
 ## Followups from [86-Enum Value Model](../../post-mortems/86-Enum%20Value%20Model.md)
 
@@ -63,13 +61,12 @@
 
 ## Followups from [133-ISF Inputs as Boundary Ports](../../post-mortems/133-ISF%20Inputs%20as%20Boundary%20Ports.md)
 
-- ISF value inputs are pins of the scene's signature, on the `DtnCall` placing it; variables are created only by the caller (`plug_unwired_value_inputs_with_variables`, used by `ui_graph` and the test harness). Open idea: the test harness could skip variables entirely by forwarding those pins up to the root graph and passing values as arguments to the entry `Function` (see [[Roadmap Dev]]) - needs cross-layer pin-name collision handling and an arguments parameter on `Runtime::step`/`render`, which pull the entry function with none today (`LoadedModule::step_entry`).
 - Variable ID collision: see [[Node Identity]].
 
 ## Followups from [138-Variable Declarations on Nodes](../../post-mortems/138-Variable%20Declarations%20on%20Nodes.md)
 
-- A declaration now rides on the `DtnVariable` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `DtnMatchOption` case) declares variables like any other, and `variables_per_subgraph` is gone - each scene's variables are on its own `Function`.
-- Consequence worth knowing: a variable is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnVariable` node nobody consumes contributes nothing.
+- A declaration now rides on the `DtnStoredRead` node that reads it, and `codegen` collects it onto that compilation unit's `Function`. So a gated unit ([[Image Switcher (Launchpad Node)]] scene, [[Feedback]] fallback, `DtnMatchOption` case) declares its stored reads like any other - each scene's on its own `Function`.
+- Consequence worth knowing: a value is declared *because something reads it*. Sources materialize on reference during codegen, so a `DtnStoredRead` node nobody consumes contributes nothing.
 - Id collisions are the remaining hole, now shared by variables and state ids alike - moved to [[Node Identity]], which is where the fix belongs. Flagged there as a release blocker.
 
 ## Followups from [162-Value Widths and Shader Types](../../post-mortems/162-Value%20Widths%20and%20Shader%20Types.md)

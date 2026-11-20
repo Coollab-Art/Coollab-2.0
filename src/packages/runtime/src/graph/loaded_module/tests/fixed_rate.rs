@@ -59,12 +59,12 @@ fn step_and_render_frame(
     frame: u64,
     frame_delta: Duration,
 ) {
-    let clock = Clock::of_fixed_step(frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
+    let clock = Clock::of_fixed_step(0, frame, frame_delta, 1.0 / frame_delta.as_secs_f64());
     let at_size = roles_at(size());
-    let roles = |role: &InheritedRole| match role {
+    let roles = roles_only(|role: &InheritedRole| match role {
         InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
-        role => at_size(role),
-    };
+        role => at_size(EntryParameter::Role(role)),
+    });
     runtime
         .step::<Await>(simulation, &roles, None)
         .unwrap()

@@ -2,7 +2,7 @@
 [
   {
     "ssim": 0.96, // 0.970 on lavapipe, 0.972 on Metal
-    "variables": {
+    "inputs": {
       "target": [0, -0.09, 0], // [x, y, z]
       "orbit": [1.1, 0, 90] // [radius, theta_degrees, phi_degrees]
     }

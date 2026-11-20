@@ -4,7 +4,7 @@
     inputs: {
       current_date: [1997, 9, 15, 34320],
     },
-    frames: [0, 1], // The date the driver gives holds on every frame
+    clock: { frames: [0, 1] }, // The date the driver gives holds on every frame
   },
   {
     name: "10_03_2026_08_49_38",

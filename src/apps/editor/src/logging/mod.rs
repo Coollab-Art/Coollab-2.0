@@ -285,7 +285,6 @@ const OUR_TARGETS: &[&str] = &[
     "tasks",
     "utils",
     "slots",
-    "variables",
 ];
 
 #[cfg(not(target_arch = "wasm32"))]

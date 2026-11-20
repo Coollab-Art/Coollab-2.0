@@ -1,6 +1,6 @@
 [
   {
-    frames: [0, 10],
+    clock: { frames: [0, 10] },
     // ISF samples level 0 only: no pass of its ten makes a mip chain.
     counters: {
       "0": { MipmapGenerations: 0 },

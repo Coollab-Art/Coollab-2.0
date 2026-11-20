@@ -3,7 +3,7 @@
 // The `doubleSided: true` property in `model.gltf` disables backface culling, making the inside visible.
 [
   {
-    "variables": {
+    "inputs": {
       "orbit": [0.1, 30, 60] // [radius, theta_degrees, phi_degrees]
     }
   }
