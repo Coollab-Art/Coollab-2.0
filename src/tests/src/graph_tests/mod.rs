@@ -48,33 +48,36 @@ pub fn tests() -> Result<Vec<TestDef>> {
     all.extend(switcher::tests());
     all.extend(table::tests());
     all.extend(text::tests());
-    verify_all_files_registered(&all)?;
+    verify_all_files_registered(&all, "graph_tests")?;
     Ok(all)
 }
 
-/// Errors if a `.rs` file under `graph_tests/` isn't registered as a test -
-/// the convention is that every non-`mod.rs` file there is a graph test, and an
-/// unregistered one (missing from its `graph_tests!` list) never runs.
-fn verify_all_files_registered(tests: &[TestDef]) -> Result<()> {
+/// Errors if a `.rs` file under `src/<kind_folder>/` isn't registered as a
+/// test - the convention is that every non-`mod.rs` file there is a test
+/// built in Rust (a graph test, a Coollab-format test), and an unregistered
+/// one (missing from its `graph_tests!` list) never runs.
+pub(crate) fn verify_all_files_registered(tests: &[TestDef], kind_folder: &str) -> Result<()> {
     let registered: std::collections::HashSet<&str> =
         tests.iter().map(|test| test.name.as_str()).collect();
-    let unregistered: Vec<String> = all_source_file_stems()
+    let unregistered: Vec<String> = all_source_file_stems(kind_folder)
         .into_iter()
         .filter(|stem| !registered.contains(stem.as_str()))
         .collect();
     if !unregistered.is_empty() {
         return Err(user_error!(
-            "graph test file(s) on disk are not registered and will never run: {}.\n  Add each to the `graph_tests!(...)` list in its folder's mod.rs.",
+            "test file(s) on disk under `{kind_folder}` are not registered and will never run: {}.\n  Add each to the `graph_tests!(...)` (or `coollab_tests!(...)`) list in its folder's mod.rs.",
             unregistered.join(", ")
         ));
     }
     Ok(())
 }
 
-/// Declare every graph test under a group in one go. Each listed `$module` is a
-/// `.rs` file beside the invoking `mod.rs` - or a folder holding a `mod.rs`, once
-/// the test needs a second file - expected to expose a builder with the fixed
-/// signature `pub fn test() -> Result<Box<dyn ErasedDataNode>>`. Each test's
+/// Declare every graph test under a group in one go - or every Coollab-format
+/// test, through `coollab_tests!`, the kind told from the module path. Each
+/// listed `$module` is a `.rs` file beside the invoking `mod.rs` - or a folder
+/// holding a `mod.rs`, once the test needs a second file - expected to expose a
+/// builder with the fixed signature `pub fn test() -> Result<Box<dyn
+/// ErasedDataNode>>` (`Result<Project>` for a Coollab-format test). Each test's
 /// `name`/`group` is derived from the compile-time module path, which is the same
 /// either way. A folder-form test's `config.json5` is loaded as its variants
 /// (the same layout every other kind uses, see `test_discovery`); variants vary
@@ -148,17 +151,23 @@ macro_rules! graph_tests_sources {
 /// `graph_tests::atomic::load_image`, this gives `name = "load_image"` and
 /// `group = "atomic"` - the source layout is the single source of truth for
 /// test identity, no per-test duplication. The crate name and the kind module
-/// (`graph_tests`) are dropped, leaving an in-kind group symmetric with
-/// ISF's so `--group failing` matches both kinds uniformly.
+/// (`graph_tests`, `coollab_tests`, which gives the kind) are dropped, leaving
+/// an in-kind group symmetric with ISF's so `--group failing` matches every
+/// kind uniformly.
 pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
     let mut segments: Vec<&str> = module_path.split("::").collect();
     let name = segments.pop().unwrap_or(module_path).to_owned();
     if !segments.is_empty() {
         segments.remove(0); // drop the crate name (e.g. "tests")
     }
-    if !segments.is_empty() {
-        segments.remove(0); // drop the kind module (e.g. "graph_tests")
-    }
+    let kind = match segments.first().copied() {
+        Some("coollab_tests") => Kind::Coollab,
+        Some("graph_tests") => Kind::Graph,
+        other => {
+            panic!("a test built in Rust is in `graph_tests` or `coollab_tests`, not {other:?}")
+        }
+    };
+    segments.remove(0); // drop the kind module
     let group = segments.join("/");
 
     // A test with variants has two files, so it is a folder holding `mod.rs` and
@@ -172,7 +181,7 @@ pub fn test_def(module_path: &'static str, sources: Vec<Source>) -> TestDef {
     TestDef {
         name,
         group,
-        kind: Kind::Graph,
+        kind,
         sources,
         variants,
     }
@@ -242,12 +251,16 @@ pub(crate) fn one_invocation_per_pixel(
     pass.set_invocation_count_y(size.height);
 }
 
-/// Every non-`mod.rs` file stem under `graph_tests/`. `tests()` compares this
-/// against the registered tests to catch a test file that was never added to an
-/// `graph_tests!` list.
-fn all_source_file_stems() -> Vec<String> {
+/// Every non-`mod.rs` file stem under `src/<kind_folder>/`. `tests()` compares
+/// this against the registered tests to catch a test file that was never added
+/// to an `graph_tests!` list.
+fn all_source_file_stems(kind_folder: &str) -> Vec<String> {
     let mut stems = Vec::new();
-    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src/graph_tests")];
+    let mut dirs = vec![
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join(kind_folder),
+    ];
     while let Some(dir) = dirs.pop() {
         let entries = std::fs::read_dir(&dir)
             .unwrap_or_else(|e| panic!("Failed to read {}: {e}", dir.display()));

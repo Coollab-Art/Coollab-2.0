@@ -4,10 +4,10 @@ use crate::Result;
 use crate::test_inputs::read_image_size;
 use crate::test_kind::Kind;
 use compiler::data_graph::ErasedDataNode;
-use runtime::{Clock, Counter};
+use runtime::{AuthoredTables, Clock, Counter, ValueKey};
 use serde::Deserialize;
 use slots::InheritedRole;
-use slots::prelude::TimePointValue;
+use slots::prelude::{TimePointValue, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -23,6 +23,11 @@ pub enum TestOutput {
     Image,
     /// A string the graph formatted itself, compared against a `.txt` exactly.
     Text,
+    /// A Table, or one column of one, written as a CSV, each cell as a
+    /// table authored in an app holds it, and compared against a `.csv`
+    /// exactly: what a scene of the table operations gives, which no graph
+    /// can format into a string, and which is read best as a table.
+    Table,
 }
 
 impl TestOutput {
@@ -30,13 +35,18 @@ impl TestOutput {
         match self {
             TestOutput::Image => "png",
             TestOutput::Text => "txt",
+            TestOutput::Table => "csv",
         }
     }
 
-    /// Both extensions a reference file can have, for the bookkeeping that has to
-    /// accept either (see `reference_files`).
-    pub fn every_extension() -> [&'static str; 2] {
-        [TestOutput::Image.extension(), TestOutput::Text.extension()]
+    /// Every extension a reference file can have, for the bookkeeping that has
+    /// to accept any (see `reference_files`).
+    pub fn every_extension() -> [&'static str; 3] {
+        [
+            TestOutput::Image.extension(),
+            TestOutput::Text.extension(),
+            TestOutput::Table.extension(),
+        ]
     }
 }
 
@@ -82,30 +92,64 @@ pub struct Source {
     /// a test that has only one, so those read exactly as they did before sources
     /// existed.
     pub name: Option<String>,
-    /// The test's root node, built exactly once - hence `FnOnce`, which is what
-    /// makes the runner take its `TestDef`s by value (`158-Test Sources.md`). Its
-    /// signature is the test's signature: the runner compiles it as one
-    /// compilation unit, exactly like a gated container body.
-    pub build_node: Box<dyn FnOnce() -> Result<Box<dyn ErasedDataNode>>>,
+    /// The test's root, built exactly once - hence `FnOnce`, which is what
+    /// makes the runner take its `TestDef`s by value (`158-Test Sources.md`).
+    pub build_root: Box<dyn FnOnce() -> Result<Root>>,
 }
 
 impl Source {
     /// The only source of a test, so it needs no name to be told apart.
-    pub fn only(build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static) -> Self {
+    pub fn only<R: IntoRoot>(build: impl FnOnce() -> Result<R> + 'static) -> Self {
         Self {
             name: None,
-            build_node: Box::new(build_node),
+            build_root: Box::new(move || build()?.into_root()),
         }
     }
 
-    pub fn named(
+    pub fn named<R: IntoRoot>(
         name: impl Into<String>,
-        build_node: impl FnOnce() -> Result<Box<dyn ErasedDataNode>> + 'static,
+        build: impl FnOnce() -> Result<R> + 'static,
     ) -> Self {
         Self {
             name: Some(name.into()),
-            build_node: Box::new(build_node),
+            build_root: Box::new(move || build()?.into_root()),
         }
+    }
+}
+
+/// What a test's builder returns, made into its root: a graph test's node,
+/// a Coollab-format test's project (`coollab_tests::Project`).
+pub trait IntoRoot {
+    fn into_root(self) -> Result<Root>;
+}
+
+/// What a source builds: the test's root node, whose signature is the
+/// test's signature - the runner compiles it as one compilation unit,
+/// exactly like a gated container body - and what the app writes into each
+/// simulation of it.
+pub struct Root {
+    pub node: Box<dyn ErasedDataNode>,
+    pub authored: Authored,
+}
+
+/// What an app writes into a simulation it instantiates, as the editor
+/// does from its document: the values set on the inputs no wire feeds
+/// (a placed scene's pins, a Value UiNode's value, an Input UiNode's
+/// default), and the cells of the tables authored in it. Written before
+/// the first frame, which applies them.
+#[derive(Clone, Default)]
+pub struct Authored {
+    pub values: Vec<(ValueKey, Value)>,
+    pub tables: AuthoredTables,
+}
+
+/// A root taking all it reads as its inputs, as a graph test's does.
+impl IntoRoot for Box<dyn ErasedDataNode> {
+    fn into_root(self) -> Result<Root> {
+        Ok(Root {
+            node: self,
+            authored: Authored::default(),
+        })
     }
 }
 

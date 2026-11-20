@@ -52,7 +52,7 @@ Apps live in `src/apps/`:
 - `player` - **planned**. Optimized runtime that renders project files; should be compilable to run in a webpage.
 - `launcher` - **planned**. Lets users select their Coollab version and manage their projects.
 
-**Licensing**: the apps, `coollab-formats` and `coollab-scenes` are GPL-3.0-or-later, every other crate is BSL-1.0 (`LICENSE` at the root has the split, each `Cargo.toml` its `license`). Every crate is `publish = false` until it's actually released on crates.io.
+**Licensing**: the apps, the `tests` app, `coollab-formats` and `coollab-scenes` are GPL-3.0-or-later, every other crate is BSL-1.0 (`LICENSE` at the root has the split, each `Cargo.toml` its `license`). Every crate is `publish = false` until it's actually released on crates.io.
 
 Shared code lives in `src/packages/`. One of them, `egui-noodle` (the node-graph canvas), is a generic crate that knows nothing about Coollab, meant to be published on its own one day. Read its `AGENTS.md` before working in it.
 

@@ -16,6 +16,8 @@ pub enum Kind {
     Model,
     #[strum(serialize = "graph")]
     Graph,
+    #[strum(serialize = "coollab")]
+    Coollab,
 }
 
 impl Kind {
@@ -25,6 +27,7 @@ impl Kind {
             Kind::Shadertoy => crate::shadertoy_tests::tests(),
             Kind::Model => crate::model_tests::tests(),
             Kind::Graph => crate::graph_tests::tests(),
+            Kind::Coollab => crate::coollab_tests::tests(),
         }
     }
 

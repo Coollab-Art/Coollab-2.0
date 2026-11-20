@@ -40,14 +40,15 @@ fn expected_refs(def: &TestDef) -> impl Iterator<Item = (usize, u32)> + '_ {
 
 /// Whether a reference can be read back, which is not the same as it existing -
 /// the two disagree on a truncated or corrupt file. An *empty* `.txt` is a
-/// legitimate snapshot, so emptiness stays usable. Must accept exactly what the
-/// comparison accepts, or the two deadlock; `158-Test Sources.md` says why.
+/// legitimate snapshot, so emptiness stays usable, and so does a `.csv`'s. Must
+/// accept exactly what the comparison accepts, or the two deadlock;
+/// `158-Test Sources.md` says why.
 pub fn reference_is_usable(path: &Path, output: TestOutput) -> bool {
     match output {
         // Header only - enough to tell a damaged PNG from a decodable one, without
         // paying a full decode for every reference of every test.
         TestOutput::Image => image::image_dimensions(path).is_ok(),
-        TestOutput::Text => std::fs::read_to_string(path).is_ok(),
+        TestOutput::Text | TestOutput::Table => std::fs::read_to_string(path).is_ok(),
     }
 }
 
@@ -64,7 +65,7 @@ pub fn remove_stale_references(test: &TestDef, reference_dir: &Path) {
 }
 
 /// Deletes the reference this test would have written under its *other* output
-/// kind, so a test that switches from an image to a string (or back) doesn't
+/// kinds, so a test that switches from an image to a string (or back) doesn't
 /// leave the old file behind for orphan detection to trip over later. Called
 /// when writing a reference, which is the first moment the kind is known.
 pub fn remove_reference_of_other_kind(

@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "tests"
-license = "BSL-1.0"
+license = "GPL-3.0-or-later"
 publish = false
 
 # `cargo bench -p tests -- <flags>` passes its flags to every target it benches:
@@ -29,11 +29,16 @@ dhat = {workspace = true, optional = true}
 benchmark = {path = "../packages/benchmark"}
 machine-info = {path = "../packages/machine-info"}
 compiler = {path = "../packages/compiler"}
+# With the built-in scenes only tests place (`test-support`): a predicate, a
+# function applied per row.
+coollab-formats = {path = "../packages/scene-formats/coollab", features = ["test-support"]}
+coollab-scenes = {path = "../packages/coollab-scenes"}
 glsl-utils = {path = "../packages/glsl-utils"}
 isf = {path = "../packages/scene-formats/isf"}
 runtime = {path = "../packages/runtime"}
 scene-format = {path = "../packages/scene-format"}
 shadertoy = {path = "../packages/scene-formats/shadertoy"}
+table = {path = "../packages/scene-formats/table"}
 tasks = {path = "../packages/tasks"}
 utils = {path = "../packages/utils"}
 slots = {path = "../packages/slots"}

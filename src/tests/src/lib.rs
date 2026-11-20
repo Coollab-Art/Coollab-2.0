@@ -1,8 +1,10 @@
 //! Snapshot-test runner for the compiler+runtime stack, and its benchmark.
 //! Discovers tests per kind (data files for ISF / Shadertoy / models, sharing
-//! the layout `test_discovery` enforces; Rust builders for `graph_tests`),
-//! renders them headlessly and compares the output against a reference image
-//! via SSIM. Run via `cargo run -p tests` from `src/`
+//! the layout `test_discovery` enforces; Rust builders for `graph_tests`, and
+//! for `coollab_tests`, a project of Coollab's own formats built as the
+//! editor's preview builds it), renders them headlessly and compares the
+//! output against a reference: an image via SSIM, a text or a Table's CSV
+//! exactly. Run via `cargo run -p tests` from `src/`
 //! ([`run_snapshot_suite`]); `cargo bench -p tests` times every test instead
 //! ([`run_benchmark`]). Filter with `--test Name` or `--group dir`;
 //! see `--help` for the full flag list. Design rationale in
@@ -21,6 +23,7 @@
 mod all_tests_to_run;
 mod benchmarking;
 mod compare_images;
+mod coollab_tests;
 mod fs;
 mod graph_dump;
 mod graph_tests;

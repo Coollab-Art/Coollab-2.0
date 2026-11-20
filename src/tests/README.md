@@ -1,6 +1,6 @@
 # Snapshot Tests
 
-Renders ISF shaders, Shadertoy shaders, 3D models and Rust-defined data graphs, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text and compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
+Renders ISF shaders, Shadertoy shaders, 3D models, Rust-defined data graphs and projects of Coollab's own formats, then compares the output against committed references to catch regressions. Usually that output is an image compared by SSIM; a graph that produces a string instead is snapshotted as text, and one producing a Table as a CSV, both compared exactly, which is how nodes that draw nothing get covered (see *What a Test Produces*).
 
 For the development workflow this enables (build a feature here first, then integrate it into the editor) and the rules a test should follow, see [guidelines/testing.md](../../guidelines/testing.md).
 
@@ -94,6 +94,7 @@ A folder may hold **several entry files**, differing only by extension. Those ar
 | isf       | `shader.fs` (+ `shader.vs` for a custom vertex shader) |
 | shadertoy | `shader.frag`                                          |
 | graph     | `mod.rs`                                               |
+| coollab   | `mod.rs`, beside the ISFs and CSVs its scenes read     |
 | model     | `model.gltf` / `model.glb` / `model.<ext>`             |
 | *all*     | `config.json5` for the variants                        |
 
@@ -224,6 +225,33 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 This mirrors the ISF model where one shader has multiple variants via
 JSON5. Each entry produces its own reference image.
 
+## Adding a Coollab-format Test
+
+A Coollab-format test exercises one of Coollab's own scene formats - the node
+graph (`graph/`), the built-in scenes (`built_in/`), the table (`table/`) - the
+way a user's project runs it: its builder returns a `coollab_tests::Project`,
+which the kind builds as the editor's preview does (`build_preview_graph`).
+
+1. Create `src/coollab_tests/<group>/<test_name>/mod.rs` exposing
+   `pub fn test() -> Result<Project>`, or `test_<source>` builders for several
+   sources (`table/words` reads one Table authored and from a CSV). A
+   `Project` is:
+   - `graph`, the graph scene shown, as a `UiGraph`, the form the editor
+     flattens its document into;
+   - `shown`, the UiNode the preview shows: an Output, or any other, as
+     `preview.show_node` does - the only way to show a Table;
+   - `scenes`, what the UiNodes run, each from the source a project copies:
+     an ISF or a CSV beside the test, read with `FormatSource::read`; a built-in
+     scene by its id (with the ones only tests place, `test.*`); an
+     `AuthoredTable`'s `source`; another `GraphScene`;
+   - `authored`, what the editor writes into the simulation from its
+     document: the values set on pins left unwired and on Value and Input
+     UiNodes (by their `ValueKey`), the cells of authored tables. A value no
+     compiled read declares is an error.
+2. Add `<test_name>` to the `coollab_tests!(...)` list in the group's `mod.rs`.
+3. `cargo run -p tests -- --create-refs --test <test_name>`, then judge the
+   reference and commit it with the folder.
+
 ## Custom Test Configuration (`config.json5`)
 
 Any kind's test can carry a `config.json5` inside its folder (a test with
@@ -258,8 +286,8 @@ All fields are optional:
     (`orbit`, `target`, ...), a graph test's parameters (see *Parametrizing*
     above). Left out, an input takes its default.
   - **The inherited roles the root reads**: `render_size: [width, height]`
-    (default 128x96; rejected on a text test, which renders nothing, see *What
-    a test produces*), `current_date: [year, month, day, seconds since
+    (default 128x96; rejected on a text or table test, which renders nothing,
+    see *What a test produces*), `current_date: [year, month, day, seconds since
     midnight]` (default 2026-01-15 at noon, so no render depends on the
     machine's clock), even `current_time` (in seconds), which then holds on
     every frame. Left out, a role follows the `clock`, or the driver's fixed
@@ -275,7 +303,7 @@ All fields are optional:
 - `ssim`: minimum SSIM score for this variant to pass (default: 0.98). Loosen it
   for a variant whose render legitimately drifts across platforms in a way SSIM
   over-penalizes while staying imperceptible (e.g. `multi_pass_gaussian_blur`).
-  Rejected on a text test, which is compared exactly.
+  Rejected on a text or table test, which is compared exactly.
 - `counters`: what the runtime must count while it makes a frame (its readback
   left out), by frame: `{ "5": { OpsExecuted: 0 } }`. The names are
   `runtime::Counter`'s variants (`counters.rs`), and a counter left out is not
@@ -296,26 +324,34 @@ All fields are optional:
 
 ## What a Test Produces
 
-A test's graph outputs **exactly one Image or exactly one String**, and which one
-decides everything downstream. The runner reads it off the root node's output pin
-*before* expanding or compiling, so no test declares it:
+A test's graph outputs **exactly one Image, one String or one Table**, and which
+one decides everything downstream. The runner reads it off the root node's output
+pin *before* expanding or compiling, so no test declares it:
 
 | Output | Reference | Compared | Render size |
 |---|---|---|---|
 | `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
 | `String` | `.txt` | exact equality | none - reading the render size is an error |
+| `Table`, or one column | `.csv` | exact equality | none, as for a String |
 
 A string test is how a node that draws nothing gets covered. Its graph formats
 its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
 `DtnTextTemplate` assembles several with `{name}` placeholders. See
 `graph_tests/text/` and `graph_tests/math/`.
 
-Any other output shape is an error naming both allowed ones.
+A table test is how the table operations get covered: no graph can format a
+Table into a string, so the runner writes it as a CSV (`run_tests/table_csv.rs`),
+a column per member headed by its id - or a lone column headed by the root's
+output name, `output` - each cell spelled as a table authored in an app holds
+it: a number as Rust prints it, a vector's components separated by spaces. See
+`coollab_tests/built_in/`.
+
+Any other output shape is an error naming the three allowed ones.
 
 ## Reference File Naming
 
 Reference files mirror the tests' own layout:
-`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].{png,txt}`, where:
+`refs/{kind}/{group}/{test_name}[-{variant_id}][-frame{n}].{png,txt,csv}`, where:
 
 - `{kind}` is the `Kind`'s `#[strum(serialize = "...")]` string and `{group}`
   the test's group folder, so renaming either - or moving a test between
@@ -338,6 +374,7 @@ Examples:
 - `refs/isf/generator/weird_worms-frame021.png` - single unnamed variant, multi-frame.
 - `refs/isf/atomic/bool-variant0.png`, `refs/isf/atomic/bool-variant1.png` - multi-variant unnamed.
 - `refs/graph/math/math_expression-half.txt` - a text snapshot; only the extension differs.
+- `refs/coollab/built_in/sort.csv` - a table snapshot.
 
 Output lines print the same path form, minus the extension:
 `isf/generator/weird_worms-frame021` - plus `-{source}` after the test name when
@@ -345,9 +382,9 @@ the test has several, since the reference can't say which one produced the
 frame. `tmp/` is deliberately **flat** for easy browsing, so its files fold the
 kind and group into the name instead - up front, so the directory sorts by kind
 and group:
-`{kind}-{group}-{test_name}[-{source}][-{variant_id}][-frame{n}][-new|-reference].{png,txt}`.
+`{kind}-{group}-{test_name}[-{source}][-{variant_id}][-frame{n}][-new|-reference].{png,txt,csv}`.
 
-Every `.png` and `.txt` under `refs/` must be one some test asks for. A file that
+Every `.png`, `.txt` and `.csv` under `refs/` must be one some test asks for. A file that
 isn't - left behind by a renamed or deleted test, group or variant - is an
 **error** that stops the run, listing the offenders:
 

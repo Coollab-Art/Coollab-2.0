@@ -4,7 +4,7 @@
 
 *Status: implemented.*
 
-The repo had no license at all. The metainfo for Linux packages needs one, and so does anything published. The business model shaped the choice: each update goes to patrons a month before it is distributed publicly and its code is pushed to the public repo. The apps (`src/apps/*`) and `compiler-frontend` are now GPL-3.0-or-later, every other crate is BSL-1.0, and every crate is `publish = false` until it is actually released. `LICENSE` at the root has the split.
+The repo had no license at all. The metainfo for Linux packages needs one, and so does anything published. The business model shaped the choice: each update goes to patrons a month before it is distributed publicly and its code is pushed to the public repo. The apps (`src/apps/*`) and `compiler-frontend` are now GPL-3.0-or-later, every other crate is BSL-1.0, and every crate is `publish = false` until it is actually released. `LICENSE` at the root has the split. *(The `tests` app joined the GPL side in `268-Coollab-Format Snapshot Tests.md`, so it can snapshot Coollab's own formats.)*
 
 ## Alternatives considered
 

@@ -6,16 +6,16 @@ use super::produced::{
     save_preview, save_reference,
 };
 use super::soak::{Soaked, run_soak};
-use super::source::{ReferenceRole, SourceRun};
+use super::source::{CompiledSource, ReferenceRole, SourceRun};
 use crate::compare_images::DEFAULT_SSIM;
 use crate::reference_files::reference_is_usable;
-use crate::test_definition::{TestOutput, Variant};
+use crate::test_definition::{Authored, TestOutput, Variant};
 use crate::test_inputs::TestInputs;
 use crate::{PreviewSize, RunMode};
 use crate::{Result, describe_error};
 use indicatif::ProgressBar;
 use runtime::operations::prelude::Module;
-use runtime::{Counter, CounterSnapshot, Runtime, Simulation};
+use runtime::{Counter, CounterSnapshot, Origin, Runtime, Simulation};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
@@ -36,12 +36,18 @@ pub(super) fn run_single_variant(
 ) -> Vec<TestResult> {
     let SourceRun {
         test,
-        module,
-        signature,
+        compiled,
+        authored,
         name: source,
         role,
-        output,
     } = *source_run;
+    let CompiledSource {
+        module,
+        output,
+        table_header,
+        signature,
+    } = compiled;
+    let output = *output;
 
     let variant = &test.variants[variant_index];
     let mut results = Vec::new();
@@ -74,7 +80,7 @@ pub(super) fn run_single_variant(
     }
     // Each variant instantiates its own simulation, so no state - a feedback
     // ring, a switcher's scene - carries over from the variant before.
-    let mut simulation = match instantiate(runtime, module) {
+    let mut simulation = match instantiate(runtime, module, authored) {
         Ok(simulation) => simulation,
         Err(error) => {
             results.push(failed(None, describe_error(&error)));
@@ -124,9 +130,9 @@ pub(super) fn run_single_variant(
             continue;
         }
 
-        // Only an image test has a render size. A text one has none at all, and a
-        // node that reaches for it is an error rather than something handed a
-        // made-up value.
+        // Only an image test has a render size. A text or table one has none
+        // at all, and a node that reaches for it is an error rather than
+        // something handed a made-up value.
         let render_size = match output {
             TestOutput::Image => match render_size(config, variant, &read_path) {
                 Ok(render_size) => Some(render_size),
@@ -135,7 +141,7 @@ pub(super) fn run_single_variant(
                     continue;
                 }
             },
-            TestOutput::Text => None,
+            TestOutput::Text | TestOutput::Table => None,
         };
 
         let inputs = match TestInputs::resolve(
@@ -178,6 +184,7 @@ pub(super) fn run_single_variant(
             runtime,
             &mut simulation,
             &inputs,
+            (output, table_header),
             &mut current_frame,
             target_frame,
             config.capture,
@@ -212,7 +219,9 @@ pub(super) fn run_single_variant(
                     Produced::Image { rendered_size, .. } => PreviewOutcome::Image {
                         rendered_size: *rendered_size,
                     },
-                    Produced::Text(text) => PreviewOutcome::Text(inline_text(text)),
+                    Produced::Text(text) | Produced::Table(text) => {
+                        PreviewOutcome::Text(inline_text(text))
+                    }
                 })
             }
         };
@@ -328,10 +337,23 @@ fn render_size(
     })
 }
 
-/// A simulation of `module`: each variant runs its own, so no state - a
-/// feedback ring, a switcher's scene - carries over from the variant before.
-pub(crate) fn instantiate(runtime: &Runtime, module: &Arc<Module>) -> Result<Simulation> {
-    runtime
+/// A simulation of `module`, `authored` written into it: each variant runs
+/// its own, so no state - a feedback ring, a switcher's scene - carries over
+/// from the variant before.
+pub(crate) fn instantiate(
+    runtime: &Runtime,
+    module: &Arc<Module>,
+    authored: &Authored,
+) -> Result<Simulation> {
+    let mut simulation = runtime
         .instantiate(module.clone())
-        .context("Failed to instantiate")
+        .context("Failed to instantiate")?;
+    *simulation.tables_mut() = authored.tables.clone();
+    for (key, value) in &authored.values {
+        simulation
+            .values_mut()
+            .set(key.clone(), value.clone(), Origin::Document)
+            .with_context(|| format!("writing the value {key}"))?;
+    }
+    Ok(simulation)
 }

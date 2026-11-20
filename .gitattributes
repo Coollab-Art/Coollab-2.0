@@ -26,6 +26,8 @@
 # Config / data
 *.json  text eol=lf
 *.json5 text eol=lf
+# A table snapshot's reference too, compared byte for byte.
+*.csv   text eol=lf
 *.yml   text eol=lf
 *.yaml  text eol=lf
 

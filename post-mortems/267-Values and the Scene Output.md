@@ -4,6 +4,8 @@
 
 Building a scene needed values the user can set inside it and a preview of what it outputs. A Value UiNode now holds a local value that stays live, an Input UiNode a value the placing graph sets, and Time, Date and Render Size Inputs read the inherited inputs; the preview shows the scene's Output instead of the last UiNode selected.
 
+*(Since `268-Coollab-Format Snapshot Tests.md`, snapshot tests cover them, shown as the preview shows them: a Value's value and an Input's default read through the value store, a placed graph's Time Input following the placing graph's clock (`coollab_tests/graph/`).)*
+
 ## Alternatives considered
 
 **A Value is live, vs a constant the compiler folds.** A folded constant is the cheapest to run, but every edit of it recompiles and nothing outside the graph could ever drive it. A Value is read through ~~a blackboard variable (`ValueDeclaration::variable`)~~ an entry of the simulation's value store (`own_ui_node_value_key`, step 7 of the slots plan), the way an unwired pin's value already is, so MIDI or OSC can drive it once steps 7 and 8 exist. Folding stays a separate concept: only a slot declared `compile_time` may be folded, and a "bake this value" option may come later. Its menu name is its type ("Number"), not "Constant".

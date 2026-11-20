@@ -6,10 +6,11 @@ use crate::Result;
 use crate::RunMode;
 use crate::graph_dump::dump_graph;
 use crate::reference_files::remove_stale_references;
-use crate::test_definition::{Source, TestDef, TestOutput};
+use crate::test_definition::{Authored, Source, TestDef, TestOutput};
 use crate::test_inputs::RootSignature;
 use compiler::compile_root;
 use compiler::data_graph::ErasedDataNode;
+use compiler::pin::OutputPinSpec;
 use indicatif::ProgressBar;
 use runtime::operations::prelude::{DataType, Module};
 use std::collections::HashSet;
@@ -119,13 +120,13 @@ fn run_single_source(
     // variant; variants differ only by the arguments the driver gives its
     // root. The phases are run separately so `--graph` can
     // dump the pre-expansion DataGraph before compilation proceeds.
-    let data_node = match (source.build_node)() {
-        Ok(data_node) => data_node,
+    let root = match (source.build_root)() {
+        Ok(root) => root,
         Err(message) => return fail_early(describe(&message)),
     };
 
     if let Some(depth) = config.graph_dump {
-        let dump_str = dump_graph(&*data_node, depth, config.graph_ignore);
+        let dump_str = dump_graph(&*root.node, depth, config.graph_ignore);
         if !dump_str.is_empty() {
             // tmp is flat, so the file uses the flat spelling, not `label`'s path one.
             let file_name = format!("{}.mermaid", test.tmp_label(source_name.as_deref()));
@@ -142,19 +143,17 @@ fn run_single_source(
         }
     }
 
-    let (module, output, signature) = match compile_source(&machine.tasks, test, data_node, &label)
-    {
+    let compiled = match compile_source(&machine.tasks, test, root.node, &label) {
         Ok(compiled) => compiled,
         Err(message) => return fail_early(describe(&message)),
     };
 
     let source_run = SourceRun {
         test,
-        module: &module,
-        signature: &signature,
+        compiled: &compiled,
+        authored: &root.authored,
         name: source_name.as_deref(),
         role,
-        output,
     };
 
     let mut results = Vec::new();
@@ -174,18 +173,29 @@ fn run_single_source(
 }
 
 /// One compiled source, mid-run: the things that stay fixed while it works
-/// through the test's variants. `module` is what it compiled to, `name` what tells
-/// it apart in the output, `role` whether it may write the shared reference,
-/// `output` what it produces and therefore how it is compared - all resolved once
-/// by `run_single_source` and read, never rebuilt, per variant.
+/// through the test's variants. `compiled` is what it compiled to, `name` what
+/// tells it apart in the output, `role` whether it may write the shared
+/// reference - all resolved once by `run_single_source` and read, never
+/// rebuilt, per variant.
 pub(super) struct SourceRun<'a> {
     pub(super) test: &'a TestDef,
-    pub(super) module: &'a Arc<Module>,
-    /// What its root takes, which a variant's `inputs` name.
-    pub(super) signature: &'a RootSignature,
+    pub(super) compiled: &'a CompiledSource,
+    /// What is written into each simulation of it.
+    pub(super) authored: &'a Authored,
     pub(super) name: Option<&'a str>,
     pub(super) role: ReferenceRole<'a>,
-    pub(super) output: TestOutput,
+}
+
+/// A source's root, compiled, and what is known of it before it runs.
+pub(crate) struct CompiledSource {
+    pub(crate) module: Arc<Module>,
+    /// What it produces, and therefore how it is compared.
+    pub(crate) output: TestOutput,
+    /// The CSV header of a Table output: its members' ids, or the name of
+    /// the one column it is. Empty for another output.
+    pub(crate) table_header: Vec<String>,
+    /// What its root takes, which a variant's `inputs` name.
+    pub(crate) signature: RootSignature,
 }
 
 /// Compiles a source's built node, after checking what it outputs suits the
@@ -197,41 +207,63 @@ pub(crate) fn compile_source(
     test: &TestDef,
     data_node: Box<dyn ErasedDataNode>,
     label: &str,
-) -> Result<(Arc<Module>, TestOutput, RootSignature)> {
-    let output = test_output(data_node.as_ref())?;
+) -> Result<CompiledSource> {
+    let (output, table_header) = test_output(data_node.as_ref())?;
     verify_variants_suit_the_output(test, output)?;
     let signature = RootSignature::of_root(data_node.as_ref())?;
     let module = tasks.run_and_wait(format!("Compile {label}"), |task| async move {
         Ok(compile_root(data_node, &task).await?.0)
     })?;
     let signature = signature.reading_roles_of(&module);
-    Ok((Arc::new(module), output, signature))
+    Ok(CompiledSource {
+        module: Arc::new(module),
+        output,
+        table_header,
+        signature,
+    })
 }
 
 /// What a test's graph produces, from the data type of its root node's output
-/// pin. Read before expanding, so nothing is compiled to find out.
-fn test_output(node: &dyn ErasedDataNode) -> Result<TestOutput> {
-    let data_types: Vec<DataType> = node
-        .output_pin_specs()
-        .iter()
-        .map(|spec| spec.data_type.clone())
-        .collect();
-    match data_types.as_slice() {
-        [image] if image.plugs_into(&DataType::IMAGE) => Ok(TestOutput::Image),
-        [DataType::TEXT] => Ok(TestOutput::Text),
+/// pin, and the CSV header of a Table. Read before expanding, so nothing is
+/// compiled to find out.
+fn test_output(node: &dyn ErasedDataNode) -> Result<(TestOutput, Vec<String>)> {
+    let specs = node.output_pin_specs();
+    let data_types: Vec<DataType> = specs.iter().map(|spec| spec.data_type.clone()).collect();
+    match (data_types.as_slice(), specs.as_slice()) {
+        ([image], _) if image.plugs_into(&DataType::IMAGE) => Ok((TestOutput::Image, Vec::new())),
+        ([DataType::TEXT], _) => Ok((TestOutput::Text, Vec::new())),
+        (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
         _ => Err(user_error!(
-            "a test's graph must output exactly one Image (snapshotted as a .png) or one String \
-         (snapshotted as a .txt); this one outputs {data_types:?}. To snapshot a value that \
-         is neither, format it into text with a conversion node such as DtnFloatToText."
+            "a test's graph must output exactly one Image (snapshotted as a .png), one String \
+         (snapshotted as a .txt) or one Table or column (snapshotted as a .csv); this one \
+         outputs {data_types:?}. To snapshot a value that is none of them, format it into \
+         text with a conversion node such as DtnFloatToText."
         )),
     }
 }
 
-/// A text test has no render size and no SSIM tolerance, so a variant declaring
-/// one is a config error rather than something to ignore.
+/// The CSV header of `output` when it is a Table, its members' ids, or a
+/// column, its name; `None` otherwise.
+fn table_header(output: &OutputPinSpec) -> Option<Vec<String>> {
+    let slot_type = output.data_type.as_slot()?;
+    if let Some(table) = slot_type.as_table() {
+        return Some(
+            table
+                .members()
+                .iter()
+                .map(|member| member.id.to_string())
+                .collect(),
+        );
+    }
+    slot_type.column_type().map(|_| vec![output.name.clone()])
+}
+
+/// A text or table test has no render size and no SSIM tolerance, so a
+/// variant declaring one is a config error rather than something to ignore.
 fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result<()> {
-    if output != TestOutput::Text {
-        return Ok(());
+    match output {
+        TestOutput::Image => return Ok(()),
+        TestOutput::Text | TestOutput::Table => {}
     }
     for (variant_index, variant) in test.variants.iter().enumerate() {
         let declared = variant.image_only_keys_declared();
@@ -240,7 +272,7 @@ fn verify_variants_suit_the_output(test: &TestDef, output: TestOutput) -> Result
         }
         return Err(user_error!(
             "variant '{}' declares {} - which only mean something for a test that renders an \
-         image, and this one outputs text. Remove them from its config.json5.",
+         image, and this one does not. Remove them from its config.json5.",
             test.display_name(None, variant_index, None),
             declared.join(", "),
         ));

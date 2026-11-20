@@ -4,10 +4,12 @@ Applications - GNU General Public License v3.0 or later (see LICENSE-GPL-3.0):
   src/apps/
   src/packages/coollab-scenes/
   src/packages/scene-formats/coollab/
+  src/tests/ (except the two tools below)
 
 Libraries and tooling - Boost Software License 1.0 (see LICENSE-BSL-1.0):
   src/packages/ (except the two above)
-  src/tests/
+  src/tests/isf-reference-compare/
+  src/tests/test-pattern-generator/
   src/xtask/
 
 Each crate's `license` field in its Cargo.toml says which one applies to it.

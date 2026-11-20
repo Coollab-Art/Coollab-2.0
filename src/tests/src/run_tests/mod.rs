@@ -8,11 +8,12 @@ mod outcome;
 mod produced;
 mod soak;
 mod source;
+mod table_csv;
 mod variant;
 
 pub use outcome::TestsSummary;
 pub(crate) use produced::advance;
-pub(crate) use source::compile_source;
+pub(crate) use source::{CompiledSource, compile_source};
 pub(crate) use variant::instantiate;
 
 use crate::RunMode;

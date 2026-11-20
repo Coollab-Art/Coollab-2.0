@@ -1,5 +1,6 @@
 use super::outcome::TestOutcome;
 use super::outcome::describe;
+use super::table_csv::table_csv;
 use crate::compare_images::compare_images;
 use crate::reference_files::remove_reference_of_other_kind;
 use crate::test_definition::TestOutput;
@@ -25,18 +26,21 @@ pub(super) enum Produced {
         rendered_size: ImageSize,
     },
     Text(String),
+    /// A Table, as a CSV.
+    Table(String),
 }
 
 /// Advance the simulation up to `target_frame` (producing and discarding
 /// intermediate frames), then produce the target frame, with what the runtime
 /// counted making it - its readback left out, as from a graphics debugger's
 /// capture of it when `capture`. `inputs`' render size is `Some` exactly
-/// when the test outputs an image; `None` runs the graph for its value
-/// instead.
+/// when the test outputs an image; `None` runs the graph for its values
+/// instead. A Table's CSV is headed by `table_header`.
 pub(super) fn produce_up_to_target_frame(
     runtime: &mut Runtime,
     simulation: &mut Simulation,
     inputs: &TestInputs,
+    (output, table_header): (TestOutput, &[String]),
     current_frame: &mut u32,
     target_frame: u32,
     capture: bool,
@@ -73,19 +77,43 @@ pub(super) fn produce_up_to_target_frame(
                 rendered_size,
             }
         }
-        Frame::Value(value) => {
-            let value = value
-                .context("the graph has no output node, so it produced nothing to snapshot")?;
-            let Value::Text(text) = value else {
-                return Err(user_error!(
-                    "expected the graph to output a String, got {:?} (its output pin said String)",
-                    DataType::of_value(&value)
-                ));
-            };
-            Produced::Text(text.0)
-        }
+        Frame::Values(outputs) => match output {
+            TestOutput::Text => Produced::Text(text_of(outputs)?),
+            TestOutput::Table => Produced::Table(table_csv(table_header, outputs)?),
+            TestOutput::Image => {
+                return Err(internal_error!("an image test was run with no render size"));
+            }
+        },
     };
     Ok((produced, counted))
+}
+
+/// The one String a text test's graph gave.
+fn text_of(outputs: Vec<Data>) -> Result<String> {
+    let output = match <[Data; 1]>::try_from(outputs) {
+        Ok([output]) => output,
+        Err(outputs) if outputs.is_empty() => {
+            return Err(user_error!(
+                "the graph has no output node, so it produced nothing to snapshot"
+            ));
+        }
+        Err(outputs) => {
+            return Err(user_error!(
+                "the graph has {} outputs, but a test compares one",
+                outputs.len()
+            ));
+        }
+    };
+    let Data::Value(value) = output else {
+        return Err(internal_error!("Output node should produce a Value"));
+    };
+    let Value::Text(text) = value else {
+        return Err(user_error!(
+            "expected the graph to output a String, got {:?} (its output pin said String)",
+            DataType::of_value(&value)
+        ));
+    };
+    Ok(text.0)
 }
 
 /// What one frame of the graph gave, still on the GPU for an image.
@@ -94,7 +122,9 @@ pub(crate) enum Frame {
         image: Option<ImageData>,
         rendered_size: ImageSize,
     },
-    Value(Option<Value>),
+    /// Every output of a graph rendering no image: a String's one, a
+    /// Table's columns.
+    Values(Vec<Data>),
 }
 
 /// Steps the simulation on its `frame`th frame, then renders it at `inputs`'
@@ -120,6 +150,9 @@ pub(crate) fn advance(
         .render::<Await>(simulation, &arguments, profiler)
         .and_then(|render| render.into_done())
         .context("Failed to render")?;
+    let Some(render_size) = render_size else {
+        return Ok(Frame::Values(outputs));
+    };
     // A test compares one reference.
     let output = match <[Data; 1]>::try_from(outputs) {
         Ok([output]) => Some(output),
@@ -131,26 +164,17 @@ pub(crate) fn advance(
             ));
         }
     };
-    Ok(match render_size {
-        Some(render_size) => {
-            let image = match output {
-                Some(Data::Image(image)) => {
-                    verify_rendered_at(&image, render_size)?;
-                    Some(image)
-                }
-                Some(_) => return Err(internal_error!("Output node should produce an Image")),
-                None => None,
-            };
-            Frame::Image {
-                image,
-                rendered_size: render_size,
-            }
+    let image = match output {
+        Some(Data::Image(image)) => {
+            verify_rendered_at(&image, render_size)?;
+            Some(image)
         }
-        None => Frame::Value(match output {
-            Some(Data::Value(value)) => Some(value),
-            Some(_) => return Err(internal_error!("Output node should produce a Value")),
-            None => None,
-        }),
+        Some(_) => return Err(internal_error!("Output node should produce an Image")),
+        None => None,
+    };
+    Ok(Frame::Image {
+        image,
+        rendered_size: render_size,
     })
 }
 
@@ -177,22 +201,12 @@ pub(super) fn save_reference(
             format!("Failed to create folders '{}'", reference_folder.display())
         })?;
     }
-    match produced {
-        Produced::Image { cpu_image, .. } => cpu_image.save(reference_path).with_context(|| {
-            format!(
-                "Failed to save reference image '{}'",
-                reference_path.display()
-            )
-        })?,
-        Produced::Text(text) => std::fs::write(reference_path, text).with_context(|| {
-            format!(
-                "Failed to save reference text '{}'",
-                reference_path.display()
-            )
-        })?,
-    }
-    // A test that switched between an image and a string leaves the reference it
-    // used to write; this is the first moment we know which one that is.
+    produced
+        .write_to(reference_path)
+        .context("saving the reference")?;
+    // A test that switched between an image, a string and a table leaves the
+    // reference it used to write; this is the first moment we know which one
+    // that is.
     remove_reference_of_other_kind(reference_path, output, verbose)?;
     if verbose {
         let link = utils::file_link_in_terminal(reference_path);
@@ -225,6 +239,7 @@ impl Produced {
         match self {
             Produced::Image { .. } => TestOutput::Image.extension(),
             Produced::Text(_) => TestOutput::Text.extension(),
+            Produced::Table(_) => TestOutput::Table.extension(),
         }
     }
 
@@ -233,7 +248,7 @@ impl Produced {
             Produced::Image { cpu_image, .. } => cpu_image
                 .save(path)
                 .with_context(|| format!("Failed to save image '{}'", path.display()))?,
-            Produced::Text(text) => std::fs::write(path, text)
+            Produced::Text(text) | Produced::Table(text) => std::fs::write(path, text)
                 .with_context(|| format!("Failed to save text '{}'", path.display()))?,
         }
         Ok(())
@@ -325,12 +340,13 @@ pub(super) fn compare_with_reference(
             }
             format!("SSIM {:.3}", comparison.ssim)
         }
-        Produced::Text(text) => {
+        Produced::Text(text) | Produced::Table(text) => {
             let Ok(reference_text) = std::fs::read_to_string(reference_path) else {
                 return missing_reference(dump_produced(tmp_files_created));
             };
             // Exact: text has no tolerance to spend, and a graph that formats its
-            // own output has already made every rounding choice there is to make.
+            // own output has already made every rounding choice there is to make,
+            // as has the table's cell spelling (`table_csv`).
             if *text == reference_text {
                 return TestOutcome::Passed { ssim: None };
             }

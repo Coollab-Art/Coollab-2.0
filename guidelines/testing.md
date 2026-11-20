@@ -15,6 +15,8 @@ Most of the time you'll write a graph test - a Rust `fn test() -> Result<Box<dyn
 
 Some features aren't one graph, though - they're a whole pile of input files you want to throw at the same code: ISF shaders, 3D models, etc. For those, add a dedicated test *kind*. The file-based kinds today are ISF (`.fs` in `src/isf_tests/`), Shadertoy (`.frag` in `src/shadertoy_tests/`) and models (`model.gltf` & co in `src/model_tests/`).
 
+**A feature of Coollab's own formats - the node graph, a built-in scene, the table format - gets a Coollab-format test** (`src/coollab_tests/`, the README's [Adding a Coollab-format Test](../src/tests/README.md#adding-a-coollab-format-test)): a project's graph scene, the scenes it runs and what the editor writes into its simulation, built as the editor's preview builds it. A graph test of the same feature would skip the lowering of the `UiGraph`, which is where the format lives. Its scenes come from files beside the test read through their format (an ISF, a CSV), as a project's copies do, not from DataNodes built in the test.
+
 Adding a new kind (Lua, Python, ...) is a few small, local steps:
 
 1. Create `src/<kind>_tests/mod.rs` exposing `pub fn tests() -> Result<Vec<TestDef>>`. For a file-based kind, hand `test_discovery::discover_tests` a `KindLayout` and map the results - it does the walk and enforces the layout. `graph_tests` instead hand-registers Rust builders.
@@ -54,6 +56,7 @@ A group is the single folder level between the kind and the test (`atomic`, `ren
 A test whose graph outputs a String is snapshotted as `.txt` and compared exactly ([the README](../src/tests/README.md#what-a-test-produces)). That is how a DataNode with no picture gets end-to-end coverage - `DtnMathExpression`, and later the damping and interpolation DataNodes.
 
 - **The graph formats its own text.** The runner never turns a value into a string on a test's behalf. Feed a float through `DtnFloatToText`, which owns the spelling (`FloatTextFormat::Shortest` or `Decimals(n)`), and assemble several with `DtnTextTemplate`. When a test needs a value type no conversion DataNode covers yet, write that DataNode - it is one a user will want anyway.
+- **A Table is the one exception: the runner writes it as a CSV** (`.csv`), as it encodes an image as a PNG - a Table is what the table operations give, and no DataNode formats one into a string. Its cells are spelled as a table authored in an app holds them, one spelling for every test, so a reference reads as the table the user sees.
 
 ## json parametrization
 
