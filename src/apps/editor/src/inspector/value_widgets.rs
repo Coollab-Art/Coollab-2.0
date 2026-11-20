@@ -1,0 +1,171 @@
+use egui::{Response, RichText, Ui};
+use slots::prelude::*;
+use slots::{ColorSpace, EditingSpec, ValueRange};
+
+/// A widget editing `value` as `spec` says, what it holds once edited, and
+/// whether the gesture ended (a drag released, a click, the picker closed);
+/// `None` for a type no widget edits yet. `id` keys the state a widget
+/// keeps between frames (a dropdown's).
+// TODO(Slots) widgets for the types left (a matrix, a date, a path, a rich
+// text, an image size, an encoding, a time, an event).
+pub(super) fn value_widget(
+    ui: &mut Ui,
+    id: egui::Id,
+    value: &Value,
+    spec: &EditingSpec,
+) -> Option<(Value, bool)> {
+    // No `range` on the drags: a value set outside it is not theirs to
+    // correct (`guidelines/editor.md`).
+    let speed = drag_speed(spec.soft_range_or_fallback(value.kind()));
+    let drag_ended = |response: &Response| response.drag_stopped() || response.lost_focus();
+    let mut edited = value.clone();
+    let released = if let Some(components) = edited.float_components_mut() {
+        drag_ended(&component_drags(ui, components, speed, |component| {
+            spec.snapped(component)
+        }))
+    } else if let Some(components) = edited.integer_components_mut() {
+        drag_ended(&component_drags(ui, components, 0.1, |component| component))
+    } else {
+        match &mut edited {
+            Value::Bool(BoolValue(checked)) => ui.checkbox(checked, "").changed(),
+            Value::Text(TextValue(text)) => drag_ended(&ui.text_edit_singleline(text)),
+            Value::Color(color) | Value::SdrColor(SdrColorValue(color)) => color_picker(ui, color),
+            Value::Enum(selected) => enum_dropdown(ui, id, selected, spec.options()),
+            // A number or a vector of them, edited above, or a type no
+            // widget edits yet.
+            _ => {
+                ui.label(RichText::new("set by a wire only, for now").weak());
+                return None;
+            }
+        }
+    };
+    Some((edited, released))
+}
+
+/// Whether [`value_widget`] edits `value` with drags, which a soft range
+/// spans.
+pub(super) fn is_edited_by_drags(value: &Value) -> bool {
+    value.float_components().is_some() || value.integer_components().is_some()
+}
+
+/// A drag per component, in a row, each snapped to the spec's step: their
+/// responses as one.
+fn component_drags<T: egui::emath::Numeric>(
+    ui: &mut Ui,
+    components: &mut [T],
+    speed: f64,
+    snapped: impl Fn(T) -> T,
+) -> Response {
+    ui.horizontal(|ui| {
+        let mut row: Option<Response> = None;
+        for component in components {
+            let response = ui.add(egui::DragValue::new(component).speed(speed));
+            if response.changed() {
+                *component = snapped(*component);
+            }
+            row = Some(match row {
+                Some(row) => row.union(response),
+                None => response,
+            });
+        }
+        row
+    })
+    .inner
+    .unwrap_or_else(|| ui.label(""))
+}
+
+/// How fast a drag over `range` moves: across it in 200 points.
+fn drag_speed(range: ValueRange) -> f64 {
+    ((range.max.0 - range.min.0).abs() / 200.0).max(0.001)
+}
+
+/// The picker's colour is linear, a colour value sRGB with straight alpha
+/// (`ColorValue::ENCODING`): converted on the way in and out. Whether the
+/// gesture ended ([`color_button_gesture`]).
+// TODO(Color) the picker clamps to [0, 1]: an HDR colour above it comes back
+// clamped once edited.
+fn color_picker(ui: &mut Ui, color: &mut ColorValue) -> bool {
+    let space = ColorSpace::Srgb;
+    let mut linear = [
+        space.channel_to_linear(color.r),
+        space.channel_to_linear(color.g),
+        space.channel_to_linear(color.b),
+        color.a,
+    ];
+    let (response, ended) =
+        color_button_gesture(ui, |ui| ui.color_edit_button_rgba_unmultiplied(&mut linear));
+    if response.changed() {
+        let [r, g, b, a] = linear;
+        *color = ColorValue::new(
+            space.channel_from_linear(r),
+            space.channel_from_linear(g),
+            space.channel_from_linear(b),
+            a,
+        );
+    }
+    ended
+}
+
+/// Shows `button`, one of egui's colour buttons, which edits in a popup and
+/// reports no gesture of its own, and whether the gesture editing through it
+/// ended: a drag released while its popup is open, or its popup closed (a
+/// value typed into the picker's fields).
+pub(super) fn color_button_gesture(
+    ui: &mut Ui,
+    button: impl FnOnce(&mut Ui) -> Response,
+) -> (Response, bool) {
+    // The id the button opens its popup under
+    // (`egui::widgets::color_picker::color_edit_button_hsva`).
+    let popup_id = ui.auto_id_with("popup");
+    let was_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let response = button(ui);
+    let is_open = egui::Popup::is_id_open(ui.ctx(), popup_id);
+    let released = ui.input(|input| input.pointer.primary_released());
+    (response, (was_open && released) || (was_open && !is_open))
+}
+
+/// A dropdown of `options`, keyed by `id`, picking one into `selected`:
+/// whether one was picked.
+fn enum_dropdown(
+    ui: &mut Ui,
+    id: egui::Id,
+    selected: &mut EnumValue,
+    options: &[EnumOption],
+) -> bool {
+    let shown = match (selected.as_str(), selected.as_int()) {
+        (Some(label), _) => label.to_owned(),
+        (None, Some(as_int)) => as_int.to_string(),
+        (None, None) => "(none)".to_owned(),
+    };
+    let mut picked = false;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .show_ui(ui, |ui| {
+            for option in options {
+                // An Enum held by its integer alone (an ISF `long`'s
+                // default) has no label to compare.
+                let is_selected = match selected.as_str() {
+                    Some(label) => label == option.as_string,
+                    None => selected.as_int() == Some(option.as_int),
+                };
+                if ui
+                    .selectable_label(is_selected, &option.as_string)
+                    .clicked()
+                    && !is_selected
+                {
+                    *selected = EnumValue::from_option(option);
+                    picked = true;
+                }
+            }
+        });
+    picked
+}
+
+/// A drag per end of `range`.
+pub(super) fn range_drags(ui: &mut Ui, range: &mut ValueRange, released: &mut bool) {
+    let speed = drag_speed(*range);
+    for end in [&mut range.min.0, &mut range.max.0] {
+        let response = ui.add(egui::DragValue::new(end).speed(speed));
+        *released |= response.drag_stopped() || response.lost_focus();
+    }
+}
