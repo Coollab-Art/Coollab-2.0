@@ -1,6 +1,6 @@
-use super::csv_reading::{csv_components, initial_cell_text, parse_float_cell};
+use super::csv_reading::{csv_components, initial_cell_text, parse_bool_cell, parse_float_cell};
 use crate::prelude::*;
-use slots::IntWidth;
+use slots::{BoolWidth, IntWidth};
 
 /// The cells of one column of a Table parsed so far, stored as its encoding
 /// says: what reading a CSV and reading an authored table share.
@@ -12,6 +12,7 @@ pub(super) enum ParsedCells {
         floats: Vec<f64>,
     },
     Integers(Vec<i64>),
+    Bools(Vec<BoolByte>),
     Texts(TextColumnBuilder),
 }
 
@@ -31,6 +32,7 @@ impl ParsedCells {
                 floats: Vec::new(),
             }),
             Encoding::Integer(IntWidth::I64) => Ok(ParsedCells::Integers(Vec::new())),
+            Encoding::Bool(BoolWidth::Native) => Ok(ParsedCells::Bools(Vec::new())),
             Encoding::Text => Ok(ParsedCells::Texts(TextColumnBuilder::new())),
             encoding => Err(internal_error!(
                 "a Table column stored as {encoding:?}, which `csv_cell_encoding` never gives"
@@ -57,6 +59,10 @@ impl ParsedCells {
                 );
                 Ok(())
             }
+            ParsedCells::Bools(bools) => {
+                bools.push(parse_bool_cell(cell)?.into());
+                Ok(())
+            }
         }
     }
 
@@ -65,10 +71,10 @@ impl ParsedCells {
     pub(super) fn push_components(&mut self, parts: &[&str]) -> Result<()> {
         match self {
             ParsedCells::Floats { encoding, floats } => parse_float_cell(encoding, parts, floats),
-            ParsedCells::Integers(_) => match parts {
+            ParsedCells::Integers(_) | ParsedCells::Bools(_) => match parts {
                 [cell] => self.push(cell),
                 parts => Err(internal_error!(
-                    "a whole number is read from {} parts",
+                    "a whole number or a truth value is read from {} parts",
                     parts.len()
                 )),
             },
@@ -95,6 +101,11 @@ impl ParsedCells {
                 }
             }
             ParsedCells::Integers(integers) => integers.extend(std::iter::repeat_n(0, count)),
+            ParsedCells::Bools(bools) => {
+                let initial = initial_cell_text(&Encoding::Bool(BoolWidth::Native));
+                let initial = BoolByte::from(parse_bool_cell(initial)?);
+                bools.extend(std::iter::repeat_n(initial, count));
+            }
             ParsedCells::Texts(texts) => {
                 for _ in 0..count {
                     texts.push("");
@@ -110,6 +121,7 @@ impl ParsedCells {
                 BufferData::from_cpu_bytes(key, encoding, bytemuck::cast_slice(&floats))?
             }
             ParsedCells::Integers(integers) => BufferData::from_cpu(key, integers),
+            ParsedCells::Bools(bools) => BufferData::from_cpu(key, bools),
             ParsedCells::Texts(texts) => BufferData::from_texts(key, texts.build()),
         })
     }

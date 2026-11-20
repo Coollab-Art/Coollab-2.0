@@ -1,3 +1,4 @@
+mod op_compare_numbers;
 mod op_convert;
 mod op_convert_float_to_int;
 mod op_image_size_from_components;
@@ -5,6 +6,7 @@ mod op_math_expression;
 mod op_orbit_camera;
 mod op_split_image_size;
 
+pub use op_compare_numbers::*;
 pub use op_convert::*;
 pub use op_convert_float_to_int::*;
 pub use op_image_size_from_components::*;

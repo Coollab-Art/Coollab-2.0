@@ -17,7 +17,7 @@ use coollab_formats::built_in_scenes;
 use coollab_scenes::{FormatSource, SceneInLibraryId};
 use egui::Pos2;
 use runtime::Data;
-use slots::prelude::{IntegerValue, Value};
+use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
 use slots::{ElementRole, Role, SlotId, SlotType, TypeKind};
 use std::collections::BTreeSet;
 use utils::AlreadyExists;
@@ -494,15 +494,27 @@ pub(super) fn node_placing(editor: &TestEditor, scene: SceneId) -> NodeId {
 /// answers the table's scene and the UiNode keeping its rows.
 fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
     let table = new_table(editor);
+    let first_rows = placed_on(
+        editor,
+        "table.keep_first_rows",
+        table,
+        Pos2::new(300.0, 0.0),
+    );
+    (table, first_rows)
+}
+
+/// Places the built-in scene `id` at `pos`, the table `table` wired into
+/// its input `table`, and selects it: answers its UiNode.
+fn placed_on(editor: &mut TestEditor, id: &str, table: SceneId, pos: Pos2) -> NodeId {
     let table_node = node_placing(editor, table);
-    let keep_first_rows = built_in_scenes()
+    let scene = built_in_scenes()
         .iter()
-        .find(|scene| scene.id == "table.keep_first_rows")
+        .find(|scene| scene.id == id)
         .unwrap();
-    let first_rows = editor.node(AddNode {
-        placing: SceneInLibraryId::built_in(keep_first_rows).into(),
+    let placed = editor.node(AddNode {
+        placing: SceneInLibraryId::built_in(scene).into(),
         scene: editor.shown_scene(),
-        pos: Pos2::new(300.0, 0.0),
+        pos,
     });
     editor.settle();
     // Placed, it is previewed before anything is wired into it.
@@ -517,16 +529,16 @@ fn first_rows_of_a_new_table(editor: &mut TestEditor) -> (SceneId, NodeId) {
                 node: table_node,
                 output: output_id(table_output.as_str()),
             },
-            to: input(first_rows, "table"),
+            to: input(placed, "table"),
         })
         .unwrap();
     editor
         .run_command(canvas::Select {
-            nodes: [first_rows].into(),
+            nodes: [placed].into(),
         })
         .unwrap();
     editor.settle();
-    (table, first_rows)
+    placed
 }
 
 /// The ids of the columns the pin `path` of `node` shows, on `side`.
@@ -593,6 +605,75 @@ fn a_built_in_scene_keeps_the_first_rows_of_a_table() {
     editor.settle();
     assert_eq!(preview_rows(&mut editor), 2);
     assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// Sort, built in, placed on two tables of other columns: each placement is
+/// bound to its own, its pins showing its columns, and the selected one
+/// sorts by the column its key names, a new key or order read with no
+/// recompile.
+#[test]
+fn sort_is_bound_to_each_table_it_is_placed_on() {
+    let mut editor = TestEditor::new();
+    let place_at = PlaceAt {
+        scene: editor.shown_scene(),
+        at: Pos2::new(0.0, 300.0),
+    };
+    let words = import_csv_placed(
+        &mut editor,
+        "word,weight\nstar,3\nmoon,1\nsun,2\n",
+        Some(place_at),
+    );
+    let points = new_table(&mut editor);
+    let sorts_points = placed_on(&mut editor, "table.sort", points, Pos2::new(300.0, 0.0));
+    let sorts_words = placed_on(&mut editor, "table.sort", words, Pos2::new(300.0, 300.0));
+    assert_eq!(
+        pin_columns(&editor, sorts_points, slots::Side::Output, "sorted"),
+        ["x", "y"]
+    );
+    assert_eq!(
+        pin_columns(&editor, sorts_words, slots::Side::Output, "sorted"),
+        ["word", "weight"]
+    );
+    // Its key names no column yet: the compile says so.
+    while let Some(error) = editor.take_error() {
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
+    let compiles = editor.compiles_ended();
+    let set = |editor: &mut TestEditor, pin: &str, value: Value| {
+        editor
+            .run_command(SetPinValue {
+                node: sorts_words,
+                pin: pin.to_owned(),
+                value: Some(value),
+            })
+            .unwrap();
+        editor.settle();
+    };
+    set(
+        &mut editor,
+        "key",
+        Value::Text(TextValue("weight".to_owned())),
+    );
+    assert_eq!(preview_words(&mut editor), ["moon", "sun", "star"]);
+    set(&mut editor, "descending", Value::Bool(BoolValue(true)));
+    assert_eq!(preview_words(&mut editor), ["star", "sun", "moon"]);
+    set(
+        &mut editor,
+        "key",
+        Value::Text(TextValue("word".to_owned())),
+    );
+    assert_eq!(preview_words(&mut editor), ["sun", "star", "moon"]);
+    assert_eq!(editor.compiles_ended(), compiles);
+}
+
+/// The texts of the first column of the preview's output Table.
+fn preview_words(editor: &mut TestEditor) -> Vec<String> {
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let Some(Data::Buffer(words)) = outputs.first() else {
+        panic!("a Table's column is a buffer, not {outputs:?}");
+    };
+    words.texts().unwrap().iter().map(str::to_owned).collect()
 }
 
 /// A project holding a built-in scene names it by its id: it opens again,

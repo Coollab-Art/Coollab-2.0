@@ -1,10 +1,13 @@
 //! The columns a CSV proposes, all editable once stored. One rule, with no
 //! schema to confirm: ids from the headers, Number where every cell is a
-//! number and Text otherwise, and the headers of a vector's or a colour's
-//! components merged into one column.
+//! number, Bool where every cell is `true` or `false`, and Text otherwise,
+//! and the headers of a vector's or a colour's components merged into one
+//! column.
 
 use crate::ColumnDeclaration;
-use runtime::operations::{CsvRows, csv_cell_encoding, csv_column_ids, parse_float_cell};
+use runtime::operations::{
+    CsvRows, csv_cell_encoding, csv_column_ids, parse_bool_cell, parse_float_cell,
+};
 use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
 use strum::IntoEnumIterator;
 use utils::Result;
@@ -23,11 +26,13 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
     let mut merges = merges_of(&headers, &ids)?;
     let number = Encoding::Number(FloatWidth::F64);
     let mut is_numeric = vec![true; headers.len()];
+    let mut is_bool = vec![true; headers.len()];
     let mut floats = Vec::new();
     while let Some((_, record)) = csv.next_row()? {
-        for (cell, is_numeric) in record.iter().zip(&mut is_numeric) {
+        for ((cell, is_numeric), is_bool) in record.iter().zip(&mut is_numeric).zip(&mut is_bool) {
             floats.clear();
             *is_numeric &= parse_float_cell(&number, &[cell], &mut floats).is_ok();
+            *is_bool &= parse_bool_cell(cell).is_ok();
         }
         merges.retain(|merge| {
             let parts: Vec<&str> = merge
@@ -55,9 +60,11 @@ pub(crate) fn propose_columns(bytes: &[u8]) -> Result<Vec<ColumnDeclaration>> {
             // Declared where its merge's first CSV column is.
             Some(_) => {}
             None => {
-                let kind = match is_numeric.get(position) {
-                    Some(true) => TypeKind::Number,
-                    Some(false) | None => TypeKind::Text,
+                // A CSV of no row is all numbers.
+                let kind = match (is_numeric.get(position), is_bool.get(position)) {
+                    (Some(true), _) => TypeKind::Number,
+                    (_, Some(true)) => TypeKind::Bool,
+                    (Some(false) | None, Some(false) | None) => TypeKind::Text,
                 };
                 columns.push(ColumnDeclaration {
                     role: element_role_named(&id),
@@ -213,6 +220,16 @@ mod tests {
             .map(|column| column.kind)
             .collect();
         assert_eq!(kinds, [TypeKind::Text, TypeKind::Number, TypeKind::Text]);
+    }
+
+    /// What a spreadsheet writes, `TRUE`, reads as a truth value too.
+    #[test]
+    fn a_column_is_a_bool_only_when_every_cell_is_true_or_false() {
+        let kinds: Vec<TypeKind> = columns("shown,mixed\ntrue,true\nFALSE,1\n")
+            .into_iter()
+            .map(|column| column.kind)
+            .collect();
+        assert_eq!(kinds, [TypeKind::Bool, TypeKind::Text]);
     }
 
     #[test]

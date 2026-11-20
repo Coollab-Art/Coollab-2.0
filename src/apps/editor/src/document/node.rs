@@ -12,8 +12,8 @@ use runtime::operations::prelude::DataType;
 use scene_format::CallableScenes;
 use slots::prelude::{Value, ValueMetadata};
 use slots::{
-    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputContent, OutputSlot, Role,
-    Shape, Side, SlotId, SlotPath, SlotType,
+    ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Role, Shape, Side,
+    SlotId, SlotPath, SlotType,
 };
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -350,17 +350,16 @@ impl GraphNode {
         self.inputs_reading_rows.contains(&input)
     }
 
-    /// The output pins to draw and wire, as [`Self::input_pins`]: one the
-    /// same as a bound input of that input's type, and each a column, one
-    /// value per row, while the UiNode is applied to every row.
+    /// The output pins to draw and wire, as [`Self::input_pins`]: one of
+    /// what bound inputs received of the type it is bound to, and each a
+    /// column, one value per row, while the UiNode is applied to every row.
     pub fn output_pins(&self) -> Vec<Pin<OutputId>> {
         let slots = self.scene_outputs().map(|slot| {
             let contract = &slot.contract;
-            let bound = match &contract.content {
-                OutputContent::SameAs(same_as) => self.bound_types.type_of(&same_as.input),
-                OutputContent::Simple(_) | OutputContent::Bundle(_) => None,
-            };
-            let slot_type = bound.cloned().unwrap_or_else(|| contract.slot_type());
+            // Unbound, it shows the type it declares.
+            let slot_type = contract
+                .bound_type(&self.bound_types)
+                .unwrap_or_else(|_| contract.slot_type());
             let slot_type = match slot_type {
                 SlotType::Simple(single)
                     if single.shape() == Shape::Single && !self.inputs_reading_rows.is_empty() =>

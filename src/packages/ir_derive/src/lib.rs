@@ -645,6 +645,10 @@ fn has_data_node_flag(attrs: &[syn::Attribute], flag: &str) -> bool {
         let _ = attr.parse_nested_meta(|meta| {
             if meta.path.is_ident(flag) {
                 found = true;
+            } else if meta.input.peek(syn::Token![=]) {
+                // Another flag's value (`op = OpX`): skip it, or the flags
+                // after it go unread.
+                let _: syn::Expr = meta.value()?.parse()?;
             }
             Ok(())
         });

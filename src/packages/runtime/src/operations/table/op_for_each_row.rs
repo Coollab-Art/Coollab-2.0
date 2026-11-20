@@ -1,8 +1,8 @@
+use super::row_pairing::{TableRows, paired_rows};
 use crate::operations::AuthoredId;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::Value;
-use std::collections::HashMap;
 
 /// Calls `body` once per row of the tables its arguments read rows of - a
 /// UiNode applied to every row of a Table wired into an input taking one
@@ -53,13 +53,6 @@ pub struct RowTable {
     pub element_ids: Option<UntypedInputPin>,
 }
 
-/// The rows of one table: how many, and what tells each apart.
-struct TableRows {
-    count: usize,
-    /// One per row, `None` when the table has no element ids.
-    ids: Option<Vec<Key>>,
-}
-
 impl OpForEachRow {
     /// Not the UiNode placing it, as a call's (`OpCall::config_key`).
     fn config_key(&self) -> Key {
@@ -90,7 +83,12 @@ impl OpForEachRow {
         let tables = (0..self.tables.len())
             .map(|table| self.rows_of(table, ctx))
             .collect::<Result<Vec<_>>>()?;
-        let paired = self.paired(&tables)?;
+        let wired_into: Vec<&str> = self
+            .tables
+            .iter()
+            .map(|table| table.wired_into.as_str())
+            .collect();
+        let paired = paired_rows(&tables, &wired_into)?;
         let columns: Vec<Option<BufferData>> = self
             .arguments
             .iter()
@@ -137,8 +135,8 @@ impl OpForEachRow {
     }
 
     /// The rows of the table at `table`: as many as its first column read,
-    /// each told apart by its element id when it has them. Errs when two
-    /// rows share one.
+    /// each told apart by its element id when it has them
+    /// (`TableRows::read`).
     fn rows_of(&self, table: usize, ctx: &PlanContext<'_>) -> Result<TableRows> {
         let read = self
             .tables
@@ -153,95 +151,12 @@ impl OpForEachRow {
             })
             .with_internal_context(|| format!("no argument reads a row of table {table}"))?;
         let count = buffer(ctx, column.from)?.len();
-        let Some(element_ids) = &read.element_ids else {
-            return Ok(TableRows { count, ids: None });
-        };
-        let element_ids = buffer(ctx, element_ids.from)?;
-        let mut ids = Vec::with_capacity(element_ids.len());
-        let mut seen = HashMap::with_capacity(element_ids.len());
-        for row in 0..element_ids.len() {
-            let id = Key::of(&element_ids.element_value(row)?);
-            if let Some(first) = seen.insert(id, row) {
-                return Err(user_error!(
-                    "rows {first} and {row} of the table wired into '{}' have the same element id",
-                    read.wired_into
-                )
-                .fix("give each row an element id of its own"));
-            }
-            ids.push(id);
-        }
-        Ok(TableRows {
-            count,
-            ids: Some(ids),
-        })
-    }
-
-    /// The rows called, each as its row in every table: the first table's,
-    /// in order, each paired with the row of the same element id in the
-    /// others - one missing from any of them is left out - or, when a table
-    /// has no element ids, with the row at its index, every table then
-    /// counting as many rows.
-    fn paired(&self, tables: &[TableRows]) -> Result<Vec<Vec<usize>>> {
-        let Some(first) = tables.first() else {
-            return Err(internal_error!("a body is called per row of no table"));
-        };
-        let all_ids: Option<Vec<&Vec<Key>>> =
-            tables.iter().map(|table| table.ids.as_ref()).collect();
-        match all_ids {
-            Some(ids) if tables.len() > 1 => {
-                let rows_by_id: Vec<HashMap<Key, usize>> = ids
-                    .iter()
-                    .map(|ids| ids.iter().enumerate().map(|(row, id)| (*id, row)).collect())
-                    .collect();
-                Ok(ids
-                    .first()
-                    .into_iter()
-                    .flat_map(|first_ids| first_ids.iter())
-                    .filter_map(|id| {
-                        rows_by_id
-                            .iter()
-                            .map(|rows| rows.get(id).copied())
-                            .collect()
-                    })
-                    .collect())
-            }
-            Some(_) | None => {
-                if let Some((index, other)) = tables
-                    .iter()
-                    .enumerate()
-                    .find(|(_, table)| table.count != first.count)
-                {
-                    let names = |table: usize| {
-                        self.tables
-                            .get(table)
-                            .map_or("?", |table| table.wired_into.as_str())
-                    };
-                    return Err(user_error!(
-                        "the tables wired into '{}' and '{}' have {} and {} rows, which cannot be paired",
-                        names(0),
-                        names(index),
-                        first.count,
-                        other.count
-                    )
-                    .fix("wire tables of as many rows, or give each an element_id column to pair their rows by"));
-                }
-                Ok((0..first.count)
-                    .map(|row| vec![row; tables.len()])
-                    .collect())
-            }
-        }
-    }
-}
-
-impl TableRows {
-    /// What tells `row` apart from the table's other rows.
-    fn identity(&self, row: usize) -> Result<Key> {
-        match &self.ids {
-            Some(ids) => ids.get(row).copied().with_internal_context(|| {
-                format!("row {row} of a table of {} element ids", ids.len())
-            }),
-            None => Ok(Key::of(&row)),
-        }
+        let element_ids = read
+            .element_ids
+            .as_ref()
+            .map(|element_ids| buffer(ctx, element_ids.from))
+            .transpose()?;
+        TableRows::read(count, element_ids.as_ref(), &read.wired_into)
     }
 }
 

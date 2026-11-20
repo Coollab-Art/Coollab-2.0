@@ -39,11 +39,13 @@
 //!   `DtnSquareRenderSize`). They expand away.
 //! - `renderer_3d` / `text` - composites standing for a whole renderer. They
 //!   expand away too.
-//! - `table` - composites over a Table's columns (`DtnForEachColumn`,
-//!   `DtnKeepFirstRows`), unrolled per column as they expand, each built
+//! - `table` - composites over a Table's columns (`DtnForEachColumn`, and
+//!   the table operations `DtnKeepFirstRows`, `DtnSortRows`, `DtnFilterRows`,
+//!   `DtnAddColumns`), unrolled per column as they expand, each built
 //!   against the Table it is given, whatever its columns, and
 //!   `DtnCallOnEachRow`, a function picked for a function slot called per
-//!   row.
+//!   row. An operation choosing rows chooses them once, as indices, then
+//!   gathers each column at them (`DtnGatherElements`).
 //!
 //! A scene - an ISF, an image file - is not a composite: its format builds
 //! its graph, a `DataGraph`, which compiles to a `Module` of its own, once -

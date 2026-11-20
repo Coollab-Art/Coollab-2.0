@@ -88,10 +88,11 @@ pub struct ColumnDeclaration {
 
 /// The kinds a column can be declared as, each of which a CSV holds
 /// (`csv_cell_encoding`).
-pub const COLUMN_KINDS: [TypeKind; 7] = [
+pub const COLUMN_KINDS: [TypeKind; 8] = [
     TypeKind::Number,
     TypeKind::Integer,
     TypeKind::Text,
+    TypeKind::Bool,
     TypeKind::Vector2,
     TypeKind::Vector3,
     TypeKind::Vector4,

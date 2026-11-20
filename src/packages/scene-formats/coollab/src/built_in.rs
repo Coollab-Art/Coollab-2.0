@@ -1,6 +1,7 @@
 //! Scenes defined in Rust, each a DataNode of `compiler` built against what
-//! its placement binds (Keep the first rows works on any Table; a scene with
-//! a function slot calls the scene picked for it): the
+//! its placement binds (the table operations - Keep the first rows, Sort,
+//! Filter, Add columns - work on any Table; a scene with a function slot,
+//! Filter's predicate, calls the scene picked for it): the
 //! *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
 //! lists. An id this build does not know - a project saved by a newer one -
@@ -8,11 +9,11 @@
 //!
 //! The `test-support` feature adds the scenes tests place, here and in the
 //! editor: a scene calling a function picked for it on each row of a Table,
-//! and the functions to pick.
+//! and the functions to pick, a predicate among them.
 
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
-use compiler::table::DtnKeepFirstRows;
+use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
 use scene_format::SceneFormat;
 use serde::{Deserialize, Serialize};
 use slots::{Bundle, Interface, Role, SlotId, SlotType};
@@ -52,15 +53,57 @@ const KEEP_FIRST_ROWS: BuiltInScene = BuiltInScene {
     data_node: keep_first_rows,
 };
 
+const SORT: BuiltInScene = BuiltInScene {
+    id: "table.sort",
+    label: "Sort",
+    tab: "Table",
+    category: "Rows",
+    interface: DtnSortRows::interface,
+    data_node: |bound| Ok(Box::new(DtnSortRows::new(bound_table(bound, "table")?)?)),
+};
+
+const FILTER: BuiltInScene = BuiltInScene {
+    id: "table.filter",
+    label: "Filter",
+    tab: "Table",
+    category: "Rows",
+    interface: DtnFilterRows::interface,
+    data_node: |bound| {
+        let predicate = bound.function(&SlotId::new("predicate")?)?;
+        Ok(Box::new(DtnFilterRows::new(
+            bound_table(bound, "table")?,
+            predicate,
+        )?))
+    },
+};
+
+const ADD_COLUMNS: BuiltInScene = BuiltInScene {
+    id: "table.add_columns",
+    label: "Add columns",
+    tab: "Table",
+    category: "Columns",
+    interface: DtnAddColumns::interface,
+    data_node: |bound| {
+        Ok(Box::new(DtnAddColumns::new(
+            bound_table(bound, "table")?,
+            bound_table(bound, "added")?,
+        )?))
+    },
+};
+
 #[cfg(not(any(test, feature = "test-support")))]
-const BUILT_IN_SCENES: &[BuiltInScene] = &[KEEP_FIRST_ROWS];
+const BUILT_IN_SCENES: &[BuiltInScene] = &[KEEP_FIRST_ROWS, SORT, FILTER, ADD_COLUMNS];
 
 #[cfg(any(test, feature = "test-support"))]
 const BUILT_IN_SCENES: &[BuiltInScene] = &[
     KEEP_FIRST_ROWS,
+    SORT,
+    FILTER,
+    ADD_COLUMNS,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,
+    test_scenes::X_GREATER_THAN_Y,
 ];
 
 pub fn built_in_scenes() -> &'static [BuiltInScene] {
@@ -144,16 +187,17 @@ impl SceneFormat for BuiltInSource {
 
 /// `DtnKeepFirstRows`, for the Table its input `table` is bound to.
 fn keep_first_rows(bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
-    Ok(Box::new(DtnKeepFirstRows::new(bound_table(bound)?)?))
+    Ok(Box::new(DtnKeepFirstRows::new(bound_table(
+        bound, "table",
+    )?)?))
 }
 
-/// The Table the generic input `table` is bound to.
-fn bound_table(bound: &BoundSlots) -> Result<Bundle> {
-    let table = SlotId::new("table")?;
-    match bound.types.type_of(&table) {
+/// The Table the generic input `input` is bound to.
+fn bound_table(bound: &BoundSlots, input: &str) -> Result<Bundle> {
+    match bound.types.type_of(&SlotId::new(input)?) {
         Some(SlotType::Bundle { bundle, .. }) => Ok(bundle.clone()),
         Some(SlotType::Simple(_)) | None => Err(internal_error!(
-            "`table` is bound to no Table: {:?}",
+            "`{input}` is bound to no Table: {:?}",
             bound.types
         )),
     }
@@ -161,14 +205,16 @@ fn bound_table(bound: &BoundSlots) -> Result<Bundle> {
 
 /// The scenes tests place: Call on each row, its function
 /// picked among those reading a row's members and giving one number, and
-/// two such functions - one fitting a Table of `x`, one not.
+/// two such functions - one fitting a Table of `x`, one not; and a
+/// predicate, reading a row's `x` and `y`, for a Filter to pick.
 #[cfg(any(test, feature = "test-support"))]
 mod test_scenes {
     use super::{BuiltInScene, bound_table};
     use compiler::BoundSlots;
     use compiler::data_graph::ErasedDataNode;
-    use compiler::ir::DtnMathExpression;
+    use compiler::ir::{DtnCompareNumbers, DtnMathExpression};
     use compiler::table::DtnCallOnEachRow;
+    use runtime::operations::Comparison;
     use slots::{
         Accepts, BundleContract, Encoding, FloatWidth, FunctionConstraint, FunctionSlot, InputSlot,
         InputSlotContract, Interface, OutputSlot, OutputSlotContract, Produces, Shape, SimpleType,
@@ -201,6 +247,15 @@ mod test_scenes {
         category: "Functions",
         interface: || doubling_interface("z"),
         data_node: |_| Ok(Box::new(DtnMathExpression::new("{z} * 2.0"))),
+    };
+
+    pub const X_GREATER_THAN_Y: BuiltInScene = BuiltInScene {
+        id: "test.x_greater_than_y",
+        label: "x greater than y",
+        tab: "Test",
+        category: "Functions",
+        interface: x_greater_than_y_interface,
+        data_node: |_| Ok(Box::new(DtnCompareNumbers::new(Comparison::Greater))),
     };
 
     fn number() -> SimpleType {
@@ -237,9 +292,29 @@ mod test_scenes {
     fn on_each_row(bound: &BoundSlots) -> Result<Box<dyn ErasedDataNode>> {
         let function = bound.function(&SlotId::new("function")?)?;
         Ok(Box::new(DtnCallOnEachRow::new(
-            bound_table(bound)?,
+            bound_table(bound, "table")?,
             function,
         )?))
+    }
+
+    /// The numbers `x` and `y` in, whether `x` is the greater out.
+    fn x_greater_than_y_interface() -> Result<Interface> {
+        let number = |id: &str| -> Result<InputSlot> {
+            Ok(InputSlot::new(InputSlotContract::new(
+                SlotId::new(id)?,
+                number(),
+                Accepts::only(Encoding::Number(FloatWidth::F64)),
+            )))
+        };
+        Ok(Interface {
+            inputs: vec![number("x")?, number("y")?],
+            outputs: vec![OutputSlot::new(OutputSlotContract::new(
+                SlotId::new("passes")?,
+                SimpleType::single(TypeKind::Bool),
+                Produces::AtRuntime,
+            ))],
+            functions: Vec::new(),
+        })
     }
 
     /// The number `input` in, twice it out.
@@ -263,11 +338,11 @@ mod test_scenes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use compiler::ir::DtnConstant;
+    use compiler::ir::{DtnConstant, DtnConstantDyn};
     use compiler::table::DtnLoadCsv;
     use runtime::operations::UpdateRate;
     use scene_format::{CallableScene, SceneId};
-    use slots::prelude::{IntegerValue, PathValue};
+    use slots::prelude::{BoolValue, IntegerValue, PathValue, TextValue, Value};
     use slots::{Bundle, Member};
     use std::collections::BTreeSet;
     use tasks::{Config, Tasks};
@@ -288,12 +363,34 @@ mod tests {
         assert!(unknown.interface().is_err());
     }
 
-    /// Placed on a Table loaded from a CSV, a built-in scene compiles for
-    /// the type it is bound to.
+    /// Placed on a Table loaded from a CSV, a built-in table operation
+    /// compiles for the type it is bound to.
     #[test]
-    fn keeping_the_first_rows_of_a_table_compiles() {
-        let source = built_in_scenes()[0].source();
-        let scene = CallableScene::from_source(SceneId::from_raw(1), "first rows", 0, source);
+    fn the_table_operations_compile_placed_on_a_table() {
+        compiles_placed_on_a_table(
+            "table.keep_first_rows",
+            vec![("count", Value::Integer(IntegerValue(2)))],
+        );
+        compiles_placed_on_a_table(
+            "table.sort",
+            vec![
+                ("key", Value::Text(TextValue("x".to_owned()))),
+                ("descending", Value::Bool(BoolValue(true))),
+            ],
+        );
+        compiles_placed_on_a_table("table.add_columns", Vec::new());
+    }
+
+    /// Places the built-in scene `id`, each generic input wired a Table of
+    /// a column `x` loaded from a CSV, and each of `values` into its input,
+    /// and compiles it.
+    fn compiles_placed_on_a_table(id: &str, values: Vec<(&str, Value)>) {
+        let source = built_in_scenes()
+            .iter()
+            .find(|scene| scene.id == id)
+            .unwrap()
+            .source();
+        let scene = CallableScene::from_source(SceneId::from_raw(1), id, 0, source);
         let interface = scene.interface().unwrap().clone();
         let mut graph = DataGraph::new();
         let table = {
@@ -316,12 +413,21 @@ mod tests {
                 .bind(|_| table.data_type().as_slot().cloned())
                 .unwrap(),
         );
-        let (mut call, _) = scene
-            .place("first rows", &bound, UpdateRate::EveryFrame)
-            .unwrap();
-        call.input_pin("table").unwrap().connect(table).unwrap();
-        let count = graph.add_node(DtnConstant::new(IntegerValue(2)));
-        call.input_pin("count").unwrap().connect(count).unwrap();
+        let (mut call, _) = scene.place(id, &bound, UpdateRate::EveryFrame).unwrap();
+        for input in interface
+            .inputs
+            .iter()
+            .filter(|input| input.contract.generic)
+        {
+            call.input_pin(input.contract.id.as_str())
+                .unwrap()
+                .connect(table.clone())
+                .unwrap();
+        }
+        for (input, value) in values {
+            let value = graph.add_node(DtnConstantDyn::new(value));
+            call.input_pin(input).unwrap().connect(value).unwrap();
+        }
         let call = graph.add_node(call);
         graph.set_output(call.output_pin().unwrap());
 

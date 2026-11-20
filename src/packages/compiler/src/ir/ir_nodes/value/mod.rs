@@ -1,3 +1,4 @@
+mod dtn_compare_numbers;
 mod dtn_constant;
 mod dtn_convert;
 mod dtn_convert_float_to_int;
@@ -8,6 +9,7 @@ mod dtn_parameter;
 mod dtn_split_image_size;
 mod dtn_variable;
 
+pub use dtn_compare_numbers::*;
 pub use dtn_constant::*;
 pub use dtn_convert::*;
 pub use dtn_convert_float_to_int::*;

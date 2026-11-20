@@ -72,6 +72,7 @@ pub enum IrNode {
     IndexBuffer(DtnIndexBuffer),
     UniformBuffer(DtnUniformBuffer),
     MathExpression(DtnMathExpression),
+    CompareNumbers(DtnCompareNumbers),
     FloatToText(DtnFloatToText),
     TextTemplate(DtnTextTemplate),
     ParseFont(DtnParseFont),
@@ -82,6 +83,12 @@ pub enum IrNode {
     // Boxed: it holds the Table it outputs, any number of columns.
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
+    GatherElements(DtnGatherElements),
+    // Boxed: it holds the Table it sorts, any number of columns.
+    SortOrder(Box<DtnSortOrder>),
+    IndicesOfTrue(DtnIndicesOfTrue),
+    // Boxed: it holds the Tables it pairs, any number of them.
+    PairRows(Box<DtnPairRows>),
     // Boxed: its pins are a scene's, any number of them, and it holds the
     // Table it outputs.
     ForEachRow(Box<DtnForEachRow>),
@@ -159,6 +166,7 @@ macro_rules! with_node {
             IrNode::IndexBuffer($node) => $body,
             IrNode::UniformBuffer($node) => $body,
             IrNode::MathExpression($node) => $body,
+            IrNode::CompareNumbers($node) => $body,
             IrNode::FloatToText($node) => $body,
             IrNode::TextTemplate($node) => $body,
             IrNode::ParseFont($node) => $body,
@@ -167,6 +175,10 @@ macro_rules! with_node {
             IrNode::ParseCsv($node) => $body,
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
+            IrNode::GatherElements($node) => $body,
+            IrNode::SortOrder($node) => $body,
+            IrNode::IndicesOfTrue($node) => $body,
+            IrNode::PairRows($node) => $body,
             IrNode::ForEachRow($node) => $body,
             IrNode::PlainTextToRichText($node) => $body,
             IrNode::MarkdownToRichText($node) => $body,
@@ -242,6 +254,7 @@ impl IrNode {
             | IrNode::IndexBuffer(_)
             | IrNode::UniformBuffer(_)
             | IrNode::MathExpression(_)
+            | IrNode::CompareNumbers(_)
             | IrNode::FloatToText(_)
             | IrNode::TextTemplate(_)
             | IrNode::ParseFont(_)
@@ -250,6 +263,10 @@ impl IrNode {
             | IrNode::ParseCsv(_)
             | IrNode::ReadTable(_)
             | IrNode::KeepFirstElements(_)
+            | IrNode::GatherElements(_)
+            | IrNode::SortOrder(_)
+            | IrNode::IndicesOfTrue(_)
+            | IrNode::PairRows(_)
             | IrNode::PlainTextToRichText(_)
             | IrNode::MarkdownToRichText(_)
             | IrNode::AnimateTextFall(_)

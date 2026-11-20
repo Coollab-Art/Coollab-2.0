@@ -212,6 +212,27 @@ mod tests {
         assert_eq!(words, ["star", "42", ""]);
     }
 
+    /// `true` or `false` in any case, read back as truth values one row at a
+    /// time; another cell is the user's to fix.
+    #[test]
+    fn a_bool_column_holds_true_or_false() {
+        let csv = "shown\ntrue\nFALSE\n";
+        let columns = parse(csv, &[column("shown", TypeKind::Bool)]).unwrap();
+        let shown: Vec<bool> = columns[0]
+            .elements::<BoolByte>()
+            .unwrap()
+            .iter()
+            .map(|shown| shown.get())
+            .collect();
+        assert_eq!(shown, [true, false]);
+        assert_eq!(
+            columns[0].element_value(0).unwrap(),
+            slots::prelude::Value::Bool(slots::prelude::BoolValue(true))
+        );
+        let error = parse("shown\nyes\n", &[column("shown", TypeKind::Bool)]).unwrap_err();
+        assert_eq!(error.kind(), utils::ErrorKind::User);
+    }
+
     /// Whatever the components' order in the file, or how their headers
     /// spell them.
     #[test]

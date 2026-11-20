@@ -908,6 +908,55 @@ impl Bundle {
     pub fn has_shared_extent(&self) -> bool {
         self.shared_extent
     }
+
+    /// This Table with the members of the Table `added` beside its own: each
+    /// replacing its member of the same id, where it is, the others after
+    /// them, in order. A user error when either is no Table, or the two
+    /// give two members one archetype part.
+    pub fn with_columns_of(&self, added: &Bundle) -> Result<Bundle> {
+        if !self.shared_extent || !added.shared_extent {
+            return Err(user_error!(
+                "columns are added to a Table, from a Table: a Bundle whose members share no length is neither"
+            ));
+        }
+        let replacing = |member: &Member| {
+            added
+                .members
+                .iter()
+                .find(|replacing| replacing.id == member.id)
+                .unwrap_or(member)
+                .clone()
+        };
+        let kept = self.members.iter().map(replacing);
+        let beside = added
+            .members
+            .iter()
+            .filter(|member| !self.members.iter().any(|own| own.id == member.id))
+            .cloned();
+        Bundle::new(kept.chain(beside).collect(), true)
+    }
+}
+
+impl SlotType {
+    /// [`Bundle::with_columns_of`], of two Tables. A user error when either
+    /// is no Table.
+    pub fn with_columns_of(&self, added: &SlotType) -> Result<SlotType> {
+        match (self, added) {
+            (
+                SlotType::Bundle {
+                    bundle,
+                    optional: false,
+                },
+                SlotType::Bundle {
+                    bundle: added,
+                    optional: false,
+                },
+            ) => Ok(SlotType::bundle(bundle.with_columns_of(added)?)),
+            _ => Err(user_error!(
+                "the columns of a {added} are added to a {self}, but only a Table has columns"
+            )),
+        }
+    }
 }
 
 impl TypeKind {

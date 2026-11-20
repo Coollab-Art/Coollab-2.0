@@ -1,5 +1,5 @@
 use crate::prelude::*;
-use slots::{IntWidth, SimpleType, SlotId, TypeKind};
+use slots::{BoolWidth, IntWidth, SimpleType, SlotId, TypeKind};
 use std::ops::RangeInclusive;
 
 /// How a parsed cell of a Table's column of type `column` is stored, its
@@ -10,6 +10,7 @@ pub fn csv_cell_encoding(column: &SimpleType) -> Result<Encoding> {
         TypeKind::Number => Encoding::Number(FloatWidth::F64),
         TypeKind::Integer => Encoding::Integer(IntWidth::I64),
         TypeKind::Text => Encoding::Text,
+        TypeKind::Bool => Encoding::Bool(BoolWidth::Native),
         TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
         TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
         TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
@@ -66,9 +67,11 @@ pub fn csv_column_ids(id: &SlotId, encoding: &Encoding) -> Result<Vec<SlotId>> {
 }
 
 /// What a cell stored as `encoding` that nobody wrote holds, as text: 0
-/// for each number but a colour's alpha, 1, and no text otherwise.
+/// for each number but a colour's alpha, 1, false for a truth value, and no
+/// text otherwise.
 pub fn initial_cell_text(encoding: &Encoding) -> &'static str {
     match encoding {
+        Encoding::Bool(_) => bool_cell_text(false),
         Encoding::Number(_) | Encoding::Integer(_) => "0",
         Encoding::Vector2(_) => "0 0",
         Encoding::Vector3(_) => "0 0 0",
@@ -126,6 +129,29 @@ pub fn parse_float_cell(encoding: &Encoding, parts: &[&str], floats: &mut Vec<f6
         }
     }
     Ok(())
+}
+
+/// A cell holding a truth value: `true` or `false`, in any case - what a
+/// spreadsheet writes as `TRUE`. A user error on any other text.
+pub fn parse_bool_cell(cell: &str) -> Result<bool> {
+    let cell = cell.trim();
+    if cell.eq_ignore_ascii_case("true") {
+        Ok(true)
+    } else if cell.eq_ignore_ascii_case("false") {
+        Ok(false)
+    } else {
+        Err(user_error!("`{cell}` is neither true nor false")
+            .fix("write true or false in that cell"))
+    }
+}
+
+/// How a cell holding `value` is written, which [`parse_bool_cell`] reads
+/// back.
+pub fn bool_cell_text(value: bool) -> &'static str {
+    match value {
+        true => "true",
+        false => "false",
+    }
 }
 
 /// How many floats a cell stored as `encoding` holds, and the range each is
@@ -216,6 +242,18 @@ mod tests {
             rows.push(row.iter().map(str::to_owned).collect());
         }
         Ok(rows)
+    }
+
+    /// What a spreadsheet writes reads too; what is written reads back.
+    #[test]
+    fn a_truth_value_is_true_or_false_in_any_case() {
+        assert!(parse_bool_cell(" TRUE ").unwrap());
+        assert!(!parse_bool_cell("False").unwrap());
+        assert!(parse_bool_cell("1").is_err());
+        assert!(parse_bool_cell("").is_err());
+        for value in [true, false] {
+            assert_eq!(parse_bool_cell(bool_cell_text(value)).unwrap(), value);
+        }
     }
 
     #[test]

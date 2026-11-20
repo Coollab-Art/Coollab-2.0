@@ -35,7 +35,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
 }
 
 /// `CSV` parsed into a Table, and the Bundle it is.
-pub(super) fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundle)> {
+fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundle)> {
     let column = |id: &str, kind| -> Result<Member> {
         Ok(Member {
             id: SlotId::new(id)?,
@@ -66,7 +66,7 @@ star,0.5,0.7,5
 comet,0.85,0.75,13
 ";
 
-pub(super) const DRAW_WGSL: &str = r"
+const DRAW_WGSL: &str = r"
 @group(0) @binding(0) var<storage, read> xs: array<f32>;
 @group(0) @binding(1) var<storage, read> ys: array<f32>;
 @group(0) @binding(2) var<storage, read> radii: array<i32>;

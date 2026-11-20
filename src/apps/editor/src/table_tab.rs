@@ -12,6 +12,7 @@ use crate::document::{Document, SceneId};
 use crate::widgets::{self, Enabled};
 use egui::{Button, DragValue, Response, TextEdit, Ui};
 use egui_extras::{Column as TableColumn, TableBuilder};
+use runtime::operations::{bool_cell_text, parse_bool_cell};
 use slots::{ElementRole, Role, SlotId, TypeKind};
 use std::str::FromStr;
 use strum::IntoEnumIterator;
@@ -200,8 +201,9 @@ fn show_role_choice(ui: &mut Ui, column: &Column) -> Option<Option<Role>> {
 }
 
 /// One cell, `text`: a number field for a number column whose cell reads
-/// as one, a text field otherwise. Each change is a `table.set_cell`;
-/// letting go of the field ends its undo entry.
+/// as one, a checkbox for a Bool column's, a text field otherwise. Each
+/// change is a `table.set_cell`; letting go of the field ends its undo
+/// entry.
 fn show_cell(
     ui: &mut Ui,
     scene: SceneId,
@@ -220,6 +222,7 @@ fn show_cell(
     let (response, edited): (Response, Option<String>) = match column.kind {
         TypeKind::Number => drag_cell::<f64>(ui, text, 0.01),
         TypeKind::Integer => drag_cell::<i64>(ui, text, 1.0),
+        TypeKind::Bool => bool_cell(ui, text),
         _ => text_cell(ui, text),
     };
     if let Some(text) = edited {
@@ -247,6 +250,17 @@ fn drag_cell<T: egui::emath::Numeric + FromStr + ToString>(
     let response = ui.add(DragValue::new(&mut value).speed(speed));
     let changed = response.changed();
     (response, changed.then(|| value.to_string()))
+}
+
+/// A checkbox over `text` read as a truth value, a text field when it does
+/// not read as one: the edited text when it changed.
+fn bool_cell(ui: &mut Ui, text: &str) -> (Response, Option<String>) {
+    let Ok(mut value) = parse_bool_cell(text) else {
+        return text_cell(ui, text);
+    };
+    let response = ui.checkbox(&mut value, "");
+    let changed = response.changed();
+    (response, changed.then(|| bool_cell_text(value).to_owned()))
 }
 
 /// A text field over `text`: the edited text when it changed.

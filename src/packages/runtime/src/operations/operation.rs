@@ -60,6 +60,7 @@ pub enum Operation {
     ColorAttachment(OpColorAttachment),
     DepthStencilAttachment(OpDepthStencilAttachment),
     MathExpression(OpMathExpression),
+    CompareNumbers(OpCompareNumbers),
     FloatToText(OpFloatToText),
     TextTemplate(OpTextTemplate),
     ParseFont(OpParseFont),
@@ -68,6 +69,10 @@ pub enum Operation {
     ParseCsv(OpParseCsv),
     ReadTable(OpReadTable),
     KeepFirstElements(OpKeepFirstElements),
+    GatherElements(OpGatherElements),
+    SortOrder(OpSortOrder),
+    IndicesOfTrue(OpIndicesOfTrue),
+    PairRows(OpPairRows),
     ForEachRow(OpForEachRow),
     PlainTextToRichText(OpPlainTextToRichText),
     MarkdownToRichText(OpMarkdownToRichText),
@@ -126,6 +131,7 @@ macro_rules! for_each_operation {
             Operation::ColorAttachment($op) => $body,
             Operation::DepthStencilAttachment($op) => $body,
             Operation::MathExpression($op) => $body,
+            Operation::CompareNumbers($op) => $body,
             Operation::FloatToText($op) => $body,
             Operation::TextTemplate($op) => $body,
             Operation::ParseFont($op) => $body,
@@ -134,6 +140,10 @@ macro_rules! for_each_operation {
             Operation::ParseCsv($op) => $body,
             Operation::ReadTable($op) => $body,
             Operation::KeepFirstElements($op) => $body,
+            Operation::GatherElements($op) => $body,
+            Operation::SortOrder($op) => $body,
+            Operation::IndicesOfTrue($op) => $body,
+            Operation::PairRows($op) => $body,
             Operation::ForEachRow($op) => $body,
             Operation::PlainTextToRichText($op) => $body,
             Operation::MarkdownToRichText($op) => $body,
@@ -195,6 +205,7 @@ impl Operation {
             Operation::ColorAttachment(op) => RunsAs::Inline(op),
             Operation::DepthStencilAttachment(op) => RunsAs::Inline(op),
             Operation::MathExpression(op) => RunsAs::Inline(op),
+            Operation::CompareNumbers(op) => RunsAs::Inline(op),
             Operation::FloatToText(op) => RunsAs::Inline(op),
             Operation::TextTemplate(op) => RunsAs::Inline(op),
             Operation::ParseString(op) => RunsAs::Inline(op),
@@ -214,6 +225,10 @@ impl Operation {
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::ColumnsToImage(op) => RunsAs::Inline(op),
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
+            Operation::GatherElements(op) => RunsAs::Inline(op),
+            Operation::SortOrder(op) => RunsAs::Inline(op),
+            Operation::IndicesOfTrue(op) => RunsAs::Inline(op),
+            Operation::PairRows(op) => RunsAs::Inline(op),
             Operation::ForEachRow(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
             Operation::ConvertFloatToInt(op) => RunsAs::Inline(op),
@@ -290,6 +305,7 @@ impl Operation {
             | Operation::LoadFile(_)
             | Operation::EmbeddedFile(_)
             | Operation::MathExpression(_)
+            | Operation::CompareNumbers(_)
             | Operation::FloatToText(_)
             | Operation::TextTemplate(_)
             | Operation::ParseFont(_)
@@ -298,6 +314,13 @@ impl Operation {
             | Operation::ParseCsv(_)
             | Operation::ReadTable(_)
             | Operation::KeepFirstElements(_)
+            // A buffer made on the GPU is gathered there, but only an op
+            // recording GPU work makes one, which a body called per row
+            // cannot hold.
+            | Operation::GatherElements(_)
+            | Operation::SortOrder(_)
+            | Operation::IndicesOfTrue(_)
+            | Operation::PairRows(_)
             | Operation::ForEachRow(_)
             | Operation::PlainTextToRichText(_)
             | Operation::MarkdownToRichText(_)

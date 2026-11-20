@@ -2,13 +2,13 @@
 //! body called once per row reads of its row, and what its outputs are
 //! gathered into (`OpForEachRow`).
 
-use super::{BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
+use super::{BoolByte, BufferData, BufferElement, OpaqueSrgbF64, StraightSrgbF64, TextColumn};
 use crate::prelude::*;
-use slots::IntWidth;
 use slots::prelude::{
-    ColorValue, IntegerValue, NumberValue, SdrColorValue, TextValue, Value, Vector2Value,
-    Vector3Value, Vector4Value,
+    BoolValue, ColorValue, IntegerValue, NumberValue, SdrColorValue, TextValue, Value,
+    Vector2Value, Vector3Value, Vector4Value,
 };
+use slots::{BoolWidth, IntWidth};
 
 impl BufferData {
     /// Its element at `index`, as the value a single slot of its kind holds.
@@ -31,6 +31,9 @@ impl BufferData {
             }
             Encoding::Integer(IntWidth::U32) => {
                 Value::Integer(IntegerValue(self.at::<u32>(index)?.into()))
+            }
+            Encoding::Bool(BoolWidth::Native) => {
+                Value::Bool(BoolValue(self.at::<BoolByte>(index)?.get()))
             }
             Encoding::Text => Value::Text(TextValue(
                 self.texts()?
@@ -114,6 +117,17 @@ impl BufferData {
                     values,
                     |value| match value {
                         Value::Integer(IntegerValue(integer)) => Some(*integer),
+                        _ => None,
+                    },
+                    other,
+                )?,
+            ),
+            Encoding::Bool(BoolWidth::Native) => BufferData::from_cpu(
+                key,
+                each(
+                    values,
+                    |value| match value {
+                        Value::Bool(BoolValue(value)) => Some(BoolByte::from(*value)),
                         _ => None,
                     },
                     other,
@@ -235,6 +249,10 @@ mod tests {
             BufferData::from_texts(Key::of(&2), ["sun", ""].into_iter().collect()),
             BufferData::from_cpu(Key::of(&3), vec![[1.0f64, 2.0], [3.0, 4.0]]),
             BufferData::from_cpu(Key::of(&4), vec![OpaqueSrgbF64([0.5, 0.25, 1.0])]),
+            BufferData::from_cpu(
+                Key::of(&5),
+                vec![BoolByte::from(true), BoolByte::from(false)],
+            ),
         ];
         for column in columns {
             let values: Vec<Value> = (0..column.len())

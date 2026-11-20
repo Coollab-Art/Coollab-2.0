@@ -12,7 +12,7 @@
 //! only exist then - a composite's output is the attachment of a pass inside
 //! it.
 
-use crate::signature::same_as_leaf_produces;
+use crate::signature::{columns_added_leaf_produces, same_as_leaf_produces};
 use crate::{
     Accepts, Encoding, FloatWidth, InputSlotContract, Interface, MemberPath, NormalizedWidth,
     OutputContent, OutputSlotContract, Produced, Produces, SlotId, SlotType, TypeKind,
@@ -129,12 +129,9 @@ impl OutputSlotContract {
     /// generic input received is that input's bound type.
     pub fn bound_type(&self, bound_types: &BoundTypes) -> Result<SlotType> {
         match &self.content {
-            OutputContent::SameAs(same_as) => bound_types
-                .type_of(&same_as.input)
-                .cloned()
-                .with_internal_context(|| {
-                    format!("the generic input `{}` is not bound", same_as.input)
-                }),
+            OutputContent::SameAs(same_as) => bound(bound_types, &same_as.input).cloned(),
+            OutputContent::ColumnsAdded(added) => bound(bound_types, &added.table.input)?
+                .with_columns_of(bound(bound_types, &added.added.input)?),
             OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.slot_type()),
         }
     }
@@ -151,9 +148,21 @@ impl OutputSlotContract {
                 same_as,
                 &self.bound_type(bound_types)?,
             )),
+            OutputContent::ColumnsAdded(added) => Ok(columns_added_leaf_produces(
+                added,
+                &self.bound_type(bound_types)?,
+                bound(bound_types, &added.added.input)?,
+            )),
             OutputContent::Simple(_) | OutputContent::Bundle(_) => Ok(self.leaf_produces()),
         }
     }
+}
+
+/// The type the generic input `input` is bound to.
+fn bound<'a>(bound_types: &'a BoundTypes, input: &SlotId) -> Result<&'a SlotType> {
+    bound_types
+        .type_of(input)
+        .with_internal_context(|| format!("the generic input `{input}` is not bound"))
 }
 
 /// The inputs of a producer whose declared encodings [`resolve_produced`]
@@ -325,6 +334,76 @@ mod tests {
                 .iter()
                 .all(|(_, produces)| *produces == Produces::SameAs(id("table")))
         );
+    }
+
+    /// Add columns' interface: any Table, any other Table, the second's
+    /// columns added to the first.
+    fn adds_columns() -> Interface {
+        let any_table = || BundleContract::<InputSlotContract>::new(vec![], true).unwrap();
+        let table = InputSlotContract::bundle(id("table"), any_table()).generic();
+        let added = InputSlotContract::bundle(id("added"), any_table()).generic();
+        let merged = OutputSlotContract::columns_added(id("merged"), &table, &added).unwrap();
+        Interface {
+            inputs: vec![InputSlot::new(table), InputSlot::new(added)],
+            outputs: vec![OutputSlot::new(merged)],
+            functions: Vec::new(),
+        }
+    }
+
+    fn table_of(columns: &[(&str, TypeKind)]) -> SlotType {
+        let columns = columns
+            .iter()
+            .map(|(name, kind)| crate::Member {
+                id: id(name),
+                slot_type: SlotType::column_of(*kind),
+                role: None,
+            })
+            .collect();
+        SlotType::bundle(crate::Bundle::table(columns, vec![]).unwrap())
+    }
+
+    /// The second Table's column of an id the first has replaces it where
+    /// it is, in its own type; its others come after; each part is
+    /// produced as the input it comes from received it.
+    #[test]
+    fn an_output_adding_columns_is_both_bound_types_merged() {
+        let interface = adds_columns();
+        interface.signature().verify().unwrap();
+        let bound_types = interface
+            .bind(|input| {
+                Some(match input.as_str() {
+                    "table" => table_of(&[("x", TypeKind::Number), ("word", TypeKind::Text)]),
+                    _ => table_of(&[("size", TypeKind::Number), ("x", TypeKind::Integer)]),
+                })
+            })
+            .unwrap();
+        let output = &interface.outputs[0].contract;
+        assert_eq!(
+            output.bound_type(&bound_types).unwrap(),
+            table_of(&[
+                ("x", TypeKind::Integer),
+                ("word", TypeKind::Text),
+                ("size", TypeKind::Number)
+            ])
+        );
+        let from: Vec<String> = output
+            .bound_leaf_produces(&bound_types)
+            .unwrap()
+            .into_iter()
+            .map(|(_, produces)| match produces {
+                Produces::SameAs(input) => input.to_string(),
+                other => panic!("an added column is produced as {other:?}"),
+            })
+            .collect();
+        assert_eq!(from, ["added", "table", "added"]);
+    }
+
+    #[test]
+    fn columns_are_added_only_from_a_table_to_a_table() {
+        let column = SlotType::column_of(TypeKind::Number);
+        let table = table_of(&[("x", TypeKind::Number)]);
+        assert!(table.with_columns_of(&column).is_err());
+        assert!(column.with_columns_of(&table).is_err());
     }
 
     #[test]

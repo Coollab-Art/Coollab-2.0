@@ -3,7 +3,8 @@
 //! [`Signature`] - and the values that travel through them. A scene declares
 //! its interface; a DataNode's pins still carry a `ValueMetadata` until they
 //! switch to slots. An interface may be generic, an input bound to the type
-//! wired into it when placed, an output the same as it ([`BoundTypes`]), and
+//! wired into it when placed, an output the same as it or two Tables merged
+//! ([`BoundTypes`]), and
 //! may call a function, a scene picked when placed ([`FunctionSlot`]). See
 //! `247-Slot Types.md` and `248-Scenes Declare Slots.md`.
 

@@ -1,0 +1,141 @@
+//! `columns_positioning_discs`'s Table filtered by a DataNode built against
+//! whatever Table it is given (`DtnFilterRows`), its predicate - `x` greater
+//! than 0.6 - called on each row: only the moon and the comet are drawn,
+//! the second and the last of the four rows, so a filter that kept the
+//! first rows, or every row, would draw others. Each kept row is gray the
+//! brighter the later it is among them, the text column filtered along
+//! with the others.
+
+use crate::Result;
+use crate::graph_tests::one_invocation_per_pixel;
+use compiler::data_graph::*;
+use compiler::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
+use compiler::ir::*;
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use compiler::table::DtnFilterRows;
+use compiler::{BoundFunction, Callee};
+use runtime::operations::Comparison;
+use runtime::operations::prelude::DataType;
+use slots::prelude::NumberValue;
+use slots::{
+    Accepts, Bundle, Encoding, FloatWidth, InputSlot, InputSlotContract, Interface, Member,
+    OutputSlot, OutputSlotContract, Produces, SimpleType, SlotId, SlotType, TypeKind,
+};
+use std::sync::Arc;
+
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let (table, bundle) = table(&mut graph)?;
+    let kept = {
+        let mut kept = DtnFilterRows::new(bundle.clone(), &x_past_six_tenths()?)?;
+        kept.table.connect(table)?;
+        graph.add_node(kept)
+    };
+    let render_size = graph.render_size();
+    let discs = {
+        let mut pass = DtnAllInOneComputePass::new(DRAW_WGSL, TextureReads::NONE)?;
+        pass.output_size()?.connect(render_size);
+        one_invocation_per_pixel(&mut graph, &mut pass, render_size);
+        for (binding, column) in [("xs", "x"), ("ys", "y"), ("radii", "radius")] {
+            let mut member = DtnBundleMember::new(bundle.clone(), &SlotId::new(column)?)?;
+            member.bundle.connect(kept.clone())?;
+            pass.input_pin(binding)?.connect(graph.add_node(member))?;
+        }
+        graph.add_node(pass)
+    };
+    graph.set_output(discs.output_pin_named("image")?);
+    Ok(Box::new(graph))
+}
+
+/// The predicate: takes a row's `x`, tells whether it is greater than 0.6.
+fn x_past_six_tenths() -> Result<BoundFunction> {
+    let interface = Interface {
+        inputs: vec![InputSlot::new(InputSlotContract::new(
+            SlotId::new("x")?,
+            SimpleType::single(TypeKind::Number),
+            Accepts::only(Encoding::Number(FloatWidth::F64)),
+        ))],
+        outputs: vec![OutputSlot::new(OutputSlotContract::new(
+            SlotId::new("passes")?,
+            SimpleType::single(TypeKind::Bool),
+            Produces::AtRuntime,
+        ))],
+        functions: Vec::new(),
+    };
+    let predicate = {
+        let mut predicate = DataGraph::new();
+        let x = predicate.add_node(DtnParameterDyn::new(0, DataType::NUMBER));
+        let passes = {
+            let mut passes = DtnCompareNumbers::new(Comparison::Greater);
+            passes.x.connect(x)?;
+            passes
+                .y
+                .connect(predicate.add_node(DtnConstant::new(NumberValue(0.6))));
+            predicate.add_node(passes)
+        };
+        predicate.add_output("passes", passes);
+        predicate
+    };
+    let callee = Callee::new("x past 0.6", Some("x past 0.6".to_owned()), move |_| {
+        let predicate: Box<dyn ErasedDataNode> = Box::new(predicate.clone());
+        Box::pin(async move { Ok((predicate, Vec::new())) })
+    });
+    BoundFunction::new(Arc::new(interface), callee)
+}
+
+/// `CSV` parsed into a Table, and the Bundle it is.
+fn table(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Bundle)> {
+    let column = |id: &str, kind| -> Result<Member> {
+        Ok(Member {
+            id: SlotId::new(id)?,
+            slot_type: SlotType::column_of(kind),
+            role: None,
+        })
+    };
+    let bundle = Bundle::table(
+        vec![
+            column("name", TypeKind::Text)?,
+            column("x", TypeKind::Number)?,
+            column("y", TypeKind::Number)?,
+            column("radius", TypeKind::Integer)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(bundle.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), bundle))
+}
+
+const CSV: &str = r"name,x,y,radius
+sun,0.25,0.3,20
+moon,0.7,0.25,9
+star,0.5,0.7,5
+comet,0.85,0.75,13
+";
+
+const DRAW_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read> xs: array<f32>;
+@group(0) @binding(1) var<storage, read> ys: array<f32>;
+@group(0) @binding(2) var<storage, read> radii: array<i32>;
+@group(0) @binding(3) var image: texture_storage_2d<rgba8unorm, write>;
+
+@compute @workgroup_size(8, 8)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    let size = textureDimensions(image);
+    if id.x >= size.x || id.y >= size.y {
+        return;
+    }
+    let pixel = vec2f(id.xy) + 0.5;
+    let count = arrayLength(&xs);
+    var gray = 0.0;
+    for (var row = 0u; row < count; row++) {
+        let center = vec2f(xs[row], ys[row]) * vec2f(size);
+        if distance(pixel, center) < f32(radii[row]) {
+            gray = f32(row + 1u) / f32(count);
+        }
+    }
+    textureStore(image, id.xy, vec4f(gray, gray, gray, 1.0));
+}
+";

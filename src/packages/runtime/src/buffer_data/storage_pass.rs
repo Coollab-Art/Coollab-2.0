@@ -1,0 +1,116 @@
+//! The compute passes a buffer runs on itself - a conversion, a gather - over
+//! storage buffers alone, one invocation per element or word.
+
+use crate::prelude::*;
+
+/// A compute pipeline over storage buffers bound in order, built once per
+/// shader. A dispatch spreads past one dimension's limit into a second, so
+/// its shader's invocation index is
+/// `id.x + id.y * workgroups.x * WORKGROUP_SIZE`.
+pub(super) struct StoragePass {
+    label: &'static str,
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+impl StoragePass {
+    pub(super) const WORKGROUP_SIZE: u64 = 64;
+
+    /// `wgsl`'s `main`, binding one storage buffer per entry of `read_only`,
+    /// read only or not, in group 0 in order.
+    pub(super) fn new(
+        gpu: &GpuDevice,
+        label: &'static str,
+        wgsl: String,
+        read_only: &[bool],
+    ) -> Result<Self> {
+        gpu.catch_errors(&format!("create a {label}"), || {
+            let device = &gpu.device;
+            let entries: Vec<wgpu::BindGroupLayoutEntry> = read_only
+                .iter()
+                .zip(0..)
+                .map(|(&read_only, binding)| wgpu::BindGroupLayoutEntry {
+                    binding,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage { read_only },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                })
+                .collect();
+            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some(label),
+                entries: &entries,
+            });
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some(label),
+                bind_group_layouts: &[Some(&layout)],
+                immediate_size: 0,
+            });
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(label),
+                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+            });
+            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            });
+            Self {
+                label,
+                pipeline,
+                layout,
+            }
+        })
+    }
+
+    /// Records in the frame a dispatch of `invocations`, each buffer of
+    /// `buffers` bound over its first bytes, as many as it says, in order.
+    pub(super) fn dispatch(
+        &self,
+        buffers: &[(&PooledBuffer, u64)],
+        invocations: u64,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<()> {
+        let entries: Vec<wgpu::BindGroupEntry<'_>> = buffers
+            .iter()
+            .zip(0..)
+            .map(|((buffer, size_in_bytes), binding)| wgpu::BindGroupEntry {
+                binding,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(*size_in_bytes),
+                }),
+            })
+            .collect();
+        let bind_group = ctx
+            .gpu
+            .catch_errors(&format!("bind a {}", self.label), || {
+                ctx.gpu
+                    .device
+                    .create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some(self.label),
+                        layout: &self.layout,
+                        entries: &entries,
+                    })
+            })?;
+        let workgroups = invocations.div_ceil(Self::WORKGROUP_SIZE);
+        let max_per_dimension =
+            u64::from(ctx.gpu.device.limits().max_compute_workgroups_per_dimension);
+        let (x, y) = (
+            workgroups.min(max_per_dimension),
+            workgroups.div_ceil(max_per_dimension),
+        );
+        let mut pass = ctx.frame.begin_compute_pass(Some(self.label));
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &bind_group, &[]);
+        pass.dispatch_workgroups(x as u32, y as u32, 1);
+        Ok(())
+    }
+}

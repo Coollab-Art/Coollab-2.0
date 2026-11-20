@@ -3,6 +3,7 @@
 //! numbers bound as `array<f32>`). On the CPU while uploading them, on the
 //! GPU by a dispatch of its own.
 
+use super::storage_pass::StoragePass;
 use super::{BufferElement, ElementBytes, ElementComponents, storage_buffer_spec};
 use crate::prelude::*;
 use slots::IntWidth;
@@ -67,6 +68,20 @@ macro_rules! impl_integer_component {
 impl_float_component!(f32, f64);
 impl_integer_component!(i32, i64, u32);
 
+/// A truth value is never converted - one encoding stores it - but is a
+/// component as every element's is.
+impl Component for super::BoolByte {
+    fn widened(self) -> Wide {
+        Wide::Integer(i64::from(self.get()))
+    }
+    fn narrowed(wide: Wide) -> Option<Self> {
+        match wide {
+            Wide::Integer(value) => Some(Self::from(value != 0)),
+            Wide::Float(_) => None,
+        }
+    }
+}
+
 /// `elements`, stored as `Source`, as `Target`'s components, one element of
 /// the same kind for each. A user error on an integer `Target` cannot hold:
 /// what the user wrote in a Table.
@@ -127,101 +142,23 @@ pub(super) fn converted_on_gpu(
     let destination = ctx
         .store
         .acquire_buffer(ctx.gpu, &storage_buffer_spec(size_in_bytes))?;
+    // Built once per pair of encodings.
     let conversion = ctx
         .store
         .memo(Key::of(&("buffer conversion", from, to)), || {
-            GpuConversion::new(ctx.gpu, from, to)
+            StoragePass::new(
+                ctx.gpu,
+                "buffer conversion",
+                conversion_wgsl(&from, &to)?,
+                &[true, false],
+            )
         })?;
-    let bind_group = ctx.gpu.catch_errors("bind a buffer conversion", || {
-        ctx.gpu
-            .device
-            .create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("buffer conversion"),
-                layout: &conversion.layout,
-                entries: &[
-                    storage_entry(0, source, size_in_bytes),
-                    storage_entry(1, &destination, size_in_bytes),
-                ],
-            })
-    })?;
-    let workgroups = (len as u64).div_ceil(GpuConversion::WORKGROUP_SIZE);
-    let max_per_dimension = u64::from(ctx.gpu.device.limits().max_compute_workgroups_per_dimension);
-    let (x, y) = (
-        workgroups.min(max_per_dimension),
-        workgroups.div_ceil(max_per_dimension),
-    );
-    {
-        let mut pass = ctx.frame.begin_compute_pass(Some("buffer conversion"));
-        pass.set_pipeline(&conversion.pipeline);
-        pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups(x as u32, y as u32, 1);
-    }
+    conversion.dispatch(
+        &[(source, size_in_bytes), (&destination, size_in_bytes)],
+        len as u64,
+        ctx,
+    )?;
     Ok((destination, size_in_bytes))
-}
-
-fn storage_entry(
-    binding: u32,
-    buffer: &PooledBuffer,
-    size_in_bytes: u64,
-) -> wgpu::BindGroupEntry<'_> {
-    wgpu::BindGroupEntry {
-        binding,
-        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer,
-            offset: 0,
-            size: wgpu::BufferSize::new(size_in_bytes),
-        }),
-    }
-}
-
-/// The pipeline converting an array of one encoding into another, built once
-/// per pair.
-struct GpuConversion {
-    pipeline: wgpu::ComputePipeline,
-    layout: wgpu::BindGroupLayout,
-}
-
-impl GpuConversion {
-    const WORKGROUP_SIZE: u64 = 64;
-
-    fn new(gpu: &GpuDevice, from: Encoding, to: Encoding) -> Result<Self> {
-        let wgsl = conversion_wgsl(&from, &to)?;
-        gpu.catch_errors("create a buffer conversion", || {
-            let device = &gpu.device;
-            let entry = |binding, read_only| wgpu::BindGroupLayoutEntry {
-                binding,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            };
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("buffer conversion"),
-                entries: &[entry(0, true), entry(1, false)],
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("buffer conversion"),
-                bind_group_layouts: &[Some(&layout)],
-                immediate_size: 0,
-            });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("buffer conversion"),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("buffer conversion"),
-                layout: Some(&pipeline_layout),
-                module: &module,
-                entry_point: Some("main"),
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-                cache: None,
-            });
-            Self { pipeline, layout }
-        })
-    }
 }
 
 /// The shader converting an array of `from` into one of `to`. Errs on a pair
@@ -257,7 +194,7 @@ fn main(
     destination[index] = {to_type}({clamped});
 }}
 ",
-        workgroup_size = GpuConversion::WORKGROUP_SIZE,
+        workgroup_size = StoragePass::WORKGROUP_SIZE,
     ))
 }
 

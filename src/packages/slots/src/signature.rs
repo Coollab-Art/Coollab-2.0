@@ -64,12 +64,14 @@ pub struct OutputSlotContract {
 }
 
 /// What an output gives: values of one simple type, a Bundle whose members
-/// are outputs of their own, or what a generic input received.
+/// are outputs of their own, or what generic inputs received - one of them
+/// as it is, or the columns of a second added to the first.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum OutputContent {
     Simple(SimpleOutput),
     Bundle(BundleContract<OutputSlotContract>),
     SameAs(SameAsInput),
+    ColumnsAdded(ColumnsAdded),
 }
 
 /// An output of the type a generic input is bound to, each of its parts
@@ -80,6 +82,19 @@ pub struct SameAsInput {
     pub input: SlotId,
     /// That input's declared type, which it is known as until a placement
     /// binds it.
+    pub declared: SlotType,
+}
+
+/// An output of the Table the generic input `table` is bound to, the
+/// columns of the one `added` is bound to beside its own, one of the same id
+/// replacing its own (`SlotType::with_columns_of`): an Add columns' Table.
+/// Each of its parts is produced as the input it comes from received it.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+pub struct ColumnsAdded {
+    pub table: SameAsInput,
+    pub added: SameAsInput,
+    /// The two declared types merged, which it is known as until a
+    /// placement binds them.
     pub declared: SlotType,
 }
 
@@ -283,6 +298,30 @@ impl OutputSlotContract {
         }
     }
 
+    /// An output of the Table the generic `table` received, the columns of
+    /// the one the generic `added` received added to it. A user error when
+    /// either is declared no Table.
+    pub fn columns_added(
+        id: SlotId,
+        table: &InputSlotContract,
+        added: &InputSlotContract,
+    ) -> Result<Self> {
+        let same_as = |input: &InputSlotContract| SameAsInput {
+            input: input.id.clone(),
+            declared: input.slot_type(),
+        };
+        let (table, added) = (same_as(table), same_as(added));
+        Ok(Self {
+            id,
+            role: None,
+            content: OutputContent::ColumnsAdded(ColumnsAdded {
+                declared: table.declared.with_columns_of(&added.declared)?,
+                table,
+                added,
+            }),
+        })
+    }
+
     pub fn with_role(self, role: Role) -> Self {
         Self {
             role: Some(role),
@@ -290,19 +329,23 @@ impl OutputSlotContract {
         }
     }
 
-    /// `None` for a Bundle, or what an input received.
+    /// `None` for a Bundle, or what inputs received.
     pub fn simple(&self) -> Option<&SimpleOutput> {
         match &self.content {
             OutputContent::Simple(simple) => Some(simple),
-            OutputContent::Bundle(_) | OutputContent::SameAs(_) => None,
+            OutputContent::Bundle(_)
+            | OutputContent::SameAs(_)
+            | OutputContent::ColumnsAdded(_) => None,
         }
     }
 
-    /// `None` for a Bundle, or what an input received.
+    /// `None` for a Bundle, or what inputs received.
     pub fn simple_mut(&mut self) -> Option<&mut SimpleOutput> {
         match &mut self.content {
             OutputContent::Simple(simple) => Some(simple),
-            OutputContent::Bundle(_) | OutputContent::SameAs(_) => None,
+            OutputContent::Bundle(_)
+            | OutputContent::SameAs(_)
+            | OutputContent::ColumnsAdded(_) => None,
         }
     }
 
@@ -314,15 +357,22 @@ impl OutputSlotContract {
             OutputContent::Simple(simple) => SlotType::Simple(simple.slot_type.clone()),
             OutputContent::Bundle(bundle) => bundle.slot_type(),
             OutputContent::SameAs(same_as) => same_as.declared.clone(),
+            OutputContent::ColumnsAdded(added) => added.declared.clone(),
         }
     }
 
     /// What each of its simple parts produces, in the order and with the
     /// paths of `SlotType::leaves`: itself when simple, and each part of
-    /// what a generic input received as that input received it.
+    /// what generic inputs received as the input it comes from received it.
     pub fn leaf_produces(&self) -> Vec<(MemberPath, Produces)> {
-        if let OutputContent::SameAs(same_as) = &self.content {
-            return same_as_leaf_produces(same_as, &same_as.declared);
+        match &self.content {
+            OutputContent::SameAs(same_as) => {
+                return same_as_leaf_produces(same_as, &same_as.declared);
+            }
+            OutputContent::ColumnsAdded(added) => {
+                return columns_added_leaf_produces(added, &added.declared, &added.added.declared);
+            }
+            OutputContent::Simple(_) | OutputContent::Bundle(_) => {}
         }
         let mut leaves = Vec::new();
         for_each_leaf(self, &mut |ids, simple: &SimpleOutput, _| {
@@ -345,6 +395,34 @@ pub(crate) fn same_as_leaf_produces(
         .collect()
 }
 
+/// Each part of `slot_type`, what `added` gives with `added_type` the type
+/// of its added columns, produced as the input it comes from received the
+/// same part: `added.added` for a member of `added_type`, `added.table`
+/// otherwise.
+pub(crate) fn columns_added_leaf_produces(
+    added: &ColumnsAdded,
+    slot_type: &SlotType,
+    added_type: &SlotType,
+) -> Vec<(MemberPath, Produces)> {
+    let added_ids: Vec<&SlotId> = match added_type {
+        SlotType::Bundle { bundle, .. } => {
+            bundle.members().iter().map(|member| &member.id).collect()
+        }
+        SlotType::Simple(_) => Vec::new(),
+    };
+    slot_type
+        .leaves()
+        .into_iter()
+        .map(|(path, _)| {
+            let from = match path.split_first() {
+                Some((id, _)) if added_ids.contains(&id) => &added.added.input,
+                Some(_) | None => &added.table.input,
+            };
+            (path, Produces::SameAs(from.clone()))
+        })
+        .collect()
+}
+
 impl SlotTree for OutputSlotContract {
     type Leaf = SimpleOutput;
     type Member = OutputSlotContract;
@@ -355,7 +433,7 @@ impl SlotTree for OutputSlotContract {
                 members: &bundle.members,
                 optional: bundle.optional,
             },
-            OutputContent::SameAs(_) => Split::Unbound,
+            OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_) => Split::Unbound,
         }
     }
     fn member(member: &Self) -> (&SlotId, &Self) {
@@ -542,7 +620,10 @@ impl Signature {
             OutputContent::Bundle(bundle) => {
                 verify_not_empty(bundle)?;
                 for member in bundle.members() {
-                    if matches!(member.content, OutputContent::SameAs(_)) {
+                    if matches!(
+                        member.content,
+                        OutputContent::SameAs(_) | OutputContent::ColumnsAdded(_)
+                    ) {
                         return Err(user_error!(
                             "the member `{}` is what an input received: only a whole output is",
                             member.id
@@ -553,6 +634,22 @@ impl Signature {
                 }
             }
             OutputContent::SameAs(same_as) => self.verify_same_as(same_as)?,
+            OutputContent::ColumnsAdded(added) => {
+                self.verify_same_as(&added.table)?;
+                self.verify_same_as(&added.added)?;
+                let declared = added
+                    .table
+                    .declared
+                    .with_columns_of(&added.added.declared)?;
+                if declared != added.declared {
+                    return Err(user_error!(
+                        "it is declared a {}, but adds the columns of `{}` to `{}`, a {declared}",
+                        added.declared,
+                        added.added.input,
+                        added.table.input
+                    ));
+                }
+            }
         }
         if let Some(role) = &output.role {
             self.verify_role(&slot_type, role, Side::Output)?;

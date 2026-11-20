@@ -1,4 +1,6 @@
 mod conversion;
+mod gather;
+mod storage_pass;
 mod text_column;
 mod values;
 
@@ -8,7 +10,7 @@ use crate::counters::Counter;
 use crate::gpu::readback::{PendingReadback, ReadbackMapping, acquire_readback_buffer};
 use crate::prelude::*;
 use conversion::Component;
-use slots::IntWidth;
+use slots::{BoolWidth, IntWidth};
 
 /// A `Buffer<T>` of any kind - a Table's column, an audio channel, the
 /// positions a compute pass advances: what identifies its elements, the
@@ -132,6 +134,12 @@ macro_rules! with_element_type {
                 type $element = StraightSrgbF64;
                 $body
             }
+            // A Table's: on the CPU alone, since a shader's array has no
+            // byte.
+            Encoding::Bool(BoolWidth::Native) => {
+                type $element = BoolByte;
+                $body
+            }
             Encoding::IntVector2(IntWidth::I32) => {
                 type $element = [i32; 2];
                 $body
@@ -191,6 +199,26 @@ impl_buffer_element! {
         space: ColorSpace::Srgb,
         alpha: AlphaEncoding::Straight,
     }, made_of f64;
+    BoolByte => Encoding::Bool(BoolWidth::Native), made_of BoolByte;
+}
+
+/// A truth value, an element of a Table's column: a byte, since `bool`
+/// has bit patterns that are none, which reading bytes as elements cannot
+/// rule out. Any byte but 0 is true.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(transparent)]
+pub struct BoolByte(u8);
+
+impl BoolByte {
+    pub fn get(self) -> bool {
+        self.0 != 0
+    }
+}
+
+impl From<bool> for BoolByte {
+    fn from(value: bool) -> Self {
+        Self(u8::from(value))
+    }
 }
 
 /// An sRGB colour without alpha, an element of a Table's column: a type of
@@ -724,6 +752,7 @@ mod tests {
         verify::<[f64; 4]>();
         verify::<OpaqueSrgbF64>();
         verify::<StraightSrgbF64>();
+        verify::<BoolByte>();
     }
 
     fn column(key: u8) -> BufferData {

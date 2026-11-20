@@ -7,7 +7,7 @@ use crate::pin::InputPin as GraphInputPin;
 use runtime::Placeholder;
 use runtime::operations::FixedRate;
 use runtime::operations::wgpu;
-use slots::{Narrowing, SlotType};
+use slots::{Bundle, Narrowing, SlotType};
 use utils::user_error;
 
 impl Lower for DtnRenderPass {
@@ -357,6 +357,94 @@ impl Lower for DtnKeepFirstElements {
         };
         Ok(codegen.add_operation(Operation::KeepFirstElements(operation)))
     }
+}
+
+impl Lower for DtnGatherElements {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpGatherElements {
+            label: self.label.clone(),
+            buffer: codegen.lower_untyped_pin(&self.buffer)?,
+            indices: codegen.lower_pin(&self.indices)?,
+        };
+        Ok(codegen.add_operation(Operation::GatherElements(operation)))
+    }
+}
+
+/// Each column of the Table passes the operand of its part, named by its
+/// id: any of them may be the key.
+impl Lower for DtnSortOrder {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let parts = codegen.resolve_input_parts(&self.table)?;
+        let columns = self
+            .table_bundle()
+            .columns()
+            .map(|column| {
+                Ok(NamedColumn {
+                    id: column.id.to_string(),
+                    column: UntypedInputPin {
+                        from: column_part(self.table_bundle(), &parts, column)?,
+                    },
+                })
+            })
+            .collect::<Result<_>>()?;
+        let operation = OpSortOrder {
+            label: self.label.clone(),
+            columns,
+            key: codegen.lower_pin(&self.key)?,
+            descending: codegen.lower_pin(&self.descending)?,
+        };
+        Ok(codegen.add_operation(Operation::SortOrder(operation)))
+    }
+}
+
+/// Each Table passes the operand of its first column, which counts its
+/// rows, and of its element ids when it has them.
+impl Lower for DtnPairRows {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let mut tables = Vec::new();
+        for (pin, bundle) in self.tables.iter().zip(self.bundles()) {
+            let parts = codegen.resolve_input_parts(pin)?;
+            let counted = bundle
+                .columns()
+                .next()
+                .with_internal_context(|| format!("the Table '{}' has no column", pin.name))?;
+            let element_ids = bundle
+                .element_ids()
+                .map(|ids| column_part(bundle, &parts, ids))
+                .transpose()?;
+            tables.push(PairedTable {
+                wired_into: pin.name.clone(),
+                counted: UntypedInputPin {
+                    from: column_part(bundle, &parts, counted)?,
+                },
+                element_ids: element_ids.map(|from| UntypedInputPin { from }),
+            });
+        }
+        let operation = OpPairRows {
+            label: self.label.clone(),
+            tables,
+        };
+        Ok(codegen.add_operation(Operation::PairRows(operation)))
+    }
+}
+
+/// The operand of the column `column` among `parts`, those of a Table of
+/// `bundle`.
+fn column_part(bundle: &Bundle, parts: &[Operand], column: &slots::Member) -> Result<Operand> {
+    bundle
+        .leaf_range(&column.id)
+        .and_then(|range| parts.get(range.start))
+        .copied()
+        .with_internal_context(|| format!("the column `{}` is no part of its Table", column.id))
 }
 
 impl Lower for DtnColumnsToImage {

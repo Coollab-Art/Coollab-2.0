@@ -1,8 +1,8 @@
 //! Scenes picked for a function slot: the dropdown lists the scenes that fit
 //! it, a pick is an authored edit that recompiles and is saved with the
 //! project, and a picked scene gone is an error on the UiNode. Placed on
-//! the test built-ins: Call on each row, its function picked, and Double x
-//! and Double z to pick.
+//! the test built-ins - Call on each row, its function picked, and Double x
+//! and Double z to pick - and on Filter, its predicate picked.
 
 use super::tables::{authored, cell, new_table, node_placing};
 use crate::command::CommandCompletion;
@@ -32,9 +32,14 @@ fn built_in(id: &str) -> SceneInLibraryId {
 /// Places Call on each row, built in, and answers it; with `wired`, after a
 /// new table wired into it, selected, and answers the table's scene too.
 fn on_each_row(editor: &mut TestEditor, wired: bool) -> (NodeId, Option<SceneId>) {
+    placed(editor, "test.on_each_row", wired)
+}
+
+/// Places the built-in scene `id`, as [`on_each_row`] does.
+fn placed(editor: &mut TestEditor, id: &str, wired: bool) -> (NodeId, Option<SceneId>) {
     let table = wired.then(|| new_table(editor));
     let on_each_row = editor.node(AddNode {
-        placing: built_in("test.on_each_row").into(),
+        placing: built_in(id).into(),
         scene: editor.shown_scene(),
         pos: Pos2::new(300.0, 0.0),
     });
@@ -82,15 +87,14 @@ fn listed(editor: &TestEditor, node: NodeId) -> Vec<String> {
     .collect()
 }
 
-/// Picks `scene` for the function of `node`: what the command answered.
+/// Picks `scene` for the function slot of `node`: what the command
+/// answered.
 fn pick(editor: &mut TestEditor, node: NodeId, scene: Placing) -> CommandCompletion {
-    let completion = editor
-        .run_command(PickScene {
-            node,
-            slot: "function".to_owned(),
-            scene,
-        })
-        .unwrap();
+    let slot = {
+        let node = editor.document().node(node).unwrap();
+        node.payload.function_slots().next().unwrap().id.to_string()
+    };
+    let completion = editor.run_command(PickScene { node, slot, scene }).unwrap();
     editor.settle();
     completion
 }
@@ -101,6 +105,10 @@ fn preview_values(editor: &mut TestEditor) -> Vec<f64> {
     let [Data::Buffer(column)] = &outputs[..] else {
         panic!("the preview outputs one column, not {outputs:?}");
     };
+    numbers(column)
+}
+
+fn numbers(column: &runtime::BufferData) -> Vec<f64> {
     (0..column.len())
         .map(|row| match column.element_value(row).unwrap() {
             Value::Number(NumberValue(number)) => number,
@@ -195,6 +203,41 @@ fn a_picked_scene_gone_is_an_error_on_its_node() {
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), ErrorKind::User);
     assert_eq!(error.find::<AuthoredId>(), Some(&on_each_row.authored_id()));
+}
+
+/// Filter, built in, on a table of `x` and `y`: its dropdown lists the
+/// predicates reading what a row has and giving a Bool - x greater than y,
+/// never a doubling, which gives a number - and, one picked, the preview
+/// keeps the rows it is true of.
+#[test]
+fn a_filter_keeps_the_rows_its_picked_predicate_is_true_of() {
+    let mut editor = TestEditor::new();
+    let (filter, table) = placed(&mut editor, "table.filter", true);
+    let table = table.unwrap();
+    // Nothing picked yet: the compile says so.
+    assert_eq!(editor.take_error().unwrap().kind(), ErrorKind::User);
+    assert_eq!(listed(&editor, filter), ["x greater than y"]);
+
+    pick(
+        &mut editor,
+        filter,
+        built_in("test.x_greater_than_y").into(),
+    );
+    let rows = authored(&editor, table).rows.len();
+    let cell = |row, column| cell(&editor, table, row, column).parse::<f64>().unwrap();
+    let kept: Vec<f64> = (0..rows)
+        .filter(|&row| cell(row, "x") > cell(row, "y"))
+        .map(|row| cell(row, "x"))
+        .collect();
+    assert!(
+        !kept.is_empty() && kept.len() < rows,
+        "{kept:?} of {rows} rows"
+    );
+    let outputs = editor.render_preview_outputs().unwrap().unwrap();
+    let Data::Buffer(xs) = &outputs[0] else {
+        panic!("a Table's column is a buffer, not {:?}", outputs[0]);
+    };
+    assert_eq!(numbers(xs), kept);
 }
 
 /// A pick is saved with the project: it is there again after a restart,
