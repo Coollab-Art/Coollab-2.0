@@ -74,6 +74,18 @@ impl Clock {
         }
     }
 
+    /// The most a live driver moves its clock by in one frame: past it - a
+    /// hitch, a breakpoint - the whole simulation's time slows together, and
+    /// no call substeps or ticks to catch up. Exports and tests, which run
+    /// the time they are asked, are never capped.
+    pub const MAX_LIVE_FRAME_DELTA: Duration = Duration::from_millis(50);
+
+    /// The frame after this one, as a live driver moves it: `real_delta`
+    /// later, at most [`Self::MAX_LIVE_FRAME_DELTA`].
+    pub fn next_live(&self, real_delta: Duration) -> Self {
+        self.next(real_delta.min(Self::MAX_LIVE_FRAME_DELTA))
+    }
+
     /// What it gives a scene reading `role`.
     pub fn value_of(&self, role: ClockRole) -> Value {
         match role {
@@ -149,6 +161,15 @@ mod tests {
             Clock::of_fixed_step(1_000, 0, FRAME, 60.0),
             Clock::starting_at(1_000, 60.0)
         );
+    }
+
+    #[test]
+    fn a_live_frame_moves_by_at_most_the_live_cap() {
+        let hitch = Duration::from_secs(2);
+        let clock = Clock::starting_at(0, 60.0);
+        assert_eq!(clock.next_live(hitch).frame_delta, Clock::MAX_LIVE_FRAME_DELTA);
+        assert_eq!(clock.next_live(FRAME).frame_delta, FRAME);
+        assert_eq!(clock.next(hitch).frame_delta, hitch);
     }
 
     /// A paused clock still runs at its rate: the rate is not one over the
