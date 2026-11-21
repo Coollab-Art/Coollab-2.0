@@ -324,7 +324,7 @@ All fields are optional:
 
 ## What a Test Produces
 
-A test's graph outputs **exactly one Image, one String or one Table**, and which
+A test's graph outputs **exactly one Image, one String, one Event or one Table**, and which
 one decides everything downstream. The runner reads it off the root node's output
 pin *before* expanding or compiling, so no test declares it:
 
@@ -333,11 +333,14 @@ pin *before* expanding or compiling, so no test declares it:
 | `Image` | `.png` | SSIM, against `ssim` | the variant's, `--preview`'s, or 128x96 |
 | `String` | `.txt` | exact equality | none - reading the render size is an error |
 | `Table`, or one column | `.csv` | exact equality | none, as for a String |
+| `Event` | `.txt`, `triggered` or `untriggered` | exact equality | none, as for a String |
 
 A string test is how a node that draws nothing gets covered. Its graph formats
 its own text: `DtnFloatToText` spells a float (`Shortest` or `Decimals(n)`) and
 `DtnTextTemplate` assembles several with `{name}` placeholders. See
 `graph_tests/text/` and `graph_tests/math/`.
+
+An event test is how what fires on one frame gets covered, a pool's `finished` among them: no graph turns an Event into text, so the runner writes whether it fired that frame. Its frames are the ones around the frame it should fire on (`graph_tests/particles/finishing`).
 
 A table test is how the table operations get covered: no graph can format a
 Table into a string, so the runner writes it as a CSV (`run_tests/table_csv.rs`),

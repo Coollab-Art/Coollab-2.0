@@ -100,20 +100,25 @@ fn single_output(outputs: Vec<Data>) -> Result<Option<Data>> {
     }
 }
 
-/// The one String a text test's graph gave.
+/// The one String a text test's graph gave, or whether its Event fired this frame.
 fn text_of(outputs: Vec<Data>) -> Result<String> {
     let output = single_output(outputs)?
         .context("the graph has no output node, so it produced nothing to snapshot")?;
     let Data::Value(value) = output else {
         return Err(internal_error!("Output node should produce a Value"));
     };
-    let Value::Text(text) = value else {
-        return Err(user_error!(
-            "expected the graph to output a String, got {:?} (its output pin said String)",
+    match value {
+        Value::Text(text) => Ok(text.0),
+        Value::Event(event) => Ok(match event.triggered() {
+            true => "triggered",
+            false => "untriggered",
+        }
+        .to_owned()),
+        value => Err(user_error!(
+            "expected the graph to output a String or an Event, got {:?} (its output pin said one)",
             DataType::of_value(&value)
-        ));
-    };
-    Ok(text.0)
+        )),
+    }
 }
 
 /// What one frame of the graph gave, still on the GPU for an image.

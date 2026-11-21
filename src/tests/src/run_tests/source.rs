@@ -233,11 +233,12 @@ fn test_output(node: &dyn ErasedDataNode) -> Result<(TestOutput, Vec<String>)> {
         ([image], _) if connects(image, &DataType::ANY_IMAGE) => {
             Ok((TestOutput::Image, Vec::new()))
         }
-        ([DataType::TEXT], _) => Ok((TestOutput::Text, Vec::new())),
+        // An Event is snapshotted as the word it reads as (`text_of`).
+        ([DataType::TEXT | DataType::EVENT], _) => Ok((TestOutput::Text, Vec::new())),
         (_, [spec]) if let Some(header) = table_header(spec) => Ok((TestOutput::Table, header)),
         _ => Err(user_error!(
-            "a test's graph must output exactly one Image (snapshotted as a .png), one String \
-         (snapshotted as a .txt) or one Table or column (snapshotted as a .csv); this one \
+            "a test's graph must output exactly one Image (snapshotted as a .png), one String or \
+         Event (snapshotted as a .txt) or one Table or column (snapshotted as a .csv); this one \
          outputs {data_types:?}. To snapshot a value that is none of them, format it into \
          text with a conversion node such as DtnFloatToText."
         )),

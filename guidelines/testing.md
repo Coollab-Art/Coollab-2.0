@@ -56,7 +56,8 @@ A group is the single folder level between the kind and the test (`atomic`, `ren
 A test whose graph outputs a String is snapshotted as `.txt` and compared exactly ([the README](../src/tests/README.md#what-a-test-produces)). That is how a DataNode with no picture gets end-to-end coverage - `DtnMathExpression`, and later the damping and interpolation DataNodes.
 
 - **The graph formats its own text.** The runner never turns a value into a string on a test's behalf. Feed a float through `DtnFloatToText`, which owns the spelling (`FloatTextFormat::Shortest` or `Decimals(n)`), and assemble several with `DtnTextTemplate`. When a test needs a value type no conversion DataNode covers yet, write that DataNode - it is one a user will want anyway.
-- **A Table is the one exception: the runner writes it as a CSV** (`.csv`), as it encodes an image as a PNG - a Table is what the table operations give, and no DataNode formats one into a string. Its cells are spelled as a table authored in an app holds them, one spelling for every test, so a reference reads as the table the user sees.
+- **A Table is one exception: the runner writes it as a CSV** (`.csv`), as it encodes an image as a PNG - a Table is what the table operations give, and no DataNode formats one into a string. Its cells are spelled as a table authored in an app holds them, one spelling for every test, so a reference reads as the table the user sees.
+- **An Event is the other: the runner writes whether it fired that frame** (`triggered` or `untriggered`, a `.txt`): no DataNode a user wires turns an event into text. A test of what fires checks the frames around the one it should fire on.
 
 ## json parametrization
 
