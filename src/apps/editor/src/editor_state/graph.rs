@@ -10,12 +10,15 @@ use super::EditorState;
 use super::GpuLane;
 use crate::command::PreviewSource;
 use crate::debug_options::{CACHE_TINY_BUDGET, FAULT_COMPILE};
-use crate::document::{NodeId, table_id};
+use crate::document::{EntryInProject, NodeId, SceneId, table_id};
 use crate::errors::{Location, StatusKey};
 use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
+use compiler::particles::Dimension;
+use coollab_formats::ui_graph::build_particle_preview_graph;
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
+use coollab_formats::{AuthoredSceneKind, ParticleRules};
 use runtime::DeviceLost;
 use runtime::{
     Clock, Data, EntryParameter, ImageData, Live, LiveEvaluation, Runtime, RuntimeHandle,
@@ -72,11 +75,21 @@ impl Compiling {
 /// its UiNode.
 pub(super) struct PreviewCompile {
     ui_graph: UiGraph,
-    /// The UiNode of `ui_graph` the preview shows.
-    previewed: UiNodeIndex,
+    previewed: PreviewedPart,
     /// A clone of the document's: each scene's compile is shared with it.
     callable_scenes: CallableScenes,
     runtime: RuntimeHandle,
+}
+
+/// What of its graph the preview shows.
+enum PreviewedPart {
+    /// A UiNode of it.
+    UiNode(UiNodeIndex),
+    /// A particle scene, whole: its renderer's image, or its particle Table.
+    ParticleScene {
+        dimension: Dimension,
+        rules: ParticleRules,
+    },
 }
 
 impl std::fmt::Debug for PreviewCompile {
@@ -144,7 +157,17 @@ impl Task for PreviewCompile {
             let _scope =
                 tracing::info_span!("build_preview_graph", nodes = self.ui_graph.nodes.len())
                     .entered();
-            build_preview_graph(&self.ui_graph, self.previewed, &self.callable_scenes)?
+            match &self.previewed {
+                PreviewedPart::UiNode(index) => {
+                    build_preview_graph(&self.ui_graph, *index, &self.callable_scenes)?
+                }
+                PreviewedPart::ParticleScene { dimension, rules } => build_particle_preview_graph(
+                    &self.ui_graph,
+                    &self.callable_scenes,
+                    rules,
+                    *dimension,
+                )?,
+            }
         };
         task.checkpoint()?;
         let (module, compile_warnings) = compiler::compile_root(Box::new(graph), &task).await?;
@@ -160,6 +183,9 @@ impl EditorState {
     /// running. The preview keeps the simulation it has until the new one
     /// lands, so it goes on showing the last good frame meanwhile.
     pub(super) fn start_compile(&mut self) {
+        if let Some(scene) = self.shown_particle_scene() {
+            return self.start_particle_scene_compile(scene);
+        }
         let previewed = self.node_graph.previewed_ui_node(&self.document);
         let Some(previewed) =
             previewed.filter(|previewed| !self.document.is_unwired_output(*previewed))
@@ -195,7 +221,48 @@ impl EditorState {
         }
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
-            previewed: UiNodeIndex(index),
+            previewed: PreviewedPart::UiNode(UiNodeIndex(index)),
+            callable_scenes: self.document.callable_scenes().clone(),
+            runtime: self.gpu_lane.runtime.handle(),
+        });
+        match started {
+            Ok(handle) => self.compiling = Some(Compiling { handle, node_ids }),
+            Err(error) => self.fail_to_start_compile(error, None),
+        }
+    }
+
+    /// The particle scene the canvas shows, while the preview shows it
+    /// whole: no UiNode of it inspected (`preview.show_node`).
+    fn shown_particle_scene(&self) -> Option<SceneId> {
+        let scene = self.node_graph.shown_scene(&self.document)?;
+        let inspected = (self.node_graph.previewed().node)
+            .is_some_and(|node| self.document.scene_of(node) == Some(scene));
+        let is_particles = (self.document.scene(scene))
+            .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles));
+        (is_particles && !inspected).then_some(scene)
+    }
+
+    /// Start compiling the particle scene `scene`, shown whole.
+    fn start_particle_scene_compile(&mut self, scene: SceneId) {
+        let ui_graph = match self.document.to_ui_graph(scene) {
+            Ok(built) => built,
+            Err(error) => return self.fail_to_start_compile(error, None),
+        };
+        let Some(dimension) = self
+            .document
+            .scene(scene)
+            .and_then(EntryInProject::dimension)
+        else {
+            let error = internal_error!("previewing scene {scene}, which is no particle scene");
+            return self.fail_to_start_compile(error, None);
+        };
+        let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let started = self.tasks.spawn(PreviewCompile {
+            ui_graph,
+            previewed: PreviewedPart::ParticleScene {
+                dimension,
+                rules: self.document.particle_rules().clone(),
+            },
             callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });

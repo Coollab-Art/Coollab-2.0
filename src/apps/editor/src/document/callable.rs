@@ -9,13 +9,14 @@
 
 use super::store::StoredScene;
 use super::{Asset, AssetId, Document, EntrySource, NodeId, SceneId};
-use coollab_formats::GraphScene;
+use coollab_formats::{GraphScene, ParticleRules, ParticleScene};
 use coollab_scenes::CopySource;
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
+use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error, session_hash_with, user_error};
 
 /// A hash of what a scene's `CallableScene` is derived from: its name, its source,
@@ -82,15 +83,30 @@ fn locate_on_disk(
     })
 }
 
-/// Brings `callable_scenes` in line with the scenes read from files, built
-/// in, or authored tables among `stored`, each derived against `assets`
-/// again when what it is derived from moved: the ids whose scene changed,
-/// gone ones included, for the UiNodes placing them to read their pins anew.
+/// What is derived of a project's copies and tables: the `CallableScene` of
+/// each - a particle rule's too, whose pins a Rule UiNode reads off it as a
+/// UiNode placing a scene does - and each particle rule reflected, which a
+/// particle scene compiles.
+#[derive(Clone, Default)]
+pub struct DerivedEntries {
+    pub scenes: CallableScenes,
+    pub rules: ParticleRules,
+}
+
+/// Brings `derived` in line with the copies and authored tables among
+/// `stored`, each derived against `assets` again when what it is derived
+/// from moved: the ids whose entry changed, gone ones included, for the
+/// UiNodes placing them to read their pins anew.
 pub(super) fn refresh_callable_scenes(
-    callable_scenes: &mut CallableScenes,
+    derived: &mut DerivedEntries,
     stored: &BTreeMap<SceneId, StoredScene>,
     assets: &BTreeMap<AssetId, Asset>,
 ) -> BTreeSet<SceneId> {
+    let DerivedEntries {
+        scenes: callable_scenes,
+        rules,
+    } = derived;
+    rules.retain(|id, _| stored.contains_key(id));
     let mut changed = remove_gone_scenes(callable_scenes, stored);
     for (id, scene) in stored {
         let source = match &scene.source {
@@ -98,7 +114,7 @@ pub(super) fn refresh_callable_scenes(
             EntrySource::AuthoredTable(table) => {
                 Cow::Owned(CopySource::Table(table.source(table_id(*id))))
             }
-            EntrySource::Graph(_) => continue,
+            EntrySource::Graph(_) | EntrySource::Particles { .. } => continue,
         };
         let source = source.as_ref();
         let source_hash = source_hash(&scene.name, source, assets);
@@ -115,6 +131,16 @@ pub(super) fn refresh_callable_scenes(
             assets,
             source_hash,
         ));
+        if let CopySource::ParticleRule(rule) = source {
+            // TODO(Particles) reflected twice, for its pins and here: once, its
+            // pins read off its reflection.
+            let reflected = rule.reflect().map(Arc::new).map_err(|error| {
+                error
+                    .context(format!("the rule '{}' does not load", scene.name))
+                    .fix("update it from where it came from, if that has a version that loads")
+            });
+            rules.insert(*id, reflected);
+        }
         changed.insert(*id);
     }
     changed
@@ -141,12 +167,12 @@ fn remove_gone_scenes(
 /// holds, derived: what opening a project does off the UI thread, so the
 /// first projection finds them all up to date. The graph scenes are derived
 /// by the projection, from its graphs: cheap, their compile left for later.
-pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<CallableScenes> {
+pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
     let scenes = super::store::scenes(loro)?;
     let assets = super::store::assets(loro)?;
-    let mut callable_scenes = CallableScenes::new();
-    refresh_callable_scenes(&mut callable_scenes, &scenes, &assets);
-    Ok(callable_scenes)
+    let mut derived = DerivedEntries::default();
+    refresh_callable_scenes(&mut derived, &scenes, &assets);
+    Ok(derived)
 }
 
 /// Which graph scenes the UiNodes of each graph scene run, by the graph
@@ -163,7 +189,7 @@ impl Document {
     /// naming the cycle: two peers' edits can merge into one, which neither
     /// edit could make (`Edit::AddNode`). Returns the UiNodes whose pins or
     /// wires changed.
-    pub(super) fn refresh_graph_scenes(
+    pub(super) fn refresh_authored_scenes(
         &mut self,
         touched: Option<&BTreeSet<SceneId>>,
     ) -> Result<BTreeSet<NodeId>> {
@@ -224,7 +250,7 @@ impl Document {
             return Ok(BTreeSet::new());
         }
         let callable_scenes = &self.callable_scenes;
-        let Some(EntrySource::Graph(source)) =
+        let Some(EntrySource::Graph(source) | EntrySource::Particles { graph: source, .. }) =
             self.scenes.get_mut(&graph).map(|scene| &mut scene.source)
         else {
             return Err(internal_error!("scene {graph} is not a graph"));
@@ -233,9 +259,9 @@ impl Document {
         for (node_id, node) in source.graph.nodes_mut() {
             if node
                 .payload
-                .scenes()
+                .entries()
                 .iter()
-                .any(|scene| placing.contains(scene))
+                .any(|entry| placing.contains(entry))
             {
                 node.payload.refresh_from_scene(callable_scenes, node_id);
                 refreshed.insert(node_id);
@@ -250,7 +276,7 @@ impl Document {
     /// The graph scenes the UiNodes of each graph scene run, read once for
     /// a walk across them.
     pub(super) fn placements(&self) -> Placements {
-        self.graph_scenes()
+        self.authored_scenes()
             .map(|(id, _, source)| {
                 let placed: BTreeSet<SceneId> = source
                     .graph()
@@ -301,10 +327,11 @@ impl Document {
             )));
         }
         let ui_graph = self.to_ui_graph(id)?;
+        // The rules its UiNodes place too: a changed rule derives it again.
         let runs: BTreeSet<SceneId> = ui_graph
             .nodes
             .iter()
-            .flat_map(|node| node.kind.scenes())
+            .flat_map(|node| node.kind.entries())
             .collect();
         let hash_of_runs = |hash_of: fn(&CallableScene) -> u64| {
             session_hash_with(|hasher| {
@@ -329,16 +356,21 @@ impl Document {
         if is_known(source_hash) {
             return Ok(None);
         }
-        let source = GraphScene::new(ui_graph, self.callable_scenes.subset(runs));
-        Ok(Some(CallableScene::from_source(
-            id,
-            name,
-            SceneHashes {
-                source: source_hash,
-                compile: compile_hash,
-            },
-            source,
-        )))
+        let hashes = SceneHashes {
+            source: source_hash,
+            compile: compile_hash,
+        };
+        let scenes = self.callable_scenes.subset(runs.iter().copied());
+        Ok(Some(match self.scene(id).map(|scene| &scene.source) {
+            Some(EntrySource::Particles { dimension, .. }) => {
+                let rules: ParticleRules = (runs.iter())
+                    .filter_map(|entry| Some((*entry, self.particle_rules.get(entry)?.clone())))
+                    .collect();
+                let source = ParticleScene::new(ui_graph, *dimension, scenes, rules);
+                CallableScene::from_source(id, name, hashes, source)
+            }
+            _ => CallableScene::from_source(id, name, hashes, GraphScene::new(ui_graph, scenes)),
+        }))
     }
 
     /// Why the graph scene `id`, in `cycle` ([`placement_path`] from `id`
@@ -466,6 +498,7 @@ mod tests {
             Edit::AddScene {
                 id,
                 name: name.to_owned(),
+                kind: NewScene::Graph,
             }
             .apply(document)
             .unwrap();

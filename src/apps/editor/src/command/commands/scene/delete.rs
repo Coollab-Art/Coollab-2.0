@@ -22,7 +22,8 @@ impl Command for Delete {
     }
 
     fn availability(&self, ctx: &CommandContext) -> Availability {
-        if ctx.document.scene_graph(self.scene).is_some() && ctx.document.graph_scene_count() < 2 {
+        if ctx.document.scene_graph(self.scene).is_some() && ctx.document.authored_scene_count() < 2
+        {
             return Availability::Unavailable {
                 reason: "a project keeps at least one node graph".to_owned(),
             };

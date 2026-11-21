@@ -49,8 +49,10 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, EntryInProject, EntrySource, Field, NodeId, Origin, Person, PinAddress, SceneId,
+    AssetId, EntryInProject, EntrySource, Field, NewScene, NodeId, Origin, Person, PinAddress,
+    SceneId,
 };
+use compiler::particles::Dimension;
 use coollab_scenes::CopySource;
 use egui_noodle::{InPin, InputId, Wire};
 use loro::{Container, Index, LoroDoc, LoroMap, LoroMovableList, LoroValue, ValueOrContainer};
@@ -67,6 +69,9 @@ const NAME: &str = "name";
 const ORDER: &str = "order";
 const KIND: &str = "kind";
 const GRAPH: &str = "graph";
+/// The kind of a particle scene.
+const PARTICLES: &str = "particles";
+const DIMENSION: &str = "dimension";
 /// The kind of a format scene, stored as `file`, which documents already
 /// hold.
 const FILE_SCENE: &str = "file";
@@ -145,6 +150,15 @@ enum SourceFields {
         #[serde(default)]
         wires: BTreeMap<String, WireFields>,
     },
+    Particles {
+        #[serde(default)]
+        order: f64,
+        #[serde(default)]
+        nodes: BTreeMap<String, serde_json::Value>,
+        #[serde(default)]
+        wires: BTreeMap<String, WireFields>,
+        dimension: Dimension,
+    },
     File {
         source: CopySource<AssetId>,
     },
@@ -164,12 +178,26 @@ enum SourceFields {
     Unread,
 }
 
-pub(super) fn insert_scene(doc: &LoroDoc, id: SceneId, name: &str, order: f64) -> Result<()> {
+/// An authored scene of `kind`, empty.
+pub(super) fn insert_scene(
+    doc: &LoroDoc,
+    id: SceneId,
+    name: &str,
+    order: f64,
+    kind: NewScene,
+) -> Result<()> {
     let scene = new_scene(doc, id, name)?;
-    scene
-        .insert(KIND, GRAPH)
-        .and_then(|()| scene.insert(ORDER, order))
-        .internal_context("could not write a scene")?;
+    match kind {
+        NewScene::Graph => scene.insert(KIND, GRAPH),
+        NewScene::Particles { dimension } => {
+            let dimension = to_loro(&dimension)?;
+            scene
+                .insert(KIND, PARTICLES)
+                .and_then(|()| scene.insert(DIMENSION, dimension))
+        }
+    }
+    .and_then(|()| scene.insert(ORDER, order))
+    .internal_context("could not write a scene")?;
     for child in [NODES, WIRES] {
         scene
             .insert_container(child, LoroMap::new())
@@ -363,24 +391,16 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
                 order,
                 nodes,
                 wires,
-            } => {
-                let mut stored_wires = BTreeSet::new();
-                let mut conversions = BTreeMap::new();
-                for (key, fields) in wires {
-                    let (wire, conversion) = parse_wire(&key, fields)?;
-                    stored_wires.insert(wire);
-                    conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
-                }
-                EntrySource::Graph(StoredGraph {
-                    order,
-                    nodes: nodes
-                        .into_iter()
-                        .map(|(id, node)| Ok((id.parse()?, node)))
-                        .collect::<Result<_>>()?,
-                    wires: stored_wires,
-                    conversions,
-                })
-            }
+            } => EntrySource::Graph(stored_graph(order, nodes, wires)?),
+            SourceFields::Particles {
+                order,
+                nodes,
+                wires,
+                dimension,
+            } => EntrySource::Particles {
+                graph: stored_graph(order, nodes, wires)?,
+                dimension,
+            },
             SourceFields::File { source } => EntrySource::Copy(source),
             SourceFields::Table {
                 columns,
@@ -411,6 +431,30 @@ pub(super) fn scenes(doc: &LoroDoc) -> Result<BTreeMap<SceneId, StoredScene>> {
         stored.insert(id.parse()?, scene);
     }
     Ok(stored)
+}
+
+/// An authored scene's graph, as its fields hold it.
+fn stored_graph(
+    order: f64,
+    nodes: BTreeMap<String, serde_json::Value>,
+    wires: BTreeMap<String, WireFields>,
+) -> Result<StoredGraph> {
+    let mut stored_wires = BTreeSet::new();
+    let mut conversions = BTreeMap::new();
+    for (key, fields) in wires {
+        let (wire, conversion) = parse_wire(&key, fields)?;
+        stored_wires.insert(wire);
+        conversions.extend(conversion.map(|conversion| (wire.to, conversion)));
+    }
+    Ok(StoredGraph {
+        order,
+        nodes: nodes
+            .into_iter()
+            .map(|(id, node)| Ok((id.parse()?, node)))
+            .collect::<Result<_>>()?,
+        wires: stored_wires,
+        conversions,
+    })
 }
 
 fn scene(doc: &LoroDoc, id: SceneId) -> Result<LoroMap> {
@@ -471,7 +515,7 @@ mod tests {
         old.insert(NAME, "old.fs").unwrap();
         old.insert(KIND, "isf").unwrap();
         old.insert("fragment", "void main() {}").unwrap();
-        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0).unwrap();
+        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0, NewScene::Graph).unwrap();
 
         assert!(scenes(&doc).is_err());
     }

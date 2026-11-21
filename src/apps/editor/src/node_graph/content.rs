@@ -169,7 +169,7 @@ impl NodeContent for GraphContent<'_> {
     /// an error toast points at it.
     fn header(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode) {
         let title = self.title(node);
-        let scenes = node.scenes();
+        let scenes = node.entries();
         let outdated: Vec<SceneId> = scenes
             .iter()
             .copied()

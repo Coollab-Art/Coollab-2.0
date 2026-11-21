@@ -8,8 +8,8 @@ use crate::command::commands::graph::{
 };
 use crate::command::commands::{Placing, SceneToRun, preview, scene};
 use crate::document::{
-    NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id, output_id,
-    own_value_input,
+    NewScene, NodeId, PinKind, PortableNode, PortableNodes, SceneId, UiNodeKind, input_id,
+    output_id, own_value_input,
 };
 use crate::test_harness::TestEditor;
 use coollab_formats::{GRAPH_UI_NODE_PIN, InputDeclaration, VALUE_INPUT, built_in_scenes};
@@ -54,7 +54,9 @@ fn paste(editor: &mut TestEditor, scene: SceneId, kind: UiNodeKind) {
 /// A new graph scene doubling its Number Input, its id `number` and its
 /// default 1, into its Number Output, through the built-in Double x.
 fn doubling_scene(editor: &mut TestEditor) -> SceneId {
-    let answer = editor.run_command_json(scene::Add);
+    let answer = editor.run_command_json(scene::Add {
+        kind: NewScene::Graph,
+    });
     let scene: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
     let x = add_own(editor, scene, "input.number", Pos2::ZERO);
     set_number(editor, x, 1.0);
@@ -500,7 +502,9 @@ fn converting_a_value_to_an_input_and_back_keeps_its_value_and_wires() {
 fn a_nested_scene_reading_time_input_animates_with_the_parent_s_time() {
     let mut editor = TestEditor::new();
     let parent = editor.shown_scene();
-    let answer = editor.run_command_json(scene::Add);
+    let answer = editor.run_command_json(scene::Add {
+        kind: NewScene::Graph,
+    });
     let clock: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
     let time = add_own(&mut editor, clock, "input.current_time", Pos2::ZERO);
     let now = add_own(

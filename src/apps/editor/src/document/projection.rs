@@ -2,7 +2,7 @@
 //! every commit, import, undo and rollback ends with, from what Loro says it
 //! touched. See `242-Projection from Change Events.md`.
 
-use super::callable::refresh_callable_scenes;
+use super::callable::{DerivedEntries, refresh_callable_scenes};
 use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
@@ -14,7 +14,7 @@ use egui_noodle::{InPin, Wire};
 use slots::{Interface, Placement};
 use std::collections::{BTreeMap, BTreeSet};
 use table::AuthoredTable;
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error};
 
 impl Document {
     /// Projects what the Loro events since the last projection touched: the
@@ -104,7 +104,7 @@ impl Document {
         scenes_to_derive.extend(scenes_to_rewire);
         changes
             .nodes
-            .extend(self.refresh_graph_scenes(Some(&scenes_to_derive))?);
+            .extend(self.refresh_authored_scenes(Some(&scenes_to_derive))?);
         for &scene in &touched.table_rows {
             self.project_table(scene)?;
         }
@@ -144,8 +144,8 @@ impl Document {
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
         let callable_scenes = &self.callable_scenes;
-        let Some(EntrySource::Graph(graph)) =
-            self.scenes.get_mut(&scene).map(|scene| &mut scene.source)
+        let Some(graph) =
+            (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.graph_source_mut())
         else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
@@ -185,19 +185,18 @@ impl Document {
     }
 
     fn graph_source_mut(&mut self, scene: SceneId) -> Result<&mut GraphSource> {
-        match self.scenes.get_mut(&scene).map(|scene| &mut scene.source) {
-            Some(EntrySource::Graph(graph)) => Ok(graph),
-            _ => Err(internal_error!(
-                "scene {scene} is not a graph the document projected"
-            )),
-        }
+        (self.scenes.get_mut(&scene))
+            .and_then(|scene| scene.source.graph_source_mut())
+            .with_internal_context(|| {
+                format!("scene {scene} is not a graph the document projected")
+            })
     }
 
     /// Brings the scenes in line with the Loro document read whole, changing
     /// only what differs so the graphs' revisions only move for a real
     /// change. A format scene whose source or assets changed is
     /// derived again, and the UiNodes placing it read their pins anew; then
-    /// each graph scene, from its graph (`Self::refresh_graph_scenes`).
+    /// each authored scene, from its graph (`Self::refresh_authored_scenes`).
     pub(super) fn project(&mut self) -> Result<Changes> {
         let mut changes = Changes::default();
         self.revision += 1;
@@ -206,8 +205,12 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let changed_scenes =
-            refresh_callable_scenes(&mut self.callable_scenes, &stored, &self.assets);
+        let mut derived = DerivedEntries {
+            scenes: std::mem::take(&mut self.callable_scenes),
+            rules: std::mem::take(&mut self.particle_rules),
+        };
+        let changed_scenes = refresh_callable_scenes(&mut derived, &stored, &self.assets);
+        (self.callable_scenes, self.particle_rules) = (derived.scenes, derived.rules);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -232,10 +235,8 @@ impl Document {
                 if let Some(previous) = self.scene_of(*node)
                     && previous != *scene_id
                 {
-                    if let Some(EntrySource::Graph(previous_scene)) = self
-                        .scenes
-                        .get_mut(&previous)
-                        .map(|scene| &mut scene.source)
+                    if let Some(previous_scene) = (self.scenes.get_mut(&previous))
+                        .and_then(|scene| scene.source.graph_source_mut())
                     {
                         previous_scene.graph.remove_node(*node);
                     }
@@ -266,8 +267,15 @@ impl Document {
                     let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
                     EntrySource::Graph(projected)
                 }
+                EntrySource::Particles { graph, dimension } => {
+                    let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
+                    EntrySource::Particles {
+                        graph: projected,
+                        dimension,
+                    }
+                }
             };
-            if renamed && matches!(source, EntrySource::Graph(_)) {
+            if renamed && source.graph_source().is_some() {
                 changes.scenes.insert(id);
             }
             self.scenes.insert(
@@ -281,7 +289,7 @@ impl Document {
                 },
             );
         }
-        changes.nodes.extend(self.refresh_graph_scenes(None)?);
+        changes.nodes.extend(self.refresh_authored_scenes(None)?);
         Ok(changes)
     }
 
@@ -295,7 +303,7 @@ impl Document {
         changed_scenes: &BTreeSet<SceneId>,
     ) -> Result<GraphSource> {
         let mut scene = match self.scenes.remove(&id).map(|scene| scene.source) {
-            Some(EntrySource::Graph(scene)) => scene,
+            Some(EntrySource::Graph(scene) | EntrySource::Particles { graph: scene, .. }) => scene,
             _ => {
                 changes.scenes.insert(id);
                 GraphSource::new(stored.order)
@@ -333,9 +341,9 @@ impl Document {
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = node
                 .payload
-                .scenes()
+                .entries()
                 .iter()
-                .any(|scene| changed_scenes.contains(scene));
+                .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
                 node.payload.refresh_from_scene(callable_scenes, node_id);
                 changes.nodes.insert(node_id);
@@ -394,7 +402,11 @@ impl Document {
     /// from scratch: what every commit, import, undo and rollback of every
     /// test checks.
     fn verify_projection(&self) {
-        let fresh = Document::from_loro(self.loro.fork(), self.callable_scenes.clone()).unwrap();
+        let derived = DerivedEntries {
+            scenes: self.callable_scenes.clone(),
+            rules: self.particle_rules.clone(),
+        };
+        let fresh = Document::from_loro(self.loro.fork(), derived).unwrap();
         assert_eq!(self.projected, fresh.projected, "nodes differ");
         assert_eq!(self.scene_of, fresh.scene_of, "scenes of nodes differ");
         let wires = |document: &Document| -> Vec<SceneWires> {

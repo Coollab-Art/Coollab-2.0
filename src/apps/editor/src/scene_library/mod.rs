@@ -426,6 +426,11 @@ void main() { gl_FragColor = vec4(1.0); }
             library_file_events(events, &roots).into_keys().collect()
         };
         assert_eq!(reloaded("a.vs"), [folder.join("a.fs")]);
+        // A format's own file: a particle rule's, which no other reads.
+        assert_eq!(
+            reloaded("gravity.clbparticlerule"),
+            [folder.join("gravity.clbparticlerule")]
+        );
         assert_eq!(
             reloaded("noise.png"),
             [

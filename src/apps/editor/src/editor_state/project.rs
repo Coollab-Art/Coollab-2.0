@@ -4,13 +4,12 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::document::{AssetId, Document, Edit, new_scene_id};
+use crate::document::{AssetId, DerivedEntries, Document, Edit, NewScene, new_scene_id};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
     FolderState, Opened, Origins, PlaceAt, Project, SavingAs, Session, UnsavedChanges, session,
 };
-use scene_format::CallableScenes;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use utils::{Error, Result};
@@ -23,7 +22,7 @@ impl EditorState {
         folder: PathBuf,
         is_untitled: bool,
         opened: Opened,
-        callable_scenes: CallableScenes,
+        derived: DerivedEntries,
     ) -> Result<()> {
         let Opened {
             id,
@@ -33,7 +32,7 @@ impl EditorState {
             heartbeats,
             consolidation,
         } = opened;
-        let mut document = Document::from_loro(loro, callable_scenes)?;
+        let mut document = Document::from_loro(loro, derived)?;
         let written = document.own_change_count();
         // Who this session is, for the others; and a scene to place UiNodes
         // in, which a project always has. Made after `written`, so they are
@@ -43,10 +42,11 @@ impl EditorState {
             session: session_name.clone(),
             person: self.me(),
         }];
-        if document.graph_scene_count() == 0 {
+        if document.authored_scene_count() == 0 {
             first.push(Edit::AddScene {
                 id: new_scene_id()?,
                 name: "Scene 1".to_owned(),
+                kind: NewScene::Graph,
             });
         }
         document.apply_unrecorded(first)?;

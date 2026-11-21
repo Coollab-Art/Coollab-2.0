@@ -18,6 +18,7 @@ mod inspector;
 mod keymap;
 mod library_copies;
 mod palette;
+mod particles;
 mod picked_scenes;
 mod pin_values;
 mod preview;
@@ -118,7 +119,7 @@ fn nodes(editor: &TestEditor) -> BTreeSet<NodeId> {
 fn wires(editor: &TestEditor) -> BTreeSet<Wire<NodeId>> {
     editor
         .document()
-        .graph_scenes()
+        .authored_scenes()
         .flat_map(|(_, _, scene)| scene.graph().wires().iter().copied())
         .collect()
 }

@@ -1,9 +1,8 @@
 use super::folder::{self, Manifest, Opened, Snapshot};
 use crate::command::CommandOutput;
-use crate::document::derive_callable_scenes;
+use crate::document::{DerivedEntries, derive_callable_scenes};
 use crate::editor_state::EditorState;
 use crate::random::random_id;
-use scene_format::CallableScenes;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -122,7 +121,7 @@ async fn new(task: &TaskContext, untitled_folder: PathBuf) -> Result<()> {
         id.chars().take(4).collect::<String>()
     ));
     task.main(move |editor: &mut EditorState| {
-        editor.install_project(folder, true, Opened::new(id), CallableScenes::new())
+        editor.install_project(folder, true, Opened::new(id), DerivedEntries::default())
     })
     .await?
 }

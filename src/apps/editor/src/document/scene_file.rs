@@ -6,8 +6,8 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, Document, NodeId, Origin, PinAddress, PortableScene, SceneId,
-    UiNodeKind,
+    Asset, AssetFile, AssetId, Document, EntrySource, NewScene, NodeId, Origin, PinAddress,
+    PortableScene, SceneId, UiNodeKind,
 };
 use egui::Pos2;
 use egui_noodle::{InputId, Wire};
@@ -30,7 +30,14 @@ const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 #[serde(deny_unknown_fields)]
 pub struct SceneFile {
     pub name: String,
+    /// A file written before particle scenes holds a node graph.
+    #[serde(default = "a_node_graph")]
+    pub kind: NewScene,
     pub nodes: PortableNodes,
+}
+
+fn a_node_graph() -> NewScene {
+    NewScene::Graph
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -89,9 +96,18 @@ impl SceneFile {
         let graph = projected
             .graph_source()
             .with_internal_context(|| format!("exporting scene {scene}, which is not a graph"))?;
+        let kind = match &projected.source {
+            EntrySource::Particles { dimension, .. } => NewScene::Particles {
+                dimension: *dimension,
+            },
+            EntrySource::Graph(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
+                NewScene::Graph
+            }
+        };
         let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),
+            kind,
             nodes: PortableNodes::of(document, &nodes, folder),
         })
     }
@@ -129,7 +145,7 @@ impl PortableNodes {
         // project lacks.
         let scenes: BTreeSet<SceneId> = portable
             .iter()
-            .flat_map(|node| node.kind.scenes())
+            .flat_map(|node| node.kind.entries())
             .collect();
         let format_scenes = scenes
             .iter()

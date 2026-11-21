@@ -36,7 +36,7 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 use callable::placement_path;
-pub use callable::{derive_callable_scenes, table_id};
+pub use callable::{DerivedEntries, derive_callable_scenes, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use edit::Edit;
@@ -47,6 +47,8 @@ pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
 
+use coollab_formats::AuthoredSceneKind;
+use coollab_formats::ParticleRules;
 #[cfg(test)]
 use coollab_scenes::CopySource;
 use egui_noodle::{Graph, InputId, Node};
@@ -58,7 +60,7 @@ use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{Result, ResultExt};
+use utils::{Result, ResultExt, internal_error, user_error};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -78,8 +80,11 @@ pub struct Document {
     /// What the UiNodes placing each scene call - derived, never stored:
     /// when its scene or one of its assets changes, or off the UI thread
     /// when the project opens (`derive_callable_scenes`); a graph's, after
-    /// each projection (`Self::refresh_graph_scenes`).
+    /// each projection (`Self::refresh_authored_scenes`).
     callable_scenes: CallableScenes,
+    /// The particle rules of the project, reflected: derived with the
+    /// callable scenes, which hold their pins.
+    particle_rules: ParticleRules,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
     /// The `revision` each authored table last changed at: what tells what
@@ -153,6 +158,7 @@ impl Document {
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
             callable_scenes: CallableScenes::new(),
+            particle_rules: ParticleRules::new(),
             assets: BTreeMap::new(),
             table_changed_at: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -174,6 +180,12 @@ impl Document {
         &self.callable_scenes
     }
 
+    /// The particle rules of the project, reflected, which its particle
+    /// scenes compile.
+    pub fn particle_rules(&self) -> &ParticleRules {
+        &self.particle_rules
+    }
+
     /// The pins of a UiNode placing `scene`; `None` when it is not there, or
     /// does not load.
     pub fn interface(&self, scene: SceneId) -> Option<&Interface> {
@@ -184,7 +196,7 @@ impl Document {
     pub fn unused(&self) -> Unused {
         let used_scenes: BTreeSet<SceneId> = self
             .nodes()
-            .flat_map(|(_, node)| node.payload.scenes())
+            .flat_map(|(_, node)| node.payload.entries())
             .collect();
         let mut unused = Unused {
             imported: Vec::new(),
@@ -285,12 +297,12 @@ impl Document {
             .map(|(id, scene)| (*id, scene))
     }
 
-    /// The UiNodes placing any of `scenes`.
+    /// The UiNodes placing any of `scenes` - or of the rules among them.
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()
             .filter(|(_, node)| {
                 node.payload
-                    .scenes()
+                    .entries()
                     .iter()
                     .any(|scene| scenes.contains(scene))
             })
@@ -309,7 +321,7 @@ impl Document {
         imported
     }
 
-    /// The graphs a UiNode of the graph scene `into` may place, and that
+    /// The authored scenes a UiNode of the scene `into` may place, and that
     /// load: every other, but those placing `into`, directly or through
     /// others. Sorted by name.
     pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &EntryInProject)> {
@@ -317,7 +329,7 @@ impl Document {
         // graphs placing it.
         let placements = self.placements();
         let mut graphs: Vec<_> = self
-            .graph_scenes()
+            .authored_scenes()
             .filter(|(id, _, _)| {
                 *id != into
                     && placement_path(&placements, *id, into).is_none()
@@ -327,6 +339,28 @@ impl Document {
             .collect();
         graphs.sort_by_key(|(_, scene)| scene.name());
         graphs
+    }
+
+    /// Errs, as the user's, when the authored scene `scene` may not hold a
+    /// UiNode of `kind`: a rule or a population outside a particle scene, an
+    /// Output in one.
+    pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
+        let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
+            return Err(internal_error!(
+                "placing a node in scene {scene}, which holds none"
+            ));
+        };
+        if kind.may_be_placed_in(scene_kind) {
+            return Ok(());
+        }
+        Err(match scene_kind {
+            AuthoredSceneKind::Graph => user_error!("a node graph holds no particle rule")
+                .fix("place it in a particle scene"),
+            AuthoredSceneKind::Particles => {
+                user_error!("a particle scene has no Output node: its outputs are its particles")
+                    .fix("place it in a node graph")
+            }
+        })
     }
 
     /// `kind`, the id of an Input or Output minted again when the graph
@@ -373,12 +407,14 @@ impl Document {
                 .is_some_and(|graph| !graph.wires().iter().any(|wire| wire.from.node == node))
     }
 
-    pub fn graph_scene_count(&self) -> usize {
-        self.graph_scenes().count()
+    pub fn authored_scene_count(&self) -> usize {
+        self.authored_scenes().count()
     }
 
-    /// The node graphs, in their order.
-    pub fn graph_scenes(&self) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
+    /// The authored scenes - node graphs and particle scenes - in their order.
+    pub fn authored_scenes(
+        &self,
+    ) -> impl Iterator<Item = (SceneId, &EntryInProject, &GraphSource)> {
         let mut scenes: Vec<_> = self
             .scenes
             .iter()
@@ -420,7 +456,7 @@ impl Document {
     /// The graph of the document's one graph scene, for a test that made one.
     #[cfg(test)]
     pub fn graph(&self) -> &Graph<UiNode, NodeId> {
-        let mut graphs = self.graph_scenes();
+        let mut graphs = self.authored_scenes();
         let (_, _, graph) = graphs.next().expect("the test expects one graph scene");
         assert!(graphs.next().is_none(), "the test expects one graph scene");
         graph.graph()
@@ -493,9 +529,10 @@ impl Document {
 
     /// The document a project file holds, with its scenes read from files
     /// derived off the UI thread (`derive_callable_scenes`).
-    pub fn from_loro(loro: LoroDoc, callable_scenes: CallableScenes) -> Result<Self> {
+    pub fn from_loro(loro: LoroDoc, derived: DerivedEntries) -> Result<Self> {
         let mut document = Self::of(loro);
-        document.callable_scenes = callable_scenes;
+        document.callable_scenes = derived.scenes;
+        document.particle_rules = derived.rules;
         document.project()?;
         Ok(document)
     }
@@ -623,9 +660,9 @@ impl Document {
         Ok(changes)
     }
 
-    /// Where a new graph goes: after every other.
+    /// Where a new authored scene goes: after every other.
     pub(crate) fn next_scene_order(&self) -> f64 {
-        self.graph_scenes()
+        self.authored_scenes()
             .map(|(_, _, scene)| scene.order + 1.0)
             .fold(0.0, f64::max)
     }

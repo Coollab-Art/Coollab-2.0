@@ -1,9 +1,9 @@
 use crate::command::commands::{Placing, SceneToRun};
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, SceneId, UiNodeKind};
+use crate::document::{Document, EntryInProject, SceneId, UiNodeKind};
 use crate::node_graph::{NodesMenuContext, NodesMenuRequest};
-use coollab_formats::own_ui_node_entries;
-use coollab_scenes::SceneLibrary;
+use coollab_formats::{AuthoredSceneKind, OwnUiNodeEntry, own_ui_node_entries};
+use coollab_scenes::{LibraryEntry, SceneLibrary};
 use strum::IntoEnumIterator;
 
 /// The two places the menu's scenes come from.
@@ -56,9 +56,10 @@ fn node_ui(ui: &mut egui::Ui, node_name: &str) -> egui::Response {
     response
 }
 
-/// The grid of every scene, from the library or the project, as the user
-/// picks at the top, to place in the graph scene `into`. Returns the scene
-/// the user picked, if any.
+/// The grid of every entry, from the library or the project, as the user
+/// picks at the top, to place in the authored scene `into`: only what a
+/// scene of its kind may hold - particle rules only in a particle scene.
+/// Returns the entry the user picked, if any.
 fn nodes_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
@@ -75,28 +76,35 @@ fn nodes_menu(
     });
     ui.data_mut(|data| data.insert_temp(source_id, source));
     ui.separator();
+    let kind = (document.scene(into))
+        .and_then(EntryInProject::authored_kind)
+        .unwrap_or(AuthoredSceneKind::Graph);
     match source {
-        Source::Library => library_menu(ui, library),
-        Source::Project => project_menu(ui, document, into),
-        Source::Graph => graph_menu(ui),
+        Source::Library => library_menu(ui, library, kind),
+        Source::Project => project_menu(ui, document, into, kind),
+        Source::Graph => graph_menu(ui, kind),
     }
 }
 
-/// The UiNodes a graph holds of its own, by what they are: its values, its
-/// inputs, its outputs. Buttons rather than tiles: there are many, and
-/// none has a picture to show.
-fn graph_menu(ui: &mut egui::Ui) -> Option<Placing> {
-    let entries = own_ui_node_entries();
+/// The UiNodes a scene of `kind` holds of its own, by what they are: its
+/// values, its inputs, its outputs, its population. Buttons rather than
+/// tiles: there are many, and none has a picture to show.
+fn graph_menu(ui: &mut egui::Ui, kind: AuthoredSceneKind) -> Option<Placing> {
+    let entries =
+        || (own_ui_node_entries().iter()).filter(move |entry| entry.kind.may_be_placed_in(kind));
     let mut picked = None;
     egui::ScrollArea::vertical()
         .id_salt("nodes_menu_graph_scroll")
         .show(ui, |ui| {
             for section in OwnSection::iter() {
+                let in_section =
+                    |entry: &&OwnUiNodeEntry| OwnSection::of(&entry.kind) == Some(section);
+                if !entries().any(|entry| in_section(&entry)) {
+                    continue;
+                }
                 ui.heading(section.heading());
                 ui.horizontal_wrapped(|ui| {
-                    let under = entries
-                        .iter()
-                        .filter(|entry| OwnSection::of(&entry.kind) == Some(section));
+                    let under = entries().filter(in_section);
                     for entry in under {
                         if ui.button(&entry.name).clicked() && picked.is_none() {
                             picked = Some(Placing::OwnUiNode(entry.id.clone()));
@@ -140,9 +148,15 @@ impl OwnSection {
     }
 }
 
-/// The project's graphs that may be placed in the graph scene `into`, then
-/// the scenes the user brought into the project.
-fn project_menu(ui: &mut egui::Ui, document: &Document, into: SceneId) -> Option<Placing> {
+/// The project's authored scenes that may be placed in the scene `into`,
+/// of `kind`, then the entries the user brought into the project - its
+/// particle rules only in a particle scene.
+fn project_menu(
+    ui: &mut egui::Ui,
+    document: &Document,
+    into: SceneId,
+    kind: AuthoredSceneKind,
+) -> Option<Placing> {
     let graphs: Vec<(&str, Placing)> = document
         .graphs_placeable_in(into)
         .into_iter()
@@ -151,6 +165,7 @@ fn project_menu(ui: &mut egui::Ui, document: &Document, into: SceneId) -> Option
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
+        .filter(|(_, scene)| scene.is_scene() || kind == AuthoredSceneKind::Particles)
         .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
         .collect();
     egui::ScrollArea::vertical()
@@ -196,7 +211,15 @@ fn node_grid<'a>(
     picked
 }
 
-fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
+/// The library's entries a scene of `kind` may hold: its particle rules
+/// only in a particle scene.
+fn library_menu(
+    ui: &mut egui::Ui,
+    library: &SceneLibrary,
+    kind: AuthoredSceneKind,
+) -> Option<Placing> {
+    let offered =
+        |entry: &&LibraryEntry| entry.source().is_scene() || kind == AuthoredSceneKind::Particles;
     let mut picked: Option<Placing> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,
@@ -208,9 +231,8 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
         .show(ui, |ui| {
             for tab in library.tabs() {
                 let categories = || {
-                    tab.categories
-                        .iter()
-                        .filter(|category| !category.entries.is_empty())
+                    (tab.categories.iter())
+                        .filter(|category| category.entries.iter().any(|entry| offered(&entry)))
                 };
                 if categories().next().is_none() {
                     continue; // A heading over nothing reads as a broken menu.
@@ -219,9 +241,8 @@ fn library_menu(ui: &mut egui::Ui, library: &SceneLibrary) -> Option<Placing> {
                 for category in categories() {
                     let category_name = category.name.as_str();
                     ui.colored_label(egui::Color32::RED, category_name);
-                    let nodes = category
-                        .entries
-                        .iter()
+                    let nodes = (category.entries.iter())
+                        .filter(offered)
                         .map(|node| (node.id.name.as_str(), Placing::from(node.id.clone())));
                     let id = egui::Id::new(("nodes_menu_grid", &tab.name, category_name));
                     let clicked = node_grid(ui, id, nodes);

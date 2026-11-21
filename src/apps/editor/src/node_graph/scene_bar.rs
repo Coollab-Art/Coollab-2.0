@@ -1,9 +1,10 @@
 //! The row of scene tabs above the canvas: click to show one, double-click to
-//! rename it, `x` to delete it, `+` to add one. At its end, the toggle of
+//! rename it, `x` to delete it, `+` to add one of a kind it asks. At its end, the toggle of
 //! the UiNodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, SceneId};
+use crate::document::{Document, NewScene, SceneId};
+use compiler::particles::Dimension;
 use egui::{Key, Ui};
 
 pub(super) fn show(
@@ -14,9 +15,9 @@ pub(super) fn show(
     show_performance: bool,
     commands: &mut CommandQueue,
 ) {
-    let can_delete = document.graph_scene_count() > 1;
+    let can_delete = document.authored_scene_count() > 1;
     ui.horizontal(|ui| {
-        for (id, scene, _) in document.graph_scenes() {
+        for (id, scene, _) in document.authored_scenes() {
             match renaming {
                 Some((renamed, name)) if *renamed == id => {
                     let response = ui.add(egui::TextEdit::singleline(name).desired_width(120.0));
@@ -51,9 +52,21 @@ pub(super) fn show(
                 commands.push(commands::scene::Delete { scene: id });
             }
         }
-        if ui.button("+").on_hover_text("Add a scene").clicked() {
-            commands.push(commands::scene::Add);
-        }
+        ui.menu_button("+", |ui| {
+            for kind in [
+                NewScene::Graph,
+                NewScene::Particles {
+                    dimension: Dimension::Two,
+                },
+            ] {
+                if ui.button(kind.kind().label()).clicked() {
+                    commands.push(commands::scene::Add { kind });
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text("Add a scene");
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let toggle = ui
                 .selectable_label(show_performance, "Performance")

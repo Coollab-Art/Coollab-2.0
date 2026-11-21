@@ -144,7 +144,7 @@ fn wire_key(to: InPin<NodeId>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{insert_scene, scenes};
+    use super::super::{NewScene, insert_scene, scenes};
     use super::*;
     use crate::document::EntrySource;
 
@@ -154,7 +154,7 @@ mod tests {
     fn a_part_back_at_its_default_leaves_the_wire() {
         let doc = LoroDoc::new();
         let scene = SceneId::from_raw(1);
-        insert_scene(&doc, scene, "Scene 1", 0.0).unwrap();
+        insert_scene(&doc, scene, "Scene 1", 0.0, NewScene::Graph).unwrap();
         let wire = Wire {
             from: OutPin {
                 node: "1:1".parse::<NodeId>().unwrap(),
@@ -169,7 +169,11 @@ mod tests {
         let conversion_of =
             |doc: &LoroDoc| match scenes(doc).unwrap().remove(&scene).unwrap().source {
                 EntrySource::Graph(graph) => graph.conversions.get(&wire.to).copied(),
-                EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => panic!("a graph"),
+                EntrySource::Particles { .. }
+                | EntrySource::Copy(_)
+                | EntrySource::AuthoredTable(_) => {
+                    panic!("a graph")
+                }
             };
         let rounded_and_wrapped = Conversion {
             kind: Some(slots::WireReading::NumberToInteger(slots::Rounding::Ceil)),

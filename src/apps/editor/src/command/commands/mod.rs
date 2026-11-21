@@ -35,10 +35,11 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, NewVersion, NodeId, PortableAsset, PortableNodes,
-    PortableScene, SceneCall, SceneId, UiNodeKind, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Edit, EntryInProject, NewScene, NewVersion, NodeId,
+    PortableAsset, PortableNodes, PortableScene, SceneCall, SceneId, UiNodeKind, new_scene_id,
 };
-use coollab_formats::own_ui_node;
+use compiler::particles::Dimension;
+use coollab_formats::{RuleCall, own_ui_node};
 use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -64,7 +65,14 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Status),
         Box::new(process::Quit),
         Box::new(project::New),
-        Box::new(scene::Add),
+        Box::new(scene::Add {
+            kind: NewScene::Graph,
+        }),
+        Box::new(scene::Add {
+            kind: NewScene::Particles {
+                dimension: Dimension::Two,
+            },
+        }),
         Box::new(table::New::default()),
         Box::new(scene::UpdateAllFromOrigin),
         Box::new(scene::ExportDialog),
@@ -295,25 +303,36 @@ fn add_format_scene(ctx: &mut CommandContext, scene: PortableScene) -> Result<Sc
     Ok(id)
 }
 
-/// What placing `placing` in the graph scene `scene` puts there: a UiNode
+/// What placing `placing` in the authored scene `scene` puts there: a UiNode
 /// running the project's copy of a library entry, or a scene of the
-/// project, or a UiNode of the graph's own, an Input or an Output declaring
-/// an id no other of `scene` declares.
+/// project, or placing a particle rule, or a UiNode of the graph's own, an
+/// Input or an Output declaring an id no other of `scene` declares. A user
+/// error on what a scene of its kind may not hold (`UiNodeKind::may_be_placed_in`).
 fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> Result<UiNodeKind> {
-    match placing {
+    let kind = match placing {
         Placing::Scene(to_run) => {
             if to_run.interface(ctx).is_none() {
                 return Err(user_error!("{} is gone", to_run.name()).fix("place another scene"));
             }
-            Ok(UiNodeKind::Scene(SceneCall::new(to_run.scene(ctx)?)))
+            let entry = to_run.scene(ctx)?;
+            match ctx
+                .document
+                .scene(entry)
+                .is_some_and(EntryInProject::is_scene)
+            {
+                true => UiNodeKind::Scene(SceneCall::new(entry)),
+                false => UiNodeKind::Rule(RuleCall { entry }),
+            }
         }
         Placing::OwnUiNode(id) => {
             let entry = own_ui_node(id)
                 .with_context(|| format!("no node of a graph's own has the id {id}"))
                 .fix("pick one in the nodes menu's Graph tab")?;
-            Ok(ctx.document.with_slot_id_free_in(scene, entry.kind.clone()))
+            ctx.document.with_slot_id_free_in(scene, entry.kind.clone())
         }
-    }
+    };
+    ctx.document.verify_may_hold(scene, &kind)?;
+    Ok(kind)
 }
 
 /// Adds the UiNodes `nodes` to `scene`, moved by `offset`, with their pin

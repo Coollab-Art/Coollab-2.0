@@ -134,6 +134,47 @@ pub fn entry_id(name: &str) -> LibraryEntryId {
 }
 
 /// The library file `name` holding the ISF `source`, and its warnings.
+/// A spawner throwing particles up, `speed` fast: the library's
+/// `spray.clbparticlerule`.
+pub const SPRAY: &str = r#"
+```json5
+{
+    inputs: [{id: "speed", type: {kind: "Number"}, default: 1.5}],
+}
+```
+
+```wgsl
+struct SpawnIn { element_id: u32 }
+struct SpawnOut { velocity: Vec }
+fn emit_count() -> u32 { return 2u; }
+fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up); }
+```
+"#;
+
+/// [`SPRAY`] with an input more, `size`, and the radius it gives.
+pub const SPRAY_SIZED: &str = r#"
+```json5
+{
+    inputs: [
+        {id: "speed", type: {kind: "Number"}, default: 1.5},
+        {id: "size", type: {kind: "Number"}, default: 0.05},
+    ],
+}
+```
+
+```wgsl
+struct SpawnIn { element_id: u32 }
+struct SpawnOut { velocity: Vec, radius: f32 }
+fn emit_count() -> u32 { return 2u; }
+fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed(); return SpawnOut(up, size()); }
+```
+"#;
+
+/// The library entry of the particle rule `text`, named `name`.
+pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
+    LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
+}
+
 pub fn isf_entry(name: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
 }
@@ -164,6 +205,7 @@ pub fn library() -> SceneLibrary {
     library
         .add_or_replace_isf(&entry_id("modes.fs"), MODES.into())
         .unwrap();
+    library.add_or_replace_entry(rule_entry("spray.clbparticlerule", SPRAY).0);
     library
 }
 
@@ -219,13 +261,14 @@ pub fn input(node: NodeId, name: &str) -> egui_noodle::InPin<NodeId> {
 
 /// The document's first scene, made if it has none.
 pub fn scene(document: &mut Document) -> SceneId {
-    if let Some((id, _, _)) = document.graph_scenes().next() {
+    if let Some((id, _, _)) = document.authored_scenes().next() {
         return id;
     }
     let id = new_scene_id().unwrap();
     Edit::AddScene {
         id,
         name: "Scene 1".to_owned(),
+        kind: NewScene::Graph,
     }
     .apply(document)
     .unwrap();

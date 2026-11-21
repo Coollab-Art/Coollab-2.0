@@ -26,6 +26,7 @@ impl Command for AddExported {
         ctx.apply(Edit::AddScene {
             id: scene,
             name: file.name,
+            kind: file.kind,
         })?;
         add_portable_nodes(ctx, file.nodes, scene, egui::Vec2::ZERO)?;
         ctx.node_graph.show_scene(scene);

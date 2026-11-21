@@ -4,12 +4,16 @@
 use super::{connect, place, undo, wires};
 use crate::command::commands::scene;
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::SceneId;
+use crate::document::{NewScene, SceneId};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 
 fn add_scene(editor: &mut TestEditor) -> SceneId {
-    let completion = editor.run_command(scene::Add).unwrap();
+    let completion = editor
+        .run_command(scene::Add {
+            kind: NewScene::Graph,
+        })
+        .unwrap();
     let CommandCompletion::Done(CommandOutput::Json(json)) = completion else {
         panic!("expected the scene's id, got {completion:?}");
     };
@@ -28,7 +32,7 @@ fn node_count(editor: &TestEditor, scene: SceneId) -> usize {
 #[test]
 fn a_new_project_has_one_scene() {
     let editor = TestEditor::new();
-    assert_eq!(editor.document().graph_scene_count(), 1);
+    assert_eq!(editor.document().authored_scene_count(), 1);
 }
 
 #[test]
@@ -130,7 +134,7 @@ fn an_exported_scene_is_imported_into_another_project() {
     }
     let imported: Vec<SceneId> = editor
         .document()
-        .graph_scenes()
+        .authored_scenes()
         .map(|(id, _, _)| id)
         .filter(|id| node_count(&editor, *id) == 2)
         .collect();

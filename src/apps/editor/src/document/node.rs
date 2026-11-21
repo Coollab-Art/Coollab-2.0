@@ -275,6 +275,11 @@ impl UiNode {
         self.kind.scenes()
     }
 
+    /// The project's entries it places: see [`UiNodeKind::entries`].
+    pub fn entries(&self) -> Vec<SceneId> {
+        self.kind.entries()
+    }
+
     /// The scene it places; `None` for a UiNode of the graph's own.
     pub fn scene(&self) -> Option<SceneId> {
         self.kind.scene()

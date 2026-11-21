@@ -19,7 +19,7 @@ mod source;
 
 pub use source::{CopySource, Format};
 
-use coollab_formats::{BuiltInScene, built_in_scenes};
+use coollab_formats::{BuiltInScene, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
 use scene_format::{FileFormat, FileOnDisk, SceneFormat};
 use slots::Interface;
@@ -99,6 +99,15 @@ impl LibraryEntry {
         let folder = root.join(&id.tab).join(&id.category);
         let source = IsfSource::read_beside(&folder, &id.name, fragment)?;
         Self::from_source(id, CopySource::Isf(source))
+    }
+
+    /// The particle rule `text` at `id`, as reading its file gives it, for a
+    /// caller holding the text; an error if it does not load.
+    pub fn of_particle_rule(id: &LibraryEntryId, text: &str) -> Result<(Self, Vec<Error>)> {
+        let source = CopySource::ParticleRule(ParticleRuleText {
+            text: text.to_owned(),
+        });
+        Self::from_source(id, source)
     }
 
     /// The entry listing the built-in `scene`.

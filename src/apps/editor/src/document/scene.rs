@@ -1,10 +1,14 @@
-//! A scene of the project, whatever its format: a node graph the user authors,
-//! an ISF, an image, a built-in one. Every kind has a name, tags and, unless the user authored
-//! it, the origin it came from; a scene read from a file locates the files it
-//! reads at assets of the project, so nothing it reads stays where it came
-//! from. See `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
+//! An entry of the project, whatever its format: a scene - a node graph or a
+//! particle scene the user authors, an ISF, an image, a built-in one - or a
+//! particle rule, which no scene is but which UiNodes place alike. Every kind
+//! has a name, tags and, unless the user authored it, the origin it came
+//! from; an entry read from a file locates the files it reads at assets of
+//! the project, so nothing it reads stays where it came from. See
+//! `211-Scenes and Library Copies.md` and `208-Project Assets.md`.
 
 use super::{AssetId, NodeId, ProjectedPlug, UiNode};
+use compiler::particles::Dimension;
+use coollab_formats::AuthoredSceneKind;
 use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
@@ -15,8 +19,8 @@ use std::convert::Infallible;
 use std::path::PathBuf;
 use table::AuthoredTable;
 
-/// A scene as the project holds it; its graph as the canvas shows it by
-/// default.
+/// An entry as the project holds it; an authored scene's graph as the
+/// canvas shows it by default.
 pub struct EntryInProject<G = GraphSource> {
     pub(super) name: String,
     /// What it is filed under: what folders are for the user - `"Clips/Day 1"`.
@@ -30,18 +34,46 @@ pub struct EntryInProject<G = GraphSource> {
     pub(super) source: EntrySource<G>,
 }
 
-/// What a scene is made of: a graph and a table are the editor's own,
-/// mergeable structures; a file's source is what its format holds, replaced
-/// whole, its files located at the project's assets - a built-in scene's, its
-/// id, reading no file. Generic over the form of its graph:
+/// What an entry is made of: a graph - a node graph's, a particle scene's -
+/// and a table are the editor's own, mergeable structures; a copy's source is
+/// what its format holds, replaced whole, its files located at the project's
+/// assets - a built-in scene's, its id, reading no file. Generic over the form
+/// of its graph:
 /// parsed as the canvas shows it (`GraphSource`), or as the Loro document
 /// holds it, its UiNodes unparsed (`store::StoredGraph`). Not generic over
 /// where files are, as a library's sources are: only the project holds
 /// graphs today. See `214-Scene Formats.md`.
 pub enum EntrySource<G = GraphSource> {
     Graph(G),
+    /// A particle scene: a graph of the node graph's shape, and its
+    /// dimension.
+    Particles {
+        graph: G,
+        dimension: Dimension,
+    },
     Copy(CopySource<AssetId>),
     AuthoredTable(AuthoredTable),
+}
+
+/// An authored scene to make: a node graph, or a particle scene of a
+/// dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum NewScene {
+    Graph,
+    Particles {
+        #[schemars(with = "String")]
+        dimension: Dimension,
+    },
+}
+
+impl NewScene {
+    pub fn kind(self) -> AuthoredSceneKind {
+        match self {
+            NewScene::Graph => AuthoredSceneKind::Graph,
+            NewScene::Particles { .. } => AuthoredSceneKind::Particles,
+        }
+    }
 }
 
 /// A node graph the user authors, as the canvas shows it.
@@ -118,16 +150,37 @@ impl<G> EntryInProject<G> {
         self.origin.as_ref()
     }
 
-    /// Its source, for a format scene; `None` for a graph or an authored
-    /// table.
+    /// Its source, for a copy; `None` for an authored scene or table.
     pub fn copy_source(&self) -> Option<&CopySource<AssetId>> {
         self.source.copy_source()
     }
 
+    /// Its graph, for an authored scene: a node graph's or a particle
+    /// scene's.
     pub fn graph_source(&self) -> Option<&G> {
+        self.source.graph_source()
+    }
+
+    /// Its kind, for an authored scene.
+    pub fn authored_kind(&self) -> Option<AuthoredSceneKind> {
         match &self.source {
-            EntrySource::Graph(graph) => Some(graph),
+            EntrySource::Graph(_) => Some(AuthoredSceneKind::Graph),
+            EntrySource::Particles { .. } => Some(AuthoredSceneKind::Particles),
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+
+    /// Whether it is a scene, which compiles to a module of its own: all but
+    /// a particle rule.
+    pub fn is_scene(&self) -> bool {
+        self.source.is_scene()
+    }
+
+    /// Its dimension, for a particle scene.
+    pub fn dimension(&self) -> Option<Dimension> {
+        match &self.source {
+            EntrySource::Particles { dimension, .. } => Some(*dimension),
+            EntrySource::Graph(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
         }
     }
 
@@ -135,7 +188,7 @@ impl<G> EntryInProject<G> {
     pub fn table(&self) -> Option<&AuthoredTable> {
         match &self.source {
             EntrySource::AuthoredTable(table) => Some(table),
-            EntrySource::Graph(_) | EntrySource::Copy(_) => None,
+            EntrySource::Graph(_) | EntrySource::Particles { .. } | EntrySource::Copy(_) => None,
         }
     }
 
@@ -154,11 +207,39 @@ impl<G> EntryInProject<G> {
 }
 
 impl<G> EntrySource<G> {
-    /// Its source, for a format scene.
+    /// Its source, for a copy.
     pub fn copy_source(&self) -> Option<&CopySource<AssetId>> {
         match self {
-            EntrySource::Graph(_) | EntrySource::AuthoredTable(_) => None,
+            EntrySource::Graph(_)
+            | EntrySource::Particles { .. }
+            | EntrySource::AuthoredTable(_) => None,
             EntrySource::Copy(source) => Some(source),
+        }
+    }
+
+    /// Its graph, for an authored scene.
+    pub fn graph_source(&self) -> Option<&G> {
+        match self {
+            EntrySource::Graph(graph) | EntrySource::Particles { graph, .. } => Some(graph),
+            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+
+    /// Its graph, for an authored scene, to project into.
+    pub(super) fn graph_source_mut(&mut self) -> Option<&mut G> {
+        match self {
+            EntrySource::Graph(graph) | EntrySource::Particles { graph, .. } => Some(graph),
+            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
+        }
+    }
+
+    /// Whether it is a scene: all but a particle rule's copy.
+    pub fn is_scene(&self) -> bool {
+        match self {
+            EntrySource::Graph(_)
+            | EntrySource::Particles { .. }
+            | EntrySource::AuthoredTable(_) => true,
+            EntrySource::Copy(source) => source.is_scene(),
         }
     }
 }

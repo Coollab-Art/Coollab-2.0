@@ -4,7 +4,7 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, Document, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
+    Asset, AssetId, Document, NewScene, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     UiNodeKind, store,
 };
 use coollab_scenes::CopySource;
@@ -27,10 +27,11 @@ use utils::{OptionExt, Result, internal_error};
 /// between two UiNodes of one scene.
 #[derive(Clone, Debug)]
 pub enum Edit {
-    /// An empty node graph, after every other.
+    /// An empty authored scene, after every other.
     AddScene {
         id: SceneId,
         name: String,
+        kind: NewScene,
     },
     /// A scene of any kind, with everything in it.
     RemoveScene(SceneId),
@@ -229,11 +230,11 @@ impl Edit {
             None => Ok(()),
         };
         match self {
-            Edit::AddScene { id, name } => {
+            Edit::AddScene { id, name, kind } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_scene(loro, id, &name, document.next_scene_order())?;
+                store::insert_scene(loro, id, &name, document.next_scene_order(), kind)?;
             }
             Edit::RemoveScene(id) => {
                 verify_scene(id, "removing")?;
@@ -393,6 +394,7 @@ impl Edit {
                     ));
                 }
                 document.verify_places_no_cycle(scene, &kind.scenes())?;
+                document.verify_may_hold(scene, &kind)?;
                 store::insert_node(loro, scene, id, &kind, pos)?;
                 for (input, default) in document.defaults_copied_onto(&kind, None) {
                     store::set_pin_value(loro, scene, id, input, Some(&default))?;
@@ -665,6 +667,7 @@ mod tests {
         Edit::AddScene {
             id: other_scene,
             name: "Other".to_owned(),
+            kind: NewScene::Graph,
         }
         .apply(&mut document)
         .unwrap();

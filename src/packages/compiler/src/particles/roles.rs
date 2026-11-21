@@ -11,7 +11,10 @@ use utils::{Result, unsupported_error, user_error};
 
 /// The space a particle system lives in. Rules are written against the aliases `Vec` and
 /// `Rotation`, which each dimension binds.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter)]
+#[derive(
+    Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Dimension {
     Two,
     Three,

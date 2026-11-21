@@ -115,7 +115,7 @@ impl NodeGraphState {
     pub fn shown_scene(&self, document: &Document) -> Option<SceneId> {
         self.shown
             .filter(|shown| document.scene_graph(*shown).is_some())
-            .or_else(|| document.graph_scenes().next().map(|(id, _, _)| id))
+            .or_else(|| document.authored_scenes().next().map(|(id, _, _)| id))
     }
 
     /// The graph of the scene the canvas shows.

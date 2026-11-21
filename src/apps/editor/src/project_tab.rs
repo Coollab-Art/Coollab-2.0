@@ -34,7 +34,7 @@ pub fn show_project_tab(
             show_imported(ui, document, origins, commands);
             ui.add_space(8.0);
             ui.strong("Scenes you made");
-            for (id, authored, _) in document.graph_scenes() {
+            for (id, authored, _) in document.authored_scenes() {
                 if ui.button(authored.name()).clicked() {
                     commands.push(scene::Show { scene: id });
                 }

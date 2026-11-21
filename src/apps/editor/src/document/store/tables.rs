@@ -258,7 +258,10 @@ pub(in crate::document) fn read_table(
             rows,
             &row_order,
         )?)),
-        SourceFields::Graph { .. } | SourceFields::File { .. } | SourceFields::Unread => Ok(None),
+        SourceFields::Graph { .. }
+        | SourceFields::Particles { .. }
+        | SourceFields::File { .. }
+        | SourceFields::Unread => Ok(None),
     }
 }
 

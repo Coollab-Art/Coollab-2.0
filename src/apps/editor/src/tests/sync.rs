@@ -495,7 +495,7 @@ fn segments_arriving_out_of_order_show_once_both_are_there() {
     let mut editor = editor_on_disk();
     editor.settle();
     let mut teammate = Teammate::join(&folder(&editor));
-    let scene = editor.document().graph_scenes().next().unwrap().0;
+    let scene = editor.document().authored_scenes().next().unwrap().0;
     let node = crate::document::NodeIdMinter::new().unwrap().mint();
     let kind = scene_kind(&mut teammate.document, "generator.fs");
     let added = teammate.change(Edit::AddNode {
@@ -925,7 +925,7 @@ fn a_pin_value_both_set_is_offered_and_settled() {
 #[test]
 fn a_scene_both_renamed_is_offered_and_settled() {
     let mut editor = editor_on_disk();
-    let scene = editor.document().graph_scenes().next().unwrap().0;
+    let scene = editor.document().authored_scenes().next().unwrap().0;
     let mut teammate = Teammate::join(&folder(&editor));
     editor
         .run_command(crate::command::commands::scene::Rename {

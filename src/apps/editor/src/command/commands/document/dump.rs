@@ -38,7 +38,7 @@ impl Command for Dump {
 /// project a bug report sends.
 pub fn document_json(document: &Document, node_graph: &NodeGraphState) -> serde_json::Value {
     let scenes: Vec<serde_json::Value> = document
-        .graph_scenes()
+        .authored_scenes()
         .map(|(id, scene, graph)| {
             let nodes: Vec<serde_json::Value> = graph
                 .graph()
