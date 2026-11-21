@@ -9,7 +9,7 @@ use std::num::NonZeroUsize;
 /// A state holding a `T`, as the DataNodes reaching it declare it: what codegen
 /// collects into the function's `StateDeclaration`. Build one and hand it to
 /// the state's `DtnStateRead`s and its `DtnStateWrite`, so they cannot
-/// disagree. See `227-State Node.md`.
+/// disagree. See `227-State Node.md` and `275-State Seeds.md`.
 #[derive(Derivative)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct StateSpec<T: WithDataType> {
