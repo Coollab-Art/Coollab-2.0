@@ -329,14 +329,16 @@ void main() { gl_FragColor = vec4(1.0); }
     /// module, so this needs no GPU. A shader that only breaks at
     /// instantiation is not covered - the snapshot suite is what does that.
     /// Not the built-in scenes only tests place, which do not ship
-    /// (`Audience::Tests`): a stand-in among them does not compile.
+    /// (`Audience::Tests`): a stand-in among them does not compile. Nor the
+    /// particle rules, which compile only inside a particle scene.
     #[test]
     fn every_shipped_node_compiles_when_placed_alone() {
         let scene_library = load_scene_library();
-        let for_tests: Vec<LibraryEntryId> = scene_library
+        let skipped: Vec<LibraryEntryId> = scene_library
             .entries()
             .filter(|entry| match entry.source() {
                 CopySource::BuiltIn(source) => source.scene().unwrap().audience == Audience::Tests,
+                CopySource::ParticleRule(_) => true,
                 CopySource::Isf(_) | CopySource::Image(_) | CopySource::Table(_) => false,
             })
             .map(|entry| entry.id.clone())
@@ -353,7 +355,7 @@ void main() { gl_FragColor = vec4(1.0); }
             .run_and_wait("compile every shipped node", |task| async move {
                 let mut failures = Vec::new();
                 for (entry, scene) in placed {
-                    if for_tests.contains(&entry) {
+                    if skipped.contains(&entry) {
                         continue;
                     }
                     // Only what is wired into it binds a generic scene, and

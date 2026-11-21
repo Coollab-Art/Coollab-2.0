@@ -3,16 +3,68 @@
 //! nothing outside them. Each block is parsed on its file's lines, so the errors of json5 and naga
 //! name the file's.
 
-use compiler::particles::{DeclaredAttribute, ParticleRuleSource};
-use serde::Deserialize;
+use compiler::particles::{DeclaredAttribute, ParticleRuleSource, ReflectedRule, reflect_rule};
+use scene_format::{FileFormat, ReadBy};
+use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
-use slots::{DeclaredInput, SlotId, declared_input_slots};
-use utils::{Result, ResultExt, parse_exact_code_blocks};
+use slots::{DeclaredInput, Interface, SlotId, declared_input_slots};
+use std::path::Path;
+use utils::{Result, ResultExt, parse_exact_code_blocks, without_bom};
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
     pub description: Option<String>,
     pub source: ParticleRuleSource,
+}
+
+/// A particle rule file as a library entry holds it and a project copies it: its text, reading
+/// no other file. A rule is no scene - it compiles only inside a particle scene - but an entry
+/// like one, which a UiNode places.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ParticleRuleText {
+    pub text: String,
+}
+
+impl ParticleRuleText {
+    /// Read and reflected: slow-ish, naga validating its WGSL once per dimension.
+    pub fn reflect(&self) -> Result<ReflectedRule> {
+        reflect_rule(&read_particle_rule(&self.text)?.source)
+    }
+
+    /// The pins of a UiNode placing it: its inputs, its `drive_<role>` toggles among them.
+    pub fn interface(&self) -> Result<Interface> {
+        Ok(Interface {
+            inputs: self.reflect()?.inputs,
+            outputs: Vec::new(),
+            functions: Vec::new(),
+        })
+    }
+}
+
+impl FileFormat for ParticleRuleText {
+    fn extensions() -> Vec<&'static str> {
+        vec!["clbparticlerule"]
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        Vec::new()
+    }
+
+    // TODO(Web) a file the user picked reaches a browser build as bytes, not a path.
+    #[cfg_attr(
+        target_arch = "wasm32",
+        expect(
+            clippy::disallowed_methods,
+            reason = "reading from a path is the TODO(Web) above"
+        )
+    )]
+    fn read(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("could not read '{}'", path.display()))?;
+        Ok(Self {
+            text: without_bom(&text).to_owned(),
+        })
+    }
 }
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {

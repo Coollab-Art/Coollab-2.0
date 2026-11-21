@@ -1,12 +1,14 @@
-//! What a scene read from a file, or built in, holds, whatever its format:
+//! What an entry read from a file, or built in, holds, whatever its format:
 //! its source, which knows the files it reads, located as its holder locates
 //! them - what a library entry holds, what an import brings and what a
 //! project copies (`208-Project Assets.md`, `214-Scene Formats.md`). A
-//! built-in scene reads no file: its source is its id.
+//! built-in scene reads no file: its source is its id. An entry is a scene,
+//! or a particle rule, which no scene is: it compiles only inside a particle
+//! scene.
 
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use coollab_formats::BuiltInSource;
+use coollab_formats::{BuiltInSource, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
 use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
@@ -19,8 +21,8 @@ use table::TableSource;
 use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, internal_error, user_error};
 
-/// A scene's source, by format: the closed set of formats Coollab reads files
-/// of, and the scenes it defines in Rust, which read none. Each variant's
+/// An entry's source, by format: the closed set of formats Coollab reads
+/// files of, and the scenes it defines in Rust, which read none. Each variant's
 /// type, and what it does, is its format's; [`Format`] names the variants,
 /// which `CopySource::read` dispatches on.
 #[derive(
@@ -41,6 +43,7 @@ pub enum CopySource<Location> {
     Image(ImageSource<Location>),
     Table(TableSource<Location>),
     BuiltIn(BuiltInSource),
+    ParticleRule(ParticleRuleText),
 }
 
 impl<Location> CopySource<Location> {
@@ -55,6 +58,7 @@ impl<Location> CopySource<Location> {
             CopySource::Image(image) => CopySource::Image(image.try_map_files(locate)?),
             CopySource::Table(table) => CopySource::Table(table.try_map_files(locate)?),
             CopySource::BuiltIn(built_in) => CopySource::BuiltIn(built_in.clone()),
+            CopySource::ParticleRule(rule) => CopySource::ParticleRule(rule.clone()),
         })
     }
 
@@ -64,7 +68,19 @@ impl<Location> CopySource<Location> {
             CopySource::Isf(isf) => Box::new(isf.files_by_name()),
             CopySource::Image(image) => Box::new(image.files_by_name()),
             CopySource::Table(table) => Box::new(table.files_by_name()),
-            CopySource::BuiltIn(_) => Box::new(std::iter::empty()),
+            CopySource::BuiltIn(_) | CopySource::ParticleRule(_) => Box::new(std::iter::empty()),
+        }
+    }
+
+    /// Whether it is a scene, which compiles to a module of its own: not a
+    /// particle rule.
+    pub fn is_scene(&self) -> bool {
+        match self {
+            CopySource::Isf(_)
+            | CopySource::Image(_)
+            | CopySource::Table(_)
+            | CopySource::BuiltIn(_) => true,
+            CopySource::ParticleRule(_) => false,
         }
     }
 }
@@ -101,6 +117,7 @@ impl Format {
             Format::Image => ImageSource::<FileOnDisk>::extensions(),
             Format::Table => TableSource::<FileOnDisk>::extensions(),
             Format::BuiltIn => Vec::new(),
+            Format::ParticleRule => ParticleRuleText::extensions(),
         }
     }
 
@@ -111,6 +128,7 @@ impl Format {
             Format::Image => ImageSource::<FileOnDisk>::reads(),
             Format::Table => TableSource::<FileOnDisk>::reads(),
             Format::BuiltIn => Vec::new(),
+            Format::ParticleRule => ParticleRuleText::reads(),
         }
     }
 
@@ -127,6 +145,7 @@ impl Format {
             Format::Image => Some("an image"),
             Format::Table => Some("a table (`.csv`)"),
             Format::BuiltIn => None,
+            Format::ParticleRule => Some("a particle rule (`.clbparticlerule`)"),
         }
     }
 }
@@ -152,6 +171,7 @@ impl FileFormat for CopySource<FileOnDisk> {
             Format::Isf => CopySource::Isf(IsfSource::read(path)?),
             Format::Image => CopySource::Image(ImageSource::read(path)?),
             Format::Table => CopySource::Table(TableSource::read(path)?),
+            Format::ParticleRule => CopySource::ParticleRule(ParticleRuleText::read(path)?),
             Format::BuiltIn => {
                 return Err(internal_error!(
                     "'{}' read as a built-in scene, which no file holds",
@@ -162,6 +182,11 @@ impl FileFormat for CopySource<FileOnDisk> {
     }
 }
 
+/// A particle rule's interface is the pins of a UiNode placing it; it builds
+/// no graph of its own: a particle scene compiles it with its other rules.
+// TODO(Particles) a rule is no scene: a `SceneFormat` only scenes implement,
+// the copy sources of scenes apart from the rules', once something other than
+// this impl tells them apart.
 impl SceneFormat for CopySource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         match self {
@@ -169,6 +194,7 @@ impl SceneFormat for CopySource<FileOnDisk> {
             CopySource::Image(image) => image.interface(),
             CopySource::Table(table) => table.interface(),
             CopySource::BuiltIn(built_in) => built_in.interface(),
+            CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
         }
     }
 
@@ -183,6 +209,9 @@ impl SceneFormat for CopySource<FileOnDisk> {
             CopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
             CopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
             CopySource::BuiltIn(built_in) => built_in.build_graph(scene_name, bound, task).await,
+            CopySource::ParticleRule(_) => Err(internal_error!(
+                "the particle rule '{scene_name}' compiled as a scene: only a particle scene compiles it"
+            )),
         }
     }
 }

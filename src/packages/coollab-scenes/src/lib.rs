@@ -1,5 +1,6 @@
-//! The library of scenes the user can place: those built in, those we ship
-//! and the user's own. A scene in the library holds its source, with the
+//! The library of entries the user can place - scenes, and the particle
+//! rules, which no scene is: those built in, those we ship and the user's
+//! own. An entry holds its source, with the
 //! files it reads found on disk and hashed - what a project copies of it, so
 //! the project never depends on where the library is
 //! (`211-Scenes and Library Copies.md`) - and its interface, the pins the
@@ -10,7 +11,9 @@
 //!
 //! [`CopySource`] is the closed set of formats Coollab reads files of, and
 //! the built-in one, scenes defined in Rust, which the library lists in the
-//! tabs their definitions name.
+//! tabs their definitions name. Each format declares the extensions of its
+//! files and the files they read ([`Format::extensions`], [`Format::reads`]),
+//! which the editor watches.
 
 mod source;
 
@@ -64,8 +67,8 @@ pub struct Category {
     pub entries: Vec<LibraryEntry>,
 }
 
-/// A scene at its place in a library: what a project copies of it, and its
-/// pins, which the menus show. Its name is `id.name`.
+/// A scene or a particle rule at its place in a library: what a project
+/// copies of it, and its pins, which the menus show. Its name is `id.name`.
 #[derive(Debug, Clone)]
 pub struct LibraryEntry {
     pub id: LibraryEntryId,
@@ -724,6 +727,34 @@ void main() { gl_FragColor = vec4(0.0); }
         // Only two components (tab/name) - missing category layer.
         let path = PathBuf::from("/tmp/nodes/2D/coco.fs");
         assert!(LibraryEntryId::from_path(&path, Library::Shipped, &root).is_err());
+    }
+
+    /// A particle rule file is an entry like a scene's, its pins its inputs
+    /// and its `drive_<role>` toggles.
+    #[test]
+    fn a_particle_rule_file_is_an_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("Particles").join("Forces");
+        std::fs::create_dir_all(&folder).unwrap();
+        let rule = r#"
+```json5
+{ inputs: [{id: "strength", type: {kind: "Number"}, default: 1}] }
+```
+
+```wgsl
+struct EvolveIn { velocity: Vec }
+struct EvolveOut { velocity: Vec }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength()); }
+```
+"#;
+        std::fs::write(folder.join("damp.clbparticlerule"), rule).unwrap();
+        let id = entry_id("Particles", "Forces", "damp.clbparticlerule");
+        let (entry, _) = LibraryEntry::read(root.path(), &id).unwrap();
+        assert!(!entry.source().is_scene());
+        let inputs: Vec<&str> = (entry.interface().inputs.iter())
+            .map(|input| input.contract.id.as_str())
+            .collect();
+        assert_eq!(inputs, ["strength", "drive_velocity"]);
     }
 
     /// An edited vertex shader is a new version of its scene, so a project's
