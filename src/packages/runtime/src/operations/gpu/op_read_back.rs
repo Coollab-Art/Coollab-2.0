@@ -8,7 +8,7 @@ use slots::prelude::{IntegerValue, Value};
 /// awaited off the pull, so the evaluation mode decides: a `Live` pull never
 /// waits, showing the latest readback done - one in flight at a time - and
 /// its placeholder before the first; an `Await` pull (an export, a test)
-/// waits for this step's. See `228-Async Ops as Jobs.md`.
+/// waits for this step's. See `228-Async Ops as Jobs.md` and `277-GPU Counts and Readback Jobs.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadBack {
     pub label: Option<String>,
