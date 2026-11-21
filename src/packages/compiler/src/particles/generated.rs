@@ -6,6 +6,8 @@ use slots::InputSlot;
 use slots::prelude::Value;
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
+/// One function per input returning its default: what reflection compiles a rule with. A kernel
+/// reads its parameters instead (`slot_parameter_functions_wgsl`).
 pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
@@ -13,9 +15,7 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
         let default = (input.default.as_ref())
             .with_internal_context(|| format!("the input `{id}` has no default"))?;
         let (ty, literal) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
-        // TODO(Particles) read the kernel's parameters instead of the default, once a kernel
-        // has them, typed by the encoding the parameters' uniform stores.
-        wgsl += &format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
+        wgsl +=&format!("fn {id}() -> {ty} {{ return {literal}; }}\n");
     }
     Ok(wgsl)
 }
