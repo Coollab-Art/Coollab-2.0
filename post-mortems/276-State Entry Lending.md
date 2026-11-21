@@ -1,0 +1,13 @@
+# State Entry Lending
+
+*2026 November 21*
+
+A particle system's update kernel writes its attributes in place: a particle update is bandwidth-bound, and a copy of every attribute buffer per substep would double its cost. But an op writes an input in place only when it holds the allocation alone (`225-Ownership and In-Place Writes.md`), and a state's history keeps holding the entry the step reads while the step's write writes the next one, so `falling_words` copied two buffers every frame. A state read now **lends** its entry to the state's write: it takes the entry out of the history (`lend_state`), the step's writer then holds the buffer alone and writes it in place (`BufferCopies: 0`, `InPlaceWrites: 2` a step, 4 with two substeps).
+
+## Alternatives considered
+
+**A read lending in a recognized shape, vs a history designed as a ring handing its previous value to its writer.** 225 named the ring as a later optimization. It would make every state's write in place, but changes what a history is (a value handed over rather than kept) for every state, its renders and its depth. Lending only applies where it is safe by construction: the state keeps 1 step; the read is the constant 1 step ago; it feeds the state's only write through an op and no output; every other read of the state is the constant 0 steps ago (it sees the write's new entry, not the lent one). The `compute/particles` graph test does not qualify (its output reads the pass directly), so it still copies. The ring stays the general answer if another shape needs it (the vault's `Runtime.md` keeps the friction).
+
+**What the lending read must also do.** Measured necessary, each: the lending read is never published (a published copy would be a second holder), and the call forgets what its 0-steps-ago reads returned last (the memory would hold the buffer too). A state whose write was skipped as unchanged would lose its lent entry, so an attribute written only at birth is no state at all (`275-State Seeds.md`).
+
+**A failed step keeps the state, vs losing it.** The entry leaves the history while the step is planned, before the update runs: if an operand of the update fails or is pending, the write never lands. The history keeps the lent entry in a `lent` slot, cleared when the reader is handed the data or when the write lands, and put back at the end of a step that did neither (`CallPull::put_back`): an error no longer resets every particle to its seed. The one case still lost is the update op itself failing after it took the buffer, since keeping a second holder for it would force the copy every step lending exists to avoid.
