@@ -31,7 +31,11 @@ impl Command for SetEditingSpec {
             match kind {
                 UiNodeKind::Value(value) => value.editing_spec = editing_spec,
                 UiNodeKind::Input(input) => input.editing_spec = editing_spec,
-                UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Output(_) => {
+                UiNodeKind::Scene(_)
+                | UiNodeKind::InheritedInput(_)
+                | UiNodeKind::Output(_)
+                | UiNodeKind::Rule(_)
+                | UiNodeKind::Population(_) => {
                     return Err(internal_error!(
                         "setting the editing spec of node {node}, which has none"
                     ));

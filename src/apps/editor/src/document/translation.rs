@@ -66,7 +66,9 @@ impl Document {
                     UiNodeKind::Scene(_)
                     | UiNodeKind::InheritedInput(_)
                     | UiNodeKind::Output(_)
-                    | UiNodeKind::Value(_) => None,
+                    | UiNodeKind::Value(_)
+                    | UiNodeKind::Rule(_)
+                    | UiNodeKind::Population(_) => None,
                 },
             })
             .collect();

@@ -114,6 +114,7 @@ enum OwnSection {
     Values,
     Inputs,
     Outputs,
+    Particles,
 }
 
 impl OwnSection {
@@ -122,17 +123,19 @@ impl OwnSection {
             OwnSection::Values => "Values",
             OwnSection::Inputs => "Inputs",
             OwnSection::Outputs => "Outputs",
+            OwnSection::Particles => "Particles",
         }
     }
 
     /// The section listing a UiNode of `kind`; `None` for one placing a
-    /// scene.
+    /// scene or a rule.
     fn of(kind: &UiNodeKind) -> Option<Self> {
         match kind {
             UiNodeKind::Value(_) => Some(OwnSection::Values),
             UiNodeKind::Input(_) | UiNodeKind::InheritedInput(_) => Some(OwnSection::Inputs),
             UiNodeKind::Output(_) => Some(OwnSection::Outputs),
-            UiNodeKind::Scene(_) => None,
+            UiNodeKind::Population(_) => Some(OwnSection::Particles),
+            UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => None,
         }
     }
 }

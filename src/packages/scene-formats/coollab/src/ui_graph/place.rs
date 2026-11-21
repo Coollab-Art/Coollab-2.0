@@ -71,6 +71,11 @@ pub(super) fn place_ui_node(
         UiNodeKind::Output(output) => {
             place_output(ui_graph, scenes, graph, producers, index, output)?
         }
+        // A particle scene lowers them itself (`particles.rs`).
+        UiNodeKind::Rule(_) | UiNodeKind::Population(_) => {
+            return Err(user_error!("it belongs in a particle scene only")
+                .fix("delete it, or move it into a particle scene"));
+        }
     };
     producers.insert(index, outputs);
     Ok(warnings)
@@ -249,7 +254,7 @@ fn place_scene(
 /// What `scene_call`, placing a scene of `interface` as `placement` says,
 /// binds it to: its types, and the scene picked for each of its function
 /// slots.
-fn bound_slots_of(
+pub(super) fn bound_slots_of(
     scenes: &CallableScenes,
     scene_call: &SceneCall,
     interface: &Interface,

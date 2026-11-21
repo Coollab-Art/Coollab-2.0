@@ -7,7 +7,7 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{NodeId, SceneId};
-use coollab_formats::inherited_input_name;
+use coollab_formats::{RuleCall, inherited_input_name};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -169,8 +169,10 @@ impl UiNode {
     /// compile says why.
     pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
         self.instance_label = format!("{} #{}", self.name(scenes), id);
-        self.interface = match self.kind.scene() {
-            Some(scene) => scenes.interface(scene).cloned(),
+        // A rule's pins are read off its copy among the callable scenes, as
+        // a scene's are.
+        self.interface = match self.kind.scene().or(self.kind.rule()) {
+            Some(entry) => scenes.interface(entry).cloned(),
             None => self.kind.own_interface().and_then(Result::ok).map(Arc::new),
         };
         self.placement = match &self.interface {
@@ -179,11 +181,15 @@ impl UiNode {
         };
     }
 
-    /// What the UiNode is called: its scene's name, the label of an Input,
-    /// an Output or a Value, or what an inherited input reads.
+    /// What the UiNode is called: its scene's or its rule's name, the label
+    /// of an Input, an Output or a Value, or what an inherited input reads.
     pub fn name(&self, scenes: &CallableScenes) -> String {
         match &self.kind {
-            UiNodeKind::Scene(call) => scenes.name(call.scene).unwrap_or("(missing)").to_owned(),
+            UiNodeKind::Scene(SceneCall { scene: entry, .. })
+            | UiNodeKind::Rule(RuleCall { entry }) => {
+                scenes.name(*entry).unwrap_or("(missing)").to_owned()
+            }
+            UiNodeKind::Population(_) => "Particles from Table".to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
             UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
             UiNodeKind::Output(output) => output.label.clone(),

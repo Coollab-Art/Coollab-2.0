@@ -25,7 +25,10 @@ impl Command for SetLabel {
                 UiNodeKind::Input(input) => &mut input.label,
                 UiNodeKind::Output(output) => &mut output.label,
                 UiNodeKind::Value(value) => &mut value.label,
-                UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) => {
+                UiNodeKind::Scene(_)
+                | UiNodeKind::InheritedInput(_)
+                | UiNodeKind::Rule(_)
+                | UiNodeKind::Population(_) => {
                     return Err(internal_error!(
                         "renaming node {}, which has no label",
                         self.node
@@ -52,7 +55,10 @@ impl Command for SetLabel {
             UiNodeKind::Input(_) | UiNodeKind::Output(_) | UiNodeKind::Value(_) => {
                 Availability::Available
             }
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) => Availability::Unavailable {
+            UiNodeKind::Scene(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Rule(_)
+            | UiNodeKind::Population(_) => Availability::Unavailable {
                 reason: format!(
                     "node {id} has no label of its own: only Input, Output and Value nodes do"
                 ),

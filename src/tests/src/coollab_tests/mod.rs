@@ -3,6 +3,7 @@
 
 mod built_in;
 mod graph;
+mod particles;
 mod table;
 
 use crate::Result;
@@ -16,6 +17,7 @@ pub fn tests() -> Result<Vec<TestDef>> {
     let mut all = Vec::new();
     all.extend(built_in::tests());
     all.extend(graph::tests());
+    all.extend(particles::tests());
     all.extend(table::tests());
     verify_all_files_registered(&all, "coollab_tests")?;
     Ok(all)

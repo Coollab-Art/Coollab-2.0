@@ -1,0 +1,16 @@
+```json5
+{
+    description: "Pulls every particle down, by the same force whatever its mass.",
+    inputs: [{id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81}],
+}
+```
+
+```wgsl
+struct ForceOut { force: Vec }
+
+fn force() -> ForceOut {
+    var down = Vec();
+    down.y = -strength();
+    return ForceOut(down);
+}
+```

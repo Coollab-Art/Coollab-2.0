@@ -72,7 +72,11 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
     for node in &ui_graph.nodes {
         let at_node = || format!("the node '{}'", node.instance_label);
         match &node.kind {
-            UiNodeKind::Scene(_) | UiNodeKind::InheritedInput(_) | UiNodeKind::Value(_) => {}
+            UiNodeKind::Scene(_)
+            | UiNodeKind::InheritedInput(_)
+            | UiNodeKind::Value(_)
+            | UiNodeKind::Rule(_)
+            | UiNodeKind::Population(_) => {}
             UiNodeKind::Input(input) => inputs.push(
                 input
                     .interface_slot(node.input_default.as_ref())
@@ -95,7 +99,7 @@ pub fn graph_interface(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<In
     sort_in_interface_order(&mut inputs, |input| (input.label(), &input.contract.id));
     sort_in_interface_order(&mut outputs, |output| (output.label(), &output.contract.id));
     inputs.extend(
-        inherited_roles(ui_graph, scenes)?
+        inherited_roles(ui_graph, scenes, &outputs_of(ui_graph))?
             .into_iter()
             .map(InputSlot::of_inherited_role),
     );
@@ -154,7 +158,7 @@ fn shown_kind<'a>(
 /// (`Interface::placement`), its graph's image inputs of the kind
 /// `input_kind` gives. `None` when nothing is wired into it, or a UiNode
 /// upstream does not place.
-fn wired_type(
+pub(crate) fn wired_type(
     ui_graph: &UiGraph,
     scenes: &CallableScenes,
     index: UiNodeIndex,
@@ -177,7 +181,8 @@ fn wired_type(
     for upstream in order {
         let node = ui_graph.nodes.get(upstream.0)?;
         let types = match &node.kind {
-            UiNodeKind::Output(_) => continue,
+            // No output: nothing is wired from them.
+            UiNodeKind::Output(_) | UiNodeKind::Rule(_) | UiNodeKind::Population(_) => continue,
             UiNodeKind::Scene(call) => {
                 let interface = scenes.interface(call.scene)?;
                 let placement = interface
@@ -216,6 +221,11 @@ fn wired_type(
     wired_into(&outputs, index, &graph_ui_node_pin_id())
 }
 
+/// The Output UiNodes of `ui_graph`: what a graph scene's lowering wants.
+fn outputs_of(ui_graph: &UiGraph) -> Vec<UiNodeIndex> {
+    ui_graph.output_nodes().map(|(index, _)| index).collect()
+}
+
 /// Sorts the inputs or the outputs of a graph, each `(label, id)` as
 /// `key_of` reads it, as its interface lists them: by label, then by id,
 /// since two may share a label.
@@ -223,8 +233,9 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (&str,
     items.sort_by(|a, b| key_of(a).cmp(&key_of(b)));
 }
 
-/// The inherited roles the lowering of `ui_graph` reads, sorted by id:
-/// those of each UiNode an Output depends on - a Time, Date or Render Size
+/// The inherited roles the lowering of the UiNodes `wanted` of `ui_graph`
+/// reads, sorted by id: those of each UiNode they depend on, and of
+/// themselves - a Time, Date or Render Size
 /// Input reading one, a placed scene's role inputs no wire overrides, the
 /// render size where an image input of one is plugged with black, the
 /// parts of the clock a UiNode at a rate of its own steps by
@@ -233,20 +244,23 @@ pub fn sort_in_interface_order<T>(items: &mut [T], key_of: impl Fn(&T) -> (&str,
 /// pass are the ones its function reads: `build_scene_graph` checks the
 /// lowering read no other. A scene that does not load gives none: the
 /// graph does not build.
-fn inherited_roles(ui_graph: &UiGraph, scenes: &CallableScenes) -> Result<Vec<InheritedRole>> {
+pub(crate) fn inherited_roles(
+    ui_graph: &UiGraph,
+    scenes: &CallableScenes,
+    wanted: &[UiNodeIndex],
+) -> Result<Vec<InheritedRole>> {
     let mut roles: Vec<InheritedRole> = Vec::new();
     let mut add = |role: InheritedRole| {
         if !roles.contains(&role) {
             roles.push(role);
         }
     };
-    let outputs: Vec<UiNodeIndex> = ui_graph.output_nodes().map(|(index, _)| index).collect();
     let wired_inputs: HashSet<(UiNodeIndex, &SlotPath)> = ui_graph
         .connections
         .iter()
         .map(|wire| (wire.to, &wire.to_input))
         .collect();
-    for index in upstream_of(ui_graph, &outputs)? {
+    for index in upstream_of(ui_graph, wanted)? {
         let Some(node) = ui_graph.nodes.get(index.0) else {
             continue;
         };

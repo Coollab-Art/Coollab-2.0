@@ -5,8 +5,12 @@
 //! defined in Rust (`built_in`: a DataNode of `compiler` built against what
 //! its placement binds - its generic inputs' types, the scenes picked for
 //! its function slots), the particle rule files (`particle_rule`: a json5
-//! and a wgsl block, read into what `compiler::particles` reflects), one day
-//! the layer stack, the timeline, the mixer.
+//! and a wgsl block, read into what `compiler::particles` reflects), the
+//! particle scene (`particle_scene`: a UiGraph whose Rule UiNodes and
+//! population make one particle system, its renderers drawing it), one day
+//! the layer stack, the timeline, the mixer. The two scenes authored as a
+//! graph of UiNodes (`AuthoredSceneKind`) decide which UiNodes each holds
+//! (`UiNodeKind::may_be_placed_in`).
 //! Each turns what the user authored, or what the build defines, into the
 //! `compiler::data_graph::DataGraph` that `compiler` compiles. Everything
 //! here is Coollab-specific by definition; what any app would want belongs
@@ -15,14 +19,17 @@
 mod built_in;
 mod graph_scene;
 mod particle_rule;
+mod particle_scene;
 pub mod ui_graph;
 mod ui_node_kind;
 
 pub use built_in::{Audience, BuiltInScene, BuiltInSource, built_in_scenes, scene_for_quick_fix};
 pub use graph_scene::{GraphScene, graph_interface, sort_in_interface_order};
 pub use particle_rule::{ParticleRuleFile, ParticleRuleText, read_particle_rule};
+pub use particle_scene::{ParticleRules, ParticleScene};
 pub use ui_node_kind::{
-    GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration, OutputDeclaration,
-    OwnUiNodeEntry, SceneCall, ShownKind, UiNodeKind, VALUE_INPUT, ValueDeclaration,
-    inherited_input_name, own_ui_node, own_ui_node_entries, own_ui_node_value_key, value_input_id,
+    AuthoredSceneKind, GRAPH_UI_NODE_PIN, InheritedInputDeclaration, InputDeclaration,
+    OutputDeclaration, OwnUiNodeEntry, PopulationDeclaration, RuleCall, SceneCall, ShownKind,
+    UiNodeKind, VALUE_INPUT, ValueDeclaration, inherited_input_name, own_ui_node,
+    own_ui_node_entries, own_ui_node_value_key, value_input_id,
 };

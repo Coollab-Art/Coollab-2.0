@@ -1,0 +1,6 @@
+[
+  {
+    // Frame 0 is the Table's layout, frame 30 half a second into the fall.
+    clock: { frames: [0, 30] },
+  },
+]

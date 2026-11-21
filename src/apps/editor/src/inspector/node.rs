@@ -23,7 +23,13 @@ pub(super) fn show_node(
     let node = &node.payload;
     ui.heading(node.name(document.callable_scenes()));
     match node.kind() {
-        UiNodeKind::Scene(_) => {}
+        UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
+        UiNodeKind::Population(_) => {
+            return hint(
+                ui,
+                "The particles of the scene: one per row of the Table wired into it.",
+            );
+        }
         UiNodeKind::Value(value) => {
             label_editor(ui, id, &value.label, commands);
             value_grid(ui, document, id, node, commands);

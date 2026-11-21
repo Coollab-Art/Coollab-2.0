@@ -49,10 +49,16 @@
 //! conversion DataNode here. A wire `plug` refuses is an error naming the
 //! UiNodes that could bridge it.
 
+mod particles;
 mod place;
 #[cfg(test)]
 mod tests;
 mod wiring;
+
+pub use particles::{MIN_RATE_INPUT, build_particle_preview_graph};
+pub(crate) use particles::{
+    ParticleSceneParts, build_particle_scene_graph, particle_scene_interface,
+};
 
 use crate::ui_node_kind::split_hashes;
 use crate::{OutputDeclaration, UiNodeKind};
