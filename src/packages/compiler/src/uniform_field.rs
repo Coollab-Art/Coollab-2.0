@@ -9,8 +9,8 @@
 
 use runtime::operations::prelude::DataType;
 use slots::{
-    BoolWidth, ColorStorage, Encoding, FloatWidth, IntWidth, Shape, SimpleType, SlotType,
-    TimeEncoding, TypeKind,
+    BoolWidth, ColorStorage, Encoding, FloatWidth, IntWidth, NormalizedWidth, Shape, SimpleType,
+    SlotType, TimeEncoding, TypeKind,
 };
 use utils::{Result, unsupported_error};
 
@@ -20,6 +20,7 @@ pub(crate) fn glsl_type_of(encoding: Encoding) -> Result<&'static str> {
     use IntWidth::{I32, U32};
     Ok(match encoding {
         Encoding::Number(F32)
+        | Encoding::Normalized(NormalizedWidth::F32)
         | Encoding::Frequency(F32)
         | Encoding::TimePoint(TimeEncoding::Seconds(F32))
         | Encoding::Duration(TimeEncoding::Seconds(F32)) => "float",

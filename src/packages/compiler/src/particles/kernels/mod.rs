@@ -48,19 +48,24 @@ pub struct ParameterField {
     pub name: String,
     pub rule: NodeId,
     pub slot: SlotId,
-    /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`
-    /// (`DtnAllInOneComputePass::declare_uniform_field`).
+    /// What the field stores, when its WGSL type alone does not say it: a Bool's `u32`, a
+    /// Color's `vec4<f32>` (`DtnAllInOneComputePass::declare_uniform_field`).
     pub stored_as: Option<Encoding>,
 }
 
 impl ParameterField {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
-    /// type alone does not say it, then connects its pin to `value`.
+    /// type alone does not say it, then connects its pin to `value` - unless no stage the kernel
+    /// runs reads the uniform, which the composed kernel then drops: a spawning kernel of a
+    /// spawner with no `spawn`, whose inputs only its `emit_count` reads.
     pub fn connect(
         &self,
         pass: &mut DtnAllInOneComputePass,
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
+        if !(pass.input_pins().iter()).any(|pin| pin.name() == self.name) {
+            return Ok(());
+        }
         if let Some(encoding) = self.stored_as {
             pass.declare_uniform_field(&self.name, encoding)?;
         }

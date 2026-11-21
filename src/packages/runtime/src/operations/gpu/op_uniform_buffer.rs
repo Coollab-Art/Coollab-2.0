@@ -1,7 +1,7 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::*;
-use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, TimeEncoding};
+use slots::{BoolWidth, Encoding, FloatWidth, IntWidth, Narrowing, NormalizedWidth, TimeEncoding};
 use std::collections::BTreeMap;
 
 /// One field of a uniform buffer: where its value comes from and the byte
@@ -158,6 +158,9 @@ fn write_ubo_bytes(
     };
     match (encoding, value) {
         (Encoding::Number(F32), ValueRef::Number(value)) => write_floats(buffer, [value.0]),
+        (Encoding::Normalized(NormalizedWidth::F32), ValueRef::Normalized(value)) => {
+            write_floats(buffer, [value.0]);
+        }
         (Encoding::Frequency(F32), ValueRef::Frequency(value)) => write_floats(buffer, [value.0]),
         (Encoding::TimePoint(TimeEncoding::Seconds(F32)), ValueRef::TimePoint(time)) => {
             write_floats(buffer, [time.in_seconds_f64()]);

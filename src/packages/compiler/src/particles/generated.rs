@@ -4,31 +4,34 @@
 
 use super::{Dimension, StageKind};
 use runtime::NodeId;
-use slots::prelude::Value;
-use slots::{BoolWidth, Encoding, InputSlot};
+use slots::prelude::{ColorValue, Value};
+use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth};
 use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
 
 /// The functions every rule may call besides its inputs': `dt()`, the duration of the step in
 /// seconds, and the [`RANDOM_FUNCTIONS`].
-pub(super) const BUILT_IN_FUNCTIONS: [&str; 5] = [
+pub(super) const BUILT_IN_FUNCTIONS: [&str; 6] = [
     "dt",
     "random",
     "random_in_disk",
     "random_in_ball",
     "random_direction",
+    "random_in_box",
 ];
 
 /// The built-in functions drawing from a stage's random stream, each call the stream's next
 /// number: `random()`, in [0, 1); `random_in_disk()` and `random_in_ball()`, two names of one
 /// point drawn uniformly inside the unit circle in 2D, the unit sphere in 3D, so a rule reads
 /// right in the dimension its author thinks in; `random_direction()`, a point drawn uniformly on
-/// it. Each stage's stream is its own, seeded from its particle's `element_id`, its rule
-/// instance, the stage and the step index (`random_seed_wgsl`).
-pub(super) const RANDOM_FUNCTIONS: [&str; 4] = [
+/// it; `random_in_box()`, a point drawn uniformly inside the unit square in 2D, the unit cube in
+/// 3D, centred on the origin. Each stage's stream is its own, seeded from its particle's
+/// `element_id`, its rule instance, the stage and the step index (`random_seed_wgsl`).
+pub(super) const RANDOM_FUNCTIONS: [&str; 5] = [
     "random",
     "random_in_disk",
     "random_in_ball",
     "random_direction",
+    "random_in_box",
 ];
 
 /// The built-in functions as reflection compiles a rule with them: a kernel declares them in its
@@ -38,6 +41,7 @@ fn random() -> f32 { return 0.0; }
 fn random_in_disk() -> Vec { return Vec(); }
 fn random_in_ball() -> Vec { return Vec(); }
 fn random_direction() -> Vec { return Vec(); }
+fn random_in_box() -> Vec { return Vec(); }
 ";
 
 /// The built-in functions as a kernel's prelude declares them in `dimension`: `dt()` reads
@@ -57,6 +61,11 @@ fn random_in_disk() -> Vec {
     let distance = sqrt(random());
     return distance * random_direction();
 }
+fn random_in_box() -> Vec {
+    let x = random();
+    let y = random();
+    return Vec(x, y) - 0.5;
+}
 "
         }
         Dimension::Three => {
@@ -69,6 +78,12 @@ fn random_in_disk() -> Vec {
 fn random_in_disk() -> Vec {
     let distance = pow(random(), 1.0 / 3.0);
     return distance * random_direction();
+}
+fn random_in_box() -> Vec {
+    let x = random();
+    let y = random();
+    let z = random();
+    return Vec(x, y, z) - 0.5;
 }
 "
         }
@@ -173,7 +188,8 @@ pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
 }
 
 /// What a uniform field holding `input` stores, when its WGSL type alone does not say it: a
-/// Bool's `u32`.
+/// Bool's `u32`, a Normalized's `f32`, a Color's `vec4<f32>` - each value's kind, which a pin
+/// typed by the WGSL type alone (a `u32`'s Integer, an `f32`'s Number) would refuse.
 // TODO(Particles) an Enum input's `u32`, once a uniform field declares a value kind apart from
 // its encoding's: its pin is an Integer's until then, which an Enum cannot plug.
 pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>> {
@@ -182,6 +198,9 @@ pub(super) fn parameter_stored_as(input: &InputSlot) -> Result<Option<Encoding>>
         .with_internal_context(|| format!("the input `{id}` has no default"))?;
     Ok(match default {
         Value::Bool(_) => Some(Encoding::Bool(BoolWidth::U32)),
+        Value::Normalized(_) => Some(Encoding::Normalized(NormalizedWidth::F32)),
+        // Its channels as they are, as `typed_literal` writes them.
+        Value::Color(_) => Some(ColorValue::ENCODING),
         _ => None,
     })
 }

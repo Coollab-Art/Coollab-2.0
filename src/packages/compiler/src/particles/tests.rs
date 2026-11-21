@@ -182,7 +182,9 @@ fn a_stage_drawing_random_numbers_is_found_through_its_helpers() {
     let rule = reflect(
         r"
 struct InitOut { position: Vec, velocity: Vec }
-fn init() -> InitOut { return InitOut(random_in_disk() + random_in_ball(), random_direction()); }
+fn init() -> InitOut {
+    return InitOut(random_in_disk() + random_in_ball(), random_direction() + random_in_box());
+}
 
 fn jitter() -> Vec { return Vec(random()); }
 struct ForceOut { force: Vec }
