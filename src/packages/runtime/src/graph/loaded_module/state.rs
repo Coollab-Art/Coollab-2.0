@@ -224,6 +224,37 @@ impl SimulationState {
         }
     }
 
+    /// `Simulation::fork`'s copy: everything shared, but what its ops keep
+    /// between frames and the ops that ran, which start empty.
+    pub(crate) fn fork(&self) -> Self {
+        let Self {
+            step_count,
+            call_steps,
+            step_generation,
+            generations_begun,
+            calls,
+            states,
+            switchers,
+            op_memory: _,
+            working_set,
+            jobs,
+            executed: _,
+        } = self;
+        Self {
+            step_count: *step_count,
+            call_steps: call_steps.clone(),
+            step_generation: *step_generation,
+            generations_begun: *generations_begun,
+            calls: calls.clone(),
+            states: states.clone(),
+            switchers: switchers.clone(),
+            op_memory: Mutex::default(),
+            working_set: Mutex::new(lock(working_set).clone()),
+            jobs: Mutex::new(lock(jobs).clone()),
+            executed: Mutex::default(),
+        }
+    }
+
     /// The ops of the entry function that ran since the last step began.
     #[cfg(test)]
     pub fn executed_ops(&self) -> Vec<OpIndex> {

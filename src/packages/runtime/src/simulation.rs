@@ -22,7 +22,8 @@ pub struct DeviceLost;
 /// `222-Flat Module.md`, `223-Step and Render.md`).
 #[derive(Debug)]
 pub struct Simulation {
-    pub(crate) loaded: LoadedModule,
+    /// Shared by its forks, as nothing changes it once loaded.
+    pub(crate) loaded: Arc<LoadedModule>,
     pub(crate) state: SimulationState,
     /// What degrades the last step's output without failing it.
     pub(crate) warnings: Vec<Error>,
@@ -51,7 +52,7 @@ impl Simulation {
         audio: Option<AudioLease>,
     ) -> Self {
         Self {
-            loaded,
+            loaded: Arc::new(loaded),
             state,
             warnings: Vec::new(),
             generation,
@@ -98,6 +99,27 @@ impl Simulation {
         }
         self.state
             .carry_over(state, loaded.module(), self.loaded.module())
+    }
+
+    /// A copy of this simulation as its last step left it, which steps and
+    /// renders apart from it: what an export renders, so that the frame it
+    /// awaits stays the one asked for while the original steps on. Cheap: the
+    /// module and the states' data are shared, copied on a write
+    /// (`225-Ownership and In-Place Writes.md`). Starts fresh what cannot be
+    /// shared: what its ops keep between frames (a video decoder's cursor,
+    /// found again from its time) and its audio lease, the original's keeping
+    /// the input open. Holds the jobs the original holds.
+    pub fn fork(&self) -> Simulation {
+        Simulation {
+            loaded: Arc::clone(&self.loaded),
+            state: self.state.fork(),
+            warnings: self.warnings.clone(),
+            generation: self.generation,
+            tables: self.tables.clone(),
+            values: self.values.clone(),
+            _audio: None,
+            unfinished_step: self.unfinished_step,
+        }
     }
 
     /// Starts over on the same module: its states and its step count as at

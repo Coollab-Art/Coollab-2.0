@@ -62,7 +62,7 @@ pub(crate) struct Crossfade {
 // HACK(Switcher) What a switcher remembers between frames, kept by the
 // simulation under the switcher's call path until the PinSemantic redesign
 // makes its clocks arguments of its calls (`222-Flat Module.md`).
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct SwitcherState {
     /// The scene the last step's plan selected.
     active_index: Option<usize>,

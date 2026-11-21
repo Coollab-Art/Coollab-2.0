@@ -29,6 +29,7 @@ mod carry_over;
 mod compute;
 mod fixed_rate;
 mod for_each_row;
+mod fork;
 mod in_place;
 mod jobs;
 mod last_step;

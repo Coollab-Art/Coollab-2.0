@@ -113,6 +113,12 @@ impl EditorState {
         &self.gpu_lane.runtime
     }
 
+    /// Moves the preview's clock to `last`, as if its last frame were there:
+    /// its next frames go on from it at the real time elapsed.
+    pub fn set_preview_clock(&mut self, last: runtime::Clock) {
+        self.gpu_lane.clock.last = last;
+    }
+
     /// What the preview's simulation outputs, stepped and rendered once more
     /// as the preview renders it: one `Data` per part of its output, a
     /// Table's columns each. `None` while nothing is compiled or the Preview

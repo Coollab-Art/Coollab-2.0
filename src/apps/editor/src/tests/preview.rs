@@ -174,6 +174,47 @@ fn restarting_before_anything_compiled_is_unavailable() {
     ));
 }
 
+/// An export writes the frame the preview shows, the trail it kept every
+/// step it drew: with the preview's clock moved back to frame 0, a replay
+/// from frame 0 would draw a frame or few.
+#[test]
+fn an_export_shows_the_previews_state_rather_than_a_replay() {
+    let mut editor = TestEditor::new();
+    let trail = place(&mut editor, "trail.fs", Pos2::ZERO);
+    for _ in 0..32 {
+        editor.step();
+    }
+    let drawn = trail_red(&mut editor, trail);
+    editor.set_preview_clock(runtime::Clock::starting_at(0, 60.0));
+    let exported = export(&mut editor, 4, 4);
+    assert!(exported.get_pixel(0, 0).0[0] >= drawn);
+}
+
+/// An export renders the preview's frame, whatever its time: ten hours in, a
+/// replay from frame 0 would step two million frames.
+#[test]
+fn an_export_ten_hours_into_the_preview_renders_once() {
+    const TEN_HOURS_IN_NANOSECONDS: i64 = 10 * 3600 * 1_000_000_000;
+    let mut editor = TestEditor::new();
+    place(&mut editor, "generator.fs", Pos2::ZERO);
+    editor.set_preview_clock(runtime::Clock::starting_at(TEN_HOURS_IN_NANOSECONDS, 60.0));
+    editor.step();
+    assert_eq!(export(&mut editor, 3, 2).dimensions(), (3, 2));
+}
+
+/// The image `render.export_image` writes at `width` by `height`.
+pub(super) fn export(editor: &mut TestEditor, width: u32, height: u32) -> image::RgbaImage {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("export.png");
+    editor
+        .run_command(commands::render::ExportImage {
+            path: path.clone(),
+            size: commands::render::RequestedSize { width, height },
+        })
+        .unwrap();
+    image::open(&path).unwrap().to_rgba8()
+}
+
 /// How far the trail got: the red of its buffer, which rises by about 4
 /// each step it kept. A pixel, against `guidelines/editor.md`'s "assert
 /// logical facts", on purpose: the state kept or emptied lives in a GPU

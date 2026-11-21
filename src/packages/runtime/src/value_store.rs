@@ -121,7 +121,7 @@ pub enum SetOutcome {
 
 /// A simulation's values, by key, the writes waiting for its next step, and
 /// the last writes its steps applied.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ValueStore {
     entries: BTreeMap<ValueKey, Entry>,
     /// At most one per key, the last written, in the order of their writes.
@@ -143,7 +143,7 @@ pub struct AppliedWrite {
 /// Enough to follow a drag or a fader, little enough to cost nothing.
 const APPLIED_WRITES_KEPT: usize = 256;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Entry {
     declaration: EntryDeclaration,
     value: Value,
@@ -152,7 +152,7 @@ struct Entry {
     written_by: Option<WriteOrigin>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Write {
     key: ValueKey,
     value: Value,

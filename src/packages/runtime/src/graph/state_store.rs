@@ -20,7 +20,7 @@ pub struct StateEntry {
 /// A bounded, sparse history of one state's values, in ascending step order:
 /// a step that left the value unchanged leaves no entry, so a lookup returns
 /// the newest entry at or before its step.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
     /// What a read lent to the state's write this step (`lend_state`).
@@ -60,7 +60,7 @@ pub(crate) fn run_seen(history: Option<&StateHistory>, seeded_with: Key) -> Key 
 }
 
 /// What became of the entry a read lent to its state's write.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 enum Lent {
     /// Nothing lent, or the write landed.
     #[default]
@@ -291,7 +291,7 @@ impl StateHistory {
 /// A simulation's states, by the call they belong to and their `StateId`:
 /// the same function called from two places keeps two. `StateWrite` ops
 /// populate them; `StateRead` ops query them. See `227-State Node.md`.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct StateStore {
     histories: HashMap<CallPath, HashMap<StateId, StateHistory>>,
 }

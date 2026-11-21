@@ -4,9 +4,11 @@
 //! drawing its particles implicitly.
 
 use super::is_shown;
-use crate::command::CommandCompletion;
+use super::preview::export;
 use crate::command::commands::graph::{self, AddNode};
+use crate::command::commands::render::{self, RequestedSize};
 use crate::command::commands::{Placing, SceneToRun, preview};
+use crate::command::{CommandCompletion, CommandOutput};
 use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{
@@ -23,6 +25,7 @@ use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, bu
 use coollab_scenes::LibraryEntryId;
 use egui::{Key, Pos2};
 use egui_noodle::{InPin, OutPin};
+use image::GenericImageView;
 use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -249,11 +252,11 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }
 
-/// An export of a pool, whose readback of its counters follows its states,
-/// is written: it steps a simulation of its own, awaited, from frame 0 to
-/// the preview's time, then renders it.
+/// A pool, whose readback of its counters follows its states, exports and
+/// renders: both render a fork of the preview's simulation, which does not
+/// step on, so the readback they await keeps its key.
 #[test]
-fn an_export_of_a_pool_steps_a_simulation_of_its_own() {
+fn a_pool_exports_and_renders() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
@@ -273,18 +276,22 @@ fn an_export_of_a_pool_steps_a_simulation_of_its_own() {
     for _ in 0..4 {
         editor.step();
     }
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("pool.png");
-    editor
-        .run_command(crate::command::commands::render::ExportImage {
-            path: path.clone(),
-            size: crate::command::commands::render::RequestedSize {
-                width: 8,
-                height: 6,
+    assert_eq!(export(&mut editor, 8, 6).dimensions(), (8, 6));
+    let CommandCompletion::Done(CommandOutput::Image(png)) = editor
+        .run_command(render::Image {
+            size: RequestedSize {
+                width: 5,
+                height: 7,
             },
         })
-        .unwrap();
-    assert_eq!(image::image_dimensions(&path).unwrap(), (8, 6));
+        .unwrap()
+    else {
+        panic!("a render answers an image");
+    };
+    assert_eq!(
+        image::load_from_memory(&png).unwrap().dimensions(),
+        (5, 7)
+    );
 }
 
 /// A particle scene is placed in a node graph, never in another particle

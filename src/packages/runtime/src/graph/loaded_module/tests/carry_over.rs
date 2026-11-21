@@ -61,7 +61,7 @@ fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<NodeId>
 }
 
 /// The path of the scene `node` places in the entry of `module`.
-fn path_placed_by(module: &Module, node: u64) -> CallPath {
+pub(super) fn path_placed_by(module: &Module, node: u64) -> CallPath {
     let entry = module.function(module.entry()).unwrap();
     let op = entry
         .operations
