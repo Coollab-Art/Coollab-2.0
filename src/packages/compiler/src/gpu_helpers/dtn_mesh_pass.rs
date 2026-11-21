@@ -51,7 +51,8 @@ pub struct DtnMeshPass {
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The drawn range. All four absent by default, and the pass then draws
     /// every vertex and instance its buffers hold; connect one to draw a
-    /// sub-range, or to animate it from a stored value.
+    /// sub-range, or to animate it from a stored value. A vertex stage reading
+    /// no attribute has no buffer to count, so it needs `vertex_end`.
     pub(crate) vertex_start: Option<InputPin<DtyInteger>>,
     pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
     pub(crate) instance_start: Option<InputPin<DtyInteger>>,
@@ -364,7 +365,11 @@ impl TypedDataNode for DtnMeshPass {
         // whatever the fragment shader declared at `@location(N)`.
         let color_order = self.verified_color_order()?;
 
-        verify_vertex_buffers(&self.vertex_attributes, &self.vertex_buffers)?;
+        verify_vertex_buffers(
+            &self.vertex_attributes,
+            &self.vertex_buffers,
+            self.vertex_end.is_some(),
+        )?;
 
         let (layouts, bindings) = self
             .interface
@@ -466,22 +471,18 @@ fn draw_range_producer(pin: &InputPin<DtyInteger>) -> Result<OutputPin<DtyIntege
     })
 }
 
-/// Checks each attribute the vertex stage declares is fed by exactly one buffer.
-/// Whether the buffers *agree* on how many elements they hold is checked at
-/// execute instead, where a per-frame buffer's count is also known.
+/// Checks each attribute the vertex stage declares is fed by exactly one buffer,
+/// and that the vertices drawn are counted: by `vertex_end` when the pass has
+/// it, else by a per-vertex buffer. A vertex stage generating its geometry from
+/// `@builtin(vertex_index)` alone - a sprite's quad - has neither attribute nor
+/// buffer, and draws `vertex_end` vertices. Whether the buffers *agree* on how
+/// many elements they hold is checked at execute instead, where a per-frame
+/// buffer's count is also known.
 fn verify_vertex_buffers(
     attributes: &VertexAttributes,
     buffers: &[VertexBufferSlot],
+    has_vertex_end: bool,
 ) -> Result<()> {
-    // TODO(Compiler) a vertex stage that generates its geometry from
-    // @builtin(vertex_index) alone is bufferless without being fullscreen, and is
-    // inexpressible today. Supporting it means dropping this check and requiring
-    // `vertex_end`, since with no attribute there is no count to derive.
-    if attributes.is_empty() {
-        return Err(internal_error!(
-            "the vertex shader declares no @location input, so this pass has no buffer to feed - use DtnFullscreenPass if you wanted its built-in fullscreen triangle"
-        ));
-    }
     for index in 0..attributes.len() {
         if !buffers
             .iter()
@@ -494,12 +495,13 @@ fn verify_vertex_buffers(
         }
     }
 
-    if !buffers
-        .iter()
-        .any(|buffer| buffer.step_mode == wgpu::VertexStepMode::Vertex)
+    if !has_vertex_end
+        && !buffers
+            .iter()
+            .any(|buffer| buffer.step_mode == wgpu::VertexStepMode::Vertex)
     {
         return Err(internal_error!(
-            "the pass has no per-vertex buffer - it would draw no vertices"
+            "the pass has no per-vertex buffer and no `vertex_end` - nothing says how many vertices it draws"
         ));
     }
 
