@@ -12,7 +12,9 @@
 use super::store::StoredScene;
 use super::{Asset, AssetId, Document, EntrySource, NodeId, SceneId};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId};
+use coollab_formats::{
+    AuthoredSceneKind, GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId,
+};
 use coollab_scenes::{CopySource, SceneCopySource};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
@@ -310,10 +312,14 @@ impl Document {
             return Ok(BTreeSet::new());
         }
         let entries = &self.entries;
-        let Some(EntrySource::Graph(source) | EntrySource::Particles { graph: source, .. }) =
-            self.scenes.get_mut(&graph).map(|scene| &mut scene.source)
-        else {
-            return Err(internal_error!("scene {graph} is not a graph"));
+        let (placed_in, source) = match self.scenes.get_mut(&graph).map(|scene| &mut scene.source) {
+            Some(EntrySource::Graph(source)) => (AuthoredSceneKind::Graph, source),
+            Some(EntrySource::Particles { graph: source, .. }) => {
+                (AuthoredSceneKind::Particles, source)
+            }
+            Some(EntrySource::Copy(_) | EntrySource::AuthoredTable(_)) | None => {
+                return Err(internal_error!("scene {graph} is not a graph"));
+            }
         };
         let mut refreshed = BTreeSet::new();
         for (node_id, node) in source.graph.nodes_mut() {
@@ -323,7 +329,7 @@ impl Document {
                 .iter()
                 .any(|entry| placing.contains(entry))
             {
-                node.payload.refresh_from_entries(entries, node_id);
+                node.payload.refresh_from_entries(entries, node_id, placed_in);
                 refreshed.insert(node_id);
             }
         }

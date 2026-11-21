@@ -16,7 +16,9 @@ use crate::preview::PreviewTexture;
 use crate::preview_png::GraphPng;
 use crate::scene_library::{LibraryFileChange, apply_library_file_changes};
 use compiler::particles::Dimension;
-use coollab_formats::ui_graph::build_particle_preview_graph;
+use coollab_formats::ui_graph::{
+    build_particle_preview_graph, makes_no_particles, shows_only_with_its_particle_scene,
+};
 use coollab_formats::ui_graph::{UiGraph, UiNodeIndex, build_preview_graph};
 use coollab_formats::{AuthoredSceneKind, ParticleRules};
 use runtime::DeviceLost;
@@ -190,15 +192,8 @@ impl EditorState {
         let Some(previewed) =
             previewed.filter(|previewed| !self.document.is_unwired_output(*previewed))
         else {
-            // A scene with no Output UiNode, or nothing wired into it yet:
-            // the preview is empty, with a hint, a compile in flight is
-            // dropped, and nothing is wrong with a graph not compiled.
-            self.compiling = None;
-            self.gpu_lane.simulation = None;
-            self.drop_preview_texture();
-            self.errors.clear_status(&StatusKey::Compile);
-            self.show_scene_warnings(Vec::new(), &[]);
-            return;
+            // A scene with no Output UiNode, or nothing wired into it yet.
+            return self.show_empty_preview();
         };
         let translated = self
             .document
@@ -231,23 +226,48 @@ impl EditorState {
         }
     }
 
-    /// The particle scene the canvas shows, while the preview shows it
-    /// whole: no UiNode of it inspected (`preview.show_node`).
-    fn shown_particle_scene(&self) -> Option<SceneId> {
-        let scene = self.node_graph.shown_scene(&self.document)?;
-        let inspected = (self.node_graph.previewed().node)
-            .is_some_and(|node| self.document.scene_of(node) == Some(scene));
-        let is_particles = (self.document.scene(scene))
-            .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles));
-        (is_particles && !inspected).then_some(scene)
+    /// The preview empty, with a hint: a compile in flight is dropped, and
+    /// nothing is wrong with a scene being built, which compiles nothing.
+    fn show_empty_preview(&mut self) {
+        self.compiling = None;
+        self.gpu_lane.simulation = None;
+        self.drop_preview_texture();
+        self.errors.clear_status(&StatusKey::Compile);
+        self.show_scene_warnings(Vec::new(), &[]);
     }
 
-    /// Start compiling the particle scene `scene`, shown whole.
+    /// The particle scene the canvas shows, while the preview shows it
+    /// whole: no UiNode of it inspected (`preview.show_node`), or one that
+    /// shows only with the whole scene - a rule, a renderer, a UiNode
+    /// reading one (`shows_only_with_its_particle_scene`).
+    fn shown_particle_scene(&self) -> Option<SceneId> {
+        let scene = self.node_graph.shown_scene(&self.document)?;
+        let is_particles = (self.document.scene(scene))
+            .is_some_and(|shown| shown.authored_kind() == Some(AuthoredSceneKind::Particles));
+        if !is_particles {
+            return None;
+        }
+        let inspected = (self.node_graph.previewed().node)
+            .filter(|node| self.document.scene_of(*node) == Some(scene));
+        let Some(inspected) = inspected else {
+            return Some(scene);
+        };
+        let ui_graph = self.document.to_ui_graph(scene).ok()?;
+        let index = (ui_graph.nodes.iter()).position(|node| node.id == inspected)?;
+        let scenes = self.document.callable_scenes();
+        shows_only_with_its_particle_scene(&ui_graph, scenes, UiNodeIndex(index)).then_some(scene)
+    }
+
+    /// Start compiling the particle scene `scene`, shown whole; nothing for
+    /// one that makes no particles yet.
     fn start_particle_scene_compile(&mut self, scene: SceneId) {
         let ui_graph = match self.document.to_ui_graph(scene) {
             Ok(built) => built,
             Err(error) => return self.fail_to_start_compile(error, None),
         };
+        if makes_no_particles(ui_graph.nodes.iter().map(|node| &node.kind)) {
+            return self.show_empty_preview();
+        }
         let Some(dimension) = self
             .document
             .scene(scene)

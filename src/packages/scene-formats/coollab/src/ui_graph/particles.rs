@@ -146,11 +146,11 @@ pub fn shows_only_with_its_particle_scene(
     })
 }
 
-/// Whether a particle scene's `ui_graph` makes no particles yet: no rule and
-/// no population, a scene being built, which gives nothing to show.
-pub fn makes_no_particles(ui_graph: &UiGraph) -> bool {
-    !(ui_graph.nodes.iter())
-        .any(|node| matches!(node.kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
+/// Whether a particle scene of UiNodes of `kinds` makes no particles yet: no
+/// rule and no population, a scene being built, which gives nothing to show.
+pub fn makes_no_particles<'a>(kinds: impl IntoIterator<Item = &'a UiNodeKind>) -> bool {
+    !(kinds.into_iter())
+        .any(|kind| matches!(kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
 }
 
 /// What adds the UiNode to an error: its label, and its id, which locates it.

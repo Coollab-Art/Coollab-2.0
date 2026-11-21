@@ -7,7 +7,8 @@
 //! split, drawn under it (`PinAddress`).
 
 use super::{DerivedEntries, NodeId, SceneId};
-use coollab_formats::{RuleCall, inherited_input_name, rule_pins};
+use coollab_formats::ui_graph::particles_input;
+use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
@@ -62,6 +63,12 @@ pub struct UiNode {
     /// What errors and profiles call it: its name and its id. Display only;
     /// what keys its unwired pins' values is its id. Set with `interface`.
     pub(super) instance_label: String,
+    /// The input the scene it is placed in feeds itself, no wire: a
+    /// renderer's particles, in a particle scene
+    /// (`coollab_formats::ui_graph::particles_input`). Drawn as an inherited
+    /// input is, and refused a wire (`Document::compute_plug`). Set with
+    /// `interface`.
+    pub(super) implicit_input: Option<SlotId>,
 }
 
 /// Which pin of a UiNode: its side and its path. In `UiNode::split_pins`,
@@ -132,17 +139,25 @@ pub enum PinKind {
     /// A Bundle slot drawn with its members' pins under it - see
     /// [`PinAddress`].
     Split,
-    /// A slot playing an inherited role: on Auto unless a wire overrides
-    /// it - see [`UiNode::inherited_inputs`].
+    /// A slot the scene placing it feeds: one playing an inherited role, on
+    /// Auto unless a wire overrides it - see [`UiNode::inherited_inputs`] -
+    /// or an implicit input, which no wire overrides - see
+    /// [`UiNode::is_implicit_input`].
     Inherited,
 }
 
 impl UiNode {
     /// `id` is what separates two placements of one scene: it keys the
     /// values of its unwired inputs.
-    pub fn new(entries: &DerivedEntries, kind: UiNodeKind, id: NodeId) -> Self {
+    /// `placed_in` is the kind of the scene it is placed in.
+    pub fn new(
+        entries: &DerivedEntries,
+        kind: UiNodeKind,
+        id: NodeId,
+        placed_in: AuthoredSceneKind,
+    ) -> Self {
         let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
-        node.refresh_from_entries(entries, id);
+        node.refresh_from_entries(entries, id, placed_in);
         node
     }
 
@@ -159,14 +174,21 @@ impl UiNode {
             interface: None,
             placement: Placement::default(),
             instance_label: String::new(),
+            implicit_input: None,
         }
     }
 
     /// Reads its interface and instance label again, from the scene or the
-    /// rule it places as `entries` now derives it, or from its own kind. An
-    /// Input or Output whose pins cannot be drawn (a Bundle) has none known:
-    /// the compile says why.
-    pub(super) fn refresh_from_entries(&mut self, entries: &DerivedEntries, id: NodeId) {
+    /// rule it places as `entries` now derives it, or from its own kind, and
+    /// what of it a scene of the kind `placed_in` feeds itself. An Input or
+    /// Output whose pins cannot be drawn (a Bundle) has none known: the
+    /// compile says why.
+    pub(super) fn refresh_from_entries(
+        &mut self,
+        entries: &DerivedEntries,
+        id: NodeId,
+        placed_in: AuthoredSceneKind,
+    ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
         self.interface = match (&self.kind, self.kind.own_interface()) {
             (UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
@@ -179,6 +201,18 @@ impl UiNode {
             Some(interface) => interface.unbound_placement(),
             None => Placement::default(),
         };
+        self.implicit_input = match placed_in {
+            AuthoredSceneKind::Particles => (self.interface.as_deref())
+                .and_then(particles_input)
+                .map(|input| input.contract.id.clone()),
+            AuthoredSceneKind::Graph => None,
+        };
+    }
+
+    /// Whether its input `slot` is fed by the scene it is placed in, no wire
+    /// ([`Self::implicit_input`]).
+    pub fn is_implicit_input(&self, slot: &SlotId) -> bool {
+        self.implicit_input.as_ref() == Some(slot)
     }
 
     /// What the UiNode is called: its scene's or its rule's name, the label
@@ -345,7 +379,9 @@ impl UiNode {
     pub fn input_pins(&self) -> Vec<Pin<InputId>> {
         let slots = self
             .scene_inputs()
-            .filter(|slot| slot.contract.feeding.takes_a_wire())
+            .filter(|slot| {
+                slot.contract.feeding.takes_a_wire() && !self.is_implicit_input(&slot.contract.id)
+            })
             .map(|slot| {
                 let contract = &slot.contract;
                 let slot_type = self
@@ -357,7 +393,8 @@ impl UiNode {
                 (&contract.id, slot.label(), slot_type)
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
-        pins.extend(self.inherited_inputs().map(|slot| {
+        let implicit = (self.scene_inputs()).filter(|slot| self.is_implicit_input(&slot.contract.id));
+        pins.extend(self.inherited_inputs().chain(implicit).map(|slot| {
             let contract = &slot.contract;
             let role = contract.role.as_ref().and_then(Role::inherited);
             Pin {

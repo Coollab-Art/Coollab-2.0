@@ -3,9 +3,11 @@
 use crate::command::commands::preview::ShowOutput;
 use crate::command::{CommandQueue, commands};
 use crate::command_button::command_button;
-use crate::document::{Document, NodeId, UiNode};
+use crate::document::{Document, EntryInProject, NodeId, UiNode};
 use crate::errors::{Errors, StatusKey, show_error_body, show_location_link};
 use crate::node_graph::{NodeGraphState, output_ui_nodes};
+use coollab_formats::AuthoredSceneKind;
+use coollab_formats::ui_graph::makes_no_particles;
 use egui_noodle::Graph;
 use runtime::ImageData;
 use utils::{ImageSize, Result};
@@ -131,15 +133,29 @@ pub fn show_preview_overlay(
     bar.horizontal(|ui| show_preview_bar(ui, document, node_graph, graph, commands));
 }
 
-/// A hint over an empty preview, for a scene with no Output node, or
-/// nothing wired into it: the preview shows nothing of its own choosing.
+/// A hint over an empty preview, for a node graph with no Output node, or
+/// nothing wired into it, and a particle scene that makes no particles yet:
+/// the preview shows nothing of its own choosing.
 fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &NodeGraphState) {
-    let hint = match node_graph.previewed_ui_node(document) {
-        None => "Add an Output node to the scene, and wire what it makes into it, to see it here.",
-        Some(previewed) if document.is_unwired_output(previewed) => {
-            "Wire what the scene makes into its Output node to see it here."
+    let shown = node_graph.shown_scene(document).and_then(|scene| document.scene(scene));
+    let hint = match shown.and_then(EntryInProject::authored_kind) {
+        Some(AuthoredSceneKind::Particles) => {
+            let graph = shown.and_then(EntryInProject::graph_source);
+            let kinds = graph.into_iter().flat_map(|graph| graph.graph().nodes());
+            if !makes_no_particles(kinds.map(|(_, node)| node.payload.kind())) {
+                return;
+            }
+            "Add a rule, or 'Particles from Table', to the scene to see its particles here."
         }
-        Some(_) => return,
+        Some(AuthoredSceneKind::Graph) | None => match node_graph.previewed_ui_node(document) {
+            None => {
+                "Add an Output node to the scene, and wire what it makes into it, to see it here."
+            }
+            Some(previewed) if document.is_unwired_output(previewed) => {
+                "Wire what the scene makes into its Output node to see it here."
+            }
+            Some(_) => return,
+        },
     };
     // A child that takes no room in `ui`: the errors are laid out after.
     let layout = egui::Layout::centered_and_justified(egui::Direction::TopDown);

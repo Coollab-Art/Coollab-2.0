@@ -120,6 +120,18 @@ impl GraphSource {
         let Some(output) = producer.output_pin(from.output) else {
             return WirePlug::Unknown;
         };
+        if let Some(implicit) = (consumer.scene_input(to.input))
+            .filter(|slot| consumer.is_implicit_input(&slot.contract.id))
+        {
+            return WirePlug::Refused {
+                error: user_error!(
+                    "inside a particle scene, a renderer draws the scene's particles: nothing is wired into '{}'",
+                    implicit.label()
+                )
+                .fix("wire into another input"),
+                fixes: Vec::new(),
+            };
+        }
         let Some(input) = consumer.input_pin(to.input) else {
             // An input no wire feeds draws no pin: its placement with the
             // wire refuses it, as the compile's does.

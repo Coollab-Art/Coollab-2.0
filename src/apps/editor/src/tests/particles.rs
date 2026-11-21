@@ -4,16 +4,20 @@
 
 use super::is_shown;
 use crate::command::CommandCompletion;
-use crate::command::commands::graph::AddNode;
+use crate::command::commands::graph::{self, AddNode};
+use crate::command::commands::{Placing, preview};
 use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{NewScene, NodeId, SceneId, UiNodeKind};
+use crate::document::{NewScene, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
+use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
-use coollab_formats::AuthoredSceneKind;
+use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, built_in_scenes};
+use coollab_scenes::LibraryEntryId;
+use egui_noodle::{InPin, OutPin};
 use egui::{Key, Pos2};
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -174,4 +178,61 @@ fn a_rule_file_dropped_on_a_node_graph_is_refused() {
     let error = editor.take_error().unwrap();
     assert_eq!(error.kind(), utils::ErrorKind::User);
     assert!(editor.document().nodes().next().is_none());
+}
+
+/// A fresh particle scene makes no particles yet: the preview shows a hint,
+/// never an error.
+#[test]
+fn an_empty_particle_scene_compiles_nothing_and_errs_nothing() {
+    let mut editor = TestEditor::new();
+    add_particle_scene(&mut editor);
+    editor.settle();
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
+}
+
+/// Inside a particle scene, a renderer draws the scene's particles: its
+/// input of them is drawn as an inherited one, a wire into it is refused,
+/// and previewing the renderer on its own shows the whole scene - here
+/// making no particles yet, so the preview is empty, with no error. (No
+/// rule: the harness settles only once nothing moves.)
+#[test]
+fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let sprites_scene = (built_in_scenes().iter())
+        .find(|scene| scene.id == "particles.sprites")
+        .unwrap();
+    let sprites = editor.node(AddNode {
+        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    let number = editor.node(AddNode {
+        placing: Placing::OwnUiNode("input.number".to_owned()),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+
+    let pins = editor.document().node(sprites).unwrap().payload.input_pins();
+    let drawn = pins.iter().find(|pin| pin.path.slot.as_str() == "particles");
+    assert_eq!(drawn.map(|pin| pin.kind), Some(PinKind::Inherited));
+    let refused = editor.run_command(graph::Connect {
+        from: OutPin {
+            node: number,
+            output: output_id(GRAPH_UI_NODE_PIN),
+        },
+        to: InPin {
+            node: sprites,
+            input: input_id("particles"),
+        },
+        quick_fix: None,
+    });
+    assert!(matches!(refused, Ok(CommandCompletion::Unavailable { .. })));
+
+    editor
+        .run_command(preview::ShowNode {
+            node: Some(sprites),
+        })
+        .unwrap();
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
 }

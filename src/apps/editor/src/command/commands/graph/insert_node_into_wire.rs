@@ -5,7 +5,9 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput,
     CommandQueue, Risk, StaticRisk,
 };
-use crate::document::{Edit, NodeId, UiNode, image_output_of, primary_image_input_of};
+use crate::document::{
+    Edit, EntryInProject, NodeId, UiNode, image_output_of, primary_image_input_of,
+};
 use crate::node_graph::GraphContent;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
@@ -48,7 +50,10 @@ impl Command for InsertNodeIntoWire {
             .internal_context("inserting into a wire of no scene")?;
         let id = ctx.node_ids.mint();
         let kind = placed_kind(ctx, &self.placing, scene)?;
-        let payload = UiNode::new(ctx.document.entries(), kind.clone(), id);
+        let placed_in = (ctx.document.scene(scene))
+            .and_then(EntryInProject::authored_kind)
+            .internal_context("inserting into a wire of a scene that holds no graph")?;
+        let payload = UiNode::new(ctx.document.entries(), kind.clone(), id, placed_in);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the UiNode is then drawn at.

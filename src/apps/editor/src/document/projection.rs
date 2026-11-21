@@ -10,6 +10,7 @@ use super::{
     Changes, Document, EntryInProject, EntrySource, GraphSource, NodeId, SceneId, UiNode,
     UiNodeKind, own_value_input, store,
 };
+use coollab_formats::AuthoredSceneKind;
 use egui_noodle::{InPin, Wire};
 use slots::{Interface, Placement};
 use std::collections::{BTreeMap, BTreeSet};
@@ -144,9 +145,10 @@ impl Document {
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
         let entries = &self.entries;
-        let Some(graph) =
-            (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.graph_source_mut())
-        else {
+        let Some((placed_in, graph)) = (self.scenes.get_mut(&scene)).and_then(|scene| {
+            let placed_in = scene.authored_kind()?;
+            Some((placed_in, scene.source.graph_source_mut()?))
+        }) else {
             return Err(internal_error!("node {id} is in {scene}, not a graph"));
         };
         let change = match previous == Some(scene) {
@@ -159,7 +161,7 @@ impl Document {
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()
         {
-            projected.payload.refresh_from_entries(entries, id);
+            projected.payload.refresh_from_entries(entries, id, placed_in);
         }
         Ok(change)
     }
@@ -259,11 +261,15 @@ impl Document {
                     EntrySource::AuthoredTable(table)
                 }
                 EntrySource::Graph(graph) => {
-                    let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
+                    let kind = AuthoredSceneKind::Graph;
+                    let projected =
+                        self.project_graph((id, kind), graph, &mut changes, &changed_scenes)?;
                     EntrySource::Graph(projected)
                 }
                 EntrySource::Particles { graph, dimension } => {
-                    let projected = self.project_graph(id, graph, &mut changes, &changed_scenes)?;
+                    let kind = AuthoredSceneKind::Particles;
+                    let projected =
+                        self.project_graph((id, kind), graph, &mut changes, &changed_scenes)?;
                     EntrySource::Particles {
                         graph: projected,
                         dimension,
@@ -288,11 +294,11 @@ impl Document {
         Ok(changes)
     }
 
-    /// The graph scene `id` brought in line with `stored`: the graph it was,
-    /// changed only where it differs.
+    /// The authored scene `id`, of the kind `kind`, brought in line with
+    /// `stored`: the graph it was, changed only where it differs.
     fn project_graph(
         &mut self,
-        id: SceneId,
+        (id, kind): (SceneId, AuthoredSceneKind),
         stored: StoredGraph,
         changes: &mut Changes,
         changed_scenes: &BTreeSet<SceneId>,
@@ -340,7 +346,7 @@ impl Document {
                 .iter()
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
-                node.payload.refresh_from_entries(entries, node_id);
+                node.payload.refresh_from_entries(entries, node_id, kind);
                 changes.nodes.insert(node_id);
             }
         }
