@@ -13,7 +13,7 @@ pub fn describe(document: &Document, field: &Field) -> String {
     let node_name = |node| {
         document.node(node).map_or_else(
             || "a deleted node".to_owned(),
-            |node| format!("node {}", node.payload.name(document.callable_scenes())),
+            |node| format!("node {}", node.payload.name(document.entries())),
         )
     };
     match field {

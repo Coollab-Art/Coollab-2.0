@@ -164,7 +164,7 @@ fn show_preview_bar(
         .previewed()
         .node
         .and_then(|node| graph.node(node))
-        .map(|node| node.payload.name(document.callable_scenes()));
+        .map(|node| node.payload.name(document.entries()));
     if let Some(name) = inspected {
         ui.label(format!("Previewing {name}"));
         command_button::<ShowOutput>(ui, commands, egui::Button::new("Preview the output"));

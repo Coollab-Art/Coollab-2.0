@@ -4,12 +4,32 @@
 //! name the file's.
 
 use compiler::particles::{DeclaredAttribute, ParticleRuleSource, ReflectedRule, reflect_rule};
-use scene_format::{FileFormat, ReadBy};
+use scene_format::{FileFormat, ReadBy, SceneId};
 use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{DeclaredInput, Interface, SlotId, declared_input_slots};
 use std::path::Path;
 use utils::{Result, ResultExt, parse_exact_code_blocks, without_bom};
+
+utils::hex_id!(
+    /// Identifies a particle rule of a project: the id of the entry holding
+    /// it, written the same, typed apart from a scene's so that placing a
+    /// rule cannot be mistaken for calling a scene.
+    RuleId,
+    "rule"
+);
+
+impl RuleId {
+    /// The rule the project's entry `entry` holds.
+    pub const fn of_entry(entry: SceneId) -> Self {
+        Self::from_raw(entry.raw())
+    }
+
+    /// The id of the project's entry holding it.
+    pub const fn entry(self) -> SceneId {
+        SceneId::from_raw(self.raw())
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
@@ -31,13 +51,18 @@ impl ParticleRuleText {
         reflect_rule(&read_particle_rule(&self.text)?.source)
     }
 
-    /// The pins of a UiNode placing it: its inputs, its `drive_<role>` toggles among them.
+    /// Its [`rule_pins`], reflecting it.
     pub fn interface(&self) -> Result<Interface> {
-        Ok(Interface {
-            inputs: self.reflect()?.inputs,
-            outputs: Vec::new(),
-            functions: Vec::new(),
-        })
+        Ok(rule_pins(&self.reflect()?))
+    }
+}
+
+/// The pins of a UiNode placing `rule`: its inputs, its `drive_<role>` toggles among them.
+pub fn rule_pins(rule: &ReflectedRule) -> Interface {
+    Interface {
+        inputs: rule.inputs.clone(),
+        outputs: Vec::new(),
+        functions: Vec::new(),
     }
 }
 

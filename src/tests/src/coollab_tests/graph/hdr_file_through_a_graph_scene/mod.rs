@@ -15,7 +15,7 @@ use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, GraphScene, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
 };
-use coollab_scenes::CopySource;
+use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::{EditingSpec, SlotId, SlotPath, SlotType};
@@ -61,7 +61,7 @@ pub fn test() -> Result<Project> {
 fn scenes(child: UiGraph) -> Result<CallableScenes> {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/model_tests/spruit_sunrise_1k_HDR.hdr");
-    let source = CopySource::read(&path)?;
+    let source = SceneCopySource::read(&path)?;
     let mut scenes = CallableScenes::new();
     scenes.insert_keeping_compiles(CallableScene::from_source(
         PHOTO,

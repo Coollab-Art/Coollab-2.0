@@ -17,9 +17,9 @@ use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{
     GRAPH_UI_NODE_PIN, OutputDeclaration, ParticleRuleText, ParticleRules, ParticleScene,
-    PopulationDeclaration, RuleCall, SceneCall, UiNodeKind, built_in_scenes,
+    PopulationDeclaration, RuleCall, RuleId, SceneCall, UiNodeKind, built_in_scenes,
 };
-use coollab_scenes::CopySource;
+use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
@@ -32,7 +32,7 @@ const ROOT: SceneId = SceneId::from_raw(0);
 const PARTICLES: SceneId = SceneId::from_raw(1);
 const WORDS: SceneId = SceneId::from_raw(2);
 const SPRITES: SceneId = SceneId::from_raw(3);
-const GRAVITY: SceneId = SceneId::from_raw(4);
+const GRAVITY: RuleId = RuleId::from_raw(4);
 
 pub fn test() -> Result<Project> {
     let particles = UiGraph {
@@ -78,12 +78,12 @@ pub fn test() -> Result<Project> {
 /// them.
 fn scenes(particles: UiGraph) -> Result<CallableScenes> {
     let mut scenes = CallableScenes::new();
-    let words = CopySource::read(&beside_the_test("words.csv"))?;
+    let words = SceneCopySource::read(&beside_the_test("words.csv"))?;
     let sprites = built_in_scenes()
         .iter()
         .find(|scene| scene.id == "particles.sprites")
         .context("no built-in sprite renderer")?;
-    let sprites = CopySource::BuiltIn(sprites.source());
+    let sprites = SceneCopySource::BuiltIn(sprites.source());
     for (id, name, source) in [(WORDS, "words", words), (SPRITES, "sprites", sprites)] {
         let hashes = SceneHashes::of_whole_source(source.version_hash());
         scenes.insert_keeping_compiles(CallableScene::from_source(id, name, hashes, source));

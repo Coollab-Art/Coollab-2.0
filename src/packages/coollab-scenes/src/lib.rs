@@ -1,27 +1,28 @@
 //! The library of entries the user can place - scenes, and the particle
 //! rules, which no scene is: those built in, those we ship and the user's
-//! own. An entry holds its source, with the
-//! files it reads found on disk and hashed - what a project copies of it, so
-//! the project never depends on where the library is
-//! (`211-Scenes and Library Copies.md`) - and its interface, the pins the
-//! menus show. Reading it is cheap: an ISF's
-//! header is parsed, no GLSL, no naga; a scene compiles once a project holds
-//! its copy and a graph placing it is built. See `214-Scene Formats.md` and
+//! own. An entry holds its source, with the files it reads found on disk and
+//! hashed - what a project copies of it, so the project never depends on
+//! where the library is (`211-Scenes and Library Copies.md`) - and its
+//! interface, the pins the menus show. Reading it is cheap for a scene: an
+//! ISF's header is parsed, no GLSL, no naga; a scene compiles once a project
+//! holds its copy and a graph placing it is built. A rule is reflected, its
+//! WGSL validated. See `214-Scene Formats.md` and
 //! `224-Scenes as Called Functions.md`.
 //!
-//! [`CopySource`] is the closed set of formats Coollab reads files of, and
-//! the built-in one, scenes defined in Rust, which the library lists in the
-//! tabs their definitions name. Each format declares the extensions of its
-//! files and the files they read ([`Format::extensions`], [`Format::reads`]),
-//! which the editor watches.
+//! [`CopySource`] is the closed set of formats Coollab reads files of - a
+//! scene's ([`SceneCopySource`]), or a particle rule's - and the built-in
+//! one, scenes defined in Rust, which the library lists in the tabs their
+//! definitions name. Each format declares the extensions of its files and
+//! the files they read ([`Format::extensions`], [`Format::reads`]), which the
+//! editor watches.
 
 mod source;
 
-pub use source::{CopySource, Format};
+pub use source::{CopySource, Format, SceneCopySource};
 
 use coollab_formats::{BuiltInScene, ParticleRuleText, built_in_scenes};
 use isf::IsfSource;
-use scene_format::{FileFormat, FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk};
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -98,7 +99,7 @@ impl LibraryEntry {
     ) -> Result<(Self, Vec<Error>)> {
         let folder = root.join(&id.tab).join(&id.category);
         let source = IsfSource::read_beside(&folder, &id.name, fragment)?;
-        Self::from_source(id, CopySource::Isf(source))
+        Self::from_source(id, CopySource::Scene(SceneCopySource::Isf(source)))
     }
 
     /// The particle rule `text` at `id`, as reading its file gives it, for a
@@ -113,7 +114,7 @@ impl LibraryEntry {
     /// The entry listing the built-in `scene`.
     pub fn built_in(scene: &BuiltInScene) -> Result<Self> {
         let id = LibraryEntryId::built_in(scene);
-        let (entry, _) = Self::from_source(&id, CopySource::BuiltIn(scene.source()))
+        let (entry, _) = Self::from_source(&id, CopySource::Scene(SceneCopySource::BuiltIn(scene.source())))
             .with_internal_context(|| format!("listing the built-in scene '{}'", scene.id))?;
         Ok(entry)
     }
@@ -759,7 +760,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength());
         std::fs::write(folder.join("damp.clbparticlerule"), rule).unwrap();
         let id = entry_id("Particles", "Forces", "damp.clbparticlerule");
         let (entry, _) = LibraryEntry::read(root.path(), &id).unwrap();
-        assert!(!entry.source().is_scene());
+        assert_eq!(entry.source().entry_kind(), coollab_formats::EntryKind::Rule);
         let inputs: Vec<&str> = (entry.interface().inputs.iter())
             .map(|input| input.contract.id.as_str())
             .collect();

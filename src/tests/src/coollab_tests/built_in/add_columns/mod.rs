@@ -11,7 +11,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{BuiltInSource, SceneCall, UiNodeKind};
-use coollab_scenes::CopySource;
+use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::SlotPath;
@@ -45,16 +45,16 @@ pub fn test() -> Result<Project> {
 fn scenes() -> Result<CallableScenes> {
     let folder =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("src/coollab_tests/built_in/add_columns");
-    let add_columns = CopySource::BuiltIn(BuiltInSource {
+    let add_columns = SceneCopySource::BuiltIn(BuiltInSource {
         id: "table.add_columns".to_owned(),
     });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [
-        (WORDS, "words", CopySource::read(&folder.join("words.csv"))?),
+        (WORDS, "words", SceneCopySource::read(&folder.join("words.csv"))?),
         (
             WEIGHTS,
             "weights",
-            CopySource::read(&folder.join("weights.csv"))?,
+            SceneCopySource::read(&folder.join("weights.csv"))?,
         ),
         (ADD_COLUMNS, "Add columns", add_columns),
     ] {

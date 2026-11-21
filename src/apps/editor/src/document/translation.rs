@@ -16,7 +16,7 @@ impl Document {
     /// position, which the runtime or only the UI reads, or nothing does:
     /// changing one recompiles nothing. Within a session only.
     pub fn compiled_scene_key(&self, scene: SceneId) -> Result<u64> {
-        Ok(self.callable_scenes.get(scene)?.compile_hash())
+        Ok(self.entries.scenes.get(scene)?.compile_hash())
     }
 
     /// The graph scene `scene`, in the UI-agnostic form `coollab-formats`

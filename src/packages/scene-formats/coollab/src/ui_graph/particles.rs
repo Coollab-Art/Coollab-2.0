@@ -537,7 +537,7 @@ fn place_renderer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, SceneCall};
+    use crate::{BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall};
     use crate::{built_in_scenes, ui_graph::UiNode};
     use compiler::ir::UpdateRate;
     use glsl_utils::NAGA_STACK_SIZE;
@@ -546,7 +546,7 @@ mod tests {
     use tasks::{Config, Tasks};
 
     const SCENE: SceneId = SceneId::from_raw(10);
-    const SPRAY: SceneId = SceneId::from_raw(11);
+    const SPRAY: RuleId = RuleId::from_raw(11);
     const SPRITES: SceneId = SceneId::from_raw(12);
 
     /// A spawner asking for at least 60 steps a second.

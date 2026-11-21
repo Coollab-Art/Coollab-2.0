@@ -15,7 +15,7 @@ use coollab_formats::{
     GRAPH_UI_NODE_PIN, InputDeclaration, OutputDeclaration, SceneCall, UiNodeKind,
     ValueDeclaration, own_ui_node_value_key,
 };
-use coollab_scenes::CopySource;
+use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::prelude::{ColorValue, NumberValue, Value};
@@ -65,7 +65,7 @@ pub fn test() -> Result<Project> {
 fn scenes() -> Result<CallableScenes> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/coollab_tests/graph/input_value_output/disc.fs");
-    let source = CopySource::read(&path)?;
+    let source = SceneCopySource::read(&path)?;
     let mut scenes = CallableScenes::new();
     scenes.insert_keeping_compiles(CallableScene::from_source(
         DISC,

@@ -253,7 +253,7 @@ mod tests {
     use compiler::ir::UpdateRate;
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
-    use coollab_scenes::CopySource;
+    use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::NodeId;
 
     const GENERATOR: &str = r#"/*
@@ -337,9 +337,13 @@ void main() { gl_FragColor = vec4(1.0); }
         let skipped: Vec<LibraryEntryId> = scene_library
             .entries()
             .filter(|entry| match entry.source() {
-                CopySource::BuiltIn(source) => source.scene().unwrap().audience == Audience::Tests,
+                CopySource::Scene(SceneCopySource::BuiltIn(source)) => {
+                    source.scene().unwrap().audience == Audience::Tests
+                }
                 CopySource::ParticleRule(_) => true,
-                CopySource::Isf(_) | CopySource::Image(_) | CopySource::Table(_) => false,
+                CopySource::Scene(
+                    SceneCopySource::Isf(_) | SceneCopySource::Image(_) | SceneCopySource::Table(_),
+                ) => false,
             })
             .map(|entry| entry.id.clone())
             .collect();

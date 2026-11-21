@@ -8,42 +8,51 @@
 
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use coollab_formats::{BuiltInSource, ParticleRuleText};
+use coollab_formats::{BuiltInSource, EntryKind, ParticleRuleText};
 use image_file::ImageSource;
 use isf::IsfSource;
-use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat, has_one_of_extensions};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::convert::Infallible;
 use std::path::Path;
-use strum::{EnumDiscriminants, EnumIter, IntoEnumIterator};
+use strum::{EnumIter, IntoEnumIterator};
 use table::TableSource;
 use tasks::TaskContext;
 use utils::{Error, Result, StableHasher, internal_error, user_error};
 
-/// An entry's source, by format: the closed set of formats Coollab reads
-/// files of, and the scenes it defines in Rust, which read none. Each variant's
-/// type, and what it does, is its format's; [`Format`] names the variants,
-/// which `CopySource::read` dispatches on.
-#[derive(
-    Debug,
-    Clone,
-    PartialEq,
-    Eq,
-    Hash,
-    Serialize,
-    Deserialize,
-    schemars::JsonSchema,
-    EnumDiscriminants,
-)]
-#[strum_discriminants(name(Format), derive(EnumIter, PartialOrd, Ord))]
+/// An entry's source: a scene's, by its format, or a particle rule's. Each
+/// serializes as its format's source, tagged by its `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CopySource<Location> {
+    ParticleRule(ParticleRuleText),
+    // Last: serde tries an untagged variant once no tag matched.
+    #[serde(untagged)]
+    Scene(SceneCopySource<Location>),
+}
+
+/// A scene's source, by format: the closed set of formats of scene Coollab
+/// reads files of, and the scenes it defines in Rust, which read none. Each
+/// variant's type, and what it does, is its format's.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SceneCopySource<Location> {
     Isf(IsfSource<Location>),
     Image(ImageSource<Location>),
     Table(TableSource<Location>),
     BuiltIn(BuiltInSource),
-    ParticleRule(ParticleRuleText),
+}
+
+/// The formats of [`CopySource`], each a variant of it or of its scene's
+/// source, which `CopySource::read` dispatches on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, EnumIter)]
+pub enum Format {
+    Isf,
+    Image,
+    Table,
+    BuiltIn,
+    ParticleRule,
 }
 
 impl<Location> CopySource<Location> {
@@ -54,10 +63,7 @@ impl<Location> CopySource<Location> {
         locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
     ) -> std::result::Result<CopySource<To>, E> {
         Ok(match self {
-            CopySource::Isf(isf) => CopySource::Isf(isf.try_map_files(locate)?),
-            CopySource::Image(image) => CopySource::Image(image.try_map_files(locate)?),
-            CopySource::Table(table) => CopySource::Table(table.try_map_files(locate)?),
-            CopySource::BuiltIn(built_in) => CopySource::BuiltIn(built_in.clone()),
+            CopySource::Scene(scene) => CopySource::Scene(scene.try_map_files(locate)?),
             CopySource::ParticleRule(rule) => CopySource::ParticleRule(rule.clone()),
         })
     }
@@ -65,22 +71,49 @@ impl<Location> CopySource<Location> {
     /// Each file it reads, by name.
     pub fn files_by_name(&self) -> Box<dyn Iterator<Item = (&str, &Location)> + '_> {
         match self {
-            CopySource::Isf(isf) => Box::new(isf.files_by_name()),
-            CopySource::Image(image) => Box::new(image.files_by_name()),
-            CopySource::Table(table) => Box::new(table.files_by_name()),
-            CopySource::BuiltIn(_) | CopySource::ParticleRule(_) => Box::new(std::iter::empty()),
+            CopySource::Scene(scene) => scene.files_by_name(),
+            CopySource::ParticleRule(_) => Box::new(std::iter::empty()),
         }
     }
 
-    /// Whether it is a scene, which compiles to a module of its own: not a
-    /// particle rule.
-    pub fn is_scene(&self) -> bool {
+    /// What it is placed as: a scene, or a particle rule.
+    pub fn entry_kind(&self) -> EntryKind {
         match self {
-            CopySource::Isf(_)
-            | CopySource::Image(_)
-            | CopySource::Table(_)
-            | CopySource::BuiltIn(_) => true,
-            CopySource::ParticleRule(_) => false,
+            CopySource::Scene(_) => EntryKind::Scene,
+            CopySource::ParticleRule(_) => EntryKind::Rule,
+        }
+    }
+
+    /// Its scene's source; `None` for a particle rule.
+    pub fn scene(&self) -> Option<&SceneCopySource<Location>> {
+        match self {
+            CopySource::Scene(scene) => Some(scene),
+            CopySource::ParticleRule(_) => None,
+        }
+    }
+}
+
+impl<Location> SceneCopySource<Location> {
+    /// As [`CopySource::try_map_files`].
+    pub fn try_map_files<To, E>(
+        &self,
+        locate: impl FnMut(&str, &Location) -> std::result::Result<To, E>,
+    ) -> std::result::Result<SceneCopySource<To>, E> {
+        Ok(match self {
+            SceneCopySource::Isf(isf) => SceneCopySource::Isf(isf.try_map_files(locate)?),
+            SceneCopySource::Image(image) => SceneCopySource::Image(image.try_map_files(locate)?),
+            SceneCopySource::Table(table) => SceneCopySource::Table(table.try_map_files(locate)?),
+            SceneCopySource::BuiltIn(built_in) => SceneCopySource::BuiltIn(built_in.clone()),
+        })
+    }
+
+    /// Each file it reads, by name.
+    pub fn files_by_name(&self) -> Box<dyn Iterator<Item = (&str, &Location)> + '_> {
+        match self {
+            SceneCopySource::Isf(isf) => Box::new(isf.files_by_name()),
+            SceneCopySource::Image(image) => Box::new(image.files_by_name()),
+            SceneCopySource::Table(table) => Box::new(table.files_by_name()),
+            SceneCopySource::BuiltIn(_) => Box::new(std::iter::empty()),
         }
     }
 }
@@ -91,15 +124,9 @@ impl CopySource<FileOnDisk> {
     /// in projects: a change to how a source serializes changes every stored
     /// hash, and offers each library copy as an update, which is accepted
     /// (`224-Scenes as Called Functions.md`).
-    #[expect(
-        clippy::unwrap_used,
-        reason = "a source of strings and optional integers, whose maps are keyed by strings, always serializes"
-    )]
     pub fn version_hash(&self) -> u64 {
         let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
-        let mut hasher = StableHasher::new();
-        serde_json::to_writer(&mut hasher, &hashes).unwrap();
-        hasher.finish()
+        hash_serialized(&hashes)
     }
 
     /// The format of the file at `path`, told from its name; `None` for a
@@ -107,6 +134,36 @@ impl CopySource<FileOnDisk> {
     pub fn format_of(path: &Path) -> Option<Format> {
         Format::iter().find(|format| format.recognizes(path))
     }
+
+    /// The pins of a UiNode placing it: its scene's interface, or its rule's
+    /// pins. Also what loaded differently from what the source asked for.
+    /// A rule is reflected: naga validates its WGSL in both dimensions.
+    pub fn interface(&self) -> Result<(Interface, Vec<Error>)> {
+        match self {
+            CopySource::Scene(scene) => scene.interface(),
+            CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
+        }
+    }
+}
+
+impl SceneCopySource<FileOnDisk> {
+    /// [`CopySource::version_hash`], the same as its copy source's.
+    pub fn version_hash(&self) -> u64 {
+        let Ok(hashes) = self.try_map_files(|_, file| Ok::<_, Infallible>(file.content_hash));
+        hash_serialized(&hashes)
+    }
+}
+
+/// The stable hash of what `source`, its files replaced by their hashes,
+/// serializes to.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a source of strings and optional integers, whose maps are keyed by strings, always serializes"
+)]
+fn hash_serialized(source: &impl Serialize) -> u64 {
+    let mut hasher = StableHasher::new();
+    serde_json::to_writer(&mut hasher, source).unwrap();
+    hasher.finish()
 }
 
 impl Format {
@@ -134,8 +191,15 @@ impl Format {
 
     /// Whether `path` is a file of it, by its extension.
     pub fn recognizes(self, path: &Path) -> bool {
-        utils::extension_lowercase(path)
-            .is_some_and(|extension| self.extensions().contains(&extension.as_str()))
+        has_one_of_extensions(path, &self.extensions())
+    }
+
+    /// Whether it is a format of scenes: all but the particle rules'.
+    fn is_of_scenes(self) -> bool {
+        match self {
+            Format::Isf | Format::Image | Format::Table | Format::BuiltIn => true,
+            Format::ParticleRule => false,
+        }
     }
 
     /// What a file of it is, to the user; `None` for a format of no file.
@@ -162,39 +226,65 @@ impl FileFormat for CopySource<FileOnDisk> {
     }
 
     fn read(path: &Path) -> Result<Self> {
-        let format = Self::format_of(path).ok_or_else(|| {
-            let formats: Vec<&str> = Format::iter().filter_map(Format::description).collect();
-            user_error!("'{}' is not a file of a format we read", path.display())
-                .fix(format!("import {}", formats.join(" or ")))
-        })?;
-        Ok(match format {
-            Format::Isf => CopySource::Isf(IsfSource::read(path)?),
-            Format::Image => CopySource::Image(ImageSource::read(path)?),
-            Format::Table => CopySource::Table(TableSource::read(path)?),
-            Format::ParticleRule => CopySource::ParticleRule(ParticleRuleText::read(path)?),
-            Format::BuiltIn => {
-                return Err(internal_error!(
-                    "'{}' read as a built-in scene, which no file holds",
-                    path.display()
-                ));
-            }
-        })
+        match ParticleRuleText::recognizes(path) {
+            true => Ok(CopySource::ParticleRule(ParticleRuleText::read(path)?)),
+            false => Ok(CopySource::Scene(read_scene(path, Format::iter())?)),
+        }
     }
 }
 
-/// A particle rule's interface is the pins of a UiNode placing it; it builds
-/// no graph of its own: a particle scene compiles it with its other rules.
-// TODO(Particles) a rule is no scene: a `SceneFormat` only scenes implement,
-// the copy sources of scenes apart from the rules', once something other than
-// this impl tells them apart.
-impl SceneFormat for CopySource<FileOnDisk> {
+/// Dispatches to the format of the file, of scenes only.
+impl FileFormat for SceneCopySource<FileOnDisk> {
+    fn extensions() -> Vec<&'static str> {
+        (Format::iter().filter(|format| format.is_of_scenes()))
+            .flat_map(Format::extensions)
+            .collect()
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        (Format::iter().filter(|format| format.is_of_scenes()))
+            .flat_map(Format::reads)
+            .collect()
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        read_scene(path, Format::iter().filter(|format| format.is_of_scenes()))
+    }
+}
+
+/// The scene at `path`; a user error naming `formats` when it is a file of
+/// none of the formats of scenes among them.
+fn read_scene(
+    path: &Path,
+    formats: impl Iterator<Item = Format> + Clone,
+) -> Result<SceneCopySource<FileOnDisk>> {
+    let format = (formats.clone())
+        .find(|format| format.is_of_scenes() && format.recognizes(path))
+        .ok_or_else(|| {
+            let read: Vec<&str> = formats.filter_map(Format::description).collect();
+            user_error!("'{}' is not a file of a format we read", path.display())
+                .fix(format!("import {}", read.join(" or ")))
+        })?;
+    Ok(match format {
+        Format::Isf => SceneCopySource::Isf(IsfSource::read(path)?),
+        Format::Image => SceneCopySource::Image(ImageSource::read(path)?),
+        Format::Table => SceneCopySource::Table(TableSource::read(path)?),
+        Format::BuiltIn | Format::ParticleRule => {
+            return Err(internal_error!(
+                "'{}' read as a scene of the format {format:?}, which no file of a scene holds",
+                path.display()
+            ));
+        }
+    })
+}
+
+impl SceneFormat for SceneCopySource<FileOnDisk> {
     fn interface(&self) -> Result<(Interface, Vec<Error>)> {
         match self {
-            CopySource::Isf(isf) => isf.interface(),
-            CopySource::Image(image) => image.interface(),
-            CopySource::Table(table) => table.interface(),
-            CopySource::BuiltIn(built_in) => built_in.interface(),
-            CopySource::ParticleRule(rule) => Ok((rule.interface()?, Vec::new())),
+            SceneCopySource::Isf(isf) => isf.interface(),
+            SceneCopySource::Image(image) => image.interface(),
+            SceneCopySource::Table(table) => table.interface(),
+            SceneCopySource::BuiltIn(built_in) => built_in.interface(),
         }
     }
 
@@ -205,13 +295,42 @@ impl SceneFormat for CopySource<FileOnDisk> {
         task: &TaskContext,
     ) -> Result<(DataGraph, Vec<Error>)> {
         match self {
-            CopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
-            CopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
-            CopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
-            CopySource::BuiltIn(built_in) => built_in.build_graph(scene_name, bound, task).await,
-            CopySource::ParticleRule(_) => Err(internal_error!(
-                "the particle rule '{scene_name}' compiled as a scene: only a particle scene compiles it"
-            )),
+            SceneCopySource::Isf(isf) => isf.build_graph(scene_name, bound, task).await,
+            SceneCopySource::Image(image) => image.build_graph(scene_name, bound, task).await,
+            SceneCopySource::Table(table) => table.build_graph(scene_name, bound, task).await,
+            SceneCopySource::BuiltIn(built_in) => {
+                built_in.build_graph(scene_name, bound, task).await
+            }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A scene's source and a rule's serialize as they did when both were
+    /// variants of one enum, tagged by `kind`: projects store them, and hash
+    /// what they serialize to.
+    #[test]
+    fn each_source_serializes_as_its_format_tagged_by_its_kind() {
+        let rule: CopySource<FileOnDisk> = CopySource::ParticleRule(ParticleRuleText {
+            text: "rule".to_owned(),
+        });
+        let built_in: CopySource<FileOnDisk> = CopySource::Scene(SceneCopySource::BuiltIn(
+            BuiltInSource {
+                id: "table.sort".to_owned(),
+            },
+        ));
+        for (source, json) in [
+            (&rule, r#"{"kind":"particle_rule","text":"rule"}"#),
+            (&built_in, r#"{"kind":"built_in","id":"table.sort"}"#),
+        ] {
+            assert_eq!(serde_json::to_string(source).unwrap(), json);
+            let read: CopySource<FileOnDisk> = serde_json::from_str(json).unwrap();
+            assert_eq!(&read, source);
+        }
+        let unknown = serde_json::from_str::<CopySource<FileOnDisk>>(r#"{"kind":"nope"}"#);
+        assert!(unknown.is_err());
     }
 }

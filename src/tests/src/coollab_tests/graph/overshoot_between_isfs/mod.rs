@@ -11,7 +11,7 @@ use crate::test_definition::Authored;
 use compiler::ir::UpdateRate;
 use coollab_formats::ui_graph::{UiConnection, UiGraph, UiNode, UiNodeIndex};
 use coollab_formats::{GRAPH_UI_NODE_PIN, OutputDeclaration, SceneCall, UiNodeKind};
-use coollab_scenes::CopySource;
+use coollab_scenes::SceneCopySource;
 use runtime::NodeId;
 use scene_format::{CallableScene, CallableScenes, FileFormat, SceneHashes, SceneId};
 use slots::{SlotId, SlotPath, SlotType};
@@ -51,7 +51,7 @@ fn scenes() -> Result<CallableScenes> {
         .join("src/coollab_tests/graph/overshoot_between_isfs");
     let mut scenes = CallableScenes::new();
     for (id, name) in [(BRIGHT_RAMP, "bright_ramp"), (QUARTER, "quarter")] {
-        let source = CopySource::read(&folder.join(format!("{name}.fs")))?;
+        let source = SceneCopySource::read(&folder.join(format!("{name}.fs")))?;
         scenes.insert_keeping_compiles(CallableScene::from_source(
             id,
             name,

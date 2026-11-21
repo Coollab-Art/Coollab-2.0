@@ -12,7 +12,7 @@ use super::{connect, place, undo};
 use crate::command::commands::{asset as asset_commands, conflicts, graph, project, user_settings};
 use crate::document::test_support::scene_kind;
 use crate::document::{
-    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_callable_scenes,
+    AssetFile, AssetId, Conflict, Document, Edit, Field, NodeId, Person, derive_entries,
     input_id, session_name,
 };
 use crate::project::{
@@ -46,7 +46,7 @@ impl Teammate {
             index: 0,
         }
         .path(folder);
-        let scenes = derive_callable_scenes(&loro).unwrap();
+        let scenes = derive_entries(&loro).unwrap();
         Self {
             document: Document::from_loro(loro, scenes).unwrap(),
             written: 0,

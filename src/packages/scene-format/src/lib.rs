@@ -75,13 +75,17 @@ pub trait FileFormat: Sized + Clone + std::hash::Hash + Eq + Serialize + Deseria
 
     /// Whether `path` is a file of this format, by its extension.
     fn recognizes(path: &Path) -> bool {
-        utils::extension_lowercase(path)
-            .is_some_and(|extension| Self::extensions().contains(&extension.as_str()))
+        has_one_of_extensions(path, &Self::extensions())
     }
 
     /// The file at `path`, with the files it reads found beside it and
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
+}
+
+/// Whether the extension of `path`, lowercased, is one of `extensions`.
+pub fn has_one_of_extensions(path: &Path, extensions: &[&str]) -> bool {
+    utils::extension_lowercase(path).is_some_and(|extension| extensions.contains(&extension.as_str()))
 }
 
 /// Which files of a format read a file of another extension

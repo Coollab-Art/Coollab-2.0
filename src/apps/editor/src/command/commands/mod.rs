@@ -35,11 +35,11 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, EntryInProject, NewScene, NewVersion, NodeId,
-    PortableAsset, PortableNodes, PortableScene, SceneCall, SceneId, UiNodeKind, new_scene_id,
+    AssetFile, AssetId, AssetPlan, Edit, NewScene, NewVersion, NodeId, PortableAsset,
+    PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::particles::Dimension;
-use coollab_formats::{RuleCall, own_ui_node};
+use coollab_formats::own_ui_node;
 use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin, Wire};
 use scene_format::FileOnDisk;
@@ -315,14 +315,7 @@ fn placed_kind(ctx: &mut CommandContext, placing: &Placing, scene: SceneId) -> R
                 return Err(user_error!("{} is gone", to_run.name()).fix("place another scene"));
             }
             let entry = to_run.scene(ctx)?;
-            match ctx
-                .document
-                .scene(entry)
-                .is_some_and(EntryInProject::is_scene)
-            {
-                true => UiNodeKind::Scene(SceneCall::new(entry)),
-                false => UiNodeKind::Rule(RuleCall { entry }),
-            }
+            ctx.document.kind_placing(entry)?
         }
         Placing::OwnUiNode(id) => {
             let entry = own_ui_node(id)

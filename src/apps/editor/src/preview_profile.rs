@@ -157,7 +157,7 @@ impl PreviewProfile {
             .nodes()
             .filter_map(|(id, node)| {
                 let timing = self.node_timing(id)?;
-                let name = node.payload.name(document.callable_scenes());
+                let name = node.payload.name(document.entries());
                 Some(serde_json::json!({ "node": id, "name": name, "timing": timing }))
             })
             .collect();
@@ -323,7 +323,7 @@ fn costliest<T: Copy>(timings: &[(T, DurationSummary)]) -> Vec<(T, DurationSumma
 fn node_names(document: &Document) -> HashMap<NodeId, String> {
     document
         .nodes()
-        .map(|(id, node)| (id, node.payload.name(document.callable_scenes())))
+        .map(|(id, node)| (id, node.payload.name(document.entries())))
         .collect()
 }
 

@@ -36,7 +36,7 @@ mod translation;
 
 pub use asset::{ASSETS_FOLDER, Asset, AssetFile};
 use callable::placement_path;
-pub use callable::{DerivedEntries, derive_callable_scenes, table_id};
+pub use callable::{DerivedEntries, derive_entries, table_id};
 pub use conflicts::{Conflict, Field};
 pub use copy::AssetPlan;
 pub use edit::Edit;
@@ -47,10 +47,9 @@ pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
 
-use coollab_formats::AuthoredSceneKind;
-use coollab_formats::ParticleRules;
+use coollab_formats::{AuthoredSceneKind, EntryKind};
 #[cfg(test)]
-use coollab_scenes::CopySource;
+use coollab_scenes::{CopySource, SceneCopySource};
 use egui_noodle::{Graph, InputId, Node};
 use events::ChangeEvents;
 use loro::{ExportMode, Frontiers, IdSpan, LoroDoc};
@@ -60,7 +59,7 @@ use slots::{Interface, SlotId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use table::AuthoredTable;
-use utils::{Result, ResultExt, internal_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, user_error};
 
 /// What a commit under an origin starting with this is: off the undo
 /// history, which excludes it (`command::History`).
@@ -77,14 +76,11 @@ pub struct Document {
     scene_of: BTreeMap<NodeId, SceneId>,
     /// Each UiNode as it was last projected, to project only what changed.
     projected: BTreeMap<NodeId, serde_json::Value>,
-    /// What the UiNodes placing each scene call - derived, never stored:
-    /// when its scene or one of its assets changes, or off the UI thread
-    /// when the project opens (`derive_callable_scenes`); a graph's, after
-    /// each projection (`Self::refresh_authored_scenes`).
-    callable_scenes: CallableScenes,
-    /// The particle rules of the project, reflected: derived with the
-    /// callable scenes, which hold their pins.
-    particle_rules: ParticleRules,
+    /// What the UiNodes placing each entry call or place - derived, never
+    /// stored: when its entry or one of its assets changes, or off the UI
+    /// thread when the project opens (`derive_entries`); an authored
+    /// scene's, after each projection (`Self::refresh_authored_scenes`).
+    entries: DerivedEntries,
     /// The files the project's scenes use.
     assets: BTreeMap<AssetId, Asset>,
     /// The `revision` each authored table last changed at: what tells what
@@ -157,8 +153,7 @@ impl Document {
             scenes: BTreeMap::new(),
             scene_of: BTreeMap::new(),
             projected: BTreeMap::new(),
-            callable_scenes: CallableScenes::new(),
-            particle_rules: ParticleRules::new(),
+            entries: DerivedEntries::default(),
             assets: BTreeMap::new(),
             table_changed_at: BTreeMap::new(),
             sessions: BTreeMap::new(),
@@ -177,19 +172,19 @@ impl Document {
     /// What the UiNodes call: their pins are read from it, and their graphs
     /// built against it.
     pub fn callable_scenes(&self) -> &CallableScenes {
-        &self.callable_scenes
+        &self.entries.scenes
     }
 
-    /// The particle rules of the project, reflected, which its particle
-    /// scenes compile.
-    pub fn particle_rules(&self) -> &ParticleRules {
-        &self.particle_rules
+    /// What is derived of each entry: what the UiNodes call, and the
+    /// particle rules reflected, which the particle scenes compile.
+    pub fn entries(&self) -> &DerivedEntries {
+        &self.entries
     }
 
     /// The pins of a UiNode placing `scene`; `None` when it is not there, or
     /// does not load.
     pub fn interface(&self, scene: SceneId) -> Option<&Interface> {
-        self.callable_scenes.interface(scene).map(Arc::as_ref)
+        self.entries.scenes.interface(scene).map(Arc::as_ref)
     }
 
     /// What the project holds and nothing uses, for a cleanup.
@@ -341,22 +336,47 @@ impl Document {
         graphs
     }
 
+    /// The UiNode placing the project's entry `entry`: the call of a scene,
+    /// or the placing of a particle rule. An internal error when the project
+    /// holds no such entry.
+    pub fn kind_placing(&self, entry: SceneId) -> Result<UiNodeKind> {
+        let held = self.scene(entry).with_internal_context(|| {
+            format!("placing the entry {entry}, which the project does not hold")
+        })?;
+        Ok(held.entry_kind().placed_as(entry))
+    }
+
     /// Errs, as the user's, when the authored scene `scene` may not hold a
     /// UiNode of `kind`: a rule or a population outside a particle scene, an
-    /// Output in one.
+    /// Output in one. Errs as ours when `kind` calls a rule's entry as a
+    /// scene, or places a scene's as a rule.
     pub fn verify_may_hold(&self, scene: SceneId, kind: &UiNodeKind) -> Result<()> {
         let Some(scene_kind) = self.scene(scene).and_then(EntryInProject::authored_kind) else {
             return Err(internal_error!(
                 "placing a node in scene {scene}, which holds none"
             ));
         };
+        let placed = (kind.scenes().into_iter().map(|entry| (entry, EntryKind::Scene)))
+            .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
+        for (entry, placed_as) in placed {
+            let held_as = self.scene(entry).map(EntryInProject::entry_kind);
+            if held_as.is_some_and(|held_as| held_as != placed_as) {
+                return Err(internal_error!(
+                    "placing the entry {entry} as a {placed_as:?}, which it is not"
+                ));
+            }
+        }
         if kind.may_be_placed_in(scene_kind) {
             return Ok(());
         }
-        Err(match scene_kind {
-            AuthoredSceneKind::Graph => user_error!("a node graph holds no particle rule")
+        Err(match (scene_kind, kind) {
+            (AuthoredSceneKind::Graph, UiNodeKind::Population(_)) => {
+                user_error!("a node graph holds no 'Particles from Table'")
+                    .fix("place it in a particle scene")
+            }
+            (AuthoredSceneKind::Graph, _) => user_error!("a node graph holds no particle rule")
                 .fix("place it in a particle scene"),
-            AuthoredSceneKind::Particles => {
+            (AuthoredSceneKind::Particles, _) => {
                 user_error!("a particle scene has no Output node: its outputs are its particles")
                     .fix("place it in a node graph")
             }
@@ -443,14 +463,14 @@ impl Document {
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Isf(_))))
+            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Isf(_)))))
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
         self.called_scenes()
-            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Image(_))))
+            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Image(_)))))
     }
 
     /// The graph of the document's one graph scene, for a test that made one.
@@ -527,12 +547,11 @@ impl Document {
         &self.loro
     }
 
-    /// The document a project file holds, with its scenes read from files
-    /// derived off the UI thread (`derive_callable_scenes`).
+    /// The document a project file holds, with its entries read from files
+    /// derived off the UI thread (`derive_entries`).
     pub fn from_loro(loro: LoroDoc, derived: DerivedEntries) -> Result<Self> {
         let mut document = Self::of(loro);
-        document.callable_scenes = derived.scenes;
-        document.particle_rules = derived.rules;
+        document.entries = derived;
         document.project()?;
         Ok(document)
     }
@@ -843,7 +862,7 @@ mod tests {
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                source: CopySource::Image(image_file::ImageSource { image: asset_id }),
+                source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource { image: asset_id })),
             },
         }
         .apply(&mut document)

@@ -8,7 +8,7 @@
 
 use super::{AssetId, NodeId, ProjectedPlug, UiNode};
 use compiler::particles::Dimension;
-use coollab_formats::AuthoredSceneKind;
+use coollab_formats::{AuthoredSceneKind, EntryKind};
 use coollab_scenes::{CopySource, LibraryEntry, LibraryEntryId};
 use egui_noodle::{Graph, InPin, Wire};
 use scene_format::FileOnDisk;
@@ -170,10 +170,9 @@ impl<G> EntryInProject<G> {
         }
     }
 
-    /// Whether it is a scene, which compiles to a module of its own: all but
-    /// a particle rule.
-    pub fn is_scene(&self) -> bool {
-        self.source.is_scene()
+    /// What it is placed as: a scene, or a particle rule.
+    pub fn entry_kind(&self) -> EntryKind {
+        self.source.entry_kind()
     }
 
     /// Its dimension, for a particle scene.
@@ -233,13 +232,13 @@ impl<G> EntrySource<G> {
         }
     }
 
-    /// Whether it is a scene: all but a particle rule's copy.
-    pub fn is_scene(&self) -> bool {
+    /// What it is placed as: a scene, or a particle rule's copy.
+    pub fn entry_kind(&self) -> EntryKind {
         match self {
             EntrySource::Graph(_)
             | EntrySource::Particles { .. }
-            | EntrySource::AuthoredTable(_) => true,
-            EntrySource::Copy(source) => source.is_scene(),
+            | EntrySource::AuthoredTable(_) => EntryKind::Scene,
+            EntrySource::Copy(source) => source.entry_kind(),
         }
     }
 }

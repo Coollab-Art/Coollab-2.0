@@ -48,7 +48,7 @@ impl Command for InsertNodeIntoWire {
             .internal_context("inserting into a wire of no scene")?;
         let id = ctx.node_ids.mint();
         let kind = placed_kind(ctx, &self.placing, scene)?;
-        let payload = UiNode::new(ctx.document.callable_scenes(), kind.clone(), id);
+        let payload = UiNode::new(ctx.document.entries(), kind.clone(), id);
 
         // Measured, not guessed: the slide-apart and the centring are only
         // right if the size is the one the UiNode is then drawn at.

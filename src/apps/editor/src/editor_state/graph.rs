@@ -257,12 +257,11 @@ impl EditorState {
             return self.fail_to_start_compile(error, None);
         };
         let node_ids: Vec<NodeId> = ui_graph.nodes.iter().map(|node| node.id).collect();
+        let rules = (self.document.entries())
+            .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
         let started = self.tasks.spawn(PreviewCompile {
             ui_graph,
-            previewed: PreviewedPart::ParticleScene {
-                dimension,
-                rules: self.document.particle_rules().clone(),
-            },
+            previewed: PreviewedPart::ParticleScene { dimension, rules },
             callable_scenes: self.document.callable_scenes().clone(),
             runtime: self.gpu_lane.runtime.handle(),
         });

@@ -157,15 +157,19 @@ fn project_menu(
     into: SceneId,
     kind: AuthoredSceneKind,
 ) -> Option<Placing> {
+    let offered = |id: SceneId| {
+        (document.kind_placing(id)).is_ok_and(|placed| placed.may_be_placed_in(kind))
+    };
     let graphs: Vec<(&str, Placing)> = document
         .graphs_placeable_in(into)
         .into_iter()
+        .filter(|(id, _)| offered(*id))
         .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
         .collect();
     let imported: Vec<(&str, Placing)> = document
         .imported_scenes()
         .into_iter()
-        .filter(|(_, scene)| scene.is_scene() || kind == AuthoredSceneKind::Particles)
+        .filter(|(id, _)| offered(*id))
         .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))
         .collect();
     egui::ScrollArea::vertical()
@@ -212,14 +216,16 @@ fn node_grid<'a>(
 }
 
 /// The library's entries a scene of `kind` may hold: its particle rules
-/// only in a particle scene.
+/// only in a particle scene. An entry the project holds no copy of yet has
+/// no id to place a UiNode by: what it would be placed as answers instead
+/// (`EntryKind::may_be_placed_in`, which `UiNodeKind::may_be_placed_in`
+/// answers for it).
 fn library_menu(
     ui: &mut egui::Ui,
     library: &SceneLibrary,
     kind: AuthoredSceneKind,
 ) -> Option<Placing> {
-    let offered =
-        |entry: &&LibraryEntry| entry.source().is_scene() || kind == AuthoredSceneKind::Particles;
+    let offered = |entry: &&LibraryEntry| entry.source().entry_kind().may_be_placed_in(kind);
     let mut picked: Option<Placing> = None;
 
     // TODO(Editor) a `Tab` should be an actual tab the user switches between,

@@ -219,7 +219,7 @@ impl Document {
 mod tests {
     use super::*;
     use crate::document::test_support::entry_id;
-    use coollab_scenes::{CopySource, LibraryEntry};
+    use coollab_scenes::{CopySource, LibraryEntry, SceneCopySource};
     use std::path::Path;
 
     const TEXTURED: &str = r#"/*{ "INPUTS": [], "IMPORTED": { "noise": { "PATH": "noise.png" } } }*/
@@ -255,7 +255,7 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     }
 
     fn imported(document: &Document, scene: SceneId, path: &str) -> AssetId {
-        let Some(CopySource::Isf(isf)) = document.scene(scene).unwrap().copy_source() else {
+        let Some(CopySource::Scene(SceneCopySource::Isf(isf))) = document.scene(scene).unwrap().copy_source() else {
             panic!("no ISF");
         };
         isf.files[path]

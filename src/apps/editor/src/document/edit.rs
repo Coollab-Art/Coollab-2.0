@@ -7,7 +7,7 @@ use super::{
     Asset, AssetId, Document, NewScene, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     UiNodeKind, store,
 };
-use coollab_scenes::CopySource;
+use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
 use egui_noodle::{InPin, InputId, Wire};
 use runtime::ColumnId;
@@ -298,10 +298,10 @@ impl Edit {
             Edit::MakeTable { id, table } => {
                 let reads_a_csv = matches!(
                     verify_scene(id, "making a table of")?.copy_source(),
-                    Some(CopySource::Table(TableSource {
+                    Some(CopySource::Scene(SceneCopySource::Table(TableSource {
                         rows: RowsLocation::Csv(_),
                         ..
-                    }))
+                    })))
                 );
                 if !reads_a_csv {
                     return Err(internal_error!(
@@ -536,7 +536,7 @@ mod tests {
                 .graph()
                 .nodes()
                 .map(|(id, node)| {
-                    let what = node.payload.name(document.callable_scenes());
+                    let what = node.payload.name(document.entries());
                     (id, node.pos, what, node.payload.pin_values().clone())
                 })
                 .collect(),
@@ -629,7 +629,7 @@ mod tests {
 
         let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
-        assert_eq!(node.payload.name(document.callable_scenes()), "post.fs");
+        assert_eq!(node.payload.name(document.entries()), "post.fs");
     }
 
     /// The wires go with the UiNode: an edit leaves no wire to a UiNode that is
@@ -810,9 +810,9 @@ mod tests {
             scene: PortableScene {
                 name: "Sort".to_owned(),
                 origin: None,
-                source: CopySource::BuiltIn(coollab_formats::BuiltInSource {
+                source: CopySource::Scene(SceneCopySource::BuiltIn(coollab_formats::BuiltInSource {
                     id: "table.sort".to_owned(),
-                }),
+                })),
             },
         }
         .apply(&mut document)

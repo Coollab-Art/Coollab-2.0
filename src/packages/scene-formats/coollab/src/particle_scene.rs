@@ -14,7 +14,8 @@ use crate::ui_graph::{
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::particles::{Dimension, ReflectedRule};
-use scene_format::{CallableScenes, SceneFormat, SceneId};
+use crate::RuleId;
+use scene_format::{CallableScenes, SceneFormat};
 use slots::Interface;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -24,7 +25,7 @@ use utils::{Error, Result};
 /// The particle rules a project holds, reflected - or why one does not
 /// load - by the id of their entry: what the Rule UiNodes of its particle
 /// scenes place.
-pub type ParticleRules = BTreeMap<SceneId, Result<Arc<ReflectedRule>>>;
+pub type ParticleRules = BTreeMap<RuleId, Result<Arc<ReflectedRule>>>;
 
 /// A particle scene, the scenes its UiNodes run and the rules they place,
 /// as they were when it was derived: whoever derives it derives it again when

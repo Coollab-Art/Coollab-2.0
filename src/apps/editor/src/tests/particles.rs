@@ -124,7 +124,7 @@ fn an_edited_rule_file_updates_its_copy() {
     let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
         panic!("a rule");
     };
-    let copy = rule.entry;
+    let copy = rule.entry.entry();
     let updated = editor.run_command(scene::UpdateFromOrigin { scene: copy });
     assert!(matches!(updated, Ok(CommandCompletion::Done(_))));
     editor.settle();

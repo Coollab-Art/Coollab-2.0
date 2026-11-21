@@ -56,7 +56,7 @@ fn describe_key(key: &ValueKey, document: &Document) -> String {
         ValueKey::UnwiredNodeInput { scene, node, slot } => {
             let node_name = document
                 .node(*node)
-                .map(|placed| placed.payload.name(document.callable_scenes()));
+                .map(|placed| placed.payload.name(document.entries()));
             let scene_name = document.scene(*scene).map(|scene| scene.name());
             match (node_name, scene_name) {
                 (Some(node_name), Some(scene_name)) => {

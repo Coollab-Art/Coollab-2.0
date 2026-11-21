@@ -161,7 +161,7 @@ impl NodeContent for GraphContent<'_> {
     }
 
     fn title(&mut self, node: &UiNode) -> String {
-        node.name(self.document.callable_scenes())
+        node.name(self.document.entries())
     }
 
     /// The title, a badge when something is wrong on the UiNode, a button when

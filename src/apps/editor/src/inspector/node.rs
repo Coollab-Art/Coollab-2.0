@@ -21,7 +21,7 @@ pub(super) fn show_node(
         return hint(ui, "That node is gone.");
     };
     let node = &node.payload;
-    ui.heading(node.name(document.callable_scenes()));
+    ui.heading(node.name(document.entries()));
     match node.kind() {
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
         UiNodeKind::Population(_) => {

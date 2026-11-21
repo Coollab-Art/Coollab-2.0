@@ -2,7 +2,7 @@
 //! every commit, import, undo and rollback ends with, from what Loro says it
 //! touched. See `242-Projection from Change Events.md`.
 
-use super::callable::{DerivedEntries, refresh_callable_scenes};
+use super::callable::refresh_derived_entries;
 use super::events::Touched;
 use super::input_id;
 use super::store::{StoredGraph, StoredNode};
@@ -143,7 +143,7 @@ impl Document {
         let node = store::parse_node(raw.clone())?;
         self.projected.insert(id, raw);
         self.scene_of.insert(id, scene);
-        let callable_scenes = &self.callable_scenes;
+        let entries = &self.entries;
         let Some(graph) =
             (self.scenes.get_mut(&scene)).and_then(|scene| scene.source.graph_source_mut())
         else {
@@ -159,7 +159,7 @@ impl Document {
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()
         {
-            projected.payload.refresh_from_scene(callable_scenes, id);
+            projected.payload.refresh_from_entries(entries, id);
         }
         Ok(change)
     }
@@ -205,12 +205,7 @@ impl Document {
         self.sessions = store::sessions(&self.loro)?;
         self.missing = store::missing(&self.loro)?;
 
-        let mut derived = DerivedEntries {
-            scenes: std::mem::take(&mut self.callable_scenes),
-            rules: std::mem::take(&mut self.particle_rules),
-        };
-        let changed_scenes = refresh_callable_scenes(&mut derived, &stored, &self.assets);
-        (self.callable_scenes, self.particle_rules) = (derived.scenes, derived.rules);
+        let changed_scenes = refresh_derived_entries(&mut self.entries, &stored, &self.assets);
 
         let gone: Vec<SceneId> = self
             .scenes
@@ -337,7 +332,7 @@ impl Document {
         // Pins read from the project's scenes: a UiNode the document brought or
         // changed, and a UiNode whose scene changed - an update, a file
         // relinked.
-        let callable_scenes = &self.callable_scenes;
+        let entries = &self.entries;
         for (node_id, node) in scene.graph.nodes_mut() {
             let scene_changed = node
                 .payload
@@ -345,7 +340,7 @@ impl Document {
                 .iter()
                 .any(|entry| changed_scenes.contains(entry));
             if node.payload.interface.is_none() || scene_changed {
-                node.payload.refresh_from_scene(callable_scenes, node_id);
+                node.payload.refresh_from_entries(entries, node_id);
                 changes.nodes.insert(node_id);
             }
         }
@@ -402,11 +397,7 @@ impl Document {
     /// from scratch: what every commit, import, undo and rollback of every
     /// test checks.
     fn verify_projection(&self) {
-        let derived = DerivedEntries {
-            scenes: self.callable_scenes.clone(),
-            rules: self.particle_rules.clone(),
-        };
-        let fresh = Document::from_loro(self.loro.fork(), derived).unwrap();
+        let fresh = Document::from_loro(self.loro.fork(), self.entries.clone()).unwrap();
         assert_eq!(self.projected, fresh.projected, "nodes differ");
         assert_eq!(self.scene_of, fresh.scene_of, "scenes of nodes differ");
         let wires = |document: &Document| -> Vec<SceneWires> {

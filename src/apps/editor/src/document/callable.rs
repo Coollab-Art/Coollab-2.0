@@ -1,37 +1,44 @@
-//! The `CallableScene` of each scene of the project, which the UiNodes
-//! placing it call: derived, never stored. One read from a file, built in,
-//! or an authored table is derived from its source and the assets it reads
-//! (a table's columns, never its cells), again when either changes, so an
-//! image relinked under an ISF is read anew, and the scene compiles again
-//! the next time a graph placing it is built. A graph scene is derived from
-//! its projected graph (`GraphScene`), again when it changes or a scene it
-//! places is derived again, after the projection.
+//! What is derived of each entry of the project, never stored: the
+//! `CallableScene` of each scene, which the UiNodes placing it call, and each
+//! particle rule reflected, which a particle scene compiles and whose pins
+//! the Rule UiNodes placing it draw. One read from a file, built in, or an
+//! authored table is derived from its source and the assets it reads (a
+//! table's columns, never its cells), again when either changes, so an image
+//! relinked under an ISF is read anew, and the scene compiles again the next
+//! time a graph placing it is built. An authored scene is derived from its
+//! projected graph (`GraphScene`, `ParticleScene`), again when it changes or
+//! an entry it places is derived again, after the projection.
 
 use super::store::StoredScene;
 use super::{Asset, AssetId, Document, EntrySource, NodeId, SceneId};
-use coollab_formats::{GraphScene, ParticleRules, ParticleScene};
-use coollab_scenes::CopySource;
+use compiler::particles::ReflectedRule;
+use coollab_formats::{GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId};
+use coollab_scenes::{CopySource, SceneCopySource};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
-use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::sync::Arc;
 use utils::{Error, OptionExt, Result, internal_error, session_hash_with, user_error};
 
-/// A hash of what a scene's `CallableScene` is derived from: its name, its source,
-/// and of each asset it reads what the derived scene reads - where its file
-/// is, its bytes' hash and its revision, bumped by a new file or a relink.
-/// Not where the file is copied in from, nor who refreshed it: finishing a
-/// copy changes neither what the scene reads nor its compile.
-fn source_hash(name: &str, source: &CopySource<AssetId>, assets: &BTreeMap<AssetId, Asset>) -> u64 {
+/// A hash of what an entry is derived from: its name, its source, and of
+/// each asset it reads what the derived entry reads - where its file is, its
+/// bytes' hash and its revision, bumped by a new file or a relink. Not where
+/// the file is copied in from, nor who refreshed it: finishing a copy changes
+/// neither what the entry reads nor its compile.
+fn source_hash<Source: Hash>(
+    name: &str,
+    source: &Source,
+    files: impl Iterator<Item = AssetId>,
+    assets: &BTreeMap<AssetId, Asset>,
+) -> u64 {
     session_hash_with(|hasher| {
         name.hash(hasher);
         source.hash(hasher);
-        for (_, id) in source.files_by_name() {
+        for id in files {
             assets
-                .get(id)
-                .map(|asset| (asset.path(*id), asset.content_hash, asset.revision))
+                .get(&id)
+                .map(|asset| (asset.path(id), asset.content_hash, asset.revision))
                 .hash(hasher);
         }
     })
@@ -44,7 +51,7 @@ fn source_hash(name: &str, source: &CopySource<AssetId>, assets: &BTreeMap<Asset
 fn derive_scene(
     id: SceneId,
     name: &str,
-    source: &CopySource<AssetId>,
+    source: &SceneCopySource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
     source_hash: u64,
 ) -> CallableScene {
@@ -69,9 +76,9 @@ fn derive_scene(
 /// `source`, each of its files located at the project's asset.
 fn locate_on_disk(
     name: &str,
-    source: &CopySource<AssetId>,
+    source: &SceneCopySource<AssetId>,
     assets: &BTreeMap<AssetId, Asset>,
-) -> Result<CopySource<FileOnDisk>> {
+) -> Result<SceneCopySource<FileOnDisk>> {
     source.try_map_files(|file_name, id| {
         let asset = assets.get(id).ok_or_else(|| {
             internal_error!("the file '{file_name}' of '{name}' is not in the project")
@@ -84,94 +91,147 @@ fn locate_on_disk(
 }
 
 /// What is derived of a project's copies and tables: the `CallableScene` of
-/// each - a particle rule's too, whose pins a Rule UiNode reads off it as a
-/// UiNode placing a scene does - and each particle rule reflected, which a
-/// particle scene compiles.
+/// each scene, and each particle rule reflected once.
 #[derive(Clone, Default)]
 pub struct DerivedEntries {
     pub scenes: CallableScenes,
-    pub rules: ParticleRules,
+    pub rules: BTreeMap<RuleId, DerivedRule>,
+}
+
+/// A particle rule of the project, reflected: what a particle scene compiles,
+/// and the pins of the Rule UiNodes placing it (`coollab_formats::rule_pins`).
+#[derive(Clone)]
+pub struct DerivedRule {
+    pub name: String,
+    /// What it was reflected from ([`source_hash`]): reflected again when it
+    /// moves.
+    source_hash: u64,
+    /// Why it does not load, when it does not.
+    pub reflected: Result<Arc<ReflectedRule>>,
+}
+
+impl DerivedEntries {
+    /// The name of the entry `entry`, a scene or a rule; `None` when it is
+    /// not there.
+    pub fn name(&self, entry: SceneId) -> Option<&str> {
+        (self.scenes.name(entry)).or_else(|| {
+            let rule = self.rules.get(&RuleId::of_entry(entry))?;
+            Some(rule.name.as_str())
+        })
+    }
+
+    /// The rules `ids` reflected, as a particle scene compiles them.
+    pub fn particle_rules(&self, ids: impl IntoIterator<Item = RuleId>) -> ParticleRules {
+        (ids.into_iter())
+            .filter_map(|id| Some((id, self.rules.get(&id)?.reflected.clone())))
+            .collect()
+    }
 }
 
 /// Brings `derived` in line with the copies and authored tables among
 /// `stored`, each derived against `assets` again when what it is derived
 /// from moved: the ids whose entry changed, gone ones included, for the
 /// UiNodes placing them to read their pins anew.
-pub(super) fn refresh_callable_scenes(
+pub(super) fn refresh_derived_entries(
     derived: &mut DerivedEntries,
     stored: &BTreeMap<SceneId, StoredScene>,
     assets: &BTreeMap<AssetId, Asset>,
 ) -> BTreeSet<SceneId> {
-    let DerivedEntries {
-        scenes: callable_scenes,
-        rules,
-    } = derived;
-    rules.retain(|id, _| stored.contains_key(id));
-    let mut changed = remove_gone_scenes(callable_scenes, stored);
-    for (id, scene) in stored {
-        let source = match &scene.source {
-            EntrySource::Copy(source) => Cow::Borrowed(source),
-            EntrySource::AuthoredTable(table) => {
-                Cow::Owned(CopySource::Table(table.source(table_id(*id))))
+    let mut changed = remove_gone_entries(derived, stored);
+    for (&id, entry) in stored {
+        let table;
+        let scene = match &entry.source {
+            EntrySource::Copy(CopySource::Scene(scene)) => scene,
+            EntrySource::AuthoredTable(authored) => {
+                table = SceneCopySource::Table(authored.source(table_id(id)));
+                &table
+            }
+            EntrySource::Copy(CopySource::ParticleRule(rule)) => {
+                if refresh_rule(derived, RuleId::of_entry(id), &entry.name, rule) {
+                    changed.insert(id);
+                }
+                continue;
             }
             EntrySource::Graph(_) | EntrySource::Particles { .. } => continue,
         };
-        let source = source.as_ref();
-        let source_hash = source_hash(&scene.name, source, assets);
-        if callable_scenes
-            .get(*id)
-            .is_ok_and(|known| known.source_hash() == source_hash)
-        {
+        let files = scene.files_by_name().map(|(_, asset)| *asset);
+        let source_hash = source_hash(&entry.name, scene, files, assets);
+        if (derived.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash) {
             continue;
         }
-        callable_scenes.insert_keeping_compiles(derive_scene(
-            *id,
-            &scene.name,
-            source,
-            assets,
-            source_hash,
-        ));
-        if let CopySource::ParticleRule(rule) = source {
-            // TODO(Particles) reflected twice, for its pins and here: once, its
-            // pins read off its reflection.
-            let reflected = rule.reflect().map(Arc::new).map_err(|error| {
-                error
-                    .context(format!("the rule '{}' does not load", scene.name))
-                    .fix("update it from where it came from, if that has a version that loads")
-            });
-            rules.insert(*id, reflected);
-        }
-        changed.insert(*id);
+        let derived_scene = derive_scene(id, &entry.name, scene, assets, source_hash);
+        derived.scenes.insert_keeping_compiles(derived_scene);
+        changed.insert(id);
     }
     changed
 }
 
-/// Removes from `callable_scenes` the scenes `stored` no longer holds, and
-/// returns their ids. A built-in scene goes only with the project's scene
-/// naming it.
-fn remove_gone_scenes(
-    callable_scenes: &mut CallableScenes,
-    stored: &BTreeMap<SceneId, StoredScene>,
-) -> BTreeSet<SceneId> {
-    let gone: BTreeSet<SceneId> = callable_scenes
-        .ids()
-        .filter(|id| !stored.contains_key(id))
-        .collect();
-    for id in &gone {
-        callable_scenes.remove(*id);
+/// Reflects the rule `rule` named `name` into `derived` as `id`, unless it
+/// was from the same already: whether it was reflected. Slow-ish, naga
+/// validating its WGSL once per dimension.
+fn refresh_rule(
+    derived: &mut DerivedEntries,
+    id: RuleId,
+    name: &str,
+    rule: &ParticleRuleText,
+) -> bool {
+    let source_hash = source_hash(name, rule, std::iter::empty(), &BTreeMap::new());
+    if (derived.rules.get(&id)).is_some_and(|known| known.source_hash == source_hash) {
+        return false;
     }
-    gone
+    let reflected = rule.reflect().map(Arc::new).map_err(|error| {
+        error
+            .context(format!("the rule '{name}' does not load"))
+            .fix("fix its file, then update the rule from it, or import the file again")
+    });
+    let derived_rule = DerivedRule {
+        name: name.to_owned(),
+        source_hash,
+        reflected,
+    };
+    derived.rules.insert(id, derived_rule);
+    true
 }
 
-/// Every scene read from a file, built in or an authored table `loro`
+/// Removes from `derived` the scenes and the rules `stored` no longer holds
+/// as such - an entry turned from one into the other included - and returns
+/// their ids. Only copies and tables: an authored scene's `CallableScene`
+/// goes only with the scene.
+fn remove_gone_entries(
+    derived: &mut DerivedEntries,
+    stored: &BTreeMap<SceneId, StoredScene>,
+) -> BTreeSet<SceneId> {
+    let is_rule = |id: SceneId| {
+        (stored.get(&id))
+            .is_some_and(|entry| matches!(entry.source, EntrySource::Copy(CopySource::ParticleRule(_))))
+    };
+    let gone_scenes: BTreeSet<SceneId> = (derived.scenes.ids())
+        .filter(|id| !stored.contains_key(id) || is_rule(*id))
+        .collect();
+    for id in &gone_scenes {
+        derived.scenes.remove(*id);
+    }
+    let gone_rules: Vec<RuleId> = (derived.rules.keys().copied())
+        .filter(|id| !is_rule(id.entry()))
+        .collect();
+    for id in &gone_rules {
+        derived.rules.remove(id);
+    }
+    (gone_scenes.into_iter())
+        .chain(gone_rules.iter().map(|id| id.entry()))
+        .collect()
+}
+
+/// Every entry read from a file, built in or an authored table `loro`
 /// holds, derived: what opening a project does off the UI thread, so the
-/// first projection finds them all up to date. The graph scenes are derived
-/// by the projection, from its graphs: cheap, their compile left for later.
-pub fn derive_callable_scenes(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
+/// first projection finds them all up to date. The authored scenes are
+/// derived by the projection, from their graphs: cheap, their compile left
+/// for later.
+pub fn derive_entries(loro: &loro::LoroDoc) -> Result<DerivedEntries> {
     let scenes = super::store::scenes(loro)?;
     let assets = super::store::assets(loro)?;
     let mut derived = DerivedEntries::default();
-    refresh_callable_scenes(&mut derived, &scenes, &assets);
+    refresh_derived_entries(&mut derived, &scenes, &assets);
     Ok(derived)
 }
 
@@ -218,14 +278,14 @@ impl Document {
             // first, each does not load.
             let may_have_changed = touched.is_none_or(|touched| touched.contains(&id))
                 || !refreshed.is_empty()
-                || self.callable_scenes.get(id).is_err()
+                || self.entries.scenes.get(id).is_err()
                 || cycle.is_some();
             changed_nodes.extend(refreshed);
             if !may_have_changed {
                 continue;
             }
-            if let Some(derived) = self.derive_graph_scene_again(id, cycle)? {
-                self.callable_scenes.insert_keeping_compiles(derived);
+            if let Some(derived) = self.derive_authored_scene_again(id, cycle)? {
+                self.entries.scenes.insert_keeping_compiles(derived);
                 derived_again.insert(id);
             }
         }
@@ -249,7 +309,7 @@ impl Document {
         if placing.is_empty() {
             return Ok(BTreeSet::new());
         }
-        let callable_scenes = &self.callable_scenes;
+        let entries = &self.entries;
         let Some(EntrySource::Graph(source) | EntrySource::Particles { graph: source, .. }) =
             self.scenes.get_mut(&graph).map(|scene| &mut scene.source)
         else {
@@ -263,7 +323,7 @@ impl Document {
                 .iter()
                 .any(|entry| placing.contains(entry))
             {
-                node.payload.refresh_from_scene(callable_scenes, node_id);
+                node.payload.refresh_from_entries(entries, node_id);
                 refreshed.insert(node_id);
             }
         }
@@ -289,29 +349,26 @@ impl Document {
             .collect()
     }
 
-    /// The `CallableScene` of the graph scene `id`, against the scenes as
-    /// `callable_scenes` holds them now: what a UiNode placing it calls,
-    /// unloadable when it is in `cycle` ([`placement_path`] from it back to
-    /// it). `None` when the one held is derived from the same: its source
-    /// hash covers its graph and the source hash of each scene it runs, so
-    /// it is derived again when one of those is. Its compile hash leaves out
+    /// The `CallableScene` of the authored scene `id`, against the entries as
+    /// they are derived now: what a UiNode placing it calls, unloadable when
+    /// it is in `cycle` ([`placement_path`] from it back to it). `None` when
+    /// the one held is derived from the same: its source hash covers its
+    /// kind, its graph and what each entry it places is derived from, so it
+    /// is derived again when one of those is. Its compile hash leaves out
     /// what only its interface reads (`UiGraph::interface_only_hash`: its
     /// editing specs, its Inputs' defaults), so editing one compiles
     /// nothing again (`CallableScenes::insert_keeping_compiles`).
-    fn derive_graph_scene_again(
+    fn derive_authored_scene_again(
         &self,
         id: SceneId,
         cycle: Option<&Vec<SceneId>>,
     ) -> Result<Option<CallableScene>> {
-        let name = self
+        let entry = self
             .scene(id)
-            .with_internal_context(|| format!("deriving scene {id}, which is not there"))?
-            .name()
-            .to_owned();
+            .with_internal_context(|| format!("deriving scene {id}, which is not there"))?;
+        let name = entry.name().to_owned();
         let is_known = |source_hash: u64| {
-            self.callable_scenes
-                .get(id)
-                .is_ok_and(|known| known.source_hash() == source_hash)
+            (self.entries.scenes.get(id)).is_ok_and(|known| known.source_hash() == source_hash)
         };
         if let Some(cycle) = cycle {
             let source_hash = session_hash_with(|hasher| (&name, cycle).hash(hasher));
@@ -327,26 +384,27 @@ impl Document {
             )));
         }
         let ui_graph = self.to_ui_graph(id)?;
+        let runs: BTreeSet<SceneId> = (ui_graph.nodes.iter())
+            .flat_map(|node| node.kind.scenes())
+            .collect();
         // The rules its UiNodes place too: a changed rule derives it again.
-        let runs: BTreeSet<SceneId> = ui_graph
-            .nodes
-            .iter()
-            .flat_map(|node| node.kind.entries())
+        let places: BTreeSet<RuleId> = (ui_graph.nodes.iter())
+            .filter_map(|node| node.kind.rule())
             .collect();
         let hash_of_runs = |hash_of: fn(&CallableScene) -> u64| {
             session_hash_with(|hasher| {
                 for scene in &runs {
-                    scene.hash(hasher);
-                    self.callable_scenes
-                        .get(*scene)
-                        .ok()
-                        .map(hash_of)
-                        .hash(hasher);
+                    (scene, self.entries.scenes.get(*scene).ok().map(hash_of)).hash(hasher);
+                }
+                for rule in &places {
+                    let reflected_from = self.entries.rules.get(rule).map(|rule| rule.source_hash);
+                    (rule, reflected_from).hash(hasher);
                 }
             })
         };
         let compile_hash = session_hash_with(|hasher| {
-            (&name, ui_graph.compile_hash()).hash(hasher);
+            (&name, entry.authored_kind(), entry.dimension()).hash(hasher);
+            ui_graph.compile_hash().hash(hasher);
             hash_of_runs(CallableScene::compile_hash).hash(hasher);
         });
         let source_hash = session_hash_with(|hasher| {
@@ -360,16 +418,21 @@ impl Document {
             source: source_hash,
             compile: compile_hash,
         };
-        let scenes = self.callable_scenes.subset(runs.iter().copied());
-        Ok(Some(match self.scene(id).map(|scene| &scene.source) {
-            Some(EntrySource::Particles { dimension, .. }) => {
-                let rules: ParticleRules = (runs.iter())
-                    .filter_map(|entry| Some((*entry, self.particle_rules.get(entry)?.clone())))
-                    .collect();
+        let scenes = self.entries.scenes.subset(runs.iter().copied());
+        Ok(Some(match &entry.source {
+            EntrySource::Graph(_) => {
+                CallableScene::from_source(id, name, hashes, GraphScene::new(ui_graph, scenes))
+            }
+            EntrySource::Particles { dimension, .. } => {
+                let rules = self.entries.particle_rules(places);
                 let source = ParticleScene::new(ui_graph, *dimension, scenes, rules);
                 CallableScene::from_source(id, name, hashes, source)
             }
-            _ => CallableScene::from_source(id, name, hashes, GraphScene::new(ui_graph, scenes)),
+            EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
+                return Err(internal_error!(
+                    "deriving scene {id} as an authored scene, which it is not"
+                ));
+            }
         }))
     }
 
@@ -455,7 +518,7 @@ pub fn table_id(scene: SceneId) -> TableId {
 mod tests {
     use super::super::{Document, Edit, PortableScene, new_scene_id};
     use coollab_formats::BuiltInSource;
-    use coollab_scenes::CopySource;
+    use coollab_scenes::{CopySource, SceneCopySource};
 
     /// A project saved by a newer build names a built-in scene this one
     /// lacks: it still opens, the scene does not load, and says so on the
@@ -467,9 +530,9 @@ mod tests {
         let scene = PortableScene {
             name: "From the future".to_owned(),
             origin: None,
-            source: CopySource::BuiltIn(BuiltInSource {
+            source: CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {
                 id: "table.from_the_future".to_owned(),
-            }),
+            })),
         };
         Edit::AddFormatScene { id, scene }
             .apply(&mut document)

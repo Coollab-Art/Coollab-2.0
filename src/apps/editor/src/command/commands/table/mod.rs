@@ -36,7 +36,7 @@ use crate::document::{AssetId, Document, SceneId};
 use crate::node_graph::NodeGraphState;
 use crate::preview_png::WriteMode;
 use crate::random::random_u64;
-use coollab_scenes::CopySource;
+use coollab_scenes::{CopySource, SceneCopySource};
 use slots::{SlotId, TypeKind};
 use std::path::{Path, PathBuf};
 use table::{
@@ -87,12 +87,12 @@ pub fn table_of(document: &Document, scene: SceneId) -> Result<&AuthoredTable> {
 pub fn csv_table_of(document: &Document, scene: SceneId) -> Result<&TableSource<AssetId>> {
     let source = document.scene(scene).and_then(|scene| scene.copy_source());
     match source {
-        Some(CopySource::Table(
+        Some(CopySource::Scene(SceneCopySource::Table(
             table @ TableSource {
                 rows: RowsLocation::Csv(_),
                 ..
             },
-        )) => Ok(table),
+        ))) => Ok(table),
         _ => Err(user_error!("scene {scene} is not a table").fix("pick a table's scene")),
     }
 }

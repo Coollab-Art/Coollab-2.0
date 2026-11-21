@@ -6,12 +6,11 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{NodeId, SceneId};
-use coollab_formats::{RuleCall, inherited_input_name};
+use super::{DerivedEntries, NodeId, SceneId};
+use coollab_formats::{RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
 use egui_noodle::{InputId, OutputId};
 use runtime::operations::prelude::DataType;
-use scene_format::CallableScenes;
 use slots::prelude::Value;
 use slots::{
     ArchetypePart, BoundTypes, FunctionSlot, InputSlot, Interface, OutputSlot, Placement, Role,
@@ -141,9 +140,9 @@ pub enum PinKind {
 impl UiNode {
     /// `id` is what separates two placements of one scene: it keys the
     /// values of its unwired inputs.
-    pub fn new(scenes: &CallableScenes, kind: UiNodeKind, id: NodeId) -> Self {
+    pub fn new(entries: &DerivedEntries, kind: UiNodeKind, id: NodeId) -> Self {
         let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
-        node.refresh_from_scene(scenes, id);
+        node.refresh_from_entries(entries, id);
         node
     }
 
@@ -163,17 +162,18 @@ impl UiNode {
         }
     }
 
-    /// Reads its interface and instance label again, from the scene it
-    /// places as `scenes` now holds it, or from its own kind. An Input or
-    /// Output whose pins cannot be drawn (a Bundle) has none known: the
-    /// compile says why.
-    pub(super) fn refresh_from_scene(&mut self, scenes: &CallableScenes, id: NodeId) {
-        self.instance_label = format!("{} #{}", self.name(scenes), id);
-        // A rule's pins are read off its copy among the callable scenes, as
-        // a scene's are.
-        self.interface = match self.kind.scene().or(self.kind.rule()) {
-            Some(entry) => scenes.interface(entry).cloned(),
-            None => self.kind.own_interface().and_then(Result::ok).map(Arc::new),
+    /// Reads its interface and instance label again, from the scene or the
+    /// rule it places as `entries` now derives it, or from its own kind. An
+    /// Input or Output whose pins cannot be drawn (a Bundle) has none known:
+    /// the compile says why.
+    pub(super) fn refresh_from_entries(&mut self, entries: &DerivedEntries, id: NodeId) {
+        self.instance_label = format!("{} #{}", self.name(entries), id);
+        self.interface = match (&self.kind, self.kind.own_interface()) {
+            (UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
+            (UiNodeKind::Rule(call), _) => (entries.rules.get(&call.entry))
+                .and_then(|rule| rule.reflected.as_ref().ok())
+                .map(|rule| Arc::new(rule_pins(rule))),
+            (_, own) => own.and_then(Result::ok).map(Arc::new),
         };
         self.placement = match &self.interface {
             Some(interface) => interface.unbound_placement(),
@@ -183,12 +183,11 @@ impl UiNode {
 
     /// What the UiNode is called: its scene's or its rule's name, the label
     /// of an Input, an Output or a Value, or what an inherited input reads.
-    pub fn name(&self, scenes: &CallableScenes) -> String {
+    pub fn name(&self, entries: &DerivedEntries) -> String {
+        let name_of = |entry| entries.name(entry).unwrap_or("(missing)").to_owned();
         match &self.kind {
-            UiNodeKind::Scene(SceneCall { scene: entry, .. })
-            | UiNodeKind::Rule(RuleCall { entry }) => {
-                scenes.name(*entry).unwrap_or("(missing)").to_owned()
-            }
+            UiNodeKind::Scene(SceneCall { scene, .. }) => name_of(*scene),
+            UiNodeKind::Rule(RuleCall { entry }) => name_of(entry.entry()),
             UiNodeKind::Population(_) => "Particles from Table".to_owned(),
             UiNodeKind::Input(input) => input.label.clone(),
             UiNodeKind::InheritedInput(input) => inherited_input_name(&input.role),
