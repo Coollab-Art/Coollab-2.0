@@ -67,6 +67,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 Hovering a particle rule in the node menu shows its documentation, what placing it would turn off, and which Table column it would override
 - 🤏 A particle scene's "Minimum rate" says the rate its particles actually step at, and whether its rules ask for more
 - 🤏 Particle scenes tell you when nothing sets where particles start, and when particles never die and keep piling up
+- 🤏 A particle scene whose minimum rate asks for more steps than a frame can run warns that its particles lose accuracy, on the node placing it
 - 🤏 An input a rule does not use, because what it drives is turned off, is greyed out
 - 🤏 An error or a warning while rendering points at the node it comes from, as one while compiling does: a badge on the node, and "Show me where"
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view

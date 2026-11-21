@@ -414,6 +414,27 @@ fn a_render_error_is_located_on_its_node() {
     while editor.take_error().is_some() {}
 }
 
+/// A render warning raised inside a placed scene is located on the UiNode
+/// placing it: a particle scene's minimum rate so high a live frame caps
+/// its substeps.
+#[test]
+fn a_render_warning_is_located_on_its_node() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let placed = place_particles_previewed(&mut editor, graph, particles, 1_000_000.0);
+    for _ in 0..4 {
+        editor.step();
+    }
+    let status = editor
+        .errors
+        .status(&StatusKey::RenderWarning)
+        .expect("a render warning");
+    assert_eq!(status.nodes(), [placed]);
+    while editor.take_error().is_some() {}
+}
+
 /// A graph of the particle scene `particles` placed in `graph`, previewed,
 /// its minimum rate `min_rate`: answers the placing UiNode.
 fn place_particles_previewed(
