@@ -24,8 +24,8 @@ use slots::EditingSpec;
 use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
 use slots::{
     Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, FunctionSlot, InheritedRole,
-    InputSlot, InputSlotContract, IntWidth, Interface, OutputSlot, OutputSlotContract, Produces,
-    QuickFix, Role, SimpleType, SlotId, Table, TypeKind,
+    InputSlot, InputSlotContract, IntWidth, Interface, NormalizedWidth, OutputSlot,
+    OutputSlotContract, Produces, QuickFix, Role, SimpleType, SlotId, Table, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -339,10 +339,20 @@ fn add_columns_interface() -> Result<Interface> {
     })
 }
 
-/// Any Table, the particles it draws, and the size of its image; the image
-/// out. Inside a particle scene, its particles are its system's.
+/// Any Table, the particles it draws, how crisp each disc is, and the size of
+/// its image; the image out. Inside a particle scene, its particles are its
+/// system's.
 fn particle_sprites_interface() -> Result<Interface> {
     let particles = any_table(PARTICLES_INPUT)?.with_role(Role::Particles);
+    let hardness = InputSlot::new(InputSlotContract::new(
+        SlotId::new("hardness")?,
+        SimpleType::single(TypeKind::Normalized),
+        Accepts::only(Encoding::Normalized(NormalizedWidth::F64)),
+    ))
+    .with_default(
+        Value::Normalized(DtnParticleSprites::DEFAULT_HARDNESS),
+        EditingSpec::default(),
+    );
     let image = OutputSlotContract::new(
         SlotId::new("image")?,
         SimpleType::COLOR_IMAGE,
@@ -352,6 +362,7 @@ fn particle_sprites_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![
             InputSlot::new(particles),
+            hardness,
             InputSlot::of_inherited_role(InheritedRole::render_size()),
         ],
         outputs: vec![OutputSlot::new(image)],

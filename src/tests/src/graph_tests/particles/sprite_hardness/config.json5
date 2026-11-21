@@ -1,0 +1,4 @@
+[
+    { name: "soft", inputs: { hardness: 0 } },
+    { name: "hard", inputs: { hardness: 1 } },
+]

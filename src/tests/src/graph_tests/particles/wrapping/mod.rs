@@ -79,6 +79,9 @@ fn wrapping() -> Result<Box<dyn ErasedDataNode>> {
     let sprites = {
         let mut sprites = DtnParticleSprites::new(particle_table)?;
         sprites.particles.connect(particles)?;
+        sprites
+            .hardness
+            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
         graph.add_node(sprites)
     };
     graph.set_output(sprites);

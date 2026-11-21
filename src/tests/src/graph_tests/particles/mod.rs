@@ -46,6 +46,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    sprite_hardness,
     spray {
         test_first_run,
         test_second_run

@@ -1,4 +1,4 @@
-//! A minimal sprite renderer: a soft disc per row of any Table.
+//! A minimal sprite renderer: a disc per row of any Table, from soft to crisp.
 
 use super::roles::column_playing;
 use super::{Dimension, attribute_wgsl_type, role_default_wgsl, role_encoding};
@@ -10,10 +10,10 @@ use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use runtime::texture_format_of;
-use slots::prelude::{ColorValue, IntegerValue};
+use slots::prelude::{ColorValue, IntegerValue, NormalizedValue, Value};
 use slots::{
     AlphaEncoding, Bundle, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
-    InheritedRole, Role, Table,
+    InheritedRole, NormalizedWidth, Role, Table,
 };
 use utils::{Result, user_error};
 
@@ -26,7 +26,7 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Radius,
 ];
 
-/// Draws each row of a Table as a soft disc, its light added onto black in linear light, into a
+/// Draws each row of a Table as a disc, soft or crisp as its `hardness` says, its light added onto black in linear light, into a
 /// float image ([`SPRITES_ENCODING`]): centred at its `position`, of its `radius`, in its `color`
 /// times its `opacity`. One instanced quad per row, its vertex stage reading each column it finds
 /// by role from a storage buffer by `instance_index`.
@@ -42,10 +42,16 @@ pub struct DtnParticleSprites {
     pub particles: InputPin<TypedAtConstruction>,
     /// The size of the image it draws into, playing the render size.
     pub render_size: InputPin<DtyImageSize>,
+    /// 0 fades each disc from its centre to its edge, 1 draws it solid, its edge anti-aliased over
+    /// about a pixel.
+    pub hardness: InputPin<DtyNormalized>,
     table: Table,
 }
 
 impl DtnParticleSprites {
+    /// Crisp enough that small particles no longer look blurry.
+    pub const DEFAULT_HARDNESS: NormalizedValue = NormalizedValue(0.9);
+
     /// Draws the rows of a Table of type `table`. A user error on a Table with no column, or one
     /// whose column playing a role it reads holds something else.
     pub fn new(table: Table) -> Result<Self> {
@@ -62,6 +68,8 @@ impl DtnParticleSprites {
             particles: InputPin::new_typed("particles", DataType::Slot(table.slot_type())),
             render_size: InputPin::new("render_size")
                 .with_role(Role::Inherited(InheritedRole::render_size())),
+            hardness: InputPin::new("hardness")
+                .with_default(Value::Normalized(Self::DEFAULT_HARDNESS)),
             table,
         })
     }
@@ -77,6 +85,7 @@ impl TypedDataNode for DtnParticleSprites {
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<DtyColorImage>> {
         let particles = self.particles.require_producer()?;
         let render_size = self.render_size.require_producer()?;
+        let hardness = self.hardness.require_producer()?;
         let member = |graph: &mut IrGraph, id| -> Result<OutputPin<TypedAtConstruction>> {
             let mut member = DtnBundleMember::new(Bundle::clone(&self.table), id)?;
             member.bundle.connect(particles.clone())?;
@@ -121,6 +130,12 @@ impl TypedDataNode for DtnParticleSprites {
             )?;
             pass.input_pin("width_in_pixels")?.connect(size.width)?;
             pass.input_pin("height_in_pixels")?.connect(size.height)?;
+            pass.declare_uniform_field(
+                "hardness",
+                Encoding::Normalized(NormalizedWidth::F32),
+                None,
+            )?;
+            pass.input_pin("hardness")?.connect(hardness)?;
             for (role, id) in &read {
                 pass.input_pin(role.slot_id().as_str())?
                     .connect(member(graph, id)?)?;
@@ -161,7 +176,7 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
 /// where an interpolated corner would not be.
 fn vertex_wgsl(read: &[(ElementRole, slots::SlotId)]) -> Result<String> {
     let mut wgsl = String::from(
-        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32 }\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n",
+        "struct Parameters { width_in_pixels: f32, height_in_pixels: f32, hardness: f32 }\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n",
     );
     for (binding, (role, _)) in read.iter().enumerate() {
         wgsl += &format!(
@@ -187,6 +202,7 @@ struct Sprite {{
     @location(0) @interpolate(flat) center_in_pixels: vec2f,
     @location(1) @interpolate(flat) radius_in_pixels: f32,
     @location(2) @interpolate(flat) color: vec4f,
+    @location(3) @interpolate(flat) hardness: f32,
 }}
 
 @vertex
@@ -205,6 +221,7 @@ fn main(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     sprite.center_in_pixels = 0.5 * size + vec2f(1.0, -1.0) * particle_position * pixels_per_unit;
     sprite.radius_in_pixels = particle_radius * pixels_per_unit;
     sprite.color = vec4f(particle_color.rgb, particle_color.a * particle_opacity);
+    sprite.hardness = parameters.hardness;
     return sprite;
 }}
 "
@@ -219,9 +236,13 @@ fn main(
     @location(0) @interpolate(flat) center_in_pixels: vec2f,
     @location(1) @interpolate(flat) radius_in_pixels: f32,
     @location(2) @interpolate(flat) color: vec4f,
+    @location(3) @interpolate(flat) hardness: f32,
 ) -> @location(0) vec4f {
     let distance = length(pixel.xy - center_in_pixels) / radius_in_pixels;
-    let coverage = 1.0 - smoothstep(0.0, 1.0, distance);
+    // The fade starts at the centre when soft, about a pixel inside the edge when hard.
+    let pixel_width = fwidth(distance);
+    let fade_start = hardness * max(1.0 - pixel_width, 0.0);
+    let coverage = 1.0 - smoothstep(fade_start, 1.0, distance);
     let alpha = color.a * coverage;
     return vec4f(color.rgb * alpha, alpha);
 }
@@ -250,6 +271,8 @@ mod tests {
         let rows = graph.add_parameter_dyn("rows", DataType::Slot(table.slot_type()));
         let mut sprites = DtnParticleSprites::new(table).unwrap();
         sprites.particles.connect(rows).unwrap();
+        (sprites.hardness)
+            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
         let image = graph.add_node(sprites);
         graph.set_output(image);
         compile_blocking(Box::new(graph)).unwrap();

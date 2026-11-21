@@ -7,7 +7,7 @@ use runtime::operations::prelude::{
     DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
-use slots::{SimpleType, SlotType};
+use slots::{Encoding, Role, SimpleType, SlotType};
 use utils::{OptionExt, Result, ResultExt, internal_error};
 
 /// One draw of one mesh, as a composite DataNode - the vertex-buffer sibling of
@@ -191,6 +191,21 @@ impl DtnMeshPass {
             .with_internal_context(|| format!("no color target is named '{name}'"))?;
         target.image_type = radiance_image_type_of_format(target.state.format)?;
         Ok(())
+    }
+
+    /// Declares that the uniform field `name` stores `encoding`, and takes a
+    /// value of its kind, when the field's WGSL type alone does not say it: a
+    /// Normalized in an `f32` - and the role its value plays, which decides
+    /// how it narrows (`Narrowing::for_role`). Errs on a name no field has, or
+    /// one already plugged.
+    pub fn declare_uniform_field(
+        &mut self,
+        name: &str,
+        encoding: Encoding,
+        role: Option<Role>,
+    ) -> Result<()> {
+        self.interface
+            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, role)
     }
 
     /// The color targets in `@location` order, as indices into `color_targets`.

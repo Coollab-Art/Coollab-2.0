@@ -24,6 +24,9 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let sprites = {
         let mut sprites = DtnParticleSprites::new(table)?;
         sprites.particles.connect(kept)?;
+        sprites
+            .hardness
+            .connect(graph.add_node(DtnConstant::new(DtnParticleSprites::DEFAULT_HARDNESS)));
         graph.add_node(sprites)
     };
     graph.set_output(sprites);

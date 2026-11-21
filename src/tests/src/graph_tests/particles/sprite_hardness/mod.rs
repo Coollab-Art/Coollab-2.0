@@ -1,0 +1,66 @@
+//! `DtnParticleSprites`'s `hardness`, the root's input each variant gives: at 0 each disc fades
+//! from its centre to its edge, at 1 it is solid up to its edge, anti-aliased over about a pixel.
+//! The discs range from a few pixels to a quarter of the image's height across, so both the
+//! smallest and the largest show the difference; the two overlapping ones add up their light.
+
+use crate::Result;
+use compiler::data_graph::*;
+use compiler::ir::*;
+use compiler::particles::DtnParticleSprites;
+use compiler::pin::{OutputPin, TypedAtConstruction};
+use runtime::operations::prelude::*;
+use slots::prelude::*;
+use slots::{EditingSpec, ElementRole, Member, Role, SlotType, Table, TypeKind};
+use std::sync::Arc;
+
+pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+    let mut graph = DataGraph::new();
+    let hardness = graph.add_parameter_with_default::<DtyNormalized>(
+        "hardness",
+        Value::Normalized(DtnParticleSprites::DEFAULT_HARDNESS),
+        EditingSpec::default(),
+    );
+    let (points, table) = points(&mut graph)?;
+    let sprites = {
+        let mut sprites = DtnParticleSprites::new(table)?;
+        sprites.particles.connect(points)?;
+        sprites.hardness.connect(hardness);
+        graph.add_node(sprites)
+    };
+    graph.set_output(sprites);
+    Ok(Box::new(graph))
+}
+
+/// `CSV` parsed into a Table, its columns playing the roles they are named after, and its type.
+fn points(graph: &mut DataGraph) -> Result<(OutputPin<TypedAtConstruction>, Table)> {
+    let column = |role: ElementRole, kind| -> Result<Member> {
+        Ok(Member {
+            id: role.slot_id(),
+            slot_type: SlotType::column_of(kind),
+            role: Some(Role::Element(role)),
+        })
+    };
+    let table = Table::new(
+        vec![
+            column(ElementRole::Position, TypeKind::Vector2)?,
+            column(ElementRole::Radius, TypeKind::Number)?,
+        ],
+        vec![],
+    )?;
+    let mut parse = DtnParseCsv::new(table.clone())?;
+    parse
+        .bytes
+        .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(CSV.as_bytes().to_vec()))));
+    Ok((graph.add_node(parse), table))
+}
+
+// The image spans -1 to 1 vertically, and wider horizontally. Every value is exact in 32 bits.
+const CSV: &str = r"position_x,position_y,radius
+-0.75,0.375,0.5
+0.25,0.5,0.25
+0.625,0.5,0.25
+0.25,-0.5,0.125
+0.75,-0.5,0.0625
+1.0,-0.5,0.03125
+-0.875,-0.625,0.1875
+";
