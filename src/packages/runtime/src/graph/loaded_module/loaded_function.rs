@@ -866,7 +866,7 @@ fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option
 /// other read of it 0 steps ago. It takes its entry out of the history, which
 /// keeps it aside until its reader holds it alone, to write it in place, and
 /// puts it back when the step ends before then (`lend_state`,
-/// `225-Ownership and In-Place Writes.md`).
+/// `225-Ownership and In-Place Writes.md`, `276-State Entry Lending.md`).
 fn entry_lending_reads(function: &Function) -> Vec<bool> {
     let count = function.operations.len();
     let steps_ago_constant = |pin: &InputPin<DtyInteger>| steps_ago_constant(function, pin);
