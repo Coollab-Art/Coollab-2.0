@@ -1,6 +1,6 @@
 //! A fountain from the shipped rules (`res/Library/Particles`): Spray throwing particles up from
 //! the bottom of the image, Gravity pulling them back down, Drag slowing them, each dying once
-//! older than the lifetime Init Lifetime gave it, which Age counts. Frame 0 shows the first
+//! older than the lifetime Init Lifetime gave it, which Age counts. Frame 1 shows the first
 //! particles at the spray's origin, frame 60 the fountain at its steady state: particles rising
 //! from the origin and falling back on either side, none below the origin for long - which Kill
 //! by Lifetime proves, since without it they would fall out of the image and keep coming.
@@ -61,7 +61,6 @@ fn fountain() -> Result<Box<dyn ErasedDataNode>> {
                 (1, "origin", vector(0.0, -0.9)),
                 (1, "spread", number(0.5)),
                 (1, "speed", number(2.6)),
-                (1, "size", number(0.025)),
                 (2, "strength", number(3.0)),
                 (3, "amount", number(0.4)),
                 (5, "lifetime", number(1.6)),

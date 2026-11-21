@@ -1,7 +1,7 @@
 ```md
-Creates so many particles a second, writing nothing of them: Init rules give them their position, velocity, colour...
+Creates particles at a steady rate, writing nothing of them: Init rules give them their position, velocity, colour...
 
-- **Rate**: how many particles a second.
+- **Rate**: how many particles per second.
 
 Tip: without an Init rule writing it, every particle starts at the origin, at rest.
 ```
@@ -15,9 +15,7 @@ Tip: without an Init rule writing it, every particle starts at the origin, at re
 ```
 
 ```wgsl
-// The rate times the step's duration, rounded up or down at random: as many particles a second
-// on average, whatever the frame rate.
 fn emit_count() -> u32 {
-    return u32(floor(max(rate(), 0.0) * dt() + random()));
+    return count_at_rate(rate());
 }
 ```

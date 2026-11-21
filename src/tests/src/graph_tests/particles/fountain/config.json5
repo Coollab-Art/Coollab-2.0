@@ -1,7 +1,8 @@
 [
   {
-    // Frame 0 is the first particles at the spray's origin, frame 60 the
-    // fountain at its steady state.
-    clock: { frames: [0, 60] },
+    // Frame 1 is the first particles at the spray's origin (frame 0 lasts no
+    // time, so the spray throws none), frame 60 the fountain at its steady
+    // state.
+    clock: { frames: [1, 60] },
   },
 ]

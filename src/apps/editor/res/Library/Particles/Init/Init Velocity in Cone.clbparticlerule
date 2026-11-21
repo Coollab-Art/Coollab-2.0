@@ -2,7 +2,7 @@
 Throws every newborn particle in a direction of its own around one direction.
 
 - **Direction**: where they head.
-- **Spread**: how far each strays from the direction: 0 throws them all along it, 1 over the half of the directions around it.
+- **Spread**: how far each strays from the direction: 0 throws them all along it, 1 over about the whole half-circle facing it (the half-sphere in 3D).
 - **Speed**: how fast they start, and **Speed Variation** how much slower some start, from 0 (all alike) to 1 (some at rest).
 ```
 
@@ -10,7 +10,8 @@ Throws every newborn particle in a direction of its own around one direction.
 {
     inputs: [
         {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, 1]},
-        {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        // TODO(Particles) an exact cone, once an input can be an `Angle`.
+        {id: "spread", label: "Spread", type: {kind: "Number"}, default: 0.3, domain: {min: {Inclusive: 0}, max: {Inclusive: 1}}},
         {id: "speed", label: "Speed", type: {kind: "Number"}, default: 1},
         {id: "speed_variation", label: "Speed Variation", type: {kind: "Normalized"}, default: 0.25},
     ],
@@ -22,13 +23,6 @@ struct InitOut { velocity: Vec }
 
 fn init() -> InitOut {
     let launch = speed() * (1.0 - speed_variation() * random());
-    return InitOut(launch * scattered(direction(), spread()));
-}
-
-// `toward` scattered by up to `spread`: 0 keeps it, 1 scatters it over the half of the directions
-// around it.
-fn scattered(toward: Vec, spread: f32) -> Vec {
-    let scattered = toward + spread * random_in_ball();
-    return select(toward, normalize(scattered), length(scattered) > 1e-6);
+    return InitOut(launch * random_in_cone(direction(), spread()));
 }
 ```

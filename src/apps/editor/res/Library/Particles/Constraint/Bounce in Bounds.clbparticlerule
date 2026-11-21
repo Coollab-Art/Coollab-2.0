@@ -1,7 +1,7 @@
 ```md
 Keeps every particle in a box: one hitting a side bounces back off it.
 
-- **Center** and **Size**: the box.
+- **Center** and **Size**: the box, by default as big as a 16:9 image.
 - **Bounciness**: how much of its speed a particle keeps as it bounces, from 0 (none: it stops against the side) to 1 (all of it).
 
 Tip: with Gravity, balls bouncing on a floor.
@@ -11,7 +11,9 @@ Tip: with Gravity, balls bouncing on a floor.
 {
     inputs: [
         {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
-        {id: "size", label: "Size", type: {kind: "Vector"}, default: [2.6, 1.9]},
+        // TODO(Particles) as big as the image whatever its aspect, once a default can read the
+        // render size.
+        {id: "size", label: "Size", type: {kind: "Vector"}, default: [3.56, 2, 2]},
         {id: "bounciness", label: "Bounciness", type: {kind: "Normalized"}, default: 0.8},
     ],
     hard: true,

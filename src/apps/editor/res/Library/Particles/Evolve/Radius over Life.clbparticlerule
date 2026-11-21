@@ -9,7 +9,7 @@ Tip: it needs Age, and Init Lifetime: a particle living forever keeps its start 
 ```json5
 {
     inputs: [
-        {id: "start", label: "Start", type: {kind: "Number"}, default: 0.03, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "start", label: "Start", type: {kind: "Number"}, default: 0.02, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
         {id: "end", label: "End", type: {kind: "Number"}, default: 0, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
     ],
 }

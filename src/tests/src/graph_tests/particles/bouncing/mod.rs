@@ -1,8 +1,8 @@
 //! Bounce in Bounds, a shipped rule (`res/Library/Particles`): ten balls of a Table, each thrown in
 //! a direction of its own (Init Velocity at Random), falling (Gravity) and bouncing off the sides
 //! of a box smaller than the image, losing a fifth of their speed at each bounce. Frame 120 shows
-//! every ball still in the box, two seconds later - without the rule, they would have fallen far
-//! out of the image - some resting near its floor, having lost their speed bouncing.
+//! every ball still in the box, two seconds later: without the rule, they would have fallen far
+//! out of the image.
 
 use crate::Result;
 use compiler::data_graph::*;

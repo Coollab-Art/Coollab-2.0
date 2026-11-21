@@ -1,13 +1,11 @@
 ```md
-Swirls every particle around a point, the closer the faster, counterclockwise - clockwise with a negative strength.
+Swirls every particle around a point, the closer the faster, counterclockwise - clockwise with a negative strength. In 3D, around the axis through the point facing the viewer (z).
 
 - **Center**: the point.
 - **Strength**: how hard; negative, it swirls the other way.
 - **Softness**: how close the swirl stops growing.
 
 Tip: add Drag, or the particles spin ever faster and fly off; an Attractor keeps them in.
-
-2D only: in 3D a swirl needs an axis.
 ```
 
 ```json5
@@ -26,7 +24,6 @@ struct ForceOut { force: Vec }
 
 fn force(p: ForceIn) -> ForceOut {
     let offset = p.position - center();
-    let around = vec2<f32>(-offset.y, offset.x);
-    return ForceOut(strength() * around / (dot(offset, offset) + softness() * softness()));
+    return ForceOut(strength() * perpendicular(offset) / (dot(offset, offset) + softness() * softness()));
 }
 ```

@@ -67,11 +67,13 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
         ElementRole::Position | ElementRole::Velocity | ElementRole::Age | ElementRole::Id => {
             format!("{ty}()")
         }
-        ElementRole::Scale
-        | ElementRole::Opacity
-        | ElementRole::Radius
-        | ElementRole::Size
-        | ElementRole::Color => format!("{ty}(1.0)"),
+        ElementRole::Scale | ElementRole::Opacity | ElementRole::Size | ElementRole::Color => {
+            format!("{ty}(1.0)")
+        }
+        // A radius of a hundredth of the image's height, the image being 2 units tall: a few
+        // hundred particles read as dots apart, none hiding the image, from the first particle a
+        // spawner throws.
+        ElementRole::Radius => format!("{ty}(0.02)"),
         ElementRole::Rotation => match dimension {
             Dimension::Two => format!("{ty}()"),
             // The identity quaternion: no axis, a real part of 1.
