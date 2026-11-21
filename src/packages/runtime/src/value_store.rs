@@ -78,6 +78,9 @@ pub enum WriteOrigin {
     Midi,
     /// A test giving the value it renders with.
     Test,
+    /// A control of the app's own outside the document: the Inspector's
+    /// button triggering an Event.
+    Ui,
 }
 
 /// What an entry is: the type of the values it holds, its label and the
@@ -192,9 +195,10 @@ impl ValueStore {
 
     /// `key` holds `value` from the next step on, unless a later write
     /// replaces it, so a step and the renders after it read the same values.
-    /// An Event holds a trigger for that one step. An internal error when no
-    /// read of the module declares `key`: the writer's mistake, refused
-    /// before anything changes.
+    /// An Event holds a trigger for that one step; an untriggered one writes
+    /// nothing, so it never cancels a trigger queued before it. An internal
+    /// error when no read of the module declares `key`: the writer's
+    /// mistake, refused before anything changes.
     pub fn set(&mut self, key: ValueKey, value: Value, origin: WriteOrigin) -> Result<SetOutcome> {
         let Some(entry) = self.entries.get(&key) else {
             return Err(internal_error!("no compiled read declares the value {key}"));
@@ -202,13 +206,20 @@ impl ValueStore {
         if !entry.declaration.accepts(&value) {
             return Ok(SetOutcome::TypeChanged);
         }
+        // Nothing happened: the editor writing every value again at each
+        // edit, an Event's untriggered default among them, keeps a click's
+        // trigger.
+        let is_trigger = match &value {
+            Value::Event(event) if !event.triggered() => return Ok(SetOutcome::Queued),
+            Value::Event(_) => true,
+            _ => false,
+        };
         let content_hash = Key::of(&value);
         // Only the last write before a step is ever read.
         let replaced = self.queued.iter().position(|queued| queued.key == key);
         // A writer writing every value again (the editor, at each edit)
         // queues only those that change; a trigger always counts, the step
         // ending the one held before applying it.
-        let is_trigger = matches!(&value, Value::Event(event) if event.triggered());
         if replaced.is_none() && entry.content_hash == content_hash && !is_trigger {
             return Ok(SetOutcome::Queued);
         }
@@ -473,6 +484,24 @@ mod tests {
             store.apply_queued_writes();
             assert!(!triggered(&store));
         }
+    }
+
+    /// The editor writes every value again at each edit, an Event's
+    /// untriggered default too: a trigger queued before it still fires.
+    #[test]
+    fn an_untriggered_write_keeps_a_queued_trigger() {
+        let mut store = seeded_with(Value::Event(EventValue::default()));
+        for event in [true, false] {
+            set(
+                &mut store,
+                Value::Event(EventValue::triggered_if(event)),
+                WriteOrigin::Document,
+            );
+        }
+        store.apply_queued_writes();
+        assert!(
+            matches!(store.value(&key("amount")), Some(Value::Event(event)) if event.triggered())
+        );
     }
 
     /// A trigger queued when a recompile lands fires in the new simulation.
