@@ -10,7 +10,7 @@ use utils::{
     OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
 };
 
-//// The built-in every random draw of rule code goes through, itself or through another built-in
+/// The built-in every random draw of rule code goes through, itself or through another built-in
 /// or a helper: a stage calling it draws from its random stream.
 pub(super) const RANDOM: &str = "random";
 
