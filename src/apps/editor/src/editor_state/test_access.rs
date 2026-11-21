@@ -6,7 +6,7 @@ use crate::node_graph::NodeGraphState;
 use crate::performance_report::PerformanceBundle;
 use crate::quit::Quit;
 use coollab_scenes::SceneLibrary;
-use runtime::ValueKey;
+use runtime::{Simulation, ValueKey};
 use slots::prelude::Value;
 use slots::{SlotId, SlotPath};
 
@@ -36,6 +36,21 @@ impl EditorState {
         };
         let simulation = self.gpu_lane.simulation.as_ref()?;
         simulation.values().value(&key).cloned()
+    }
+
+    /// The run each state of the preview's simulation is in
+    /// (`Simulation::state_runs`): what tells whether an edit seeded them
+    /// again. Empty while nothing is compiled.
+    pub fn state_runs(&self) -> Vec<runtime::Key> {
+        (self.gpu_lane.simulation.as_ref())
+            .map(Simulation::state_runs)
+            .unwrap_or_default()
+    }
+
+    /// The scene key of what the preview last started compiling
+    /// (`EditorState::compile_key`): what a change recompiling it moves.
+    pub fn last_compiled_scene_key(&self) -> Option<u64> {
+        self.last_compiled.as_ref().and_then(|key| key.scene_key)
     }
 
     pub fn history(&self) -> &History {

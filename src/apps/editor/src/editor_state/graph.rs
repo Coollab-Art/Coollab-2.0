@@ -795,7 +795,7 @@ impl PreviewSource for RuntimePreview<'_> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct CompileKey {
     /// The shown scene's (`Document::compiled_scene_key`).
-    scene_key: Option<u64>,
+    pub(super) scene_key: Option<u64>,
     previewed_ui_node: Option<NodeId>,
     /// `fault.compile_error`: switching it recompiles.
     pretend_failure: bool,

@@ -232,6 +232,36 @@ fn kill(p: KillIn) -> bool { return p.age > 1.0; }
 ```
 "#;
 
+/// Pulls every particle down, `strength` hard: the library's
+/// `gravity.clbparticlerule`.
+pub const GRAVITY: &str = r#"
+```json5
+{
+    inputs: [{id: "strength", type: {kind: "Number"}, default: 1.0}],
+}
+```
+
+```wgsl
+struct ForceOut { force: Vec }
+fn force() -> ForceOut { var down = Vec(); down.y = -strength(); return ForceOut(down); }
+```
+"#;
+
+/// [`SPHERE`] edited: every newborn starts twice as far.
+pub const SPHERE_FARTHER: &str = r#"
+```json5
+{
+    inputs: [{id: "radius", type: {kind: "Number"}, default: 0.5}],
+}
+```
+
+```wgsl
+struct InitIn { element_id: u32 }
+struct InitOut { position: Vec }
+fn init(p: InitIn) -> InitOut { var at = Vec(); at.x = 2.0 * radius(); return InitOut(at); }
+```
+"#;
+
 /// The library entry of the particle rule `text`, named `name`.
 pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
@@ -273,6 +303,7 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("click.clbparticlerule", CLICK).0);
     library.add_or_replace_entry(rule_entry("sphere.clbparticlerule", SPHERE).0);
     library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
+    library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
     library
 }
 

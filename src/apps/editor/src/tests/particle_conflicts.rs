@@ -1,22 +1,34 @@
 //! A particle scene's conflicts resolved as the most recent change wins -
-//! placing a rule, turning a toggle on, enabling a rule or the population, a
-//! rule file changing - in the change's undo entry, with a notice; its
-//! toggles and `enabled` recompiling it, and its hints.
+//! placing a rule however it is placed, turning a toggle on, enabling a rule
+//! or the population, a rule file changing - in the change's undo entry,
+//! with a notice; the columns of its population's Table its rules override,
+//! said; its toggles and `enabled` recompiling it, what keeps its particles
+//! and what seeds them again, and its hints.
 
-use crate::command::commands::graph::{AddNode, SetEnabled, SetPinValue};
-use crate::command::commands::{history, nodes_menu, scene};
-use crate::document::test_support::{SPRAY_POSITIONED, entry_id, rule_entry};
-use crate::document::{AuthoredSceneSpec, NodeId, SceneId, UiNodeKind, input_id};
+use crate::command::commands::Placing;
+use crate::command::commands::graph::{
+    AddNode, AddNodeCompletingWire, Connect, MoveNodes, SetEnabled, SetLabel, SetPinValue,
+};
+use crate::command::commands::{history, nodes_menu, project, scene, table};
+use crate::command::{CommandCompletion, CommandOutput};
+use crate::document::test_support::{
+    CLICK, SPHERE_FARTHER, SPRAY_POSITIONED, entry_id, rule_entry,
+};
+use crate::document::{AuthoredSceneSpec, NodeId, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
-use crate::node_graph::NodesMenuContext;
+use crate::node_graph::{DanglingWire, NodesMenuContext};
+use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
+use coollab_formats::GRAPH_UI_NODE_PIN;
 use coollab_formats::ui_graph::ParticleHint;
 use egui::Pos2;
 use egui::accesskit::Role;
 use egui_kittest::kittest::{NodeT, Queryable};
+use egui_noodle::{InPin, NodeMove, OutPin};
 use slots::prelude::{BoolValue, NumberValue, Value};
+use slots::{ElementRole, SlotId, TypeKind};
 
 /// A particle scene shown, its hints expected whenever they come.
 fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
@@ -250,8 +262,9 @@ fn placing_a_rule_says_what_it_would_turn_off() {
         .unwrap();
     let turns_off = editor
         .document()
-        .placing_rule_turns_off(particles, &sphere)
-        .unwrap();
+        .placing_rule(particles, &sphere)
+        .unwrap()
+        .turns_off;
     assert_eq!(turns_off.len(), 1);
     assert!(drives_position(&editor, click), "nothing turned off yet");
     let kill = (editor.scene_library())
@@ -259,7 +272,9 @@ fn placing_a_rule_says_what_it_would_turn_off() {
         .and_then(|entry| entry.rule().cloned())
         .unwrap();
     assert_eq!(
-        (editor.document().placing_rule_turns_off(particles, &kill)).unwrap(),
+        (editor.document().placing_rule(particles, &kill))
+            .unwrap()
+            .turns_off,
         Vec::<String>::new()
     );
 }
@@ -346,5 +361,244 @@ fn the_hints_appear_and_clear() {
     assert_eq!(hints(&editor), [ParticleHint::ParticlesNeverDie]);
     place(&mut editor, particles, "kill_old.clbparticlerule");
     assert_eq!(hints(&editor), []);
+    drain_errors(&mut editor);
+}
+
+/// A rule file dropped on the canvas is placed like a rule from the menu:
+/// the most recent change, winning over what conflicts with it.
+#[test]
+fn a_rule_file_dropped_on_the_canvas_turns_off_what_conflicts() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("click.clbparticlerule");
+    std::fs::write(&path, CLICK).unwrap();
+    editor
+        .run_command(project::Import {
+            paths: vec![path],
+            large_files: None,
+            place_at: Some(PlaceAt {
+                scene: particles,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap();
+    editor.settle();
+    assert!(!drives_position(&editor, sphere));
+    assert!(!last_notice(&editor).is_empty());
+    drain_errors(&mut editor);
+}
+
+/// A rule placed on the loose end of a wire wins as one placed from the
+/// menu, once its wire is made.
+#[test]
+fn a_rule_completing_a_wire_turns_off_what_conflicts() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let click = place(&mut editor, particles, "click.clbparticlerule");
+    let value = editor.node(AddNode {
+        placing: Placing::OwnUiNode("value.number".to_owned()),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    editor.node(AddNodeCompletingWire {
+        placing: entry_id("sphere.clbparticlerule").into(),
+        pos: Pos2::new(300.0, 0.0),
+        dangling: DanglingWire::FromOutputs(vec![OutPin {
+            node: value,
+            output: output_id(GRAPH_UI_NODE_PIN),
+        }]),
+    });
+    editor.settle();
+    assert!(!drives_position(&editor, click));
+    drain_errors(&mut editor);
+}
+
+/// A new table in `particles`, its column `at` a Vector2 playing the
+/// particles' position, wired into a population: answers the population.
+fn positioned_table_into_a_population(editor: &mut TestEditor, particles: SceneId) -> NodeId {
+    let CommandCompletion::Done(CommandOutput::Json(answer)) = editor
+        .run_command(table::New {
+            place_at: Some(PlaceAt {
+                scene: particles,
+                at: Pos2::ZERO,
+            }),
+        })
+        .unwrap()
+    else {
+        panic!("a new table answers its scene");
+    };
+    let table: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    editor
+        .run_command(table::AddColumn {
+            scene: Some(table),
+            name: "at".to_owned(),
+            kind: TypeKind::Vector2,
+            alpha: None,
+        })
+        .unwrap();
+    editor
+        .run_command(table::SetColumn {
+            scene: table,
+            column: SlotId::new("at").unwrap(),
+            name: "at".to_owned(),
+            kind: TypeKind::Vector2,
+            alpha: None,
+            role: Some(slots::Role::Element(ElementRole::Position)),
+        })
+        .unwrap();
+    let table_node = (editor.document().nodes())
+        .find(|(_, node)| node.payload.scene() == Some(table))
+        .map(|(id, _)| id)
+        .unwrap();
+    let population = place_population(editor, particles);
+    editor
+        .run_command(Connect {
+            from: OutPin {
+                node: table_node,
+                output: output_id("table"),
+            },
+            to: InPin {
+                node: population,
+                input: input_id(GRAPH_UI_NODE_PIN),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    population
+}
+
+/// A column of the population's Table is where its attribute starts: an
+/// Init rule setting that attribute writes over it, no conflict, nothing
+/// turned off - and said, on the population and on the menu's hover.
+#[test]
+fn an_init_rule_overrides_the_table_s_column_and_says_so() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let population = positioned_table_into_a_population(&mut editor, particles);
+    let sphere_rule = (editor.scene_library())
+        .find(&entry_id("sphere.clbparticlerule"))
+        .and_then(|entry| entry.rule().cloned())
+        .unwrap();
+    let placing = editor
+        .document()
+        .placing_rule(particles, &sphere_rule)
+        .unwrap();
+    assert!(placing.turns_off.is_empty());
+    assert_eq!(placing.overrides.len(), 1);
+    assert!(placing.overrides[0].contains("at"));
+
+    let notices = editor.notices().len();
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    assert_eq!(editor.notices().len(), notices, "nothing turned off");
+    assert!(enabled(&editor, population) && drives_position(&editor, sphere));
+    let overridden = editor.document().overridden_columns(particles).unwrap();
+    assert_eq!(overridden.len(), 1);
+    assert_eq!(overridden[0].population, population);
+    assert_eq!(overridden[0].rule, sphere);
+    assert!(editor.errors.status(&StatusKey::Compile).is_none());
+    drain_errors(&mut editor);
+}
+
+/// A toggle recompiles the particle scene the preview shows whole, nothing
+/// inspected: the compile key it starts from moves.
+#[test]
+fn a_toggle_recompiles_the_shown_particle_scene() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place(&mut editor, particles, "spray.clbparticlerule");
+    editor.settle();
+    let before = editor.last_compiled_scene_key();
+    assert!(before.is_some());
+    editor
+        .run_command(SetPinValue {
+            node: spray,
+            pin: "drive_velocity".to_owned(),
+            value: Some(Value::Bool(BoolValue(false))),
+        })
+        .unwrap();
+    editor.settle();
+    let after = editor.last_compiled_scene_key();
+    assert_ne!(after, before);
+    assert_eq!(after, editor.document().compiled_scene_key(particles).ok());
+    drain_errors(&mut editor);
+}
+
+/// Steps the preview `frames` times, and answers the runs of its states.
+fn runs_after(editor: &mut TestEditor, frames: usize) -> Vec<runtime::Key> {
+    for _ in 0..frames {
+        editor.step();
+    }
+    editor.state_runs()
+}
+
+/// The particles of a running scene are kept by what changes no code -
+/// relabelling a UiNode, moving one - and seeded again by what changes the
+/// code seeding them: the Init rule's file edited (`275-State Seeds.md`).
+#[test]
+fn relabelling_and_moving_keep_the_particles_and_editing_the_init_rule_resets_them() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    positioned_table_into_a_population(&mut editor, particles);
+    let sphere = place(&mut editor, particles, "sphere.clbparticlerule");
+    let gravity = place(&mut editor, particles, "gravity.clbparticlerule");
+    let strength = editor.node(AddNode {
+        placing: Placing::OwnUiNode("value.number".to_owned()),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(Connect {
+            from: OutPin {
+                node: strength,
+                output: output_id(GRAPH_UI_NODE_PIN),
+            },
+            to: InPin {
+                node: gravity,
+                input: input_id("strength"),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.settle();
+    let running = runs_after(&mut editor, 3);
+    assert!(!running.is_empty(), "the particles have states");
+
+    editor
+        .run_command(SetLabel {
+            node: strength,
+            label: "pull".to_owned(),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(runs_after(&mut editor, 2), running, "relabelled");
+
+    editor
+        .run_command(MoveNodes {
+            moves: vec![NodeMove {
+                id: sphere,
+                to: Pos2::new(500.0, 500.0),
+            }],
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(runs_after(&mut editor, 2), running, "moved");
+
+    let UiNodeKind::Rule(rule) = editor.document().node(sphere).unwrap().payload.kind() else {
+        panic!("a rule");
+    };
+    let copy = rule.entry.entry();
+    editor
+        .run_command(scene::SetFollowsOrigin {
+            scene: copy,
+            follows: true,
+        })
+        .unwrap();
+    let (entry, warnings) = rule_entry("sphere.clbparticlerule", SPHERE_FARTHER);
+    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.settle();
+    assert_ne!(runs_after(&mut editor, 2), running, "the Init rule edited");
     drain_errors(&mut editor);
 }

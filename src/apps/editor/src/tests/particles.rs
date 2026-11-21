@@ -402,6 +402,26 @@ fn a_render_error_is_located_on_its_node() {
     let graph = editor.shown_scene();
     let particles = add_particle_scene(&mut editor);
     place_spray(&mut editor, particles);
+    let placed = place_particles_previewed(&mut editor, graph, particles, -1.0);
+    for _ in 0..4 {
+        editor.step();
+    }
+    let status = editor
+        .errors
+        .status(&StatusKey::Render)
+        .expect("a render error");
+    assert_eq!(status.nodes(), [placed]);
+    while editor.take_error().is_some() {}
+}
+
+/// A graph of the particle scene `particles` placed in `graph`, previewed,
+/// its minimum rate `min_rate`: answers the placing UiNode.
+fn place_particles_previewed(
+    editor: &mut TestEditor,
+    graph: SceneId,
+    particles: SceneId,
+    min_rate: f64,
+) -> NodeId {
     editor.run_command(scene::Show { scene: graph }).unwrap();
     let placed = editor.node(AddNode {
         placing: Placing::Scene(SceneToRun::Scene(particles)),
@@ -415,8 +435,60 @@ fn a_render_error_is_located_on_its_node() {
         .run_command(graph::SetPinValue {
             node: placed,
             pin: MIN_RATE_INPUT.to_owned(),
-            value: Some(Value::Frequency(FrequencyValue(-1.0))),
+            value: Some(Value::Frequency(FrequencyValue(min_rate))),
         })
+        .unwrap();
+    placed
+}
+
+/// A render error crossing two calls - a particle scene placed in a graph
+/// scene, placed in the graph shown - is located on the UiNode of the graph
+/// shown, the outermost.
+#[test]
+fn a_render_error_crossing_a_nested_call_is_located_on_the_outer_node() {
+    let mut editor = TestEditor::new();
+    let shown = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let sprites_scene = (built_in_scenes().iter())
+        .find(|scene| scene.id == "particles.sprites")
+        .unwrap();
+    editor.node(AddNode {
+        placing: LibraryEntryId::built_in(sprites_scene).into(),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    let answer = editor.run_command_json(scene::Add {
+        spec: AuthoredSceneSpec::Graph,
+    });
+    let inner: SceneId = serde_json::from_value(answer["scene"].clone()).unwrap();
+    let placed = place_particles_previewed(&mut editor, inner, particles, -1.0);
+    let output = editor.node(AddNode {
+        placing: Placing::OwnUiNode("output.image".to_owned()),
+        scene: inner,
+        pos: Pos2::new(400.0, 0.0),
+    });
+    editor
+        .run_command(graph::Connect {
+            from: OutPin {
+                node: placed,
+                output: output_id("image"),
+            },
+            to: InPin {
+                node: output,
+                input: input_id(GRAPH_UI_NODE_PIN),
+            },
+            quick_fix: None,
+        })
+        .unwrap();
+    editor.run_command(scene::Show { scene: shown }).unwrap();
+    let outer = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(inner)),
+        scene: shown,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(preview::ShowNode { node: Some(outer) })
         .unwrap();
     for _ in 0..4 {
         editor.step();
@@ -425,6 +497,6 @@ fn a_render_error_is_located_on_its_node() {
         .errors
         .status(&StatusKey::Render)
         .expect("a render error");
-    assert_eq!(status.nodes(), [placed]);
+    assert_eq!(status.nodes(), [outer]);
     while editor.take_error().is_some() {}
 }
