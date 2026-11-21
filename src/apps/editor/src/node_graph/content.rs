@@ -68,12 +68,19 @@ impl<'a> GraphContent<'a> {
     }
 
     /// The menu of the UiNode `id`, a right-click on its title away:
-    /// previewing it, converting a Value into an Input or back, and
-    /// following what each scene it runs came from (`scenes`).
+    /// previewing it, enabling or disabling a rule or a population,
+    /// converting a Value into an Input or back, and following what each
+    /// scene it runs came from (`scenes`).
     fn node_menu(&mut self, ui: &mut Ui, id: NodeId, node: &UiNode, scenes: &[SceneId]) {
         if !node.output_pins().is_empty() && ui.button("Preview this node").clicked() {
             self.commands
                 .push(commands::preview::ShowNode { node: Some(id) });
+            ui.close();
+        }
+        let mut enabled = node.enabled();
+        if node.may_be_disabled() && ui.checkbox(&mut enabled, "Enabled").changed() {
+            self.commands
+                .push(commands::graph::SetEnabled { node: id, enabled });
             ui.close();
         }
         match node.kind() {
@@ -182,6 +189,15 @@ impl NodeContent for GraphContent<'_> {
                     .sense(egui::Sense::click()),
             );
             title.context_menu(|ui| self.node_menu(ui, id, node, &scenes));
+            if !node.enabled() {
+                ui.add(
+                    egui::Label::new(RichText::new("disabled").weak().italics())
+                        .selectable(false),
+                )
+                .on_hover_text(
+                    "Left out of its particle system, kept with its wiring: enable it in the Inspector",
+                );
+            }
             if self.document.is_unused_input(id) {
                 ui.add(
                     egui::Label::new(RichText::new("unused").weak().italics()).selectable(false),

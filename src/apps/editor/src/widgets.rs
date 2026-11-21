@@ -39,6 +39,23 @@ pub fn add_enabled(ui: &mut Ui, enabled: Enabled, widget: impl Widget) -> Respon
     }
 }
 
+/// What `add` adds, disabled with its reason on hover unless `enabled` says
+/// yes: for a group of widgets, or one drawn by a function of ours.
+pub fn enabled_scope<R>(ui: &mut Ui, enabled: Enabled, add: impl FnOnce(&mut Ui) -> R) -> R {
+    match enabled {
+        Enabled::Yes => add(ui),
+        Enabled::No { why } => {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "this is the wrapper the lint sends callers to"
+            )]
+            let scope = ui.add_enabled_ui(false, add);
+            scope.response.on_disabled_hover_text(why);
+            scope.inner
+        }
+    }
+}
+
 /// `text_edit`, showing `placeholder` while empty in a style that never reads
 /// as a value already typed in: italic, and dimmer than any real text. egui
 /// colors a hint with the weak text color, which is close to the text's.

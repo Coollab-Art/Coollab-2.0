@@ -13,6 +13,8 @@ use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::ParticleHint;
 use egui::Pos2;
+use egui::accesskit::Role;
+use egui_kittest::kittest::{NodeT, Queryable};
 use slots::prelude::{BoolValue, NumberValue, Value};
 
 /// A particle scene shown, its hints expected whenever they come.
@@ -222,6 +224,32 @@ fn a_toggle_recompiles_and_a_value_does_not() {
         .unwrap();
     assert_ne!(key(&editor), toggled);
     drain_errors(&mut editor);
+}
+
+fn disabled_spin_buttons(editor: &TestEditor) -> usize {
+    (editor.ui().query_all_by_role(Role::SpinButton))
+        .filter(|button| button.accesskit_node().is_disabled())
+        .count()
+}
+
+/// An input reaching only what a toggle drives is greyed out in the
+/// Inspector while that toggle is off.
+#[test]
+fn an_input_is_greyed_while_what_it_reaches_is_not_driven() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let sized = place(&mut editor, particles, "sized.clbparticlerule");
+    assert_eq!(disabled_spin_buttons(&editor), 0);
+
+    editor
+        .run_command(SetPinValue {
+            node: sized,
+            pin: "drive_radius".to_owned(),
+            value: Some(Value::Bool(BoolValue(false))),
+        })
+        .unwrap();
+    editor.settle();
+    assert_eq!(disabled_spin_buttons(&editor), 1, "the size, not the speed");
 }
 
 fn hints(editor: &TestEditor) -> Vec<ParticleHint> {

@@ -265,6 +265,7 @@ pub fn library() -> SceneLibrary {
         .add_or_replace_isf(&entry_id("modes.fs"), MODES.into())
         .unwrap();
     library.add_or_replace_entry(rule_entry("spray.clbparticlerule", SPRAY).0);
+    library.add_or_replace_entry(rule_entry("sized.clbparticlerule", SPRAY_SIZED).0);
     library.add_or_replace_entry(rule_entry("click.clbparticlerule", CLICK).0);
     library.add_or_replace_entry(rule_entry("sphere.clbparticlerule", SPHERE).0);
     library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);

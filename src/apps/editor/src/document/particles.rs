@@ -3,7 +3,8 @@
 //! what their rules leave to defaults.
 
 use super::{Document, Edit, NodeId, SceneId, input_id};
-use compiler::particles::drive_toggle_id;
+use compiler::particles::{drive_toggle_id, highest_min_rate};
+use slots::prelude::FrequencyValue;
 use coollab_formats::ParticleRules;
 use coollab_formats::ui_graph::{
     ParticleHint, TurnOff, UiGraph, particle_hints, resolve_particle_conflicts,
@@ -106,6 +107,20 @@ impl Document {
         let rules = (self.entries())
             .particle_rules(ui_graph.nodes.iter().filter_map(|node| node.kind.rule()));
         Ok(Some((ui_graph, rules)))
+    }
+
+    /// The highest minimum rate the enabled rules of the particle scene
+    /// `scene` ask for, which it steps at least at, whatever its minimum
+    /// rate input says; `None` when none asks.
+    pub fn particle_rules_min_rate(&self, scene: SceneId) -> Option<FrequencyValue> {
+        let graph = self.scene(scene)?.graph_source()?.graph();
+        let rules = (graph.nodes())
+            .filter(|(_, node)| node.payload.enabled())
+            .filter_map(|(_, node)| {
+                let rule = self.entries().rules.get(&node.payload.kind().rule()?)?;
+                rule.reflected.as_deref().ok()
+            });
+        highest_min_rate(rules)
     }
 
     fn label_of(&self, node: NodeId) -> String {

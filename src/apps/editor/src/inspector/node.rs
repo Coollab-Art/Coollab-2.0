@@ -5,9 +5,12 @@ use crate::command::commands::{SceneToRun, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{Document, NodeId, UiNode, UiNodeKind, input_id};
 use coollab_scenes::SceneLibrary;
-use egui::Ui;
+use crate::widgets::{self, Enabled};
+use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use egui::{RichText, Ui};
 use egui_noodle::InputId;
-use slots::EditingSpec;
+use slots::prelude::{FrequencyValue, Value};
+use slots::{EditingSpec, SlotId};
 use std::collections::BTreeSet;
 
 pub(super) fn show_node(
@@ -22,6 +25,16 @@ pub(super) fn show_node(
     };
     let node = &node.payload;
     ui.heading(node.name(document.entries()));
+    if node.may_be_disabled() {
+        let mut enabled = node.enabled();
+        let toggled = ui
+            .checkbox(&mut enabled, "Enabled")
+            .on_hover_text("A disabled node is left out of its particle system, kept with its wiring.")
+            .changed();
+        if toggled {
+            commands.push(graph::SetEnabled { node: id, enabled });
+        }
+    }
     match node.kind() {
         UiNodeKind::Scene(_) | UiNodeKind::Rule(_) => {}
         UiNodeKind::Population(_) => {
@@ -76,8 +89,9 @@ pub(super) fn show_node(
 
 /// A widget per value input of `node` nothing is wired into, from its
 /// editing spec, issuing `graph.set_pin_value`, coalesced while dragged: a
-/// placed scene's inputs, a Value's value, an Input's default. Returns how
-/// many it shows.
+/// placed scene's inputs, a Value's value, an Input's default. One its
+/// `used_when` says is unused is greyed out; a particle scene's minimum
+/// rate says the rate it applies. Returns how many it shows.
 fn value_grid(
     ui: &mut Ui,
     document: &Document,
@@ -97,6 +111,17 @@ fn value_grid(
                 .collect()
         })
         .unwrap_or_default();
+    // What a condition reads: unknown for a wired input.
+    let value_of = |controller: &SlotId| -> Option<&Value> {
+        let input = input_id(controller.as_str());
+        if wired.contains(&input) {
+            return None;
+        }
+        (node.pin_value(input)).or_else(|| node.scene_input(input)?.default.as_ref())
+    };
+    let rules_min_rate = (node.scene())
+        .filter(|scene| document.scene(*scene).and_then(|scene| scene.dimension()).is_some())
+        .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)
         .show(ui, |ui| {
@@ -111,9 +136,16 @@ fn value_grid(
                 ui.label(slot.label());
                 let pin = slot.contract.id.to_string();
                 let widget_id = egui::Id::new(("inspector_value", id, &pin));
-                if let Some((edited, released)) =
+                let used = (slot.contract.used_when.as_ref())
+                    .is_none_or(|condition| condition.holds(&value_of));
+                let enabled = Enabled::when(
+                    used,
+                    "Unused: what it changes is not driven. Turn on the toggle driving it to use it.",
+                );
+                let widget = widgets::enabled_scope(ui, enabled, |ui| {
                     value_widget(ui, widget_id, &value, &slot.editing_spec)
-                {
+                });
+                if let Some((edited, released)) = widget {
                     if edited != *value {
                         commands.push(graph::SetPinValue {
                             node: id,
@@ -128,9 +160,30 @@ fn value_grid(
                     }
                 }
                 ui.end_row();
+                if let (Some(rules), Value::Frequency(FrequencyValue(input))) =
+                    (&rules_min_rate, &*value)
+                    && slot.contract.id.as_str() == MIN_RATE_INPUT
+                {
+                    ui.label("");
+                    let applied = min_rate_readout(*input, rules.as_ref().map(|rate| rate.0));
+                    ui.label(RichText::new(format!("Applied: {applied}")).weak())
+                        .on_hover_text("Its particles step at least at the higher of this and what its rules ask for.");
+                    ui.end_row();
+                }
             }
         });
     shown
+}
+
+/// The minimum rate a particle scene steps at, of its input at `input_hz`
+/// (0: none) and the highest its rules ask for, `rules_hz`, and why.
+fn min_rate_readout(input_hz: f64, rules_hz: Option<f64>) -> String {
+    match (input_hz > 0.0, rules_hz) {
+        (false, None) => "none".to_owned(),
+        (false, Some(rules)) => format!("none (rules: {rules} Hz)"),
+        (true, Some(rules)) if rules > input_hz => format!("{input_hz} Hz -> {rules} Hz (rules)"),
+        (true, _) => format!("{input_hz} Hz"),
+    }
 }
 
 /// The label of an Input, Output or Value UiNode, renamed with
@@ -251,5 +304,21 @@ fn show_picks(
                     }
                 });
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::min_rate_readout;
+
+    /// The readout says the rate applied, and where it comes from: the
+    /// rules' only above the input's.
+    #[test]
+    fn the_minimum_rate_readout_says_which_rate_applies() {
+        assert_eq!(min_rate_readout(0.0, None), "none");
+        assert_eq!(min_rate_readout(0.0, Some(60.0)), "none (rules: 60 Hz)");
+        assert_eq!(min_rate_readout(30.0, Some(60.0)), "30 Hz -> 60 Hz (rules)");
+        assert_eq!(min_rate_readout(90.0, Some(60.0)), "90 Hz");
+        assert_eq!(min_rate_readout(30.0, None), "30 Hz");
     }
 }
