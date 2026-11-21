@@ -5,6 +5,12 @@ pub fn plural_suffix<T: PartialEq + From<u8>>(count: T) -> &'static str {
     if count == T::from(1) { "" } else { "s" }
 }
 
+/// `text` without the byte order mark an editor may save at the start of a UTF-8 file, which no
+/// parser expects.
+pub fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 /// True if `s` is snake_case: only lowercase ASCII letters, digits and underscores,
 /// and no double underscore. A single leading or trailing underscore is fine.
 pub fn is_snake_case(s: &str) -> bool {
