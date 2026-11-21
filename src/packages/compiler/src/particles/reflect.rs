@@ -2,7 +2,7 @@
 //! of its input struct and writing those of its output struct, under the closed convention - a
 //! field is a role, `force`, or one of the rule's custom attributes.
 
-use super::generated::slot_functions_wgsl;
+use super::generated::{BUILT_IN_FUNCTIONS, BUILT_IN_FUNCTIONS_WGSL, slot_functions_wgsl};
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
@@ -30,6 +30,9 @@ const FORCE_FIELD: &str = "force";
 pub enum StageKind {
     /// How many particles a spawner creates this tick.
     EmitCount,
+    /// Whether a spawner ended: it creates no more particles, so its system
+    /// finishes once they are gone. A spawner without it never ends.
+    Ended,
     Spawn,
     Init,
     Force,
@@ -43,6 +46,7 @@ impl StageKind {
     pub fn function_name(self) -> &'static str {
         match self {
             StageKind::EmitCount => "emit_count",
+            StageKind::Ended => "ended",
             StageKind::Spawn => "spawn",
             StageKind::Init => "init",
             StageKind::Force => "force",
@@ -60,6 +64,7 @@ impl StageKind {
         let name = self.function_name();
         match self {
             StageKind::EmitCount => format!("fn {name}() -> u32"),
+            StageKind::Ended => format!("fn {name}() -> bool"),
             StageKind::Kill => format!("fn {name}(p: <input struct>) -> bool"),
             StageKind::Spawn
             | StageKind::Init
@@ -207,6 +212,10 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         return Err(user_error!("the rule defines `spawn` but not `emit_count`")
             .fix("add `fn emit_count() -> u32`: it says how many particles `spawn` writes"));
     }
+    if defines(StageKind::Ended) && !defines(StageKind::EmitCount) {
+        return Err(user_error!("the rule defines `ended` but not `emit_count`")
+            .fix("remove `ended`: only a rule creating particles ends"));
+    }
     if source.hard
         && !stages
             .iter()
@@ -302,6 +311,10 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             return Err(user_error!("the input `{id}` is named like a stage")
                 .fix("rename it: its generated function would clash with the stage's"));
         }
+        if BUILT_IN_FUNCTIONS.contains(&id) {
+            return Err(user_error!("the input `{id}` is named like a built-in function")
+                .fix("rename it: a rule calls the built-in through that name"));
+        }
         if RESERVED_SET.contains(id) || BUILTIN_IDENTIFIER_SET.contains(id) {
             return Err(user_error!("the input `{id}` is named like a word of WGSL")
                 .fix("rename it: it is read through a WGSL function of its name"));
@@ -324,7 +337,7 @@ fn reflect_in_dimension(
     dimension: Dimension,
 ) -> Result<DimensionReflection> {
     let text = format!(
-        "{}\n{slot_functions_wgsl}{}",
+        "{}\n{slot_functions_wgsl}{BUILT_IN_FUNCTIONS_WGSL}{}",
         source.wgsl,
         dimension.aliases_wgsl()
     );
@@ -463,8 +476,12 @@ impl StageReader<'_> {
             result.is_some_and(|ty| self.module.types[ty].inner == TypeInner::Scalar(scalar))
         };
         let (input, output) = match kind {
-            StageKind::EmitCount => {
-                if argument.is_some() || !returns(Scalar::U32) {
+            StageKind::EmitCount | StageKind::Ended => {
+                let returned = match kind {
+                    StageKind::Ended => Scalar::BOOL,
+                    _ => Scalar::U32,
+                };
+                if argument.is_some() || !returns(returned) {
                     return Err(wrong_signature());
                 }
                 (None, None)

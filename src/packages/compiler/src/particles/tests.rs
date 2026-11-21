@@ -136,6 +136,31 @@ fn kill() -> bool { return true; }
     assert!(reflect("fn emit_count() -> f32 { return 1.0; }", &[], &[]).is_err());
 }
 
+/// A spawner ends through its optional `ended`, a verdict taking nothing;
+/// a rule creating no particle has nothing to end.
+#[test]
+fn a_spawner_may_end() {
+    let spawner = "fn emit_count() -> u32 { return 1u; }\n";
+    let rule = reflect(&format!("{spawner}fn ended() -> bool {{ return true; }}"), &[], &[]);
+    assert!(rule.unwrap().stage(StageKind::Ended).is_some());
+    assert!(reflect(&format!("{spawner}fn ended() -> u32 {{ return 1u; }}"), &[], &[]).is_err());
+    assert!(reflect("fn ended() -> bool { return true; }", &[], &[]).is_err());
+}
+
+/// A rule reads the step's duration through `dt()`, which no input may be
+/// named like.
+#[test]
+fn a_rule_reads_the_step_duration_through_dt() {
+    let aging = r"
+struct EvolveIn { age: f32 }
+struct EvolveOut { age: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
+";
+    assert!(reflect(aging, &[], &[]).is_ok());
+    let named_dt = r#"{"id": "dt", "type": {"kind": "Number"}, "default": 0.5}"#;
+    assert!(reflect(aging, &[named_dt], &[]).is_err());
+}
+
 #[test]
 fn a_toggle_is_generated_per_role_written() {
     let wgsl = r"

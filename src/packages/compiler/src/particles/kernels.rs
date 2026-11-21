@@ -3,7 +3,9 @@
 //! one storage buffer per stored attribute, one part per rule instance, and an entry point running
 //! one particle per invocation.
 
-use super::generated::{parameter_wgsl_type, slot_parameter_functions_wgsl};
+use super::generated::{
+    built_in_functions_wgsl, parameter_wgsl_type, slot_parameter_functions_wgsl,
+};
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Dimension, ParticleSystemPlan, RuleInstance, SpawnSource,
@@ -155,11 +157,12 @@ fn kernel_interface(
 ) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
     let mut parameters = Vec::new();
-    // A seeding kernel runs once, outside any step.
-    let mut fields = match purpose {
-        Purpose::Update => String::from("    dt: f32,\n"),
-        Purpose::Seed { .. } => String::new(),
+    // A seeding kernel runs once, outside any step: no time passes.
+    let (mut fields, dt) = match purpose {
+        Purpose::Update => (String::from("    dt: f32,\n"), "parameters.dt"),
+        Purpose::Seed { .. } => (String::new(), "0.0"),
     };
+    wgsl += &built_in_functions_wgsl(dt);
     for (index, rule) in rules.iter().enumerate() {
         if !called.contains(&rule.id) {
             continue;

@@ -312,7 +312,7 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Resul
                 StageKind::Force | StageKind::Constrain | StageKind::Evolve => {
                     updated.extend(written);
                 }
-                StageKind::EmitCount | StageKind::Kill => {}
+                StageKind::EmitCount | StageKind::Ended | StageKind::Kill => {}
             }
         }
     }

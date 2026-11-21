@@ -6,6 +6,20 @@ use slots::InputSlot;
 use slots::prelude::Value;
 use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
 
+/// The functions every rule may call besides its inputs': `dt()`, the duration of the step in
+/// seconds.
+pub(super) const BUILT_IN_FUNCTIONS: [&str; 1] = ["dt"];
+
+/// The built-in functions as reflection compiles a rule with them: a kernel declares them in its
+/// prelude instead (`built_in_functions_wgsl`).
+pub(super) const BUILT_IN_FUNCTIONS_WGSL: &str = "fn dt() -> f32 { return 0.0; }\n";
+
+/// The built-in functions as a kernel's prelude declares them: `dt()` reads `dt_wgsl`, an
+/// expression of the step's duration.
+pub(super) fn built_in_functions_wgsl(dt_wgsl: &str) -> String {
+    format!("fn dt() -> f32 {{ return {dt_wgsl}; }}\n")
+}
+
 /// One function per input returning its default: what reflection compiles a rule with. A kernel
 /// reads its parameters instead (`slot_parameter_functions_wgsl`).
 pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
