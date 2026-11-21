@@ -320,6 +320,15 @@ impl<'a> CallPull<'a> {
         }
         self.record_step(state.read(), &unmade);
         if let StateAccess::Step(state) = state {
+            // What a read lent and no update took: the step failed, or waits
+            // on a job, before the update ran.
+            for op in 0..self.function.function.operations.len() {
+                if let Some(id) = self.lent_state(OpIndex(op))
+                    && let Some(history) = state.states.history_mut(&self.path, id)
+                {
+                    history.return_lent();
+                }
+            }
             let Self {
                 path,
                 mut memory,
@@ -331,6 +340,17 @@ impl<'a> CallPull<'a> {
                 Arc::make_mut(&mut memory).reused_in_step = Some(state.step_count);
             }
             state.put_back_call_memory(path, memory);
+        }
+    }
+
+    /// The state `op` lends its entry of, when it is a read lending it
+    /// (`FunctionAnalysis::lends_its_entry`).
+    fn lent_state(&self, op: OpIndex) -> Option<StateId> {
+        match &self.function.function.operations[op.0] {
+            Operation::StateRead(read) if self.function.analysis.lends_its_entry[op.0] => {
+                Some(read.id)
+            }
+            _ => None,
         }
     }
 

@@ -22,6 +22,10 @@ pub struct StateEntry {
 #[derive(Debug, Default)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
+    /// The entry a read lent to the state's write (`lend_state`), until the
+    /// write lands, or the reader takes it (`release_lent`), or the step ends
+    /// without either (`return_lent`).
+    lent: Option<StateEntry>,
 }
 
 /// Which half of its function an op is in: the step half feeds what changes
@@ -90,9 +94,9 @@ pub(crate) fn sample_state(
 }
 
 /// What `sample_state` samples in `history`, taken out of it with every older
-/// entry: for the only read of a state of depth 1 that the state's write is
-/// fed by, which then holds its entry's data alone, so the step's update writes
-/// it in place (`lends_its_entry`). Nothing else may sample what it takes.
+/// entry, for the read lending it (`lends_its_entry`). The history keeps it
+/// aside until the update reading it takes it, so a step failing before then
+/// puts it back (`return_lent`). Nothing else may sample what it takes.
 pub(crate) fn lend_state(
     history: Option<&mut StateHistory>,
     sample: StateSample,
@@ -105,8 +109,13 @@ pub(crate) fn lend_state(
     let position = (history.entries.iter())
         .rposition(|entry| entry.step == target)
         .ok_or(StateMiss::NotWrittenYet)?;
-    let mut taken = history.entries.drain(..=position);
-    taken.next_back().ok_or(StateMiss::NotWrittenYet)
+    let lent = history
+        .entries
+        .drain(..=position)
+        .next_back()
+        .ok_or(StateMiss::NotWrittenYet)?;
+    history.lent = Some(lent.clone());
+    Ok(lent)
 }
 
 /// The key of a seed's arguments, from their keys in order: what a state's
@@ -132,6 +141,7 @@ impl StateHistory {
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, entry: StateEntry) {
         let step = entry.step;
+        self.lent = None;
         self.entries.push(entry);
         self.trim_to_depth(history_depth, step);
     }
@@ -164,6 +174,22 @@ impl StateHistory {
             .rev()
             .take_while(|entry| entry.seeded_with == seeded_with)
             .find(|entry| entry.step <= target)
+    }
+
+    /// Forgets the entry it lent, which the update reading it now holds
+    /// alone, to write it in place.
+    pub(crate) fn release_lent(&mut self) {
+        self.lent = None;
+    }
+
+    /// Puts back the entry it lent, still there at the end of a step: one
+    /// failing, or pending, before the update reading it ran.
+    pub(crate) fn return_lent(&mut self) {
+        // Nothing newer is left: it was the newest entry when lent, and a
+        // write of this step would have dropped it.
+        if let Some(lent) = self.lent.take() {
+            self.entries.push(lent);
+        }
     }
 
     /// The newest entry, whatever step wrote it.

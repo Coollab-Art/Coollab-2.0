@@ -1664,6 +1664,121 @@ fn only_the_one_read_feeding_its_state_s_write_lends_its_entry() {
     }
 }
 
+/// A step failing after a read lent its entry, before the update that would
+/// write it ran, keeps the state: the next step goes on from it rather than
+/// seeding it again.
+#[test]
+fn a_step_failing_after_a_read_lent_its_entry_keeps_the_state() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(incremented_through_a_file()).unwrap();
+    {
+        let loaded = LoadedModule::load(
+            &runtime.handle(),
+            incremented_through_a_file(),
+            &mut SimulationState::new(),
+        )
+        .unwrap();
+        assert!(loaded.entry_analysis().lends_its_entry[0]);
+    }
+    let mut frame_with_path = |path: &str| {
+        set(&mut simulation, "path", Value::Path(PathValue::new(path)));
+        runtime
+            .step::<Await>(&mut simulation, &roles_at(size()), None)
+            .and_then(|stepped| stepped.into_done())?;
+        let rendered = runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)?
+            .into_done()?;
+        Ok::<_, Error>(only_number(rendered))
+    };
+    assert_eq!(frame_with_path("").unwrap(), 1.0);
+    assert_eq!(frame_with_path("").unwrap(), 2.0);
+    assert!(frame_with_path("/this/file/does/not/exist.txt").is_err());
+    assert_eq!(frame_with_path("").unwrap(), 3.0);
+}
+
+/// A number state, seeded with 0, read 1 step ago (op 0) and written one
+/// more (op 3) by a call (op 2) also passed what the file at the stored
+/// `path` holds (op 1) - failing when it is missing - and shown 0 steps ago
+/// (op 4).
+fn incremented_through_a_file() -> Arc<Module> {
+    const STATE: StateId = StateId(0);
+    let mut functions = ModuleBuilder::new();
+    let seed = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(Function {
+                outputs: vec![FunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let incremented = functions
+        .add(Function {
+            operations: vec![Operation::MathExpression(OpMathExpression {
+                label: None,
+                segments: bake_template("{x} + 1", &["x"]).unwrap(),
+                inputs: vec![InputPin::new(Operand::Parameter(0))],
+            })],
+            parameters: BTreeMap::from([
+                (0, Parameter::new(DataType::NUMBER)),
+                (1, Parameter::new(DataType::BYTES.optional())),
+            ]),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
+            ..Function::default()
+        })
+        .unwrap();
+    let mut pool = Pool::default();
+    let read = |pool: &mut Pool, steps_ago: i64| {
+        Operation::StateRead(OpStateRead {
+            label: None,
+            id: STATE,
+            steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+            seed_arguments: Vec::new(),
+            roles: ForwardedRoles::default(),
+        })
+    };
+    let path = stored(&mut pool, "path", DataType::PATH);
+    let operations = vec![
+        read(&mut pool, 1),
+        load_file(path),
+        Operation::Call(OpCall {
+            label: None,
+            function: incremented,
+            arguments: vec![
+                UntypedInputPin { from: output_of(0) },
+                UntypedInputPin { from: output_of(1) },
+            ],
+            placed_by: None,
+            rate: CallRate::EveryFrame,
+        }),
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id: STATE,
+            next: UntypedInputPin { from: output_of(2) },
+            seed_arguments: Vec::new(),
+        }),
+        read(&mut pool, 0),
+    ];
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(4))],
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        ..Function::default()
+    };
+    entry.states.insert(
+        STATE,
+        StateDeclaration {
+            data_type: DataType::NUMBER,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+        },
+    );
+    Arc::new(functions.finish(entry).unwrap())
+}
+
 /// How `incremented_state` departs from a state lending its entry.
 #[derive(Clone, Copy, PartialEq)]
 enum LendingShape {

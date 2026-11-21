@@ -213,13 +213,22 @@ impl CallPull<'_> {
     fn run_in_context<T>(
         &mut self,
         module: &LoadedModule,
-        state: StateAccess<'_>,
+        mut state: StateAccess<'_>,
         op: OpIndex,
         key: Key,
         shared: &mut SharedContext<'_>,
         run: impl FnOnce(&mut GpuContext) -> Result<T>,
     ) -> Result<(T, Vec<Error>)> {
         let handed_over = self.hand_over_operands(op);
+        // It holds a lent entry alone from here: the history lets go of it.
+        for ((operand, _), data) in &handed_over {
+            if data.is_some()
+                && let Some(id) = self.lent_state(*operand)
+                && let Some(history) = state.changeable()?.states.history_mut(&self.path, id)
+            {
+                history.release_lent();
+            }
+        }
         let calls = std::mem::take(&mut self.ops[op.0].calls);
         let inputs = self.inputs(shared);
         let scope = CallScope {

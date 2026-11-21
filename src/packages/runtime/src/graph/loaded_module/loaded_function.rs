@@ -861,18 +861,12 @@ fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option
     }
 }
 
-/// `FunctionAnalysis::lends_its_entry`: the reads of a state of depth 1, 1 step
-/// ago, that the state's only write is fed by - through an op, never as its
-/// value itself - and no output, every other read of it reading 0 steps ago,
-/// what the step wrote. Such a read takes its entry out of the history
-/// (`lend_state`): nothing else reads it before the write replaces it - not
-/// even a render, which pulls what the outputs read - and its consumer,
-/// holding it alone, writes it in place (`225-Ownership and In-Place Writes.md`),
-/// where a read sampling it would leave the history holding it too, forcing a
-/// copy every step. The write runs after it, as what feeds it is keyed by the
-/// entry it read, which no step reads twice; were it skipped - its value's key
-/// unchanged - the history would be left empty, and the next step re-seed it.
-/// A state the function does not declare lends nothing: its read fails on its own.
+/// `FunctionAnalysis::lends_its_entry`: the read of a state of depth 1, 1 step
+/// ago, feeding through an op the state's only write and no output, every
+/// other read of it 0 steps ago. It takes its entry out of the history, which
+/// keeps it aside until its reader holds it alone, to write it in place, and
+/// puts it back when the step ends before then (`lend_state`,
+/// `225-Ownership and In-Place Writes.md`).
 fn entry_lending_reads(function: &Function) -> Vec<bool> {
     let count = function.operations.len();
     let steps_ago_constant = |pin: &InputPin<DtyInteger>| steps_ago_constant(function, pin);
@@ -910,6 +904,7 @@ fn entry_lending_reads(function: &Function) -> Vec<bool> {
         let [write] = writes[..] else {
             continue;
         };
+        // Stored as it is, nothing writes it in place: nothing to lend for.
         let written_as_read = matches!(
             &function.operations[write],
             Operation::StateWrite(write) if write.next.from == Operand::Op { op: OpIndex(index), output: 0 }
