@@ -3,15 +3,15 @@
 
 use super::kernels::{
     Kernel, ParameterField, population_birth, population_columns, rule_input_name, seed_kernel,
-    spawner_births, update_kernel,
+    update_kernel,
 };
 use super::pool::{
     DEFAULT_INITIAL_CAPACITY, PoolParts, pool_callee_graph, pool_output_table, pool_outputs,
 };
 use super::roles::column_playing;
 use super::{
-    AttributeKey, Composition, Dimension, InitReach, ParticleSystemPlan, Population, ReflectedRule,
-    RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
+    AttributeKey, Composition, Dimension, InitReach, Mode, ParticleSystemPlan, Population,
+    ReflectedRule, RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
 };
 use crate::Callee;
 use crate::connect_role_inputs;
@@ -19,22 +19,22 @@ use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
 use crate::pin::{
-    InputPin, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins, StaticPinKind,
+    InputPin, InputPinGroup, IntoOutputPin, OutputPin, OutputPinSpec, OutputPins,
     TypedAtConstruction,
 };
 use crate::table::DtnRowCount;
 use runtime::NodeId;
 use runtime::operations::prelude::*;
-use slots::prelude::{FrequencyValue, IntegerValue};
+use slots::prelude::FrequencyValue;
 use slots::{
     BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
     InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot, OutputSlotContract,
     Produces, Role, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
 };
 use std::collections::{HashMap, HashSet};
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU32, NonZeroUsize};
 use strum::IntoEnumIterator;
-use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, internal_error, unsupported_error};
 
 /// A rule placed in a system: by the UiNode placing it, with the roles whose `drive_<role>`
 /// toggle is off.
@@ -57,13 +57,15 @@ pub struct ParticlePopulation {
 /// population** has one particle per row of its `population` Table, each row's columns playing
 /// a role seeding that attribute. A **pool** has no population: its spawners give birth to
 /// particles, its kill rules kill them, in slots of buffers that grow as it needs (`pool.rs`).
-/// Its pins are its population's, if it has one, and its rules' value inputs (`rule_input`); its
+/// Its pins are its population's, if it has one (`population`), and its rules' value inputs
+/// (`rule_input`); its
 /// outputs are the particle Table, each attribute a column of its role - a fixed population's
 /// role-less columns forwarded - and, for a pool, the event of its finishing (`finished`): every
 /// spawner ended, and no particle left.
 ///
 /// It expands into a call of a callee whose step half runs the kernels over the attributes'
-/// states, as often as the rules' `min_rate` ask, and whose output half gathers the Table. In a
+/// states, as often as the rules' `min_rate` ask, and whose output half gathers the Table - for a
+/// pool, a call of a frame's callee, which calls its steps' (`pool.rs`). In a
 /// fixed population, a read-write attribute is a buffer state seeded by its own seeding kernel,
 /// called with the population's columns, so a new Table re-seeds it; one written only at birth is
 /// its seeding kernel's output, which runs again only when the population changes, or the
@@ -72,15 +74,12 @@ pub struct ParticlePopulation {
 #[data_node(no_default)]
 pub struct DtnParticleSystem {
     pub label: Option<String>,
-    /// A fixed population's Table: absent for a pool (`population`).
-    #[data_node(no_setter)]
-    pub(crate) population: Option<InputPin<TypedAtConstruction>>,
     /// The rules' value inputs, each named `rule<index>_<slot>` (`rule_input`).
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
     /// The parts of its caller's clock its call reads, each playing its role.
     clock: Vec<InputPin<TypedAtConstruction>>,
     /// How many slots a pool starts with; a fixed population has as many particles as rows.
-    pub initial_capacity: u32,
+    pub initial_capacity: NonZeroU32,
     interface: Interface,
     bound_types: BoundTypes,
     /// How often its step half runs at least, the highest `min_rate` of its rules: once a
@@ -93,13 +92,16 @@ pub struct DtnParticleSystem {
     /// By id.
     rules: Vec<ParticleRuleInstance>,
     plan: ParticleSystemPlan,
+    #[data_node(pin_group)]
     mode: SystemMode,
 }
 
 /// What a system's mode needs to build its callee.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, InputPinGroup)]
 enum SystemMode {
     Fixed {
+        /// The pin of the population's Table.
+        table: InputPin<TypedAtConstruction>,
         population: ParticlePopulation,
         /// Each role a column of the population plays, and that column's id.
         roles: Vec<(ElementRole, SlotId)>,
@@ -133,75 +135,14 @@ impl DtnParticleSystem {
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
             rule_slots(&rules)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
-        let (mode, output_table, population_input, outputs, bound_types, population) =
-            match population {
-                Some(population) => {
-                    let attributes = attribute_columns(&plan, &roles)?;
-                    let output_table =
-                        output_table(&population.table, &roles, &attributes, dimension)?;
-                    let population_input = InputSlotContract::bundle(
-                        SlotId::new("population")?,
-                        BundleContract::new(Vec::new(), true)?,
-                    )
-                    .generic();
-                    let bound_types = BoundTypes::binding(
-                        population_input.id.clone(),
-                        population.table.slot_type(),
-                    );
-                    let outputs = vec![OutputSlot::new(output_contract(
-                        &output_table,
-                        &attributes,
-                    )?)];
-                    let pin = InputPin::new_typed(
-                        "population",
-                        DataType::Slot(population.table.slot_type()),
-                    );
-                    let mode = SystemMode::Fixed {
-                        population,
-                        roles,
-                        attributes,
-                    };
-                    let input = Some(InputSlot::new(population_input));
-                    (mode, output_table, input, outputs, bound_types, Some(pin))
-                }
-                None => {
-                    if spawner_births(&plan).is_empty() {
-                        return Err(user_error!(
-                            "the particle system has neither a population nor a spawner"
-                        )
-                        .fix("add a spawner, or a Table of particles"));
-                    }
-                    let output_table = pool_output_table(&plan, dimension)?;
-                    let outputs = pool_outputs(&output_table, &plan)?;
-                    let bound_types = BoundTypes::default();
-                    (
-                        SystemMode::Pool,
-                        output_table,
-                        None,
-                        outputs,
-                        bound_types,
-                        None,
-                    )
-                }
-            };
-        let interface = Interface {
-            inputs: (population_input.into_iter())
-                .chain(rule_slots)
-                .chain([InputSlot::of_inherited_role(InheritedRole::Clock(
-                    ClockRole::FrameDelta,
-                ))])
-                .collect(),
-            outputs,
-            functions: Vec::new(),
-        };
         let min_rate = (rules.iter())
             .filter_map(|rule| rule.rule.min_rate.clone())
             .reduce(|highest, rate| match rate.0 > highest.0 {
                 true => rate,
                 false => highest,
             });
-
-        // What the call's rate reads, and the frame delta its callee reads for `dt`.
+        // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
+        // frame delta its kernels read for `dt`.
         let mut clock_roles = match min_rate {
             Some(_) => UpdateRate::min_with_default_cap(()),
             None => UpdateRate::EveryFrame,
@@ -210,6 +151,72 @@ impl DtnParticleSystem {
         if !clock_roles.contains(&ClockRole::FrameDelta) {
             clock_roles.push(ClockRole::FrameDelta);
         }
+        let (mode, output_table, population_input, outputs, bound_types, callee_roles) = match plan
+            .mode
+        {
+            Mode::Fixed => {
+                let population = population
+                    .internal_context("a fixed population's system without its population")?;
+                let attributes = attribute_columns(&plan, &roles)?;
+                let output_table = output_table(&population.table, &roles, &attributes, dimension)?;
+                let population_input = InputSlotContract::bundle(
+                    SlotId::new("population")?,
+                    BundleContract::new(Vec::new(), true)?,
+                )
+                .generic();
+                let bound_types =
+                    BoundTypes::binding(population_input.id.clone(), population.table.slot_type());
+                let outputs = vec![OutputSlot::new(output_contract(
+                    &output_table,
+                    &attributes,
+                )?)];
+                let table =
+                    InputPin::new_typed("population", DataType::Slot(population.table.slot_type()));
+                let mode = SystemMode::Fixed {
+                    table,
+                    population,
+                    roles,
+                    attributes,
+                };
+                let input = Some(InputSlot::new(population_input));
+                // Its call's rate reads the rest itself.
+                let callee_roles = vec![ClockRole::FrameDelta];
+                (
+                    mode,
+                    output_table,
+                    input,
+                    outputs,
+                    bound_types,
+                    callee_roles,
+                )
+            }
+            Mode::Pool => {
+                let output_table = pool_output_table(&plan, dimension)?;
+                let outputs = pool_outputs(&output_table, &plan)?;
+                let bound_types = BoundTypes::default();
+                // Its steps' call, in its callee, reads them all.
+                let callee_roles = clock_roles.clone();
+                (
+                    SystemMode::Pool,
+                    output_table,
+                    None,
+                    outputs,
+                    bound_types,
+                    callee_roles,
+                )
+            }
+        };
+        let interface = Interface {
+            inputs: (population_input.into_iter())
+                .chain(rule_slots)
+                .chain(
+                    (callee_roles.into_iter())
+                        .map(|role| InputSlot::of_inherited_role(InheritedRole::Clock(role))),
+                )
+                .collect(),
+            outputs,
+            functions: Vec::new(),
+        };
         let clock = (clock_roles.into_iter())
             .map(|role| {
                 let role = InheritedRole::Clock(role);
@@ -222,7 +229,6 @@ impl DtnParticleSystem {
             .collect();
         Ok(Self {
             label: None,
-            population,
             rule_inputs,
             clock,
             initial_capacity: DEFAULT_INITIAL_CAPACITY,
@@ -240,9 +246,10 @@ impl DtnParticleSystem {
 
     /// The pin of a fixed population's Table. Errs for a pool, which has none.
     pub fn population(&mut self) -> Result<&mut InputPin<TypedAtConstruction>> {
-        self.population
-            .as_mut()
-            .internal_context("a pool has no population")
+        match &mut self.mode {
+            SystemMode::Fixed { table, .. } => Ok(table),
+            SystemMode::Pool => Err(internal_error!("a pool has no population")),
+        }
     }
 
     /// The pin of the value input `slot` of the rule placed by `rule`.
@@ -289,6 +296,7 @@ impl DtnParticleSystem {
                 population,
                 roles,
                 attributes,
+                ..
             } => callee_graph(CalleeParts {
                 source: &source,
                 plan: &self.plan,
@@ -307,6 +315,7 @@ impl DtnParticleSystem {
                 bound_types: &self.bound_types,
                 rule_input_owners: &self.rule_input_owners,
                 initial_capacity: self.initial_capacity,
+                min_rate: self.min_rate.clone(),
             }),
         }
     }
@@ -315,15 +324,13 @@ impl DtnParticleSystem {
 impl TypedDataNode for DtnParticleSystem {
     type Outputs = Result<OutputPins>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPins> {
-        if self.initial_capacity == 0 {
-            return Err(internal_error!("a pool of no slot to start with"));
-        }
         let callee_graph = self.callee_graph()?;
-        let update_rate = match self.min_rate {
-            Some(min_rate) => {
+        // A pool's callee is a frame's, calling its steps at the rate.
+        let update_rate = match (&self.mode, self.min_rate) {
+            (SystemMode::Fixed { .. }, Some(min_rate)) => {
                 UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate)))
             }
-            None => UpdateRate::EveryFrame,
+            (SystemMode::Fixed { .. }, None) | (SystemMode::Pool, _) => UpdateRate::EveryFrame,
         };
         let mut call = DtnCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
@@ -332,9 +339,9 @@ impl TypedDataNode for DtnParticleSystem {
             Callee::compiling("a particle system", callee_graph),
             update_rate,
         )?;
-        if let Some(population) = &self.population {
+        if let SystemMode::Fixed { table, .. } = &self.mode {
             call.input_pin("population")?
-                .connect(population.require_producer()?)?;
+                .connect(table.require_producer()?)?;
         }
         for pin in &self.rule_inputs {
             call.input_pin(&pin.name)?
@@ -845,10 +852,10 @@ impl BufferState {
         steps_ago: i64,
     ) -> Result<OutputPin<TypedAtConstruction>> {
         Ok(match self {
-            Self::Number(spec) => read(graph, spec, steps_ago),
-            Self::Integer(spec) => read(graph, spec, steps_ago),
-            Self::Vector2(spec) => read(graph, spec, steps_ago),
-            Self::Vector4(spec) => read(graph, spec, steps_ago),
+            Self::Number(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Integer(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Vector2(spec) => spec.read(graph, steps_ago).into_output_pin(),
+            Self::Vector4(spec) => spec.read(graph, steps_ago).into_output_pin(),
         })
     }
 
@@ -858,34 +865,13 @@ impl BufferState {
         next: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
         match self {
-            Self::Number(spec) => write(graph, spec, next),
-            Self::Integer(spec) => write(graph, spec, next),
-            Self::Vector2(spec) => write(graph, spec, next),
-            Self::Vector4(spec) => write(graph, spec, next),
+            Self::Number(spec) => spec.write(graph, next.try_typed()?),
+            Self::Integer(spec) => spec.write(graph, next.try_typed()?),
+            Self::Vector2(spec) => spec.write(graph, next.try_typed()?),
+            Self::Vector4(spec) => spec.write(graph, next.try_typed()?),
         }
+        Ok(())
     }
-}
-
-fn read<T: WithDataType + StaticPinKind + 'static>(
-    graph: &mut DataGraph,
-    spec: &StateSpec<T>,
-    steps_ago: i64,
-) -> OutputPin<TypedAtConstruction> {
-    let mut read = DtnStateRead::new(spec);
-    read.steps_ago
-        .connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
-    graph.add_node(read).into_output_pin()
-}
-
-fn write<T: WithDataType + StaticPinKind + 'static>(
-    graph: &mut DataGraph,
-    spec: &StateSpec<T>,
-    next: OutputPin<TypedAtConstruction>,
-) -> Result<()> {
-    let mut write = DtnStateWrite::new(spec);
-    write.next.connect(next)?;
-    graph.add_node(write);
-    Ok(())
 }
 
 #[cfg(test)]

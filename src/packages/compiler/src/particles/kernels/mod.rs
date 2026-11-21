@@ -189,7 +189,7 @@ fn kernel_interface(
             (String::from("    dt: f32,\n"), "parameters.dt")
         }
         Purpose::Emit { .. } => (
-            String::from("    dt: f32,\n    grown_by: u32,\n"),
+            format!("    dt: f32,\n    {GROWN_BY}: u32,\n"),
             "parameters.dt",
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
@@ -896,12 +896,15 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         assert!(kernel.wgsl.contains("_init("), "{}", kernel.wgsl);
     }
 
-    /// The update kernel of a system of `rules` with no population, validated.
+    /// The update kernel of a system of `rules` over a population seeding nothing, validated.
     fn update_kernel_of(rules: Vec<RuleInstance>) -> Kernel {
         let source = SystemSource {
             dimension: Dimension::Two,
             rules,
-            populations: Vec::new(),
+            populations: vec![Population {
+                id: NodeId::new(0, 99),
+                roles: Vec::new(),
+            }],
             external_reads: Vec::new(),
         };
         let plan = plan_particle_system(&source).unwrap();

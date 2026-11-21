@@ -34,10 +34,14 @@ fn a_population_makes_the_system_fixed_and_conflicts_with_spawners_kills_and_ano
     let fade = rule(FADE);
     let fixed = system(vec![instance(1, &fade)], vec![population(9)]);
     assert_eq!(plan_particle_system(&fixed).unwrap().mode, Mode::Fixed);
-    let pool = system(vec![instance(1, &fade)], vec![]);
+    let spray = rule(SPRAY);
+    let pool = system(vec![instance(1, &spray)], vec![]);
     assert_eq!(plan_particle_system(&pool).unwrap().mode, Mode::Pool);
+    // Nothing would ever live in it.
+    let lifeless = system(vec![instance(1, &fade)], vec![]);
+    assert!(plan_particle_system(&lifeless).is_err());
 
-    let (spray, kill) = (rule(SPRAY), rule(KILL_OLD));
+    let kill = rule(KILL_OLD);
     for other in [&spray, &kill] {
         let with = system(vec![instance(1, other)], vec![population(9)]);
         assert_eq!(find_conflicts(&with).len(), 1);
@@ -99,7 +103,7 @@ fn writes_compose_as_set_then_multiply_then_add() {
     let add = rule_with(FADE, |source| source.add = vec![slot("opacity")]);
     let plan = plan_particle_system(&system(
         vec![instance(3, &add), instance(2, &multiply), instance(1, &set)],
-        vec![],
+        vec![unseeded()],
     ))
     .unwrap();
     assert_eq!(
@@ -138,9 +142,10 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
 #[test]
 fn integration_runs_only_with_a_force_or_velocity_writer() {
     let (fade, gravity) = (rule(FADE), rule(GRAVITY));
-    let still = plan_particle_system(&system(vec![instance(1, &fade)], vec![])).unwrap();
+    let still = plan_particle_system(&system(vec![instance(1, &fade)], vec![unseeded()])).unwrap();
     assert!(!still.integrate);
-    let falling = plan_particle_system(&system(vec![instance(1, &gravity)], vec![])).unwrap();
+    let falling =
+        plan_particle_system(&system(vec![instance(1, &gravity)], vec![unseeded()])).unwrap();
     assert!(falling.integrate);
     assert_eq!(falling.forces, vec![id(1)]);
 }
@@ -168,7 +173,7 @@ fn force(p: ForceIn) -> ForceOut { return ForceOut(Vec(cos(p.phase))); }
     });
     let plan = plan_particle_system(&system(
         vec![instance(1, &wander), instance(2, &wander)],
-        vec![],
+        vec![unseeded()],
     ))
     .unwrap();
     let customs = (plan.attributes.iter())
@@ -183,7 +188,7 @@ fn init() -> InitOut { return InitOut(1.0); }
     let stamp = rule_with(STAMP, |source| {
         source.attributes = vec![attribute("stamp", false)]
     });
-    let plan = plan_particle_system(&system(vec![instance(1, &stamp)], vec![])).unwrap();
+    let plan = plan_particle_system(&system(vec![instance(1, &stamp)], vec![unseeded()])).unwrap();
     assert!(
         !(plan.attributes.iter())
             .any(|attribute| matches!(attribute.key, AttributeKey::Custom(..)))
@@ -191,7 +196,7 @@ fn init() -> InitOut { return InitOut(1.0); }
     let public = rule_with(STAMP, |source| {
         source.attributes = vec![attribute("stamp", true)]
     });
-    let plan = plan_particle_system(&system(vec![instance(1, &public)], vec![])).unwrap();
+    let plan = plan_particle_system(&system(vec![instance(1, &public)], vec![unseeded()])).unwrap();
     assert!(
         (plan.attributes.iter()).any(|attribute| matches!(attribute.key, AttributeKey::Custom(..)))
     );
@@ -207,7 +212,7 @@ fn evolve() -> EvolveOut { return EvolveOut(0.5); }
     // The reader has the smaller id: only the reads and writes put it second.
     let plan = plan_particle_system(&system(
         vec![instance(1, &fade), instance(2, &set_age)],
-        vec![],
+        vec![unseeded()],
     ))
     .unwrap();
     assert_eq!(plan.evolve_order, vec![id(2), id(1)]);
@@ -226,7 +231,13 @@ struct EvolveOut { age: f32 }
 fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity); }
 ";
     let (a, b) = (rule(A), rule(B));
-    assert!(plan_particle_system(&system(vec![instance(1, &a), instance(2, &b)], vec![])).is_err());
+    assert!(
+        plan_particle_system(&system(
+            vec![instance(1, &a), instance(2, &b)],
+            vec![unseeded()]
+        ))
+        .is_err()
+    );
 }
 
 #[test]
@@ -240,7 +251,7 @@ fn constrain(p: In) -> Out { return Out(p.position); }
     let hard = rule_with(CONSTRAIN, |source| source.hard = true);
     let plan = plan_particle_system(&system(
         vec![instance(1, &hard), instance(2, &soft)],
-        vec![],
+        vec![unseeded()],
     ))
     .unwrap();
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
@@ -256,7 +267,7 @@ fn constrain(p: In) -> Out { return Out(p.position); }
     let soft = rule(CONSTRAIN);
     let plan = plan_particle_system(&system(
         vec![instance(2, &soft), instance(1, &soft)],
-        vec![],
+        vec![unseeded()],
     ))
     .unwrap();
     assert_eq!(plan.constraints, vec![id(1), id(2)]);
@@ -273,7 +284,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
     assert!(
         plan_particle_system(&system(
             vec![instance(1, &shrink), instance(2, &shrink)],
-            vec![]
+            vec![unseeded()]
         ))
         .is_ok()
     );
@@ -353,7 +364,7 @@ fn force(p: ForceIn) -> ForceOut { return ForceOut(Vec(cos(p.phase)), p.phase + 
     let wander = rule_with(WANDER, |source| {
         source.attributes = vec![attribute("phase", false)]
     });
-    let plan = plan_particle_system(&system(vec![instance(1, &wander)], vec![])).unwrap();
+    let plan = plan_particle_system(&system(vec![instance(1, &wander)], vec![unseeded()])).unwrap();
     let phase = (plan.attributes.iter())
         .find(|attribute| matches!(attribute.key, AttributeKey::Custom(..)))
         .unwrap();
@@ -370,7 +381,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * 0.5); }
     let fade = rule(SET_AND_READ);
     let mut undriven = instance(1, &fade);
     undriven.undriven = HashSet::from([ElementRole::Opacity]);
-    let plan = plan_particle_system(&system(vec![undriven], vec![])).unwrap();
+    let plan = plan_particle_system(&system(vec![undriven], vec![unseeded()])).unwrap();
     let opacity = (plan.attributes.iter())
         .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Opacity))
         .unwrap();
@@ -384,7 +395,7 @@ struct Out { velocity: Vec }
 fn evolve() -> Out { return Out(cross(Vec(), Vec())); }
 ";
     let only_3d = rule(ONLY_3D);
-    assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![])).is_err());
+    assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![unseeded()])).is_err());
 }
 
 fn rule(wgsl: &str) -> ReflectedRule {
@@ -418,6 +429,14 @@ fn population(counter: u64) -> Population {
     Population {
         id: id(counter),
         roles: vec![ElementRole::Position],
+    }
+}
+
+/// A population seeding no attribute: a fixed population for a test of what its rules do.
+fn unseeded() -> Population {
+    Population {
+        id: id(99),
+        roles: Vec::new(),
     }
 }
 

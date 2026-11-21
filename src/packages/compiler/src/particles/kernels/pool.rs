@@ -2,7 +2,8 @@
 //! kernel per spawner, and the update over the alive list, ending with the kill rules; the
 //! kernel pushing the slots a pool grew by onto its dead stack; and the gather of its output
 //! Table. A pool's counters hold `PoolCounter`'s, read back to grow it and to finish, then the
-//! next `element_id`, then each spawner's births waiting for a slot and its last births' range.
+//! next `element_id`, then each spawner's births waiting for a slot, its last births' range and
+//! whether it ended.
 
 use super::{Entry, Kernel, Purpose, compose_kernel, local_name};
 use crate::particles::{
@@ -14,6 +15,7 @@ use runtime::NodeId;
 use runtime::operations::prelude::PoolCounter;
 use slots::{ElementRole, Encoding};
 use std::collections::{BTreeMap, HashSet};
+use strum::EnumCount;
 use utils::{OptionExt, Result};
 
 /// The binding of the slots of a pool's living particles, and of their count.
@@ -31,13 +33,12 @@ pub const BIRTHS: &str = "births";
 /// The emit kernel's uniform field of the slots the pool grew by this step.
 pub const GROWN_BY: &str = "grown_by";
 
-/// Where the next `element_id` is among the counters.
-const NEXT_ELEMENT_ID: usize = 3;
+/// Where the next `element_id` is among the counters: after `PoolCounter`'s.
+const NEXT_ELEMENT_ID: usize = PoolCounter::COUNT;
 /// Where the first spawner's counters start.
-const FIRST_SPAWNER_COUNTER: usize = 4;
-/// Each spawner's: its births waiting, where its last births' slots start on the dead stack,
-/// and their first `element_id`.
-const COUNTERS_PER_SPAWNER: usize = 3;
+const FIRST_SPAWNER_COUNTER: usize = NEXT_ELEMENT_ID + 1;
+/// Each spawner's (`spawner_counters`).
+const COUNTERS_PER_SPAWNER: usize = 4;
 
 /// How many counters a pool of `spawners` spawners has.
 pub fn counters_len(spawners: usize) -> usize {
@@ -59,9 +60,11 @@ pub fn spawner_births(plan: &ParticleSystemPlan) -> Vec<&Birth> {
 
 /// The emit kernel, one invocation: each spawner in order asks for its `emit_count` and the
 /// births still waiting, given as many free slots as are left, the rest kept waiting - never
-/// dropped. Each gets its range of the dead stack and of `element_id`s, and its births, which
+/// dropped. A spawner's end is sticky: the step its `ended` first holds still emits its count,
+/// then neither stage runs again, its waiting births still born, until a restart forgets the
+/// pool. Each gets its range of the dead stack and of `element_id`s, and its births, which
 /// dispatch its spawning kernel; then the counters read back: the slots in use, the births
-/// waiting, and whether the system finished.
+/// waiting, whether the system finished, and its capacity.
 pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
     let births = spawner_births(plan);
     let called: HashSet<NodeId> = births.iter().map(|birth| birth.source.id()).collect();
@@ -112,7 +115,7 @@ pub fn pool_update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> R
 }
 
 /// The kernel pushing the slots a pool grew by onto its dead stack, one invocation per slot:
-/// the slots from `first_slot`, `added` of them, above the `dead_count` free ones.
+/// the slots from `FIRST_SLOT`, `ADDED` of them, above the `dead_count` free ones.
 pub const PUSH_SLOTS_WGSL: &str = r"
 struct Parameters { first_slot: u32, added: u32 }
 @group(0) @binding(0) var<uniform> parameters: Parameters;
@@ -125,6 +128,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     dead[dead_count + id.x] = parameters.first_slot + id.x;
 }
 ";
+/// `PUSH_SLOTS_WGSL`'s uniform fields: the first slot it pushes, and how many.
+pub const FIRST_SLOT: &str = "first_slot";
+pub const ADDED: &str = "added";
 
 /// A gather kernel's WGSL, and for each attribute it gathers, the binding of the attribute's
 /// slots and of the column it writes.
@@ -229,11 +235,29 @@ impl Entry<'_> {
         );
         for (index, birth) in spawner_births(self.plan).iter().enumerate() {
             let id = birth.source.id();
-            let [waiting_counter, first_slot, first_id] = spawner_counters(index);
-            let emitted = self.call(id, StageKind::EmitCount, &mut body)?;
+            let counters = spawner_counters(index);
             let births = births_binding(index);
+            // Called only until it ended.
+            let mut running = String::new();
+            let emitted = self.call(id, StageKind::EmitCount, &mut running)?;
+            running += &format!("    emitted{index} = {emitted};\n");
+            // Without the stage, it never ends.
+            if self.rule(id)?.rule.stage(StageKind::Ended).is_some() {
+                let ended = self.call(id, StageKind::Ended, &mut running)?;
+                running += &format!(
+                    "    if {ended} {{ {COUNTERS}[{}] = 1u; }}\n",
+                    counters.ended
+                );
+            }
+            let running = running.replace("    ", "        ");
+            // TODO(Particles) `element_id` wraps past `u32::MAX` births: a 64-bit id, or one
+            // documented to wrap, once a pool lives that long.
             body += &format!(
-                "    let wanted{index} = {emitted} + {COUNTERS}[{waiting_counter}];
+                "    var emitted{index} = 0u;
+    if {COUNTERS}[{ended}] == 0u {{
+{running}    }}
+    let waited{index} = {COUNTERS}[{waiting_counter}];
+    let wanted{index} = select(emitted{index} + waited{index}, 0xffffffffu, emitted{index} > 0xffffffffu - waited{index});
     let born{index} = min(wanted{index}, free);
     free -= born{index};
     {COUNTERS}[{waiting_counter}] = wanted{index} - born{index};
@@ -243,26 +267,25 @@ impl Entry<'_> {
     {births} = born{index};
     births_total += born{index};
     waiting += wanted{index} - born{index};
-"
+    all_ended = all_ended && {COUNTERS}[{ended}] != 0u;
+",
+                ended = counters.ended,
+                waiting_counter = counters.waiting,
+                first_slot = counters.first_slot,
+                first_id = counters.first_id,
             );
-            match self.rule(id)?.rule.stage(StageKind::Ended) {
-                Some(_) => {
-                    let ended = self.call(id, StageKind::Ended, &mut body)?;
-                    body += &format!("    all_ended = all_ended && {ended};\n");
-                }
-                // It never ends.
-                None => body += "    all_ended = false;\n",
-            }
         }
         body += &format!(
             "    {DEAD_COUNT} = free;
     {COUNTERS}[{}] = {ALIVE_COUNT} + births_total;
     {COUNTERS}[{}] = waiting;
     {COUNTERS}[{}] = select(0u, 1u, all_ended && {ALIVE_COUNT} == 0u && births_total == 0u && waiting == 0u);
+    {COUNTERS}[{}] = arrayLength(&{DEAD});
 ",
             PoolCounter::InUse.index(),
             PoolCounter::Waiting.index(),
             PoolCounter::Finished.index(),
+            PoolCounter::Capacity.index(),
         );
         Ok(format!(
             "@compute @workgroup_size(1)\nfn main() {{\n{body}}}\n"
@@ -272,12 +295,17 @@ impl Entry<'_> {
     fn spawn_wgsl(&self, index: usize) -> Result<String> {
         let birth = birth_of_spawner(self.plan, index)?;
         let spawner = birth.source.id();
-        let [_, first_slot, first_id] = spawner_counters(index);
-        let mut body = format!("    let slot = {DEAD}[{COUNTERS}[{first_slot}] + index];\n");
+        let counters = spawner_counters(index);
+        let mut body = format!(
+            "    let slot = {DEAD}[{COUNTERS}[{}] + index];\n",
+            counters.first_slot
+        );
         for attribute in &self.plan.attributes {
             let local = local_name(&attribute.key, self.rules)?;
             let value = match &attribute.key {
-                AttributeKey::Role(ElementRole::Id) => format!("{COUNTERS}[{first_id}] + index"),
+                AttributeKey::Role(ElementRole::Id) => {
+                    format!("{COUNTERS}[{}] + index", counters.first_id)
+                }
                 AttributeKey::Role(_) | AttributeKey::Custom(..) => self.default_wgsl(attribute)?,
             };
             body += &format!("    var {local} = {value};\n");
@@ -338,11 +366,27 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
     }
 }
 
-/// Where the counters of the spawner at `index` are: its births waiting, where its births'
-/// slots start on the dead stack, and their first `element_id`.
-fn spawner_counters(index: usize) -> [usize; 3] {
+/// Where the counters of a spawner are, each an index among the pool's counters.
+struct SpawnerCounters {
+    /// Its births waiting for a free slot.
+    waiting: usize,
+    /// Where its last births' slots start on the dead stack.
+    first_slot: usize,
+    /// Its last births' first `element_id`.
+    first_id: usize,
+    /// Not 0 once it ended.
+    ended: usize,
+}
+
+/// Where the counters of the spawner at `index` are.
+fn spawner_counters(index: usize) -> SpawnerCounters {
     let first = FIRST_SPAWNER_COUNTER + COUNTERS_PER_SPAWNER * index;
-    [first, first + 1, first + 2]
+    SpawnerCounters {
+        waiting: first,
+        first_slot: first + 1,
+        first_id: first + 2,
+        ended: first + 3,
+    }
 }
 
 /// What the Init rules reaching `birth` write, without what its spawner writes in `spawn`,

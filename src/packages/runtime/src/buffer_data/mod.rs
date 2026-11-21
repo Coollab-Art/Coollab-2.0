@@ -399,6 +399,30 @@ impl BufferData {
         BufferData::from_gpu_counted(self.key, buffer, size_in_bytes, self.encoding, count)
     }
 
+    /// Itself with no count of the GPU's, its length its capacity: what a pass
+    /// writing it through a count it also writes holds it as, so the count it
+    /// was counted by - often the one the pass writes - has no second holder,
+    /// and is written in place.
+    pub(crate) fn uncounted(self) -> BufferData {
+        match self.content {
+            BufferContent::Gpu {
+                buffer,
+                size_in_bytes,
+                capacity,
+                counted_on_gpu: Some(_),
+            } => BufferData {
+                content: BufferContent::Gpu {
+                    buffer,
+                    size_in_bytes,
+                    capacity,
+                    counted_on_gpu: None,
+                },
+                ..self
+            },
+            BufferContent::Cpu(_) | BufferContent::Text(_) | BufferContent::Gpu { .. } => self,
+        }
+    }
+
     /// Itself as a buffer of `key` whose storage holds at least `capacity`
     /// elements: itself when it already does, otherwise its elements copied
     /// into a bigger buffer on the GPU, zeros after them - counted by its

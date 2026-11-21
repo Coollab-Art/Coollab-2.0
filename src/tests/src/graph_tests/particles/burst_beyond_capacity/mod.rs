@@ -19,6 +19,7 @@ use runtime::operations::prelude::Comparison;
 use slots::prelude::*;
 use slots::{ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
@@ -41,7 +42,7 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ],
             None,
         )?;
-        system.initial_capacity = 4;
+        system.initial_capacity = NonZeroU32::new(4).expect("4 is not 0");
         for (slot, value) in [
             ("count", Value::Integer(IntegerValue(20))),
             (

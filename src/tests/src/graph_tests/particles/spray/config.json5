@@ -5,12 +5,12 @@
     clock: { frames: [0, 1, 60] },
     // Each step grows the attributes' buffers, gives birth into them and
     // updates them in place, each pass handed the buffer the one before
-    // wrote. The two copies are the update's next alive list, a zeroed
-    // buffer the store keeps, and the alive count the births read before
-    // they append to it.
+    // wrote, the update appending the survivors to a fresh alive list. The
+    // one copy is the alive count the births append to: the particle Table
+    // of the frame before, its columns counted by it, still holds it.
     counters: {
-      "1": { BufferCopies: 2 },
-      "60": { BufferCopies: 2 },
+      "1": { BufferCopies: 1 },
+      "60": { BufferCopies: 1 },
     },
   },
 ]

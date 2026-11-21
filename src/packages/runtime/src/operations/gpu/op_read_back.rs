@@ -20,7 +20,9 @@ pub struct OpReadBack {
     /// Each a buffer or a count.
     pub data: Vec<UntypedInputPin>,
     /// What a `Live` pull shows for each input before the first readback is
-    /// done: an empty buffer, or a count of 0.
+    /// done: an empty buffer, or a count of 0. For a buffer no readback
+    /// brings back empty, the empty one is how its reader tells "nothing
+    /// read back yet" (`OpPoolSnapshot`'s counters).
     pub placeholders_while_pending: Vec<ReadbackPlaceholder>,
 }
 

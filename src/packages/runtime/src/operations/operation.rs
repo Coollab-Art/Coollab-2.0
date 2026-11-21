@@ -52,6 +52,7 @@ pub enum Operation {
     UninitializedImage(OpUninitializedImage),
     ZeroedBuffer(OpZeroedBuffer),
     GrowBuffer(OpGrowBuffer),
+    UninitializedBuffer(OpUninitializedBuffer),
     LoadFile(OpLoadFile),
     EmbeddedFile(OpEmbeddedFile),
     DecodeImage(OpDecodeImage),
@@ -127,6 +128,7 @@ macro_rules! for_each_operation {
             Operation::UninitializedImage($op) => $body,
             Operation::ZeroedBuffer($op) => $body,
             Operation::GrowBuffer($op) => $body,
+            Operation::UninitializedBuffer($op) => $body,
             Operation::LoadFile($op) => $body,
             Operation::EmbeddedFile($op) => $body,
             Operation::DecodeImage($op) => $body,
@@ -209,6 +211,7 @@ impl Operation {
             Operation::UninitializedImage(op) => RunsAs::Inline(op),
             Operation::ZeroedBuffer(op) => RunsAs::Inline(op),
             Operation::GrowBuffer(op) => RunsAs::Inline(op),
+            Operation::UninitializedBuffer(op) => RunsAs::Inline(op),
             Operation::EmbeddedFile(op) => RunsAs::Inline(op),
             Operation::VertexBuffer(op) => RunsAs::Inline(op),
             Operation::IndexBuffer(op) => RunsAs::Inline(op),
@@ -301,6 +304,7 @@ impl Operation {
             | Operation::UninitializedImage(_)
             | Operation::ZeroedBuffer(_)
             | Operation::GrowBuffer(_)
+            | Operation::UninitializedBuffer(_)
             | Operation::DecodeImage(_)
             | Operation::VertexBuffer(_)
             | Operation::IndexBuffer(_)

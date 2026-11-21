@@ -215,8 +215,21 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
     conflicts
 }
 
-/// A conflict left is an internal error: the editor resolves every one before compiling.
+/// A conflict left is an internal error: the editor resolves every one before compiling. A user
+/// error on a rule that does not work in the system's dimension, and on a pool with no spawner,
+/// in which nothing would ever live.
 pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan> {
+    let mode = match source.populations.is_empty() {
+        true => Mode::Pool,
+        false => Mode::Fixed,
+    };
+    if mode == Mode::Pool && !(source.rules.iter()).any(|rule| defines(rule, StageKind::EmitCount))
+    {
+        return Err(
+            user_error!("the particle system has neither a population nor a spawner")
+                .fix("add a spawner, or a Table of particles"),
+        );
+    }
     for rule in &source.rules {
         if !rule.rule.dimensions.contains(&source.dimension) {
             return Err(
@@ -272,10 +285,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     };
     let evolving = rules_defining(source, StageKind::Evolve);
     Ok(ParticleSystemPlan {
-        mode: match source.populations.is_empty() {
-            true => Mode::Pool,
-            false => Mode::Fixed,
-        },
+        mode,
         births,
         force_compositions: finish(update_compositions(source, StageKind::Force)),
         forces,

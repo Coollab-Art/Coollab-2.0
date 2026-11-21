@@ -1,6 +1,6 @@
-use crate::data_graph::{DataNode, DynOutputNode, TypedDataNode};
+use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{IntoIrNode, IrGraph, IrNode};
-use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
+use crate::pin::{InputPin, OutputPinSpec, OutputPins, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::Encoding;
@@ -8,8 +8,10 @@ use utils::Result;
 
 /// A column on the GPU whose storage holds at least `capacity` elements: the
 /// one wired in when it already does, otherwise its elements in a bigger
-/// one, zeros after them (`OpGrowBuffer`). What a pool does to each of its
-/// columns every step it might grow.
+/// one, zeros after them (`OpGrowBuffer`) - its output `output` - then how
+/// many elements the one wired in had storage for (`previous_capacity`) and
+/// how many it grew by (`grown_by`), `Integer`s. What a pool does to each of
+/// its columns every step it might grow, its capacity read off them.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnGrowBuffer {
@@ -32,19 +34,18 @@ impl DtnGrowBuffer {
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
+    // In `OpGrowBuffer`'s output order.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("output", self.data_type())]
-    }
-}
-
-impl DynOutputNode for DtnGrowBuffer {
-    fn data_type(&self) -> DataType {
-        self.buffer.data_type()
+        vec![
+            OutputPinSpec::new("output", self.buffer.data_type()),
+            OutputPinSpec::new("previous_capacity", DataType::INTEGER),
+            OutputPinSpec::new("grown_by", DataType::INTEGER),
+        ]
     }
 }
 
 impl TypedDataNode for DtnGrowBuffer {
-    type Outputs = OutputPin<TypedAtConstruction>;
+    type Outputs = OutputPins;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         graph.add_atomic(self)
     }

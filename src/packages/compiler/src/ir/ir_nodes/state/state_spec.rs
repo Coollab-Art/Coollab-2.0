@@ -1,8 +1,10 @@
 use crate::Callee;
-use crate::data_graph::ErasedDataNode;
-use crate::pin::{InputPin, OutputPin, TypedAtConstruction};
+use crate::data_graph::{DataGraph, ErasedDataNode};
+use crate::ir::{DtnConstant, DtnStateRead, DtnStateWrite};
+use crate::pin::{InputPin, OutputPin, StaticPinKind, TypedAtConstruction};
 use derivative::Derivative;
 use runtime::operations::prelude::*;
+use slots::prelude::IntegerValue;
 use std::marker::PhantomData;
 use std::num::NonZeroUsize;
 
@@ -83,6 +85,23 @@ impl<T: WithDataType> StateSpec<T> {
             history_depth: self.history_depth,
             seed: self.seed,
         }
+    }
+}
+
+impl<T: WithDataType + StaticPinKind + 'static> StateSpec<T> {
+    /// Adds to `graph` a read of the state, `steps_ago` a constant.
+    pub fn read(&self, graph: &mut DataGraph, steps_ago: i64) -> OutputPin<T> {
+        let mut read = DtnStateRead::new(self);
+        read.steps_ago
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(steps_ago))));
+        graph.add_node(read)
+    }
+
+    /// Adds to `graph` the write of `next` into the state.
+    pub fn write(&self, graph: &mut DataGraph, next: OutputPin<T>) {
+        let mut write = DtnStateWrite::new(self);
+        write.next.connect(next);
+        graph.add_node(write);
     }
 }
 

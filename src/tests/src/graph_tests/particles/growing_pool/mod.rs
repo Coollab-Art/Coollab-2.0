@@ -16,6 +16,7 @@ use runtime::NodeId;
 use slots::SlotId;
 use slots::prelude::*;
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 
 pub fn test_from_eight_slots() -> Result<Box<dyn ErasedDataNode>> {
     spray(8)
@@ -39,7 +40,7 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
             ],
             None,
         )?;
-        system.initial_capacity = initial_capacity;
+        system.initial_capacity = NonZeroU32::new(initial_capacity).expect("a pool holds a slot");
         for (rule, slot, value) in [
             (1, "count", Value::Integer(IntegerValue(6))),
             (

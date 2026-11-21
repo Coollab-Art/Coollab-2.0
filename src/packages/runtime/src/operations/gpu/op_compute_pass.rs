@@ -144,10 +144,16 @@ impl OpComputePass {
                     ..
                 } => {
                     let key = ctx.output_key(written.len());
-                    let buffer = ctx
+                    let mut buffer = ctx
                         .take(buffer)?
                         .into_writable(key, *element, &mut ctx.frame_context())
                         .with_context(|| binding.binding_doing())?;
+                    // Its count from here is the one it is counted by; the
+                    // one it held would be a second holder of it, forcing
+                    // its copy when the pass writes it, bound after it.
+                    if counted_by.is_some() {
+                        buffer = buffer.uncounted();
+                    }
                     let (bound_buffer, size_in_bytes) =
                         buffer.to_gpu_buffer(*element, &mut ctx.frame_context())?;
                     written.push(Written::Buffer(binding.location, buffer, *counted_by));
