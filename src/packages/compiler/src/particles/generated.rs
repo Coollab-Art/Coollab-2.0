@@ -6,65 +6,52 @@ use super::{Dimension, StageKind};
 use runtime::NodeId;
 use slots::prelude::{ColorValue, Value};
 use slots::{BoolWidth, Encoding, InputSlot, NormalizedWidth};
-use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
+use utils::{
+    OptionExt, Result, ResultExt, internal_error, stable_hash, unsupported_error, user_error,
+};
 
-/// The functions every rule may call besides its inputs': `dt()`, the duration of the step in
-/// seconds, and the [`RANDOM_FUNCTIONS`].
-pub(super) const BUILT_IN_FUNCTIONS: [&str; 6] = [
-    "dt",
-    "random",
-    "random_in_disk",
-    "random_in_ball",
-    "random_direction",
-    "random_in_box",
-];
+//// The built-in every random draw of rule code goes through, itself or through another built-in
+/// or a helper: a stage calling it draws from its random stream.
+pub(super) const RANDOM: &str = "random";
 
-/// The built-in functions drawing from a stage's random stream, each call the stream's next
-/// number: `random()`, in [0, 1); `random_in_disk()` and `random_in_ball()`, two names of one
-/// point drawn uniformly inside the unit circle in 2D, the unit sphere in 3D, so a rule reads
-/// right in the dimension its author thinks in; `random_direction()`, a point drawn uniformly on
-/// it; `random_in_box()`, a point drawn uniformly inside the unit square in 2D, the unit cube in
-/// 3D, centred on the origin. Each stage's stream is its own, seeded from its particle's
-/// `element_id`, its rule instance, the stage and the step index (`random_seed_wgsl`).
-pub(super) const RANDOM_FUNCTIONS: [&str; 5] = [
-    "random",
-    "random_in_disk",
-    "random_in_ball",
-    "random_direction",
-    "random_in_box",
-];
-
-/// The built-in functions as reflection compiles a rule with them: a kernel declares them in its
-/// prelude instead (`built_in_functions_wgsl`).
-pub(super) const BUILT_IN_FUNCTIONS_WGSL: &str = r"fn dt() -> f32 { return 0.0; }
-fn random() -> f32 { return 0.0; }
-fn random_in_disk() -> Vec { return Vec(); }
-fn random_in_ball() -> Vec { return Vec(); }
-fn random_direction() -> Vec { return Vec(); }
-fn random_in_box() -> Vec { return Vec(); }
-";
-
-/// The built-in functions as a kernel's prelude declares them in `dimension`: `dt()` reads
-/// `dt_wgsl`, an expression of the step's duration; the random ones draw from `random_state`, a
-/// per-invocation stream the entry point seeds before calling a stage drawing from it
-/// (`random_seed_wgsl`) - integer arithmetic (a PCG) turned into a float by a product by a power
-/// of two, so `random()` draws alike on every GPU. A kernel whose stages call none of them keeps
-/// none: the composed shader is compacted.
+/// The built-in functions every rule may call besides its inputs', as a kernel's prelude declares
+/// them in `dimension`, `dt_wgsl` being an expression of the step's duration - and as reflection
+/// compiles a rule with them, `dt_wgsl` then `0.0`: a rule naming a function of its own like a
+/// built-in or one of their helpers is refused where it wrote it, and the stages drawing random
+/// numbers are found through the very functions a kernel calls.
+/// - `dt()`: the duration of the step, in seconds.
+/// - `random()`: the next number of the stage's random stream, in [0, 1): integer arithmetic (a
+///   PCG) turned into a float by a product by a power of two, so it draws alike on every GPU. The
+///   stream is `random_state`, one per invocation, which the entry point seeds before it calls a
+///   stage drawing from it (`random_seed_wgsl`).
+/// - Drawing from it: `random_in_ball()`, a point uniformly inside the unit disk in 2D (a 2D
+///   ball), the unit ball in 3D; `random_direction()`, a point uniformly on its edge;
+///   `random_in_box()`, a point uniformly inside the square from -1 to 1 in 2D, the cube in 3D;
+///   `random_in_cone(direction, spread)`, the unit vector `direction` scattered by about `spread`,
+///   from 0 (along it) to 1 (over the whole half-circle facing it, the half-sphere in 3D);
+///   `count_at_rate(rate)`, `rate` times the step's duration, rounded up or down at random: `rate`
+///   per second on average, whatever the frame rate.
+/// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
+///
+/// A kernel whose stages call none of them keeps none: the composed shader is compacted.
 pub(super) fn built_in_functions_wgsl(dt_wgsl: &str, dimension: Dimension) -> String {
-    let points = match dimension {
+    let in_dimension = match dimension {
         Dimension::Two => {
             r"fn random_direction() -> Vec {
     let angle = 6.2831855 * random();
     return Vec(cos(angle), sin(angle));
 }
-fn random_in_disk() -> Vec {
+fn random_in_ball() -> Vec {
     let distance = sqrt(random());
     return distance * random_direction();
 }
 fn random_in_box() -> Vec {
     let x = random();
     let y = random();
-    return Vec(x, y) - 0.5;
+    return 2.0 * Vec(x, y) - 1.0;
+}
+fn perpendicular(v: Vec) -> Vec {
+    return Vec(-v.y, v.x);
 }
 "
         }
@@ -75,7 +62,7 @@ fn random_in_box() -> Vec {
     let radius = sqrt(max(0.0, 1.0 - z * z));
     return Vec(radius * cos(angle), radius * sin(angle), z);
 }
-fn random_in_disk() -> Vec {
+fn random_in_ball() -> Vec {
     let distance = pow(random(), 1.0 / 3.0);
     return distance * random_direction();
 }
@@ -83,7 +70,10 @@ fn random_in_box() -> Vec {
     let x = random();
     let y = random();
     let z = random();
-    return Vec(x, y, z) - 0.5;
+    return 2.0 * Vec(x, y, z) - 1.0;
+}
+fn perpendicular(v: Vec) -> Vec {
+    return Vec(-v.y, v.x, 0.0);
 }
 "
         }
@@ -91,44 +81,82 @@ fn random_in_box() -> Vec {
     format!(
         r"fn dt() -> f32 {{ return {dt_wgsl}; }}
 var<private> random_state: u32;
-fn random_hash(value: u32) -> u32 {{
-    let state = value * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return (word >> 22u) ^ word;
+// pcg4d (Jarzynski and Olano, Hash Functions for GPU Rendering, 2020): every input moves every
+// bit of the stream's first state.
+fn random_mix(element_id: u32, stream: u32, step: u32, placement: u32) -> u32 {{
+    var mixed = vec4<u32>(element_id, stream, step, placement) * 1664525u + 1013904223u;
+    mixed.x += mixed.y * mixed.w;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    mixed.w += mixed.y * mixed.z;
+    mixed ^= mixed >> vec4<u32>(16u);
+    mixed.x += mixed.y * mixed.w;
+    mixed.y += mixed.z * mixed.x;
+    mixed.z += mixed.x * mixed.y;
+    mixed.w += mixed.y * mixed.z;
+    return mixed.x ^ mixed.y ^ mixed.z ^ mixed.w;
 }}
-fn random_seed(element_id: u32, stream: u32, step: u32) -> u32 {{
-    return random_hash(element_id ^ random_hash(stream ^ random_hash(step)));
-}}
-fn random() -> f32 {{
+fn {RANDOM}() -> f32 {{
     random_state = random_state * 747796405u + 2891336453u;
     let state = random_state;
     let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
     return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
 }}
-{points}fn random_in_ball() -> Vec {{ return random_in_disk(); }}
+{in_dimension}fn random_in_cone(direction: Vec, spread: f32) -> Vec {{
+    let scattered = direction + spread * random_in_ball();
+    return select(direction, normalize(scattered), length(scattered) > 1e-6);
+}}
+fn count_at_rate(rate: f32) -> u32 {{
+    return u32(floor(max(rate, 0.0) * dt() + random()));
+}}
 "
     )
 }
 
+/// The names the built-in functions declare in `dimension`, their helpers' and globals' included,
+/// read off them: what no input of a rule may be named.
+pub(super) fn built_in_names(dimension: Dimension) -> Result<Vec<String>> {
+    let wgsl = format!(
+        "{}{}",
+        built_in_functions_wgsl("0.0", dimension),
+        dimension.aliases_wgsl()
+    );
+    let module = naga::front::wgsl::parse_str(&wgsl)
+        .map_err(|error| internal_error!("the built-in functions do not compile: {error}"))?;
+    let functions = (module.functions.iter()).filter_map(|(_, function)| function.name.clone());
+    let globals = (module.global_variables.iter()).filter_map(|(_, global)| global.name.clone());
+    Ok(functions.chain(globals).collect())
+}
+
 /// The statement an entry point runs before it calls the stage `stage` of the rule placed by
-/// `rule`, when the stage draws from its random stream: the stream seeded from
-/// `element_id_wgsl` and `step_wgsl`, expressions of the particle's `element_id` and of the step
-/// index.
-pub(super) fn random_seed_wgsl(
-    rule: NodeId,
-    stage: StageKind,
-    element_id_wgsl: &str,
-    step_wgsl: &str,
-) -> String {
+/// `rule`, when the stage draws from its random stream: the stream seeded from `seed`'s
+/// expressions.
+pub(super) fn random_seed_wgsl(rule: NodeId, stage: StageKind, seed: &RandomSeed) -> String {
     format!(
-        "    random_state = random_seed({element_id_wgsl}, {}u, {step_wgsl});\n",
-        random_stream(rule, stage)
+        "    random_state = random_mix({}, {}u, {}, {});\n",
+        seed.element_id,
+        random_stream(rule, stage),
+        seed.step,
+        seed.placement
     )
+}
+
+/// What seeds a stage's random stream besides its rule and the stage, each a WGSL expression: its
+/// particle's `element_id`, the step index, and the placement of the particle scene (`placement`:
+/// two placements of one scene compile into one function, which tells them apart by this value
+/// only).
+pub(super) struct RandomSeed {
+    pub element_id: String,
+    pub step: String,
+    pub placement: String,
 }
 
 /// What tells the random stream of the stage `stage` of the rule placed by `rule` apart from
 /// every other stage's, so two instances of one rule, and two stages of one, draw apart. Stable
 /// across runs and versions: an export draws as the last one did.
+// TODO(Particles) a pack (7c) inlining one scene twice into a system places its rules twice under
+// the same UiNode ids, which would draw from the same streams (and clash as rules): 7c must
+// namespace a rule's id by the pack's placement before it reaches here.
 fn random_stream(rule: NodeId, stage: StageKind) -> u32 {
     let hash = stable_hash(&format!("{rule}/{}", stage.function_name()));
     #[expect(
@@ -153,22 +181,23 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     Ok(wgsl)
 }
 
-/// One function per value input, reading its field of a kernel's `parameters` uniform: the
-/// field's name, and the input's WGSL type. A Bool is stored as a `u32`, which a uniform can hold.
+/// One function per value input, reading its field of a kernel's `parameters` uniform, which
+/// `field_name` names - or returning its default, for an input no stage the kernel calls reads,
+/// which has no field. A Bool is stored as a `u32`, which a uniform can hold.
 pub(super) fn slot_parameter_functions_wgsl(
     inputs: &[&InputSlot],
-    field_name: impl Fn(&InputSlot) -> String,
+    field_name: impl Fn(&InputSlot) -> Option<String>,
 ) -> Result<String> {
     let mut wgsl = String::new();
     for input in inputs {
         let id = &input.contract.id;
         let default = (input.default.as_ref())
             .with_internal_context(|| format!("the input `{id}` has no default"))?;
-        let (ty, _) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
-        let field = field_name(input);
-        let read = match ty {
-            "bool" => format!("parameters.{field} != 0u"),
-            _ => format!("parameters.{field}"),
+        let (ty, literal) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+        let read = match (field_name(input), ty) {
+            (None, _) => literal,
+            (Some(field), "bool") => format!("parameters.{field} != 0u"),
+            (Some(field), _) => format!("parameters.{field}"),
         };
         wgsl += &format!("fn {id}() -> {ty} {{ return {read}; }}\n");
     }

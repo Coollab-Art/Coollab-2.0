@@ -2,7 +2,7 @@
 //! Table out.
 
 use super::kernels::{
-    Kernel, ParameterField, STEP, population_birth, population_columns, rule_input_name,
+    Kernel, PLACEMENT, ParameterField, STEP, population_birth, population_columns, rule_input_name,
     seed_kernel, update_kernel,
 };
 use super::pool::{
@@ -16,6 +16,7 @@ use super::{
     plan_particle_system,
 };
 use crate::Callee;
+use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
@@ -24,15 +25,14 @@ use crate::pin::{
     TypedAtConstruction,
 };
 use crate::table::DtnRowCount;
-use crate::{RoleProducers, connect_role_inputs};
 use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
 use slots::{
     Accepts, BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
-    FloatWidth, InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot,
-    OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit, TypeKind,
-    WireReading,
+    FloatWidth, InheritedRole, InputSlot, InputSlotContract, IntWidth, Interface, Member,
+    OutputSlot, OutputSlotContract, Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit,
+    TypeKind, WireReading,
 };
 use std::collections::{HashMap, HashSet};
 use std::num::{NonZeroU32, NonZeroUsize};
@@ -106,8 +106,9 @@ pub struct DtnParticleSystem {
     pub label: Option<String>,
     /// The rules' value inputs, each named `rule<index>_<slot>` (`rule_input`).
     rule_inputs: Vec<InputPin<TypedAtConstruction>>,
-    /// The parts of its caller's clock its call reads, each playing its role.
-    clock: Vec<InputPin<TypedAtConstruction>>,
+    /// The parts of its caller's clock its call reads, and the placement its kernels seed their
+    /// random streams with, each playing its role.
+    role_pins: Vec<InputPin<TypedAtConstruction>>,
     /// How often its step half runs at least, with `MinRateFrom::Input` (`min_rate_input`), its
     /// rules' `min_rate` a floor under it.
     #[data_node(no_setter)]
@@ -231,22 +232,22 @@ impl DtnParticleSystem {
         let min_rate = highest_min_rate(rules.iter().map(|rule| rule.rule.as_ref()));
         // What the rate reads - the call's for a fixed population, its steps' for a pool - and the
         // frame delta its kernels read for `dt`.
-        let mut clock_roles = match (min_rate_from, &min_rate) {
+        let mut inherited_roles: Vec<InheritedRole> = match (min_rate_from, &min_rate) {
             (MinRateFrom::Input, _) | (MinRateFrom::Rules, Some(_)) => {
                 UpdateRate::min_with_default_cap(())
             }
             (MinRateFrom::Rules, None) => UpdateRate::EveryFrame,
         }
-        .clock_roles();
-        if !clock_roles.contains(&ClockRole::FrameDelta) {
-            clock_roles.push(ClockRole::FrameDelta);
+        .clock_roles()
+        .into_iter()
+        .map(InheritedRole::Clock)
+        .collect();
+        let frame_delta = InheritedRole::Clock(ClockRole::FrameDelta);
+        if !inherited_roles.contains(&frame_delta) {
+            inherited_roles.push(frame_delta);
         }
-        // What the kernels seed their random streams with.
-        let step_roles = match rules.iter().any(|rule| rule.rule.draws_random()) {
-            true => vec![ClockRole::StepIndex],
-            false => Vec::new(),
-        };
-        clock_roles.extend(step_roles.iter().copied());
+        let random_roles = random_seed_roles(&rules);
+        inherited_roles.extend(random_roles.iter().cloned());
         let (mode, output_table, population_input, outputs, bound_types, callee_roles) = match plan
             .mode
         {
@@ -276,9 +277,9 @@ impl DtnParticleSystem {
                 };
                 let input = Some(InputSlot::new(population_input));
                 // Its call's rate reads the rest itself.
-                let callee_roles = [ClockRole::FrameDelta]
+                let callee_roles = [InheritedRole::Clock(ClockRole::FrameDelta)]
                     .into_iter()
-                    .chain(step_roles)
+                    .chain(random_roles)
                     .collect();
                 (
                     mode,
@@ -294,7 +295,7 @@ impl DtnParticleSystem {
                 let outputs = pool_outputs(&output_table, &plan)?;
                 let bound_types = BoundTypes::default();
                 // Its steps' call, in its callee, reads them all.
-                let callee_roles = clock_roles.clone();
+                let callee_roles = inherited_roles.clone();
                 (
                     SystemMode::Pool,
                     output_table,
@@ -318,19 +319,15 @@ impl DtnParticleSystem {
             inputs: (population_input.into_iter())
                 .chain(rule_slots)
                 .chain(rate_input)
-                .chain(
-                    (callee_roles.into_iter())
-                        .map(|role| InputSlot::of_inherited_role(InheritedRole::Clock(role))),
-                )
+                .chain(callee_roles.into_iter().map(InputSlot::of_inherited_role))
                 .collect(),
             outputs,
             functions: Vec::new(),
         };
-        let clock = (clock_roles.into_iter())
+        let role_pins = (inherited_roles.into_iter())
             .map(|role| {
-                let role = InheritedRole::Clock(role);
                 InputPin::new_typed(
-                    format!("clock_{}", role.slot_id()),
+                    format!("role_{}", role.slot_id()),
                     DataType::Slot(role.slot_type()),
                 )
                 .with_role(Role::Inherited(role))
@@ -343,7 +340,7 @@ impl DtnParticleSystem {
         Ok(Self {
             label: None,
             rule_inputs,
-            clock,
+            role_pins,
             min_rate_input,
             initial_capacity: DEFAULT_INITIAL_CAPACITY,
             interface,
@@ -503,9 +500,9 @@ impl TypedDataNode for DtnParticleSystem {
             call.input_pin(MIN_RATE)?
                 .connect(input.require_producer()?)?;
         }
-        let clock = self.clock;
+        let role_pins = self.role_pins;
         connect_role_inputs(&mut call, |role| {
-            (clock.iter())
+            (role_pins.iter())
                 .find(|pin| pin.plays(role))
                 .and_then(|pin| pin.producer())
         })?;
@@ -566,16 +563,50 @@ fn system_source<'a>(
     }
 }
 
-/// Whether `pass` takes the `parameters` uniform's field `name` - the step's duration, `dt`, or
-/// its index, [`STEP`]: the composed kernel drops the uniform where no stage reads it.
+/// Whether `pass` takes the `parameters` uniform's field `name` - the step's duration, `dt`: the
+/// composed kernel drops the uniform where no stage reads it.
 pub(super) fn takes_field(pass: &DtnAllInOneComputePass, name: &str) -> bool {
     (pass.input_pins().iter()).any(|pin| pin.name() == name)
 }
 
-/// The step index, for a kernel whose rules draw random numbers: an Integer, what the
-/// `parameters` uniform's [`STEP`] field takes.
-pub(super) fn step_index(roles: &RoleProducers) -> Option<OutputPin<TypedAtConstruction>> {
-    roles.producer_of(&InheritedRole::Clock(ClockRole::StepIndex))
+/// What the kernels of a system of `rules` seed their random streams with, when one of them draws
+/// random numbers: the step index and the placement.
+pub(super) fn random_seed_roles(rules: &[ParticleRuleInstance]) -> Vec<InheritedRole> {
+    match rules.iter().any(|rule| rule.rule.draws_random()) {
+        true => vec![
+            InheritedRole::Clock(ClockRole::StepIndex),
+            InheritedRole::Placement,
+        ],
+        false => Vec::new(),
+    }
+}
+
+/// Connects each `parameters` field `pass` seeds random streams with - [`STEP`] and
+/// [`PLACEMENT`] - to what `producer_of` gives for the role it plays, which decides how the
+/// value narrows to the field's `u32` (`Narrowing::for_role`): a step index wraps, a placement
+/// folds.
+pub(super) fn connect_random_seeds(
+    pass: &mut DtnAllInOneComputePass,
+    producer_of: impl Fn(&InheritedRole) -> Option<OutputPin<TypedAtConstruction>>,
+) -> Result<()> {
+    for (field, role) in [
+        (STEP, InheritedRole::Clock(ClockRole::StepIndex)),
+        (PLACEMENT, InheritedRole::Placement),
+    ] {
+        if !takes_field(pass, field) {
+            continue;
+        }
+        let producer = producer_of(&role).with_internal_context(|| {
+            format!("a particle kernel reads the {role} it is not given")
+        })?;
+        pass.declare_uniform_field(
+            field,
+            Encoding::Integer(IntWidth::U32),
+            Some(Role::Inherited(role)),
+        )?;
+        pass.input_pin(field)?.connect(producer)?;
+    }
+    Ok(())
 }
 
 /// Where a fixed population's kept attribute's column comes from.
@@ -798,6 +829,11 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     for (role, producer) in &column_producers {
         seed_arguments.push((format!("column_{}", role.slot_id()), producer.clone()));
     }
+    // A seeding kernel drawing random numbers seeds their streams with the placement too: a
+    // seed argument, so another placement seeds the population again.
+    if let Some(placement) = roles.producer_of(&InheritedRole::Placement) {
+        seed_arguments.push((PLACEMENT.to_owned(), placement));
+    }
     let init_parameters: Vec<&ParameterField> = (seed_kernels.iter())
         .flat_map(|(_, _, kernel)| &kernel.parameters)
         .collect();
@@ -867,12 +903,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                 pass.input_pin("dt")?
                     .connect(seconds(&mut graph, frame_delta)?)?;
             }
-            if takes_field(&pass, STEP) {
-                pass.input_pin(STEP)?.connect(
-                    step_index(&roles)
-                        .internal_context("a particle system's callee reads its step index")?,
-                )?;
-            }
+            connect_random_seeds(&mut pass, |role| roles.producer_of(role))?;
             for parameter in &update.parameters {
                 parameter.connect(&mut pass, rule_value(&rule_values, parameter)?)?;
             }
@@ -989,6 +1020,10 @@ fn seed_graph(
         for field in &kernel.parameters {
             field.connect(&mut pass, parameter(&field.name)?)?;
         }
+        connect_random_seeds(&mut pass, |role| match role {
+            InheritedRole::Placement => parameter(PLACEMENT).ok(),
+            _ => None,
+        })?;
         graph.add_node(pass)
     };
     graph.set_output(pass.output_pin_named(binding)?);
@@ -1127,6 +1162,73 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             (module.entry_function().code.operations.iter())
                 .any(|operation| matches!(operation, Operation::Call(_)))
         );
+    }
+
+    const RANDOM_SPRAY: &str = r"
+struct SpawnOut { velocity: Vec }
+fn emit_count() -> u32 { return u32(speed()); }
+fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
+";
+
+    /// A system drawing random numbers takes its placement as a value passed into its call, never
+    /// written into its code: a scene holding it, placed by two UiNodes, compiles into one
+    /// function both calls share, which takes the placement as a parameter.
+    #[test]
+    fn two_placements_of_a_scene_drawing_random_numbers_share_its_function() {
+        let mut scene = DataGraph::new();
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![instance(1, RANDOM_SPRAY, "speed", None)],
+            None,
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        system
+            .rule_input(NodeId::new(0, 1), &SlotId::new("speed").unwrap())
+            .unwrap()
+            .connect(scene.add_node(DtnConstant::new(NumberValue(1.0))))
+            .unwrap();
+        let outputs = system.outputs().to_vec();
+        let particles = scene
+            .add_node(system)
+            .output_pin_named("particles")
+            .unwrap();
+        scene.add_output("particles", particles);
+        assert!(scene.role_parameters().contains(&&InheritedRole::Placement));
+        let interface = Interface {
+            inputs: (scene.role_parameters().into_iter())
+                .map(|role| InputSlot::of_inherited_role(role.clone()))
+                .collect(),
+            outputs: outputs.into_iter().take(1).collect(),
+            functions: Vec::new(),
+        };
+        let callee = Callee::compiling("a particle scene", scene);
+        let mut graph = DataGraph::new();
+        let mut placed = Vec::new();
+        for counter in [7, 8] {
+            let mut call = DtnCall::new(
+                "particles",
+                &interface,
+                &BoundTypes::default(),
+                callee.clone(),
+                UpdateRate::EveryFrame,
+            )
+            .unwrap();
+            call.call_site = Some(NodeId::new(0, counter));
+            placed.push(graph.add_node(call).output_pin().unwrap());
+        }
+        graph.set_output(placed[0].clone());
+        let module = compile_blocking(Box::new(graph)).unwrap();
+        let callees: Vec<_> = (module.entry_function().code.operations.iter())
+            .filter_map(|operation| match operation {
+                Operation::Call(call) => Some(call.function),
+                _ => None,
+            })
+            .collect();
+        let [first, second] = callees[..] else {
+            panic!("expected two calls, got {callees:?}");
+        };
+        assert_eq!(first, second);
     }
 
     const INIT_POSITION: &str = r"

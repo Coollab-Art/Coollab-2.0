@@ -2,6 +2,9 @@
 //! of its own, and making them (`243-Planned Calls.md`).
 
 use super::*;
+use slots::InheritedRole;
+use slots::prelude::{IntegerValue, Value};
+use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 /// The calls an op's plan decided.
@@ -550,6 +553,8 @@ impl<'a> CallPull<'a> {
         } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
         let callee = module.function(function_id)?;
+        let mut arguments = arguments;
+        give_placement(&mut arguments, &callee.function.code.parameters, &path)?;
         let wanted_outputs =
             WantedOutputs::from_predicate(callee.function.code.outputs.len(), |output| {
                 match outputs_read {
@@ -938,6 +943,27 @@ fn verify_plan(calls: &[PlannedCall], output: Option<usize>) -> Result<()> {
                 ));
             }
         }
+    }
+    Ok(())
+}
+
+/// Gives each of a callee's parameters playing `InheritedRole::Placement` the placement of the
+/// call at `path`, whatever its caller passes: every caller passes its own, which the call then
+/// tells apart from its other placements (`CallPath::placement`).
+fn give_placement(
+    arguments: &mut [Argument],
+    parameters: &BTreeMap<usize, Parameter>,
+    path: &CallPath,
+) -> Result<()> {
+    for (index, parameter) in parameters {
+        if parameter.inherited_role() != Some(&InheritedRole::Placement) {
+            continue;
+        }
+        let argument = (arguments.get_mut(*index))
+            .with_internal_context(|| format!("the call has no argument {index}"))?;
+        *argument = Argument::Data(KeyedData::of_value(Value::Integer(IntegerValue(
+            path.placement(),
+        ))));
     }
     Ok(())
 }

@@ -1,6 +1,7 @@
 use super::*;
 use slots::prelude::FrequencyValue;
 use slots::{Condition, DeclaredInput, ElementRole, declared_input_slots};
+use std::collections::HashSet;
 use strum::IntoEnumIterator;
 use utils::Result;
 
@@ -183,7 +184,7 @@ fn a_stage_drawing_random_numbers_is_found_through_its_helpers() {
         r"
 struct InitOut { position: Vec, velocity: Vec }
 fn init() -> InitOut {
-    return InitOut(random_in_disk() + random_in_ball(), random_direction() + random_in_box());
+    return InitOut(random_in_ball() + perpendicular(random_in_box()), random_in_cone(random_direction(), 0.5));
 }
 
 fn jitter() -> Vec { return Vec(random()); }
@@ -209,6 +210,53 @@ fn evolve() -> EvolveOut { return EvolveOut(0.5); }
     assert!(reflect(fade, &[], &[]).is_ok());
     let named_random = r#"{"id": "random", "type": {"kind": "Number"}, "default": 0.5}"#;
     assert!(reflect(fade, &[named_random], &[]).is_err());
+}
+
+/// A rule is compiled with the built-ins a kernel declares, helpers included: one naming a
+/// function or a global of its own like one of them is refused when read, where it wrote it, not
+/// once a kernel composes it - and so is an input named like a helper.
+#[test]
+fn a_rule_naming_something_like_a_built_in_helper_is_refused() {
+    let evolve = r"
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(0.5); }
+";
+    for own in [
+        "fn random_mix(value: u32) -> u32 { return value; }",
+        "var<private> random_state: f32;",
+        "fn count_at_rate() -> u32 { return 1u; }",
+    ] {
+        assert!(
+            reflect(&format!("{evolve}{own}"), &[], &[]).is_err(),
+            "{own}"
+        );
+    }
+    let named_helper = r#"{"id": "random_mix", "type": {"kind": "Number"}, "default": 0.5}"#;
+    assert!(reflect(evolve, &[named_helper], &[]).is_err());
+}
+
+/// A stage reads the inputs its helpers read; a stage of the same rule reading none reads none.
+#[test]
+fn a_stage_reads_the_inputs_it_calls_through_its_helpers() {
+    let rule = reflect(
+        r"
+fn launch() -> f32 { return speed(); }
+struct InitOut { velocity: Vec }
+fn init() -> InitOut { return InitOut(Vec(launch())); }
+struct EvolveIn { age: f32 }
+struct EvolveOut { age: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
+",
+        &[r#"{"id": "speed", "type": {"kind": "Number"}, "default": 1}"#],
+        &[],
+    )
+    .unwrap();
+    let reads = |kind| rule.stage(kind).unwrap().reads.clone();
+    assert_eq!(
+        reads(StageKind::Init),
+        HashSet::from([SlotId::new("speed").unwrap()])
+    );
+    assert!(reads(StageKind::Evolve).is_empty());
 }
 
 #[test]

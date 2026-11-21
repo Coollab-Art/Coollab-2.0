@@ -4,13 +4,13 @@
 //! one particle per invocation.
 
 use super::generated::{
-    built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type, random_seed_wgsl,
-    slot_parameter_functions_wgsl,
+    RandomSeed, built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
+    random_seed_wgsl, slot_parameter_functions_wgsl,
 };
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
     AttributeKey, Birth, Composition, Dimension, ParticleSystemPlan, RuleInstance, SpawnSource,
-    StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type,
+    Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type,
     force_encoding, role_default_wgsl, role_encoding,
 };
 use crate::data_graph::DataNode;
@@ -26,15 +26,19 @@ use utils::{OptionExt, Result};
 mod pool;
 pub use pool::*;
 
-/// The `parameters` uniform's field of the step index, which a kernel calling a rule drawing
+/// The `parameters` uniform's field of the step index, which a kernel calling a stage drawing
 /// random numbers seeds their streams with: it never repeats, so they draw anew each step.
 pub const STEP: &str = "step";
+/// The `parameters` uniform's field of the placement of the particle scene
+/// (`InheritedRole::Placement`), which a kernel calling a stage drawing random numbers seeds their
+/// streams with too: two placements of one scene draw apart.
+pub const PLACEMENT: &str = "placement";
 
 /// A kernel's WGSL and what its bindings stand for.
 pub struct Kernel {
     pub wgsl: String,
-    /// The `parameters` uniform's fields of the rules' inputs, one per input of the rules it
-    /// calls, after the step's own (`dt`, [`STEP`]).
+    /// The `parameters` uniform's fields of the rules' inputs, one per input the stages it calls
+    /// read, after the step's own (`dt`, [`STEP`], [`PLACEMENT`]).
     pub parameters: Vec<ParameterField>,
     /// The storage buffer of each stored attribute, by binding name.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
@@ -55,19 +59,14 @@ pub struct ParameterField {
 
 impl ParameterField {
     /// Declares what the field stores on the pass `pass` dispatching its kernel, when its WGSL
-    /// type alone does not say it, then connects its pin to `value` - unless no stage the kernel
-    /// runs reads the uniform, which the composed kernel then drops: a spawning kernel of a
-    /// spawner with no `spawn`, whose inputs only its `emit_count` reads.
+    /// type alone does not say it, then connects its pin to `value`.
     pub fn connect(
         &self,
         pass: &mut DtnAllInOneComputePass,
         value: OutputPin<TypedAtConstruction>,
     ) -> Result<()> {
-        if !(pass.input_pins().iter()).any(|pin| pin.name() == self.name) {
-            return Ok(());
-        }
         if let Some(encoding) = self.stored_as {
-            pass.declare_uniform_field(&self.name, encoding)?;
+            pass.declare_uniform_field(&self.name, encoding, None)?;
         }
         pass.input_pin(&self.name)?.connect(value)
     }
@@ -76,11 +75,7 @@ impl ParameterField {
 /// The update kernel: every rule's forces summed, the integration, the constraints in order,
 /// then `evolve`, each attribute's writes composed as the plan says. Stores what it changed.
 pub fn update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    let called: HashSet<NodeId> = (plan.forces.iter())
-        .chain(&plan.constraints)
-        .chain(&plan.evolve_order)
-        .copied()
-        .collect();
+    let called = update_stages(plan).collect();
     compose_kernel(source, plan, Purpose::Update, &called, |entry| {
         entry.update_wgsl()
     })
@@ -97,7 +92,7 @@ pub fn seed_kernel(
 ) -> Result<Kernel> {
     let birth = population_birth(plan)?;
     let columns = population_columns(source, birth)?;
-    let called: HashSet<NodeId> = birth.init_order.iter().copied().collect();
+    let called = stages(&birth.init_order, StageKind::Init).collect();
     compose_kernel(
         source,
         plan,
@@ -126,6 +121,41 @@ pub fn population_birth(plan: &ParticleSystemPlan) -> Result<&Birth> {
         .internal_context("seeding a particle system with no population")
 }
 
+/// The stages a kernel calls, each by the rule placing it - those its rule does not define
+/// included, which it calls none of.
+pub(super) type CalledStages = HashSet<(NodeId, StageKind)>;
+
+/// The stage `kind` of each rule of `ids`.
+pub(super) fn stages(
+    ids: &[NodeId],
+    kind: StageKind,
+) -> impl Iterator<Item = (NodeId, StageKind)> + '_ {
+    ids.iter().map(move |id| (*id, kind))
+}
+
+/// The stages a step's update calls: the forces, the constraints and `evolve`.
+pub(super) fn update_stages(
+    plan: &ParticleSystemPlan,
+) -> impl Iterator<Item = (NodeId, StageKind)> + '_ {
+    stages(&plan.forces, StageKind::Force)
+        .chain(stages(&plan.constraints, StageKind::Constrain))
+        .chain(stages(&plan.evolve_order, StageKind::Evolve))
+}
+
+/// The stages of `rule` in `called`, among those it defines.
+fn called_stages<'a>(
+    rule: &'a RuleInstance,
+    called: &'a CalledStages,
+) -> impl Iterator<Item = &'a Stage> + 'a {
+    (called.iter())
+        .filter(move |(id, _)| *id == rule.id)
+        .filter_map(move |(_, kind)| rule.rule.stage(*kind))
+}
+
+fn is_called(rule: &RuleInstance, called: &CalledStages) -> bool {
+    called.iter().any(|(id, _)| *id == rule.id)
+}
+
 /// How the kernels name the value input `slot` of the rule of index `rule_index` among the
 /// system's rules sorted by id: apart from the other rules' inputs.
 pub(super) fn rule_input_name(rule_index: usize, slot: &SlotId) -> String {
@@ -133,13 +163,13 @@ pub(super) fn rule_input_name(rule_index: usize, slot: &SlotId) -> String {
 }
 
 /// The kernel of `purpose`, whose entry point `entry_wgsl` writes. It composes only the rules in
-/// `called`, with only their inputs in its parameters, but each rule keeps its index among all
+/// `called`, with only the inputs those stages read in its parameters, but each rule keeps its index among all
 /// the system's rules, so its inputs and custom attributes are named alike in every kernel.
 fn compose_kernel(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
     purpose: Purpose,
-    called: &HashSet<NodeId>,
+    called: &CalledStages,
     entry_wgsl: impl FnOnce(&Entry) -> Result<String>,
 ) -> Result<Kernel> {
     let rules = sorted(&source.rules);
@@ -147,26 +177,34 @@ fn compose_kernel(
     let mut composer = WgslComposer::new(&interface.prelude)?;
     let mut parts = HashMap::new();
     for (index, rule) in rules.iter().enumerate() {
-        if !called.contains(&rule.id) {
+        if !is_called(rule, called) {
             continue;
         }
         let inputs = value_inputs(rule, source.dimension)?;
         let slot_functions = slot_parameter_functions_wgsl(&inputs, |input| {
-            rule_input_name(index, &input.contract.id)
+            let slot = &input.contract.id;
+            (interface.parameters.iter())
+                .any(|parameter| parameter.rule == rule.id && parameter.slot == *slot)
+                .then(|| rule_input_name(index, slot))
         })?;
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
         parts.insert(rule.id, (index, part));
     }
     let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
-    let random_seed = match purpose {
+    let (element_id, step) = match purpose {
         Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
-            RandomSeed::new(element_id, format!("parameters.{STEP}"))
+            (element_id, format!("parameters.{STEP}"))
         }
         // No particle: its stream is the step's alone.
-        Purpose::Emit { .. } => RandomSeed::new("0u".to_owned(), format!("parameters.{STEP}")),
+        Purpose::Emit { .. } => ("0u".to_owned(), format!("parameters.{STEP}")),
         // Outside any step: a particle draws what it would draw at its birth, whenever its
         // population is seeded again.
-        Purpose::Seed { .. } => RandomSeed::new(element_id, "0u".to_owned()),
+        Purpose::Seed { .. } => (element_id, "0u".to_owned()),
+    };
+    let random_seed = RandomSeed {
+        element_id,
+        step,
+        placement: format!("parameters.{PLACEMENT}"),
     };
     let wgsl = composer.finish(|written| {
         entry_wgsl(&Entry {
@@ -204,7 +242,7 @@ fn kernel_interface(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
     rules: &[&RuleInstance],
-    called: &HashSet<NodeId>,
+    called: &CalledStages,
     purpose: Purpose,
 ) -> Result<KernelInterface> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
@@ -222,16 +260,20 @@ fn kernel_interface(
     };
     wgsl += &built_in_functions_wgsl(dt, source.dimension);
     let draws_random =
-        (rules.iter()).any(|rule| called.contains(&rule.id) && rule.rule.draws_random());
-    // A seeding kernel runs outside any step: its streams are seeded with none.
-    if draws_random && !matches!(purpose, Purpose::Seed { .. }) {
-        fields += &format!("    {STEP}: u32,\n");
+        (rules.iter()).any(|rule| called_stages(rule, called).any(|stage| stage.draws_random));
+    if draws_random {
+        // A seeding kernel runs outside any step: its streams are seeded with none.
+        if !matches!(purpose, Purpose::Seed { .. }) {
+            fields += &format!("    {STEP}: u32,\n");
+        }
+        fields += &format!("    {PLACEMENT}: u32,\n");
     }
     for (index, rule) in rules.iter().enumerate() {
-        if !called.contains(&rule.id) {
-            continue;
-        }
         for input in value_inputs(rule, source.dimension)? {
+            let slot = &input.contract.id;
+            if !called_stages(rule, called).any(|stage| stage.reads.contains(slot)) {
+                continue;
+            }
             let name = rule_input_name(index, &input.contract.id);
             fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
             parameters.push(ParameterField {
@@ -342,19 +384,6 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
             format!("custom{index}_{attribute}")
         }
     })
-}
-
-/// What seeds a stage's random stream, besides its rule and the stage: expressions of its
-/// particle's `element_id` and of the step index.
-struct RandomSeed {
-    element_id: String,
-    step: String,
-}
-
-impl RandomSeed {
-    fn new(element_id: String, step: String) -> Self {
-        Self { element_id, step }
-    }
 }
 
 struct Entry<'a> {
@@ -624,12 +653,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         };
         let output = format!("result{index}_{}", kind.function_name());
         if stage.draws_random {
-            body.push_str(&random_seed_wgsl(
-                id,
-                kind,
-                &self.random_seed.element_id,
-                &self.random_seed.step,
-            ));
+            body.push_str(&random_seed_wgsl(id, kind, self.random_seed));
         }
         body.push_str(&format!(
             "    let {output} = {}({arguments});\n",
@@ -782,7 +806,8 @@ fn constrain(p: ConstrainIn) -> ConstrainOut {
             instance(2, &drag),
             instance(3, &fade),
         ]);
-        assert_eq!(kernel.parameters.len(), 3);
+        // Fade never reads its input.
+        assert_eq!(kernel.parameters.len(), 2);
         assert!(
             (kernel.attribute_bindings.iter())
                 .any(|(key, _)| *key == AttributeKey::Role(ElementRole::Position))
@@ -956,7 +981,7 @@ fn force() -> ForceOut { return ForceOut(amount() * random_direction()); }
 ";
     const INIT_RANDOM_VELOCITY: &str = r"
 struct InitOut { velocity: Vec }
-fn init() -> InitOut { return InitOut(speed() * random_in_disk()); }
+fn init() -> InitOut { return InitOut(speed() * random_in_ball()); }
 ";
     const RANDOM_SPRAY: &str = r"
 struct SpawnOut { velocity: Vec }
@@ -1014,6 +1039,74 @@ fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
         let plan = plan_particle_system(&source).unwrap();
         assert!(takes_step(&emit_kernel(&source, &plan).unwrap()));
         assert!(takes_step(&spawn_kernel(&source, &plan, 0).unwrap()));
+    }
+
+    /// A kernel takes what the stages it calls need, not what the rest of their rules do: the
+    /// update of a rule drawing only in `init` takes no step index nor placement, and only the
+    /// inputs its own stages read; a spawning kernel, the spawner's `spawn` inputs and not those
+    /// only its `emit_count` reads.
+    #[test]
+    fn a_kernel_takes_only_what_the_stages_it_calls_need() {
+        let names = |kernel: &Kernel| -> Vec<String> {
+            verify_valid(kernel);
+            (DtnAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+                .unwrap()
+                .input_pins()
+                .iter())
+            .map(|pin| pin.name().to_owned())
+            .collect()
+        };
+        let declared: Vec<DeclaredInput> = serde_json::from_str(
+            r#"[{"id": "speed", "type": {"kind": "Number"}, "default": 1.0},
+                {"id": "fade", "type": {"kind": "Number"}, "default": 0.5}]"#,
+        )
+        .unwrap();
+        let born_moving = reflect_rule(&ParticleRuleSource {
+            wgsl: r"
+struct InitOut { velocity: Vec }
+fn init() -> InitOut { return InitOut(speed() * random_direction()); }
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(fade()); }
+"
+            .to_owned(),
+            inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
+            attributes: Vec::new(),
+            multiply: Vec::new(),
+            add: Vec::new(),
+            hard: false,
+            min_rate: None,
+        })
+        .unwrap();
+        let update = update_kernel_of(vec![instance(1, &born_moving)]);
+        let taken = names(&update);
+        assert!(!taken.iter().any(|name| name == STEP || name == PLACEMENT));
+        assert_eq!(update.parameters.len(), 1, "{:?}", update.parameters);
+        assert_eq!(update.parameters[0].slot.as_str(), "fade");
+
+        let spray = rule(RANDOM_SPRAY, "speed");
+        let reads_speed_in_emit_only = rule(
+            r"
+fn emit_count() -> u32 { return u32(speed()); }
+fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
+struct SpawnOut { velocity: Vec }
+",
+            "speed",
+        );
+        for spawner in [&spray, &reads_speed_in_emit_only] {
+            let source = SystemSource {
+                dimension: Dimension::Two,
+                rules: vec![instance(1, spawner)],
+                populations: Vec::new(),
+                external_reads: Vec::new(),
+            };
+            let plan = plan_particle_system(&source).unwrap();
+            let spawn = spawn_kernel(&source, &plan, 0).unwrap();
+            verify_valid(&spawn);
+            assert!(spawn.parameters.is_empty(), "{:?}", spawn.parameters);
+            let emit = emit_kernel(&source, &plan).unwrap();
+            verify_valid(&emit);
+            assert_eq!(emit.parameters.len(), 1);
+        }
     }
 
     /// The update kernel of a system of `rules` over a population seeding nothing, validated.

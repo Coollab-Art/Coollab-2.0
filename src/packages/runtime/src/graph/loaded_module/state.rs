@@ -7,7 +7,7 @@ use crate::prelude::*;
 use std::any::Any;
 use std::collections::HashSet;
 use std::sync::Mutex;
-use utils::{ignore_poison, lock};
+use utils::{ignore_poison, lock, stable_hash};
 
 /// Where a call is: the route of calls from the entry function that led to
 /// it. What a call's state is kept under, so the same function called from
@@ -19,7 +19,13 @@ pub struct CallPath {
     key: Key,
     /// `None` at the entry.
     last: Option<Arc<CallLink>>,
+    /// [`Self::placement`].
+    placement: i64,
 }
+
+/// What a driver gives the entry function's parameter playing `InheritedRole::Placement`: the
+/// placement of the route holding no placed call (`CallPath::placement`).
+pub const ENTRY_PLACEMENT: i64 = 0;
 
 /// The last call of a route: one link of it.
 #[derive(Debug)]
@@ -34,6 +40,7 @@ impl CallPath {
         Self {
             key: Key::of(&"entry"),
             last: None,
+            placement: ENTRY_PLACEMENT,
         }
     }
 
@@ -45,8 +52,10 @@ impl CallPath {
     /// `function`, which runs at this path.
     pub(crate) fn child(&self, function: &Function, op: OpIndex, callee: CallIndex) -> Self {
         let site = CallSite::of(function, op);
+        let placement = placement_at(self.placement, site);
         Self {
             key: Key::of(&(self.key, site, callee)),
+            placement,
             last: Some(Arc::new(CallLink {
                 caller: self.clone(),
                 site,
@@ -69,6 +78,14 @@ impl CallPath {
             .function_at(callee)
             .with_internal_context(|| format!("the op makes no call {callee:?}"))?;
         Ok((function_id, self.child(function, op, callee)))
+    }
+
+    /// Which placement of its callee the call is (`InheritedRole::Placement`): a hash of the
+    /// UiNodes that placed the calls of its route, in order - never of an op's index, so a
+    /// recompile that keeps those UiNodes keeps it, and every session finds it again, the UiNodes'
+    /// ids being saved. [`ENTRY_PLACEMENT`] on a route no UiNode placed a call of.
+    pub fn placement(&self) -> i64 {
+        self.placement
     }
 
     /// `None` at the entry.
@@ -133,6 +150,18 @@ impl std::fmt::Debug for CallPath {
 pub(crate) enum CallSite {
     Placed(NodeId),
     Op(OpIndex),
+}
+
+/// The placement of a call made at `site` by a caller of placement `caller`: a site a UiNode
+/// placed moves it, one it did not (an op's) keeps the caller's.
+fn placement_at(caller: i64, site: CallSite) -> i64 {
+    match site {
+        CallSite::Placed(node) => {
+            let hash = stable_hash(&format!("{caller}/{node}"));
+            i64::from_ne_bytes(hash.to_ne_bytes())
+        }
+        CallSite::Op(_) => caller,
+    }
 }
 
 impl CallSite {
@@ -600,4 +629,30 @@ impl CallMemory {
 pub(super) struct KeyInLineage {
     pub key: Key,
     pub lineage: Lineage,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two UiNodes placing one scene give two placements, nested placements tell their routes
+    /// apart, and a call no UiNode placed keeps its caller's.
+    #[test]
+    fn a_placement_moves_with_each_placed_call_only() {
+        let placed =
+            |caller, counter| placement_at(caller, CallSite::Placed(NodeId::new(0, counter)));
+        let (one, two) = (placed(ENTRY_PLACEMENT, 1), placed(ENTRY_PLACEMENT, 2));
+        assert_ne!(one, two);
+        assert_ne!(placed(one, 3), placed(two, 3));
+        assert_eq!(placement_at(one, CallSite::Op(OpIndex(4))), one);
+    }
+
+    /// Pinned: a saved project's particles draw the same numbers in every version.
+    #[test]
+    fn a_placement_is_stable() {
+        assert_eq!(
+            placement_at(ENTRY_PLACEMENT, CallSite::Placed(NodeId::new(0x1f, 3))),
+            6_167_109_688_301_661_764
+        );
+    }
 }

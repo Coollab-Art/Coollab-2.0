@@ -5,7 +5,7 @@
 //! next `element_id`, then each spawner's births waiting for a slot, its last births' range and
 //! whether it ended.
 
-use super::{Entry, Kernel, Purpose, compose_kernel, local_name};
+use super::{Entry, Kernel, Purpose, compose_kernel, local_name, stages, update_stages};
 use crate::particles::{
     AttributeKey, Birth, Composition, ParticleSystemPlan, RuleInstance, SpawnSource, StageKind,
     Storage, SystemSource, Writer, attribute_wgsl_type,
@@ -14,7 +14,7 @@ use crate::particles::{
 use runtime::NodeId;
 use runtime::operations::prelude::PoolCounter;
 use slots::{ElementRole, Encoding};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use strum::EnumCount;
 use utils::{OptionExt, Result};
 
@@ -67,7 +67,12 @@ pub fn spawner_births(plan: &ParticleSystemPlan) -> Vec<&Birth> {
 /// waiting, whether the system finished, and its capacity.
 pub fn emit_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
     let births = spawner_births(plan);
-    let called: HashSet<NodeId> = births.iter().map(|birth| birth.source.id()).collect();
+    let called = (births.iter())
+        .flat_map(|birth| {
+            let id = birth.source.id();
+            [(id, StageKind::EmitCount), (id, StageKind::Ended)]
+        })
+        .collect();
     compose_kernel(
         source,
         plan,
@@ -88,8 +93,8 @@ pub fn spawn_kernel(
     index: usize,
 ) -> Result<Kernel> {
     let birth = birth_of_spawner(plan, index)?;
-    let called: HashSet<NodeId> = std::iter::once(birth.source.id())
-        .chain(birth.init_order.iter().copied())
+    let called = std::iter::once((birth.source.id(), StageKind::Spawn))
+        .chain(stages(&birth.init_order, StageKind::Init))
         .collect();
     compose_kernel(source, plan, Purpose::Spawn, &called, |entry| {
         entry.spawn_wgsl(index)
@@ -100,11 +105,8 @@ pub fn spawn_kernel(
 /// update of a fixed population, then the kill rules - the dead pushed onto the dead stack, the
 /// survivors stored and appended to the next alive list.
 pub fn pool_update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    let called: HashSet<NodeId> = (plan.forces.iter())
-        .chain(&plan.constraints)
-        .chain(&plan.evolve_order)
-        .chain(&plan.kills)
-        .copied()
+    let called = update_stages(plan)
+        .chain(stages(&plan.kills, StageKind::Kill))
         .collect();
     let purpose = Purpose::PoolUpdate {
         kills: !plan.kills.is_empty(),

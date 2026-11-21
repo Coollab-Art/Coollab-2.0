@@ -2,9 +2,7 @@
 //! of its input struct and writing those of its output struct, under the closed convention - a
 //! field is a role, `force`, or one of the rule's custom attributes.
 
-use super::generated::{
-    BUILT_IN_FUNCTIONS, BUILT_IN_FUNCTIONS_WGSL, RANDOM_FUNCTIONS, slot_functions_wgsl,
-};
+use super::generated::{RANDOM, built_in_functions_wgsl, built_in_names, slot_functions_wgsl};
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
@@ -103,9 +101,11 @@ pub struct Stage {
     pub input: Option<StageStruct>,
     /// `None` for `emit_count` and `kill`, which return a count and a verdict.
     pub output: Option<StageStruct>,
-    /// It calls a random built-in, itself or through a helper: a kernel seeds its stream before
-    /// calling it.
+    /// It calls `random()`, itself or through a built-in or a helper: a kernel calling it seeds
+    /// its stream first.
     pub draws_random: bool,
+    /// The inputs it reads, itself or through a helper: those a kernel calling it takes.
+    pub reads: HashSet<SlotId>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -335,14 +335,15 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
 
 /// Each input named apart from the rule's stages and the words its generated function would
 /// clash with.
-fn verify_input_names(inputs: &[InputSlot]) -> Result<()> {
+fn verify_input_names(inputs: &[InputSlot], dimension: Dimension) -> Result<()> {
+    let built_in_names = built_in_names(dimension)?;
     for input in inputs {
         let id = input.contract.id.as_str();
         if StageKind::of_function(id).is_some() {
             return Err(user_error!("the input `{id}` is named like a stage")
                 .fix("rename it: its generated function would clash with the stage's"));
         }
-        if BUILT_IN_FUNCTIONS.contains(&id) {
+        if built_in_names.iter().any(|name| name == id) {
             return Err(
                 user_error!("the input `{id}` is named like a built-in function")
                     .fix("rename it: a rule calls the built-in through that name"),
@@ -385,11 +386,12 @@ fn reflect_in_dimension(
     inputs: &[InputSlot],
     dimension: Dimension,
 ) -> Result<DimensionReflection> {
-    verify_input_names(inputs)?;
+    verify_input_names(inputs, dimension)?;
     let slot_functions_wgsl = slot_functions_wgsl(inputs)?;
     let text = format!(
-        "{}\n{slot_functions_wgsl}{BUILT_IN_FUNCTIONS_WGSL}{}",
+        "{}\n{slot_functions_wgsl}{}{}",
         source.wgsl,
+        built_in_functions_wgsl("0.0", dimension),
         dimension.aliases_wgsl()
     );
     let module = parse_validated_wgsl(&text, "the rule")?;
@@ -415,7 +417,16 @@ fn reflect_in_dimension(
         };
         let line = reader.line(module.functions.get_span(handle));
         let mut stage = reader.stage(kind, function, line)?;
-        stage.draws_random = calls_any(&module, function, &RANDOM_FUNCTIONS, &mut HashSet::new());
+        let called = called_functions(&module, function);
+        let calls = |name: &str| {
+            (called.iter()).any(|callee| module.functions[*callee].name.as_deref() == Some(name))
+        };
+        stage.draws_random = calls(RANDOM);
+        stage.reads = (inputs.iter())
+            .map(|input| &input.contract.id)
+            .filter(|id| calls(id.as_str()))
+            .cloned()
+            .collect();
         let reach = slots_reaching_result(&module, function, &slot_functions);
         record_slot_uses(&stage, &reach, &mut slot_uses);
         stages.push(stage);
@@ -428,51 +439,43 @@ fn reflect_in_dimension(
     })
 }
 
-/// Whether `function` calls one of the functions `names`, itself or through the functions it
-/// calls, none of which it looks into twice (`visited`).
-fn calls_any(
-    module: &Module,
-    function: &Function,
-    names: &[&str],
-    visited: &mut HashSet<Handle<Function>>,
-) -> bool {
-    block_calls_any(module, &function.body, names, visited)
+/// The functions `function` calls, itself or through the functions it calls.
+fn called_functions(module: &Module, function: &Function) -> HashSet<Handle<Function>> {
+    let mut called = HashSet::new();
+    add_called(module, &function.body, &mut called);
+    called
 }
 
-fn block_calls_any(
-    module: &Module,
-    block: &Block,
-    names: &[&str],
-    visited: &mut HashSet<Handle<Function>>,
-) -> bool {
-    block.iter().any(|statement| match statement {
-        Statement::Call { function, .. } => {
-            let callee = &module.functions[*function];
-            callee
-                .name
-                .as_deref()
-                .is_some_and(|name| names.contains(&name))
-                || (visited.insert(*function) && calls_any(module, callee, names, visited))
+fn add_called(module: &Module, block: &Block, called: &mut HashSet<Handle<Function>>) {
+    for statement in block.iter() {
+        match statement {
+            Statement::Call { function, .. } => {
+                if called.insert(*function) {
+                    add_called(module, &module.functions[*function].body, called);
+                }
+            }
+            Statement::Block(inner) => add_called(module, inner, called),
+            Statement::If { accept, reject, .. } => {
+                add_called(module, accept, called);
+                add_called(module, reject, called);
+            }
+            Statement::Switch { cases, .. } => {
+                for case in cases {
+                    add_called(module, &case.body, called);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                add_called(module, body, called);
+                add_called(module, continuing, called);
+            }
+            _ => {}
         }
-        Statement::Block(inner) => block_calls_any(module, inner, names, visited),
-        Statement::If { accept, reject, .. } => {
-            block_calls_any(module, accept, names, visited)
-                || block_calls_any(module, reject, names, visited)
-        }
-        Statement::Switch { cases, .. } => {
-            (cases.iter()).any(|case| block_calls_any(module, &case.body, names, visited))
-        }
-        Statement::Loop {
-            body, continuing, ..
-        } => {
-            block_calls_any(module, body, names, visited)
-                || block_calls_any(module, continuing, names, visited)
-        }
-        _ => false,
-    })
+    }
 }
 
-/// What a slot reaches, over the stages.
+// What a slot reaches, over the stages.
 #[derive(Clone, PartialEq, Debug)]
 enum SlotUse {
     /// Nothing: a slot declared and never read is its author's business, not a reason to grey
@@ -610,6 +613,7 @@ impl StageReader<'_> {
             input,
             output,
             draws_random: false,
+            reads: HashSet::new(),
         })
     }
 

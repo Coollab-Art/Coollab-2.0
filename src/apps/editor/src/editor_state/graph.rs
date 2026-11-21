@@ -27,7 +27,7 @@ use runtime::{
     SetOutcome, Simulation, ValueKey, WriteOrigin, roles_only,
 };
 use scene_format::CallableScenes;
-use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, Value};
+use slots::prelude::{DateValue, ImageEncodingValue, ImageSizeValue, IntegerValue, Value};
 use slots::{Encoding, InheritedRole};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -858,6 +858,7 @@ pub(crate) fn role_values(
         InheritedRole::RenderSize { .. } => Ok(Value::ImageSize(ImageSizeValue(render_size))),
         InheritedRole::CurrentDate => Ok(Value::Date(date.clone())),
         InheritedRole::TickProgress => Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS)),
+        InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
     })
 }
 

@@ -19,6 +19,6 @@ Tip: a box as big as the image fills it with particles.
 struct InitOut { position: Vec }
 
 fn init() -> InitOut {
-    return InitOut(center() + size() * random_in_box());
+    return InitOut(center() + 0.5 * size() * random_in_box());
 }
 ```

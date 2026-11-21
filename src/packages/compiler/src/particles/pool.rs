@@ -11,18 +11,20 @@
 
 use super::kernels::{
     ADDED, ALIVE, ALIVE_COUNT, BIRTHS, COUNTERS, DEAD, DEAD_COUNT, FIRST_SLOT, GROWN_BY, Kernel,
-    NEXT_ALIVE, NEXT_ALIVE_COUNT, PUSH_SLOTS_WGSL, STEP, births_binding, counters_len, emit_kernel,
+    NEXT_ALIVE, NEXT_ALIVE_COUNT, PUSH_SLOTS_WGSL, births_binding, counters_len, emit_kernel,
     gather_kernel, pool_update_kernel, spawn_kernel, spawner_births,
 };
 use super::roles::column_contract;
-use super::system::{BufferState, RuleValues, rule_value, seconds, step_index, takes_field};
+use super::system::{
+    BufferState, RuleValues, connect_random_seeds, rule_value, seconds, takes_field,
+};
 use super::system_plan::sorted;
 use super::{AttributeKey, Dimension, ParticleSystemPlan, Storage, SystemSource};
 use crate::data_graph::{DataGraph, DataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
 use crate::pin::{IntoOutputPin, OutputPin, TypedAtConstruction};
-use crate::{Callee, connect_role_inputs};
+use crate::{Callee, RoleProducers, connect_role_inputs};
 use runtime::NodeId;
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
@@ -229,8 +231,8 @@ pub(super) fn pool_callee_graph(parts: PoolParts) -> Result<DataGraph> {
 }
 
 /// The inner callee's interface: the rules' value inputs, the capacity, the frame delta its `dt`
-/// reads and, when a rule draws random numbers, the step index seeding them; its particle Table
-/// and its counters out.
+/// reads and, when a rule draws random numbers, the step index and the placement seeding them;
+/// its particle Table and its counters out.
 fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> {
     let plan = parts.plan;
     let capacity = InputSlot::new(InputSlotContract::new(
@@ -251,8 +253,14 @@ fn step_interface(parts: &PoolParts, dimension: Dimension) -> Result<Interface> 
                 (parts.source.rules.iter())
                     .any(|rule| rule.rule.draws_random())
                     .then(|| {
-                        InputSlot::of_inherited_role(InheritedRole::Clock(ClockRole::StepIndex))
-                    }),
+                        [
+                            InheritedRole::Clock(ClockRole::StepIndex),
+                            InheritedRole::Placement,
+                        ]
+                        .map(InputSlot::of_inherited_role)
+                    })
+                    .into_iter()
+                    .flatten(),
             )
             .collect(),
         outputs: vec![
@@ -297,7 +305,7 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
     let states = StepStates::new(parts.plan)?;
     let kernel_inputs = KernelInputs {
         dt,
-        step: step_index(&roles),
+        roles: &roles,
         rule_values: &rule_values,
     };
 
@@ -527,17 +535,17 @@ fn count(graph: &mut DataGraph, value: i64) -> OutputPin<DtyCount> {
     graph.add_node(count)
 }
 
-/// What a pool's kernels share: the step's duration, its index when a rule draws random numbers,
-/// and the rules' value inputs.
+/// What a pool's kernels share: the step's duration, the roles seeding random streams when a
+/// rule draws random numbers, and the rules' value inputs.
 struct KernelInputs<'a> {
     dt: OutputPin<DtyNumber>,
-    step: Option<OutputPin<TypedAtConstruction>>,
+    roles: &'a RoleProducers,
     rule_values: &'a RuleValues,
 }
 
 impl KernelInputs<'_> {
-    /// A pass dispatching `kernel`, its `dt` and its step index - unless no stage it runs reads
-    /// them, which leaves it none - and its rules' inputs wired.
+    /// A pass dispatching `kernel`, its `dt` and what seeds its random streams - unless no stage
+    /// it runs reads them, which leaves it none - and its rules' inputs wired.
     fn pass(&self, kernel: &Kernel, label: &str) -> Result<DtnAllInOneComputePass> {
         let mut pass = DtnAllInOneComputePass::new(&kernel.wgsl, TextureReads::NONE)
             .with_internal_context(|| format!("the {label} kernel:\n{}", kernel.wgsl))?;
@@ -545,11 +553,7 @@ impl KernelInputs<'_> {
         if takes_field(&pass, "dt") {
             pass.input_pin("dt")?.connect(self.dt)?;
         }
-        if takes_field(&pass, STEP) {
-            let step =
-                (self.step.clone()).internal_context("a pool's steps read their step index")?;
-            pass.input_pin(STEP)?.connect(step)?;
-        }
+        connect_random_seeds(&mut pass, |role| self.roles.producer_of(role))?;
         for parameter in &kernel.parameters {
             parameter.connect(&mut pass, rule_value(self.rule_values, parameter)?)?;
         }

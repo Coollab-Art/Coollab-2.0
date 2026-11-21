@@ -204,6 +204,7 @@ impl TestArguments {
             InheritedRole::TickProgress => {
                 Ok(Value::Normalized(Clock::FULLY_ADVANCED_TICK_PROGRESS))
             }
+            InheritedRole::Placement => Ok(Value::Integer(IntegerValue(runtime::ENTRY_PLACEMENT))),
             // What a reference PNG holds.
             InheritedRole::OutputEncoding => Ok(Value::ImageEncoding(ImageEncodingValue(
                 Encoding::SRGB_U8_STRAIGHT,

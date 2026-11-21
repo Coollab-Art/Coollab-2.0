@@ -6,7 +6,7 @@ use crate::shader_interface::{ShaderInterface, TextureReads, reflect_fragment_ou
 use runtime::operations::prelude::{DataType, DtyColorAttachment, ShaderStage};
 use runtime::operations::wgpu;
 use slots::prelude::IntegerValue;
-use slots::{Encoding, SimpleType, SlotType};
+use slots::{Encoding, Role, SimpleType, SlotType};
 use std::sync::LazyLock;
 use utils::{Error, Result};
 use utils::{ResultExt, internal_error};
@@ -154,10 +154,16 @@ impl DtnFullscreenPass {
     /// Declares that the uniform field `name` stores a value of
     /// `encoding`'s kind as `encoding`, which its reflected type cannot tell
     /// (a `u32` holding a bool): its pin, not plugged yet, then takes that
-    /// kind.
-    pub fn declare_uniform_field(&mut self, name: &str, encoding: Encoding) -> Result<()> {
+    /// kind - and the role its value plays, which decides how it narrows
+    /// (`Narrowing::for_role`).
+    pub fn declare_uniform_field(
+        &mut self,
+        name: &str,
+        encoding: Encoding,
+        role: Option<Role>,
+    ) -> Result<()> {
         self.interface
-            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, None)
+            .declare_ubo_field(&mut self.inputs, name, encoding.kind(), encoding, role)
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

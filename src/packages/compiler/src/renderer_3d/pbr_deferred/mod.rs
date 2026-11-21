@@ -874,7 +874,7 @@ fn skybox_pass(
     pass.input_pin("s_environment")?.connect(env_sampler)?;
     pass.input_pin("inv_view_proj")?.connect(inv_view_proj)?;
     pass.input_pin("eye_pos")?.connect(eye_pos)?;
-    pass.declare_uniform_field("render_skybox", Encoding::Bool(BoolWidth::U32))?;
+    pass.declare_uniform_field("render_skybox", Encoding::Bool(BoolWidth::U32), None)?;
     pass.input_pin("render_skybox")?.connect(render_skybox)?;
 
     let composite = {

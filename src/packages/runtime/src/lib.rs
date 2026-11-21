@@ -64,7 +64,7 @@ pub use gpu::wgpu_context::{GpuDevice, WgpuContext}; // TODO(Runtime) WgpuContex
 pub use gpu::wgpu_context::{
     OutOfGpuMemory, configure_default_surface, prefer_non_srgb_surface_format, request_gpu,
 };
-pub use graph::{CallPath, Data, Key, PullKind};
+pub use graph::{CallPath, Data, ENTRY_PLACEMENT, Key, PullKind};
 pub use image_data::{
     ImageData, PendingImageReadback, ReadbackData, encoding_of_format, texture_format_of,
 };

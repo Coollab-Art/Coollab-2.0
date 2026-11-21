@@ -21,7 +21,7 @@ Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving
 struct InitOut { position: Vec }
 
 fn init() -> InitOut {
-    var offset = random_in_disk();
+    var offset = random_in_ball();
     if on_edge() {
         offset = random_direction();
     }

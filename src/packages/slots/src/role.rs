@@ -99,6 +99,13 @@ pub enum InheritedRole {
     /// How its caller asks its image output to be encoded, at each render:
     /// the preview, an 8-bit PNG and an HDR export each ask their own.
     OutputEncoding,
+    /// Which placement of the scene this is, among every placement of it: a
+    /// value its caller derives from the UiNodes placing the calls that led
+    /// to it, from the entry's (`runtime::CallPath::placement`), so two
+    /// placements of one scene, which share one function, tell themselves
+    /// apart by it - a particle scene's random draws. Stable across
+    /// recompiles and sessions while those UiNodes stay.
+    Placement,
 }
 
 /// The parts of a clock, which every driver answers alike from the clock it
@@ -267,6 +274,7 @@ impl InheritedRole {
             InheritedRole::RenderSize { .. } => SlotId::normalized_from("render_size"),
             InheritedRole::TickProgress => SlotId::normalized_from("tick_progress"),
             InheritedRole::OutputEncoding => SlotId::normalized_from("output_encoding"),
+            InheritedRole::Placement => SlotId::normalized_from("placement"),
         }
     }
 
@@ -278,6 +286,7 @@ impl InheritedRole {
             InheritedRole::RenderSize { .. } => "Render Size",
             InheritedRole::TickProgress => "Tick Progress",
             InheritedRole::OutputEncoding => "Output Encoding",
+            InheritedRole::Placement => "Placement",
         }
     }
 
@@ -293,6 +302,7 @@ impl InheritedRole {
             InheritedRole::RenderSize { .. } => TypeKind::ImageSize,
             InheritedRole::TickProgress => TypeKind::Normalized,
             InheritedRole::OutputEncoding => TypeKind::ImageEncoding,
+            InheritedRole::Placement => TypeKind::Integer,
         })
     }
 
@@ -304,6 +314,7 @@ impl InheritedRole {
             InheritedRole::RenderSize { .. } => Encoding::ImageSize(IntWidth::I64),
             InheritedRole::TickProgress => Encoding::Normalized(NormalizedWidth::F64),
             InheritedRole::OutputEncoding => Encoding::ImageEncoding,
+            InheritedRole::Placement => Encoding::Integer(IntWidth::I64),
         }
     }
 }

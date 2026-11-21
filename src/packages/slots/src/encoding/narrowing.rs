@@ -21,7 +21,7 @@ impl Narrowing {
             Some(Role::Inherited(InheritedRole::Clock(
                 ClockRole::FrameIndex | ClockRole::StepIndex,
             ))) => Narrowing::Wrap,
-            Some(Role::Seed) => Narrowing::Fold,
+            Some(Role::Seed | Role::Inherited(InheritedRole::Placement)) => Narrowing::Fold,
             _ => Narrowing::Clamp,
         }
     }

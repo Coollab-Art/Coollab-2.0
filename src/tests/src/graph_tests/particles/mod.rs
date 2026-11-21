@@ -31,6 +31,10 @@ graph_tests!(
     },
     kept_in_a_circle,
     kept_in_a_circle_read_back,
+    placements {
+        test_first_run,
+        test_second_run
+    },
     random_streams {
         test_first_run,
         test_second_run

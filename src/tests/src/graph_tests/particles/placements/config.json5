@@ -1,0 +1,6 @@
+[
+  {
+    // What each placement drew at its particles' births.
+    clock: { frames: [0] },
+  },
+]
