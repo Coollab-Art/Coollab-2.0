@@ -97,6 +97,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Coollab writes a log file per session (Windows: `%LOCALAPPDATA%\Coollab2\logs`), with the build, the machine, the GPU, every action and what the libraries it uses print - what a bug report needs. `log.read` and `log.reveal` for agents and the palette
 - ✨ F shows the selected nodes, or the whole graph when nothing is selected, and Home always the whole graph, moving the canvas there smoothly
 - 🐛 When the graphics driver resets (a driver update, a GPU crash), the preview comes back on its own instead of staying empty until your next edit
+- 🐛 An ISF shader saved by an editor that adds a byte order mark at the start of the file loads instead of failing
 - 🐛 A failed export, or a failed background job, no longer sits silently in the preview or disappears: it is reported where you are looking, and an export that found its file created meanwhile reopens the dialog to let you replace it
 - ✨ Node editor: place nodes from the node menu (`A`, a right-click on empty space, or by dropping a wire on empty space), wire them, move, select, cut and delete them, with every gesture listed in the Highlights
 - ✨ Live preview of the selected node, recompiled in the background whenever the graph changes, without freezing the interface; when a shader doesn't compile, the preview says why
