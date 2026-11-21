@@ -28,6 +28,9 @@ pub enum Role {
     /// The speaker a column of an audio Table feeds, or what is computed
     /// per column (a channel's volume).
     Channel(ChannelRole),
+    /// The Table of the particles a renderer draws: inside a particle scene,
+    /// its system's particle Table, wired implicitly.
+    Particles,
 }
 
 /// The canonical parts of an element, which DataNodes find a Table's columns by.
@@ -183,16 +186,20 @@ impl Role {
             | Role::MotionVectors
             | Role::Archetype(_)
             | Role::Element(_)
-            | Role::Channel(_) => None,
+            | Role::Channel(_)
+            | Role::Particles => None,
         }
     }
 
     /// The side a slot of this role must be on; `None` when either fits.
     pub fn side(&self) -> Option<Side> {
         match self {
-            Role::Inherited(_) | Role::Seed | Role::Mask | Role::Intensity | Role::RequestExit => {
-                Some(Side::Input)
-            }
+            Role::Inherited(_)
+            | Role::Seed
+            | Role::Mask
+            | Role::Intensity
+            | Role::RequestExit
+            | Role::Particles => Some(Side::Input),
             Role::Finished => Some(Side::Output),
             Role::SurfaceNormal | Role::MotionVectors | Role::Element(_) | Role::Channel(_) => None,
             Role::Archetype(part) => Some(part.side()),
@@ -205,6 +212,9 @@ impl Role {
     pub fn accepts(&self, slot_type: &SlotType) -> bool {
         if let Role::Archetype(_) | Role::Element(_) = self {
             return true;
+        }
+        if let Role::Particles = self {
+            return matches!(slot_type, SlotType::Bundle { .. });
         }
         let Some(simple) = slot_type.as_simple() else {
             return false;
@@ -230,6 +240,7 @@ impl Role {
                     && *simple.kind() == TypeKind::Number
             }
             Role::Archetype(_) | Role::Element(_) => true,
+            Role::Particles => false,
         }
     }
 }
@@ -371,6 +382,7 @@ impl fmt::Display for Role {
             Role::Archetype(part) => part.fmt(formatter),
             Role::Element(part) => write!(formatter, "element.{}", part.slot_id()),
             Role::Channel(channel) => write!(formatter, "channel.{}", channel.slot_id()),
+            Role::Particles => formatter.write_str("particles"),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Scenes defined in Rust, each a DataNode of `compiler` built against what
 //! its placement binds (the table operations - Keep the first rows, Sort,
-//! Filter, Add columns - work on any Table; a scene with a function slot,
+//! Filter, Add columns - work on any Table, and so does the sprite renderer,
+//! drawing its rows; a scene with a function slot,
 //! Filter's predicate, calls the scene picked for it): the
 //! *built-in* format. Its source is a scene's id, which a project stores, and
 //! [`built_in_scenes`] is every scene this build defines, which the library
@@ -15,15 +16,16 @@
 
 use compiler::BoundSlots;
 use compiler::data_graph::{DataGraph, DataNode, ErasedDataNode};
+use compiler::particles::DtnParticleSprites;
 use compiler::table::{DtnAddColumns, DtnFilterRows, DtnKeepFirstRows, DtnSortRows};
 use scene_format::SceneFormat;
 use serde::{Deserialize, Serialize};
 use slots::EditingSpec;
 use slots::prelude::{BoolValue, IntegerValue, TextValue, Value};
 use slots::{
-    Accepts, BoolWidth, BundleContract, Encoding, FunctionSlot, InputSlot, InputSlotContract,
-    IntWidth, Interface, OutputSlot, OutputSlotContract, QuickFix, SimpleType, SlotId, Table,
-    TypeKind,
+    Accepts, ArchetypePart, BoolWidth, BundleContract, Encoding, FunctionSlot, InheritedRole,
+    InputSlot, InputSlotContract, IntWidth, Interface, OutputSlot, OutputSlotContract, Produces,
+    QuickFix, Role, SimpleType, SlotId, Table, TypeKind,
 };
 use tasks::TaskContext;
 use utils::{Error, OptionExt, Result, user_error};
@@ -124,8 +126,28 @@ const ADD_COLUMNS: BuiltInScene = BuiltInScene {
     },
 };
 
+const PARTICLE_SPRITES: BuiltInScene = BuiltInScene {
+    id: "particles.sprites",
+    label: "Sprites",
+    tab: "Particles",
+    category: "Renderers",
+    interface: particle_sprites_interface,
+    quick_fixes: &[],
+    audience: Audience::Users,
+    data_node: |bound| {
+        Ok(Box::new(DtnParticleSprites::new(bound_table(
+            bound,
+            PARTICLES_INPUT,
+        )?)?))
+    },
+};
+
+/// The input of a renderer's particles, playing `Role::Particles`.
+const PARTICLES_INPUT: &str = "particles";
+
 #[cfg(not(any(test, feature = "test-support")))]
-const BUILT_IN_SCENES: &[BuiltInScene] = &[KEEP_FIRST_ROWS, SORT, FILTER, ADD_COLUMNS];
+const BUILT_IN_SCENES: &[BuiltInScene] =
+    &[KEEP_FIRST_ROWS, SORT, FILTER, ADD_COLUMNS, PARTICLE_SPRITES];
 
 #[cfg(any(test, feature = "test-support"))]
 const BUILT_IN_SCENES: &[BuiltInScene] = &[
@@ -133,6 +155,7 @@ const BUILT_IN_SCENES: &[BuiltInScene] = &[
     SORT,
     FILTER,
     ADD_COLUMNS,
+    PARTICLE_SPRITES,
     test_scenes::ON_EACH_ROW,
     test_scenes::DOUBLE_X,
     test_scenes::DOUBLE_Z,
@@ -301,6 +324,26 @@ fn add_columns_interface() -> Result<Interface> {
     Ok(Interface {
         inputs: vec![InputSlot::new(table), InputSlot::new(added)],
         outputs: vec![OutputSlot::new(merged)],
+        functions: Vec::new(),
+    })
+}
+
+/// Any Table, the particles it draws, and the size of its image; the image
+/// out. Inside a particle scene, its particles are its system's.
+fn particle_sprites_interface() -> Result<Interface> {
+    let particles = any_table(PARTICLES_INPUT)?.with_role(Role::Particles);
+    let image = OutputSlotContract::new(
+        SlotId::new("image")?,
+        SimpleType::COLOR_IMAGE,
+        Produces::Fixed(Encoding::SRGB_U8_STRAIGHT),
+    )
+    .with_role(Role::Archetype(ArchetypePart::GeneratorOutput));
+    Ok(Interface {
+        inputs: vec![
+            InputSlot::new(particles),
+            InputSlot::of_inherited_role(InheritedRole::render_size()),
+        ],
+        outputs: vec![OutputSlot::new(image)],
         functions: Vec::new(),
     })
 }
