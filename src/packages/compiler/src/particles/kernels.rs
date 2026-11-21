@@ -18,7 +18,8 @@ use utils::{OptionExt, Result};
 /// A kernel's WGSL and what its bindings stand for.
 pub struct Kernel {
     pub wgsl: String,
-    /// The `parameters` uniform's fields: the substep's `dt`, then one per rule input.
+    /// The `parameters` uniform's fields: an update kernel's `dt`, the substep's, then one per
+    /// input of the rules it calls.
     pub parameters: Vec<ParameterField>,
     /// The storage buffer of each stored attribute, by binding name.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
@@ -155,7 +156,11 @@ fn bindings(
 ) -> Result<Bindings> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
     let mut parameters = Vec::new();
-    let mut fields = String::from("    dt: f32,\n");
+    // A seeding kernel runs once, outside any step.
+    let mut fields = match purpose {
+        Purpose::Update => String::from("    dt: f32,\n"),
+        Purpose::Seed { .. } => String::new(),
+    };
     for (index, rule) in rules.iter().enumerate() {
         if !called.contains(&rule.id) {
             continue;
@@ -170,9 +175,12 @@ fn bindings(
             });
         }
     }
-    wgsl += &format!(
-        "struct Parameters {{\n{fields}}}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n"
-    );
+    // A struct needs a member.
+    if !fields.is_empty() {
+        wgsl += &format!(
+            "struct Parameters {{\n{fields}}}\n@group(0) @binding(0) var<uniform> parameters: Parameters;\n"
+        );
+    }
     let mut attribute_bindings = Vec::new();
     let mut column_bindings = Vec::new();
     let mut next_binding = 1u32;
