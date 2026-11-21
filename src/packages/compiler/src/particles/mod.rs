@@ -18,9 +18,9 @@ pub use roles::{
     role_encoding,
 };
 pub use system_plan::{
-    Attribute, AttributeKey, Birth, Composition, Conflict, Mode, ParticleSystemPlan, Population,
-    RuleInstance, SpawnSource, SpawnSources, Storage, SystemSource, find_conflicts,
-    plan_particle_system,
+    Attribute, AttributeKey, Birth, Composition, Conflict, ConflictAt, InitReach, Mode,
+    ParticleSystemPlan, Population, RuleInstance, SpawnSource, Storage, SystemSource, Writer,
+    find_conflicts, plan_particle_system,
 };
 
 use serde::Deserialize;

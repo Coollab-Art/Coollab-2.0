@@ -181,6 +181,11 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     };
     interface.verify()?;
     let write_modes = write_modes(source, &stages)?;
+    let defines = |kind| stages.iter().any(|stage: &Stage| stage.kind == kind);
+    if defines(StageKind::Spawn) && !defines(StageKind::EmitCount) {
+        return Err(user_error!("the rule defines `spawn` but not `emit_count`")
+            .fix("add `fn emit_count() -> u32`: it says how many particles `spawn` writes"));
+    }
     if source.hard
         && !stages
             .iter()
@@ -223,9 +228,15 @@ fn write_modes(source: &ParticleRuleSource, stages: &[Stage]) -> Result<HashMap<
                     user_error!("`{key}` names `force`").fix("remove it: forces always add up")
                 );
             }
-            if write_modes.insert((*field).clone(), mode).is_some() {
-                return Err(user_error!("`{id}` is both multiplied and added to")
-                    .fix("keep it in one of `multiply` and `add`"));
+            match write_modes.insert((*field).clone(), mode) {
+                Some(earlier) if earlier == mode => {
+                    return Err(user_error!("`{key}` names `{id}` twice"));
+                }
+                Some(_) => {
+                    return Err(user_error!("`{id}` is both multiplied and added to")
+                        .fix("keep it in one of `multiply` and `add`"));
+                }
+                None => {}
             }
         }
     }

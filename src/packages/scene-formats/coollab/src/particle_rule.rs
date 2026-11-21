@@ -98,6 +98,17 @@ fn force(p: ForceIn) -> ForceOut {
     }
 
     #[test]
+    fn write_modes_and_hard_are_read_from_the_json5_block() {
+        let text = WANDER.replace(
+            "attributes: [{id: \"phase\"}],",
+            "attributes: [{id: \"phase\"}], add: [\"phase\"], hard: false,",
+        );
+        let file = read_particle_rule(&text).unwrap();
+        assert_eq!(file.source.add.len(), 1);
+        assert!(!file.source.hard);
+    }
+
+    #[test]
     fn an_unknown_json5_key_is_refused() {
         let text = WANDER.replace("attributes:", "atributes:");
         assert!(read_particle_rule(&text).is_err());

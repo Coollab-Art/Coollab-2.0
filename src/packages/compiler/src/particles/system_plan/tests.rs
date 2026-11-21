@@ -67,14 +67,14 @@ fn an_init_reaching_spawners_conflicts_with_each_it_reaches() {
     assert_eq!(find_conflicts(&everywhere).len(), 2);
 
     let mut only_spray = instance(3, &init);
-    only_spray.reaches = SpawnSources::Only(vec![id(1)]);
+    only_spray.reach = InitReach::Only(vec![id(1)]);
     let one = system(
         vec![instance(1, &spray), instance(2, &click), only_spray],
         vec![],
     );
     assert!(matches!(
         find_conflicts(&one).as_slice(),
-        [Conflict::TwoSets { at_birth_of: Some(SpawnSource::Spawner(spawner)), .. }] if *spawner == id(1)
+        [Conflict::TwoSets { at: ConflictAt::Birth(SpawnSource::Spawner(spawner)), .. }] if *spawner == id(1)
     ));
 }
 
@@ -105,7 +105,7 @@ fn writes_compose_as_set_then_multiply_then_add() {
     assert_eq!(
         plan.evolve_compositions[&AttributeKey::Role(ElementRole::Opacity)],
         Composition {
-            set: Some(id(1)),
+            set: Some(Writer::Rule(id(1), StageKind::Evolve)),
             multiply: vec![id(2)],
             add: vec![id(3)],
         }
@@ -246,6 +246,147 @@ fn constrain(p: In) -> Out { return Out(p.position); }
     assert_eq!(plan.constraints, vec![id(2), id(1)]);
 }
 
+#[test]
+fn constraints_on_one_attribute_compose_in_sequence() {
+    const CONSTRAIN: &str = r"
+struct In { position: Vec }
+struct Out { position: Vec }
+fn constrain(p: In) -> Out { return Out(p.position); }
+";
+    let soft = rule(CONSTRAIN);
+    let plan = plan_particle_system(&system(
+        vec![instance(2, &soft), instance(1, &soft)],
+        vec![],
+    ))
+    .unwrap();
+    assert_eq!(plan.constraints, vec![id(1), id(2)]);
+}
+
+#[test]
+fn rules_multiplying_what_they_read_compose_rather_than_wait() {
+    const SHRINK: &str = r"
+struct EvolveIn { radius: f32 }
+struct EvolveOut { radius: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
+";
+    let shrink = rule_with(SHRINK, |source| source.multiply = vec![slot("radius")]);
+    assert!(
+        plan_particle_system(&system(
+            vec![instance(1, &shrink), instance(2, &shrink)],
+            vec![]
+        ))
+        .is_ok()
+    );
+}
+
+#[test]
+fn init_order_follows_reads_and_writes_then_instance_ids() {
+    const SET_VELOCITY: &str = r"
+struct InitOut { velocity: Vec }
+fn init() -> InitOut { return InitOut(Vec(1.0)); }
+";
+    const AWAY: &str = r"
+struct InitIn { velocity: Vec }
+struct InitOut { opacity: f32 }
+fn init(p: InitIn) -> InitOut { return InitOut(length(p.velocity)); }
+";
+    const COLOR: &str = r"
+struct InitOut { color: vec4<f32> }
+fn init() -> InitOut { return InitOut(vec4<f32>(1.0)); }
+";
+    let (spray, set_velocity, away, color) = (
+        rule(SPAWN_ON_CLICK),
+        rule(SET_VELOCITY),
+        rule(AWAY),
+        rule(COLOR),
+    );
+    let plan = plan_particle_system(&system(
+        vec![
+            instance(5, &color),
+            instance(3, &away),
+            instance(4, &set_velocity),
+            instance(1, &spray),
+        ],
+        vec![],
+    ))
+    .unwrap();
+    assert_eq!(plan.births[0].init_order, vec![id(4), id(3), id(5)]);
+}
+
+#[test]
+fn an_init_reaching_the_population_conflicts_with_its_seeding() {
+    let init = rule(INIT_POSITION);
+    let seeded = system(vec![instance(1, &init)], vec![population(9)]);
+    assert!(matches!(
+        find_conflicts(&seeded).as_slice(),
+        [Conflict::TwoSets {
+            at: ConflictAt::Birth(SpawnSource::Population(_)),
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn a_spawner_counting_only_gives_its_births_to_init_rules() {
+    const SPAWN_AT_RATE: &str = "fn emit_count() -> u32 { return 3u; }";
+    let (rate, init) = (rule(SPAWN_AT_RATE), rule(INIT_POSITION));
+    let plan = plan_particle_system(&system(
+        vec![instance(1, &rate), instance(2, &init)],
+        vec![],
+    ))
+    .unwrap();
+    assert_eq!(plan.births.len(), 1);
+    assert_eq!(plan.births[0].init_order, vec![id(2)]);
+    let with_population = system(vec![instance(1, &rate)], vec![population(9)]);
+    assert!(!find_conflicts(&with_population).is_empty());
+}
+
+#[test]
+fn an_attribute_a_force_stage_advances_is_read_write() {
+    const WANDER: &str = r"
+struct InitOut { phase: f32 }
+fn init() -> InitOut { return InitOut(0.0); }
+struct ForceIn { phase: f32 }
+struct ForceOut { force: Vec, phase: f32 }
+fn force(p: ForceIn) -> ForceOut { return ForceOut(Vec(cos(p.phase)), p.phase + 0.1); }
+";
+    let wander = rule_with(WANDER, |source| {
+        source.attributes = vec![attribute("phase", false)]
+    });
+    let plan = plan_particle_system(&system(vec![instance(1, &wander)], vec![])).unwrap();
+    let phase = (plan.attributes.iter())
+        .find(|attribute| matches!(attribute.key, AttributeKey::Custom(..)))
+        .unwrap();
+    assert_eq!(phase.storage, Storage::ReadWrite);
+}
+
+#[test]
+fn an_undriven_role_written_nowhere_else_is_folded() {
+    const SET_AND_READ: &str = r"
+struct EvolveIn { opacity: f32 }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * 0.5); }
+";
+    let fade = rule(SET_AND_READ);
+    let mut undriven = instance(1, &fade);
+    undriven.undriven = HashSet::from([ElementRole::Opacity]);
+    let plan = plan_particle_system(&system(vec![undriven], vec![])).unwrap();
+    let opacity = (plan.attributes.iter())
+        .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Opacity))
+        .unwrap();
+    assert_eq!(opacity.storage, Storage::Folded);
+}
+
+#[test]
+fn a_rule_not_working_in_the_system_s_dimension_is_refused() {
+    const ONLY_3D: &str = r"
+struct Out { velocity: Vec }
+fn evolve() -> Out { return Out(cross(Vec(), Vec())); }
+";
+    let only_3d = rule(ONLY_3D);
+    assert!(plan_particle_system(&system(vec![instance(1, &only_3d)], vec![])).is_err());
+}
+
 fn rule(wgsl: &str) -> ReflectedRule {
     rule_with(wgsl, |_| {})
 }
@@ -268,7 +409,7 @@ fn instance(counter: u64, rule: &ReflectedRule) -> RuleInstance<'_> {
         id: id(counter),
         rule,
         undriven: HashSet::new(),
-        reaches: SpawnSources::All,
+        reach: InitReach::AllSources,
     }
 }
 

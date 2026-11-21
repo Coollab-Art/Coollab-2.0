@@ -4,28 +4,32 @@
 use super::AttributeKey;
 use runtime::NodeId;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use utils::{Result, user_error};
+use utils::{Error, Result, user_error};
 
-/// One rule of a stage: what it reads and writes there.
-pub(super) struct Step {
+/// What one rule reads and writes in one stage.
+pub(super) struct RuleAccess {
     pub id: NodeId,
     pub reads: HashSet<AttributeKey>,
     pub writes: HashSet<AttributeKey>,
 }
 
-/// `steps` sorted so that each writer of an attribute comes before its readers. A cycle is a user
-/// error naming the rules caught in it.
-pub(super) fn order(steps: &[Step]) -> Result<Vec<NodeId>> {
+/// `accesses` sorted so that each writer of an attribute comes before the rules reading it. A
+/// rule that also writes what it reads composes with the attribute's other writers rather than
+/// consuming them (two constraints on `position`, two rules multiplying `radius` by what it
+/// was): it waits for no one on that attribute. A cycle is a user error, each rule left
+/// unordered attached.
+pub(super) fn order_by_reads_and_writes(accesses: &[RuleAccess]) -> Result<Vec<NodeId>> {
     let mut waits_for: HashMap<NodeId, BTreeSet<NodeId>> = HashMap::new();
-    for reader in steps {
-        let writers = (steps.iter())
+    for reader in accesses {
+        let consumed: HashSet<&AttributeKey> = reader.reads.difference(&reader.writes).collect();
+        let writers = (accesses.iter())
             .filter(|writer| writer.id != reader.id)
-            .filter(|writer| !writer.writes.is_disjoint(&reader.reads))
+            .filter(|writer| writer.writes.iter().any(|key| consumed.contains(key)))
             .map(|writer| writer.id);
         waits_for.insert(reader.id, writers.collect());
     }
     let mut ordered = Vec::new();
-    let mut remaining: BTreeSet<NodeId> = steps.iter().map(|step| step.id).collect();
+    let mut remaining: BTreeSet<NodeId> = accesses.iter().map(|access| access.id).collect();
     while let Some(next) = (remaining.iter())
         .find(|id| {
             (waits_for.get(*id))
@@ -37,12 +41,9 @@ pub(super) fn order(steps: &[Step]) -> Result<Vec<NodeId>> {
         ordered.push(next);
     }
     if !remaining.is_empty() {
-        let names: Vec<String> = remaining.iter().map(|id| format!("`{id}`")).collect();
-        return Err(user_error!(
-            "the rules {} each read what another of them writes",
-            names.join(", ")
-        )
-        .fix("turn off one of the attributes they write, or remove one of them"));
+        let error = user_error!("some rules each read what another of them writes")
+            .fix("turn off one of the attributes they write, or remove one of them");
+        return Err(remaining.into_iter().fold(error, Error::attach));
     }
     Ok(ordered)
 }

@@ -9,11 +9,11 @@ mod tests;
 use super::{
     CustomAttribute, Dimension, Field, ReflectedRule, StageKind, WriteMode, role_encoding,
 };
-use order::{Step, order};
+use order::{RuleAccess, order_by_reads_and_writes};
 use runtime::NodeId;
 use slots::{ElementRole, Encoding, SlotId};
 use std::collections::{BTreeMap, HashSet};
-use utils::{Result, internal_error};
+use utils::{OptionExt, Result, internal_error, user_error};
 
 /// What a system is made of.
 pub struct SystemSource<'a> {
@@ -21,8 +21,8 @@ pub struct SystemSource<'a> {
     pub rules: Vec<RuleInstance<'a>>,
     /// The "Particles from Table" UiNodes seeding a fixed population: at most one.
     pub populations: Vec<Population>,
-    /// Attributes read from outside the rules: a renderer's. The output Table's (every written
-    /// role and public custom attribute) are added here.
+    /// Attributes read from outside the rules: a renderer's. The plan adds the output Table's
+    /// reads itself (every written role and public custom attribute).
     pub external_reads: Vec<AttributeKey>,
 }
 
@@ -34,24 +34,26 @@ pub struct RuleInstance<'a> {
     /// else.
     pub undriven: HashSet<ElementRole>,
     /// The spawn sources its `init` reaches.
-    pub reaches: SpawnSources,
+    pub reach: InitReach,
 }
 
 pub struct Population {
     pub id: NodeId,
     /// The roles its Table's columns seed.
+    // TODO(Particles) the role-less columns it passes through, by id, once the output Table
+    // forwards them.
     pub roles: Vec<ElementRole>,
 }
 
 /// The spawn sources an Init rule reaches: all of them, or those a `where spawner = X` filter
 /// names.
 #[derive(Clone, PartialEq, Debug)]
-pub enum SpawnSources {
-    All,
+pub enum InitReach {
+    AllSources,
     Only(Vec<NodeId>),
 }
 
-/// What creates particles: the population, or a spawner rule.
+/// What creates particles: the population, or a spawner rule (one defining `emit_count`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum SpawnSource {
     Population(NodeId),
@@ -89,10 +91,17 @@ pub struct Attribute {
     pub storage: Storage,
 }
 
+/// What writes an attribute: the population's seeding, or a rule's stage.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Writer {
+    Population(NodeId),
+    Rule(NodeId, StageKind),
+}
+
 /// How one stage's writes to one attribute compose: the Set, then every Multiply, then every Add.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Composition {
-    pub set: Option<NodeId>,
+    pub set: Option<Writer>,
     pub multiply: Vec<NodeId>,
     pub add: Vec<NodeId>,
 }
@@ -118,16 +127,28 @@ pub struct Birth {
 pub struct ParticleSystemPlan {
     pub mode: Mode,
     pub attributes: Vec<Attribute>,
+    /// By source.
     pub births: Vec<Birth>,
-    /// Summed, in no order.
+    /// Summed, by instance id.
     pub forces: Vec<NodeId>,
+    /// What the `force` stages write besides `force` (a rule's own phase).
+    pub force_compositions: BTreeMap<AttributeKey, Composition>,
     /// Whether the built-in integration runs: something writes `force` or `velocity`.
     pub integrate: bool,
     /// Soft ones first, then hard ones, each composing on the previous one's result.
     pub constraints: Vec<NodeId>,
     pub evolve_order: Vec<NodeId>,
     pub evolve_compositions: BTreeMap<AttributeKey, Composition>,
+    /// By instance id.
     pub kills: Vec<NodeId>,
+}
+
+/// Where two Sets meet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ConflictAt {
+    Birth(SpawnSource),
+    Force,
+    Evolve,
 }
 
 /// Two writes the system cannot compose, for the editor to resolve (the most recent change wins).
@@ -136,9 +157,8 @@ pub enum Conflict {
     /// Two Sets of one attribute for the same particles.
     TwoSets {
         attribute: AttributeKey,
-        /// The births of this source, or `None` for the update's `evolve`.
-        at_birth_of: Option<SpawnSource>,
-        rules: Vec<NodeId>,
+        at: ConflictAt,
+        writers: Vec<Writer>,
     },
     /// A fixed population keeps row k of its Table as particle k: nothing else creates or kills.
     WithPopulation {
@@ -161,8 +181,8 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
         ));
     }
     if let Some(population) = source.populations.first() {
-        for rule in &source.rules {
-            if has(rule, StageKind::Spawn) || has(rule, StageKind::Kill) {
+        for rule in sorted(&source.rules) {
+            if defines(rule, StageKind::EmitCount) || defines(rule, StageKind::Kill) {
                 conflicts.push(Conflict::WithPopulation {
                     population: population.id,
                     rule: rule.id,
@@ -170,95 +190,108 @@ pub fn find_conflicts(source: &SystemSource) -> Vec<Conflict> {
             }
         }
     }
-    for birth in births(source) {
-        for (attribute, composition) in &birth.compositions {
+    let mut two_sets = |compositions: BTreeMap<AttributeKey, PendingComposition>, at| {
+        for (attribute, composition) in compositions {
             if composition.set_writers.len() > 1 {
                 conflicts.push(Conflict::TwoSets {
-                    attribute: attribute.clone(),
-                    at_birth_of: Some(birth.source),
-                    rules: composition.set_writers.clone(),
+                    attribute,
+                    at,
+                    writers: composition.set_writers,
                 });
             }
         }
+    };
+    for birth in births(source) {
+        two_sets(birth.compositions, ConflictAt::Birth(birth.source));
     }
-    for (attribute, composition) in evolve_compositions(&stage_rules(source, StageKind::Evolve)) {
-        if composition.set_writers.len() > 1 {
-            conflicts.push(Conflict::TwoSets {
-                attribute,
-                at_birth_of: None,
-                rules: composition.set_writers,
-            });
-        }
-    }
+    two_sets(
+        update_compositions(source, StageKind::Force),
+        ConflictAt::Force,
+    );
+    two_sets(
+        update_compositions(source, StageKind::Evolve),
+        ConflictAt::Evolve,
+    );
     conflicts
 }
 
-/// `source` planned. A conflict left is an internal error: the editor resolves every one before
-/// compiling.
+/// A conflict left is an internal error: the editor resolves every one before compiling.
 pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan> {
+    for rule in &source.rules {
+        if !rule.rule.dimensions.contains(&source.dimension) {
+            return Err(
+                user_error!("a rule does not work in {:?}", source.dimension)
+                    .fix("use another rule, or switch the system's dimension")
+                    .attach(rule.id),
+            );
+        }
+    }
     let conflicts = find_conflicts(source);
     if !conflicts.is_empty() {
         return Err(internal_error!(
             "the particle system still has conflicts: {conflicts:?}"
         ));
     }
-    let births = births(source)
-        .into_iter()
-        .map(|birth| {
-            let inits = (source.rules.iter())
-                .filter(|rule| has(rule, StageKind::Init) && reaches(rule, birth.source))
-                .collect::<Vec<_>>();
-            Ok(Birth {
-                source: birth.source,
-                init_order: order(&steps(&inits, &[StageKind::Init]))?,
-                compositions: (birth.compositions.into_iter())
-                    .map(|(attribute, pending)| (attribute, pending.into_composition()))
-                    .collect(),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
-
-    let forces: Vec<NodeId> = (source.rules.iter())
-        .filter(|rule| has(rule, StageKind::Force))
-        .map(|rule| rule.id)
-        .collect();
+    let forces = ids_defining(source, StageKind::Force);
     let integrate = !forces.is_empty()
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
+    let attributes = attributes(source, integrate, !forces.is_empty())?;
+    let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
+    let finish = |compositions: BTreeMap<AttributeKey, PendingComposition>| {
+        (compositions.into_iter())
+            .filter(|(attribute, _)| kept.contains(attribute))
+            .map(|(attribute, pending)| (attribute, pending.into_composition()))
+            .collect()
+    };
+
+    let births = births(source)
+        .into_iter()
+        .map(|birth| {
+            let inits: Vec<&RuleInstance> = sorted(&source.rules)
+                .into_iter()
+                .filter(|rule| reaches(rule, birth.source))
+                .collect();
+            Ok(Birth {
+                source: birth.source,
+                init_order: order_by_reads_and_writes(&accesses(&inits, StageKind::Init))?,
+                compositions: finish(birth.compositions),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
     let constraints = {
-        let constraining = stage_rules(source, StageKind::Constrain);
+        let constraining = rules_defining(source, StageKind::Constrain);
         let (hard, soft): (Vec<_>, Vec<_>) =
             constraining.into_iter().partition(|rule| rule.rule.hard);
-        let mut constraints = order(&steps(&soft, &[StageKind::Constrain]))?;
-        constraints.extend(order(&steps(&hard, &[StageKind::Constrain]))?);
+        let mut constraints = order_by_reads_and_writes(&accesses(&soft, StageKind::Constrain))?;
+        constraints.extend(order_by_reads_and_writes(&accesses(
+            &hard,
+            StageKind::Constrain,
+        ))?);
         constraints
     };
-    let evolving = stage_rules(source, StageKind::Evolve);
-    let kills = (source.rules.iter())
-        .filter(|rule| has(rule, StageKind::Kill))
-        .map(|rule| rule.id)
-        .collect();
+    let evolving = rules_defining(source, StageKind::Evolve);
     Ok(ParticleSystemPlan {
         mode: match source.populations.is_empty() {
             true => Mode::Pool,
             false => Mode::Fixed,
         },
-        attributes: attributes(source, integrate, !forces.is_empty()),
         births,
+        force_compositions: finish(update_compositions(source, StageKind::Force)),
         forces,
         integrate,
         constraints,
-        evolve_order: order(&steps(&evolving, &[StageKind::Evolve]))?,
-        evolve_compositions: (evolve_compositions(&evolving).into_iter())
-            .map(|(attribute, pending)| (attribute, pending.into_composition()))
-            .collect(),
-        kills,
+        evolve_order: order_by_reads_and_writes(&accesses(&evolving, StageKind::Evolve))?,
+        evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
+        kills: ids_defining(source, StageKind::Kill),
+        attributes,
     })
 }
 
-/// The attributes the system keeps, each with how it is stored; one written or read by nobody,
-/// or a private custom attribute nobody reads, is left out.
-fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Vec<Attribute> {
+/// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
+/// left out: only a private custom attribute can be, since the output Table reads every written
+/// role and public attribute.
+fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Result<Vec<Attribute>> {
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
     let mut read: HashSet<AttributeKey> = source.external_reads.iter().cloned().collect();
@@ -276,8 +309,10 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Vec<A
             let written = stage_writes(rule, stage.kind);
             match stage.kind {
                 StageKind::Spawn | StageKind::Init => born.extend(written),
-                StageKind::Constrain | StageKind::Evolve => updated.extend(written),
-                StageKind::EmitCount | StageKind::Force | StageKind::Kill => {}
+                StageKind::Force | StageKind::Constrain | StageKind::Evolve => {
+                    updated.extend(written);
+                }
+                StageKind::EmitCount | StageKind::Kill => {}
             }
         }
     }
@@ -289,7 +324,6 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Vec<A
             updated.insert(AttributeKey::Role(ElementRole::Velocity));
         }
     }
-    // The output Table reads every written role and every public custom attribute.
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) => true,
@@ -301,19 +335,18 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Vec<A
         }
     }
 
-    let mut keys: Vec<AttributeKey> = born.iter().chain(&updated).chain(&read).cloned().collect();
+    let mut keys: Vec<AttributeKey> = read.into_iter().collect();
     keys.sort();
-    keys.dedup();
     keys.into_iter()
-        .filter(|key| read.contains(key))
-        .filter_map(|key| {
+        .map(|key| {
             let storage = match (updated.contains(&key), born.contains(&key)) {
                 (true, _) => Storage::ReadWrite,
                 (false, true) => Storage::ReadOnly,
                 (false, false) => Storage::Folded,
             };
-            let encoding = encoding_of(source, &key)?;
-            Some(Attribute {
+            let encoding = encoding_of(source, &key)
+                .with_internal_context(|| format!("the attribute {key:?} has no encoding"))?;
+            Ok(Attribute {
                 key,
                 encoding,
                 storage,
@@ -339,29 +372,18 @@ fn custom_attribute<'a>(
     attribute: &SlotId,
 ) -> Option<&'a CustomAttribute> {
     let rule = source.rules.iter().find(|rule| rule.id == id)?;
-    rule.rule
-        .attributes
-        .iter()
-        .find(|candidate| candidate.id == *attribute)
+    (rule.rule.attributes.iter()).find(|candidate| candidate.id == *attribute)
 }
 
 /// One attribute's writers in one stage, before conflicts are known.
 #[derive(Default)]
 struct PendingComposition {
-    set_writers: Vec<NodeId>,
+    set_writers: Vec<Writer>,
     multiply: Vec<NodeId>,
     add: Vec<NodeId>,
 }
 
 impl PendingComposition {
-    fn add_writer(&mut self, id: NodeId, mode: WriteMode) {
-        match mode {
-            WriteMode::Set => self.set_writers.push(id),
-            WriteMode::Multiply => self.multiply.push(id),
-            WriteMode::Add => self.add.push(id),
-        }
-    }
-
     fn into_composition(self) -> Composition {
         Composition {
             set: self.set_writers.first().copied(),
@@ -376,53 +398,50 @@ struct PendingBirth {
     compositions: BTreeMap<AttributeKey, PendingComposition>,
 }
 
-/// Each spawn source's births: its own write, then the Init rules reaching it.
+/// Each spawn source's births, by source: its own write, then the Init rules reaching it.
 fn births(source: &SystemSource) -> Vec<PendingBirth> {
-    let sources = (source.populations.iter())
-        .map(|population| SpawnSource::Population(population.id))
-        .chain(
-            (source.rules.iter())
-                .filter(|rule| has(rule, StageKind::Spawn))
-                .map(|rule| SpawnSource::Spawner(rule.id)),
-        );
-    sources
-        .map(|spawn_source| {
-            let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
-            match spawn_source {
-                SpawnSource::Population(id) => {
-                    for population in source
-                        .populations
-                        .iter()
-                        .filter(|population| population.id == id)
-                    {
-                        for role in &population.roles {
-                            (compositions.entry(AttributeKey::Role(*role)).or_default())
-                                .add_writer(id, WriteMode::Set);
-                        }
-                    }
+    let populations = (source.populations.iter()).map(|population| {
+        let mut compositions: BTreeMap<AttributeKey, PendingComposition> = BTreeMap::new();
+        for role in &population.roles {
+            (compositions.entry(AttributeKey::Role(*role)).or_default())
+                .set_writers
+                .push(Writer::Population(population.id));
+        }
+        (SpawnSource::Population(population.id), compositions)
+    });
+    let spawners = (sorted(&source.rules).into_iter())
+        .filter(|rule| defines(rule, StageKind::EmitCount))
+        .map(|rule| {
+            let mut compositions = BTreeMap::new();
+            add_stage_writers(rule, StageKind::Spawn, &mut compositions);
+            (SpawnSource::Spawner(rule.id), compositions)
+        });
+    let mut births: Vec<PendingBirth> = populations
+        .chain(spawners)
+        .map(|(spawn_source, mut compositions)| {
+            for rule in sorted(&source.rules) {
+                if reaches(rule, spawn_source) {
+                    add_stage_writers(rule, StageKind::Init, &mut compositions);
                 }
-                SpawnSource::Spawner(id) => {
-                    for rule in source.rules.iter().filter(|rule| rule.id == id) {
-                        add_stage_writers(rule, StageKind::Spawn, &mut compositions);
-                    }
-                }
-            }
-            for rule in (source.rules.iter()).filter(|rule| reaches(rule, spawn_source)) {
-                add_stage_writers(rule, StageKind::Init, &mut compositions);
             }
             PendingBirth {
                 source: spawn_source,
                 compositions,
             }
         })
-        .collect()
+        .collect();
+    births.sort_by_key(|birth| birth.source);
+    births
 }
 
-/// The update's `evolve` writes, per attribute.
-fn evolve_compositions(rules: &[&RuleInstance]) -> BTreeMap<AttributeKey, PendingComposition> {
+/// What every rule's stage `kind` writes, per attribute, for the update.
+fn update_compositions(
+    source: &SystemSource,
+    kind: StageKind,
+) -> BTreeMap<AttributeKey, PendingComposition> {
     let mut compositions = BTreeMap::new();
-    for rule in rules {
-        add_stage_writers(rule, StageKind::Evolve, &mut compositions);
+    for rule in rules_defining(source, kind) {
+        add_stage_writers(rule, kind, &mut compositions);
     }
     compositions
 }
@@ -433,40 +452,57 @@ fn add_stage_writers(
     compositions: &mut BTreeMap<AttributeKey, PendingComposition>,
 ) {
     for (key, field) in stage_written_fields(rule, kind) {
-        (compositions.entry(key).or_default()).add_writer(rule.id, rule.rule.write_mode(&field));
+        let composition = compositions.entry(key).or_default();
+        match rule.rule.write_mode(&field) {
+            WriteMode::Set => composition.set_writers.push(Writer::Rule(rule.id, kind)),
+            WriteMode::Multiply => composition.multiply.push(rule.id),
+            WriteMode::Add => composition.add.push(rule.id),
+        }
     }
 }
 
-fn stage_rules<'a>(source: &'a SystemSource, kind: StageKind) -> Vec<&'a RuleInstance<'a>> {
-    source.rules.iter().filter(|rule| has(rule, kind)).collect()
+/// `rules` by instance id: what decides an order wherever nothing else does.
+fn sorted<'a, 'b>(rules: &'b [RuleInstance<'a>]) -> Vec<&'b RuleInstance<'a>> {
+    let mut sorted: Vec<_> = rules.iter().collect();
+    sorted.sort_by_key(|rule| rule.id);
+    sorted
 }
 
-fn steps(rules: &[&RuleInstance], kinds: &[StageKind]) -> Vec<Step> {
+fn rules_defining<'a, 'b>(
+    source: &'b SystemSource<'a>,
+    kind: StageKind,
+) -> Vec<&'b RuleInstance<'a>> {
+    (sorted(&source.rules).into_iter())
+        .filter(|rule| defines(rule, kind))
+        .collect()
+}
+
+fn ids_defining(source: &SystemSource, kind: StageKind) -> Vec<NodeId> {
+    (rules_defining(source, kind).into_iter())
+        .map(|rule| rule.id)
+        .collect()
+}
+
+fn accesses(rules: &[&RuleInstance], kind: StageKind) -> Vec<RuleAccess> {
     rules
         .iter()
-        .map(|rule| Step {
+        .map(|rule| RuleAccess {
             id: rule.id,
-            reads: kinds
-                .iter()
-                .flat_map(|kind| stage_reads(rule, *kind))
-                .collect(),
-            writes: kinds
-                .iter()
-                .flat_map(|kind| stage_writes(rule, *kind))
-                .collect(),
+            reads: stage_reads(rule, kind).into_iter().collect(),
+            writes: stage_writes(rule, kind).into_iter().collect(),
         })
         .collect()
 }
 
-fn has(rule: &RuleInstance, kind: StageKind) -> bool {
+fn defines(rule: &RuleInstance, kind: StageKind) -> bool {
     rule.rule.stage(kind).is_some()
 }
 
 fn reaches(rule: &RuleInstance, source: SpawnSource) -> bool {
-    has(rule, StageKind::Init)
-        && match &rule.reaches {
-            SpawnSources::All => true,
-            SpawnSources::Only(sources) => sources.contains(&source.id()),
+    defines(rule, StageKind::Init)
+        && match &rule.reach {
+            InitReach::AllSources => true,
+            InitReach::Only(sources) => sources.contains(&source.id()),
         }
 }
 
@@ -478,8 +514,7 @@ fn writes(rule: &RuleInstance) -> HashSet<AttributeKey> {
 }
 
 fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
-    stage_written_fields(rule, kind)
-        .into_iter()
+    (stage_written_fields(rule, kind).into_iter())
         .map(|(key, _)| key)
         .collect()
 }
