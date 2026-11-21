@@ -119,6 +119,8 @@ pub struct ReflectedRule {
     pub write_modes: HashMap<Field, WriteMode>,
     /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
     pub hard: bool,
+    /// Its stage functions and helpers as written, which a kernel composes.
+    pub wgsl: String,
 }
 
 /// How a rule's write composes with other rules' writes to the same attribute: one Set, then
@@ -218,6 +220,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
         write_modes,
         hard: source.hard,
+        wgsl: source.wgsl.clone(),
     })
 }
 

@@ -20,6 +20,40 @@ pub(super) fn slot_functions_wgsl(inputs: &[InputSlot]) -> Result<String> {
     Ok(wgsl)
 }
 
+/// One function per value input, reading its field of a kernel's `parameters` uniform: the
+/// field's name, and the input's WGSL type. A Bool is stored as a `u32`, which a uniform can hold.
+pub(super) fn slot_parameter_functions_wgsl(
+    inputs: &[&InputSlot],
+    field_name: impl Fn(&InputSlot) -> String,
+) -> Result<String> {
+    let mut wgsl = String::new();
+    for input in inputs {
+        let id = &input.contract.id;
+        let default = (input.default.as_ref())
+            .with_internal_context(|| format!("the input `{id}` has no default"))?;
+        let (ty, _) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+        let field = field_name(input);
+        let read = match ty {
+            "bool" => format!("parameters.{field} != 0u"),
+            _ => format!("parameters.{field}"),
+        };
+        wgsl += &format!("fn {id}() -> {ty} {{ return {read}; }}\n");
+    }
+    Ok(wgsl)
+}
+
+/// The WGSL type a uniform field holding `input` is declared as.
+pub(super) fn parameter_wgsl_type(input: &InputSlot) -> Result<&'static str> {
+    let id = &input.contract.id;
+    let default = (input.default.as_ref())
+        .with_internal_context(|| format!("the input `{id}` has no default"))?;
+    let (ty, _) = typed_literal(default).with_context(|| format!("in input `{id}`"))?;
+    Ok(match ty {
+        "bool" => "u32",
+        ty => ty,
+    })
+}
+
 /// `value` as a WGSL type and a literal of it.
 fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
     let float = |value: f64| -> Result<String> {

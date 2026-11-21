@@ -3,6 +3,7 @@
 //! a [`ParticleRuleSource`]. See `274-Particle Rule Files.md`.
 
 mod generated;
+mod kernels;
 mod reflect;
 mod roles;
 mod system_plan;
