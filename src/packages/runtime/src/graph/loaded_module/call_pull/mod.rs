@@ -14,7 +14,7 @@ use planned_calls::put_back_calls;
 pub(crate) use planned_calls::{DecidedCall, DecidedCalls, make_call};
 
 use super::loaded_function::{CallsAtLoad, LoadedFunction, OutputReader, PullMasks, WantedOutputs};
-use super::state::{CallMemory, CallPath, SimulationState, StateAccess};
+use super::state::{CallMemory, CallPath, KeyInLineage, SimulationState, StateAccess};
 use super::{CallScope, LoadedModule, Pulled, PulledOutput};
 use crate::counters::Counter;
 use crate::gpu::cache_store::KeyAsked;
@@ -86,9 +86,6 @@ pub(super) struct CallPull<'a> {
     /// Its run failed, or computed from what stands in for a pending op: it
     /// settles nothing (`record_step`).
     settles_nothing: bool,
-    /// The calls under it seeded again or forgotten whose stand-ins it
-    /// forgot already (`forget_stand_ins_of_restarted_calls`).
-    restarts_handled: Vec<CallPath>,
 }
 
 /// Who reads what among the ops a run runs (`run_readers`).
@@ -195,6 +192,9 @@ pub(crate) struct OpDecision<'a> {
     calls: DecidedCalls<'a>,
     /// What its plan warned of, which its outputs carry.
     plan_warnings: Vec<Error>,
+    /// The runs of states its outputs derive from this pull, whatever its
+    /// status: what stands in for it must have been recorded under it.
+    lineage: Lineage,
 }
 
 /// Whether a pull needs an op's output, and runs the op for it.
@@ -308,7 +308,6 @@ impl<'a> CallPull<'a> {
             moved_leaves: None,
             reused: false,
             settles_nothing: false,
-            restarts_handled: Vec::new(),
         }
     }
 
@@ -342,20 +341,10 @@ impl<'a> CallPull<'a> {
             // the step wrote of the call's other states no longer agrees
             // with it - a pool's dead stack with its alive list - so the call
             // starts again, as a restart would, rather than going on from
-            // states that disagree.
+            // states that disagree: in another run, which nothing from this
+            // one stands in for.
             if lost {
                 state.states.forget_call(&self.path);
-                let reads = (self.function.function.operations.iter().enumerate())
-                    .filter(|(_, operation)| matches!(operation, Operation::StateRead(_)))
-                    .map(|(index, _)| OpIndex(index));
-                self.forget_stand_ins_downstream_of(reads);
-                state.restarted_calls.push(self.path.clone());
-            }
-            // A call made as the run ran forgot its states after the pull
-            // decided what reads it: the steps after don't stand in with
-            // what came before.
-            for op in 0..self.function.function.operations.len() {
-                self.forget_stand_ins_of_restarted_calls(OpIndex(op), state);
             }
             let Self {
                 path,
@@ -582,6 +571,13 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<Keyed> {
         let mut keyed = Keyed::Afresh;
+        // An op making calls settles its own once its plan is made, if it is.
+        self.ops[op.0].lineage = match operation.makes_calls() {
+            true => self
+                .lineage_of_inputs(op)
+                .join(self.remembered_plan_lineage(op)),
+            false => self.lineage_of_inputs(op),
+        };
         let (status, outputs) = match self.status_from_operands(op, state.read(), shared) {
             Some(status) => (status, None),
             None if operation.makes_calls() => {
@@ -608,6 +604,7 @@ impl<'a> CallPull<'a> {
             }
         };
         self.ops[op.0].status = status;
+        self.keep_root_output_in_this_lineage(op);
         if self.function.analysis.is_root[op.0] || outputs.is_some() {
             self.ask_the_store(op, state.read(), shared);
         }
@@ -851,7 +848,8 @@ impl<'a> CallPull<'a> {
         if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight {
             return JobInFlight::None;
         }
-        match self.memory.last_started_jobs[op.0].map(|started| shared.jobs.status(started)) {
+        // Started in another lineage, it still runs: the next one waits.
+        match self.memory.last_started_jobs[op.0].map(|started| shared.jobs.status(started.key)) {
             Some(JobStatus::Running) => JobInFlight::Running,
             Some(JobStatus::Failed(error)) => JobInFlight::Failed(error),
             Some(JobStatus::Done(_) | JobStatus::NotStarted) | None => JobInFlight::None,
@@ -860,8 +858,10 @@ impl<'a> CallPull<'a> {
 
     /// What stands in for `op`'s outputs while it is pending, and its key:
     /// in `Live`, its own outputs from before - the last job it started,
-    /// done since, first - else its placeholder. Pending otherwise. Marks
-    /// the pull's jobs loading when something stands in.
+    /// done since, first - else its placeholder. Pending otherwise. Only
+    /// what was recorded under the lineage `op` has now: from before a state
+    /// it derives from started another run, it is that run's
+    /// (`Lineage`). Marks the pull's jobs loading when something stands in.
     fn stand_in(
         &mut self,
         op: OpIndex,
@@ -872,32 +872,36 @@ impl<'a> CallPull<'a> {
             return OpStatus::Pending;
         }
         shared.jobs.mark_loading();
+        let lineage = self.ops[op.0].lineage;
+        let of_this_lineage = |recorded: Option<KeyInLineage>| {
+            recorded.filter(|recorded| recorded.lineage == lineage)
+        };
         let jobs = [
             self.memory.last_started_jobs[op.0],
             self.memory.last_done_jobs[op.0],
         ];
-        for job in jobs.into_iter().flatten() {
-            if let JobStatus::Done(outputs) = shared.jobs.status(job) {
+        for job in jobs.into_iter().filter_map(of_this_lineage) {
+            if let JobStatus::Done(outputs) = shared.jobs.status(job.key) {
                 if self.memory.last_done_jobs[op.0] != Some(job) {
                     Arc::make_mut(&mut self.memory).last_done_jobs[op.0] = Some(job);
                 }
                 self.ops[op.0].found = Some(Arc::new(KeyedOutputs {
-                    key: job,
+                    key: job.key,
                     outputs: outputs.iter().cloned().map(Some).collect(),
                     warnings: Vec::new(),
                 }));
                 self.ops[op.0].stands_in_with_a_done_job = true;
-                return OpStatus::Previous(job);
+                return OpStatus::Previous(job.key);
             }
         }
-        if let Some(previous) = &self.memory.root_outputs[op.0] {
+        if let Some(previous) = self.root_output_of_this_lineage(op) {
             return OpStatus::Previous(previous.key);
         }
-        if let Some(key) = self.memory.last_output_keys[op.0]
-            && let Some(found) = state.find_in(shared.store, key)
+        if let Some(recorded) = of_this_lineage(self.memory.last_output_keys[op.0])
+            && let Some(found) = state.find_in(shared.store, recorded.key)
         {
             self.ops[op.0].found = Some(found);
-            return OpStatus::Previous(key);
+            return OpStatus::Previous(recorded.key);
         }
         match self.function.function.operations[op.0].placeholder_while_pending() {
             Some(placeholder) => OpStatus::Placeholder(placeholder),
@@ -905,71 +909,110 @@ impl<'a> CallPull<'a> {
         }
     }
 
-    /// Forgets what stands in for `ops` and every op reading them, directly
-    /// or not, while pending (`stand_in`): their outputs from before, which
-    /// another run of a state seeded again or forgotten made. Not the rest
-    /// of the call's memory: an unrelated job in the call (a video, another
-    /// readback) keeps showing its last result while its next one runs.
-    pub(super) fn forget_stand_ins_downstream_of(
-        &mut self,
-        ops: impl IntoIterator<Item = OpIndex>,
-    ) {
-        let count = self.function.function.operations.len();
-        let mut downstream = vec![false; count];
-        for op in ops {
-            downstream[op.0] = true;
-        }
-        // In index order: an op's operands come before it.
-        for index in 0..count {
-            downstream[index] |= (self.function.analysis.operands[index].iter())
-                .any(|operand| downstream[operand.0]);
-        }
-        let remembers = |memory: &CallMemory, index: usize| {
-            memory.root_outputs[index].is_some()
-                || memory.last_output_keys[index].is_some()
-                || memory.last_started_jobs[index].is_some()
-                || memory.last_done_jobs[index].is_some()
-        };
-        for index in (0..count).filter(|&index| downstream[index]) {
-            if remembers(&self.memory, index) {
-                let memory = Arc::make_mut(&mut self.memory);
-                memory.root_outputs[index] = None;
-                memory.last_output_keys[index] = None;
-                memory.last_started_jobs[index] = None;
-                memory.last_done_jobs[index] = None;
-            }
+    /// `op`'s root output, when it was kept under the lineage `op` has now.
+    fn root_output_of_this_lineage(&self, op: OpIndex) -> Option<&Arc<KeyedOutputs>> {
+        self.memory.root_outputs[op.0]
+            .as_ref()
+            .filter(|_| self.memory.root_output_lineages[op.0] == self.ops[op.0].lineage)
+    }
+
+    /// The runs of states what feeds `op`'s input pins derives from.
+    fn lineage_of_inputs(&self, op: OpIndex) -> Lineage {
+        Lineage::join_all(
+            self.function.analysis.input_pins[op.0]
+                .iter()
+                .map(|&from| self.lineage_of(from)),
+        )
+    }
+
+    /// The runs of states what `from` holds this pull derives from.
+    fn lineage_of(&self, from: Operand) -> Lineage {
+        match from {
+            Operand::Op { op, .. } => self.ops[op.0].lineage,
+            Operand::Parameter(parameter) => self
+                .arguments
+                .get(parameter)
+                .map_or_else(Lineage::default, |argument| argument.lineage),
+            Operand::Constant(_) | Operand::Stored(_) => Lineage::default(),
         }
     }
 
-    /// In a step, forgets what stands in downstream of `op` when a call it
-    /// makes, or one under it, seeded its states again or forgot them this
-    /// step (`SimulationState::restarted_calls`): once per such call.
-    pub(super) fn forget_stand_ins_of_restarted_calls(
-        &mut self,
-        op: OpIndex,
-        state: &SimulationState,
-    ) {
-        if self.scope == PullScope::Render {
-            return;
-        }
-        let restarted: Vec<CallPath> = (state.restarted_calls.iter())
-            .filter(|path| !self.restarts_handled.contains(path))
-            .filter(|path| path.is_made_by(&self.path, &self.function.function, op))
-            .cloned()
+    /// The lineage of the parts of `op`'s plan, as last decided.
+    fn remembered_plan_lineage(&self, op: OpIndex) -> Lineage {
+        Lineage::join_all(self.memory.plan_lineages[op.0].iter().copied())
+    }
+
+    /// Gives `op`, which makes calls, its lineage: its inputs', and its
+    /// plan's `parts` - what the plan read itself, then each call - those
+    /// left undecided (`None`) as they were last decided, which they then
+    /// still are: a call is decided again before its state moves.
+    pub(super) fn settle_plan_lineage(&mut self, op: OpIndex, parts: Vec<Option<Lineage>>) {
+        let remembered = &self.memory.plan_lineages[op.0];
+        let parts: Vec<Lineage> = (parts.into_iter().enumerate())
+            .map(|(index, part)| {
+                part.unwrap_or_else(|| remembered.get(index).copied().unwrap_or_default())
+            })
             .collect();
-        if !restarted.is_empty() {
-            self.forget_stand_ins_downstream_of([op]);
-            self.restarts_handled.extend(restarted);
+        self.ops[op.0].lineage =
+            (self.lineage_of_inputs(op)).join(Lineage::join_all(parts.iter().copied()));
+        if *remembered != parts {
+            Arc::make_mut(&mut self.memory).plan_lineages[op.0] = parts;
         }
     }
 
-    /// Notes `key` as the one `op` last had an output of its own under:
-    /// written only when it moved, so a render reading the step's memory
-    /// copies it only then.
+    /// The lineage of the call's outputs it computes, once decided.
+    pub(super) fn lineage_of_outputs(&self) -> Lineage {
+        let outputs = (self.function.function.outputs.iter().enumerate())
+            .filter(|(index, _)| self.wanted_outputs.contains(*index));
+        Lineage::join_all(outputs.map(|(_, output)| match output.from {
+            // A reused pull decided nothing: its output op is as it kept it.
+            Operand::Op { op, .. } if self.reused => self.memory.root_output_lineages[op.0],
+            from => self.lineage_of(from),
+        }))
+    }
+
+    /// Notes `key` as the one `op` last had an output of its own under, in
+    /// its lineage: written only when it moved, so a render reading the
+    /// step's memory copies it only then.
     fn remember_key(&mut self, op: OpIndex, key: Key) {
-        if self.memory.last_output_keys[op.0] != Some(key) {
-            Arc::make_mut(&mut self.memory).last_output_keys[op.0] = Some(key);
+        let recorded = Some(KeyInLineage {
+            key,
+            lineage: self.ops[op.0].lineage,
+        });
+        if self.memory.last_output_keys[op.0] != recorded {
+            Arc::make_mut(&mut self.memory).last_output_keys[op.0] = recorded;
         }
+    }
+
+    /// The lineage `root`, a root, has this pull: as it kept it, in a pull
+    /// that reused its call without deciding it.
+    fn root_lineage(&self, root: OpIndex) -> Lineage {
+        self.ops
+            .get(root.0)
+            .map_or(self.memory.root_output_lineages[root.0], |decision| {
+                decision.lineage
+            })
+    }
+
+    /// Moves `op`'s root output to the lineage `op` has now when it is
+    /// current under the same key: the same outputs, which it then does not
+    /// run again, made in another lineage.
+    fn keep_root_output_in_this_lineage(&mut self, op: OpIndex) {
+        let lineage = self.ops[op.0].lineage;
+        let kept_under_its_key = self.memory.root_outputs[op.0]
+            .as_ref()
+            .is_some_and(|kept| Some(kept.key) == self.ops[op.0].status.current_key());
+        if kept_under_its_key && self.memory.root_output_lineages[op.0] != lineage {
+            Arc::make_mut(&mut self.memory).root_output_lineages[op.0] = lineage;
+        }
+    }
+
+    /// Keeps `outputs` as `op`'s root output, in its lineage.
+    pub(super) fn keep_root_output(&mut self, op: OpIndex, outputs: Arc<KeyedOutputs>) {
+        let lineage = self.root_lineage(op);
+        let memory = Arc::make_mut(&mut self.memory);
+        memory.root_outputs[op.0] = Some(outputs);
+        memory.root_output_lineages[op.0] = lineage;
     }
 
     /// Asks the store for `op`'s key, when its output may be kept: notes
@@ -1044,8 +1087,9 @@ impl<'a> CallPull<'a> {
         if self.memory.root_outputs[root.0]
             .as_ref()
             .is_none_or(|outputs| outputs.key != published.key)
+            || self.memory.root_output_lineages[root.0] != self.root_lineage(root)
         {
-            Arc::make_mut(&mut self.memory).root_outputs[root.0] = Some(published);
+            self.keep_root_output(root, published);
         }
     }
 
@@ -1272,16 +1316,18 @@ impl<'a> CallPull<'a> {
             Operand::Op { op, output } => {
                 // A reused pull decided nothing: its output op is current.
                 let is_pending = !self.reused && matches!(self.ops[op.0].status, OpStatus::Pending);
-                let outputs = match (is_pending, &self.memory.root_outputs[op.0]) {
-                    (true, Some(previous)) if shared.jobs.mode == ModeKind::Live => {
-                        shared.jobs.mark_loading();
-                        previous
+                let outputs = if is_pending {
+                    match self.root_output_of_this_lineage(op) {
+                        Some(previous) if shared.jobs.mode == ModeKind::Live => {
+                            shared.jobs.mark_loading();
+                            previous
+                        }
+                        Some(_) | None => return Ok(None),
                     }
-                    (true, _) => return Ok(None),
-                    (false, Some(outputs)) => outputs,
-                    (false, None) => {
-                        return Err(internal_error!("the call's output op kept no output"));
-                    }
+                } else {
+                    self.memory.root_outputs[op.0]
+                        .as_ref()
+                        .internal_context("the call's output op kept no output")?
                 };
                 let data = outputs.output(op, output)?.clone();
                 Some(PulledOutput {

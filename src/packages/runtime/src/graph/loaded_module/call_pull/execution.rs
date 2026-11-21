@@ -213,8 +213,12 @@ impl CallPull<'_> {
             job_op.job(ctx).with_context(|| failure_context(operation))
         })?;
         shared.jobs.start(key, OperationKind::from(operation), job);
-        if self.memory.last_started_jobs[op.0] != Some(key) {
-            Arc::make_mut(&mut self.memory).last_started_jobs[op.0] = Some(key);
+        let started = Some(KeyInLineage {
+            key,
+            lineage: self.ops[op.0].lineage,
+        });
+        if self.memory.last_started_jobs[op.0] != started {
+            Arc::make_mut(&mut self.memory).last_started_jobs[op.0] = started;
         }
         Ok(())
     }
@@ -264,7 +268,7 @@ impl CallPull<'_> {
     fn keep(&mut self, op: OpIndex, outputs: Arc<KeyedOutputs>) -> Option<Arc<KeyedOutputs>> {
         let publishes = self.publishes(op);
         if self.function.analysis.is_root[op.0] {
-            Arc::make_mut(&mut self.memory).root_outputs[op.0] = Some(outputs.clone());
+            self.keep_root_output(op, outputs.clone());
             return publishes.then_some(outputs);
         }
         if publishes {

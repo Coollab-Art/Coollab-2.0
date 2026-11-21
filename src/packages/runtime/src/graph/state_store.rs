@@ -2,6 +2,7 @@ use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use std::collections::HashMap;
 use std::num::NonZeroUsize;
+use std::sync::LazyLock;
 
 /// One value a state was given, the step that wrote it, and the key of its
 /// seed's arguments it was written under.
@@ -19,11 +20,43 @@ pub struct StateEntry {
 /// A bounded, sparse history of one state's values, in ascending step order:
 /// a step that left the value unchanged leaves no entry, so a lookup returns
 /// the newest entry at or before its step.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct StateHistory {
     entries: Vec<StateEntry>,
     /// What a read lent to the state's write this step (`lend_state`).
     lent: Lent,
+    /// The run its newest entries were written in (`run_seen`).
+    run: Key,
+    /// The seed's arguments of that run, `None` before its first write:
+    /// kept apart from the entries, which a lent one leaves.
+    seeded_with: Option<Key>,
+}
+
+impl Default for StateHistory {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            lent: Lent::Nothing,
+            run: *RUN_BEFORE_ANY,
+            seeded_with: None,
+        }
+    }
+}
+
+/// The run of a state never written.
+static RUN_BEFORE_ANY: LazyLock<Key> = LazyLock::new(|| Key::of(&"a state never written"));
+
+/// The run of its state a read with `seeded_with` sees in `history`: the one
+/// its newest entries were written in, under these arguments, or else the
+/// one the state's next write starts - seeding it again, or for the first
+/// time since it was forgotten. Never one an earlier run had, though the
+/// arguments go back to its own. What the outputs derived from the state
+/// carry as their lineage (`Lineage`).
+pub(crate) fn run_seen(history: Option<&StateHistory>, seeded_with: Key) -> Key {
+    match history {
+        Some(history) => history.run_seen(seeded_with),
+        None => StateHistory::default().run_seen(seeded_with),
+    }
 }
 
 /// What became of the entry a read lent to its state's write.
@@ -164,6 +197,8 @@ impl StateHistory {
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, entry: StateEntry) {
         let step = entry.step;
+        self.run = self.run_seen(entry.seeded_with);
+        self.seeded_with = Some(entry.seeded_with);
         self.lent = Lent::Nothing;
         self.entries.push(entry);
         self.trim_to_depth(history_depth, step);
@@ -199,10 +234,22 @@ impl StateHistory {
             .find(|entry| entry.step <= target)
     }
 
-    /// Whether a read with `seeded_with` seeds it again: it holds entries,
-    /// the newest written under other seed arguments.
-    pub(crate) fn is_seeded_otherwise(&self, seeded_with: Key) -> bool {
-        (self.entries.last()).is_some_and(|entry| entry.seeded_with != seeded_with)
+    /// `run_seen`.
+    fn run_seen(&self, seeded_with: Key) -> Key {
+        match self.seeded_with {
+            Some(current) if current == seeded_with => self.run,
+            Some(_) | None => Key::of(&(self.run, seeded_with)),
+        }
+    }
+
+    /// Forgets every entry, the lent one too: its next write starts another
+    /// run.
+    fn forget(&mut self) {
+        let run = Key::of(&(self.run, "forgotten"));
+        *self = Self {
+            run,
+            ..Self::default()
+        };
     }
 
     /// Forgets the entry it lent, which the update reading it now holds
@@ -275,9 +322,17 @@ impl StateStore {
     }
 
     /// Forgets every state of the call at `path`, as a restart would: each
-    /// is seeded again at its next read. The calls under it keep theirs.
+    /// is seeded again at its next read, in another run. The calls under it
+    /// keep theirs.
     pub(crate) fn forget_call(&mut self, path: &CallPath) {
-        self.histories.remove(path);
+        for history in self
+            .histories
+            .get_mut(path)
+            .into_iter()
+            .flat_map(HashMap::values_mut)
+        {
+            history.forget();
+        }
     }
 
     /// The histories of `previous` that `new_depth` gives a depth, each
@@ -559,5 +614,55 @@ mod tests {
             sample_state(history, read_at(3)).err(),
             Some(StateMiss::NotWrittenYet)
         );
+    }
+
+    /// A read seeding the state sees the run its write then starts; steps
+    /// written under the same arguments stay in it, and so does a read
+    /// missing for another reason. A re-seed starts another one - even back
+    /// to arguments an earlier run had - and so does forgetting the state.
+    #[test]
+    fn a_state_starts_another_run_when_seeded_again_or_forgotten() {
+        let (first, second) = (Key::of(&1u8), Key::of(&2u8));
+        let (path, id) = (CallPath::entry(), StateId(0));
+        let mut store = StateStore::default();
+        let seen =
+            |store: &StateStore, seeded_with| run_seen(store.history(&path, id), seeded_with);
+        let seeding = seen(&store, first);
+        store.write(&path, id, depth(1), seeded_entry(1, first));
+        assert_eq!(seen(&store, first), seeding);
+        store.write(&path, id, depth(1), seeded_entry(2, first));
+        assert_eq!(seen(&store, first), seeding);
+
+        let reseeding = seen(&store, second);
+        assert_ne!(reseeding, seeding);
+        store.write(&path, id, depth(1), seeded_entry(3, second));
+        assert_eq!(seen(&store, second), reseeding);
+        store.write(&path, id, depth(1), seeded_entry(4, first));
+        let back = seen(&store, first);
+        assert!(![seeding, reseeding].contains(&back));
+
+        store.forget_call(&path);
+        let forgotten = seen(&store, first);
+        assert_ne!(forgotten, back);
+        store.write(&path, id, depth(1), seeded_entry(5, first));
+        assert_eq!(seen(&store, first), forgotten);
+    }
+
+    /// Lending its entry leaves the state in its run, though its history
+    /// holds no entry until the write lands.
+    #[test]
+    fn a_lent_entry_leaves_the_state_in_its_run() {
+        let (path, id) = (CallPath::entry(), StateId(0));
+        let mut store = StateStore::default();
+        store.write(&path, id, depth(1), entry(1));
+        let run = run_seen(store.history(&path, id), no_seed_arguments());
+        lend_state(
+            store.history_mut(&path, id),
+            read(2, 1, depth(1), FunctionHalf::Step),
+        )
+        .unwrap();
+        assert_eq!(run_seen(store.history(&path, id), no_seed_arguments()), run);
+        store.write(&path, id, depth(1), entry(2));
+        assert_eq!(run_seen(store.history(&path, id), no_seed_arguments()), run);
     }
 }

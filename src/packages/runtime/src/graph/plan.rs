@@ -154,9 +154,8 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) mode: ModeKind,
     /// What degrades the op's outputs, found while planning.
     pub(crate) warnings: Vec<Error>,
-    /// The op is a state read seeding its state again
-    /// (`note_seeded_again`).
-    pub(crate) seeded_again: bool,
+    /// The runs of the states the plan read (`note_state_run`).
+    pub(crate) lineage: Lineage,
 }
 
 impl PlanContext<'_> {
@@ -177,10 +176,10 @@ impl PlanContext<'_> {
         self.warnings.push(warning);
     }
 
-    /// Notes that the op, a state read, seeds its state again: what stood
-    /// in downstream of it is another run's.
-    pub(crate) fn note_seeded_again(&mut self) {
-        self.seeded_again = true;
+    /// Notes that the plan read the state run `run`, which the op's outputs
+    /// derive from.
+    pub(crate) fn note_state_run(&mut self, run: Key) {
+        self.lineage = self.lineage.join(Lineage::of_run(run));
     }
 
     /// The output half of a call at a rate of its own, pulled in a step,

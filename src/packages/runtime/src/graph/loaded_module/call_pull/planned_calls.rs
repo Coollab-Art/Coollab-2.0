@@ -22,6 +22,9 @@ impl DecidedCalls<'_> {
 pub(crate) struct DecidedCall<'a> {
     arguments: Vec<Argument>,
     state: CallState<'a>,
+    /// The runs of states its outputs derive from, once decided: `None`
+    /// when it was not, an earlier call it reads pending.
+    lineage: Option<Lineage>,
 }
 
 /// A planned call, its pins resolved, which the pull decides.
@@ -304,7 +307,7 @@ impl<'a> CallPull<'a> {
         }
         let lends_its_entry =
             self.function.analysis.lends_its_entry[op.0] && self.scope != PullScope::Render;
-        let (plan, warnings, seeded_again) = {
+        let (plan, warnings, plan_lineage) = {
             let mut ctx = PlanContext {
                 inputs: self.inputs(shared),
                 // The output half of a call at a rate of its own renders:
@@ -322,10 +325,10 @@ impl<'a> CallPull<'a> {
                 module,
                 mode: shared.jobs.mode,
                 warnings: Vec::new(),
-                seeded_again: false,
+                lineage: Lineage::default(),
             };
             let plan = operation.plan(&mut ctx);
-            (plan, ctx.warnings, ctx.seeded_again)
+            (plan, ctx.warnings, ctx.lineage)
         };
         let CallPlan {
             choice,
@@ -339,10 +342,6 @@ impl<'a> CallPull<'a> {
         if lends_its_entry && let Operation::StateRead(read) = operation {
             self.forget_reads_of_state(read.id);
         }
-        if seeded_again && self.scope != PullScope::Render {
-            self.forget_stand_ins_downstream_of([op]);
-            state.changeable()?.restarted_calls.push(self.path.clone());
-        }
         if let Err(error) =
             self.run_callee_steps(module, op, callee_steps, state.reborrow(), shared)
         {
@@ -350,19 +349,26 @@ impl<'a> CallPull<'a> {
         }
         let (calls, output) = match planned {
             Planned::Outputs(outputs) => {
+                self.settle_plan_lineage(op, vec![Some(plan_lineage)]);
                 let key = planned_key(op, &self.key_context(shared), choice, &[])?;
                 return Ok((OpStatus::Current(key), Some(outputs)));
             }
             Planned::Calls { calls, output } => (calls, output),
         };
         verify_plan(&calls, output)?;
-        let output_keys =
-            match self.decide_calls(module, op, calls, output, state.reborrow(), shared) {
-                Ok(output_keys) => output_keys,
-                Err(status) => return Ok((status, None)),
-            };
+        let output_keys = match self.decide_calls(
+            module,
+            op,
+            calls,
+            output,
+            plan_lineage,
+            state.reborrow(),
+            shared,
+        ) {
+            Ok(output_keys) => output_keys,
+            Err(status) => return Ok((status, None)),
+        };
         self.ops[op.0].calls.output = output;
-        self.forget_stand_ins_of_restarted_calls(op, state.read());
         let key = planned_key(op, &self.key_context(shared), choice, &output_keys)?;
         Ok((OpStatus::Current(key), None))
     }
@@ -392,14 +398,20 @@ impl<'a> CallPull<'a> {
 
     /// Decides each of `calls`, which `op` plans, keeping them with it - the
     /// one at `output` computing only the outputs of `op` read, unless a
-    /// later call reads it: the keys of their outputs, or the status `op`
-    /// takes when one is pending - what stands in for it - or failed.
+    /// later call reads it - and settles `op`'s lineage, `plan_lineage` its
+    /// plan's own: the keys of their outputs, or the status `op` takes when
+    /// one is pending - what stands in for it - or failed.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the op, its plan's calls, output and lineage, and the pull's handles"
+    )]
     fn decide_calls(
         &mut self,
         module: &'a LoadedModule,
         op: OpIndex,
         calls: Vec<PlannedCall>,
         output: Option<usize>,
+        plan_lineage: Lineage,
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> std::result::Result<Vec<Key>, OpStatus> {
@@ -411,8 +423,9 @@ impl<'a> CallPull<'a> {
                 PlannedArgument::Pin(_) | PlannedArgument::Data(_) => None,
             })
             .collect();
-        let mut decided: Vec<DecidedCall<'a>> = Vec::with_capacity(calls.len());
-        let mut output_keys = Vec::with_capacity(calls.len());
+        let call_count = calls.len();
+        let mut decided: Vec<DecidedCall<'a>> = Vec::with_capacity(call_count);
+        let mut output_keys = Vec::with_capacity(call_count);
         let mut pending = false;
         let mut failed = None;
         for (index, call) in calls.into_iter().enumerate() {
@@ -451,6 +464,11 @@ impl<'a> CallPull<'a> {
                 }
             }
         }
+        let mut lineage_parts = Vec::with_capacity(call_count + 1);
+        lineage_parts.push(Some(plan_lineage));
+        lineage_parts.extend(decided.iter().map(|call| call.lineage));
+        lineage_parts.resize(call_count + 1, None);
+        self.settle_plan_lineage(op, lineage_parts);
         self.ops[op.0].calls.calls = decided;
         if let Some(error) = failed {
             return Err(OpStatus::Failed(error));
@@ -511,6 +529,7 @@ impl<'a> CallPull<'a> {
         let pending = |arguments| DecidedCall {
             arguments,
             state: CallState::Made(None),
+            lineage: None,
         };
         let CallToDecide {
             callee,
@@ -527,7 +546,7 @@ impl<'a> CallPull<'a> {
                 CallOutputsRead::ReadByItsOp => self.reads_output(op, output),
             },
         );
-        let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
+        let Some(keyed) = self.argument_keys(op, &arguments, earlier, shared)? else {
             return Ok(pending(arguments));
         };
         // Its step half is run now, which reads every argument.
@@ -580,6 +599,7 @@ impl<'a> CallPull<'a> {
         .decided(module, state, shared)?;
         Ok(DecidedCall {
             arguments,
+            lineage: Some(pull.lineage_of_outputs()),
             state: CallState::Decided(Box::new(pull)),
         })
     }
@@ -638,34 +658,47 @@ impl<'a> CallPull<'a> {
         Ok(())
     }
 
-    /// The keys of a call's `arguments`, `None` when one is an `earlier`
-    /// call's output, pending or failed.
+    /// The keys of a call `op` plans with `arguments`, and their lineages,
+    /// `None` when one is an `earlier` call's output, pending or failed.
     fn argument_keys(
         &self,
+        op: OpIndex,
         arguments: &[Argument],
         earlier: &[DecidedCall<'a>],
         shared: &SharedContext<'_>,
     ) -> Result<Option<Vec<CallArgument>>> {
         let mut keyed = Vec::with_capacity(arguments.len());
         for argument in arguments {
-            let key = match argument {
-                Argument::Pin(from) => self.inputs(shared).input_key(*from)?,
-                Argument::Data(data) => data.key,
-                Argument::OutputOf { call, output } => match earlier
-                    .get(*call)
-                    .with_internal_context(|| format!("call {call} is read before it is planned"))?
-                    .output_key(*output, shared)
-                {
-                    DecidedOutputKey::Keyed(key) => key,
-                    DecidedOutputKey::Unread => {
-                        return Err(internal_error!(
-                            "call {call} does not compute its output {output}, which a later call reads"
-                        ));
-                    }
-                    DecidedOutputKey::Pending | DecidedOutputKey::Failed(_) => return Ok(None),
-                },
+            let (key, lineage) = match argument {
+                Argument::Pin(from) => (
+                    self.inputs(shared).input_key(*from)?,
+                    self.lineage_of(*from),
+                ),
+                // Made by the plan out of what it read: the op's inputs.
+                Argument::Data(data) => (data.key, self.lineage_of_inputs(op)),
+                Argument::OutputOf { call, output } => {
+                    let read = earlier.get(*call).with_internal_context(|| {
+                        format!("call {call} is read before it is planned")
+                    })?;
+                    let key = match read.output_key(*output, shared) {
+                        DecidedOutputKey::Keyed(key) => key,
+                        DecidedOutputKey::Unread => {
+                            return Err(internal_error!(
+                                "call {call} does not compute its output {output}, which a later call reads"
+                            ));
+                        }
+                        DecidedOutputKey::Pending | DecidedOutputKey::Failed(_) => {
+                            return Ok(None);
+                        }
+                    };
+                    (key, read.lineage.unwrap_or_default())
+                }
             };
-            keyed.push(CallArgument { key, data: None });
+            keyed.push(CallArgument {
+                key,
+                data: None,
+                lineage,
+            });
         }
         Ok(Some(keyed))
     }

@@ -2,7 +2,7 @@
 //! what an `Await` one waits for.
 
 use super::*;
-use crate::operations::{CallRate, OpCountFromInteger, OpReadBack, OpZeroedBuffer};
+use crate::operations::{CallRate, OpCountFromInteger, OpGrowBuffer, OpReadBack, OpZeroedBuffer};
 use std::num::NonZeroUsize;
 
 /// A zeroed buffer as long as the stored value `length`, read back.
@@ -49,7 +49,8 @@ fn live_zeros(
         .render::<Live>(simulation, &roles_at(size()), None)
         .unwrap();
     let loading = matches!(rendered, LiveEvaluation::Loading(_));
-    let [Data::Option(zeros)] = <[Data; 1]>::try_from(rendered.into_value()).unwrap() else {
+    // The readback is the entry's first output.
+    let Some(Data::Option(zeros)) = rendered.into_value().into_iter().next() else {
         panic!("the readback gave no option");
     };
     let length = zeros.map(|zeros| match *zeros {
@@ -112,12 +113,9 @@ fn a_failed_live_readback_is_reported() {
 
 const SEEDED: StateId = StateId(5);
 
-/// The entry calls a scene keeping a buffer state, seeded with zeros as many
-/// as the stored value `length` - its seed's argument - and kept as it is,
-/// and reads back what the scene shows of it.
-fn read_back_a_seeded_state() -> Arc<Module> {
-    let mut functions = ModuleBuilder::new();
-    let zeros = functions
+/// Zeros as many as its integer argument: the seed of the `SEEDED` state.
+fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
+    functions
         .add(Function {
             operations: vec![
                 Operation::CountFromInteger(OpCountFromInteger {
@@ -135,67 +133,131 @@ fn read_back_a_seeded_state() -> Arc<Module> {
             outputs: vec![FunctionOutput::untyped(output_of(1))],
             ..Function::default()
         })
-        .unwrap();
-    let scene = {
-        let mut pool = Pool::default();
-        let one_step_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
-        let seed_arguments = vec![UntypedInputPin {
+        .unwrap()
+}
+
+/// A read of the `SEEDED` state `steps_ago`, its seed called with the
+/// scene's first parameter, in `pool`.
+fn read_seeded(pool: &mut Pool, steps_ago: i64) -> Operation {
+    Operation::StateRead(OpStateRead {
+        label: None,
+        id: SEEDED,
+        steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+        seed_arguments: vec![UntypedInputPin {
             from: Operand::Parameter(0),
-        }];
-        let mut scene = Function {
-            operations: vec![
-                Operation::StateRead(OpStateRead {
-                    label: None,
-                    id: SEEDED,
-                    steps_ago: InputPin::new(one_step_ago),
-                    seed_arguments: seed_arguments.clone(),
-                    roles: ForwardedRoles::default(),
-                }),
-                Operation::StateWrite(OpStateWrite {
-                    label: None,
-                    id: SEEDED,
-                    next: UntypedInputPin { from: output_of(0) },
-                    seed_arguments,
-                }),
-            ],
-            constants: pool.constants,
-            parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
-        };
-        scene.states.insert(
-            SEEDED,
-            StateDeclaration {
-                data_type: DataType::NUMBER_BUFFER,
-                history_depth: NonZeroUsize::MIN,
-                seed: zeros,
-            },
-        );
-        functions.add(scene).unwrap()
+        }],
+        roles: ForwardedRoles::default(),
+    })
+}
+
+/// The write of the `SEEDED` state from `next`, its seed called with the
+/// scene's first parameter.
+fn write_seeded(next: Operand) -> Operation {
+    Operation::StateWrite(OpStateWrite {
+        label: None,
+        id: SEEDED,
+        next: UntypedInputPin { from: next },
+        seed_arguments: vec![UntypedInputPin {
+            from: Operand::Parameter(0),
+        }],
+    })
+}
+
+/// A scene of `operations`, reading `parameters`, keeping the `SEEDED`
+/// state, 1 step deep, seeded with zeros as many as its first parameter.
+fn seeded_scene(
+    functions: &mut ModuleBuilder,
+    operations: Vec<Operation>,
+    pool: Pool,
+    parameters: BTreeMap<usize, Parameter>,
+    outputs: Vec<FunctionOutput>,
+) -> FunctionId {
+    let seed = zeros_seed(functions);
+    let mut scene = Function {
+        operations,
+        constants: pool.constants,
+        parameters,
+        outputs,
+        ..Function::default()
     };
+    scene.states.insert(
+        SEEDED,
+        StateDeclaration {
+            data_type: DataType::NUMBER_BUFFER,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+        },
+    );
+    functions.add(scene).unwrap()
+}
+
+/// A scene keeping the `SEEDED` state as it is, seeded with zeros as many as
+/// its argument, and showing it.
+fn kept_seeded_state(functions: &mut ModuleBuilder) -> FunctionId {
     let mut pool = Pool::default();
-    let length = stored(&mut pool, "length", DataType::INTEGER);
+    let operations = vec![read_seeded(&mut pool, 1), write_seeded(output_of(0))];
+    seeded_scene(
+        functions,
+        operations,
+        pool,
+        BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
+        vec![FunctionOutput::untyped(output_of(0))],
+    )
+}
+
+/// A readback of `data`.
+fn read_back(data: Operand) -> Operation {
+    Operation::ReadBack(OpReadBack {
+        label: None,
+        data: vec![UntypedInputPin { from: data }],
+    })
+}
+
+/// A call of `function`, every frame, with `arguments`.
+fn call(function: FunctionId, arguments: &[Operand]) -> Operation {
+    Operation::Call(OpCall {
+        label: None,
+        function,
+        arguments: (arguments.iter())
+            .map(|&from| UntypedInputPin { from })
+            .collect(),
+        placed_by: None,
+        rate: CallRate::EveryFrame,
+    })
+}
+
+/// An entry of `operations`, reading the stored values `pool` declares,
+/// returning `outputs`.
+fn entry_of(
+    functions: ModuleBuilder,
+    operations: Vec<Operation>,
+    pool: Pool,
+    outputs: Vec<FunctionOutput>,
+) -> Arc<Module> {
     let entry = Function {
-        operations: vec![
-            Operation::Call(OpCall {
-                label: None,
-                function: scene,
-                arguments: vec![UntypedInputPin { from: length }],
-                placed_by: None,
-                rate: CallRate::EveryFrame,
-            }),
-            Operation::ReadBack(OpReadBack {
-                label: None,
-                data: vec![UntypedInputPin { from: output_of(0) }],
-            }),
-        ],
+        operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        parameters: BTreeMap::new(),
-        outputs: vec![FunctionOutput::untyped(output_of(1))],
+        outputs,
         ..Function::default()
     };
     Arc::new(functions.finish(entry).unwrap())
+}
+
+/// The entry calls `kept_seeded_state` with the stored value `length`, and
+/// reads back what it shows.
+fn read_back_a_seeded_state() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = kept_seeded_state(&mut functions);
+    let mut pool = Pool::default();
+    let length = stored(&mut pool, "length", DataType::INTEGER);
+    let operations = vec![call(scene, &[length]), read_back(output_of(0))];
+    entry_of(
+        functions,
+        operations,
+        pool,
+        vec![FunctionOutput::untyped(output_of(1))],
+    )
 }
 
 /// A state seeded again stands in with nothing read back before: the
@@ -213,8 +275,235 @@ fn a_live_readback_of_a_state_seeded_again_never_shows_what_it_held_before() {
     for _ in 0..2 {
         assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (None, true));
     }
+    // The readback started before the state was seeded again keeps the next
+    // one from starting until it lands, and is not shown.
+    assert_eq!(spawner.spawned(), 4);
+    spawner.release();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (None, true));
+    assert_eq!(spawner.spawned(), 5);
     spawner.release();
     assert_eq!(live_zeros(&mut runtime, &mut simulation, 3).0, Some(3));
+}
+
+/// The entry calls `kept_seeded_state` with the stored value `length`, and
+/// passes what it shows to a call reading it back.
+fn read_back_a_seeded_state_in_another_call() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = kept_seeded_state(&mut functions);
+    let reader = functions
+        .add(Function {
+            operations: vec![read_back(Operand::Parameter(0))],
+            parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
+            outputs: vec![FunctionOutput::untyped(output_of(0))],
+            ..Function::default()
+        })
+        .unwrap();
+    let mut pool = Pool::default();
+    let length = stored(&mut pool, "length", DataType::INTEGER);
+    let operations = vec![call(scene, &[length]), call(reader, &[output_of(0)])];
+    entry_of(
+        functions,
+        operations,
+        pool,
+        vec![FunctionOutput::untyped(output_of(1))],
+    )
+}
+
+/// What a call made downstream of a state seeded again derives from it too,
+/// though that call is not under the state's: its readback stands in with
+/// nothing read back before.
+#[test]
+fn a_live_readback_in_a_call_reading_a_state_seeded_again_never_shows_what_it_held_before() {
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(read_back_a_seeded_state_in_another_call())
+        .unwrap();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1), (None, true));
+    for _ in 0..3 {
+        spawner.release();
+        assert_eq!(live_zeros(&mut runtime, &mut simulation, 1).0, Some(1));
+    }
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (None, true));
+    // The readback started before lands, and is not shown: the next starts.
+    spawner.release();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 3), (None, true));
+    spawner.release();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 3).0, Some(3));
+}
+
+/// The entry calls a scene keeping the `SEEDED` state as it is - seeded with
+/// zeros as many as the stored value `length` - which also loads the file at
+/// the stored `path`, and reads back the state the scene shows: the call
+/// waits on the file's job while the state is already seeded again.
+fn read_back_a_seeded_state_beside_a_file() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = {
+        let mut pool = Pool::default();
+        let operations = vec![
+            read_seeded(&mut pool, 1),
+            write_seeded(output_of(0)),
+            load_file(Operand::Parameter(1)),
+        ];
+        seeded_scene(
+            &mut functions,
+            operations,
+            pool,
+            BTreeMap::from([
+                (0, Parameter::new(DataType::INTEGER)),
+                (1, Parameter::new(DataType::PATH)),
+            ]),
+            vec![
+                FunctionOutput::untyped(output_of(0)),
+                FunctionOutput::untyped(output_of(2)),
+            ],
+        )
+    };
+    let mut pool = Pool::default();
+    let length = stored(&mut pool, "length", DataType::INTEGER);
+    let path = stored(&mut pool, "path", DataType::PATH);
+    let operations = vec![call(scene, &[length, path]), read_back(output_of(0))];
+    let file = Operand::Op {
+        op: OpIndex(0),
+        output: 1,
+    };
+    entry_of(
+        functions,
+        operations,
+        pool,
+        vec![
+            FunctionOutput::untyped(output_of(1)),
+            FunctionOutput::untyped(file),
+        ],
+    )
+}
+
+/// A call waiting on a job of its callee stands in with nothing from before
+/// a state of its callee was seeded again, nor does what reads it: the
+/// readback of the state's previous run is not what the step decides from
+/// while the new one waits - a pool's snapshot would grow from it. The step
+/// is what is looked at: the entry waits on the file too, so a render shows
+/// nothing then.
+#[test]
+fn a_call_waiting_on_a_job_beside_a_state_seeded_again_never_shows_what_it_held_before() {
+    let folder = tempfile::tempdir().unwrap();
+    let files = ["first.png", "second.png"].map(|name| image_file(folder.path(), name, [0; 4], 1));
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(read_back_a_seeded_state_beside_a_file())
+        .unwrap();
+    // The readback the step kept as the entry's root output.
+    let mut step_with = |file: &Path, length| {
+        set_int(&mut simulation, "length", length);
+        set(
+            &mut simulation,
+            "path",
+            Value::Path(PathValue::new(file.to_str().unwrap())),
+        );
+        runtime
+            .step::<Live>(&mut simulation, &roles_at(size()), None)
+            .unwrap();
+        let memory = &simulation.state.calls[&CallPath::entry()];
+        let read_back = memory.root_outputs[1].as_ref().unwrap().outputs[0].clone();
+        let Some(Data::Option(zeros)) = read_back else {
+            panic!("the readback gave no option");
+        };
+        zeros.map(|zeros| match *zeros {
+            Data::Buffer(zeros) => zeros.known_len().unwrap(),
+            other => panic!("not a buffer read back: {other:?}"),
+        })
+    };
+    assert_eq!(step_with(&files[0], 1), None);
+    spawner.release();
+    assert_eq!(step_with(&files[0], 1), None);
+    spawner.release();
+    assert_eq!(step_with(&files[0], 1), Some(1));
+    assert_eq!(step_with(&files[1], 3), None);
+    // The readback started before the state was seeded again lands, and is
+    // not shown: the next one starts.
+    spawner.release();
+    assert_eq!(step_with(&files[1], 3), None);
+    spawner.release();
+    assert_eq!(step_with(&files[1], 3), Some(3));
+}
+
+/// The entry calls a scene keeping the `SEEDED` state, seeded with zeros as
+/// many as the stored value `length` (op 0), grown to 1 (op 2) - which
+/// takes the entry it lent - then to the stored value `capacity` (op 4),
+/// failing when it is negative (op 3): the entry is lost, and the scene
+/// forgets its states. The entry reads back what it shows (op 6).
+fn read_back_a_state_losing_its_lent_entry() -> Arc<Module> {
+    let mut functions = ModuleBuilder::new();
+    let scene = {
+        let mut pool = Pool::default();
+        let count = |integer| {
+            Operation::CountFromInteger(OpCountFromInteger {
+                label: None,
+                integer: InputPin::new(integer),
+                fed_pin: "capacity".to_owned(),
+            })
+        };
+        let grow = |buffer, capacity| {
+            Operation::GrowBuffer(OpGrowBuffer {
+                label: None,
+                buffer: InputPin::new(buffer),
+                capacity: InputPin::new(capacity),
+            })
+        };
+        let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
+        let operations = vec![
+            read_seeded(&mut pool, 1),
+            count(one),
+            grow(output_of(0), output_of(1)),
+            count(Operand::Parameter(1)),
+            grow(output_of(2), output_of(3)),
+            write_seeded(output_of(4)),
+            read_seeded(&mut pool, 0),
+        ];
+        seeded_scene(
+            &mut functions,
+            operations,
+            pool,
+            BTreeMap::from([
+                (0, Parameter::new(DataType::INTEGER)),
+                (1, Parameter::new(DataType::INTEGER)),
+            ]),
+            vec![FunctionOutput::untyped(output_of(6))],
+        )
+    };
+    let mut pool = Pool::default();
+    let length = stored(&mut pool, "length", DataType::INTEGER);
+    let capacity = stored(&mut pool, "capacity", DataType::INTEGER);
+    let operations = vec![call(scene, &[length, capacity]), read_back(output_of(0))];
+    entry_of(
+        functions,
+        operations,
+        pool,
+        vec![FunctionOutput::untyped(output_of(1))],
+    )
+}
+
+/// A call forgetting its states, its lent entry lost, starts another run of
+/// them: nothing read back before stands in.
+#[test]
+fn a_live_readback_of_a_state_forgotten_never_shows_what_it_held_before() {
+    let (mut runtime, spawner) = runtime_holding_jobs();
+    let mut simulation = runtime
+        .instantiate(read_back_a_state_losing_its_lent_entry())
+        .unwrap();
+    set_int(&mut simulation, "capacity", 3);
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1), (None, true));
+    spawner.release();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1).0, Some(3));
+    set_int(&mut simulation, "capacity", -1);
+    assert!(
+        runtime
+            .step::<Live>(&mut simulation, &roles_at(size()), None)
+            .is_err()
+    );
+    set_int(&mut simulation, "capacity", 2);
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1), (None, true));
+    spawner.release();
+    assert_eq!(live_zeros(&mut runtime, &mut simulation, 1).0, Some(2));
 }
 
 /// An `Await` readback waits for this step's.

@@ -3,6 +3,7 @@ mod execute;
 mod gpu_context;
 mod key;
 mod keying;
+mod lineage;
 mod loaded_module;
 mod pin_resolver;
 mod plan;
@@ -13,6 +14,7 @@ pub use execute::*;
 pub use gpu_context::*;
 pub use key::*;
 pub(crate) use keying::{ExternalLeaf, KeyKind};
+pub(crate) use lineage::Lineage;
 pub use loaded_module::*;
 pub use pin_resolver::*;
 pub(crate) use plan::{

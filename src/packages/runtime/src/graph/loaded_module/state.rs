@@ -70,19 +70,6 @@ impl CallPath {
         Ok((function_id, self.child(function, op, callee)))
     }
 
-    /// Whether it is the call `op`, one of the ops of `function`, which runs
-    /// at `caller`, makes, or a call under it.
-    pub(crate) fn is_made_by(&self, caller: &CallPath, function: &Function, op: OpIndex) -> bool {
-        let mut path = self;
-        while let Some(link) = path.last_link() {
-            if link.caller == *caller {
-                return link.site == CallSite::of(function, op);
-            }
-            path = &link.caller;
-        }
-        false
-    }
-
     /// `None` at the entry.
     pub(crate) fn last_link(&self) -> Option<&CallLink> {
         self.last.as_deref()
@@ -218,10 +205,6 @@ pub(crate) struct SimulationState {
     // TODO(Runtime) A debug window listing them is the viewer `Debug Option.md`
     // wants for the executor, built the first time someone needs to see it.
     pub(super) executed: Mutex<Vec<(CallPath, OpIndex)>>,
-    /// The calls whose states this step seeded again or forgot: what their
-    /// callers stood in with, downstream of them, is another run's, which
-    /// they forget (`CallPull::forget_stand_ins_downstream_of`).
-    pub(super) restarted_calls: Vec<CallPath>,
 }
 
 impl SimulationState {
@@ -238,7 +221,6 @@ impl SimulationState {
             working_set: Mutex::default(),
             jobs: Mutex::default(),
             executed: Mutex::default(),
-            restarted_calls: Vec::new(),
         }
     }
 
@@ -272,7 +254,6 @@ impl SimulationState {
         self.step_generation = self.begin_generation();
         ignore_poison(self.executed.get_mut()).clear();
         ignore_poison(self.working_set.get_mut()).clear();
-        self.restarted_calls.clear();
     }
 
     /// Counts a step of the call at `path`, once per generation.
@@ -512,18 +493,27 @@ pub(super) struct CallMemory {
     /// simulation's state - happened under its key, which a store entry,
     /// written by any simulation, cannot.
     pub(super) root_outputs: Vec<Option<Arc<KeyedOutputs>>>,
+    /// The lineage each op had when its root output was kept: what may
+    /// stand in for it while that lineage stays (`CallPull::stand_in`).
+    pub(super) root_output_lineages: Vec<Lineage>,
     /// The key each op last had an output of its own under: what a `Live`
     /// pull finds in the store to show for the op while it is pending
     /// (`228-Async Ops as Jobs.md`). A key, not the outputs: the store
     /// decides what is kept, within its budget.
-    pub(super) last_output_keys: Vec<Option<Key>>,
+    pub(super) last_output_keys: Vec<Option<KeyInLineage>>,
     /// By job op, the key of the last job it started, and of the last one a
     /// pull found done: what a `Live` pull shows for the op while its next
     /// job runs, though no pull asks for their keys any more (a readback's
     /// moves every step). Looked up in the job table, which keeps a job's
     /// result while a pull holds it, every pull looking it up holding it.
-    pub(super) last_started_jobs: Vec<Option<Key>>,
-    pub(super) last_done_jobs: Vec<Option<Key>>,
+    pub(super) last_started_jobs: Vec<Option<KeyInLineage>>,
+    pub(super) last_done_jobs: Vec<Option<KeyInLineage>>,
+    /// By op making calls, the lineage of each part of its plan as last
+    /// decided: what its plan read itself (a read's state), then each of its
+    /// calls. What its lineage takes for a part a pull leaves undecided, its
+    /// plan not made or a call waiting on an earlier one
+    /// (`CallPull::settle_plan_lineage`).
+    pub(super) plan_lineages: Vec<Vec<Lineage>>,
     /// The `step_count` of the last step that pulled the call.
     pub(super) pulled_in_step: u64,
     /// The `step_count` of the last step that reused it without deciding:
@@ -551,9 +541,11 @@ impl CallMemory {
     pub(super) fn new(op_count: usize) -> Self {
         Self {
             root_outputs: vec![None; op_count],
+            root_output_lineages: vec![Lineage::default(); op_count],
             last_output_keys: vec![None; op_count],
             last_started_jobs: vec![None; op_count],
             last_done_jobs: vec![None; op_count],
+            plan_lineages: vec![Vec::new(); op_count],
             pulled_in_step: 0,
             reused_in_step: None,
             leaf_keys: None,
@@ -562,4 +554,12 @@ impl CallMemory {
             keys_in_last_step: vec![None; op_count],
         }
     }
+}
+
+/// A key an op had, and the lineage it had then: what stands in for the op
+/// while that lineage stays (`CallPull::stand_in`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct KeyInLineage {
+    pub key: Key,
+    pub lineage: Lineage,
 }

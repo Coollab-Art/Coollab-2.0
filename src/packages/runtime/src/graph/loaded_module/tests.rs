@@ -87,6 +87,7 @@ fn call_arguments(arguments: &[KeyedData]) -> Vec<CallArgument> {
         .map(|argument| CallArgument {
             key: argument.key,
             data: Some(argument.data.clone()),
+            lineage: Lineage::default(),
         })
         .collect()
 }

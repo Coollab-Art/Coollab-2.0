@@ -39,6 +39,7 @@ impl OpStateRead {
             seeded_with: seed_arguments_key_of(&self.seed_arguments, |from| ctx.input_key(from))?,
             half: ctx.half,
         };
+        ctx.note_state_run(run_seen(ctx.state_history(self.id), sample.seeded_with));
         // Taken out of the history when the state's write is the only one to
         // read it, so the update feeding the write holds it alone.
         let sampled = match ctx.lends_its_entry && sample.half == FunctionHalf::Step {
@@ -70,13 +71,7 @@ impl OpStateRead {
                 )
                 .fix(format!("read it {depth} steps ago or less")),
             ),
-            StateMiss::NotWrittenYet => {
-                if (ctx.state_history(self.id))
-                    .is_some_and(|history| history.is_seeded_otherwise(sample.seeded_with))
-                {
-                    ctx.note_seeded_again();
-                }
-            }
+            StateMiss::NotWrittenYet => {}
         }
         let arguments = (0..self.seed_arguments.len())
             .map(PlannedArgument::Pin)

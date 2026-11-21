@@ -226,6 +226,7 @@ impl LoadedModule {
                     return Ok(CallArgument {
                         key: Key::of(&("an unread parameter", index)),
                         data: None,
+                        lineage: Lineage::default(),
                     });
                 };
                 let asked = match (parameter.inherited_role(), &parameter.name) {
@@ -253,6 +254,7 @@ impl LoadedModule {
                 Ok(CallArgument {
                     key: Key::of(&value),
                     data: Some(Data::Value(value)),
+                    lineage: Lineage::default(),
                 })
             })
             .collect()

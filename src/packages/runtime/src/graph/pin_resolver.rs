@@ -32,6 +32,9 @@ pub struct PinResolver<'a> {
 pub(crate) struct CallArgument {
     pub key: Key,
     pub data: Option<Data>,
+    /// The runs of states it derives from: what the callee's ops reading it
+    /// derive from too.
+    pub lineage: Lineage,
 }
 
 impl<'a> PinResolver<'a> {
