@@ -90,6 +90,7 @@ pub mod data_graph;
 pub mod gpu_helpers;
 pub mod image;
 pub mod ir;
+pub mod particles;
 pub mod pin;
 pub mod renderer_3d;
 pub mod shader_interface;
