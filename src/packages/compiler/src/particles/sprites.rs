@@ -9,6 +9,7 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
+use runtime::texture_format_of;
 use slots::prelude::{ColorValue, IntegerValue};
 use slots::{
     AlphaEncoding, Bundle, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
@@ -112,7 +113,7 @@ impl TypedDataNode for DtnParticleSprites {
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba16Float,
+                    format: texture_format_of(&SPRITES_ENCODING)?,
                     blend: Some(ADDITIVE),
                     write_mask: wgpu::ColorWrites::ALL,
                 },

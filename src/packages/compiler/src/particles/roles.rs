@@ -117,6 +117,8 @@ pub fn role_encoding(role: ElementRole, dimension: Dimension) -> Encoding {
         }
         ElementRole::Rotation => dimension.rotation_encoding(),
         // TODO(Particles) in the GPU colour encoding of the colour model, once a rule reads one.
+        // Until the colour role has a colour space, its components are taken as linear: an
+        // authored sRGB colour shows brighter than written, accepted until then.
         ElementRole::Color => Encoding::Vector4(FloatWidth::F32),
         ElementRole::Opacity | ElementRole::Age | ElementRole::Lifetime | ElementRole::Radius => {
             Encoding::Number(FloatWidth::F32)
