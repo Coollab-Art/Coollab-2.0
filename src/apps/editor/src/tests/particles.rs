@@ -1,6 +1,7 @@
 //! The particle scene: made from "new scene", holding the particle rules a
-//! node graph may not, saved and reopened, its rules' copies updated from the
-//! library.
+//! node graph may not - from the menu or dropped as files - saved, reopened
+//! and exported, its rules' copies updated from the library, its renderer
+//! drawing its particles implicitly.
 
 use super::is_shown;
 use crate::command::CommandCompletion;
@@ -277,4 +278,61 @@ fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
     });
     let minted = editor.document().with_slot_id_free_in(particles, input);
     assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));
+}
+
+/// A rule's copy following its origin takes the edited file at once: the
+/// UiNode placing it takes the new pins, nothing offered.
+#[test]
+fn an_edited_rule_file_is_followed() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place_spray(&mut editor, particles);
+    let UiNodeKind::Rule(rule) = editor.document().node(spray).unwrap().payload.kind() else {
+        panic!("a rule");
+    };
+    let copy = rule.entry.entry();
+    editor
+        .run_command(scene::SetFollowsOrigin {
+            scene: copy,
+            follows: true,
+        })
+        .unwrap();
+
+    let (entry, warnings) = rule_entry(SPRAY, SPRAY_SIZED);
+    editor.apply_library_reload(vec![LibraryFileChange::Upsert { entry, warnings }], None);
+    editor.settle();
+    assert_eq!(
+        input_names(&editor, spray),
+        ["speed", "size", "drive_velocity", "drive_radius"]
+    );
+}
+
+/// Exported to a `.coollab-scene` and imported into another project, a
+/// particle scene is still one, holding its rule.
+#[test]
+fn an_exported_particle_scene_is_imported_as_one() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("spray.coollab-scene");
+    editor
+        .run_command(scene::Export {
+            scene: particles,
+            path: path.clone(),
+        })
+        .unwrap();
+
+    editor.run_command(project::New).unwrap();
+    editor.run_command(scene::Import { path }).unwrap();
+    editor.settle();
+    let document = editor.document();
+    let (imported, _, _) = (document.authored_scenes())
+        .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
+        .unwrap();
+    let held = document.nodes().find(|(id, _)| document.scene_of(*id) == Some(imported));
+    assert!(matches!(
+        held.map(|(_, node)| node.payload.kind()),
+        Some(UiNodeKind::Rule(_))
+    ));
 }
