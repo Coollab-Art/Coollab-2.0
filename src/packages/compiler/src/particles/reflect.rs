@@ -182,6 +182,23 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     interface.verify()?;
     let write_modes = write_modes(source, &stages)?;
     let defines = |kind| stages.iter().any(|stage: &Stage| stage.kind == kind);
+    let outputs = |kind| {
+        (stages.iter())
+            .find(|stage: &&Stage| stage.kind == kind)
+            .and_then(|stage| stage.output.as_ref())
+            .map(|output| output.fields.clone())
+            .unwrap_or_default()
+    };
+    let spawned = outputs(StageKind::Spawn);
+    if let Some(both) = outputs(StageKind::Init)
+        .iter()
+        .find(|field| spawned.contains(field))
+    {
+        return Err(user_error!(
+            "the rule writes {both:?} in both `spawn` and `init`, for its own births twice"
+        )
+        .fix("write it in one of them"));
+    }
     if defines(StageKind::Spawn) && !defines(StageKind::EmitCount) {
         return Err(user_error!("the rule defines `spawn` but not `emit_count`")
             .fix("add `fn emit_count() -> u32`: it says how many particles `spawn` writes"));
