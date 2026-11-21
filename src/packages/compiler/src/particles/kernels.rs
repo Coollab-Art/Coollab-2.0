@@ -12,7 +12,7 @@ use super::{
 use crate::wgsl_composer::{PartNames, WgslComposer, WrittenNames};
 use runtime::NodeId;
 use slots::{ElementRole, InputSlot, SlotId};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use utils::{OptionExt, Result};
 
 /// A kernel's WGSL and what its bindings stand for.
@@ -36,35 +36,73 @@ pub struct ParameterField {
 /// The update kernel: every rule's forces summed, the integration, the constraints in order,
 /// then `evolve`, each attribute's writes composed as the plan says. Stores what it changed.
 pub fn update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    compose_kernel(source, plan, Purpose::Update, |entry| entry.update_wgsl())
-}
-
-/// The kernel giving a fixed population's particles their first values: the population's columns,
-/// then its Init rules in order.
-pub fn seed_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> Result<Kernel> {
-    let birth = (plan.births.iter())
-        .find(|birth| matches!(birth.source, SpawnSource::Population(_)))
-        .internal_context("seeding a particle system with no population")?;
-    let columns: Vec<ElementRole> = (source.populations.iter())
-        .find(|population| SpawnSource::Population(population.id) == birth.source)
-        .map(|population| population.roles.clone())
-        .unwrap_or_default();
-    compose_kernel(source, plan, Purpose::Seed(&columns), |entry| {
-        entry.seed_wgsl(birth)
+    let called: HashSet<NodeId> = (plan.forces.iter())
+        .chain(&plan.constraints)
+        .chain(&plan.evolve_order)
+        .copied()
+        .collect();
+    compose_kernel(source, plan, Purpose::Update, &called, |entry| {
+        entry.update_wgsl()
     })
 }
 
+/// The kernel giving `attribute` of a fixed population's particles its first value: from the
+/// population's columns, then its Init rules in order. Stores that attribute only, so each
+/// attribute's state is seeded on its own, the work it does not depend on left for the shader
+/// compiler to remove.
+pub fn seed_kernel(
+    source: &SystemSource,
+    plan: &ParticleSystemPlan,
+    attribute: &AttributeKey,
+) -> Result<Kernel> {
+    let birth = population_birth(plan)?;
+    let columns = population_columns(source, birth);
+    let called: HashSet<NodeId> = birth.init_order.iter().copied().collect();
+    compose_kernel(
+        source,
+        plan,
+        Purpose::Seed {
+            columns: &columns,
+            attribute,
+        },
+        &called,
+        |entry| entry.seed_wgsl(birth, attribute),
+    )
+}
+
+/// The roles of the population's columns a seeding kernel reads, in order: its
+/// `column_bindings`.
+pub fn population_columns(source: &SystemSource, birth: &Birth) -> Vec<ElementRole> {
+    (source.populations.iter())
+        .find(|population| SpawnSource::Population(population.id) == birth.source)
+        .map(|population| population.roles.clone())
+        .unwrap_or_default()
+}
+
+/// The births of a fixed population's particles.
+pub fn population_birth(plan: &ParticleSystemPlan) -> Result<&Birth> {
+    (plan.births.iter())
+        .find(|birth| matches!(birth.source, SpawnSource::Population(_)))
+        .internal_context("seeding a particle system with no population")
+}
+
+/// Every rule is named in the kernel - a custom attribute's local by its rule's index - but only
+/// the rules in `called` are composed into it, with their inputs in its parameters.
 fn compose_kernel(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
     purpose: Purpose,
+    called: &HashSet<NodeId>,
     entry_wgsl: impl FnOnce(&Entry) -> Result<String>,
 ) -> Result<Kernel> {
     let rules = sorted_rules(source);
-    let bindings = bindings(source, plan, &rules, purpose)?;
+    let bindings = bindings(source, plan, &rules, called, purpose)?;
     let mut composer = WgslComposer::new(&bindings.prelude)?;
     let mut parts = HashMap::new();
     for (index, rule) in rules.iter().enumerate() {
+        if !called.contains(&rule.id) {
+            continue;
+        }
         let slot_functions = slot_parameter_functions_wgsl(&value_inputs(rule), |input| {
             field_name(index, &input.contract.id)
         })?;
@@ -112,12 +150,16 @@ fn bindings(
     source: &SystemSource,
     plan: &ParticleSystemPlan,
     rules: &[&RuleInstance],
+    called: &HashSet<NodeId>,
     purpose: Purpose,
 ) -> Result<Bindings> {
     let mut wgsl = source.dimension.aliases_wgsl().to_owned();
     let mut parameters = Vec::new();
     let mut fields = String::from("    dt: f32,\n");
     for (index, rule) in rules.iter().enumerate() {
+        if !called.contains(&rule.id) {
+            continue;
+        }
         for input in value_inputs(rule) {
             let name = field_name(index, &input.contract.id);
             fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
@@ -138,12 +180,15 @@ fn bindings(
         next_binding += 1;
         next_binding - 1
     };
-    let stored = (plan.attributes.iter()).filter(|attribute| attribute.storage != Storage::Folded);
-    for attribute in stored {
+    let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
+        Purpose::Update => attribute.storage != Storage::Folded,
+        Purpose::Seed { attribute: seeded, .. } => attribute.key == *seeded,
+    });
+    for attribute in bound {
         let name = format!("attribute_{}", local_name(&attribute.key, rules)?);
-        // The seeding kernel writes every stored attribute's first value.
+        // The seeding kernel writes its attribute's first value.
         let access = match (purpose, attribute.storage) {
-            (Purpose::Seed(_), _) | (Purpose::Update, Storage::ReadWrite) => "read_write",
+            (Purpose::Seed { .. }, _) | (Purpose::Update, Storage::ReadWrite) => "read_write",
             (Purpose::Update, Storage::ReadOnly | Storage::Folded) => "read",
         };
         wgsl += &format!(
@@ -153,7 +198,7 @@ fn bindings(
         );
         attribute_bindings.push((attribute.key.clone(), name));
     }
-    if let Purpose::Seed(columns) = purpose {
+    if let Purpose::Seed { columns, .. } = purpose {
         for role in columns {
             let name = format!("column_{}", role.slot_id());
             wgsl += &format!(
@@ -176,9 +221,12 @@ fn bindings(
 #[derive(Clone, Copy)]
 enum Purpose<'a> {
     Update,
-    /// Gives every stored attribute its first value, from the population's columns of these
-    /// roles and the Init rules.
-    Seed(&'a [ElementRole]),
+    /// Gives `attribute` its first value, from the population's columns of these roles and the
+    /// Init rules.
+    Seed {
+        columns: &'a [ElementRole],
+        attribute: &'a AttributeKey,
+    },
 }
 
 struct Bindings {
@@ -256,9 +304,10 @@ impl Entry<'_> {
         ))
     }
 
-    /// Each particle's first values: its population's columns, the row's index as its id when
-    /// the population has none, each other attribute's default, then the Init rules reaching it.
-    fn seed_wgsl(&self, birth: &Birth) -> Result<String> {
+    /// Each particle's first value of `seeded`: from its population's columns, the row's index as
+    /// its id when the population has none, each other attribute's default, then the Init rules
+    /// reaching it.
+    fn seed_wgsl(&self, birth: &Birth, seeded: &AttributeKey) -> Result<String> {
         let count_binding = (self.attribute_bindings.first())
             .map(|(_, name)| name.as_str())
             .internal_context("a particle system stores no attribute")?;
@@ -281,15 +330,11 @@ impl Entry<'_> {
             body += &format!("    var {local} = {value};\n");
         }
         body += &self.ordered_stage(&birth.init_order, &birth.compositions, StageKind::Init)?;
-        for attribute in &self.plan.attributes {
-            if attribute.storage != Storage::Folded {
-                body += &format!(
-                    "    {}[index] = {};\n",
-                    self.binding(&attribute.key)?,
-                    local_name(&attribute.key, self.rules)?
-                );
-            }
-        }
+        body += &format!(
+            "    {}[index] = {};\n",
+            self.binding(seeded)?,
+            local_name(seeded, self.rules)?
+        );
         Ok(format!(
             "@compute @workgroup_size(64)\nfn main(@builtin(global_invocation_id) id: vec3u) {{\n{body}}}\n"
         ))
@@ -562,6 +607,54 @@ struct EvolveIn { opacity: f32 }
 struct EvolveOut { opacity: f32 }
 fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
 ";
+    const INIT_VELOCITY: &str = r"
+struct InitOut { velocity: Vec }
+fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOut(sideways); }
+";
+
+    /// Each attribute is seeded by a kernel of its own, binding its buffer and the population's
+    /// columns; only the Init rules reach it, and only they have parameters in it.
+    #[test]
+    fn a_seeding_kernel_stores_one_attribute_from_the_columns_and_the_init_rules() {
+        let gravity = rule(GRAVITY, "strength");
+        let init_velocity = rule(INIT_VELOCITY, "speed");
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![instance(1, &gravity), instance(2, &init_velocity)],
+            populations: vec![crate::particles::Population {
+                id: NodeId::new(0, 9),
+                roles: vec![ElementRole::Position],
+            }],
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let velocity = AttributeKey::Role(ElementRole::Velocity);
+        let kernel = seed_kernel(&source, &plan, &velocity).unwrap();
+        assert!(
+            naga::front::wgsl::parse_str(&kernel.wgsl).is_ok(),
+            "{}",
+            kernel.wgsl
+        );
+        assert_eq!(
+            (kernel.attribute_bindings.iter())
+                .map(|(key, _)| key)
+                .collect::<Vec<_>>(),
+            vec![&velocity]
+        );
+        assert_eq!(kernel.column_bindings.len(), 1);
+        assert!(
+            (kernel.parameters.iter()).all(|parameter| parameter.rule == NodeId::new(0, 2)),
+            "{:?}",
+            kernel.parameters
+        );
+        assert!(
+            update_kernel(&source, &plan)
+                .unwrap()
+                .parameters
+                .iter()
+                .all(|parameter| parameter.rule == NodeId::new(0, 1))
+        );
+    }
 
     #[test]
     fn the_update_kernel_composes_forces_integration_and_evolve() {
