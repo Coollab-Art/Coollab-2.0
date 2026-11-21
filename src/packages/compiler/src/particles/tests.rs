@@ -1,4 +1,5 @@
 use super::*;
+use slots::prelude::FrequencyValue;
 use slots::{Condition, DeclaredInput, ElementRole, declared_input_slots};
 use strum::IntoEnumIterator;
 use utils::Result;
@@ -392,11 +393,14 @@ fn evolve() -> Out { return Out(1.0); }
         &[],
     );
     for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
-        rule.min_rate_hz = Some(refused);
+        rule.min_rate = Some(FrequencyValue(refused));
         assert!(reflect_rule(&rule).is_err(), "{refused}");
     }
-    rule.min_rate_hz = Some(60.0);
-    assert_eq!(reflect_rule(&rule).unwrap().min_rate_hz, Some(60.0));
+    rule.min_rate = Some(FrequencyValue(60.0));
+    assert_eq!(
+        reflect_rule(&rule).unwrap().min_rate,
+        Some(FrequencyValue(60.0))
+    );
 }
 
 fn reflect(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Result<ReflectedRule> {
@@ -419,7 +423,7 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         multiply: Vec::new(),
         add: Vec::new(),
         hard: false,
-        min_rate_hz: None,
+        min_rate: None,
     }
 }
 

@@ -51,7 +51,7 @@ pub struct ParticlePopulation {
 /// attribute a column of its role, the population's role-less columns forwarded.
 ///
 /// It expands into a call of a callee whose step half runs the update kernel over the attributes'
-/// states, as often as the rules' `min_rate_hz` ask, and whose output half gathers the Table. A
+/// states, as often as the rules' `min_rate` ask, and whose output half gathers the Table. A
 /// read-write attribute is a buffer state seeded by its own seeding kernel, called with the
 /// population's columns, so a new Table re-seeds it; one written only at birth is its seeding
 /// kernel's output, which runs again only when the population changes, or the population's column
@@ -69,7 +69,7 @@ pub struct DtnParticleSystem {
     interface: Interface,
     bound_types: BoundTypes,
     callee: Callee,
-    /// How often its step half runs at least, the highest `min_rate_hz` of its rules: once a
+    /// How often its step half runs at least, the highest `min_rate` of its rules: once a
     /// frame when none asks for a rate.
     min_rate: Option<FrequencyValue>,
     output_table: Table,
@@ -127,9 +127,11 @@ impl DtnParticleSystem {
             bound_types: &bound_types,
         })?;
         let min_rate = (rules.iter())
-            .filter_map(|rule| rule.rule.min_rate_hz)
-            .reduce(f64::max)
-            .map(FrequencyValue);
+            .filter_map(|rule| rule.rule.min_rate.clone())
+            .reduce(|highest, rate| match rate.0 > highest.0 {
+                true => rate,
+                false => highest,
+            });
 
         let rule_inputs = (interface.inputs.iter())
             .filter(|slot| !slot.contract.is_inherited())
@@ -838,7 +840,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
     fn the_particle_table_holds_the_roles_and_forwards_the_other_columns() {
         let system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![instance(1, GRAVITY, "strength", Some(60.0))],
+            vec![instance(1, GRAVITY, "strength", Some(FrequencyValue(60.0)))],
             ParticlePopulation {
                 id: NodeId::new(0, 3),
                 table: words(),
@@ -903,7 +905,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         counter: u64,
         wgsl: &str,
         input: &str,
-        min_rate_hz: Option<f64>,
+        min_rate: Option<FrequencyValue>,
     ) -> ParticleRuleInstance {
         let declared: Vec<DeclaredInput> = serde_json::from_str(&format!(
             r#"[{{"id": "{input}", "type": {{"kind": "Number"}}, "default": 1.0}}]"#
@@ -916,7 +918,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,
-            min_rate_hz,
+            min_rate,
         })
         .unwrap();
         ParticleRuleInstance {

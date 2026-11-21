@@ -707,7 +707,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,
-            min_rate_hz: None,
+            min_rate: None,
         })
         .unwrap()
     }

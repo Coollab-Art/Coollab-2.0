@@ -12,7 +12,7 @@ use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Function, Handle, Module, Scalar, Span, Type, TypeInner};
-use slots::prelude::{BoolValue, Value};
+use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
     InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
@@ -120,7 +120,7 @@ pub struct ReflectedRule {
     /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
     pub hard: bool,
     /// Positive and finite.
-    pub min_rate_hz: Option<f64>,
+    pub min_rate: Option<FrequencyValue>,
     /// Its stage functions and helpers as written, which a kernel composes.
     pub wgsl: String,
 }
@@ -222,7 +222,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
         write_modes,
         hard: source.hard,
-        min_rate_hz: source.min_rate_hz,
+        min_rate: source.min_rate.clone(),
         wgsl: source.wgsl.clone(),
     })
 }
@@ -288,7 +288,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
                 .fix("rename it: a role's field already means that role"));
         }
     }
-    if let Some(rate) = source.min_rate_hz
+    if let Some(FrequencyValue(rate)) = source.min_rate
         && !(rate.is_finite() && rate > 0.0)
     {
         return Err(
