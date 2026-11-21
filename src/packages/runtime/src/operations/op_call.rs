@@ -835,12 +835,14 @@ mod tests {
         );
     }
 
-    /// Its period would be zero, or longer than a time holds.
+    /// Its period would be zero, or longer than a time holds - but a minimum
+    /// rate of 0 Hz is one substep a frame.
     #[test]
     fn a_rate_of_zero_negative_not_finite_or_out_of_range_is_refused() {
         for rate in [0.0, -1.0, f64::NAN, f64::INFINITY, 2e9, 1e-11] {
-            assert!(
+            assert_eq!(
                 SubstepRate::new(FrequencyValue(rate), None).is_err(),
+                rate != 0.0,
                 "{rate}"
             );
             assert!(TickRate::new(FrequencyValue(rate), None).is_err(), "{rate}");
