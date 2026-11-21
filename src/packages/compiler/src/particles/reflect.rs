@@ -2,35 +2,39 @@
 //! of its input struct and writing those of its output struct, under the closed convention - a
 //! field is a role, `force`, or one of the rule's custom attributes.
 
-use super::generated::generated_wgsl;
+use super::generated::slot_functions_wgsl;
 use super::{
-    AttributeDeclaration, AttributeType, Dimension, ParticleRuleSource, force_type, role_type,
+    DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
+    force_encoding, role_encoding,
 };
-use glsl_utils::validator;
-use naga::front::wgsl::parse_str;
-use naga::{Handle, Module, Scalar, Span, Type, TypeInner};
+use crate::wgsl_composer::parse_validated_wgsl;
+use naga::common::wgsl::TypeContext;
+use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
+use naga::{Function, Handle, Module, Scalar, Span, Type, TypeInner};
 use slots::prelude::{BoolValue, Value};
 use slots::{
     Accepts, BoolWidth, EditingSpec, ElementRole, Encoding, InputSlot, InputSlotContract,
-    SimpleType, SlotId, TypeKind,
+    Interface, SimpleType, SlotId, TypeKind,
 };
 use std::collections::HashMap;
 use strum::IntoEnumIterator;
-use utils::{
-    OptionExt, Result, ResultExt, capitalized, first_duplicate, internal_error, user_error,
-};
+use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_error};
 
-/// A rule's stages, which the system compiler runs at their place in a tick.
+/// The field a rule's `force` stage writes its push into.
+const FORCE_FIELD: &str = "force";
+
+/// A rule's stages, declared in the order a tick runs them: [`ReflectedRule::stages`] is sorted by
+/// it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, strum::EnumIter)]
 pub enum StageKind {
-    /// How many particles a spawner creates this tick: `fn emit_count() -> u32`.
+    /// How many particles a spawner creates this tick.
     EmitCount,
     Spawn,
     Init,
     Force,
     Constrain,
     Evolve,
-    /// Whether a particle dies: `fn kill(p: KillIn) -> bool`.
+    /// Whether a particle dies.
     Kill,
 }
 
@@ -49,6 +53,19 @@ impl StageKind {
 
     fn of_function(name: &str) -> Option<Self> {
         StageKind::iter().find(|kind| kind.function_name() == name)
+    }
+
+    fn expected_signature(self) -> String {
+        let name = self.function_name();
+        match self {
+            StageKind::EmitCount => format!("fn {name}() -> u32"),
+            StageKind::Kill => format!("fn {name}(p: <input struct>) -> bool"),
+            StageKind::Spawn
+            | StageKind::Init
+            | StageKind::Force
+            | StageKind::Constrain
+            | StageKind::Evolve => format!("fn {name}(p: <input struct>) -> <output struct>"),
+        }
     }
 }
 
@@ -72,9 +89,9 @@ pub struct StageStruct {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Stage {
     pub kind: StageKind,
-    /// What it reads; `None` for a stage taking no argument.
+    /// `None` for a stage taking no argument.
     pub input: Option<StageStruct>,
-    /// What it writes; `None` for `emit_count` and `kill`, which return a count and a verdict.
+    /// `None` for `emit_count` and `kill`, which return a count and a verdict.
     pub output: Option<StageStruct>,
 }
 
@@ -82,8 +99,9 @@ pub struct Stage {
 pub struct CustomAttribute {
     pub id: SlotId,
     pub public: bool,
-    /// Its type in each dimension the rule supports: a `Vec` differs between them.
-    pub types: Vec<(Dimension, AttributeType)>,
+    /// Its encoding in each dimension the rule supports: a `Vec` attribute is a `vec2` in one and
+    /// a `vec3` in the other.
+    pub encodings: Vec<(Dimension, Encoding)>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -108,12 +126,13 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     verify_declarations(source)?;
     let mut supported = Vec::new();
     let mut last_error = None;
-    for dimension in Dimension::ALL {
-        match reflect_in(source, dimension) {
+    for dimension in Dimension::iter() {
+        match reflect_in_dimension(source, dimension) {
             Ok(reflection) => supported.push((dimension, reflection)),
             Err(error) => last_error = Some(error),
         }
     }
+    // Stages and fields are found by name, so every dimension finds the same ones.
     let Some((_, first)) = supported.first() else {
         return Err(last_error.unwrap_or_else(|| internal_error!("no dimension was tried")));
     };
@@ -123,11 +142,15 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .iter()
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
-    let mut inputs = source.inputs.clone();
-    inputs.extend(drive_toggles(&stages));
+    let interface = Interface {
+        inputs: [source.inputs.clone(), drive_toggles(&stages)].concat(),
+        outputs: Vec::new(),
+        functions: Vec::new(),
+    };
+    interface.verify()?;
     Ok(ReflectedRule {
         stages,
-        inputs,
+        inputs: interface.inputs,
         attributes,
         dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
     })
@@ -136,11 +159,13 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
 fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     let ids = source.attributes.iter().map(|attribute| &attribute.id);
     if let Some(duplicate) = first_duplicate(ids) {
-        return Err(user_error!("two attributes have the id `{duplicate}`"));
+        return Err(
+            user_error!("two attributes have the id `{duplicate}`").fix("rename one of them")
+        );
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        if role_named(id).is_some() || id == "force" {
+        if role_named(id).is_some() || id == FORCE_FIELD {
             return Err(user_error!("the attribute `{id}` is named like a role")
                 .fix("rename it: a role's field already means that role"));
         }
@@ -151,34 +176,37 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             return Err(user_error!("the input `{id}` is named like a stage")
                 .fix("rename it: its generated function would clash with the stage's"));
         }
+        if RESERVED_SET.contains(id) || BUILTIN_IDENTIFIER_SET.contains(id) {
+            return Err(user_error!("the input `{id}` is named like a word of WGSL")
+                .fix("rename it: it is read through a WGSL function of its name"));
+        }
     }
     Ok(())
 }
 
-/// What one dimension's attempt found.
-struct Reflection {
+/// What the attempt in one dimension found.
+struct DimensionReflection {
     stages: Vec<Stage>,
-    attribute_types: HashMap<SlotId, AttributeType>,
+    attribute_encodings: HashMap<SlotId, Encoding>,
 }
 
-fn reflect_in(source: &ParticleRuleSource, dimension: Dimension) -> Result<Reflection> {
+fn reflect_in_dimension(
+    source: &ParticleRuleSource,
+    dimension: Dimension,
+) -> Result<DimensionReflection> {
     let text = format!(
-        "{}\n{}",
+        "{}\n{}{}",
         source.wgsl,
-        generated_wgsl(dimension, &source.inputs)?
+        slot_functions_wgsl(&source.inputs)?,
+        dimension.aliases_wgsl()
     );
-    let does_not_compile = |report: String| user_error!("the rule does not compile:\n{report}");
-    let module = parse_str(&text).map_err(|error| does_not_compile(error.emit_to_string(&text)))?;
-    validator()
-        .validate(&module)
-        .map_err(|error| does_not_compile(error.emit_to_string(&text)))?;
-
-    let mut reader = StructReader {
+    let module = parse_validated_wgsl(&text, "the rule")?;
+    let mut reader = StageReader {
         module: &module,
         text: &text,
         dimension,
         attributes: &source.attributes,
-        attribute_types: HashMap::new(),
+        attribute_encodings: HashMap::new(),
     };
     let mut stages = Vec::new();
     for (handle, function) in module.functions.iter() {
@@ -189,18 +217,19 @@ fn reflect_in(source: &ParticleRuleSource, dimension: Dimension) -> Result<Refle
         stages.push(reader.stage(kind, function, line)?);
     }
     stages.sort_by_key(|stage| stage.kind);
-    Ok(Reflection {
+    Ok(DimensionReflection {
         stages,
-        attribute_types: reader.attribute_types,
+        attribute_encodings: reader.attribute_encodings,
     })
 }
 
-struct StructReader<'a> {
+/// Reads a module's stages, gathering the encodings its custom attributes have.
+struct StageReader<'a> {
     module: &'a Module,
     text: &'a str,
     dimension: Dimension,
-    attributes: &'a [AttributeDeclaration],
-    attribute_types: HashMap<SlotId, AttributeType>,
+    attributes: &'a [DeclaredAttribute],
+    attribute_encodings: HashMap<SlotId, Encoding>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -209,15 +238,19 @@ enum Side {
     Output,
 }
 
-impl StructReader<'_> {
-    fn stage(&mut self, kind: StageKind, function: &naga::Function, line: usize) -> Result<Stage> {
-        let name = kind.function_name();
-        let wrong_signature =
-            |expected: &str| user_error!("line {line}: the stage `{name}` must be `{expected}`");
+impl StageReader<'_> {
+    fn stage(&mut self, kind: StageKind, function: &Function, line: usize) -> Result<Stage> {
+        let wrong_signature = || {
+            user_error!(
+                "line {line}: the stage `{}` has the wrong signature",
+                kind.function_name()
+            )
+            .fix(kind.expected_signature())
+        };
         let argument = match function.arguments.as_slice() {
             [] => None,
             [argument] => Some(argument.ty),
-            _ => return Err(wrong_signature(&expected_signature(kind))),
+            _ => return Err(wrong_signature()),
         };
         let result = function.result.as_ref().map(|result| result.ty);
         let returns = |scalar: Scalar| {
@@ -226,13 +259,13 @@ impl StructReader<'_> {
         let (input, output) = match kind {
             StageKind::EmitCount => {
                 if argument.is_some() || !returns(Scalar::U32) {
-                    return Err(wrong_signature(&expected_signature(kind)));
+                    return Err(wrong_signature());
                 }
                 (None, None)
             }
             StageKind::Kill => {
                 let (Some(argument), true) = (argument, returns(Scalar::BOOL)) else {
-                    return Err(wrong_signature(&expected_signature(kind)));
+                    return Err(wrong_signature());
                 };
                 (
                     Some(self.stage_struct(argument, kind, Side::Input, line)?),
@@ -245,7 +278,7 @@ impl StructReader<'_> {
             | StageKind::Constrain
             | StageKind::Evolve => {
                 let Some(result) = result else {
-                    return Err(wrong_signature(&expected_signature(kind)));
+                    return Err(wrong_signature());
                 };
                 let input = (argument)
                     .map(|argument| self.stage_struct(argument, kind, Side::Input, line))
@@ -273,10 +306,10 @@ impl StructReader<'_> {
         let Type { name, inner } = &self.module.types[ty];
         let (Some(name), TypeInner::Struct { members, .. }) = (name, inner) else {
             return Err(user_error!(
-                "line {function_line}: the stage `{}` must take and return structs",
+                "line {function_line}: the stage `{}` takes or returns something else than a struct",
                 kind.function_name()
             )
-            .fix(expected_signature(kind)));
+            .fix(kind.expected_signature()));
         };
         let line = self.line(self.module.types.get_span(ty));
         let fields = members
@@ -303,42 +336,51 @@ impl StructReader<'_> {
         kind: StageKind,
         side: Side,
     ) -> Result<Field> {
-        let found = AttributeType::of(&self.module.types[ty].inner);
-        let expect = |expected: AttributeType| match found == Some(expected) {
-            true => Ok(()),
-            false => Err(user_error!("it must be a `{}`", expected.wgsl())),
+        let inner = &self.module.types[ty].inner;
+        let found = attribute_encoding_of(inner);
+        let found_wgsl = || self.module.types.type_to_string(ty);
+        let verify_type = |expected: Encoding| -> Result<()> {
+            match found == Some(expected) {
+                true => Ok(()),
+                false => Err(user_error!("it is a `{}`", found_wgsl())
+                    .fix(format!("make it a `{}`", attribute_wgsl_type(expected)?))),
+            }
         };
         if let Some(role) = role_named(name) {
-            expect(role_type(role, self.dimension))?;
+            if role == ElementRole::Id && side == Side::Output {
+                return Err(user_error!("a rule writes a particle's `element_id`")
+                    .fix("read it only: it identifies the particle for its whole life"));
+            }
+            verify_type(role_encoding(role, self.dimension))?;
             return Ok(Field::Role(role));
         }
-        if name == "force" {
+        if name == FORCE_FIELD {
             if (kind, side) != (StageKind::Force, Side::Output) {
-                return Err(user_error!("only the stage `force` writes `force`")
+                return Err(user_error!("only the stage `force` names `force`")
                     .fix("forces are summed over the rules, then integrated: read `velocity`"));
             }
-            expect(force_type(self.dimension))?;
+            verify_type(force_encoding(self.dimension))?;
             return Ok(Field::Force);
         }
-        let Some(attribute) = self
-            .attributes
-            .iter()
-            .find(|attribute| attribute.id.as_str() == name)
+        let Some(attribute) =
+            (self.attributes.iter()).find(|attribute| attribute.id.as_str() == name)
         else {
             return Err(
                 user_error!("it is neither a role nor one of the rule's attributes")
                     .fix("declare it in the rule's `attributes`, or correct its spelling"),
             );
         };
-        let found = found.ok_or_else(|| {
-            user_error!("an attribute is an `f32`, an `i32`, a `u32` or a vector of `f32`")
-        })?;
-        match self.attribute_types.insert(attribute.id.clone(), found) {
+        let Some(found) = found else {
+            return Err(user_error!("the attribute is a `{}`", found_wgsl())
+                .fix("make it an `f32`, an `i32`, a `u32` or a vector of `f32`"));
+        };
+        match self.attribute_encodings.insert(attribute.id.clone(), found) {
             Some(earlier) if earlier != found => Err(user_error!(
-                "it is a `{}` here and a `{}` elsewhere",
-                found.wgsl(),
-                earlier.wgsl()
-            )),
+                "it is a `{}` here and a `{}` in another field",
+                found_wgsl(),
+                attribute_wgsl_type(earlier)?
+            )
+            .fix("give the attribute one type everywhere")),
             Some(_) | None => Ok(Field::Custom(attribute.id.clone())),
         }
     }
@@ -348,38 +390,26 @@ impl StructReader<'_> {
     }
 }
 
-fn expected_signature(kind: StageKind) -> String {
-    let name = kind.function_name();
-    match kind {
-        StageKind::EmitCount => "fn emit_count() -> u32".to_owned(),
-        StageKind::Kill => "fn kill(p: KillIn) -> bool".to_owned(),
-        StageKind::Spawn
-        | StageKind::Init
-        | StageKind::Force
-        | StageKind::Constrain
-        | StageKind::Evolve => format!("fn {name}(p: <input struct>) -> <output struct>"),
-    }
-}
-
 fn role_named(name: &str) -> Option<ElementRole> {
     ElementRole::iter().find(|role| role.slot_id().as_str() == name)
 }
 
-/// `declaration`'s type in each supported dimension: a `Vec` in one is a `Vec` in the other.
+/// Its encoding in each supported dimension; errors when no stage names it, since its fields are
+/// what give it a type.
 fn custom_attribute(
-    declaration: &AttributeDeclaration,
-    supported: &[(Dimension, Reflection)],
+    declaration: &DeclaredAttribute,
+    supported: &[(Dimension, DimensionReflection)],
 ) -> Result<CustomAttribute> {
-    let types = supported
+    let encodings = supported
         .iter()
         .filter_map(|(dimension, reflection)| {
             Some((
                 *dimension,
-                *reflection.attribute_types.get(&declaration.id)?,
+                *reflection.attribute_encodings.get(&declaration.id)?,
             ))
         })
         .collect::<Vec<_>>();
-    if types.is_empty() {
+    if encodings.is_empty() {
         return Err(user_error!(
             "the attribute `{}` is no field of any stage",
             declaration.id
@@ -389,7 +419,7 @@ fn custom_attribute(
     Ok(CustomAttribute {
         id: declaration.id.clone(),
         public: declaration.public,
-        types,
+        encodings,
     })
 }
 
@@ -413,7 +443,7 @@ fn drive_toggles(stages: &[Stage]) -> Vec<InputSlot> {
             contract.compile_time = true;
             let mut toggle = InputSlot::new(contract)
                 .with_default(Value::Bool(BoolValue(true)), EditingSpec::default());
-            toggle.label = Some(format!("Drive {}", capitalized(role.slot_id().as_str())));
+            toggle.label = Some(format!("Drive {}", role.label()));
             toggle
         })
         .collect()

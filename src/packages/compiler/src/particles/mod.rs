@@ -11,8 +11,12 @@ mod tests;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, reflect_rule,
 };
-pub use roles::{AttributeType, Dimension, force_type, role_default_wgsl, role_type};
+pub use roles::{
+    Dimension, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl,
+    role_encoding,
+};
 
+use serde::Deserialize;
 use slots::{InputSlot, SlotId};
 
 /// A particle rule as its format read it.
@@ -23,13 +27,15 @@ pub struct ParticleRuleSource {
     pub wgsl: String,
     /// The inputs its author declares, in order.
     pub inputs: Vec<InputSlot>,
-    pub attributes: Vec<AttributeDeclaration>,
+    pub attributes: Vec<DeclaredAttribute>,
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AttributeDeclaration {
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredAttribute {
     pub id: SlotId,
     /// Also a column of the system's output Table, `<instance>.<id>`.
+    #[serde(default)]
     pub public: bool,
 }

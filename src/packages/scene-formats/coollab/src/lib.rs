@@ -4,7 +4,9 @@
 //! Value UiNodes values local to it), the scenes
 //! defined in Rust (`built_in`: a DataNode of `compiler` built against what
 //! its placement binds - its generic inputs' types, the scenes picked for
-//! its function slots), one day the layer stack, the timeline, the mixer.
+//! its function slots), the particle rule files (`particle_rule`: a json5
+//! and a wgsl block, read into what `compiler::particles` reflects), one day
+//! the layer stack, the timeline, the mixer.
 //! Each turns what the user authored, or what the build defines, into the
 //! `compiler::data_graph::DataGraph` that `compiler` compiles. Everything
 //! here is Coollab-specific by definition; what any app would want belongs

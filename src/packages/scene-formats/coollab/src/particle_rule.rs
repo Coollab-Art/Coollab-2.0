@@ -3,12 +3,11 @@
 //! nothing outside them. Each block is parsed on its file's lines, so the errors of json5 and naga
 //! name the file's.
 
-use compiler::particles::{AttributeDeclaration, ParticleRuleSource};
+use compiler::particles::{DeclaredAttribute, ParticleRuleSource};
 use serde::Deserialize;
-use slots::{DeclaredInput, SlotId, declared_input_slots};
-use utils::{Result, ResultExt, parse_exact_code_blocks, user_error};
+use slots::{DeclaredInput, declared_input_slots};
+use utils::{Result, ResultExt, parse_exact_code_blocks};
 
-/// A particle rule file as read: what the compiler reflects, and what the menu shows.
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
     pub description: Option<String>,
@@ -18,26 +17,19 @@ pub struct ParticleRuleFile {
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     let [json5_block, wgsl_block] = parse_exact_code_blocks(text, ["json5", "wgsl"])?;
     let declaration: RuleDeclaration = json5::from_str(&json5_block.code_on_its_file_lines())
-        .map_err(|error| user_error!("the json5 block does not read: {error}"))?;
+        .context("reading the json5 block")?;
     let inputs = declared_input_slots(&declaration.inputs).context("in the json5 block")?;
     Ok(ParticleRuleFile {
         description: declaration.description,
         source: ParticleRuleSource {
             wgsl: wgsl_block.code_on_its_file_lines(),
             inputs,
-            attributes: declaration
-                .attributes
-                .into_iter()
-                .map(|attribute| AttributeDeclaration {
-                    id: attribute.id,
-                    public: attribute.public,
-                })
-                .collect(),
+            attributes: declaration.attributes,
         },
     })
 }
 
-/// The json5 block. Unknown keys are refused, so a key arrives with the code that reads it.
+/// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDeclaration {
@@ -47,14 +39,6 @@ struct RuleDeclaration {
     inputs: Vec<DeclaredInput>,
     #[serde(default)]
     attributes: Vec<DeclaredAttribute>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeclaredAttribute {
-    id: SlotId,
-    #[serde(default)]
-    public: bool,
 }
 
 #[cfg(test)]
@@ -108,7 +92,7 @@ fn force(p: ForceIn) -> ForceOut {
     }
 
     #[test]
-    fn a_wgsl_error_names_the_file_s_line() {
+    fn a_wgsl_error_names_its_line_in_the_file() {
         let text = WANDER.replace("p.phase + 0.1", "p.phase + undeclared");
         let file = read_particle_rule(&text).unwrap();
         let message = reflect_rule(&file.source).unwrap_err().to_string();
@@ -117,6 +101,6 @@ fn force(p: ForceIn) -> ForceOut {
             .position(|line| line.contains("p.phase + 0.1"))
             .unwrap()
             + 1;
-        assert!(message.contains(&format!("wgsl:{line}:")), "{message}");
+        assert!(message.contains(&format!(":{line}:")), "{message}");
     }
 }

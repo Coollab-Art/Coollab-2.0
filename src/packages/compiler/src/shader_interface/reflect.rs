@@ -414,7 +414,7 @@ fn reflect_storage_element(
 /// The encoding a shader's scalar, vector or square matrix of 32-bit numbers
 /// is stored in; `None` for any other type (`bvec`, a non-square matrix,
 /// f16/f64).
-fn encoding_of_value_type(inner: &naga::ir::TypeInner) -> Option<Encoding> {
+pub(crate) fn encoding_of_value_type(inner: &naga::ir::TypeInner) -> Option<Encoding> {
     use naga::ir::{ScalarKind, TypeInner, VectorSize};
     Some(match inner {
         TypeInner::Scalar(scalar) => match scalar.kind {

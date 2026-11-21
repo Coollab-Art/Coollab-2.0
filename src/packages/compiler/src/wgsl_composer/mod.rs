@@ -54,12 +54,7 @@ impl WgslComposer {
     /// name its own lines: the prelude is parsed after it.
     pub fn add_part(&mut self, part_wgsl: &str) -> Result<PartNames> {
         let source = format!("{part_wgsl}\n{}", self.prelude_wgsl);
-        let does_not_compile = |report: String| user_error!("the part does not compile:\n{report}");
-        let part =
-            parse_str(&source).map_err(|error| does_not_compile(error.emit_to_string(&source)))?;
-        validator()
-            .validate(&part)
-            .map_err(|error| does_not_compile(error.emit_to_string(&source)))?;
+        let part = parse_validated_wgsl(&source, "the part")?;
         verify_declares_no_interface(&part, &self.prelude_items)?;
 
         let prefix = format!("p{}_", self.part_count);
@@ -179,6 +174,18 @@ fn names_written(module: &Module) -> FastHashMap<NameKey, String> {
         &mut names,
     );
     names
+}
+
+/// `source` parsed and validated, as WGSL a user wrote: its errors are user errors, naga's report
+/// showing `source`'s lines.
+pub(crate) fn parse_validated_wgsl(source: &str, what: &str) -> Result<Module> {
+    let does_not_compile = |report: String| user_error!("{what} does not compile:\n{report}");
+    let module =
+        parse_str(source).map_err(|error| does_not_compile(error.emit_to_string(source)))?;
+    validator()
+        .validate(&module)
+        .map_err(|error| does_not_compile(error.emit_to_string(source)))?;
+    Ok(module)
 }
 
 fn verify_declares_no_interface(part: &Module, prelude_items: &PreludeItems) -> Result<()> {

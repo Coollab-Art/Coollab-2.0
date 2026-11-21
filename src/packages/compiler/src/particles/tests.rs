@@ -1,5 +1,6 @@
 use super::*;
 use slots::{DeclaredInput, ElementRole, declared_input_slots};
+use strum::IntoEnumIterator;
 use utils::Result;
 
 #[test]
@@ -31,18 +32,21 @@ fn force(p: ForceIn) -> ForceOut { return ForceOut(p.velocity * -strength() * si
         vec![Field::Role(ElementRole::Velocity), custom("phase")]
     );
     assert_eq!(force.output.as_ref().unwrap().fields, vec![Field::Force]);
-    assert_eq!(rule.attributes[0].types.len(), 2);
+    assert_eq!(rule.attributes[0].encodings.len(), 2);
 }
 
 #[test]
 fn a_rule_supports_each_dimension_its_wgsl_compiles_in() {
-    let both = "struct Out { velocity: Vec }\nfn evolve() -> Out { return Out(Vec() + Vec()); }";
-    assert_eq!(
-        reflect(both, &[], &[]).unwrap().dimensions,
-        Dimension::ALL.to_vec()
-    );
-    let only_3d =
-        "struct Out { velocity: Vec }\nfn evolve() -> Out { return Out(cross(Vec(), Vec())); }";
+    let both = r"
+struct Out { velocity: Vec }
+fn evolve() -> Out { return Out(Vec() + Vec()); }
+";
+    let all: Vec<Dimension> = Dimension::iter().collect();
+    assert_eq!(reflect(both, &[], &[]).unwrap().dimensions, all);
+    let only_3d = r"
+struct Out { velocity: Vec }
+fn evolve() -> Out { return Out(cross(Vec(), Vec())); }
+";
     assert_eq!(
         reflect(only_3d, &[], &[]).unwrap().dimensions,
         vec![Dimension::Three]
@@ -51,25 +55,44 @@ fn a_rule_supports_each_dimension_its_wgsl_compiles_in() {
 
 #[test]
 fn a_misspelt_field_is_refused_at_its_line() {
-    let wgsl = "\n\nstruct Out { velocty: Vec }\nfn evolve() -> Out { return Out(Vec()); }";
+    let wgsl = r"
+
+struct Out { velocty: Vec }
+fn evolve() -> Out { return Out(Vec()); }
+";
     let message = reflect(wgsl, &[], &[]).unwrap_err().to_string();
     assert!(message.contains("line 3"), "{message}");
 }
 
 #[test]
 fn a_role_field_of_the_wrong_type_is_refused() {
-    let wgsl = "struct Out { opacity: vec2<f32> }\nfn evolve() -> Out { return Out(vec2<f32>()); }";
+    let wgsl = r"
+struct Out { opacity: vec2<f32> }
+fn evolve() -> Out { return Out(vec2<f32>()); }
+";
     assert!(reflect(wgsl, &[], &[]).is_err());
 }
 
 #[test]
-fn force_is_written_by_the_force_stage_only() {
-    let wgsl = "struct Out { force: Vec }\nfn evolve() -> Out { return Out(Vec()); }";
+fn force_is_named_by_the_force_stage_only() {
+    let wgsl = r"
+struct Out { force: Vec }
+fn evolve() -> Out { return Out(Vec()); }
+";
     assert!(reflect(wgsl, &[], &[]).is_err());
 }
 
 #[test]
-fn a_custom_attribute_has_one_type() {
+fn a_rule_writing_element_id_is_refused() {
+    let wgsl = r"
+struct Out { element_id: u32 }
+fn init() -> Out { return Out(0u); }
+";
+    assert!(reflect(wgsl, &[], &[]).is_err());
+}
+
+#[test]
+fn a_custom_attribute_of_two_types_is_refused() {
     let wgsl = r"
 struct InitOut { phase: f32 }
 fn init() -> InitOut { return InitOut(0.0); }
@@ -82,15 +105,32 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(f32(p.phase)); }
 
 #[test]
 fn a_custom_attribute_named_like_a_role_is_refused() {
-    let wgsl = "struct Out { color: vec4<f32> }\nfn init() -> Out { return Out(vec4<f32>()); }";
+    let wgsl = r"
+struct Out { color: vec4<f32> }
+fn init() -> Out { return Out(vec4<f32>()); }
+";
     assert!(reflect(wgsl, &[], &["color"]).is_err());
 }
 
 #[test]
+fn an_input_named_like_a_toggle_or_a_word_of_wgsl_is_refused() {
+    let wgsl = r"
+struct Out { color: vec4<f32> }
+fn init() -> Out { return Out(vec4<f32>()); }
+";
+    let toggle = r#"{"id": "drive_color", "type": {"kind": "Bool"}}"#;
+    assert!(reflect(wgsl, &[toggle], &[]).is_err());
+    let builtin = r#"{"id": "length", "type": {"kind": "Number"}}"#;
+    assert!(reflect(wgsl, &[builtin], &[]).is_err());
+}
+
+#[test]
 fn a_stage_with_the_wrong_signature_is_refused_at_its_line() {
-    let message = reflect("\n\nfn kill() -> bool { return true; }", &[], &[])
-        .unwrap_err()
-        .to_string();
+    let wgsl = r"
+
+fn kill() -> bool { return true; }
+";
+    let message = reflect(wgsl, &[], &[]).unwrap_err().to_string();
     assert!(message.contains("line 3"), "{message}");
     assert!(reflect("fn emit_count() -> f32 { return 1.0; }", &[], &[]).is_err());
 }
@@ -121,7 +161,7 @@ fn reflect(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Result<Reflected
         inputs: declared_input_slots(&declared).unwrap(),
         attributes: attributes
             .iter()
-            .map(|id| AttributeDeclaration {
+            .map(|id| DeclaredAttribute {
                 id: SlotId::new(*id).unwrap(),
                 public: false,
             })
