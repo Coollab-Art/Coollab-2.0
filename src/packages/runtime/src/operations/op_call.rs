@@ -3,8 +3,8 @@ use crate::clock::Clock;
 use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use slots::prelude::{FrequencyValue, NormalizedValue, TimePointValue, Value};
-use slots::{ClockRole, InheritedRole};
+use slots::prelude::{EventValue, FrequencyValue, NormalizedValue, TimePointValue, Value};
+use slots::{ClockRole, InheritedRole, TypeKind};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -498,32 +498,66 @@ fn rate_error_context(ctx: &PlanContext<'_>) -> String {
     }
 }
 
-/// A call of the callee's step half per clock, giving its parameters playing
-/// a part of the clock that clock's.
+/// A call of the callee's step half per clock (`step_arguments`).
 fn callee_step_calls(
     ctx: &PlanContext<'_>,
     pins: &[PlannedArgument],
     clocks: &[Clock],
 ) -> Result<Vec<PlannedCall>> {
-    let clock_parameters: Vec<(usize, ClockRole)> = ctx
-        .callee_parameters(OpCall::FUNCTION_CALLEE)?
-        .iter()
+    let parameters = ctx.callee_parameters(OpCall::FUNCTION_CALLEE)?;
+    let clock_parameters: Vec<(usize, ClockRole)> = (parameters.iter())
         .filter_map(|(&index, parameter)| match parameter.inherited_role() {
             Some(InheritedRole::Clock(role)) => Some((index, *role)),
             _ => None,
         })
         .collect();
-    clocks
-        .iter()
-        .map(|clock| {
+    let event_parameters: Vec<usize> = (parameters.iter())
+        .filter(|(_, parameter)| match &parameter.data_type {
+            DataType::Slot(slot_type) => slot_type.single_kind() == Some(&TypeKind::Event),
+            DataType::Plumbing { .. } | DataType::AnyImage { .. } => false,
+        })
+        .map(|(&index, _)| index)
+        .collect();
+    let calls = step_arguments(pins, &clock_parameters, &event_parameters, clocks)?;
+    Ok((calls.into_iter())
+        .map(|arguments| PlannedCall {
+            callee: OpCall::FUNCTION_CALLEE,
+            arguments,
+            half: CallHalf::StepHalf,
+        })
+        .collect())
+}
+
+/// The arguments of the callee's step per clock: `pins`, but for the
+/// parameters playing a part of the clock (`clock_parameters`), given that
+/// clock's, and the Event parameters (`event_parameters`), untriggered in
+/// every step but the first. An Event holds for the one step it happened in
+/// (`EventValue`), and the frame's happened before its first step: a burst
+/// spawns once a frame, never once a substep. The callee's code stays the
+/// same whatever step it runs, so a function placed at any rate is shared.
+// TODO(Time) a fixed-rate frame with no tick due drops its events: carry them
+// to the next tick.
+fn step_arguments(
+    pins: &[PlannedArgument],
+    clock_parameters: &[(usize, ClockRole)],
+    event_parameters: &[usize],
+    clocks: &[Clock],
+) -> Result<Vec<Vec<PlannedArgument>>> {
+    let later_steps = with_values(
+        pins,
+        (event_parameters.iter()).map(|&index| (index, Value::Event(EventValue::default()))),
+    )?;
+    (clocks.iter())
+        .enumerate()
+        .map(|(step, clock)| {
             let clock_values = clock_parameters
                 .iter()
                 .map(|&(index, role)| (index, clock.value_of(role)));
-            Ok(PlannedCall {
-                callee: OpCall::FUNCTION_CALLEE,
-                arguments: with_values(pins, clock_values)?,
-                half: CallHalf::StepHalf,
-            })
+            let arguments = match step {
+                0 => pins,
+                _ => &later_steps,
+            };
+            with_values(arguments, clock_values)
         })
         .collect()
 }
@@ -863,6 +897,42 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(7, 7, true), (8, 8, false), (9, 9, false), (10, 10, false)]
         );
+    }
+
+    /// A frame's event triggers its first substep alone, while a parameter
+    /// playing a part of the clock takes each substep's own - a clock's
+    /// event, the jump, included.
+    #[test]
+    fn an_event_triggers_the_first_substep_only() {
+        let jumped = CallerFrame {
+            time_jump: true,
+            ..frame(1_000_000_000, SIXTIETH)
+        };
+        let (substeps, _) = substep_rate(240.0)
+            .substeps(&jumped, 0, ModeKind::Await)
+            .unwrap();
+        let pins: Vec<_> = (0..3).map(PlannedArgument::Pin).collect();
+        let steps = step_arguments(&pins, &[(2, ClockRole::TimeJump)], &[1, 2], &substeps).unwrap();
+        let triggered = |argument: &PlannedArgument| match argument {
+            PlannedArgument::Pin(_) => None,
+            PlannedArgument::Data(KeyedData {
+                data: Data::Value(Value::Event(event)),
+                ..
+            }) => Some(event.triggered()),
+            argument => panic!("{argument:?} is no event"),
+        };
+        assert_eq!(
+            (steps.iter())
+                .map(|arguments| (triggered(&arguments[1]), triggered(&arguments[2])))
+                .collect::<Vec<_>>(),
+            [
+                (None, Some(true)),
+                (Some(false), Some(false)),
+                (Some(false), Some(false)),
+                (Some(false), Some(false)),
+            ]
+        );
+        assert!(matches!(steps[3][0], PlannedArgument::Pin(0)));
     }
 
     /// Its period would be zero, or longer than a time holds - but a minimum
