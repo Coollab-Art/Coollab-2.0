@@ -17,7 +17,7 @@ use crate::errors::Errors;
 use crate::logging::LibraryEvents;
 use crate::logging::test_support::LogCapture;
 use egui_kittest::Harness;
-use runtime::{Runtime, request_gpu};
+use runtime::{OperationKind, Runtime, request_gpu};
 use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -45,9 +45,10 @@ pub fn shared_gpu() -> &'static (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
 /// a command answered after a later frame - before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
 
-/// How many frames a window that just opened takes to find its size, at
-/// most (`TestEditor::settle`).
-const FRAMES_TO_SIZE_A_WINDOW: usize = 4;
+/// How many frames in a row an animating preview has nothing else in flight
+/// before it is settled (`TestEditor::settle`): egui asks for every frame,
+/// so these are what a window that just opened gets to find its size.
+const IDLE_FRAMES_OF_AN_ANIMATION: usize = 4;
 
 pub struct TestEditor {
     harness: Harness<'static, Option<EditorState>>,
@@ -212,31 +213,36 @@ impl TestEditor {
     /// compiled, every command answered - and egui asks for no more: a
     /// window that just opened takes a few frames to find its size. A
     /// `Family::Background` task is not waited for: a test that needs one
-    /// steps until what it does is seen. A preview that animates may ask for
-    /// every next frame - a particle pool's readback, started each frame,
-    /// ends by asking for the next - so once nothing is in flight for as
-    /// many frames as a window takes to find its size, it is settled.
+    /// steps until what it does is seen.
+    ///
+    /// A preview that animates never stops: it asks for every next frame,
+    /// and its readbacks - a particle pool's, one started as the last lands -
+    /// are never all done. Neither is waited for while it animates: it is
+    /// settled once nothing else is in flight for `IDLE_FRAMES_OF_AN_ANIMATION`
+    /// frames. What a readback gives may land after: a test asserting it
+    /// steps until it sees it.
     pub fn settle(&mut self) {
         let mut idle_frames = 0;
         self.step_until("the editor settled", |editor| {
-            let idle = !editor.is_busy() && !editor.has_unfinished_tasks();
+            let animating = editor.preview_profile().is_animating(Instant::now());
+            let idle = !editor.is_busy() && !editor.has_unfinished_tasks(animating);
             idle_frames = if idle { idle_frames + 1 } else { 0 };
             idle && (!editor.wants_another_frame()
-                || (idle_frames >= FRAMES_TO_SIZE_A_WINDOW
-                    && editor.preview_profile().is_animating(Instant::now())))
+                || (animating && idle_frames >= IDLE_FRAMES_OF_AN_ANIMATION))
         });
     }
 
     /// Whether a task something waits on is still live: any but a
     /// `Family::Background` one - a poll that never ends, an autosave, a
-    /// dummy task a test started. What the editor started by itself - copying
-    /// a project's files in - is waited for with the rest, without `is_busy`
-    /// having to name it.
-    fn has_unfinished_tasks(&self) -> bool {
-        self.tasks()
-            .live_snapshot()
-            .iter()
-            .any(|task| task.effective_family != Family::Background)
+    /// dummy task a test started - and but a readback when `but_readbacks`.
+    /// What the editor started by itself - copying a project's files in - is
+    /// waited for with the rest, without `is_busy` having to name it.
+    fn has_unfinished_tasks(&self, but_readbacks: bool) -> bool {
+        let read_back: &str = OperationKind::ReadBack.into();
+        self.tasks().live_snapshot().iter().any(|task| {
+            task.effective_family != Family::Background
+                && !(but_readbacks && task.kind == read_back)
+        })
     }
 
     /// Steps until `done` holds, failing the test after `PATIENCE`.

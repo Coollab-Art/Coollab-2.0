@@ -11,6 +11,8 @@ use utils::Error;
 pub struct TaskInfo {
     pub id: TaskId,
     pub name: String,
+    /// Its `Task::kind`: which work it does, whatever it is named.
+    pub kind: &'static str,
     /// The task value's `Debug`: which file, which part of the work.
     pub details: String,
     pub lane: Lane,

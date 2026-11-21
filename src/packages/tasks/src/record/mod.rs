@@ -322,6 +322,7 @@ impl Record {
         TaskInfo {
             id: self.id,
             name: self.name.clone(),
+            kind: self.policy.kind,
             details: self.details.clone(),
             lane: self.policy.lane,
             family: self.family(),
