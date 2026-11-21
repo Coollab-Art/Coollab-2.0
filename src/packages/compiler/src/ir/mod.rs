@@ -83,6 +83,7 @@ pub enum IrNode {
     // Boxed: it holds the Table it outputs, any number of columns.
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
+    ElementCount(DtnElementCount),
     GatherElements(DtnGatherElements),
     // Boxed: it holds the Table it sorts, any number of columns.
     SortOrder(Box<DtnSortOrder>),
@@ -174,6 +175,7 @@ macro_rules! with_node {
             IrNode::ParseCsv($node) => $body,
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
+            IrNode::ElementCount($node) => $body,
             IrNode::GatherElements($node) => $body,
             IrNode::SortOrder($node) => $body,
             IrNode::IndicesOfTrue($node) => $body,
@@ -261,6 +263,7 @@ impl IrNode {
             | IrNode::ParseCsv(_)
             | IrNode::ReadTable(_)
             | IrNode::KeepFirstElements(_)
+            | IrNode::ElementCount(_)
             | IrNode::GatherElements(_)
             | IrNode::SortOrder(_)
             | IrNode::IndicesOfTrue(_)

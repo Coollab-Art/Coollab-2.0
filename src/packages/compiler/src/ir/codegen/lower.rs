@@ -361,6 +361,19 @@ impl Lower for DtnKeepFirstElements {
     }
 }
 
+impl Lower for DtnElementCount {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpElementCount {
+            label: self.label.clone(),
+            buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
+        };
+        Ok(codegen.add_operation(Operation::ElementCount(operation)))
+    }
+}
+
 impl Lower for DtnGatherElements {
     fn lowers_to(&self) -> LowersTo {
         LowersTo::Operation

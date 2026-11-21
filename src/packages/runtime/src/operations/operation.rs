@@ -69,6 +69,7 @@ pub enum Operation {
     ParseCsv(OpParseCsv),
     ReadTable(OpReadTable),
     KeepFirstElements(OpKeepFirstElements),
+    ElementCount(OpElementCount),
     GatherElements(OpGatherElements),
     SortOrder(OpSortOrder),
     IndicesOfTrue(OpIndicesOfTrue),
@@ -139,6 +140,7 @@ macro_rules! for_each_operation {
             Operation::ParseCsv($op) => $body,
             Operation::ReadTable($op) => $body,
             Operation::KeepFirstElements($op) => $body,
+            Operation::ElementCount($op) => $body,
             Operation::GatherElements($op) => $body,
             Operation::SortOrder($op) => $body,
             Operation::IndicesOfTrue($op) => $body,
@@ -224,6 +226,7 @@ impl Operation {
             Operation::ImageSizeFromComponents(op) => RunsAs::Inline(op),
             Operation::ColumnsToImage(op) => RunsAs::Inline(op),
             Operation::KeepFirstElements(op) => RunsAs::Inline(op),
+            Operation::ElementCount(op) => RunsAs::Inline(op),
             Operation::GatherElements(op) => RunsAs::Inline(op),
             Operation::IndicesOfTrue(op) => RunsAs::Inline(op),
             Operation::PairRows(op) => RunsAs::Inline(op),
@@ -311,6 +314,7 @@ impl Operation {
             | Operation::ParseCsv(_)
             | Operation::ReadTable(_)
             | Operation::KeepFirstElements(_)
+            | Operation::ElementCount(_)
             // A buffer made on the GPU is gathered there, but only an op
             // recording GPU work makes one, which a body called per row
             // cannot hold.
