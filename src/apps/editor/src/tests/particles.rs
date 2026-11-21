@@ -5,7 +5,7 @@
 use super::is_shown;
 use crate::command::CommandCompletion;
 use crate::command::commands::graph::{self, AddNode};
-use crate::command::commands::{Placing, preview};
+use crate::command::commands::{Placing, SceneToRun, preview};
 use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
 use crate::document::{NewScene, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
@@ -235,4 +235,28 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
         })
         .unwrap();
     assert!(editor.errors.status(&StatusKey::Compile).is_none());
+}
+
+/// A particle scene is placed in a node graph, never in another particle
+/// scene yet: it is not offered there, and placing it is refused. Its
+/// spray makes it load, as only a scene that loads is offered.
+#[test]
+fn a_particle_scene_is_not_placed_in_another() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let first = add_particle_scene(&mut editor);
+    place_spray(&mut editor, first);
+    let second = add_particle_scene(&mut editor);
+    let offered = |editor: &TestEditor, into: SceneId| {
+        (editor.document().authored_scenes_placeable_in(into).iter()).any(|(id, _)| *id == first)
+    };
+    assert!(offered(&editor, graph));
+    assert!(!offered(&editor, second));
+    let placed = editor.run_command(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(first)),
+        scene: second,
+        pos: Pos2::ZERO,
+    });
+    assert!(placed.is_err());
+    editor.take_error();
 }

@@ -766,7 +766,7 @@ mod tests {
             .apply(&mut document);
             let error = through_its_child.unwrap_err();
             assert_eq!(error.kind(), utils::ErrorKind::User);
-            assert!(document.graphs_placeable_in(child).is_empty());
+            assert!(document.authored_scenes_placeable_in(child).is_empty());
         }
 
         /// Two peers each placing one scene in the other merge into a

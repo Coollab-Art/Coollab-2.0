@@ -161,7 +161,7 @@ fn project_menu(
         (document.kind_placing(id)).is_ok_and(|placed| placed.may_be_placed_in(kind))
     };
     let graphs: Vec<(&str, Placing)> = document
-        .graphs_placeable_in(into)
+        .authored_scenes_placeable_in(into)
         .into_iter()
         .filter(|(id, _)| offered(*id))
         .map(|(id, scene)| (scene.name(), Placing::Scene(SceneToRun::Scene(id))))

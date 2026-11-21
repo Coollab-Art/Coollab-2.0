@@ -318,22 +318,25 @@ impl Document {
 
     /// The authored scenes a UiNode of the scene `into` may place, and that
     /// load: every other, but those placing `into`, directly or through
-    /// others. Sorted by name.
-    pub fn graphs_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &EntryInProject)> {
+    /// others, and a particle scene into a particle scene. Sorted by name.
+    pub fn authored_scenes_placeable_in(&self, into: SceneId) -> Vec<(SceneId, &EntryInProject)> {
         // As `verify_places_no_cycle` refuses: `into` itself, and the
-        // graphs placing it.
+        // scenes placing it; as `verify_may_hold` refuses: a particle scene
+        // in a particle scene.
         let placements = self.placements();
-        let mut graphs: Vec<_> = self
+        let into_kind = self.scene(into).and_then(EntryInProject::authored_kind);
+        let mut placeable: Vec<_> = self
             .authored_scenes()
-            .filter(|(id, _, _)| {
+            .filter(|(id, scene, _)| {
                 *id != into
                     && placement_path(&placements, *id, into).is_none()
                     && self.interface(*id).is_some()
+                    && !is_particles_in_particles(into_kind, scene.authored_kind())
             })
             .map(|(id, scene, _)| (id, scene))
             .collect();
-        graphs.sort_by_key(|(_, scene)| scene.name());
-        graphs
+        placeable.sort_by_key(|(_, scene)| scene.name());
+        placeable
     }
 
     /// The UiNode placing the project's entry `entry`: the call of a scene,
@@ -359,11 +362,16 @@ impl Document {
         let placed = (kind.scenes().into_iter().map(|entry| (entry, EntryKind::Scene)))
             .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
         for (entry, placed_as) in placed {
-            let held_as = self.scene(entry).map(EntryInProject::entry_kind);
-            if held_as.is_some_and(|held_as| held_as != placed_as) {
+            let held = self.scene(entry);
+            if held.is_some_and(|held| held.entry_kind() != placed_as) {
                 return Err(internal_error!(
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));
+            }
+            if is_particles_in_particles(Some(scene_kind), held.and_then(EntryInProject::authored_kind))
+            {
+                return Err(user_error!("a particle scene is not placed in another yet")
+                    .fix("place it in a node graph"));
             }
         }
         if kind.may_be_placed_in(scene_kind) {
@@ -685,6 +693,17 @@ impl Document {
             .map(|(_, _, scene)| scene.order + 1.0)
             .fold(0.0, f64::max)
     }
+}
+
+/// Whether a scene of the kind `placed` placed in one of the kind `into` is
+/// a particle scene in a particle scene, which neither holds.
+// TODO(Particles) a particle scene placed in another is a pack, its rules
+// inlined into the host's system (step 7c).
+fn is_particles_in_particles(
+    into: Option<AuthoredSceneKind>,
+    placed: Option<AuthoredSceneKind>,
+) -> bool {
+    into == Some(AuthoredSceneKind::Particles) && placed == Some(AuthoredSceneKind::Particles)
 }
 
 #[cfg(test)]

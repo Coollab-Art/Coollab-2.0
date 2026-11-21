@@ -112,7 +112,7 @@ pub fn scenes_fitting(
     };
     let graphs = document
         .scene_of(id)
-        .map(|scene| document.graphs_placeable_in(scene))
+        .map(|scene| document.authored_scenes_placeable_in(scene))
         .unwrap_or_default();
     let mut in_project: Vec<(String, SceneToRun)> = document
         .called_scenes()
