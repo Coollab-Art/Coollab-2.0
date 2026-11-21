@@ -37,7 +37,6 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
             vec![
                 rule(1, include_str!("../rules/spray.clbparticlerule"))?,
                 rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
-                rule(3, include_str!("../rules/age.clbparticlerule"))?,
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,

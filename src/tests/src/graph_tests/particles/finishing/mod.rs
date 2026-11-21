@@ -22,12 +22,25 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    stopping_spray(None)
+    stopping_spray(None, Death::KillRule)
 }
 
-/// The spray told to stop from frame 1 on, its particles living 0.11 seconds, its rules stepped
+/// What kills `stopping_spray`'s particles.
+pub(super) enum Death {
+    /// `kill_old`, at 0.11 seconds.
+    KillRule,
+    /// Their age reaching the default lifetime alone.
+    OfAge,
+    /// None: the shipped Never Die makes them live forever.
+    Never,
+}
+
+/// The spray told to stop from frame 1 on, its particles dying as `death` says, its rules stepped
 /// at `min_rate`: its `finished` event.
-pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn ErasedDataNode>> {
+pub(super) fn stopping_spray(
+    min_rate: Option<FrequencyValue>,
+    death: Death,
+) -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let stopped = {
         let mut after_frame_0 = DtnCompareNumbers::new(Comparison::Less);
@@ -39,18 +52,20 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
             .connect(graph.role_parameter(&InheritedRole::Clock(ClockRole::FrameIndex)))?;
         graph.add_node(after_frame_0)
     };
-    let mut kill_old = rule(3, include_str!("../rules/kill_old.clbparticlerule"))?;
-    Arc::make_mut(&mut kill_old.rule).min_rate = min_rate;
-    let mut system = DtnParticleSystem::new(
-        Dimension::Two,
-        vec![
-            rule(1, include_str!("../rules/stubborn_spray.clbparticlerule"))?,
-            rule(2, include_str!("../rules/age.clbparticlerule"))?,
-            kill_old,
-        ],
-        None,
-        MinRateFrom::Rules,
-    )?;
+    let mut spray = rule(1, include_str!("../rules/stubborn_spray.clbparticlerule"))?;
+    Arc::make_mut(&mut spray.rule).min_rate = min_rate;
+    let mut rules = vec![spray];
+    match death {
+        Death::KillRule => rules.push(rule(3, include_str!("../rules/kill_old.clbparticlerule"))?),
+        Death::OfAge => {}
+        Death::Never => rules.push(rule(
+            3,
+            include_str!(
+                "../../../../../apps/editor/res/Library/Particles/Init/Never Die.clbparticlerule"
+            ),
+        )?),
+    }
+    let mut system = DtnParticleSystem::new(Dimension::Two, rules, None, MinRateFrom::Rules)?;
     for (rule, slot, value) in [
         (1, "count", Value::Integer(IntegerValue(3))),
         (
@@ -61,7 +76,6 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
         (1, "speed", Value::Number(NumberValue(1.0))),
         (1, "spread", Value::Number(NumberValue(0.8))),
         (1, "size", Value::Number(NumberValue(0.03))),
-        (3, "lifetime", Value::Number(NumberValue(0.11))),
     ] {
         system
             .rule_input(NodeId::new(0, rule), &SlotId::new(slot)?)?
@@ -70,6 +84,11 @@ pub(super) fn stopping_spray(min_rate: Option<FrequencyValue>) -> Result<Box<dyn
     system
         .rule_input(NodeId::new(0, 1), &SlotId::new("stopped")?)?
         .connect(stopped)?;
+    if let Death::KillRule = death {
+        system
+            .rule_input(NodeId::new(0, 3), &SlotId::new("lifetime")?)?
+            .connect(graph.add_node(DtnConstant::new(NumberValue(0.11))))?;
+    }
     let finished = graph.add_node(system).output_pin_named("finished")?;
     graph.set_output(finished);
     Ok(Box::new(graph))

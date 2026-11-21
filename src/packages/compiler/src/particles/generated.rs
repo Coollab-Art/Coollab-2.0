@@ -33,7 +33,8 @@ pub(super) const RANDOM: &str = "random";
 ///   per second on average, whatever the frame rate.
 /// - `perpendicular(v)`: `v` turned a quarter turn counterclockwise, around the z axis in 3D.
 ///
-/// A kernel whose stages call none of them keeps none: the composed shader is compacted.
+/// A kernel whose stages call none of them keeps none: the composed shader is compacted. See
+/// `280-Particle Random Draws.md`.
 pub(super) fn built_in_functions_wgsl(dt_wgsl: &str, dimension: Dimension) -> String {
     let in_dimension = match dimension {
         Dimension::Two => {

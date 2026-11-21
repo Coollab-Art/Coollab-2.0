@@ -129,7 +129,10 @@ fn attributes_are_folded_read_only_or_read_write_by_who_writes_them() {
             .find(|attribute| attribute.key == AttributeKey::Role(role))
             .map(|attribute| attribute.storage)
     };
-    assert_eq!(storage(ElementRole::Age), Some(Storage::Folded));
+    // Read by the built-in death, written by no one.
+    assert_eq!(storage(ElementRole::Lifetime), Some(Storage::Folded));
+    // Advanced by the built-in aging.
+    assert_eq!(storage(ElementRole::Age), Some(Storage::ReadWrite));
     assert_eq!(storage(ElementRole::Id), Some(Storage::ReadOnly));
     assert_eq!(storage(ElementRole::Opacity), Some(Storage::ReadWrite));
     // Spray writes `velocity`, so the integration runs and moves `position`.
@@ -419,6 +422,61 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.opacity * 0.5); }
         .find(|attribute| attribute.key == AttributeKey::Role(ElementRole::Opacity))
         .unwrap();
     assert_eq!(opacity.storage, Storage::Folded);
+}
+
+const COLOR_OVER_LIFE: &str = r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(1.0 - p.normalized_age); }
+";
+
+/// Age is built in: it advances whenever something reads it - a rule, through `normalized_age`
+/// too, or a pool's built-in death - and is not kept otherwise.
+#[test]
+fn age_advances_only_when_read() {
+    let age = AttributeKey::Role(ElementRole::Age);
+    let storage_of = |plan: &ParticleSystemPlan, key: &AttributeKey| {
+        (plan.attributes.iter())
+            .find(|attribute| attribute.key == *key)
+            .map(|attribute| attribute.storage)
+    };
+    let gravity = rule(GRAVITY);
+    let unaging =
+        plan_particle_system(&system(vec![instance(1, &gravity)], vec![population(9)])).unwrap();
+    assert!(!unaging.advance_age);
+    assert_eq!(storage_of(&unaging, &age), None);
+
+    for reader in [rule(FADE), rule(COLOR_OVER_LIFE)] {
+        let aging =
+            plan_particle_system(&system(vec![instance(1, &reader)], vec![population(9)])).unwrap();
+        assert!(aging.advance_age);
+        assert_eq!(storage_of(&aging, &age), Some(Storage::ReadWrite));
+    }
+    let over_life = rule(COLOR_OVER_LIFE);
+    let plan =
+        plan_particle_system(&system(vec![instance(1, &over_life)], vec![population(9)])).unwrap();
+    assert_eq!(
+        storage_of(&plan, &AttributeKey::Role(ElementRole::Lifetime)),
+        Some(Storage::Folded)
+    );
+}
+
+/// A pool's particles die of age, built in: it advances their age and reads their lifetime,
+/// even with no rule reading either; a fixed population's never die.
+#[test]
+fn particles_die_of_age_in_a_pool_only() {
+    let spray = rule(SPRAY);
+    let pool = plan_particle_system(&system(vec![instance(1, &spray)], vec![])).unwrap();
+    assert!(pool.dies_of_age && pool.advance_age);
+    let keys: Vec<&AttributeKey> = (pool.attributes.iter())
+        .map(|attribute| &attribute.key)
+        .collect();
+    assert!(keys.contains(&&AttributeKey::Role(ElementRole::Lifetime)));
+
+    let fade = rule(FADE);
+    let fixed =
+        plan_particle_system(&system(vec![instance(1, &fade)], vec![population(9)])).unwrap();
+    assert!(!fixed.dies_of_age);
 }
 
 #[test]

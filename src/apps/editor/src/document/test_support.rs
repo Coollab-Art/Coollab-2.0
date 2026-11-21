@@ -232,6 +232,19 @@ fn kill(p: KillIn) -> bool { return p.age > 1.0; }
 ```
 "#;
 
+/// Makes every newborn live forever: the library's
+/// `never_die.clbparticlerule`.
+pub const NEVER_DIE: &str = r#"
+```json5
+{}
+```
+
+```wgsl
+struct InitOut { lifetime: f32 }
+fn init() -> InitOut { return InitOut(3.4028235e38); }
+```
+"#;
+
 /// Pulls every particle down, `strength` hard: the library's
 /// `gravity.clbparticlerule`.
 pub const GRAVITY: &str = r#"
@@ -303,6 +316,7 @@ pub fn library() -> SceneLibrary {
     library.add_or_replace_entry(rule_entry("click.clbparticlerule", CLICK).0);
     library.add_or_replace_entry(rule_entry("sphere.clbparticlerule", SPHERE).0);
     library.add_or_replace_entry(rule_entry("kill_old.clbparticlerule", KILL_OLD).0);
+    library.add_or_replace_entry(rule_entry("never_die.clbparticlerule", NEVER_DIE).0);
     library.add_or_replace_entry(rule_entry("gravity.clbparticlerule", GRAVITY).0);
     library
 }

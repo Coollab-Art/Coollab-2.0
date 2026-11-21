@@ -1,9 +1,9 @@
 //! A fountain from the shipped rules (`res/Library/Particles`): Spray throwing particles up from
-//! the bottom of the image, Gravity pulling them back down, Drag slowing them, each dying once
-//! older than the lifetime Init Lifetime gave it, which Age counts. Frame 1 shows the first
-//! particles at the spray's origin, frame 60 the fountain at its steady state: particles rising
-//! from the origin and falling back on either side, none below the origin for long - which Kill
-//! by Lifetime proves, since without it they would fall out of the image and keep coming.
+//! the bottom of the image, Gravity pulling them back down, Drag slowing them, each dying of age
+//! once older than the lifetime Init Lifetime gave it. Frame 1 shows the first particles at the
+//! spray's origin, frame 60 the fountain at its steady state: particles rising from the origin and
+//! falling back on either side, none below the origin for long - which the death of age proves,
+//! since without it they would fall out of the image and keep coming.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -45,10 +45,8 @@ fn fountain() -> Result<Box<dyn ErasedDataNode>> {
     let spray = rule(1, shipped!("Spawn/Spray"))?;
     let gravity = rule(2, shipped!("Force/Gravity"))?;
     let drag = rule(3, shipped!("Force/Drag"))?;
-    let age = rule(4, shipped!("Evolve/Age"))?;
     let lifetime = rule(5, shipped!("Init/Init Lifetime"))?;
-    let kill = rule(6, shipped!("Kill/Kill by Lifetime"))?;
-    let rules = vec![spray, gravity, drag, age, lifetime, kill];
+    let rules = vec![spray, gravity, drag, lifetime];
     let particles = {
         let mut system =
             DtnParticleSystem::new(Dimension::Two, rules.clone(), None, MinRateFrom::Rules)?;

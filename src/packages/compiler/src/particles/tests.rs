@@ -576,3 +576,41 @@ fn id(id: &str) -> SlotId {
 fn custom(id: &str) -> Field {
     Field::Custom(SlotId::new(id).unwrap())
 }
+
+/// `normalized_age` is read, never written - derived from the age and the lifetime.
+#[test]
+fn a_stage_reads_its_normalized_age_and_never_writes_it() {
+    let fade = r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(1.0 - p.normalized_age); }
+";
+    let rule = reflect(fade, &[], &[]).unwrap();
+    let input = rule
+        .stage(StageKind::Evolve)
+        .unwrap()
+        .input
+        .as_ref()
+        .unwrap();
+    assert_eq!(input.fields, vec![Field::NormalizedAge]);
+    let writes = r"
+struct EvolveOut { normalized_age: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(0.5); }
+";
+    assert!(reflect(writes, &[], &[]).is_err());
+    assert!(reflect(fade, &[], &["normalized_age"]).is_err());
+}
+
+/// A stage returning a literal writes a number known at compile time; one computing it does not.
+#[test]
+fn a_literal_write_is_known_at_compile_time() {
+    let constant = r"
+struct InitOut { lifetime: f32, opacity: f32 }
+fn init() -> InitOut { return InitOut(3.4028235e38, 0.5 * dt()); }
+";
+    let rule = reflect(constant, &[], &[]).unwrap();
+    assert_eq!(
+        rule.stage(StageKind::Init).unwrap().constant_writes,
+        vec![(Field::Role(ElementRole::Lifetime), f64::from(f32::MAX))]
+    );
+}

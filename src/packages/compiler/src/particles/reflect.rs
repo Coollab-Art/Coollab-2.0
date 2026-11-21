@@ -14,7 +14,7 @@ use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
 use naga::{Block, Function, Handle, Module, Scalar, Span, Statement, Type, TypeInner};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
-    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
+    Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, FloatWidth, InputSlot,
     InputSlotContract, Interface, SimpleType, SlotId, TypeKind,
 };
 use std::collections::{HashMap, HashSet};
@@ -23,6 +23,8 @@ use utils::{OptionExt, Result, ResultExt, first_duplicate, internal_error, user_
 
 /// The field a rule's `force` stage writes its push into.
 const FORCE_FIELD: &str = "force";
+/// The field a stage reads its particle's normalized age from (`Field::NormalizedAge`).
+const NORMALIZED_AGE_FIELD: &str = "normalized_age";
 
 /// A rule's stages, declared in the order a tick runs them: [`ReflectedRule::stages`] is sorted by
 /// it.
@@ -83,6 +85,10 @@ pub enum Field {
     Role(ElementRole),
     /// Summed over the rules' `force` stages, then integrated.
     Force,
+    /// How far into its life a particle is: its age over its lifetime, from 0 at its birth to 1
+    /// once its lifetime is over, 0 all along for a particle living forever. Derived, never
+    /// stored: read only.
+    NormalizedAge,
     /// One of the rule's own attributes.
     Custom(SlotId),
 }
@@ -106,6 +112,9 @@ pub struct Stage {
     pub draws_random: bool,
     /// The inputs it reads, itself or through a helper: those a kernel calling it takes.
     pub reads: HashSet<SlotId>,
+    /// The fields of its output it writes a number known at compile time to, each with that
+    /// number: those its only `return` gives a literal (Never Die's `lifetime`).
+    pub constant_writes: Vec<(Field, f64)>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -304,6 +313,7 @@ fn is_named(field: &Field, name: &str) -> bool {
     match field {
         Field::Role(role) => role.slot_id().as_str() == name,
         Field::Force => name == FORCE_FIELD,
+        Field::NormalizedAge => name == NORMALIZED_AGE_FIELD,
         Field::Custom(id) => id.as_str() == name,
     }
 }
@@ -317,7 +327,7 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     }
     for attribute in &source.attributes {
         let id = attribute.id.as_str();
-        if ElementRole::named(id).is_some() || id == FORCE_FIELD {
+        if ElementRole::named(id).is_some() || id == FORCE_FIELD || id == NORMALIZED_AGE_FIELD {
             return Err(user_error!("the attribute `{id}` is named like a role")
                 .fix("rename it: a role's field already means that role"));
         }
@@ -439,6 +449,44 @@ fn reflect_in_dimension(
     })
 }
 
+/// The fields of `output`, `function`'s result, its only `return` gives a literal number, each
+/// with that number.
+fn constant_writes(function: &Function, output: &StageStruct) -> Vec<(Field, f64)> {
+    let returns: Vec<Handle<naga::Expression>> = (function.body.iter())
+        .filter_map(|statement| match statement {
+            Statement::Return { value } => *value,
+            _ => None,
+        })
+        .collect();
+    let ([value], true) = (returns.as_slice(), function.body.iter().all(is_flat)) else {
+        return Vec::new();
+    };
+    let naga::Expression::Compose { components, .. } = &function.expressions[*value] else {
+        return Vec::new();
+    };
+    (output.fields.iter().zip(components))
+        .filter_map(|(field, component)| {
+            let number = match function.expressions[*component] {
+                naga::Expression::Literal(naga::Literal::F32(number)) => f64::from(number),
+                naga::Expression::Literal(naga::Literal::AbstractFloat(number)) => number,
+                _ => return None,
+            };
+            Some((field.clone(), number))
+        })
+        .collect()
+}
+
+/// A statement holding no other: a body made of them runs straight through.
+fn is_flat(statement: &Statement) -> bool {
+    !matches!(
+        statement,
+        Statement::Block(_)
+            | Statement::If { .. }
+            | Statement::Switch { .. }
+            | Statement::Loop { .. }
+    )
+}
+
 /// The functions `function` calls, itself or through the functions it calls.
 fn called_functions(module: &Module, function: &Function) -> HashSet<Handle<Function>> {
     let mut called = HashSet::new();
@@ -527,7 +575,7 @@ fn record_slot_uses(stage: &Stage, reach: &StageReach, slot_uses: &mut [SlotUse]
             .and_then(|output| output.fields.get(index))
             .and_then(|field| match field {
                 Field::Role(role) => Some(*role),
-                Field::Force | Field::Custom(_) => None,
+                Field::Force | Field::NormalizedAge | Field::Custom(_) => None,
             });
         for slot in slots {
             if let Some(slot_use) = slot_uses.get_mut(*slot) {
@@ -608,12 +656,16 @@ impl StageReader<'_> {
                 )
             }
         };
+        let constant_writes = (output.as_ref())
+            .map(|output| constant_writes(function, output))
+            .unwrap_or_default();
         Ok(Stage {
             kind,
             input,
             output,
             draws_random: false,
             reads: HashSet::new(),
+            constant_writes,
         })
     }
 
@@ -682,6 +734,14 @@ impl StageReader<'_> {
             }
             verify_type(force_encoding(self.dimension))?;
             return Ok(Field::Force);
+        }
+        if name == NORMALIZED_AGE_FIELD {
+            if side == Side::Output {
+                return Err(user_error!("a rule writes a particle's `normalized_age`")
+                    .fix("read it only: it is its age over its lifetime, which it writes"));
+            }
+            verify_type(Encoding::Number(FloatWidth::F32))?;
+            return Ok(Field::NormalizedAge);
         }
         let Some(attribute) =
             (self.attributes.iter()).find(|attribute| attribute.id.as_str() == name)

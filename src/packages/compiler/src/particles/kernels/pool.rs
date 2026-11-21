@@ -109,7 +109,7 @@ pub fn pool_update_kernel(source: &SystemSource, plan: &ParticleSystemPlan) -> R
         .chain(stages(&plan.kills, StageKind::Kill))
         .collect();
     let purpose = Purpose::PoolUpdate {
-        kills: !plan.kills.is_empty(),
+        kills: !plan.kills.is_empty() || plan.dies_of_age,
     };
     compose_kernel(source, plan, purpose, &called, |entry| {
         entry.pool_update_wgsl()
@@ -345,10 +345,20 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
         let mut body = format!("    let slot = {ALIVE}[index];\n");
         body += &self.loads("slot")?;
         body += &self.update_stages()?;
-        for id in &self.plan.kills {
-            let dies = self.call(*id, StageKind::Kill, &mut body)?;
+        // One death, whatever killed the particle: the built-in death, or a kill rule.
+        // TODO(Particles) the death-events Table (9c) appends here, every death alike.
+        if self.plan.dies_of_age || !self.plan.kills.is_empty() {
+            let of_age = match self.plan.dies_of_age {
+                true => "age >= lifetime",
+                false => "false",
+            };
+            body += &format!("    var dies = {of_age};\n");
+            for id in &self.plan.kills {
+                let killed = self.call(*id, StageKind::Kill, &mut body)?;
+                body += &format!("    dies = dies || {killed};\n");
+            }
             body += &format!(
-                "    if {dies} {{
+                "    if dies {{
         {DEAD}[atomicAdd(&{DEAD_COUNT}, 1u)] = slot;
         return;
     }}

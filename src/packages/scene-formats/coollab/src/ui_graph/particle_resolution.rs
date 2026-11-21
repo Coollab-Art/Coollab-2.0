@@ -7,7 +7,8 @@
 use super::UiGraph;
 use super::particles::{ParticleSceneParts, ParticleSystemUiNodes};
 use compiler::particles::{
-    AttributeKey, Conflict, Dimension, DtnParticleSystem, Mode, StageKind, Writer, drive_toggle_id,
+    AttributeKey, Birth, Composition, Conflict, Dimension, DtnParticleSystem, Field, Mode,
+    ParticleRuleInstance, SpawnSource, StageKind, Writer, drive_toggle_id,
 };
 use runtime::NodeId;
 use scene_format::CallableScenes;
@@ -121,7 +122,8 @@ pub fn overridden_columns(
 pub enum ParticleHint {
     /// Some particles are born with no position set: at the origin.
     NothingInitializesPosition,
-    /// A pool with a spawner that never ends and no kill rule.
+    /// A pool with no kill rule and a spawner that never ends, whose particles live forever
+    /// (Never Die).
     ParticlesNeverDie,
 }
 
@@ -138,7 +140,7 @@ impl ParticleHint {
             // TODO(Particles) a warning, not an error: the scene runs, only ever more slowly.
             ParticleHint::ParticlesNeverDie => {
                 user_error!("particles never die: the pool will keep growing")
-                    .fix("add a rule killing particles, by their age for instance")
+                    .fix("give them a lifetime instead of Never Die, or add a rule killing them")
             }
         };
         error.attach(self)
@@ -172,14 +174,45 @@ pub fn particle_hints(
     if unset_at_a_birth {
         hints.push(ParticleHint::NothingInitializesPosition);
     }
-    let endless_spawner = (instances.iter()).any(|instance| {
-        instance.rule.stage(StageKind::EmitCount).is_some()
-            && instance.rule.stage(StageKind::Ended).is_none()
+    let immortal_births_without_end = (plan.births.iter()).any(|birth| {
+        let SpawnSource::Spawner(spawner) = birth.source else {
+            return false;
+        };
+        let endless = (instances.iter())
+            .find(|instance| instance.id == spawner)
+            .is_some_and(|instance| instance.rule.stage(StageKind::Ended).is_none());
+        endless && lives_forever(birth, &instances)
     });
-    if plan.mode == Mode::Pool && plan.kills.is_empty() && endless_spawner {
+    if plan.mode == Mode::Pool && plan.kills.is_empty() && immortal_births_without_end {
         hints.push(ParticleHint::ParticlesNeverDie);
     }
     hints
+}
+
+/// Whether `birth`'s particles live forever: their lifetime set, with nothing multiplying or
+/// adding to it, to a number known at compile time no age reaches (Never Die's). A lifetime an
+/// input gives is not known: it may be anything.
+fn lives_forever(birth: &Birth, instances: &[ParticleRuleInstance]) -> bool {
+    let lifetime = AttributeKey::Role(ElementRole::Lifetime);
+    let Some(Composition {
+        set: Some(Writer::Rule(id, kind)),
+        multiply,
+        add,
+    }) = birth.compositions.get(&lifetime)
+    else {
+        return false;
+    };
+    let constant = (instances.iter())
+        .find(|instance| instance.id == *id)
+        .and_then(|instance| instance.rule.stage(*kind))
+        .and_then(|stage| {
+            (stage.constant_writes.iter())
+                .find(|(field, _)| *field == Field::Role(ElementRole::Lifetime))
+                .map(|(_, number)| *number)
+        });
+    multiply.is_empty()
+        && add.is_empty()
+        && constant.is_some_and(|number| number >= f64::from(f32::MAX))
 }
 
 /// The conflicts of `parts`' system.
@@ -257,6 +290,7 @@ mod tests {
     const SPHERE: RuleId = RuleId::from_raw(3);
     const KILL: RuleId = RuleId::from_raw(4);
     const PUSH: RuleId = RuleId::from_raw(5);
+    const NEVER_DIE: RuleId = RuleId::from_raw(6);
 
     /// A spawner setting the position and velocity of its births.
     const SPRAY_RULE: &str = r#"
@@ -300,8 +334,17 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
 ```
 "#;
 
+    /// Its newborns live forever.
+    const NEVER_DIE_RULE: &str = r#"
+```wgsl
+struct InitOut { lifetime: f32 }
+fn init() -> InitOut { return InitOut(3.4028235e38); }
+```
+"#;
+
     fn rules() -> ParticleRules {
         [
+            (NEVER_DIE, NEVER_DIE_RULE),
             (SPRAY, SPRAY_RULE),
             (CLICK, CLICK_RULE),
             (SPHERE, SPHERE_RULE),
@@ -439,14 +482,24 @@ fn spawn() -> SpawnOut { return SpawnOut(Vec()); }
         assert_ne!(ui_graph.compile_hash(), disabled.compile_hash());
     }
 
+    /// A spawner's particles die of age, unless Never Die makes them live forever, and no kill
+    /// rule kills them: then the pool keeps growing, which a hint says.
     #[test]
     fn the_hints_appear_and_clear() {
         assert_eq!(
             hints(&graph(vec![rule(PUSH)])),
+            [ParticleHint::NothingInitializesPosition]
+        );
+        assert_eq!(
+            hints(&graph(vec![rule(PUSH), rule(NEVER_DIE)])),
             [
                 ParticleHint::NothingInitializesPosition,
                 ParticleHint::ParticlesNeverDie
             ]
+        );
+        assert_eq!(
+            hints(&graph(vec![rule(SPRAY), rule(NEVER_DIE), rule(KILL)])),
+            []
         );
         assert_eq!(hints(&graph(vec![rule(SPRAY), rule(KILL)])), []);
         let mut toggled = graph(vec![rule(SPRAY), rule(KILL)]);

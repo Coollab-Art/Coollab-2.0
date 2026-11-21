@@ -29,7 +29,6 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
                 rule(1, spray)?,
                 rule(2, spray)?,
                 rule(3, include_str!("../rules/gravity.clbparticlerule"))?,
-                rule(4, include_str!("../rules/age.clbparticlerule"))?,
                 rule(5, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,

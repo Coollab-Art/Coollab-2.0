@@ -83,7 +83,8 @@ impl CallPath {
     /// Which placement of its callee the call is (`InheritedRole::Placement`): a hash of the
     /// UiNodes that placed the calls of its route, in order - never of an op's index, so a
     /// recompile that keeps those UiNodes keeps it, and every session finds it again, the UiNodes'
-    /// ids being saved. [`ENTRY_PLACEMENT`] on a route no UiNode placed a call of.
+    /// ids being saved. [`ENTRY_PLACEMENT`] on a route no UiNode placed a call of
+    /// (`280-Particle Random Draws.md`).
     pub fn placement(&self) -> i64 {
         self.placement
     }

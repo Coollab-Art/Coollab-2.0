@@ -1,11 +1,11 @@
 //! An attractor from the shipped rules (`res/Library/Particles`): particles born all over the
 //! image (Spawn at Rate, Init Position in Box), each drifting off in a direction of its own (Init
 //! Velocity at Random), pulled toward a point right of the centre (Attractor) and slowed (Drag), so
-//! they settle around it rather than orbit it, turning from yellow to red and shrinking over their
-//! lives (Age, Init Lifetime, Color over Life, Radius over Life), dying at their end (Kill by
-//! Lifetime). Frame 90 shows a cluster around the point, of the particles longest pulled, smaller
-//! and redder, the yellow newborns still spread over the image - which only the attraction can
-//! gather: without it, they would drift apart.
+//! they settle around it rather than orbit it, turning from yellow to red and shrinking over the
+//! lives Init Lifetime gives them (Color over Life, Radius over Life), dying at their end. Frame 90
+//! shows a cluster around the point, of the particles longest pulled, smaller and redder, the
+//! yellow newborns still spread over the image - which only the attraction can gather: without it,
+//! they would drift apart.
 
 use crate::Result;
 use compiler::data_graph::*;
@@ -48,14 +48,12 @@ fn attractor() -> Result<Box<dyn ErasedDataNode>> {
     let position = rule(2, shipped!("Init/Init Position in Box"))?;
     let velocity = rule(3, shipped!("Init/Init Velocity at Random"))?;
     let attractor = rule(4, shipped!("Force/Attractor"))?;
-    let age = rule(5, shipped!("Evolve/Age"))?;
     let lifetime = rule(6, shipped!("Init/Init Lifetime"))?;
-    let kill = rule(7, shipped!("Kill/Kill by Lifetime"))?;
     let color = rule(8, shipped!("Evolve/Color over Life"))?;
     let radius = rule(9, shipped!("Evolve/Radius over Life"))?;
     let drag = rule(10, shipped!("Force/Drag"))?;
     let rules = vec![
-        spawn, position, velocity, attractor, age, lifetime, kill, color, radius, drag,
+        spawn, position, velocity, attractor, lifetime, color, radius, drag,
     ];
     let particles = {
         let mut system =

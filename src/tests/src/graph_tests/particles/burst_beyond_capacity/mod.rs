@@ -50,10 +50,7 @@ fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let particles = {
         let mut system = DtnParticleSystem::new(
             Dimension::Two,
-            vec![
-                rule(1, include_str!("../rules/spray.clbparticlerule"))?,
-                rule(2, include_str!("../rules/age.clbparticlerule"))?,
-            ],
+            vec![rule(1, include_str!("../rules/spray.clbparticlerule"))?],
             None,
             MinRateFrom::Rules,
         )?;

@@ -9,9 +9,9 @@ use super::generated::{
 };
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
 use super::{
-    AttributeKey, Birth, Composition, Dimension, ParticleSystemPlan, RuleInstance, SpawnSource,
-    Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer, attribute_wgsl_type,
-    force_encoding, role_default_wgsl, role_encoding,
+    AttributeKey, Birth, Composition, Dimension, Field, ParticleSystemPlan, RuleInstance,
+    SpawnSource, Stage, StageKind, StageStruct, Storage, SystemSource, WriteMode, Writer,
+    attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
 };
 use crate::data_graph::DataNode;
 use crate::gpu_helpers::DtnAllInOneComputePass;
@@ -433,6 +433,9 @@ impl Entry<'_> {
             }
             body += "    position += velocity * parameters.dt;\n";
         }
+        if self.plan.advance_age {
+            body += "    age += parameters.dt;\n";
+        }
         for id in &self.plan.constraints {
             let output = self.call(*id, StageKind::Constrain, &mut body)?;
             body += &self.assign_outputs(*id, StageKind::Constrain, &output)?;
@@ -664,9 +667,17 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
 
     fn input_values(&self, rule: &RuleInstance, input: &StageStruct) -> Result<Vec<String>> {
         (input.fields.iter())
-            .map(|field| match attribute_key(rule, field) {
-                Some(key) => local_name(&key, self.rules),
-                None => Ok("force".to_owned()),
+            .map(|field| match field {
+                Field::Force => Ok("force".to_owned()),
+                // Its life over at once, with no lifetime to live: never 0 / 0.
+                Field::NormalizedAge => {
+                    Ok("select(clamp(age / lifetime, 0.0, 1.0), 1.0, lifetime <= 0.0)".to_owned())
+                }
+                Field::Role(_) | Field::Custom(_) => {
+                    let key = (attribute_key(rule, field))
+                        .internal_context("a role or a custom attribute is an attribute")?;
+                    local_name(&key, self.rules)
+                }
             })
             .collect()
     }
@@ -1107,6 +1118,50 @@ struct SpawnOut { velocity: Vec }
             verify_valid(&emit);
             assert_eq!(emit.parameters.len(), 1);
         }
+    }
+
+    /// A stage reading `normalized_age` is given its age over its lifetime, the age advanced by
+    /// the built-in aging; a pool's update kills a particle whose age reached its lifetime, with
+    /// its kill rules, through one death.
+    #[test]
+    fn the_built_in_aging_and_death_compose() {
+        let over_life = rule(
+            r"
+struct EvolveIn { normalized_age: f32 }
+struct EvolveOut { opacity: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(amount() * p.normalized_age); }
+",
+            "amount",
+        );
+        let fixed = update_kernel_of(vec![instance(1, &over_life)]);
+        assert!(
+            (fixed.attribute_bindings.iter())
+                .any(|(key, _)| *key == AttributeKey::Role(ElementRole::Age)),
+            "{}",
+            fixed.wgsl
+        );
+
+        let spray = rule(SPRAY, "speed");
+        let kill = rule(KILL_OLD, "lifetime");
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![
+                instance(1, &spray),
+                instance(2, &over_life),
+                instance(3, &kill),
+            ],
+            populations: Vec::new(),
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        let update = pool_update_kernel(&source, &plan).unwrap();
+        verify_valid(&update);
+        assert_eq!(
+            update.wgsl.matches("(&dead_count)").count(),
+            1,
+            "{}",
+            update.wgsl
+        );
     }
 
     /// The update kernel of a system of `rules` over a population seeding nothing, validated.

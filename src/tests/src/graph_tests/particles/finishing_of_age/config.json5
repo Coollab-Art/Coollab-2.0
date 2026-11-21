@@ -1,0 +1,7 @@
+[
+  {
+    // Frame 300 kills the last particle; frame 301 fires the event; frame 302
+    // fires it no more.
+    clock: { frames: [300, 301, 302] },
+  },
+]

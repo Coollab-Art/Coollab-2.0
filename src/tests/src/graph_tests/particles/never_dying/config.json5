@@ -1,0 +1,6 @@
+[
+  {
+    // When the default lifetime would have finished the pool.
+    clock: { frames: [301] },
+  },
+]

@@ -391,7 +391,7 @@ fn pool_step_graph(parts: StepParts) -> Result<DataGraph> {
     }
 
     // The update, and the deaths.
-    let kills = !parts.plan.kills.is_empty();
+    let kills = !parts.plan.kills.is_empty() || parts.plan.dies_of_age;
     let update = {
         let kernel = pool_update_kernel(parts.source, parts.plan)?;
         let mut update = kernel_inputs.pass(&kernel, "particle update")?;

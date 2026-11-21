@@ -79,8 +79,9 @@ pub fn role_default_wgsl(role: ElementRole, dimension: Dimension) -> Result<Stri
             // The identity quaternion: no axis, a real part of 1.
             Dimension::Three => format!("{ty}(0.0, 0.0, 0.0, 1.0)"),
         },
-        // `bitcast` of +inf: WGSL has no infinite literal.
-        ElementRole::Lifetime => format!("bitcast<{ty}>(0x7f800000u)"),
+        // A pool's particles die of age (`ParticleSystemPlan::dies_of_age`): long enough to see
+        // one cross the image, short enough that a spawner left alone does not fill its pool.
+        ElementRole::Lifetime => format!("{ty}(5.0)"),
     })
 }
 

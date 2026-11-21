@@ -115,26 +115,10 @@ fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
 #[test]
 fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
     let mut editor = TestEditor::new();
-    let root = crate::scene_library::shipped_library_folder().unwrap();
-    let mut names = Vec::new();
-    let mut changes = Vec::new();
-    for category in std::fs::read_dir(root.join("Particles")).unwrap() {
-        let category = category.unwrap().file_name().into_string().unwrap();
-        for file in std::fs::read_dir(root.join("Particles").join(&category)).unwrap() {
-            let name = file.unwrap().file_name().into_string().unwrap();
-            let id = LibraryEntryId {
-                library: Library::Shipped,
-                tab: "Particles".to_owned(),
-                category: category.clone(),
-                name,
-            };
-            let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
-            changes.push(LibraryFileChange::Upsert { entry, warnings });
-            names.push(id.display_name().to_owned());
-        }
-    }
+    let names: Vec<String> = (load_shipped_particle_rules(&mut editor).iter())
+        .map(|id| id.display_name().to_owned())
+        .collect();
     assert!(names.len() >= 20, "{names:?}");
-    editor.apply_library_reload(changes, None);
     add_particle_scene(&mut editor);
     editor
         .run_command(nodes_menu::Open {
@@ -146,6 +130,73 @@ fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
     for name in &names {
         assert!(is_shown(&editor, name), "{name}");
     }
+}
+
+/// Never Die and Init Lifetime both set a newborn's lifetime: placing one beside the other turns
+/// the other's off, which hovering it in the nodes menu says.
+#[test]
+fn never_die_and_init_lifetime_turn_each_other_off() {
+    let mut editor = TestEditor::new();
+    let shipped = load_shipped_particle_rules(&mut editor);
+    let named = |name: &str| {
+        (shipped.iter())
+            .find(|id| id.display_name() == name)
+            .cloned()
+            .unwrap()
+    };
+    let particles = add_particle_scene(&mut editor);
+    editor.node(AddNode {
+        placing: named("Spawn at Rate").into(),
+        scene: particles,
+        pos: Pos2::ZERO,
+    });
+    for (placed, placing) in [
+        ("Init Lifetime", "Never Die"),
+        ("Never Die", "Init Lifetime"),
+    ] {
+        let node = editor.node(AddNode {
+            placing: named(placed).into(),
+            scene: particles,
+            pos: Pos2::ZERO,
+        });
+        editor.settle();
+        let rule = (editor.scene_library().find(&named(placing)))
+            .and_then(|entry| entry.rule().cloned())
+            .unwrap();
+        let turns_off = (editor.document().placing_rule(particles, &rule).unwrap()).turns_off;
+        assert!(!turns_off.is_empty(), "placing {placing} beside {placed}");
+        editor
+            .run_command(graph::Delete {
+                nodes: vec![node],
+                wires: Vec::new(),
+                bridges: Vec::new(),
+            })
+            .unwrap();
+        editor.settle();
+    }
+}
+
+/// Every rule we ship, read into the editor's library: their ids.
+fn load_shipped_particle_rules(editor: &mut TestEditor) -> Vec<LibraryEntryId> {
+    let root = crate::scene_library::shipped_library_folder().unwrap();
+    let mut ids = Vec::new();
+    let mut changes = Vec::new();
+    for category in std::fs::read_dir(root.join("Particles")).unwrap() {
+        let category = category.unwrap().file_name().into_string().unwrap();
+        for file in std::fs::read_dir(root.join("Particles").join(&category)).unwrap() {
+            let id = LibraryEntryId {
+                library: Library::Shipped,
+                tab: "Particles".to_owned(),
+                category: category.clone(),
+                name: file.unwrap().file_name().into_string().unwrap(),
+            };
+            let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
+            changes.push(LibraryFileChange::Upsert { entry, warnings });
+            ids.push(id);
+        }
+    }
+    editor.apply_library_reload(changes, None);
+    ids
 }
 
 /// What the menu does not offer, a command placing it is refused too.

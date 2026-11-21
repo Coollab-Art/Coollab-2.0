@@ -9,5 +9,8 @@ use compiler::data_graph::*;
 use slots::prelude::FrequencyValue;
 
 pub fn test() -> Result<Box<dyn ErasedDataNode>> {
-    super::finishing::stopping_spray(Some(FrequencyValue(240.0)))
+    super::finishing::stopping_spray(
+        Some(FrequencyValue(240.0)),
+        super::finishing::Death::KillRule,
+    )
 }

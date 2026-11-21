@@ -1,6 +1,6 @@
 //! A pool of particles: a spray throwing three particles up from the bottom of the image each
 //! step, each in a direction of its own (`rules/spray.clbparticlerule`), pulled down by gravity,
-//! killed once older than 1.2 seconds (`age`, `kill_old`), drawn as sprites. Frame 0 shows the
+//! killed once older than 1.2 seconds (`kill_old`), drawn as sprites. Frame 0 shows the
 //! first three at the spray's origin - its one step lasts no time - frame 1 a step later, those
 //! three barely moved and three more at the origin, and frame 60 a fountain at its steady state:
 //! the particles born over the last 1.2 seconds, the oldest falling back, none older.
@@ -38,7 +38,6 @@ fn spray() -> Result<Box<dyn ErasedDataNode>> {
             vec![
                 rule(1, include_str!("../rules/spray.clbparticlerule"))?,
                 rule(2, include_str!("../rules/gravity.clbparticlerule"))?,
-                rule(3, include_str!("../rules/age.clbparticlerule"))?,
                 rule(4, include_str!("../rules/kill_old.clbparticlerule"))?,
             ],
             None,

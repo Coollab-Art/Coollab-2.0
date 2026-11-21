@@ -1,9 +1,9 @@
 ```md
-Gives every newborn particle how long it lives, in seconds.
+Gives every newborn particle how long it lives, in seconds: a particle a spawner created dies once that old, while one of a Table never dies - its lifetime only tells the over-life rules how far into its life it is. Without it, a lifetime is 5 seconds.
 
 - **Lifetime**: how long they live, and **Variation** how much shorter some live, from 0 (all alike) to 1 (some not at all).
 
-Tip: Kill by Lifetime kills them once they are older, which Age counts; the over-life rules read it too.
+Tip: the over-life rules fade, shrink or recolour a particle along the life it gives.
 ```
 
 ```json5

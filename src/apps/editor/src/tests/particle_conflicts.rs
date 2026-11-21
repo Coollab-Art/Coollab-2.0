@@ -342,14 +342,16 @@ fn hints(editor: &TestEditor) -> Vec<ParticleHint> {
         .collect()
 }
 
-/// A pool whose spawner sets no position and which nothing kills gets both
-/// hints; an Init rule setting where newborns start and a kill rule clear
-/// them.
+/// A pool whose spawner sets no position gets a hint, and one whose
+/// particles live forever (Never Die) and which nothing kills another; an
+/// Init rule setting where newborns start and a kill rule clear them.
 #[test]
 fn the_hints_appear_and_clear() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
     place(&mut editor, particles, "spray.clbparticlerule");
+    assert_eq!(hints(&editor), [ParticleHint::NothingInitializesPosition]);
+    place(&mut editor, particles, "never_die.clbparticlerule");
     assert_eq!(
         hints(&editor),
         [

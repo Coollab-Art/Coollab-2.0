@@ -135,6 +135,15 @@ pub struct ParticleSystemPlan {
     pub force_compositions: BTreeMap<AttributeKey, Composition>,
     /// Whether the built-in integration runs: something writes `force` or `velocity`.
     pub integrate: bool,
+    /// Whether the built-in aging runs, after the integration: `age` grows by the step's
+    /// duration. Something reads `age`: a rule - its `normalized_age` included - the output Table
+    /// of a system some rule sets its starting age in, or the built-in death.
+    pub advance_age: bool,
+    /// Whether the built-in death runs, with the kill rules: a particle dies once its age reaches
+    /// its lifetime. In every pool; never in a fixed population, whose rows are its Table's for
+    /// good - there a lifetime only tells the over-life rules how far into it a particle is
+    /// (`274-Particle Rule Files.md`).
+    pub dies_of_age: bool,
     /// Soft ones first, then hard ones, each composing on the previous one's result.
     pub constraints: Vec<NodeId>,
     pub evolve_order: Vec<NodeId>,
@@ -251,7 +260,10 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
     let integrate = !forces.is_empty()
         || (source.rules.iter())
             .any(|rule| writes(rule).contains(&AttributeKey::Role(ElementRole::Velocity)));
-    let attributes = attributes(source, integrate, !forces.is_empty())?;
+    let dies_of_age = mode == Mode::Pool;
+    let attributes = attributes(source, integrate, !forces.is_empty(), dies_of_age)?;
+    let advance_age =
+        (attributes.iter()).any(|attribute| attribute.key == AttributeKey::Role(ElementRole::Age));
     let kept: HashSet<&AttributeKey> = attributes.iter().map(|attribute| &attribute.key).collect();
     let finish = |compositions: BTreeMap<AttributeKey, PendingComposition>| {
         (compositions.into_iter())
@@ -292,6 +304,8 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         force_compositions: finish(update_compositions(source, StageKind::Force)),
         forces,
         integrate,
+        advance_age,
+        dies_of_age,
         constraints,
         evolve_order: order_by_reads_and_writes(&accesses(&evolving, StageKind::Evolve))?,
         evolve_compositions: finish(update_compositions(source, StageKind::Evolve)),
@@ -302,8 +316,13 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
 
 /// The attributes the system keeps, each with how it is stored. An attribute nobody reads is
 /// left out: only a private custom attribute can be, since the output Table reads every written
-/// role and public attribute.
-fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Result<Vec<Attribute>> {
+/// role and public attribute. `age`, read, is updated: the built-in aging advances it.
+fn attributes(
+    source: &SystemSource,
+    integrate: bool,
+    has_forces: bool,
+    dies_of_age: bool,
+) -> Result<Vec<Attribute>> {
     let mut born: HashSet<AttributeKey> = HashSet::from([AttributeKey::Role(ElementRole::Id)]);
     let mut updated = HashSet::new();
     let mut read: HashSet<AttributeKey> = source.external_reads.iter().cloned().collect();
@@ -336,6 +355,10 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Resul
             updated.insert(AttributeKey::Role(ElementRole::Velocity));
         }
     }
+    if dies_of_age {
+        read.insert(AttributeKey::Role(ElementRole::Age));
+        read.insert(AttributeKey::Role(ElementRole::Lifetime));
+    }
     for key in born.iter().chain(&updated) {
         let is_public = match key {
             AttributeKey::Role(_) => true,
@@ -347,6 +370,10 @@ fn attributes(source: &SystemSource, integrate: bool, has_forces: bool) -> Resul
         }
     }
 
+    let age = AttributeKey::Role(ElementRole::Age);
+    if read.contains(&age) {
+        updated.insert(age);
+    }
     let mut keys: Vec<AttributeKey> = read.into_iter().collect();
     keys.sort();
     keys.into_iter()
@@ -534,7 +561,8 @@ fn stage_writes(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
         .collect()
 }
 
-/// What `rule` writes in its stage `kind`, its undriven roles dropped; `force` is no attribute.
+/// What `rule` writes in its stage `kind`, its undriven roles dropped; `force` is no attribute,
+/// nor is a `normalized_age`, which no stage writes.
 pub(super) fn stage_written_fields(
     rule: &RuleInstance,
     kind: StageKind,
@@ -555,12 +583,22 @@ pub(super) fn stage_written_fields(
         .collect()
 }
 
+/// What `rule` reads in its stage `kind`: a `normalized_age`, the age and the lifetime it derives
+/// from.
 fn stage_reads(rule: &RuleInstance, kind: StageKind) -> Vec<AttributeKey> {
     let Some(input) = rule.rule.stage(kind).and_then(|stage| stage.input.as_ref()) else {
         return Vec::new();
     };
     (input.fields.iter())
-        .filter_map(|field| attribute_key(rule, field))
+        .flat_map(|field| match field {
+            Field::NormalizedAge => vec![
+                AttributeKey::Role(ElementRole::Age),
+                AttributeKey::Role(ElementRole::Lifetime),
+            ],
+            Field::Role(_) | Field::Force | Field::Custom(_) => {
+                attribute_key(rule, field).into_iter().collect()
+            }
+        })
         .collect()
 }
 
@@ -568,6 +606,6 @@ pub(super) fn attribute_key(rule: &RuleInstance, field: &Field) -> Option<Attrib
     match field {
         Field::Role(role) => Some(AttributeKey::Role(*role)),
         Field::Custom(id) => Some(AttributeKey::Custom(rule.id, id.clone())),
-        Field::Force => None,
+        Field::Force | Field::NormalizedAge => None,
     }
 }
