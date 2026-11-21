@@ -421,7 +421,10 @@ fn a_render_error_is_located_on_its_node() {
     for _ in 0..4 {
         editor.step();
     }
-    let status = editor.errors.status(&StatusKey::Render).expect("a render error");
+    let status = editor
+        .errors
+        .status(&StatusKey::Render)
+        .expect("a render error");
     assert_eq!(status.nodes(), [placed]);
     while editor.take_error().is_some() {}
 }

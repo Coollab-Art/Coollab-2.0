@@ -10,8 +10,8 @@ use crate::node_graph::DanglingWire;
 use egui::Pos2;
 use egui_noodle::{InPin, OutPin, Wire};
 use schemars::JsonSchema;
-use std::collections::BTreeSet;
 use serde::Deserialize;
+use std::collections::BTreeSet;
 use utils::{OptionExt, Result};
 
 /// Place a node on the loose end of a wire dropped in empty space, and wire

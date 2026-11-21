@@ -5,10 +5,10 @@
 
 use crate::command::commands::graph::{AddNode, SetEnabled, SetPinValue};
 use crate::command::commands::{history, nodes_menu, scene};
-use crate::node_graph::NodesMenuContext;
 use crate::document::test_support::{SPRAY_POSITIONED, entry_id, rule_entry};
 use crate::document::{AuthoredSceneSpec, NodeId, SceneId, UiNodeKind, input_id};
 use crate::errors::StatusKey;
+use crate::node_graph::NodesMenuContext;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
@@ -70,7 +70,11 @@ fn drain_errors(editor: &mut TestEditor) {
 }
 
 fn last_notice(editor: &TestEditor) -> String {
-    editor.notices().last().map(|notice| notice.to_string()).unwrap_or_default()
+    editor
+        .notices()
+        .last()
+        .map(|notice| notice.to_string())
+        .unwrap_or_default()
 }
 
 /// Placing an Init rule setting where newborns start, after two spawners
@@ -91,7 +95,13 @@ fn placing_an_init_rule_turns_the_spawners_toggles_off_in_its_undo_entry() {
     assert!(drives_position(&editor, sphere));
     let notice = last_notice(&editor);
     let label = |node: NodeId| {
-        (editor.document().node(node).unwrap().payload.instance_label()).to_owned()
+        (editor
+            .document()
+            .node(node)
+            .unwrap()
+            .payload
+            .instance_label())
+        .to_owned()
     };
     assert!(notice.contains(&label(first)) && notice.contains(&label(second)));
 

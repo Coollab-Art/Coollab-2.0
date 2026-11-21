@@ -174,14 +174,10 @@ fn system_of(parts: ParticleSceneParts) -> (Vec<ParticleRuleInstance>, Vec<Parti
                 });
             }
             UiNodeKind::Population(_) => {
-                let wired = wired_type(
-                    parts.ui_graph,
-                    parts.scenes,
-                    UiNodeIndex(index),
-                    &|_| TypeKind::Color,
-                );
-                let table = population_table(wired)
-                    .or_else(|_| Table::new(Vec::new(), Vec::new()));
+                let wired = wired_type(parts.ui_graph, parts.scenes, UiNodeIndex(index), &|_| {
+                    TypeKind::Color
+                });
+                let table = population_table(wired).or_else(|_| Table::new(Vec::new(), Vec::new()));
                 if let Ok(table) = table {
                     populations.push(ParticlePopulation { id: node.id, table });
                 }
@@ -208,7 +204,10 @@ pub(super) fn undriven_roles(
         let Some(toggle) = inputs.iter().find(|input| input.contract.id == id) else {
             return false;
         };
-        let value = node.compile_time_values.get(&id).or(toggle.default.as_ref());
+        let value = node
+            .compile_time_values
+            .get(&id)
+            .or(toggle.default.as_ref());
         matches!(value, Some(Value::Bool(BoolValue(false))))
     };
     ElementRole::iter().filter(|role| is_off(*role)).collect()
@@ -224,12 +223,12 @@ fn loser(conflict: &Conflict, winners: &BTreeSet<NodeId>) -> Option<TurnOff> {
                 .find(|population| **population != kept)
                 .map(|population| TurnOff::Disable(*population))
         }
-        Conflict::WithPopulation { population, rule } => {
-            Some(match winners.contains(population) && !winners.contains(rule) {
+        Conflict::WithPopulation { population, rule } => Some(
+            match winners.contains(population) && !winners.contains(rule) {
                 true => TurnOff::Disable(*rule),
                 false => TurnOff::Disable(*population),
-            })
-        }
+            },
+        ),
         Conflict::TwoSets {
             attribute: AttributeKey::Role(role),
             writers,

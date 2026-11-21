@@ -305,8 +305,8 @@ impl EditorState {
             }
             None => Vec::new(),
         };
-        let statuses = (hints.into_iter())
-            .map(|hint| (StatusKey::ParticleHint(hint), hint.error(), None));
+        let statuses =
+            (hints.into_iter()).map(|hint| (StatusKey::ParticleHint(hint), hint.error(), None));
         self.errors
             .replace_statuses(|key| matches!(key, StatusKey::ParticleHint(_)), statuses);
     }

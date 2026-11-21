@@ -12,9 +12,9 @@ use crate::node_graph::GraphContent;
 use egui::{Pos2, Rect};
 use egui_noodle::Wire;
 use schemars::JsonSchema;
-use std::collections::BTreeSet;
 use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use utils::{OptionExt, Result};
 
 /// Place a new node in the middle of a wire: the wire's source feeds its

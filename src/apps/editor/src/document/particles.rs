@@ -98,7 +98,10 @@ impl Document {
         });
         parts.rules.insert(IMAGINED_RULE, Ok(rule.clone()));
         let turned_off = parts.resolve(self, &BTreeSet::from([imagined_node()]));
-        Ok(turned_off.iter().map(|turn_off| self.describe(turn_off)).collect())
+        Ok(turned_off
+            .iter()
+            .map(|turn_off| self.describe(turn_off))
+            .collect())
     }
 
     /// The hints about the particle scene `scene`'s system; none for a scene

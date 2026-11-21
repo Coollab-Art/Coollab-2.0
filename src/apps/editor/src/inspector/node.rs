@@ -4,9 +4,9 @@ use crate::command::commands::graph::scenes_fitting;
 use crate::command::commands::{SceneToRun, graph, history};
 use crate::command::{CoalesceKey, CommandQueue};
 use crate::document::{Document, NodeId, UiNode, UiNodeKind, input_id};
-use coollab_scenes::SceneLibrary;
 use crate::widgets::{self, Enabled};
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use coollab_scenes::SceneLibrary;
 use egui::{RichText, Ui};
 use egui_noodle::InputId;
 use slots::prelude::{FrequencyValue, Value};
@@ -29,7 +29,9 @@ pub(super) fn show_node(
         let mut enabled = node.enabled();
         let toggled = ui
             .checkbox(&mut enabled, "Enabled")
-            .on_hover_text("A disabled node is left out of its particle system, kept with its wiring.")
+            .on_hover_text(
+                "A disabled node is left out of its particle system, kept with its wiring.",
+            )
             .changed();
         if toggled {
             commands.push(graph::SetEnabled { node: id, enabled });
@@ -120,7 +122,12 @@ fn value_grid(
         (node.pin_value(input)).or_else(|| node.scene_input(input)?.default.as_ref())
     };
     let rules_min_rate = (node.scene())
-        .filter(|scene| document.scene(*scene).and_then(|scene| scene.dimension()).is_some())
+        .filter(|scene| {
+            document
+                .scene(*scene)
+                .and_then(|scene| scene.dimension())
+                .is_some()
+        })
         .map(|scene| document.particle_rules_min_rate(scene));
     egui::Grid::new(("inspector_values", id))
         .num_columns(2)

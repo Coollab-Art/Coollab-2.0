@@ -4,7 +4,6 @@
 use super::EditorState;
 use super::dispatch::{answer_server_requests, execute_and_publish};
 use super::graph::{Compiling, RuntimePreview, node_of};
-use crate::document::NodeId;
 use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
@@ -15,6 +14,7 @@ use crate::conflicts_window::show_conflicts_window;
 use crate::debug_options::{
     self, FAULT_AUDIO_DEVICE, FAULT_GPU_DEVICE, FAULT_RENDER, FAULT_RENDER_WARNING, LOG_RECOMPILES,
 };
+use crate::document::NodeId;
 use crate::errors::{Location, StatusKey, show_errors_menu, show_errors_window};
 use crate::feedback::{Draft, FeedbackKind, show_about_window, show_feedback_dialog};
 use crate::frame_times::{Phase, UiFroze};

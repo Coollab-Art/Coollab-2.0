@@ -36,8 +36,8 @@ mod wires;
 
 pub(super) use assets::{assets, insert_asset, missing, remove_asset, set_missing, update_asset};
 pub(super) use nodes::{
-    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_kind,
-    set_enabled, set_pin_value, set_pos, set_split,
+    StoredNode, insert_node, kind_with_field, node_read, parse_node, remove_node, set_enabled,
+    set_kind, set_pin_value, set_pos, set_split,
 };
 pub(super) use tables::{
     add_column, convert_to_authored_table, insert_row, insert_table_scene, read_table,
