@@ -6,9 +6,9 @@ use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::image::DtnLoadImage;
 use compiler::ir::DtnConstant;
-use runtime::operations::is_image_file;
+use runtime::operations::image_file_extensions;
 use runtime::operations::prelude::FilePixels;
-use scene_format::{FileFormat, FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{Interface, Produces};
@@ -45,8 +45,12 @@ impl<Location> ImageSource<Location> {
 }
 
 impl FileFormat for ImageSource<FileOnDisk> {
-    fn recognizes(path: &Path) -> bool {
-        is_image_file(path)
+    fn extensions() -> Vec<&'static str> {
+        image_file_extensions()
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        Vec::new()
     }
 
     fn read(path: &Path) -> Result<Self> {

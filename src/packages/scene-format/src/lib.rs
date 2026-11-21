@@ -60,18 +60,39 @@ pub trait SceneFormat: Sized + std::fmt::Debug {
     ) -> impl Future<Output = Result<(DataGraph, Vec<Error>)>> + Send;
 }
 
-/// A [`SceneFormat`] whose scenes are files: what a library reads, and a
-/// project copies and saves. The file-level half: [`Self::recognizes`] and
-/// [`Self::read`] are about files of the format.
-pub trait FileFormat:
-    SceneFormat + Clone + std::hash::Hash + Eq + Serialize + DeserializeOwned
-{
-    /// Whether `path` is a file of this format, by its name.
-    fn recognizes(path: &Path) -> bool;
+/// A format whose entries are files: what a library reads and watches, and a
+/// project copies and saves - a scene format's ([`SceneFormat`]), or a
+/// rule's, which no scene is. The file-level half: [`Self::extensions`],
+/// [`Self::reads`] and [`Self::read`] are about files of the format.
+pub trait FileFormat: Sized + Clone + std::hash::Hash + Eq + Serialize + DeserializeOwned {
+    /// The extensions of its files, lowercase.
+    fn extensions() -> Vec<&'static str>;
+
+    /// The other files one of its files may read, by their extension, and
+    /// which of its files read each: what tells a library which of its
+    /// entries to read again when such a file changes.
+    fn reads() -> Vec<(&'static str, ReadBy)>;
+
+    /// Whether `path` is a file of this format, by its extension.
+    fn recognizes(path: &Path) -> bool {
+        utils::extension_lowercase(path)
+            .is_some_and(|extension| Self::extensions().contains(&extension.as_str()))
+    }
 
     /// The file at `path`, with the files it reads found beside it and
     /// hashed.
     fn read(path: &Path) -> Result<Self>;
+}
+
+/// Which files of a format read a file of another extension
+/// ([`FileFormat::reads`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadBy {
+    /// The file of the same name beside it: an ISF's `.vs`.
+    TheFileBeside,
+    /// Any file of its library, which may name it by a path climbing out of
+    /// its own folder: an image an ISF IMPORTs.
+    AnyFileOfItsLibrary,
 }
 
 /// A file a scene reads, where its holder found it: where it is, and what it

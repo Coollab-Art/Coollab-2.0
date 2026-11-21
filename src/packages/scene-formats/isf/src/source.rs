@@ -7,7 +7,8 @@ use crate::interface::interface_of;
 use crate::parse_isf;
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
-use scene_format::{FileFormat, FileOnDisk, SceneFormat};
+use runtime::operations::image_file_extensions;
+use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::collections::BTreeMap;
@@ -106,8 +107,18 @@ impl IsfSource<FileOnDisk> {
 }
 
 impl FileFormat for IsfSource<FileOnDisk> {
-    fn recognizes(path: &Path) -> bool {
-        utils::extension_lowercase(path).as_deref() == Some("fs")
+    fn extensions() -> Vec<&'static str> {
+        vec!["fs"]
+    }
+
+    /// The vertex shader beside it, and the images it IMPORTs.
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        std::iter::once(("vs", ReadBy::TheFileBeside))
+            .chain(
+                (image_file_extensions().into_iter())
+                    .map(|extension| (extension, ReadBy::AnyFileOfItsLibrary)),
+            )
+            .collect()
     }
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not

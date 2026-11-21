@@ -138,12 +138,6 @@ pub fn image_file_extensions() -> Vec<&'static str> {
         .collect()
 }
 
-/// Whether `OpDecodeImage` can decode the file at `path`, by its extension.
-pub fn is_image_file(path: &std::path::Path) -> bool {
-    utils::extension_lowercase(path)
-        .is_some_and(|extension| image_file_extensions().contains(&extension.as_str()))
-}
-
 impl ExecuteJob for OpDecodeImage {
     fn job(&self, ctx: &mut GpuContext) -> Result<Job> {
         let bytes = ctx.resolve(&self.data)?.0;

@@ -9,7 +9,7 @@ use compiler::data_graph::DataGraph;
 use coollab_formats::BuiltInSource;
 use image_file::ImageSource;
 use isf::IsfSource;
-use scene_format::{FileFormat, FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::Interface;
 use std::convert::Infallible;
@@ -34,7 +34,7 @@ use utils::{Error, Result, StableHasher, internal_error, user_error};
     schemars::JsonSchema,
     EnumDiscriminants,
 )]
-#[strum_discriminants(name(Format), derive(EnumIter))]
+#[strum_discriminants(name(Format), derive(EnumIter, PartialOrd, Ord))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CopySource<Location> {
     Isf(IsfSource<Location>),
@@ -94,14 +94,30 @@ impl CopySource<FileOnDisk> {
 }
 
 impl Format {
-    fn recognizes(self, path: &Path) -> bool {
+    /// The extensions of its files; none for a format of no file.
+    pub fn extensions(self) -> Vec<&'static str> {
         match self {
-            Format::Isf => IsfSource::<FileOnDisk>::recognizes(path),
-            Format::Image => ImageSource::<FileOnDisk>::recognizes(path),
-            Format::Table => TableSource::<FileOnDisk>::recognizes(path),
-            // A built-in scene is no file.
-            Format::BuiltIn => false,
+            Format::Isf => IsfSource::<FileOnDisk>::extensions(),
+            Format::Image => ImageSource::<FileOnDisk>::extensions(),
+            Format::Table => TableSource::<FileOnDisk>::extensions(),
+            Format::BuiltIn => Vec::new(),
         }
+    }
+
+    /// The other files one of its files may read (`FileFormat::reads`).
+    pub fn reads(self) -> Vec<(&'static str, ReadBy)> {
+        match self {
+            Format::Isf => IsfSource::<FileOnDisk>::reads(),
+            Format::Image => ImageSource::<FileOnDisk>::reads(),
+            Format::Table => TableSource::<FileOnDisk>::reads(),
+            Format::BuiltIn => Vec::new(),
+        }
+    }
+
+    /// Whether `path` is a file of it, by its extension.
+    pub fn recognizes(self, path: &Path) -> bool {
+        utils::extension_lowercase(path)
+            .is_some_and(|extension| self.extensions().contains(&extension.as_str()))
     }
 
     /// What a file of it is, to the user; `None` for a format of no file.
@@ -118,8 +134,12 @@ impl Format {
 /// Dispatches to the format of the file: `CopySource` reads any format
 /// Coollab knows.
 impl FileFormat for CopySource<FileOnDisk> {
-    fn recognizes(path: &Path) -> bool {
-        Self::format_of(path).is_some()
+    fn extensions() -> Vec<&'static str> {
+        Format::iter().flat_map(Format::extensions).collect()
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        Format::iter().flat_map(Format::reads).collect()
     }
 
     fn read(path: &Path) -> Result<Self> {

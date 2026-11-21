@@ -22,7 +22,7 @@ use compiler::ir::{DtnConstant, DtnReadTable};
 use compiler::table::DtnLoadCsv;
 use proposal::propose_columns;
 use runtime::{ColumnId, TableId};
-use scene_format::{FileFormat, FileOnDisk, SceneFormat};
+use scene_format::{FileFormat, FileOnDisk, ReadBy, SceneFormat};
 use serde::{Deserialize, Serialize};
 use slots::prelude::PathValue;
 use slots::{
@@ -222,8 +222,12 @@ impl ColumnDeclaration {
 }
 
 impl FileFormat for TableSource<FileOnDisk> {
-    fn recognizes(path: &Path) -> bool {
-        utils::extension_lowercase(path).as_deref() == Some("csv")
+    fn extensions() -> Vec<&'static str> {
+        vec!["csv"]
+    }
+
+    fn reads() -> Vec<(&'static str, ReadBy)> {
+        Vec::new()
     }
 
     // TODO(Web) a file the user picked reaches a browser build as bytes, not

@@ -5,12 +5,12 @@ mod watch;
 
 pub use watch::{StartWatchingLibraryFiles, keep_watching_library_files};
 
+use coollab_scenes::{CopySource, Format};
 use coollab_scenes::{Library, LibraryEntry, LibraryEntryId, SceneLibrary};
-use isf::IsfSource;
-use runtime::operations::image_file_extensions;
-use scene_format::{FileFormat, FileOnDisk};
+use scene_format::{FileFormat, FileOnDisk, ReadBy};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use strum::IntoEnumIterator;
 use utils::{Error, OptionExt, Result, foldwatch};
 use utils::{ResultExt, user_error};
 
@@ -65,9 +65,14 @@ pub fn watch_library_folders(roots: &BTreeMap<Library, PathBuf>) -> Result<foldw
             .with_context(|| format!("could not create the library folder {}", root.display()))
             .fix("check where it goes is writable")?;
     }
-    let mut extensions = vec!["fs", "vs"];
-    // What an ISF IMPORTs.
-    extensions.extend(image_file_extensions());
+    let mut extensions = CopySource::<FileOnDisk>::extensions();
+    extensions.extend(
+        CopySource::<FileOnDisk>::reads()
+            .into_iter()
+            .map(|(extension, _)| extension),
+    );
+    extensions.sort_unstable();
+    extensions.dedup();
     foldwatch::Watcher::new(roots.values().map(PathBuf::as_path), extensions)
         .context("could not watch the library files")
         .fix("check the library folders exist and are readable")
@@ -152,39 +157,53 @@ pub fn read_library_file_changes(
     (changes, watch_failure)
 }
 
-/// The entries `events` change: a scene file or an image - itself an entry -
-/// and the scene files reading a file that changed: the `.fs` beside a `.vs`,
-/// and for an image every scene file of its library, since an IMPORTED path
-/// may climb out of the scene's folder.
+/// The entries `events` change: a file of a format - itself an entry - and
+/// the files of a format reading a file that changed (`FileFormat::reads`):
+/// the `.fs` beside a `.vs`, and for an image every `.fs` of its library,
+/// since an IMPORTED path may climb out of the scene's folder.
 fn library_file_events(
     events: Vec<(PathBuf, foldwatch::Event)>,
     roots: &BTreeMap<Library, PathBuf>,
 ) -> BTreeMap<PathBuf, foldwatch::Event> {
     let mut library_events = BTreeMap::new();
-    // The libraries an image changed in: each walked once, however many of
-    // its images changed.
-    let mut images_changed_in = BTreeSet::new();
+    // The libraries a file read by any file of a format changed in, with
+    // that format: each walked once, however many such files changed.
+    let mut read_in = BTreeSet::new();
     for (path, event) in events {
-        match path.extension().and_then(|extension| extension.to_str()) {
-            Some("fs") => {
-                library_events.insert(path, event);
-            }
-            Some("vs") => {
-                let library_file = path.with_extension("fs");
-                if library_file.is_file() {
-                    library_events
-                        .entry(library_file)
-                        .or_insert(foldwatch::Event::Changed);
+        if Format::iter().any(|format| format.recognizes(&path)) {
+            library_events.insert(path.clone(), event);
+        }
+        let Some(extension) = utils::extension_lowercase(&path) else {
+            continue;
+        };
+        for format in Format::iter() {
+            for (read, read_by) in format.reads() {
+                if read != extension {
+                    continue;
                 }
-            }
-            _ => {
-                images_changed_in.extend(roots.values().filter(|root| path.starts_with(root)));
-                library_events.insert(path, event);
+                match read_by {
+                    ReadBy::TheFileBeside => {
+                        for reader in format.extensions() {
+                            let reader = path.with_extension(reader);
+                            if reader.is_file() {
+                                library_events
+                                    .entry(reader)
+                                    .or_insert(foldwatch::Event::Changed);
+                            }
+                        }
+                    }
+                    ReadBy::AnyFileOfItsLibrary => read_in.extend(
+                        roots
+                            .values()
+                            .filter(|root| path.starts_with(root))
+                            .map(|root| (root, format)),
+                    ),
+                }
             }
         }
     }
-    for root in images_changed_in {
-        for library_file in library_files_in(root) {
+    for (root, format) in read_in {
+        for library_file in library_files_in(root, format) {
             library_events
                 .entry(library_file)
                 .or_insert(foldwatch::Event::Changed);
@@ -193,13 +212,10 @@ fn library_file_events(
     library_events
 }
 
-/// The `<tab>/<category>/<name>.fs` files of the library at `root`: the
-/// scenes that may read an image. A folder that can't be read holds none:
-/// the watcher reports what kept it from being watched.
-// TODO(Scene) the formats should say which files they read and watch, so
-// this stops knowing that ISFs IMPORT images and nothing else does. `Format`
-// should declare its extensions, which `watch_library_folders` then watches.
-fn library_files_in(root: &Path) -> Vec<PathBuf> {
+/// The `<tab>/<category>/<name>` files of `format` in the library at `root`.
+/// A folder that can't be read holds none: the watcher reports what kept it
+/// from being watched.
+fn library_files_in(root: &Path, format: Format) -> Vec<PathBuf> {
     let children = |folder: &Path| utils::dir_entries(folder).unwrap_or_default();
     children(root)
         .iter()
@@ -207,7 +223,7 @@ fn library_files_in(root: &Path) -> Vec<PathBuf> {
         .flat_map(|tab| children(tab))
         .filter(|category| category.is_dir())
         .flat_map(|category| children(&category))
-        .filter(|file| IsfSource::<FileOnDisk>::recognizes(file))
+        .filter(|file| format.recognizes(file))
         .collect()
 }
 
