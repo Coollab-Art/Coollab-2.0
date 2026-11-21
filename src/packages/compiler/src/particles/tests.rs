@@ -43,15 +43,18 @@ struct Out { velocity: Vec }
 fn evolve() -> Out { return Out(Vec() + Vec()); }
 ";
     let all: Vec<Dimension> = Dimension::iter().collect();
-    assert_eq!(reflect(both, &[], &[]).unwrap().dimensions, all);
+    let dimensions = |wgsl| {
+        reflect(wgsl, &[], &[])
+            .unwrap()
+            .dimensions()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(dimensions(both), all);
     let only_3d = r"
 struct Out { velocity: Vec }
 fn evolve() -> Out { return Out(cross(Vec(), Vec())); }
 ";
-    assert_eq!(
-        reflect(only_3d, &[], &[]).unwrap().dimensions,
-        vec![Dimension::Three]
-    );
+    assert_eq!(dimensions(only_3d), vec![Dimension::Three]);
 }
 
 #[test]
@@ -183,7 +186,7 @@ struct ForceOut { force: Vec }
 fn force() -> ForceOut { return ForceOut(Vec()); }
 ";
     let rule = reflect(wgsl, &[], &["phase"]).unwrap();
-    let toggles: Vec<&str> = (rule.inputs.iter())
+    let toggles: Vec<&str> = (rule.inputs(Dimension::Two).unwrap().iter())
         .filter(|input| input.contract.compile_time)
         .map(|input| input.contract.id.as_str())
         .collect();
@@ -341,7 +344,7 @@ fn evolve() -> Out { return Out(vec4<f32>(gain()), 1.0); }
         r#"{"id": "gain", "type": {"kind": "Number"}, "used_when": {"IsTrue": "drive_opacity"}}"#;
     let rule = reflect(wgsl, &[gain], &[]).unwrap();
     assert_eq!(
-        rule.inputs[0].contract.used_when,
+        rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
         Some(Condition::AllOf(vec![
             toggle("drive_opacity"),
             toggle("drive_color")
@@ -356,7 +359,7 @@ fn kill(p: KillIn) -> bool { return p.age > gain(); }
 ";
     let rule = reflect(reaching_kill, &[gain], &[]).unwrap();
     assert_eq!(
-        rule.inputs[0].contract.used_when,
+        rule.inputs(Dimension::Two).unwrap()[0].contract.used_when,
         Some(toggle("drive_opacity")),
         "a slot always used keeps its hand-written condition alone"
     );
@@ -369,7 +372,10 @@ fn gain_used_when(wgsl: &str, attributes: &[&str]) -> Option<Condition> {
 /// The first input's derived condition.
 fn used_when(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Option<Condition> {
     let rule = reflect(wgsl, inputs, attributes).unwrap();
-    rule.inputs[0].contract.used_when.clone()
+    rule.inputs(Dimension::Two).unwrap()[0]
+        .contract
+        .used_when
+        .clone()
 }
 
 fn toggle(id: &str) -> Condition {
@@ -464,7 +470,7 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         serde_json::from_str(&format!("[{}]", inputs.join(","))).unwrap();
     ParticleRuleSource {
         wgsl: wgsl.to_owned(),
-        inputs: declared_input_slots(&declared).unwrap(),
+        inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
         attributes: attributes
             .iter()
             .map(|attribute| DeclaredAttribute {

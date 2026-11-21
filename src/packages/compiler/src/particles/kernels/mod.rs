@@ -141,7 +141,8 @@ fn compose_kernel(
         if !called.contains(&rule.id) {
             continue;
         }
-        let slot_functions = slot_parameter_functions_wgsl(&value_inputs(rule), |input| {
+        let inputs = value_inputs(rule, source.dimension)?;
+        let slot_functions = slot_parameter_functions_wgsl(&inputs, |input| {
             rule_input_name(index, &input.contract.id)
         })?;
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
@@ -166,11 +167,15 @@ fn compose_kernel(
     })
 }
 
-/// The inputs a rule reads at run time: its compile-time toggles shape the code instead.
-fn value_inputs<'a>(rule: &'a RuleInstance) -> Vec<&'a InputSlot> {
-    (rule.rule.inputs.iter())
+/// The inputs a rule reads at run time in `dimension`: its compile-time toggles shape the code
+/// instead.
+fn value_inputs<'a>(rule: &'a RuleInstance, dimension: Dimension) -> Result<Vec<&'a InputSlot>> {
+    let inputs = (rule.rule.inputs(dimension)).with_internal_context(|| {
+        format!("a rule planned in {dimension:?} does not compile in it")
+    })?;
+    Ok((inputs.iter())
         .filter(|input| !input.contract.compile_time)
-        .collect()
+        .collect())
 }
 
 /// The prelude, its parameter fields and its storage bindings.
@@ -199,7 +204,7 @@ fn kernel_interface(
         if !called.contains(&rule.id) {
             continue;
         }
-        for input in value_inputs(rule) {
+        for input in value_inputs(rule, source.dimension)? {
             let name = rule_input_name(index, &input.contract.id);
             fields += &format!("    {name}: {},\n", parameter_wgsl_type(input)?);
             parameters.push(ParameterField {
@@ -645,8 +650,8 @@ fn field_label(key: &AttributeKey) -> String {
 mod tests {
     use super::*;
     use crate::particles::{
-        InitReach, ParticleRuleSource, Population, ReflectedRule, plan_particle_system,
-        reflect_rule,
+        InitReach, ParticleRuleSource, PerDimension, Population, ReflectedRule,
+        plan_particle_system, reflect_rule,
     };
     use slots::{DeclaredInput, declared_input_slots};
     use std::collections::HashSet;
@@ -954,7 +959,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         .unwrap();
         let mut source = ParticleRuleSource {
             wgsl: wgsl.to_owned(),
-            inputs: declared_input_slots(&declared).unwrap(),
+            inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
             attributes: Vec::new(),
             multiply: Vec::new(),
             add: Vec::new(),

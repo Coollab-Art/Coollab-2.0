@@ -55,6 +55,11 @@ fn spray(initial_capacity: u32) -> Result<Box<dyn ErasedDataNode>> {
             (1, "size", Value::Number(NumberValue(0.03))),
             (1, "spraying", Value::Bool(BoolValue(true))),
             (2, "strength", Value::Number(NumberValue(3.0))),
+            (
+                2,
+                "direction",
+                Value::Direction2D(Direction2DValue(DVec2::new(0.0, -1.0))),
+            ),
             (4, "lifetime", Value::Number(NumberValue(1.2))),
         ] {
             system

@@ -52,6 +52,38 @@ alias Rotation = vec4<f32>;
     }
 }
 
+/// One `T` per dimension.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PerDimension<T> {
+    pub two: T,
+    pub three: T,
+}
+
+impl<T> PerDimension<T> {
+    /// The `T` of each dimension, as `of` gives it.
+    pub fn new(mut of: impl FnMut(Dimension) -> T) -> Self {
+        Self {
+            two: of(Dimension::Two),
+            three: of(Dimension::Three),
+        }
+    }
+
+    /// The same `T` in each dimension.
+    pub fn same(value: T) -> Self
+    where
+        T: Clone,
+    {
+        Self::new(|_| value.clone())
+    }
+
+    pub fn get(&self, dimension: Dimension) -> &T {
+        match dimension {
+            Dimension::Two => &self.two,
+            Dimension::Three => &self.three,
+        }
+    }
+}
+
 /// The encoding a field of type `inner` stores, if an attribute may have it: what a GPU buffer
 /// holds per particle and a Table column gives back - an `f32`, an `i32`, a `u32` or a vector of
 /// `f32`.

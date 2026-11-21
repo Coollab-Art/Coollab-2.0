@@ -112,9 +112,24 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
             ("i32", format!("{narrowed}i"))
         }
         Value::Bool(boolean) => ("bool", boolean.0.to_string()),
-        Value::Vector2(value) => ("vec2<f32>", vector(&value.0.to_array())?),
-        Value::Vector3(value) => ("vec3<f32>", vector(&value.0.to_array())?),
-        Value::Vector4(value) => ("vec4<f32>", vector(&value.0.to_array())?),
+        // A position, a direction, a displacement: a vector a shader holds as it is.
+        Value::Vector2(_)
+        | Value::Position2D(_)
+        | Value::Displacement2D(_)
+        | Value::Direction2D(_)
+        | Value::Vector3(_)
+        | Value::Position3D(_)
+        | Value::Direction3D(_)
+        | Value::Vector4(_) => {
+            let components = (value.float_components())
+                .with_internal_context(|| format!("a {:?} has no components", value.kind()))?;
+            let ty = match components.len() {
+                2 => "vec2<f32>",
+                3 => "vec3<f32>",
+                _ => "vec4<f32>",
+            };
+            (ty, vector(components)?)
+        }
         Value::Color(color) => ("vec4<f32>", vector(&color.channels().map(f64::from))?),
         Value::Enum(option) => {
             let index = (option.as_int())

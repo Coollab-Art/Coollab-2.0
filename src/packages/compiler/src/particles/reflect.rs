@@ -115,11 +115,11 @@ pub struct CustomAttribute {
 #[derive(Clone, PartialEq, Debug)]
 pub struct ReflectedRule {
     pub stages: Vec<Stage>,
-    /// Its authored inputs, then a `drive_<role>` toggle per role it writes.
-    pub inputs: Vec<InputSlot>,
+    /// Its authored inputs, then a `drive_<role>` toggle per role it writes, in each dimension
+    /// it compiles and type-checks in, at least one, in order: they differ only in the kind of an
+    /// input following the dimension.
+    pub interfaces: Vec<(Dimension, Vec<InputSlot>)>,
     pub attributes: Vec<CustomAttribute>,
-    /// The dimensions its WGSL compiles and type-checks in, at least one.
-    pub dimensions: Vec<Dimension>,
     /// The attributes it multiplies or adds to rather than sets.
     pub write_modes: HashMap<Field, WriteMode>,
     /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
@@ -140,6 +140,22 @@ pub enum WriteMode {
 }
 
 impl ReflectedRule {
+    /// The dimensions it compiles and type-checks in.
+    pub fn dimensions(&self) -> impl Iterator<Item = Dimension> + '_ {
+        self.interfaces.iter().map(|(dimension, _)| *dimension)
+    }
+
+    pub fn supports(&self, dimension: Dimension) -> bool {
+        self.dimensions().any(|supported| supported == dimension)
+    }
+
+    /// Its inputs in `dimension`; `None` where it does not compile.
+    pub fn inputs(&self, dimension: Dimension) -> Option<&[InputSlot]> {
+        (self.interfaces.iter())
+            .find(|(supported, _)| *supported == dimension)
+            .map(|(_, inputs)| inputs.as_slice())
+    }
+
     pub fn stage(&self, kind: StageKind) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.kind == kind)
     }
@@ -156,17 +172,18 @@ impl ReflectedRule {
 /// attempt's.
 pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     verify_declarations(source)?;
-    let slot_functions = slot_functions_wgsl(&source.inputs)?;
     let mut supported = Vec::new();
     let mut last_error = None;
     for dimension in Dimension::iter() {
-        match reflect_in_dimension(source, &slot_functions, dimension) {
-            Ok(reflection) => supported.push((dimension, reflection)),
+        let attempt = (source.inputs.get(dimension).clone())
+            .and_then(|inputs| Ok((reflect_in_dimension(source, &inputs, dimension)?, inputs)));
+        match attempt {
+            Ok((reflection, inputs)) => supported.push((dimension, reflection, inputs)),
             Err(error) => last_error = Some(error),
         }
     }
     // Stages and fields are found by name, so every dimension finds the same ones.
-    let Some((_, first)) = supported.first() else {
+    let Some((_, first, _)) = supported.first() else {
         return Err(last_error.unwrap_or_else(|| internal_error!("no dimension was tried")));
     };
     let stages = first.stages.clone();
@@ -175,22 +192,19 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         .iter()
         .map(|declaration| custom_attribute(declaration, &supported))
         .collect::<Result<_>>()?;
-    // A hand-written condition is ANDed with the derived one: the derived one over-approximates
-    // where the slot is used, so it never makes the input look unused while it is used.
-    let conditioned = (source.inputs.iter().zip(&first.slot_uses)).map(|(input, slot_use)| {
-        let mut input = input.clone();
-        input.contract.used_when = match (input.contract.used_when.take(), slot_use.condition()) {
-            (Some(written), Some(derived)) => Some(Condition::AllOf(vec![written, derived])),
-            (written, derived) => written.or(derived),
-        };
-        input
-    });
-    let interface = Interface {
-        inputs: conditioned.chain(drive_toggles(&stages)).collect(),
-        outputs: Vec::new(),
-        functions: Vec::new(),
-    };
-    interface.verify()?;
+    let interfaces = (supported.iter())
+        .map(|(dimension, reflection, inputs)| {
+            let interface = Interface {
+                inputs: conditioned(inputs, &reflection.slot_uses)
+                    .chain(drive_toggles(&stages))
+                    .collect(),
+                outputs: Vec::new(),
+                functions: Vec::new(),
+            };
+            interface.verify()?;
+            Ok((*dimension, interface.inputs))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let write_modes = write_modes(source, &stages)?;
     let defines = |kind| stages.iter().any(|stage: &Stage| stage.kind == kind);
     let outputs = |kind| {
@@ -228,9 +242,8 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     }
     Ok(ReflectedRule {
         stages,
-        inputs: interface.inputs,
+        interfaces,
         attributes,
-        dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
         write_modes,
         hard: source.hard,
         min_rate: source.min_rate.clone(),
@@ -307,7 +320,13 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
                 .fix("give it a number of steps per second above 0"),
         );
     }
-    for input in &source.inputs {
+    Ok(())
+}
+
+/// Each input named apart from the rule's stages and the words its generated function would
+/// clash with.
+fn verify_input_names(inputs: &[InputSlot]) -> Result<()> {
+    for input in inputs {
         let id = input.contract.id.as_str();
         if StageKind::of_function(id).is_some() {
             return Err(user_error!("the input `{id}` is named like a stage")
@@ -327,6 +346,22 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
     Ok(())
 }
 
+/// `inputs`, each with its `used_when`: a hand-written condition ANDed with the derived one, which
+/// over-approximates where the slot is used, so it never makes the input look unused while it is.
+fn conditioned<'a>(
+    inputs: &'a [InputSlot],
+    slot_uses: &'a [SlotUse],
+) -> impl Iterator<Item = InputSlot> + 'a {
+    inputs.iter().zip(slot_uses).map(|(input, slot_use)| {
+        let mut input = input.clone();
+        input.contract.used_when = match (input.contract.used_when.take(), slot_use.condition()) {
+            (Some(written), Some(derived)) => Some(Condition::AllOf(vec![written, derived])),
+            (written, derived) => written.or(derived),
+        };
+        input
+    })
+}
+
 /// What the attempt in one dimension found.
 struct DimensionReflection {
     stages: Vec<Stage>,
@@ -337,9 +372,11 @@ struct DimensionReflection {
 
 fn reflect_in_dimension(
     source: &ParticleRuleSource,
-    slot_functions_wgsl: &str,
+    inputs: &[InputSlot],
     dimension: Dimension,
 ) -> Result<DimensionReflection> {
+    verify_input_names(inputs)?;
+    let slot_functions_wgsl = slot_functions_wgsl(inputs)?;
     let text = format!(
         "{}\n{slot_functions_wgsl}{BUILT_IN_FUNCTIONS_WGSL}{}",
         source.wgsl,
@@ -356,13 +393,12 @@ fn reflect_in_dimension(
     let slot_functions: HashMap<Handle<Function>, usize> = (module.functions.iter())
         .filter_map(|(handle, function)| {
             let name = function.name.as_deref()?;
-            let slot =
-                (source.inputs.iter()).position(|input| input.contract.id.as_str() == name)?;
+            let slot = (inputs.iter()).position(|input| input.contract.id.as_str() == name)?;
             Some((handle, slot))
         })
         .collect();
     let mut stages = Vec::new();
-    let mut slot_uses = vec![SlotUse::Unread; source.inputs.len()];
+    let mut slot_uses = vec![SlotUse::Unread; inputs.len()];
     for (handle, function) in module.functions.iter() {
         let Some(kind) = function.name.as_deref().and_then(StageKind::of_function) else {
             continue;
@@ -623,11 +659,11 @@ fn drive_toggle_id(role: ElementRole) -> SlotId {
 /// what give it a type.
 fn custom_attribute(
     declaration: &DeclaredAttribute,
-    supported: &[(Dimension, DimensionReflection)],
+    supported: &[(Dimension, DimensionReflection, Vec<InputSlot>)],
 ) -> Result<CustomAttribute> {
     let encodings = supported
         .iter()
-        .filter_map(|(dimension, reflection)| {
+        .filter_map(|(dimension, reflection, _)| {
             Some((
                 *dimension,
                 *reflection.attribute_encodings.get(&declaration.id)?,

@@ -334,7 +334,8 @@ fn rules_roles(
         let Some(Ok(rule)) = node.kind.rule().and_then(|entry| parts.rules.get(&entry)) else {
             continue;
         };
-        let unwired_image = (rule.inputs.iter()).any(|input| {
+        let inputs = rule.inputs(parts.dimension).unwrap_or_default();
+        let unwired_image = inputs.iter().any(|input| {
             let wired = (parts.ui_graph.connections.iter())
                 .any(|wire| wire.to == index && wire.to_input.slot == input.contract.id);
             input.contract.slot_type().is_image() && !wired
@@ -589,7 +590,7 @@ fn connect_rule_inputs(
         .internal_context("a rule placed in its system is gone")?;
     let mut warnings = Vec::new();
     for (path, wire) in wires_into(parts.ui_graph, parts.scenes, graph, producers, index)? {
-        let input = (rule.inputs.iter())
+        let input = (rule.inputs(parts.dimension).unwrap_or_default().iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
                 user_error!("it has no input '{path}' a wire plugs into").fix(

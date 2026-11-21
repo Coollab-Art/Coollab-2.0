@@ -231,7 +231,7 @@ pub fn plan_particle_system(source: &SystemSource) -> Result<ParticleSystemPlan>
         );
     }
     for rule in &source.rules {
-        if !rule.rule.dimensions.contains(&source.dimension) {
+        if !rule.rule.supports(source.dimension) {
             return Err(
                 user_error!("a rule does not work in {:?}", source.dimension)
                     .fix("use another rule, or switch the system's dimension")

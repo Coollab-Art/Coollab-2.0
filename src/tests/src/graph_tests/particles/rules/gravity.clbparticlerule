@@ -1,10 +1,13 @@
 ```md
-Pulls every particle down, by the same force whatever its mass.
+Pulls every particle toward a direction, by the same force whatever its mass: down, unless told otherwise.
 ```
 
 ```json5
 {
-    inputs: [{id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81}],
+    inputs: [
+        {id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81},
+        {id: "direction", label: "Direction", type: {kind: "Direction"}, default: [0, -1]},
+    ],
 }
 ```
 
@@ -12,8 +15,6 @@ Pulls every particle down, by the same force whatever its mass.
 struct ForceOut { force: Vec }
 
 fn force() -> ForceOut {
-    var down = Vec();
-    down.y = -strength();
-    return ForceOut(down);
+    return ForceOut(strength() * direction());
 }
 ```

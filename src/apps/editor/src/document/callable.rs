@@ -10,11 +10,9 @@
 //! an entry it places is derived again, after the projection.
 
 use super::store::StoredScene;
-use super::{Asset, AssetId, Document, EntrySource, NodeId, SceneId};
+use super::{Asset, AssetId, AuthoredSceneSpec, Document, EntrySource, NodeId, SceneId};
 use compiler::particles::ReflectedRule;
-use coollab_formats::{
-    AuthoredSceneKind, GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId,
-};
+use coollab_formats::{GraphScene, ParticleRuleText, ParticleRules, ParticleScene, RuleId};
 use coollab_scenes::{CopySource, SceneCopySource};
 use runtime::TableId;
 use scene_format::{CallableScene, CallableScenes, FileOnDisk, SceneHashes};
@@ -314,10 +312,16 @@ impl Document {
         }
         let entries = &self.entries;
         let (placed_in, source) = match self.scenes.get_mut(&graph).map(|scene| &mut scene.source) {
-            Some(EntrySource::Graph(source)) => (AuthoredSceneKind::Graph, source),
-            Some(EntrySource::Particles { graph: source, .. }) => {
-                (AuthoredSceneKind::Particles, source)
-            }
+            Some(EntrySource::Graph(source)) => (AuthoredSceneSpec::Graph, source),
+            Some(EntrySource::Particles {
+                graph: source,
+                dimension,
+            }) => (
+                AuthoredSceneSpec::Particles {
+                    dimension: *dimension,
+                },
+                source,
+            ),
             Some(EntrySource::Copy(_) | EntrySource::AuthoredTable(_)) | None => {
                 return Err(internal_error!("scene {graph} is not a graph"));
             }

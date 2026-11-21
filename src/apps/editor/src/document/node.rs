@@ -6,7 +6,7 @@
 //! canvas draws and wires: a slot, or a member of a Bundle slot the user
 //! split, drawn under it (`PinAddress`).
 
-use super::{DerivedEntries, NodeId, SceneId};
+use super::{AuthoredSceneSpec, DerivedEntries, NodeId, SceneId};
 use coollab_formats::ui_graph::particles_input;
 use coollab_formats::{AuthoredSceneKind, RuleCall, inherited_input_name, rule_pins};
 pub use coollab_formats::{SceneCall, UiNodeKind};
@@ -150,12 +150,13 @@ pub enum PinKind {
 impl UiNode {
     /// `id` is what separates two placements of one scene: it keys the
     /// values of its unwired inputs.
-    /// `placed_in` is the kind of the scene it is placed in.
+    /// `placed_in` is what the scene it is placed in is: its kind, and
+    /// for a particle scene, its dimension.
     pub fn new(
         entries: &DerivedEntries,
         kind: UiNodeKind,
         id: NodeId,
-        placed_in: AuthoredSceneKind,
+        placed_in: AuthoredSceneSpec,
     ) -> Self {
         let mut node = Self::without_interface(kind, BTreeMap::new(), BTreeSet::new());
         node.refresh_from_entries(entries, id, placed_in);
@@ -181,28 +182,33 @@ impl UiNode {
 
     /// Reads its interface and instance label again, from the scene or the
     /// rule it places as `entries` now derives it, or from its own kind, and
-    /// what of it a scene of the kind `placed_in` feeds itself. An Input or
+    /// what of it a scene such as `placed_in` feeds itself. An Input or
     /// Output whose pins cannot be drawn (a Bundle) has none known: the
     /// compile says why.
     pub(super) fn refresh_from_entries(
         &mut self,
         entries: &DerivedEntries,
         id: NodeId,
-        placed_in: AuthoredSceneKind,
+        placed_in: AuthoredSceneSpec,
     ) {
         self.instance_label = format!("{} #{}", self.name(entries), id);
         self.interface = match (&self.kind, self.kind.own_interface()) {
             (UiNodeKind::Scene(call), _) => entries.scenes.interface(call.scene).cloned(),
-            (UiNodeKind::Rule(call), _) => (entries.rules.get(&call.entry))
-                .and_then(|rule| rule.reflected.as_ref().ok())
-                .map(|rule| Arc::new(rule_pins(rule))),
+            (UiNodeKind::Rule(call), _) => match placed_in {
+                // A rule's pins depend on the dimension it is placed in.
+                AuthoredSceneSpec::Particles { dimension } => (entries.rules.get(&call.entry))
+                    .and_then(|rule| rule.reflected.as_ref().ok())
+                    .and_then(|rule| rule_pins(rule, dimension))
+                    .map(Arc::new),
+                AuthoredSceneSpec::Graph => None,
+            },
             (_, own) => own.and_then(Result::ok).map(Arc::new),
         };
         self.placement = match &self.interface {
             Some(interface) => interface.unbound_placement(),
             None => Placement::default(),
         };
-        self.implicit_input = match placed_in {
+        self.implicit_input = match placed_in.kind() {
             AuthoredSceneKind::Particles => (self.interface.as_deref())
                 .and_then(particles_input)
                 .map(|input| input.contract.id.clone()),

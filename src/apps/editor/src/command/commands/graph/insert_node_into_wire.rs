@@ -51,7 +51,7 @@ impl Command for InsertNodeIntoWire {
         let id = ctx.node_ids.mint();
         let kind = placed_kind(ctx, &self.placing, scene)?;
         let placed_in = (ctx.document.scene(scene))
-            .and_then(EntryInProject::authored_kind)
+            .and_then(EntryInProject::authored_spec)
             .internal_context("inserting into a wire of a scene that holds no graph")?;
         let payload = UiNode::new(ctx.document.entries(), kind.clone(), id, placed_in);
 

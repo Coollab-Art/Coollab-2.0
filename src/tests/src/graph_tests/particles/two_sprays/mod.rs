@@ -50,6 +50,11 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
             ]);
         }
         inputs.push((3, "strength", Value::Number(NumberValue(3.0))));
+        inputs.push((
+            3,
+            "direction",
+            Value::Direction2D(Direction2DValue(DVec2::new(0.0, -1.0))),
+        ));
         inputs.push((5, "lifetime", Value::Number(NumberValue(1.2))));
         for (rule, slot, value) in inputs {
             system

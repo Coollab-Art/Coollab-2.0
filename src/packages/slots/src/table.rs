@@ -1,8 +1,8 @@
 use crate::prelude::{ColorValue, RadianceValue};
 use crate::slot_type::MemberMatch;
 use crate::{
-    BoolWidth, Bundle, ElementRole, Encoding, FloatWidth, IntWidth, Member, NormalizedWidth, Role,
-    SimpleType, SlotType, TimeEncoding, TypeKind,
+    BoolWidth, Bundle, CoordinateSpace, DirectionStorage, ElementRole, Encoding, FloatWidth,
+    IntWidth, Member, NormalizedWidth, Role, SimpleType, SlotType, TimeEncoding, TypeKind,
 };
 use std::ops::Deref;
 use utils::{Result, ResultExt, internal_error, unsupported_error, user_error};
@@ -195,6 +195,12 @@ impl SimpleType {
             TypeKind::Vector2 => Encoding::Vector2(FloatWidth::F64),
             TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
             TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
+            TypeKind::Direction2D => Encoding::Direction2D(FloatWidth::F64),
+            // The scene's frame: what a value set on an input means, as a particle rule's.
+            TypeKind::Direction3D => Encoding::Direction3D {
+                storage: DirectionStorage::Float(FloatWidth::F64),
+                space: CoordinateSpace::World,
+            },
             kind => return Err(unsupported_error!("a single value of {kind:?}")),
         };
         match self.wrappers().with_alpha {

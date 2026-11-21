@@ -15,6 +15,7 @@ use compiler::particles::{
 };
 use compiler::pin::{OutputPin, TypedAtConstruction};
 use coollab_formats::read_particle_rule;
+use glam::DVec2;
 use runtime::NodeId;
 use slots::prelude::*;
 use slots::{Member, SlotId, SlotType, Table, TypeKind};
@@ -41,6 +42,12 @@ pub fn test() -> Result<Box<dyn ErasedDataNode>> {
         system
             .rule_input(NodeId::new(0, 1), &SlotId::new("strength")?)?
             .connect(strength)?;
+        let down = graph.add_node(DtnConstantDyn::new(Value::Direction2D(Direction2DValue(
+            DVec2::new(0.0, -1.0),
+        ))));
+        system
+            .rule_input(NodeId::new(0, 1), &SlotId::new("direction")?)?
+            .connect(down)?;
         let amount = graph.add_node(DtnConstant::new(NumberValue(0.5)));
         system
             .rule_input(NodeId::new(0, 2), &SlotId::new("amount")?)?

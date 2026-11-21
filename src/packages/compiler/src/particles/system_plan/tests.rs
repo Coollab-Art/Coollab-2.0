@@ -1,5 +1,5 @@
 use super::*;
-use crate::particles::{DeclaredAttribute, ParticleRuleSource, reflect_rule};
+use crate::particles::{DeclaredAttribute, ParticleRuleSource, PerDimension, reflect_rule};
 
 const SPRAY: &str = r"
 struct SpawnOut { position: Vec, velocity: Vec }
@@ -405,7 +405,7 @@ fn rule(wgsl: &str) -> ReflectedRule {
 fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> ReflectedRule {
     let mut source = ParticleRuleSource {
         wgsl: wgsl.to_owned(),
-        inputs: Vec::new(),
+        inputs: PerDimension::same(Ok(Vec::new())),
         attributes: Vec::new(),
         multiply: Vec::new(),
         add: Vec::new(),

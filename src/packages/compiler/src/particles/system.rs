@@ -171,7 +171,7 @@ impl DtnParticleSystem {
             &roles,
         ))?;
         let (rule_slots, rule_input_owners): (Vec<_>, Vec<_>) =
-            rule_slots(&rules)?.into_iter().unzip();
+            rule_slots(&rules, dimension)?.into_iter().unzip();
         let rule_inputs = rule_slots.iter().map(argument_pin).collect();
         let min_rate = (rules.iter())
             .filter_map(|rule| rule.rule.min_rate.clone())
@@ -632,12 +632,18 @@ fn output_contract(
     ))
 }
 
-/// One input slot per value input of each rule, renamed `rule<index>_<slot>` apart from the other
-/// rules', with which rule and slot each is.
-fn rule_slots(rules: &[ParticleRuleInstance]) -> Result<Vec<(InputSlot, (NodeId, SlotId))>> {
+/// One input slot per value input of each rule in `dimension`, renamed `rule<index>_<slot>` apart
+/// from the other rules', with which rule and slot each is.
+fn rule_slots(
+    rules: &[ParticleRuleInstance],
+    dimension: Dimension,
+) -> Result<Vec<(InputSlot, (NodeId, SlotId))>> {
     let mut slots = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
-        for input in &rule.rule.inputs {
+        let inputs = (rule.rule.inputs(dimension)).with_internal_context(|| {
+            format!("a rule planned in {dimension:?} does not compile in it")
+        })?;
+        for input in inputs {
             if input.contract.compile_time {
                 continue;
             }
@@ -972,7 +978,7 @@ impl BufferState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::particles::{ParticleRuleSource, reflect_rule};
+    use crate::particles::{ParticleRuleSource, PerDimension, reflect_rule};
     use crate::test_utils::compile_blocking;
     use slots::prelude::NumberValue;
     use slots::{DeclaredInput, declared_input_slots};
@@ -1214,7 +1220,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         .unwrap();
         let rule = reflect_rule(&ParticleRuleSource {
             wgsl: wgsl.to_owned(),
-            inputs: declared_input_slots(&declared).unwrap(),
+            inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
             attributes: Vec::new(),
             multiply: Vec::new(),
             add: Vec::new(),
