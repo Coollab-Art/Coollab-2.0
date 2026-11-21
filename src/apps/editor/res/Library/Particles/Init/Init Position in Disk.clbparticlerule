@@ -1,0 +1,30 @@
+```md
+Starts every newborn particle at a random point of a disk - a ball in 3D - spread evenly over it.
+
+- **Center** and **Radius**: the disk.
+- **On Edge**: only on its edge, the circle - the sphere in 3D.
+
+Tip: on its edge with Init Velocity at Random, a ring bursting outward or caving in.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "radius", label: "Radius", type: {kind: "Number"}, default: 0.5, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "on_edge", label: "On Edge", type: {kind: "Bool"}, default: false},
+    ],
+}
+```
+
+```wgsl
+struct InitOut { position: Vec }
+
+fn init() -> InitOut {
+    var offset = random_in_disk();
+    if on_edge() {
+        offset = random_direction();
+    }
+    return InitOut(center() + radius() * offset);
+}
+```

@@ -1,0 +1,31 @@
+```md
+Fades every particle over its life, from one opacity at its birth to another once its lifetime is over.
+
+- **Start** and **End**: its opacity at its birth and at the end of its life, from 0 (invisible) to 1.
+
+Tip: it needs Age, and Init Lifetime: a particle living forever keeps its start opacity.
+```
+
+```json5
+{
+    inputs: [
+        {id: "start", label: "Start", type: {kind: "Normalized"}, default: 1},
+        {id: "end", label: "End", type: {kind: "Normalized"}, default: 0},
+    ],
+}
+```
+
+```wgsl
+struct EvolveIn { age: f32, lifetime: f32 }
+struct EvolveOut { opacity: f32 }
+
+fn evolve(p: EvolveIn) -> EvolveOut {
+    return EvolveOut(mix(start(), end(), life_fraction(p.age, p.lifetime)));
+}
+
+// How far into its life a particle is, from 0 at its birth to 1 once its lifetime is over: always
+// 0 for a particle living forever.
+fn life_fraction(age: f32, lifetime: f32) -> f32 {
+    return clamp(age / lifetime, 0.0, 1.0);
+}
+```

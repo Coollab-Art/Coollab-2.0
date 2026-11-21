@@ -1,0 +1,28 @@
+```md
+Keeps every particle in a box: one leaving it by a side comes back in by the opposite side, moving on as it was.
+
+- **Center** and **Size**: the box.
+
+Tip: a box as big as the image makes a field of particles that never runs out.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "size", label: "Size", type: {kind: "Vector"}, default: [2.7, 2]},
+    ],
+    hard: true,
+}
+```
+
+```wgsl
+struct ConstrainIn { position: Vec }
+struct ConstrainOut { position: Vec }
+
+fn constrain(p: ConstrainIn) -> ConstrainOut {
+    let size = max(size(), Vec(1e-6));
+    let across = (p.position - center()) / size + 0.5;
+    return ConstrainOut(center() + (across - floor(across) - 0.5) * size);
+}
+```

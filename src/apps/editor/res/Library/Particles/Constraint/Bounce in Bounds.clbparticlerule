@@ -1,0 +1,37 @@
+```md
+Keeps every particle in a box: one hitting a side bounces back off it.
+
+- **Center** and **Size**: the box.
+- **Bounciness**: how much of its speed a particle keeps as it bounces, from 0 (none: it stops against the side) to 1 (all of it).
+
+Tip: with Gravity, balls bouncing on a floor.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "size", label: "Size", type: {kind: "Vector"}, default: [2.6, 1.9]},
+        {id: "bounciness", label: "Bounciness", type: {kind: "Normalized"}, default: 0.8},
+    ],
+    hard: true,
+}
+```
+
+```wgsl
+struct ConstrainIn { position: Vec, velocity: Vec }
+struct ConstrainOut { position: Vec, velocity: Vec }
+
+fn constrain(p: ConstrainIn) -> ConstrainOut {
+    let low = center() - 0.5 * size();
+    let high = center() + 0.5 * size();
+    let below = p.position < low;
+    let above = p.position > high;
+    // Mirrored back in by how far it went out, then kept in, should it have gone out further than
+    // the box is wide.
+    var position = select(p.position, 2.0 * low - p.position, below);
+    position = clamp(select(position, 2.0 * high - position, above), low, high);
+    let outward = (below & (p.velocity < Vec())) | (above & (p.velocity > Vec()));
+    return ConstrainOut(position, select(p.velocity, -bounciness() * p.velocity, outward));
+}
+```

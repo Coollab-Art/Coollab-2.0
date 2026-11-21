@@ -1,0 +1,24 @@
+```md
+Gives every newborn particle how long it lives, in seconds.
+
+- **Lifetime**: how long they live, and **Variation** how much shorter some live, from 0 (all alike) to 1 (some not at all).
+
+Tip: Kill by Lifetime kills them once they are older, which Age counts; the over-life rules read it too.
+```
+
+```json5
+{
+    inputs: [
+        {id: "lifetime", label: "Lifetime", type: {kind: "Number"}, default: 2, domain: {min: {Inclusive: 0}, max: "Unbounded"}},
+        {id: "variation", label: "Variation", type: {kind: "Normalized"}, default: 0.25},
+    ],
+}
+```
+
+```wgsl
+struct InitOut { lifetime: f32 }
+
+fn init() -> InitOut {
+    return InitOut(lifetime() * (1.0 - variation() * random()));
+}
+```

@@ -1,0 +1,24 @@
+```md
+Starts every newborn particle at a random point of a box, spread evenly over it.
+
+- **Center** and **Size**: the box.
+
+Tip: a box as big as the image fills it with particles.
+```
+
+```json5
+{
+    inputs: [
+        {id: "center", label: "Center", type: {kind: "Vector"}, default: [0, 0]},
+        {id: "size", label: "Size", type: {kind: "Vector"}, default: [2, 2]},
+    ],
+}
+```
+
+```wgsl
+struct InitOut { position: Vec }
+
+fn init() -> InitOut {
+    return InitOut(center() + size() * random_in_box());
+}
+```

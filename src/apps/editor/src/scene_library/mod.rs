@@ -249,11 +249,19 @@ pub fn apply_library_file_changes(
 mod tests {
     use super::*;
     use crate::document::{Document, NewVersion, SceneId};
-    use compiler::ir::UpdateRate;
+    use compiler::data_graph::DataGraph;
+    use compiler::ir::{DtnConstantDyn, DtnEmbeddedFile, DtnParseCsv, UpdateRate};
+    use compiler::particles::{
+        Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation, ParticleRuleInstance,
+        ReflectedRule, StageKind,
+    };
     use coollab_formats::ui_graph::{UiGraph, UiNode, UiNodeIndex, build_preview_graph};
     use coollab_formats::{Audience, SceneCall, UiNodeKind};
     use coollab_scenes::{CopySource, SceneCopySource};
     use runtime::NodeId;
+    use slots::{Member, SlotId, SlotType, Table, TypeKind};
+    use std::collections::HashSet;
+    use std::sync::Arc;
 
     const GENERATOR: &str = r#"/*
 { "DESCRIPTION": "generator", "CATEGORIES": [], "INPUTS": [] }
@@ -403,6 +411,138 @@ void main() { gl_FragColor = vec4(1.0); }
             failures.len(),
             failures.join("\n")
         );
+    }
+
+    /// Every rule of the `Particles` tab is filed under the kind of its first stage, works in
+    /// both dimensions unless it cannot, and compiles in a 2D system of its own: a pool of its own
+    /// when it spawns, beside Spawn at Rate when it kills - a population refuses a kill - a
+    /// population's rule otherwise.
+    // TODO(Particles) a system in 3D too, once a pass binds a 3D vector (the renderer overhaul).
+    #[test]
+    fn every_shipped_particle_rule_compiles_in_the_dimensions_it_works_in() {
+        // A swirl in 3D needs an axis, and a cross product.
+        const ONLY_IN_2D: [&str; 1] = ["Vortex.clbparticlerule"];
+        let scene_library = load_scene_library();
+        // Beside the renderers, built in.
+        let rules: Vec<&LibraryEntry> = (scene_library.entries())
+            .filter(|entry| entry.id.tab == "Particles" && entry.rule().is_some())
+            .collect();
+        assert!(
+            !rules.is_empty(),
+            "no particle rules found under {}",
+            scene_library.root(Library::Shipped).unwrap().display()
+        );
+        let reflected = |entry: &LibraryEntry| entry.rule().cloned().unwrap();
+        for entry in &rules {
+            let name = entry.id.name.as_str();
+            let rule = reflected(entry);
+            let expected: Vec<Dimension> = match ONLY_IN_2D.contains(&name) {
+                true => vec![Dimension::Two],
+                false => vec![Dimension::Two, Dimension::Three],
+            };
+            assert_eq!(rule.dimensions().collect::<Vec<_>>(), expected, "{name}");
+            let category = match rule.stages.first().map(|stage| stage.kind) {
+                Some(StageKind::EmitCount | StageKind::Ended | StageKind::Spawn) => "Spawn",
+                Some(StageKind::Init) => "Init",
+                Some(StageKind::Force) => "Force",
+                Some(StageKind::Constrain) => "Constraint",
+                Some(StageKind::Evolve) => "Evolve",
+                Some(StageKind::Kill) => "Kill",
+                None => "no stage",
+            };
+            assert_eq!(entry.id.category, category, "{name}");
+        }
+        let spawn_at_rate = (rules.iter())
+            .find(|entry| entry.id.name == "Spawn at Rate.clbparticlerule")
+            .map(|entry| reflected(entry))
+            .unwrap();
+        let systems: Vec<(String, Vec<Arc<ReflectedRule>>)> = (rules.iter())
+            .map(|entry| {
+                let rule = reflected(entry);
+                let mut system_rules = vec![rule.clone()];
+                if rule.stage(StageKind::Kill).is_some() {
+                    system_rules.push(spawn_at_rate.clone());
+                }
+                (entry.id.name.clone(), system_rules)
+            })
+            .collect();
+
+        let failures: Vec<String> = compile_tasks()
+            .run_and_wait("compile every shipped particle rule", |task| async move {
+                let mut failures = Vec::new();
+                for (name, system_rules) in systems {
+                    let compiled = match system_alone(system_rules) {
+                        Ok(graph) => compiler::compile_unit(Box::new(graph), &task)
+                            .await
+                            .map(|_| ()),
+                        Err(error) => Err(error),
+                    };
+                    if let Err(error) = compiled {
+                        failures.push(format!("{name}: {error}"));
+                    }
+                }
+                Ok(failures)
+            })
+            .unwrap();
+        assert!(
+            failures.is_empty(),
+            "{} rule(s) failed to compile:\n{}",
+            failures.len(),
+            failures.join("\n")
+        );
+    }
+
+    /// A 2D system of `rules`, each input at its default, its particle Table out: a pool when one
+    /// of them spawns, a population of two particles otherwise.
+    fn system_alone(rules: Vec<Arc<ReflectedRule>>) -> utils::Result<DataGraph> {
+        let mut graph = DataGraph::new();
+        let spawns = (rules.iter()).any(|rule| rule.stage(StageKind::EmitCount).is_some());
+        let instances: Vec<ParticleRuleInstance> = (rules.into_iter().zip(1..))
+            .map(|(rule, counter)| ParticleRuleInstance {
+                id: NodeId::new(0, counter),
+                rule,
+                undriven: HashSet::new(),
+            })
+            .collect();
+        let table = Table::new(
+            vec![Member {
+                id: SlotId::new("position")?,
+                slot_type: SlotType::column_of(TypeKind::Vector2),
+                role: None,
+            }],
+            Vec::new(),
+        )?;
+        let population = (!spawns).then(|| ParticlePopulation {
+            id: NodeId::new(0, 0),
+            table: table.clone(),
+        });
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            instances.clone(),
+            population,
+            MinRateFrom::Rules,
+        )?;
+        if !spawns {
+            let mut parse = DtnParseCsv::new(table)?;
+            parse
+                .bytes
+                .connect(graph.add_node(DtnEmbeddedFile::new(Arc::new(
+                    b"position_x,position_y\n0,0\n0.5,0.5\n".to_vec(),
+                ))));
+            system.population()?.connect(graph.add_node(parse))?;
+        }
+        for instance in &instances {
+            let inputs = (instance.rule.inputs(Dimension::Two)).unwrap_or_default();
+            for input in inputs.iter().filter(|input| !input.contract.compile_time) {
+                let default = input.default.clone().unwrap();
+                system
+                    .rule_input(instance.id, &input.contract.id)?
+                    .connect(graph.add_node(DtnConstantDyn::new(default)))?;
+            }
+        }
+        let particles = graph.add_node(system).output_pin_named("particles")?;
+        graph.set_output(particles);
+        Ok(graph)
     }
 
     /// Workers with the stack naga needs, as the app has.

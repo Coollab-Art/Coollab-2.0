@@ -1,0 +1,31 @@
+```md
+Shifts every particle's colour over its life, from one colour at its birth to another once its lifetime is over.
+
+- **Start** and **End**: its colour at its birth and at the end of its life.
+
+Tip: it needs Age, and Init Lifetime: a particle living forever keeps its start colour.
+```
+
+```json5
+{
+    inputs: [
+        {id: "start", label: "Start", type: {kind: "Color", with_alpha: true}, default: {r: 1, g: 0.9, b: 0.5, a: 1}},
+        {id: "end", label: "End", type: {kind: "Color", with_alpha: true}, default: {r: 0.8, g: 0.1, b: 0.1, a: 1}},
+    ],
+}
+```
+
+```wgsl
+struct EvolveIn { age: f32, lifetime: f32 }
+struct EvolveOut { color: vec4<f32> }
+
+fn evolve(p: EvolveIn) -> EvolveOut {
+    return EvolveOut(mix(start(), end(), life_fraction(p.age, p.lifetime)));
+}
+
+// How far into its life a particle is, from 0 at its birth to 1 once its lifetime is over: always
+// 0 for a particle living forever.
+fn life_fraction(age: f32, lifetime: f32) -> f32 {
+    return clamp(age / lifetime, 0.0, 1.0);
+}
+```

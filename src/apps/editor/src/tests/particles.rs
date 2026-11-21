@@ -22,7 +22,7 @@ use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::{MIN_RATE_INPUT, ParticleHint};
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
-use coollab_scenes::LibraryEntryId;
+use coollab_scenes::{Library, LibraryEntry, LibraryEntryId};
 use egui::{Key, Pos2};
 use egui_kittest::kittest::Queryable;
 use egui_noodle::{InPin, OutPin};
@@ -108,6 +108,43 @@ fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {
     add_particle_scene(&mut editor);
     open(&mut editor);
     assert!(is_shown(&editor, SPRAY));
+}
+
+/// Every rule we ship is offered in a particle scene's nodes menu.
+#[test]
+fn the_nodes_menu_offers_the_shipped_rules_in_a_particle_scene() {
+    let mut editor = TestEditor::new();
+    let root = crate::scene_library::shipped_library_folder().unwrap();
+    let mut names = Vec::new();
+    let mut changes = Vec::new();
+    for category in std::fs::read_dir(root.join("Particles")).unwrap() {
+        let category = category.unwrap().file_name().into_string().unwrap();
+        for file in std::fs::read_dir(root.join("Particles").join(&category)).unwrap() {
+            let name = file.unwrap().file_name().into_string().unwrap();
+            let id = LibraryEntryId {
+                library: Library::Shipped,
+                tab: "Particles".to_owned(),
+                category: category.clone(),
+                name: name.clone(),
+            };
+            let (entry, warnings) = LibraryEntry::read(&root, &id).unwrap();
+            changes.push(LibraryFileChange::Upsert { entry, warnings });
+            names.push(name);
+        }
+    }
+    assert!(names.len() >= 20, "{names:?}");
+    editor.apply_library_reload(changes, None);
+    add_particle_scene(&mut editor);
+    editor
+        .run_command(nodes_menu::Open {
+            context: NodesMenuContext::Place,
+            at: None,
+        })
+        .unwrap();
+    editor.settle();
+    for name in &names {
+        assert!(is_shown(&editor, name), "{name}");
+    }
 }
 
 /// What the menu does not offer, a command placing it is refused too.
