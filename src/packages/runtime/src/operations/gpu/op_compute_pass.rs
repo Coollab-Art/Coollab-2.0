@@ -257,7 +257,10 @@ fn read_resource(binding: &Binding, ctx: &GpuContext) -> Result<Option<ReadResou
 /// of the capacities of the buffers it counts and of the buffer bounding it -
 /// a count bounded by none bounds nothing - and each written buffer counted
 /// by a count, written or read, holds that count's elements.
-fn outputs_of(written: Vec<Written>, read: &[(BindingLocation, ReadResource)]) -> Result<Vec<Data>> {
+fn outputs_of(
+    written: Vec<Written>,
+    read: &[(BindingLocation, ReadResource)],
+) -> Result<Vec<Data>> {
     let capacity_at = |location: BindingLocation| -> Result<usize> {
         let written_capacity = (written.iter()).find_map(|written| match written {
             Written::Buffer(at, buffer, _) if *at == location => Some(buffer.capacity()),

@@ -65,18 +65,15 @@ impl Execute for OpPoolSnapshot {
                 other => Err(internal_error!("a pool's counter is a {other:?}")),
             }
         };
-        let (grown, finished) = match counters.known_len()? {
-            0 => (grown_capacity(capacity, self.initial_capacity, 0, 0), false),
-            _ => (
-                grown_capacity(
-                    capacity,
-                    self.initial_capacity,
-                    counter(PoolCounter::InUse)?,
-                    counter(PoolCounter::Waiting)?,
-                ),
-                counter(PoolCounter::Finished)? != 0,
-            ),
+        let read_back = match counters.known_len()? {
+            0 => None,
+            _ => Some(ReadBack {
+                in_use: counter(PoolCounter::InUse)?,
+                waiting: counter(PoolCounter::Waiting)?,
+                finished: counter(PoolCounter::Finished)? != 0,
+            }),
         };
+        let (grown, finished) = decide(capacity, self.initial_capacity, read_back.as_ref());
         if grown > u64::from(u32::MAX / 2) {
             return Err(user_error!(
                 "a pool grows to {grown} slots, past the {} the GPU indexes",
@@ -101,10 +98,30 @@ impl Execute for OpPoolSnapshot {
             integer(grown),
             integer(grown - capacity),
             Data::Value(Value::Bool(BoolValue(finished))),
-            Data::Value(Value::Event(EventValue::triggered_if(
-                finished && !was_finished,
-            ))),
+            Data::Value(Value::Event(EventValue::triggered_if(just_finished(
+                finished,
+                was_finished,
+            )))),
         ]))
+    }
+}
+
+/// A pool's counters read back.
+struct ReadBack {
+    in_use: u64,
+    waiting: u64,
+    finished: bool,
+}
+
+/// The capacity a pool of `capacity` slots grows to, and whether it finished, from its counters
+/// `read_back`: none before the first readback, which leaves it as it is, and unfinished.
+fn decide(capacity: u64, initial: u32, read_back: Option<&ReadBack>) -> (u64, bool) {
+    match read_back {
+        None => (grown_capacity(capacity, initial, 0, 0), false),
+        Some(read_back) => (
+            grown_capacity(capacity, initial, read_back.in_use, read_back.waiting),
+            read_back.finished,
+        ),
     }
 }
 
@@ -120,6 +137,11 @@ fn grown_capacity(capacity: u64, initial: u32, in_use: u64, waiting: u64) -> u64
         return capacity;
     }
     (2 * capacity).max((2 * needed).next_power_of_two())
+}
+
+/// Whether a pool `finished` this step, having not at the step before.
+fn just_finished(finished: bool, was_finished: bool) -> bool {
+    finished && !was_finished
 }
 
 impl OpTraits for OpPoolSnapshot {
@@ -165,5 +187,28 @@ mod tests {
     #[test]
     fn a_birth_waiting_grows_the_pool() {
         assert_eq!(grown_capacity(64, 8, 10, 1), 128);
+    }
+
+    /// Before its first readback - the placeholder, an empty buffer - a pool
+    /// has not finished, and holds its initial capacity: its count of 0
+    /// fires nothing.
+    #[test]
+    fn nothing_read_back_yet_is_unfinished() {
+        assert_eq!(decide(0, 16, None), (16, false));
+    }
+
+    /// `finished` holds while the counters say so; its event fires on the
+    /// first step it holds alone.
+    #[test]
+    fn the_finishing_event_fires_once() {
+        let finished = ReadBack {
+            in_use: 0,
+            waiting: 0,
+            finished: true,
+        };
+        let (_, now) = decide(16, 16, Some(&finished));
+        assert!(now);
+        assert!(just_finished(now, false));
+        assert!(!just_finished(now, true));
     }
 }

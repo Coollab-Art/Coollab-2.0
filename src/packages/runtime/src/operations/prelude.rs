@@ -9,10 +9,10 @@ pub use crate::operations::gpu::shader::*;
 pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
-    OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpIndexBuffer,
-    OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
-    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, OpGrowBuffer, SamplerAddressMode,
-    SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
+    OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpGrowBuffer,
+    OpIndexBuffer, OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule,
+    OpUniformBuffer, OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer,
+    SamplerAddressMode, SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;
 pub use crate::operations::image::{
@@ -30,9 +30,9 @@ pub use crate::operations::operation::*;
 pub use crate::operations::pin::*;
 pub use crate::operations::state::{OpStateRead, OpStateWrite, StateDeclaration, StateId};
 pub use crate::operations::table::{
-    CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue, OpPoolSnapshot, PoolCounter,
-    OpKeepFirstElements, OpPairRows, OpParseCsv, OpReadTable, OpSortOrder, RowArgument, RowTable,
-    TableColumn,
+    CsvColumn, NamedColumn, OpElementCount, OpForEachRow, OpGatherElements, OpIndicesOfTrue,
+    OpKeepFirstElements, OpPairRows, OpParseCsv, OpPoolSnapshot, OpReadTable, OpSortOrder,
+    PoolCounter, RowArgument, RowTable, TableColumn,
 };
 pub use crate::operations::text::{
     DtyFontUnit, DtyTextAlign, FloatTextFormat, OpAnimateTextFall, OpAnimateTextRotate,

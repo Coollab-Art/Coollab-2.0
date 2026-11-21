@@ -404,7 +404,12 @@ impl BufferData {
     /// into a bigger buffer on the GPU, zeros after them - counted by its
     /// count, when the GPU counts it. What a pool growing does to each of its
     /// columns. Errs on a buffer not on the GPU, which nothing grows.
-    pub fn grown(self, key: Key, capacity: usize, ctx: &mut FrameContext<'_>) -> Result<BufferData> {
+    pub fn grown(
+        self,
+        key: Key,
+        capacity: usize,
+        ctx: &mut FrameContext<'_>,
+    ) -> Result<BufferData> {
         let BufferContent::Gpu {
             buffer,
             size_in_bytes,

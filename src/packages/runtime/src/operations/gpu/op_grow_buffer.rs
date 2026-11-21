@@ -19,9 +19,9 @@ impl Execute for OpGrowBuffer {
             "a buffer grown to a capacity only the GPU knows: the CPU sizes buffers",
         )?;
         let key = ctx.output_key(0);
-        let grown = ctx
-            .take(&self.buffer)?
-            .grown(key, capacity as usize, &mut ctx.frame_context())?;
+        let grown =
+            ctx.take(&self.buffer)?
+                .grown(key, capacity as usize, &mut ctx.frame_context())?;
         Ok(ExecuteOutcome::Ready(vec![Data::Buffer(grown)]))
     }
 }
