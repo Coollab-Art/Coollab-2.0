@@ -98,6 +98,10 @@ pub struct DtnParticleSystem {
 
 /// What a system's mode needs to build its callee.
 #[derive(Debug, Clone, InputPinGroup)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "one per DtnParticleSystem, which holds its plan and its rules beside it"
+)]
 enum SystemMode {
     Fixed {
         /// The pin of the population's Table.
