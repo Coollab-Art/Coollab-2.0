@@ -197,13 +197,13 @@ fn an_empty_particle_scene_compiles_nothing_and_errs_nothing() {
 
 /// Inside a particle scene, a renderer draws the scene's particles: its
 /// input of them is drawn as an inherited one, a wire into it is refused,
-/// and previewing the renderer on its own shows the whole scene - here
-/// making no particles yet, so the preview is empty, with no error. (No
-/// rule: the harness settles only once nothing moves.)
+/// and previewing the renderer on its own shows the whole scene, its spray
+/// animating, with no error.
 #[test]
 fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
     let mut editor = TestEditor::new();
     let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
     let sprites_scene = (built_in_scenes().iter())
         .find(|scene| scene.id == "particles.sprites")
         .unwrap();

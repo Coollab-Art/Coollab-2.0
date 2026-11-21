@@ -45,6 +45,10 @@ pub fn shared_gpu() -> &'static (wgpu::Adapter, wgpu::Device, wgpu::Queue) {
 /// a command answered after a later frame - before it fails.
 const PATIENCE: Duration = Duration::from_secs(20);
 
+/// How many frames a window that just opened takes to find its size, at
+/// most (`TestEditor::settle`).
+const FRAMES_TO_SIZE_A_WINDOW: usize = 4;
+
 pub struct TestEditor {
     harness: Harness<'static, Option<EditorState>>,
     /// The texture changes of the frames since the last paint, which the
@@ -208,10 +212,18 @@ impl TestEditor {
     /// compiled, every command answered - and egui asks for no more: a
     /// window that just opened takes a few frames to find its size. A
     /// `Family::Background` task is not waited for: a test that needs one
-    /// steps until what it does is seen.
+    /// steps until what it does is seen. A preview that animates may ask for
+    /// every next frame - a particle pool's readback, started each frame,
+    /// ends by asking for the next - so once nothing is in flight for as
+    /// many frames as a window takes to find its size, it is settled.
     pub fn settle(&mut self) {
+        let mut idle_frames = 0;
         self.step_until("the editor settled", |editor| {
-            !editor.is_busy() && !editor.has_unfinished_tasks() && !editor.wants_another_frame()
+            let idle = !editor.is_busy() && !editor.has_unfinished_tasks();
+            idle_frames = if idle { idle_frames + 1 } else { 0 };
+            idle && (!editor.wants_another_frame()
+                || (idle_frames >= FRAMES_TO_SIZE_A_WINDOW
+                    && editor.preview_profile().is_animating(Instant::now())))
         });
     }
 
