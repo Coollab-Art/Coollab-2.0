@@ -234,6 +234,7 @@ fn binding_resource(
                 StorageContent::Count => BindingResource::Count {
                     count: InputPin::new(from),
                     access,
+                    bounded_by: slot.bounded_by,
                 },
             }
         }

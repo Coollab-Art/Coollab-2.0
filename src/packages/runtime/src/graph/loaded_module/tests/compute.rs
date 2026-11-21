@@ -584,6 +584,7 @@ fn count_binding(binding_index: u32, count: Operand, access: BindingAccess) -> B
         resource: BindingResource::Count {
             count: InputPin::new(count),
             access,
+            bounded_by: None,
         },
     }
 }
@@ -710,6 +711,136 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     atomicAdd(&launched, 1u);
     if id.x < count {
         atomicAdd(&ran, 1u);
+    }
+}
+";
+
+/// A count a pass writes counting no buffer, bounded by a buffer of 8 it
+/// reads, dispatches the next pass by it; that pass writes as many elements
+/// as the count it reads, which counts the buffer it writes: read back, it
+/// holds the five elements written, not the three slots past them.
+#[test]
+fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
+    let mut pool = Pool::default();
+    let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let five = constant(&mut pool, Value::Integer(IntegerValue(5)));
+    let eight = constant(&mut pool, Value::Integer(IntegerValue(8)));
+    let operations = vec![
+        compute_shader(COUNT_BOUNDED_WGSL),                        // 0
+        layout(vec![storage_buffer(false), storage_buffer(true)]), // 1
+        pipeline(0, 1),                                            // 2
+        count_of(zero),                                            // 3
+        count_of(five),                                            // 4
+        count_of(eight),                                           // 5
+        Operation::ZeroedBuffer(OpZeroedBuffer {
+            label: None,
+            element: Encoding::Number(FloatWidth::F32),
+            length: InputPin::new(output_of(5)),
+        }), // 6
+        Operation::ComputePass(Box::new(OpComputePass {
+            label: None,
+            pipeline: InputPin::new(output_of(2)),
+            bindings: vec![
+                Binding {
+                    location: location(0),
+                    resource: BindingResource::Count {
+                        count: InputPin::new(output_of(3)),
+                        access: WRITTEN,
+                        bounded_by: Some(location(1)),
+                    },
+                },
+                values_binding(1, output_of(6), BindingAccess::Read, None),
+            ],
+            invocation_count_x: InputPin::new(output_of(4)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // 7
+        compute_shader(WRITE_COUNTED_WGSL),                        // 8
+        layout(vec![storage_buffer(true), storage_buffer(false)]), // 9
+        pipeline(8, 9),                                            // 10
+        Operation::ComputePass(Box::new(OpComputePass {
+            label: None,
+            pipeline: InputPin::new(output_of(10)),
+            bindings: vec![
+                count_binding(0, output_of(7), BindingAccess::Read),
+                values_binding(1, output_of(6), WRITTEN, Some(location(0))),
+            ],
+            invocation_count_x: InputPin::new(output_of(7)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [4, 1, 1],
+        })), // 11
+        Operation::ReadBack(OpReadBack {
+            label: None,
+            data: vec![UntypedInputPin {
+                from: output_of(11),
+            }],
+            placeholders_while_pending: vec![ReadbackPlaceholder::EmptyBuffer(Encoding::Number(
+                FloatWidth::F32,
+            ))],
+        }), // 12
+    ];
+    let module = module_of(Function {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        outputs: vec![FunctionOutput::untyped(output_of(12))],
+        states: BTreeMap::new(),
+    });
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(module).unwrap();
+    step(&mut runtime, &mut simulation);
+    let outputs = runtime
+        .render::<Await>(&simulation, &roles_at(size()), None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let [Data::Buffer(values)] = &outputs[..] else {
+        panic!("not a buffer read back: {outputs:?}");
+    };
+    assert_eq!(values.elements::<f32>().unwrap(), [1.0; 5]);
+}
+
+/// The buffer of numbers `buffer` bound at `binding_index`.
+fn values_binding(
+    binding_index: u32,
+    buffer: Operand,
+    access: BindingAccess,
+    counted_by: Option<BindingLocation>,
+) -> Binding {
+    Binding {
+        location: location(binding_index),
+        resource: BindingResource::StorageBuffer {
+            buffer: InputPin::new(buffer),
+            element: Encoding::Number(FloatWidth::F32),
+            access,
+            counted_by,
+        },
+    }
+}
+
+const COUNT_BOUNDED_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read_write> appended: atomic<u32>;
+@group(0) @binding(1) var<storage, read> slots: array<f32>;
+
+@compute @workgroup_size(1)
+fn main() {
+    if arrayLength(&slots) > 0u {
+        atomicAdd(&appended, 1u);
+    }
+}
+";
+
+const WRITE_COUNTED_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read> count: u32;
+@group(0) @binding(1) var<storage, read_write> values: array<f32>;
+
+@compute @workgroup_size(4)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < count {
+        values[id.x] = 1.0;
     }
 }
 ";

@@ -17,11 +17,14 @@ pub struct BindingSlot {
     pub sampling: TextureSampling,
     /// What a storage binding holds; `None` for any other binding.
     pub storage: Option<StorageContent>,
-    /// Where the count of a written buffer's elements is written: a written
-    /// `Count` binding of the same pass, the shader appending through it
+    /// Where the count of a written buffer's elements is: a `Count` binding
+    /// of the same pass, written - the shader appending through it - or read
     /// (`DtnAllInOneComputePass::count_written_by`). `None` keeps the
     /// buffer's length.
     pub counted_by: Option<BindingLocation>,
+    /// For a written count, the storage buffer binding of the same pass whose
+    /// capacity bounds it (`DtnAllInOneComputePass::bound_count_by`).
+    pub bounded_by: Option<BindingLocation>,
 }
 
 /// What a storage binding holds, as its shader declares it.
@@ -96,5 +99,6 @@ pub(crate) fn binding_slot(
         sampling,
         storage,
         counted_by: None,
+        bounded_by: None,
     }
 }

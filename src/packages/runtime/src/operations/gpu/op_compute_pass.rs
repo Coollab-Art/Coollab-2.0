@@ -40,17 +40,22 @@ impl Execute for OpComputePass {
 
         // The written bindings first: an op takes what it writes before it
         // resolves what it reads (`guidelines/runtime.md`).
-        let (outputs, mut bound_resources) = self.take_written_bindings(ctx)?;
-        if outputs.is_empty() {
+        let (written, mut bound_resources) = self.take_written_bindings(ctx)?;
+        if written.is_empty() {
             return Err(internal_error!(
                 "ComputePass writes nothing - it needs at least one written storage binding"
             ));
         }
+        let mut read = Vec::new();
         for binding in &self.bindings {
             if !binding.access().is_write() {
                 bound_resources.push((binding.location, binding.resolve_read(ctx)?));
+                if let Some(resource) = read_resource(binding, ctx)? {
+                    read.push((binding.location, resource));
+                }
             }
         }
+        let outputs = outputs_of(written, &read)?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
             self.label.as_deref(),
@@ -100,10 +105,9 @@ impl Execute for OpComputePass {
 }
 
 impl OpComputePass {
-    /// The written bindings, each taken and made writable: the pass's outputs
-    /// in binding order, and what each binds. A buffer counted by a written
-    /// count is given that count as its length, and the count counts at most
-    /// what that buffer holds.
+    /// The written bindings, each taken and made writable: what each outputs
+    /// before the counts give the buffers they count their length
+    /// (`outputs_of`), in binding order, and what each binds.
     #[expect(
         clippy::type_complexity,
         reason = "the outputs and the bound resources, returned together and read once"
@@ -111,7 +115,7 @@ impl OpComputePass {
     fn take_written_bindings(
         &self,
         ctx: &mut GpuContext,
-    ) -> Result<(Vec<Data>, Vec<(BindingLocation, BoundResource)>)> {
+    ) -> Result<(Vec<Written>, Vec<(BindingLocation, BoundResource)>)> {
         let mut written = Vec::new();
         let mut bound_resources = Vec::with_capacity(self.bindings.len());
         for binding in &self.bindings {
@@ -146,13 +150,15 @@ impl OpComputePass {
                         .with_context(|| binding.binding_doing())?;
                     let (bound_buffer, size_in_bytes) =
                         buffer.to_gpu_buffer(*element, &mut ctx.frame_context())?;
-                    written.push(Written::Buffer(buffer, *counted_by));
+                    written.push(Written::Buffer(binding.location, buffer, *counted_by));
                     BoundResource::StorageBuffer {
                         buffer: bound_buffer,
                         size_in_bytes,
                     }
                 }
-                BindingResource::Count { count, .. } => {
+                BindingResource::Count {
+                    count, bounded_by, ..
+                } => {
                     let count = ctx
                         .take(count)?
                         .into_writable(&mut ctx.frame_context())
@@ -161,7 +167,11 @@ impl OpComputePass {
                         buffer: count.buffer().clone(),
                         size_in_bytes: size_of::<u32>() as u64,
                     };
-                    written.push(Written::Count(binding.location, count));
+                    written.push(Written::Count {
+                        location: binding.location,
+                        count,
+                        bounded_by: *bounded_by,
+                    });
                     bound
                 }
                 BindingResource::UniformBuffer(_)
@@ -176,7 +186,7 @@ impl OpComputePass {
             };
             bound_resources.push((binding.location, bound));
         }
-        Ok((outputs_of(written)?, bound_resources))
+        Ok((written, bound_resources))
     }
 
     /// Errs unless a binding the shader reads binds `count`, the count of
@@ -188,6 +198,7 @@ impl OpComputePass {
             if let BindingResource::Count {
                 count: bound,
                 access: BindingAccess::Read,
+                ..
             } = &binding.resource
                 && let CountData::OnGpu(bound) = ctx.resolve(bound)?
                 && **bound.buffer() == **count.buffer()
@@ -201,47 +212,105 @@ impl OpComputePass {
     }
 }
 
-/// What a written binding outputs, before a written count bounds the
-/// buffers it counts.
+//// What a written binding outputs, before the counts give the buffers they
+/// count their length.
 enum Written {
     Image(ImageData),
-    /// A buffer, counted by the written count at that location, if any.
-    Buffer(BufferData, Option<BindingLocation>),
-    Count(BindingLocation, GpuCount),
+    /// A buffer at its location, counted by the count at that location, if
+    /// any.
+    Buffer(BindingLocation, BufferData, Option<BindingLocation>),
+    /// A count, which the buffer at `bounded_by`, if any, bounds besides the
+    /// buffers it counts.
+    Count {
+        location: BindingLocation,
+        count: GpuCount,
+        bounded_by: Option<BindingLocation>,
+    },
 }
 
-/// The pass's outputs, from what its written bindings output: each written
-/// count counts the buffers counted by it, which hold at most the least of
-/// their capacities - a count counting none bounds nothing.
-fn outputs_of(written: Vec<Written>) -> Result<Vec<Data>> {
-    let counts: Vec<(BindingLocation, GpuCount)> = (written.iter())
-        .filter_map(|written| match written {
-            Written::Count(location, count) => Some((*location, count.clone())),
-            Written::Image(_) | Written::Buffer(..) => None,
+/// What a read binding gives the written ones.
+enum ReadResource {
+    /// A buffer's, which may bound a written count.
+    Capacity(usize),
+    /// A count, which may count a written buffer.
+    Count(CountData),
+}
+
+/// What `binding`, which the pass reads, gives the written bindings; `None`
+/// for a binding neither a buffer nor a count.
+fn read_resource(binding: &Binding, ctx: &GpuContext) -> Result<Option<ReadResource>> {
+    Ok(match &binding.resource {
+        BindingResource::StorageBuffer { buffer, .. } => {
+            Some(ReadResource::Capacity(ctx.resolve(buffer)?.capacity()))
+        }
+        BindingResource::Count { count, .. } => Some(ReadResource::Count(ctx.resolve(count)?)),
+        BindingResource::UniformBuffer(_)
+        | BindingResource::Texture(_)
+        | BindingResource::DepthTexture(_)
+        | BindingResource::Sampler(_)
+        | BindingResource::StorageTexture { .. } => None,
+    })
+}
+
+/// The pass's outputs, from what its written bindings output and what its
+/// read bindings give (`read`): each written count counts at most the least
+/// of the capacities of the buffers it counts and of the buffer bounding it -
+/// a count bounded by none bounds nothing - and each written buffer counted
+/// by a count, written or read, holds that count's elements.
+fn outputs_of(written: Vec<Written>, read: &[(BindingLocation, ReadResource)]) -> Result<Vec<Data>> {
+    let capacity_at = |location: BindingLocation| -> Result<usize> {
+        let written_capacity = (written.iter()).find_map(|written| match written {
+            Written::Buffer(at, buffer, _) if *at == location => Some(buffer.capacity()),
+            Written::Image(_) | Written::Buffer(..) | Written::Count { .. } => None,
+        });
+        let read_capacity = || {
+            (read.iter()).find_map(|(at, resource)| match resource {
+                ReadResource::Capacity(capacity) if *at == location => Some(*capacity),
+                ReadResource::Capacity(_) | ReadResource::Count(_) => None,
+            })
+        };
+        written_capacity.or_else(read_capacity).with_internal_context(|| {
+            format!(
+                "a written count is bounded by group {}, binding {}, where the pass binds no buffer",
+                location.group_index, location.binding_index
+            )
         })
-        .map(|(location, count)| {
-            let capacity = (written.iter())
-                .filter_map(|written| match written {
-                    Written::Buffer(buffer, Some(counted_by)) if *counted_by == location => {
-                        Some(buffer.capacity())
-                    }
-                    Written::Image(_) | Written::Buffer(..) | Written::Count(..) => None,
-                })
-                .min();
-            let count = match capacity {
-                Some(capacity) => count.unbounded().counting(capacity),
-                None => count.unbounded(),
-            };
-            (location, count)
-        })
-        .collect();
+    };
+    let mut counts: Vec<(BindingLocation, CountData)> = Vec::new();
+    for written_count in &written {
+        let Written::Count {
+            location,
+            count,
+            bounded_by,
+        } = written_count
+        else {
+            continue;
+        };
+        let counted = (written.iter()).filter_map(|written| match written {
+            Written::Buffer(_, buffer, Some(counted_by)) if counted_by == location => {
+                Some(buffer.capacity())
+            }
+            Written::Image(_) | Written::Buffer(..) | Written::Count { .. } => None,
+        });
+        let bound = bounded_by.map(capacity_at).transpose()?;
+        let count = match counted.chain(bound).min() {
+            Some(capacity) => count.clone().unbounded().counting(capacity),
+            None => count.clone().unbounded(),
+        };
+        counts.push((*location, CountData::OnGpu(count)));
+    }
+    for (location, resource) in read {
+        if let ReadResource::Count(count) = resource {
+            counts.push((*location, count.clone()));
+        }
+    }
     let count_at = |location: BindingLocation| {
         (counts.iter())
-            .find(|(written, _)| *written == location)
+            .find(|(at, _)| *at == location)
             .map(|(_, count)| count.clone())
             .with_internal_context(|| {
                 format!(
-                    "a written buffer is counted by group {}, binding {}, where the pass writes no count",
+                    "a written buffer is counted by group {}, binding {}, where the pass binds no count",
                     location.group_index, location.binding_index
                 )
             })
@@ -250,11 +319,16 @@ fn outputs_of(written: Vec<Written>) -> Result<Vec<Data>> {
         .map(|written| {
             Ok(match written {
                 Written::Image(image) => Data::Image(image),
-                Written::Buffer(buffer, None) => Data::Buffer(buffer),
-                Written::Buffer(buffer, Some(counted_by)) => {
-                    Data::Buffer(buffer.counted_by(count_at(counted_by)?)?)
+                Written::Buffer(_, buffer, None) => Data::Buffer(buffer),
+                Written::Buffer(_, buffer, Some(counted_by)) => {
+                    Data::Buffer(match count_at(counted_by)? {
+                        CountData::OnGpu(count) => buffer.counted_by(count)?,
+                        CountData::Known(count) => {
+                            buffer.first_elements(buffer.key(), count as usize)?
+                        }
+                    })
                 }
-                Written::Count(location, _) => Data::Count(CountData::OnGpu(count_at(location)?)),
+                Written::Count { location, .. } => Data::Count(count_at(location)?),
             })
         })
         .collect()

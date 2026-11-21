@@ -41,9 +41,10 @@ pub enum BindingResource {
         element: Encoding,
         access: BindingAccess,
         /// Where the count of a written buffer's elements is: a `Count`
-        /// binding of the same pass the shader appends through, which
-        /// makes the written buffer's length that count, its capacity the
-        /// buffer's. `None` keeps the buffer's length.
+        /// binding of the same pass, which makes the written buffer's length
+        /// that count, its capacity the buffer's - a count the shader appends
+        /// through, or one it reads, when it writes as many elements as that
+        /// count says. `None` keeps the buffer's length.
         counted_by: Option<BindingLocation>,
     },
     /// A count, bound as a `u32` (`var<storage, read> count: u32`), or
@@ -53,6 +54,11 @@ pub enum BindingResource {
     Count {
         count: InputPin<DtyCount>,
         access: BindingAccess,
+        /// For a written count, a storage buffer binding of the same pass,
+        /// read or written, whose capacity bounds it: a count the shader
+        /// writes counting no buffer, at most as many as that buffer holds.
+        /// `None` bounds it by the buffers it counts alone.
+        bounded_by: Option<BindingLocation>,
     },
 }
 
@@ -171,6 +177,7 @@ impl Binding {
             BindingResource::Count {
                 count,
                 access: BindingAccess::Read,
+                ..
             } => {
                 let count = ctx.resolve(count)?;
                 let buffer = count.to_gpu_buffer(&mut ctx.frame_context())?;

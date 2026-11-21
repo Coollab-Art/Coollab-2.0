@@ -39,7 +39,8 @@ use utils::{Result, internal_error};
 /// A storage `u32` is a count (`var<storage, read> count: u32`), its pin and
 /// output a `Count`; an `atomic<u32>` the shader appends elements through is
 /// one it writes, which `count_written_by` makes the length of the buffer
-/// it appends into - a Table whose rows the GPU alone counts.
+/// it appends into - a Table whose rows the GPU alone counts - and a count it
+/// writes counting no buffer is bounded by one through `bound_count_by`.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnAllInOneComputePass {
@@ -67,17 +68,26 @@ pub struct DtnAllInOneComputePass {
     compute_wgsl: String,
     workgroup_size: [u32; 3],
     interface: ShaderInterface,
-    /// The written buffers whose length is a written count
-    /// (`count_written_by`).
+    /// The written buffers whose length is a count (`count_written_by`).
     counted: Vec<CountedBuffer>,
+    /// The written counts a buffer bounds (`bound_count_by`).
+    bounded: Vec<BoundedCount>,
 }
 
-/// A written buffer whose elements the shader appends through a written
-/// count, by their binding names.
+/// A written buffer holding as many elements as a count says, by their
+/// binding names.
 #[derive(Debug, Clone)]
 struct CountedBuffer {
     buffer: String,
     count: String,
+}
+
+/// A written count, and the storage buffer bounding it, by their binding
+/// names.
+#[derive(Debug, Clone)]
+struct BoundedCount {
+    count: String,
+    buffer: String,
 }
 
 impl DtnAllInOneComputePass {
@@ -108,6 +118,7 @@ impl DtnAllInOneComputePass {
             workgroup_size,
             interface,
             counted: Vec::new(),
+            bounded: Vec::new(),
         });
         pass.output_size = has_write_only_texture.then(|| InputPin::new("output_size"));
         Ok(pass)
@@ -120,24 +131,23 @@ impl DtnAllInOneComputePass {
         self.interface.declare_radiance_written(name)
     }
 
-    /// Declares that the shader appends the elements of the written buffer
-    /// `buffer` through the written count `count`: the buffer it outputs
-    /// holds that count's elements, counted on the GPU, its capacity the
-    /// buffer wired in. Errs on a name no written buffer, or no written
-    /// count, has, and on a buffer already counted.
+    /// Declares that the written buffer `buffer` holds as many elements as
+    /// the count `count` says: one the shader writes, appending the elements
+    /// through it, or one it reads, writing as many elements as it says. The
+    /// buffer it outputs holds that count's elements, its capacity the buffer
+    /// wired in. Errs on a name no written buffer, or no count, has, and on a
+    /// buffer already counted.
     pub fn count_written_by(&mut self, buffer: &str, count: &str) -> Result<()> {
-        let kind_of = |name: &str| {
-            self.interface
-                .written_bindings()
-                .iter()
-                .find(|written| written.name == name)
-                .map(|written| written.data_type.clone())
-        };
-        match (kind_of(buffer), kind_of(count)) {
-            (Some(buffer_type), Some(DataType::COUNT)) if buffer_type != DataType::COUNT => {}
+        let written_type = (self.interface.written_bindings().iter())
+            .find(|written| written.name == buffer)
+            .map(|written| written.data_type.clone());
+        let is_count =
+            (self.inputs.iter()).any(|pin| pin.name == count && pin.data_type() == DataType::COUNT);
+        match written_type {
+            Some(buffer_type) if buffer_type != DataType::COUNT && is_count => {}
             _ => {
                 return Err(internal_error!(
-                    "the shader appends into no written buffer '{buffer}' through a written count '{count}'"
+                    "the shader writes no buffer '{buffer}' counted by a count '{count}'"
                 ));
             }
         }
@@ -149,6 +159,30 @@ impl DtnAllInOneComputePass {
         self.counted.push(CountedBuffer {
             buffer: buffer.to_owned(),
             count: count.to_owned(),
+        });
+        Ok(())
+    }
+
+    /// Declares that the written count `count` is at most what the storage
+    /// buffer `buffer`, read or written, holds: a count the shader writes
+    /// counting no buffer, which a dispatch by it needs bounded. Errs on a
+    /// name no written count, or no buffer, has.
+    pub fn bound_count_by(&mut self, count: &str, buffer: &str) -> Result<()> {
+        let is_written_count = (self.interface.written_bindings().iter())
+            .any(|written| written.name == count && written.data_type == DataType::COUNT);
+        let is_buffer = (self.inputs.iter()).any(|pin| {
+            pin.name == buffer
+                && (pin.data_type().as_slot())
+                    .is_some_and(|slot_type| slot_type.column_type().is_some())
+        });
+        if !(is_written_count && is_buffer) {
+            return Err(internal_error!(
+                "the shader writes no count '{count}' that a buffer '{buffer}' it binds could bound"
+            ));
+        }
+        self.bounded.push(BoundedCount {
+            count: count.to_owned(),
+            buffer: buffer.to_owned(),
         });
         Ok(())
     }
@@ -215,6 +249,16 @@ impl TypedDataNode for DtnAllInOneComputePass {
                 .find(|binding| binding.name == *buffer)
                 .with_internal_context(|| format!("the pass binds no buffer '{buffer}'"))?;
             binding.counted_by = Some(location);
+        }
+        for BoundedCount { count, buffer } in &self.bounded {
+            let location = (bindings.iter())
+                .find(|binding| binding.name == *buffer)
+                .map(|binding| binding.location)
+                .with_internal_context(|| format!("the pass binds no buffer '{buffer}'"))?;
+            let binding = (bindings.iter_mut())
+                .find(|binding| binding.name == *count)
+                .with_internal_context(|| format!("the pass binds no count '{count}'"))?;
+            binding.bounded_by = Some(location);
         }
 
         let pipeline = {
