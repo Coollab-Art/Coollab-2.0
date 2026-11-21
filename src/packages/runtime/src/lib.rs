@@ -19,6 +19,7 @@ extern crate self as runtime;
 mod audio;
 mod buffer_data;
 mod clock;
+mod count_data;
 mod counters;
 mod executor;
 mod files;
@@ -52,6 +53,7 @@ pub use buffer_data::{
     TextColumn, TextColumnBuilder, buffer_element_size_in_bytes,
 };
 pub use clock::Clock;
+pub use count_data::{CountData, GpuCount};
 pub use counters::{Counter, CounterSnapshot};
 pub use executor::{ArgumentProvider, EntryParameter, Runtime, roles_only};
 pub use gpu::cache_store::{CacheReport, MemoryBytes, OutputsOfKind};
@@ -68,7 +70,7 @@ pub use image_data::{
 };
 pub use jobs::{
     Await, AwaitedEvaluation, EvaluationMode, InlineSpawn, Job, JobCompleter, JobHandle, JobLane,
-    Live, LiveEvaluation, PendingJobs, Placeholder, Spawn,
+    JobSuccession, JobWork, Live, LiveEvaluation, PendingJobs, Placeholder, ReadBackJob, Spawn,
 };
 pub use node_id::NodeId;
 pub use op_profiler::{

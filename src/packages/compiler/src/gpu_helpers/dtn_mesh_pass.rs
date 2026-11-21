@@ -3,8 +3,8 @@ use crate::ir::*;
 use crate::pin::*;
 use crate::shader_interface::{ColorOutputs, ShaderInterface, TextureReads, VertexAttributes};
 use runtime::operations::prelude::{
-    DataType, DtyColorAttachment, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
-    DtyVertexBuffer, IndexData, ShaderStage,
+    DataType, DtyColorAttachment, DtyCount, DtyDepthStencilAttachment, DtyIndexBuffer, DtyInteger,
+    DtyVertexBuffer, IndexData, ShaderStage, WithDataType,
 };
 use runtime::operations::wgpu;
 use slots::{SimpleType, SlotType};
@@ -54,9 +54,9 @@ pub struct DtnMeshPass {
     /// sub-range, or to animate it from a stored value. A vertex stage reading
     /// no attribute has no buffer to count, so it needs `vertex_end`.
     pub(crate) vertex_start: Option<InputPin<DtyInteger>>,
-    pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
+    pub(crate) vertex_end: Option<InputPin<DtyCount>>,
     pub(crate) instance_start: Option<InputPin<DtyInteger>>,
-    pub(crate) instance_end: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_end: Option<InputPin<DtyCount>>,
     pub(crate) index_buffer: Option<InputPin<DtyIndexBuffer>>,
     vertex_wgsl: String,
     fragment_wgsl: String,
@@ -462,7 +462,7 @@ impl TypedDataNode for DtnMeshPass {
 /// The producer wired into an optional draw-range pin. Absent (`None`) is how the
 /// caller says "draw everything", so a pin that exists and is unplugged is a
 /// forgotten connection rather than a default (`guidelines/ir-architecture.md`).
-fn draw_range_producer(pin: &InputPin<DtyInteger>) -> Result<OutputPin<DtyInteger>> {
+fn draw_range_producer<K: StaticPinKind + WithDataType>(pin: &InputPin<K>) -> Result<OutputPin<K>> {
     pin.producer().ok_or_else(|| {
         internal_error!(
             "the '{}' pin was added but left unplugged - connect it, or drop it to draw everything",

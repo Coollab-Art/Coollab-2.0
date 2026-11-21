@@ -47,9 +47,10 @@ impl Lower for DtnComputePass {
             label: self.label.clone(),
             bindings: codegen.codegen_bindings(pipeline.from, &self.bindings)?,
             pipeline,
-            workgroup_count_x: codegen.lower_pin(&self.workgroup_count_x)?,
-            workgroup_count_y: codegen.lower_optional_pin(&self.workgroup_count_y)?,
-            workgroup_count_z: codegen.lower_optional_pin(&self.workgroup_count_z)?,
+            invocation_count_x: codegen.lower_pin(&self.invocation_count_x)?,
+            invocation_count_y: codegen.lower_optional_pin(&self.invocation_count_y)?,
+            invocation_count_z: codegen.lower_optional_pin(&self.invocation_count_z)?,
+            workgroup_size: self.workgroup_size,
         };
         Ok(codegen.add_operation(Operation::ComputePass(Box::new(operation))))
     }
@@ -862,5 +863,21 @@ impl RatePins {
                 time_jump: codegen.lower_pin(time_jump)?,
             }),
         })
+    }
+}
+
+impl Lower for DtnReadBack {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpReadBack {
+            label: self.label.clone(),
+            data: UntypedInputPin {
+                from: codegen.lower_untyped_pin(&self.data)?.from,
+            },
+            placeholder_while_pending: self.placeholder()?,
+        };
+        Ok(codegen.add_operation(Operation::ReadBack(operation)))
     }
 }

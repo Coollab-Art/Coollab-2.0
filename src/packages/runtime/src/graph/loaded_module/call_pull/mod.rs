@@ -22,7 +22,7 @@ use crate::gpu::frame_encoder::RunningOp;
 use crate::graph::keying::{KeyContext, op_key, planned_key};
 use crate::graph::pin_resolver::{CallArgument, kept_outputs};
 use crate::graph::plan::{CallHalf, CallPlan, PlanContext, Planned, PlannedArgument, PlannedCall};
-use crate::jobs::{JobStatus, ModeKind, Placeholder};
+use crate::jobs::{JobStatus, JobSuccession, ModeKind, Placeholder};
 use crate::op_profiler::{OpCallId, OpOutcome, OpSample};
 use crate::operations::prelude::OperationKind;
 use crate::prelude::*;
@@ -166,6 +166,9 @@ pub(crate) struct OpDecision<'a> {
     /// The key of its own job, which it starts this pull: one not started
     /// yet, or due to be retried.
     job_to_start: Option<Key>,
+    /// It stands in with what a job it started earlier gave, done since,
+    /// which the run keeps as its output (`CallPull::stand_in`).
+    stands_in_with_a_done_job: bool,
     /// Its key was asked for in an earlier step: what its output is
     /// published on (`CacheStore::get_and_record_ask`).
     asked_before: bool,
@@ -754,6 +757,9 @@ impl<'a> CallPull<'a> {
             JobStatus::Done(_) => OpStatus::Current(key),
             JobStatus::Failed(error) => OpStatus::Failed(error),
             JobStatus::Running => self.stand_in(op, state, shared),
+            JobStatus::NotStarted if self.waits_for_its_running_job(op, shared) => {
+                self.stand_in(op, state, shared)
+            }
             JobStatus::NotStarted => {
                 self.ops[op.0].job_to_start = Some(key);
                 if shared.jobs.runs_jobs_at_once() {
@@ -765,9 +771,23 @@ impl<'a> CallPull<'a> {
         }
     }
 
+    /// Whether `op`, a job op that keeps one job in flight
+    /// (`JobSuccession::OneInFlight`), waits in a `Live` pull for the last
+    /// job it started, still running, before it starts another.
+    fn waits_for_its_running_job(&self, op: OpIndex, shared: &SharedContext<'_>) -> bool {
+        let RunsAs::Job(job_op) = self.function.function.operations[op.0].runs_as() else {
+            return false;
+        };
+        shared.jobs.mode == ModeKind::Live
+            && job_op.succession() == JobSuccession::OneInFlight
+            && self.memory.last_started_jobs[op.0]
+                .is_some_and(|started| matches!(shared.jobs.status(started), JobStatus::Running))
+    }
+
     /// What stands in for `op`'s outputs while it is pending, and its key:
-    /// in `Live`, its own outputs from before, else its placeholder. Pending
-    /// otherwise. Marks the pull's jobs loading when something stands in.
+    /// in `Live`, its own outputs from before - the last job it started,
+    /// done since, first - else its placeholder. Pending otherwise. Marks
+    /// the pull's jobs loading when something stands in.
     fn stand_in(
         &mut self,
         op: OpIndex,
@@ -778,6 +798,24 @@ impl<'a> CallPull<'a> {
             return OpStatus::Pending;
         }
         shared.jobs.mark_loading();
+        let jobs = [
+            self.memory.last_started_jobs[op.0],
+            self.memory.last_done_jobs[op.0],
+        ];
+        for job in jobs.into_iter().flatten() {
+            if let JobStatus::Done(outputs) = shared.jobs.status(job) {
+                if self.memory.last_done_jobs[op.0] != Some(job) {
+                    Arc::make_mut(&mut self.memory).last_done_jobs[op.0] = Some(job);
+                }
+                self.ops[op.0].found = Some(Arc::new(KeyedOutputs {
+                    key: job,
+                    outputs: outputs.iter().cloned().map(Some).collect(),
+                    warnings: Vec::new(),
+                }));
+                self.ops[op.0].stands_in_with_a_done_job = true;
+                return OpStatus::Previous(job);
+            }
+        }
         if let Some(previous) = &self.memory.root_outputs[op.0] {
             return OpStatus::Previous(previous.key);
         }

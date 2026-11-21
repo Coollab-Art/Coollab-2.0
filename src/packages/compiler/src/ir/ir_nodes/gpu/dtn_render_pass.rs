@@ -42,10 +42,11 @@ pub struct DtnRenderPass {
     /// or 0, this is the number of vertices (or indices) drawn. Absent means
     /// "everything the buffers hold", which each buffer answers for itself -
     /// the index count when indices are bound, else the count the per-vertex
-    /// buffers agree on. Connect it for a sub-range or an animated one.
-    pub(crate) vertex_end: Option<InputPin<DtyInteger>>,
+    /// buffers agree on. Connect it for a sub-range or an animated one. An
+    /// end only known on the GPU draws indirectly (`OpRenderPass`).
+    pub(crate) vertex_end: Option<InputPin<DtyCount>>,
     pub(crate) instance_start: Option<InputPin<DtyInteger>>,
-    pub(crate) instance_end: Option<InputPin<DtyInteger>>,
+    pub(crate) instance_end: Option<InputPin<DtyCount>>,
 }
 
 /// A colour attachment a pass renders into, and the type of the image it

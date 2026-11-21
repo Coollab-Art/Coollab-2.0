@@ -1,6 +1,6 @@
 use super::csv_reading::{CsvRows, csv_column_ids};
 use super::parsed_cells::ParsedCells;
-use crate::jobs::{Job, JobLane};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use slots::SlotId;
 
@@ -53,13 +53,17 @@ impl ExecuteJob for OpParseCsv {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            run: Box::new(move || {
+            work: JobWork::Compute(Box::new(move || {
                 Ok(parse_csv(&bytes, &schema, keys)?
                     .into_iter()
                     .map(Data::Buffer)
                     .collect())
-            }),
+            })),
         })
+    }
+
+    fn succession(&self) -> JobSuccession {
+        JobSuccession::StartAtOnce
     }
 }
 
@@ -175,7 +179,7 @@ mod tests {
     #[test]
     fn a_header_alone_gives_empty_columns() {
         let columns = parse("weight\n", &[column("weight", TypeKind::Number)]).unwrap();
-        assert!(columns[0].is_empty());
+        assert_eq!(columns[0].known_len().unwrap(), 0);
     }
 
     #[test]

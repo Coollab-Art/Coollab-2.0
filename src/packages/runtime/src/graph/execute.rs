@@ -1,6 +1,6 @@
 use super::keying::KeyKind;
 use super::plan::Planner;
-use crate::jobs::{Job, Placeholder};
+use crate::jobs::{Job, JobSuccession, Placeholder};
 use crate::prelude::*;
 use std::time::Duration;
 
@@ -31,6 +31,10 @@ pub trait ExecuteJob {
     /// The job that computes the op's outputs, its input pins resolved via
     /// `ctx`.
     fn job(&self, ctx: &mut GpuContext) -> Result<Job>;
+
+    /// What a `Live` pull does when it wants a job of a new key while the
+    /// op's last one still runs.
+    fn succession(&self) -> JobSuccession;
 }
 
 /// What running an op gives.

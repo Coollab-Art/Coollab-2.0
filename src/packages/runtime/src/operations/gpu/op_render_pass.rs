@@ -1,8 +1,8 @@
+use crate::count_data::Draw;
 use crate::index_buffer_data::IndexBufferData;
 use crate::operations::gpu::{create_bind_groups, writable_texture};
 use crate::prelude::*;
 use crate::vertex_buffer_data::VertexBufferData;
-use std::ops::Range;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPass {
@@ -25,9 +25,11 @@ pub struct OpRenderPass {
     /// everything the buffers hold", which each buffer can answer for itself:
     /// the index count when indices are bound, else the count the per-vertex
     /// buffers agree on. Connect it to draw a sub-range or to animate one.
-    pub vertex_end: Option<InputPin<DtyInteger>>,
+    /// An end only known on the GPU - a Table's rows counted there - draws
+    /// indirectly (`CountData::draw`).
+    pub vertex_end: Option<InputPin<DtyCount>>,
     pub instance_start: Option<InputPin<DtyInteger>>,
-    pub instance_end: Option<InputPin<DtyInteger>>,
+    pub instance_end: Option<InputPin<DtyCount>>,
 }
 
 impl OpRenderPass {
@@ -74,7 +76,7 @@ impl OpRenderPass {
             &bound_resources,
         )?;
 
-        let (vertices, instances) = self.draw_ranges(
+        let draw = self.draw(
             &pipeline_data,
             &vertex_buffers_data,
             index_buffer_data.as_ref(),
@@ -114,17 +116,47 @@ impl OpRenderPass {
             // what keeps a per-frame producer that wrote no geometry (text with no
             // visible glyph) from tripping `wgpu::Buffer::slice`'s panic on an
             // empty buffer. The pass itself still ran, so its attachments are
-            // cleared either way.
-            if !vertices.is_empty() && !instances.is_empty() {
+            // cleared either way. An indirect draw's range is the GPU's.
+            let draws_something = match &draw {
+                Draw::Direct {
+                    vertices,
+                    instances,
+                } => !vertices.is_empty() && !instances.is_empty(),
+                Draw::Indirect(_) => true,
+            };
+            if draws_something {
                 for (index, vertex_buffer) in vertex_buffers_data.iter().enumerate() {
                     render_pass.set_vertex_buffer(index as u32, vertex_buffer.buffer.slice(..));
                 }
-                if let Some(index_buffer) = index_buffer_data {
+                if let Some(index_buffer) = &index_buffer_data {
                     render_pass
                         .set_index_buffer(index_buffer.buffer.slice(..), index_buffer.format);
-                    render_pass.draw_indexed(vertices, 0, instances);
-                } else {
-                    render_pass.draw(vertices, instances);
+                }
+                match (draw, index_buffer_data.is_some()) {
+                    (
+                        Draw::Direct {
+                            vertices,
+                            instances,
+                        },
+                        true,
+                    ) => {
+                        render_pass.draw_indexed(vertices, 0, instances);
+                    }
+                    (
+                        Draw::Direct {
+                            vertices,
+                            instances,
+                        },
+                        false,
+                    ) => {
+                        render_pass.draw(vertices, instances);
+                    }
+                    (Draw::Indirect(arguments), true) => {
+                        render_pass.draw_indexed_indirect(&arguments, 0);
+                    }
+                    (Draw::Indirect(arguments), false) => {
+                        render_pass.draw_indirect(&arguments, 0);
+                    }
                 }
             }
         }
@@ -197,17 +229,17 @@ impl OpRenderPass {
     /// counts indices, otherwise the per-vertex buffers must agree. A
     /// connected pin always wins, so a sub-range or an animated range stays
     /// expressible.
-    fn draw_ranges(
+    fn draw(
         &self,
         pipeline_data: &RenderPipelineData,
         vertex_buffers: &[VertexBufferData],
         index_buffer: Option<&IndexBufferData>,
-        ctx: &GpuContext,
-    ) -> Result<(Range<u32>, Range<u32>)> {
+        ctx: &mut GpuContext,
+    ) -> Result<Draw> {
         let step_modes = &pipeline_data.vertex_step_modes;
-        let vertex_end = match ctx.resolve_optional_count(&self.vertex_end, "vertex_end")? {
-            Some(count) => count,
-            None => match index_buffer {
+        let vertex_end = match &self.vertex_end {
+            Some(pin) => ctx.resolve(pin)?,
+            None => CountData::Known(match index_buffer {
                 Some(indices) => indices.index_count,
                 None => agreed_element_count(
                     vertex_buffers,
@@ -215,7 +247,7 @@ impl OpRenderPass {
                     wgpu::VertexStepMode::Vertex,
                     "vertex_end",
                 )?,
-            },
+            }),
         };
         let vertex_start = ctx
             .resolve_optional_count(&self.vertex_start, "vertex_start")?
@@ -225,17 +257,24 @@ impl OpRenderPass {
             .unwrap_or(0);
         // No pin and no per-instance buffer = the identity range: a single,
         // non-instanced draw. With such a buffer, its length is the count.
-        let instance_end = match ctx.resolve_optional_count(&self.instance_end, "instance_end")? {
-            Some(count) => count,
-            None if step_modes.contains(&wgpu::VertexStepMode::Instance) => agreed_element_count(
-                vertex_buffers,
-                step_modes,
-                wgpu::VertexStepMode::Instance,
-                "instance_end",
-            )?,
-            None => 1,
+        let instance_end = match &self.instance_end {
+            Some(pin) => ctx.resolve(pin)?,
+            None if step_modes.contains(&wgpu::VertexStepMode::Instance) => {
+                CountData::Known(agreed_element_count(
+                    vertex_buffers,
+                    step_modes,
+                    wgpu::VertexStepMode::Instance,
+                    "instance_end",
+                )?)
+            }
+            None => CountData::Known(1),
         };
-        Ok((vertex_start..vertex_end, instance_start..instance_end))
+        CountData::draw(
+            (vertex_start, &vertex_end),
+            (instance_start, &instance_end),
+            index_buffer.is_some(),
+            &mut ctx.frame_context(),
+        )
     }
 }
 

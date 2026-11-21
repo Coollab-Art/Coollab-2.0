@@ -4,7 +4,7 @@
 
 use super::bind_group_layout::{BindGroupLayout, BindGroupLayoutEntry};
 use super::mip_reads::{LevelReads, textures_read_above_level_zero};
-use crate::ir::{TextureSampling, UboField, UboLayout};
+use crate::ir::{StorageContent, TextureSampling, UboField, UboLayout};
 use slots::{Encoding, FloatWidth, IntWidth};
 
 use runtime::buffer_element_size_in_bytes;
@@ -50,7 +50,7 @@ pub fn reflect_bind_group_layouts(
                 Some(existing)
                     if existing.name == entry.name
                         && existing.entry.ty == entry.entry.ty
-                        && existing.buffer_element == entry.buffer_element =>
+                        && existing.storage == entry.storage =>
                 {
                     existing.entry.visibility |= entry.entry.visibility;
                     existing.sampling.merge(entry.sampling);
@@ -384,19 +384,32 @@ fn reflect_field_encoding(
     })
 }
 
-/// What a storage buffer's array holds, each element as a buffer stores it
-/// (`buffer_element_size_in_bytes`): a number or a 2- or 4-component vector.
-fn reflect_storage_element(
+/// What a storage binding holds: an array of elements, each as a buffer
+/// stores it (`buffer_element_size_in_bytes`) - a number or a 2- or
+/// 4-component vector - or a count, a `u32` or an `atomic<u32>`.
+fn reflect_storage_content(
     module: &naga::Module,
     ty: naga::Handle<naga::ir::Type>,
     binding_name: &str,
-) -> Result<Encoding> {
+) -> Result<StorageContent> {
     let inner = &module.types[ty].inner;
+    let u32_scalar = naga::ir::Scalar {
+        kind: naga::ir::ScalarKind::Uint,
+        width: 4,
+    };
+    match inner {
+        naga::ir::TypeInner::Scalar(scalar) | naga::ir::TypeInner::Atomic(scalar)
+            if *scalar == u32_scalar =>
+        {
+            return Ok(StorageContent::Count);
+        }
+        _ => {}
+    }
     // TODO(Slots) an array of structs is an interleaved Table: the particles
     // plan's.
     let unsupported = || {
         unsupported_error!(
-            "the storage buffer '{binding_name}' holds {inner:?}: we only bind arrays of numbers and of 2- or 4-component vectors"
+            "the storage buffer '{binding_name}' holds {inner:?}: we only bind arrays of numbers and of 2- or 4-component vectors, and counts (`u32`, `atomic<u32>`)"
         )
     };
     let naga::ir::TypeInner::Array { base, stride, .. } = inner else {
@@ -406,7 +419,7 @@ fn reflect_storage_element(
     // A 3-component vector or a matrix is padded in an array, which no buffer
     // stores.
     match buffer_element_size_in_bytes(&element) {
-        Ok(size) if size == u64::from(*stride) => Ok(element),
+        Ok(size) if size == u64::from(*stride) => Ok(StorageContent::Elements(element)),
         _ => Err(unsupported()),
     }
 }
@@ -562,9 +575,9 @@ fn reflect_global(
         ));
     };
 
-    let buffer_element = match global.space {
+    let storage = match global.space {
         naga::AddressSpace::Storage { .. } => {
-            Some(reflect_storage_element(module, global.ty, &name)?)
+            Some(reflect_storage_content(module, global.ty, &name)?)
         }
         _ => None,
     };
@@ -648,7 +661,7 @@ fn reflect_global(
             count: None,
         },
         sampling,
-        buffer_element,
+        storage,
     })
 }
 
@@ -1131,22 +1144,40 @@ fn main() {
             ))
             .unwrap();
             reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)])
-                .map(|layouts| layouts[0].entries[0].buffer_element)
+                .map(|layouts| layouts[0].entries[0].storage)
         };
+        let elements = |encoding| Some(StorageContent::Elements(encoding));
         assert_eq!(
             element_of("array<f32>").unwrap(),
-            Some(Encoding::Number(FloatWidth::F32))
+            elements(Encoding::Number(FloatWidth::F32))
         );
         assert_eq!(
             element_of("array<vec2f>").unwrap(),
-            Some(Encoding::Vector2(FloatWidth::F32))
+            elements(Encoding::Vector2(FloatWidth::F32))
         );
         assert_eq!(
             element_of("array<vec4u>").unwrap(),
-            Some(Encoding::IntVector4(IntWidth::U32))
+            elements(Encoding::IntVector4(IntWidth::U32))
         );
         assert!(element_of("array<vec3f>").is_err());
         assert!(element_of("array<mat4x4f>").is_err());
+        assert!(element_of("i32").is_err());
+    }
+
+    /// A `u32`, or an `atomic<u32>` a shader appends through, is a count.
+    #[test]
+    fn a_storage_u32_reflects_as_a_count() {
+        let module = naga::front::wgsl::parse_str(
+            "@group(0) @binding(0) var<storage, read> count: u32;
+@group(0) @binding(1) var<storage, read_write> appended: atomic<u32>;
+@compute @workgroup_size(1) fn main() { atomicAdd(&appended, count); }",
+        )
+        .unwrap();
+        let layouts =
+            reflect_bind_group_layouts(&[(&module, wgpu::ShaderStages::COMPUTE)]).unwrap();
+        for entry in &layouts[0].entries {
+            assert_eq!(entry.storage, Some(StorageContent::Count));
+        }
     }
 
     #[test]

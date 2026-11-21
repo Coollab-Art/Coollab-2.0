@@ -15,6 +15,8 @@ use std::sync::Mutex;
 use std::task::{Context, Waker};
 use utils::lock;
 
+mod read_back;
+
 /// Holds each job it is given until `release`.
 #[derive(Debug, Default)]
 struct HeldSpawn {
@@ -48,7 +50,7 @@ impl HeldSpawn {
     fn release(&self) {
         let held = std::mem::take(&mut *lock(&self.held));
         for HeldJob(job, completer) in held {
-            completer.complete((job.run)());
+            completer.complete(job.work.run_blocking());
         }
     }
 

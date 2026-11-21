@@ -137,7 +137,7 @@ impl BindGroupLayouts {
                 location,
                 access,
                 layout_entry.sampling.clone(),
-                layout_entry.buffer_element,
+                layout_entry.storage,
                 producer,
             );
             if is_sampled_texture(&layout_entry.entry.ty) {
@@ -193,7 +193,7 @@ mod tests {
                     count: None,
                 },
                 sampling: TextureSampling::Ignored,
-                buffer_element: None,
+                storage: None,
             }],
         }
     }

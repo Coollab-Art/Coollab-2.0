@@ -1185,7 +1185,7 @@ fn codegen_compute_pass_writing(access: wgpu::StorageTextureAccess) -> Result<Mo
     let compute_pass = {
         let mut pass = DtnComputePass::new();
         pass.pipeline.connect(pipeline);
-        pass.workgroup_count_x
+        pass.invocation_count_x
             .connect(graph.add_node(DtnConstant::new(IntegerValue(1))));
         pass.add_bindings(vec![binding_slot(
             "image",

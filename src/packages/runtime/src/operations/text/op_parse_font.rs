@@ -1,4 +1,4 @@
-use crate::jobs::{Job, JobLane, Placeholder};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork, Placeholder};
 use crate::prelude::*;
 use cosmic_text::FontSystem;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -15,12 +15,16 @@ impl ExecuteJob for OpParseFont {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            run: Box::new(move || {
+            work: JobWork::Compute(Box::new(move || {
                 Ok(vec![Data::FontSystem(Arc::new(Mutex::new(font_system(
                     bytes,
                 ))))])
-            }),
+            })),
         })
+    }
+
+    fn succession(&self) -> JobSuccession {
+        JobSuccession::StartAtOnce
     }
 }
 

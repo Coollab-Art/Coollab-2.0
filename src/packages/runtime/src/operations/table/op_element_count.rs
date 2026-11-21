@@ -1,8 +1,8 @@
 use crate::prelude::*;
-use slots::prelude::{IntegerValue, Value};
 
 /// How many elements a buffer of any kind holds - a Table's row count, read
-/// off one of its columns.
+/// off one of its columns: known on the CPU, or the GPU's count of a buffer
+/// counted there, never read back.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpElementCount {
     pub label: Option<String>,
@@ -11,12 +11,8 @@ pub struct OpElementCount {
 
 impl Execute for OpElementCount {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let count = ctx.resolve(&self.buffer)?.len();
-        let count = i64::try_from(count)
-            .with_internal_context(|| format!("a buffer of {count} elements"))?;
-        Ok(ExecuteOutcome::Ready(vec![Data::Value(Value::Integer(
-            IntegerValue(count),
-        ))]))
+        let count = ctx.resolve(&self.buffer)?.count()?;
+        Ok(ExecuteOutcome::Ready(vec![Data::Count(count)]))
     }
 }
 

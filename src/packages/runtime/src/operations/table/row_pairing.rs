@@ -23,7 +23,7 @@ impl RowTable {
         &self,
         resolve: impl Fn(&InputPin<DtyAnyBuffer>) -> Result<BufferData>,
     ) -> Result<RowIdentities> {
-        let count = resolve(&self.counted)?.len();
+        let count = resolve(&self.counted)?.known_len()?;
         let element_ids = self.element_ids.as_ref().map(&resolve).transpose()?;
         RowIdentities::identified(count, element_ids.as_ref(), &self.wired_into)
     }
@@ -80,7 +80,7 @@ impl RowIdentities {
 fn element_keys(element_ids: &BufferData) -> Result<Vec<Key>> {
     match element_ids.encoding() {
         Encoding::Text => Ok(element_ids.texts()?.iter().map(|id| Key::of(&id)).collect()),
-        _ => (0..element_ids.len())
+        _ => (0..element_ids.known_len()?)
             .map(|row| Ok(Key::of(&element_ids.element_value(row)?)))
             .collect(),
     }

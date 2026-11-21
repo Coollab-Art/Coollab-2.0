@@ -13,8 +13,8 @@ use super::{
 };
 use crate::data_graph::GraphBuilder;
 use crate::ir::{
-    BindingSlot, DtnUniformBuffer, UboLayout, UniformProducers, image_type_of_format,
-    radiance_image_type_of_format,
+    BindingSlot, DtnUniformBuffer, StorageContent, UboLayout, UniformProducers,
+    image_type_of_format, radiance_image_type_of_format,
 };
 use crate::pin::{InputPin, IntoOutputPin, OutputPin, TypedAtConstruction};
 use crate::uniform_field::value_type_of;
@@ -93,12 +93,12 @@ impl WrittenBindingKind {
 }
 
 /// The `DataType` of what a binding of type `ty` is fed, a storage buffer's
-/// of the kind of its `buffer_element`, a texture any image: the one table
-/// that types a reflected pin and that codegen checks a bound producer
-/// against.
+/// what its `storage` holds - a column of its elements' kind, or a count -
+/// a texture any image: the one table that types a reflected pin and that
+/// codegen checks a bound producer against.
 pub(crate) fn data_type_of_binding(
     ty: &wgpu::BindingType,
-    buffer_element: Option<&Encoding>,
+    storage: Option<StorageContent>,
 ) -> Result<DataType> {
     match ty {
         wgpu::BindingType::Buffer {
@@ -108,11 +108,10 @@ pub(crate) fn data_type_of_binding(
         wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { .. },
             ..
-        } => {
-            let element =
-                buffer_element.internal_context("a storage buffer binding declares no element")?;
-            Ok(DataType::column_of(element.kind()))
-        }
+        } => match storage.internal_context("a storage buffer binding declares no content")? {
+            StorageContent::Elements(element) => Ok(DataType::column_of(element.kind())),
+            StorageContent::Count => Ok(DataType::COUNT),
+        },
         wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Depth,
             ..
@@ -149,9 +148,8 @@ impl ShaderInterface {
         for (group_index, layout) in bind_group_layouts.iter().enumerate() {
             let group_index = group_index as u32;
             for entry in &layout.entries {
-                let data_type =
-                    data_type_of_binding(&entry.entry.ty, entry.buffer_element.as_ref())
-                        .with_context(|| format!("the shader input '{}'", entry.name))?;
+                let data_type = data_type_of_binding(&entry.entry.ty, entry.storage)
+                    .with_context(|| format!("the shader input '{}'", entry.name))?;
                 if data_type == DataType::UNIFORM_BUFFER {
                     let ubo_layout = reflect_ubo_layout_across_stages(stages, &entry.name)?;
                     for field in &ubo_layout.fields {

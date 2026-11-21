@@ -23,10 +23,16 @@ pub struct DtnComputePass {
     /// this order.
     #[data_node(pin_in = "resource")]
     pub(crate) bindings: Vec<BindingSlot>,
-    pub workgroup_count_x: InputPin<DtyInteger>,
+    /// How many invocations to run, not workgroups: the runtime divides by
+    /// `workgroup_size`, on the GPU for a count only known there, which
+    /// dispatches indirectly (`OpComputePass`).
+    pub invocation_count_x: InputPin<DtyCount>,
     // Absent = 1: the identity for a lower-dimensional dispatch.
-    pub(crate) workgroup_count_y: Option<InputPin<DtyInteger>>,
-    pub(crate) workgroup_count_z: Option<InputPin<DtyInteger>>,
+    pub(crate) invocation_count_y: Option<InputPin<DtyCount>>,
+    pub(crate) invocation_count_z: Option<InputPin<DtyCount>>,
+    /// The shader's `@workgroup_size`, which a hand-assembled graph keeps in
+    /// step with its pipeline's shader.
+    pub workgroup_size: [u32; 3],
 }
 
 impl DtnComputePass {

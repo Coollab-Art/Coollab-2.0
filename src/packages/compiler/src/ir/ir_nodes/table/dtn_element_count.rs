@@ -5,7 +5,8 @@ use runtime::operations::prelude::*;
 use utils::{Result, internal_error};
 
 /// How many elements `buffer`, a buffer of any kind, holds (`OpElementCount`):
-/// a Table's row count, read off one of its columns.
+/// a Table's row count, read off one of its columns - a count, which a pass
+/// dispatches or draws, only known on the GPU for a column the GPU counted.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnElementCount {
@@ -39,7 +40,7 @@ impl DtnElementCount {
 
 impl DynOutputNode for DtnElementCount {
     fn data_type(&self) -> DataType {
-        DataType::INTEGER
+        DataType::COUNT
     }
 }
 
@@ -50,7 +51,7 @@ impl IntoIrNode for DtnElementCount {
 }
 
 impl TypedDataNode for DtnElementCount {
-    type Outputs = OutputPin<DtyInteger>;
+    type Outputs = OutputPin<DtyCount>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         OutputPin::new(graph.add_atomic(self).address)
     }

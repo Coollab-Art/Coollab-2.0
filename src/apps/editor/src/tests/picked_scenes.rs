@@ -105,7 +105,7 @@ fn preview_values(editor: &mut TestEditor) -> Vec<f64> {
 }
 
 fn numbers(column: &runtime::BufferData) -> Vec<f64> {
-    (0..column.len())
+    (0..column.known_len().unwrap())
         .map(|row| match column.element_value(row).unwrap() {
             Value::Number(NumberValue(number)) => number,
             other => panic!("a column of numbers holds {other:?}"),

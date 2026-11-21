@@ -658,7 +658,7 @@ fn seed_graph(
             .map(|(_, parameter)| parameter.clone())
             .with_internal_context(|| format!("the seed takes no `{name}`"))
     };
-    let row_count = parameter("row_count")?.try_typed::<DtyInteger>()?;
+    let row_count = parameter("row_count")?.try_typed::<DtyCount>()?;
     let zeroed = {
         let mut zeroed = DtnZeroedBuffer::new(encoding)?;
         zeroed.length.connect(row_count);

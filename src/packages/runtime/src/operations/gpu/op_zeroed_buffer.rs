@@ -8,12 +8,21 @@ use crate::prelude::*;
 pub struct OpZeroedBuffer {
     pub label: Option<String>,
     pub element: Encoding,
-    pub length: InputPin<DtyInteger>,
+    /// Known on the CPU, which sizes the buffer.
+    pub length: InputPin<DtyCount>,
 }
 
 impl Execute for OpZeroedBuffer {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
-        let length = u64::from(ctx.resolve_count(&self.length, "length")?);
+        let length = ctx
+            .resolve(&self.length)?
+            .known()
+            .map(u64::from)
+            .ok_or_else(|| {
+                unsupported_error!(
+                    "a buffer as long as a count only the GPU knows, which sizes nothing on the CPU"
+                )
+            })?;
         if length == 0 {
             return Err(user_error!("an empty buffer cannot be bound to a shader")
                 .fix("give it at least one element"));

@@ -32,8 +32,13 @@ pub(super) fn table_csv(header: &[String], outputs: Vec<Data>) -> Result<String>
             header.len()
         ));
     }
-    let row_count = columns.first().map_or(0, BufferData::len);
-    if columns.iter().any(|column| column.len() != row_count) {
+    // A column counted on the GPU is read back with a `DtnReadBack` first.
+    let lengths = columns
+        .iter()
+        .map(BufferData::known_len)
+        .collect::<utils::Result<Vec<usize>>>()?;
+    let row_count = lengths.first().copied().unwrap_or(0);
+    if lengths.iter().any(|&length| length != row_count) {
         return Err(internal_error!(
             "the columns of the Table have different row counts"
         ));

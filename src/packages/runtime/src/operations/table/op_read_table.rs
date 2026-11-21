@@ -1,5 +1,5 @@
 use super::parsed_cells::ParsedCells;
-use crate::jobs::{Job, JobLane};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork};
 use crate::prelude::*;
 use crate::tables::{ColumnId, TableCells, TableId};
 
@@ -45,7 +45,7 @@ impl ExecuteJob for OpReadTable {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            run: Box::new(move || {
+            work: JobWork::Compute(Box::new(move || {
                 let empty = TableCells::default();
                 Ok(
                     read_table(cells.as_deref().unwrap_or(&empty), &schema, keys)?
@@ -53,8 +53,12 @@ impl ExecuteJob for OpReadTable {
                         .map(Data::Buffer)
                         .collect(),
                 )
-            }),
+            })),
         })
+    }
+
+    fn succession(&self) -> JobSuccession {
+        JobSuccession::StartAtOnce
     }
 }
 

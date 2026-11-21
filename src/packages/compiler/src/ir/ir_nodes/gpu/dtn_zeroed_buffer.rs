@@ -4,7 +4,6 @@ use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
 use runtime::buffer_element_size_in_bytes;
 use runtime::operations::prelude::*;
 use slots::Encoding;
-use slots::prelude::{IntegerValue, Value};
 use utils::Result;
 
 /// A column of `length` zeros on the GPU, each stored as `element`, the base
@@ -17,19 +16,16 @@ pub struct DtnZeroedBuffer {
     /// What the shader reading it declares its array of: `Vector2(F32)` for
     /// `array<vec2f>`.
     pub element: Encoding,
-    /// How many elements, at least one.
-    pub length: InputPin<DtyInteger>,
+    /// How many elements, at least one: a count the CPU knows, since it
+    /// sizes the buffer.
+    pub length: InputPin<DtyCount>,
 }
 
 impl DtnZeroedBuffer {
     /// Errs on an `element` no buffer stores.
     pub fn new(element: Encoding) -> Result<Self> {
         buffer_element_size_in_bytes(&element)?;
-        let mut buffer = dtn_zeroed_buffer_with_pins!({ label: None, element });
-        // A plugged read of the value store starts here, which an integer's
-        // 0 is not.
-        buffer.length = buffer.length.with_default(Value::Integer(IntegerValue(1)));
-        Ok(buffer)
+        Ok(dtn_zeroed_buffer_with_pins!({ label: None, element }))
     }
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.

@@ -5,7 +5,7 @@ use crate::prelude::*;
 
 /// A compute pipeline over storage buffers bound in order, built once per
 /// shader ([`StoragePass::wgsl`]).
-pub(super) struct StoragePass {
+pub(crate) struct StoragePass {
     label: &'static str,
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
@@ -18,7 +18,7 @@ impl StoragePass {
     /// `body` once per element of the array `destination`, at its `index`.
     /// A dispatch spreads past one dimension's limit into a second, which
     /// is how `index` is computed.
-    pub(super) fn wgsl(bindings: &str, body: &str) -> String {
+    pub(crate) fn wgsl(bindings: &str, body: &str) -> String {
         format!(
             r"
 {bindings}
@@ -41,7 +41,7 @@ fn main(
 
     /// `wgsl`'s `main`, binding one storage buffer per entry of `read_only`,
     /// read only or not, in group 0 in order.
-    pub(super) fn new(
+    pub(crate) fn new(
         gpu: &GpuDevice,
         label: &'static str,
         wgsl: String,
@@ -94,7 +94,7 @@ fn main(
 
     /// Records in the frame a dispatch of `invocations`, each buffer of
     /// `buffers` bound over its first bytes, as many as it says, in order.
-    pub(super) fn dispatch(
+    pub(crate) fn dispatch(
         &self,
         buffers: &[(&PooledBuffer, u64)],
         invocations: u64,

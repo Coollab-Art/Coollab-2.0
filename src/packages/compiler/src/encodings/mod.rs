@@ -30,14 +30,17 @@ pub(crate) use produced::{ProducedEncodings, produced_encoding};
 
 use crate::convert::convert_implicitly;
 use crate::data_graph::DataNode;
-use crate::ir::{IrGraph, IrNode, output_spec, place_mip_chains};
-use crate::pin::{OutputPin, OutputPinAddress, TypedAtConstruction, is_subtype_conversion};
+use crate::ir::{DtnCountFromInteger, IrGraph, IrNode, output_spec, place_mip_chains};
+use crate::pin::{
+    IntoOutputPin, OutputPin, OutputPinAddress, TypedAtConstruction, is_integer_into_count,
+    is_subtype_conversion,
+};
 use crate::uniform_field::authoring_data_type_of;
 use conversions::{
     PendingConversion, add_conversion, pending_conversion_of, pending_conversion_to_leader,
 };
 use rebundle::rebundle_per_member;
-use runtime::operations::prelude::DataType;
+use runtime::operations::prelude::{DataType, DtyInteger};
 use std::collections::HashMap;
 use std::hash::Hash;
 use utils::{Error, OptionExt, Result, internal_error};
@@ -84,8 +87,9 @@ type ValueConversionKey = (OutputPinAddress, DataType);
 
 /// Feeds each input wired a single value of a subtype of its own type,
 /// which `connect` accepts (`is_subtype_conversion`: an integer into a
-/// number), through the `OpConvert` of that subtype. The runtime then
-/// receives exactly what each op and call declares.
+/// number), through the `OpConvert` of that subtype, and each count wired
+/// an integer through a `DtnCountFromInteger`. The runtime then receives
+/// exactly what each op and call declares.
 fn convert_subtypes(
     graph: &mut IrGraph,
     conversions: &mut SharedConversions<ValueConversionKey>,
@@ -98,7 +102,9 @@ fn convert_subtypes(
             };
             let produced = output_spec(&graph.nodes, from)?.data_type;
             let expected = pin.data_type();
-            if is_subtype_conversion(&produced, &expected) {
+            if is_subtype_conversion(&produced, &expected)
+                || is_integer_into_count(&produced, &expected)
+            {
                 let producer = OutputPin::new_typed(from, produced);
                 to_convert.push((consumer, pin_index, producer, expected));
             }
@@ -106,8 +112,14 @@ fn convert_subtypes(
     }
     for (consumer, pin_index, producer, target) in to_convert {
         let key = (producer.address, target.clone());
-        let converted =
-            conversions.get_or_insert(key, || convert_implicitly(graph, producer, target))?;
+        let converted = conversions.get_or_insert(key, || {
+            if is_integer_into_count(&producer.data_type(), &target) {
+                let mut count = DtnCountFromInteger::new();
+                count.integer.connect(producer.try_typed::<DtyInteger>()?);
+                return Ok(graph.add_node(count).into_output_pin());
+            }
+            convert_implicitly(graph, producer, target)
+        })?;
         let node = graph
             .nodes
             .get_mut(consumer)

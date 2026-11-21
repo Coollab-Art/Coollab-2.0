@@ -1,3 +1,4 @@
+use crate::count_data::Dispatch;
 use crate::operations::gpu::{BoundResource, create_bind_groups, writable_texture};
 use crate::prelude::*;
 
@@ -17,10 +18,17 @@ pub struct OpComputePass {
     /// file.
     #[input_pins]
     pub bindings: Vec<Binding>,
-    pub workgroup_count_x: InputPin<DtyInteger>,
+    /// How many invocations to run, not workgroups: the pass divides by
+    /// `workgroup_size`. A count only known on the GPU dispatches
+    /// indirectly, its workgroups written there by a one-invocation kernel
+    /// (`CountData::dispatch`): the shader bounds its invocations by that
+    /// count, which it binds.
+    pub invocation_count_x: InputPin<DtyCount>,
     /// Absent = 1, the identity for a 1D or 2D dispatch.
-    pub workgroup_count_y: Option<InputPin<DtyInteger>>,
-    pub workgroup_count_z: Option<InputPin<DtyInteger>>,
+    pub invocation_count_y: Option<InputPin<DtyCount>>,
+    pub invocation_count_z: Option<InputPin<DtyCount>>,
+    /// The shader's `@workgroup_size`.
+    pub workgroup_size: [u32; 3],
 }
 
 impl Execute for OpComputePass {
@@ -48,13 +56,25 @@ impl Execute for OpComputePass {
             &bound_resources,
         )?;
 
-        let workgroup_count_x = ctx.resolve_count(&self.workgroup_count_x, "workgroup_count_x")?;
-        let workgroup_count_y = ctx
-            .resolve_optional_count(&self.workgroup_count_y, "workgroup_count_y")?
-            .unwrap_or(1);
-        let workgroup_count_z = ctx
-            .resolve_optional_count(&self.workgroup_count_z, "workgroup_count_z")?
-            .unwrap_or(1);
+        let one = CountData::Known(1);
+        let invocation_count_x = ctx.resolve(&self.invocation_count_x)?;
+        let invocation_count_y = match &self.invocation_count_y {
+            Some(pin) => ctx.resolve(pin)?,
+            None => one.clone(),
+        };
+        let invocation_count_z = match &self.invocation_count_z {
+            Some(pin) => ctx.resolve(pin)?,
+            None => one,
+        };
+        let dispatch = CountData::dispatch(
+            [
+                &invocation_count_x,
+                &invocation_count_y,
+                &invocation_count_z,
+            ],
+            self.workgroup_size,
+            &mut ctx.frame_context(),
+        )?;
 
         {
             let mut compute_pass = ctx.shared.frame.begin_compute_pass(self.label.as_deref());
@@ -62,11 +82,12 @@ impl Execute for OpComputePass {
             for (group_index, bind_group) in &bind_groups {
                 compute_pass.set_bind_group(*group_index, bind_group, &[]);
             }
-            compute_pass.dispatch_workgroups(
-                workgroup_count_x,
-                workgroup_count_y,
-                workgroup_count_z,
-            );
+            match &dispatch {
+                Dispatch::Direct([x, y, z]) => compute_pass.dispatch_workgroups(*x, *y, *z),
+                Dispatch::Indirect(arguments) => {
+                    compute_pass.dispatch_workgroups_indirect(arguments, 0);
+                }
+            }
         }
 
         Ok(ExecuteOutcome::Ready(outputs))
@@ -75,7 +96,8 @@ impl Execute for OpComputePass {
 
 impl OpComputePass {
     /// The written bindings, each taken and made writable: the pass's outputs
-    /// in binding order, and what each binds.
+    /// in binding order, and what each binds. A buffer counted by a written
+    /// count is given that count as its length.
     #[expect(
         clippy::type_complexity,
         reason = "the outputs and the bound resources, returned together and read once"
@@ -86,6 +108,10 @@ impl OpComputePass {
     ) -> Result<(Vec<Data>, Vec<(BindingLocation, BoundResource)>)> {
         let mut outputs = Vec::new();
         let mut bound_resources = Vec::with_capacity(self.bindings.len());
+        // The written buffers counted by a written count: their output's
+        // index, and where the count is bound.
+        let mut counted = Vec::new();
+        let mut written_counts = Vec::new();
         for binding in &self.bindings {
             let BindingAccess::Write(mode) = binding.access() else {
                 continue;
@@ -106,7 +132,10 @@ impl OpComputePass {
                     BoundResource::storage(texture)
                 }
                 BindingResource::StorageBuffer {
-                    buffer, element, ..
+                    buffer,
+                    element,
+                    counted_by,
+                    ..
                 } => {
                     let key = ctx.output_key(outputs.len());
                     let buffer = ctx
@@ -115,11 +144,27 @@ impl OpComputePass {
                         .with_context(|| binding.binding_doing())?;
                     let (bound_buffer, size_in_bytes) =
                         buffer.to_gpu_buffer(*element, &mut ctx.frame_context())?;
+                    if let Some(location) = counted_by {
+                        counted.push((outputs.len(), *location));
+                    }
                     outputs.push(Data::Buffer(buffer));
                     BoundResource::StorageBuffer {
                         buffer: bound_buffer,
                         size_in_bytes,
                     }
+                }
+                BindingResource::Count { count, .. } => {
+                    let count = ctx
+                        .take(count)?
+                        .into_writable(&mut ctx.frame_context())
+                        .with_context(|| binding.binding_doing())?;
+                    let bound = BoundResource::StorageBuffer {
+                        buffer: count.buffer().clone(),
+                        size_in_bytes: count.size_in_bytes(),
+                    };
+                    written_counts.push((binding.location, count.clone()));
+                    outputs.push(Data::Count(CountData::OnGpu(count)));
+                    bound
                 }
                 BindingResource::UniformBuffer(_)
                 | BindingResource::Texture(_)
@@ -132,6 +177,26 @@ impl OpComputePass {
                 }
             };
             bound_resources.push((binding.location, bound));
+        }
+        for (output_index, location) in counted {
+            let count = written_counts
+                .iter()
+                .find(|(written, _)| *written == location)
+                .map(|(_, count)| count.clone())
+                .with_internal_context(|| {
+                    format!(
+                        "a written buffer is counted by group {}, binding {}, where the pass writes no count",
+                        location.group_index, location.binding_index
+                    )
+                })?;
+            let output = outputs
+                .get_mut(output_index)
+                .internal_context("a counted buffer out of the pass's outputs")?;
+            let Data::Buffer(buffer) = std::mem::replace(output, Data::Count(CountData::Known(0)))
+            else {
+                return Err(internal_error!("a counted output is not a buffer"));
+            };
+            *output = Data::Buffer(buffer.counted_by(count)?);
         }
         Ok((outputs, bound_resources))
     }

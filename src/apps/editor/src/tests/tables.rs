@@ -624,7 +624,7 @@ fn preview_rows(editor: &mut TestEditor) -> usize {
     let lengths: BTreeSet<usize> = outputs
         .iter()
         .map(|output| match output {
-            Data::Buffer(column) => column.len(),
+            Data::Buffer(column) => column.known_len().unwrap(),
             other => panic!("a Table's column is a buffer, not {other:?}"),
         })
         .collect();

@@ -1,4 +1,5 @@
 use crate::buffer_data::BufferData;
+use crate::count_data::CountData;
 use crate::gpu::cache_store::PooledBuffer;
 use crate::graph::Key;
 use crate::image_data::ImageData;
@@ -42,6 +43,9 @@ pub enum Data {
     /// What may be missing: a file not picked yet. An `OpMatchOption`
     /// decides what each case does.
     Option(Option<Box<Data>>),
+    /// How many of something there are: a Table's rows, a pass's
+    /// invocations, a draw's instances.
+    Count(CountData),
 }
 
 impl Data {
@@ -54,6 +58,7 @@ impl Data {
             Data::Buffer(buffer) => return buffer.cpu_bytes(),
             Data::Option(data) => return data.as_ref().map_or(0, |data| data.cpu_bytes()),
             Data::Value(_)
+            | Data::Count(_)
             | Data::FontSystem(_)
             | Data::TextLayout(_)
             | Data::GlyphInfoMap(_)
@@ -82,6 +87,8 @@ impl Data {
                 image.pooled_bytes_held_alone()
             }
             Data::Buffer(buffer) => buffer.pooled_bytes_held_alone(),
+            Data::Count(CountData::OnGpu(count)) => count.bytes_held_alone(),
+            Data::Count(CountData::Known(_)) => 0,
             Data::UniformBuffer(UniformBufferData { buffer })
             | Data::VertexBuffer(VertexBufferData { buffer, .. })
             | Data::IndexBuffer(IndexBufferData { buffer, .. }) => buffer.bytes_held_alone(),
@@ -117,6 +124,7 @@ impl Data {
             | Data::Buffer(_)
             | Data::VertexBuffer(_)
             | Data::IndexBuffer(_)
+            | Data::Count(_)
             | Data::ColorAttachment(_)
             | Data::DepthStencilAttachment(_)
             | Data::FontSystem(_)
@@ -132,6 +140,7 @@ impl Data {
         match self {
             Data::Image(image) => image.is_made_on_gpu(),
             Data::Buffer(buffer) => buffer.is_made_on_gpu(),
+            Data::Count(count) => count.known().is_none(),
             Data::Option(data) => data.as_ref().is_some_and(|data| data.holds_gpu_objects()),
             Data::Value(_)
             | Data::Bytes(_)

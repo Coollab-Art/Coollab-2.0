@@ -6,10 +6,9 @@ use crate::shader_interface::{
 };
 use runtime::encoding_of_format;
 use runtime::operations::prelude::{
-    BindingAccess, DataType, DtyImageSize, DtyInteger, DtyNumber, ShaderStage, WriteMode,
+    BindingAccess, DataType, DtyCount, DtyImageSize, ShaderStage, WriteMode,
 };
 use runtime::operations::wgpu;
-use slots::{BoundConversion, Rounding, WireReading};
 use utils::{OptionExt, ResultExt};
 use utils::{Result, internal_error};
 
@@ -36,6 +35,11 @@ use utils::{Result, internal_error};
 /// `output_size` in the format the shader declares; one wired keeps the texels
 /// the shader does not write. A `read_write` texture and every storage buffer
 /// must be wired: there is no fresh content to start from.
+///
+/// A storage `u32` is a count (`var<storage, read> count: u32`), its pin and
+/// output a `Count`; an `atomic<u32>` the shader appends elements through is
+/// one it writes, which `count_written_by` makes the length of the buffer
+/// it appends into - a Table whose rows the GPU alone counts.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnAllInOneComputePass {
@@ -51,16 +55,21 @@ pub struct DtnAllInOneComputePass {
     pub(crate) output_size: Option<InputPin<DtyImageSize>>,
     /// How many shader invocations to run, *not* how many workgroups - those are
     /// derived by dividing by the reflected `@workgroup_size`. `x` is required;
-    /// an absent `y` or `z` means 1.
-    pub invocation_count_x: InputPin<DtyInteger>,
-    pub(crate) invocation_count_y: Option<InputPin<DtyInteger>>,
-    pub(crate) invocation_count_z: Option<InputPin<DtyInteger>>,
+    /// an absent `y` or `z` means 1. An `x` only known on the GPU dispatches
+    /// indirectly: the shader then binds that count to bound its
+    /// invocations, the dispatch rounding up to whole workgroups.
+    pub invocation_count_x: InputPin<DtyCount>,
+    pub(crate) invocation_count_y: Option<InputPin<DtyCount>>,
+    pub(crate) invocation_count_z: Option<InputPin<DtyCount>>,
     /// One flat, name-addressed pin per shader entry, built by `new` from the
     /// reflected interface - callers go through the inherited `input_pin(name)`.
     pub(crate) inputs: Vec<InputPin<TypedAtConstruction>>,
     compute_wgsl: String,
     workgroup_size: [u32; 3],
     interface: ShaderInterface,
+    /// Each written buffer whose length is a written count, by their names
+    /// (`count_written_by`).
+    counted: Vec<(String, String)>,
 }
 
 impl DtnAllInOneComputePass {
@@ -90,6 +99,7 @@ impl DtnAllInOneComputePass {
             compute_wgsl: compute_wgsl.to_owned(),
             workgroup_size,
             interface,
+            counted: Vec::new(),
         });
         pass.output_size = has_write_only_texture.then(|| InputPin::new("output_size"));
         Ok(pass)
@@ -100,6 +110,31 @@ impl DtnAllInOneComputePass {
     /// texture has, or one whose format can't hold `Radiance`.
     pub fn declare_radiance_target(&mut self, name: &str) -> Result<()> {
         self.interface.declare_radiance_written(name)
+    }
+
+    /// Declares that the shader appends the elements of the written buffer
+    /// `buffer` through the written count `count`: the buffer it outputs
+    /// holds that count's elements, counted on the GPU, its capacity the
+    /// buffer wired in. Errs on a name no written buffer, or no written
+    /// count, has.
+    pub fn count_written_by(&mut self, buffer: &str, count: &str) -> Result<()> {
+        let kind_of = |name: &str| {
+            self.interface
+                .written_bindings()
+                .iter()
+                .find(|written| written.name == name)
+                .map(|written| written.data_type.clone())
+        };
+        match (kind_of(buffer), kind_of(count)) {
+            (Some(buffer_type), Some(DataType::COUNT)) if buffer_type != DataType::COUNT => {}
+            _ => {
+                return Err(internal_error!(
+                    "the shader appends into no written buffer '{buffer}' through a written count '{count}'"
+                ));
+            }
+        }
+        self.counted.push((buffer.to_owned(), count.to_owned()));
+        Ok(())
     }
 
     /// The size of the fresh targets of unwired write-only storage textures.
@@ -153,6 +188,18 @@ impl TypedDataNode for DtnAllInOneComputePass {
                 binding.resource = binding.resource.clone().typed_as(written_type.clone());
             }
         }
+        for (buffer, count) in &self.counted {
+            let location = bindings
+                .iter()
+                .find(|binding| binding.name == *count)
+                .map(|binding| binding.location)
+                .with_internal_context(|| format!("the pass binds no count '{count}'"))?;
+            let binding = bindings
+                .iter_mut()
+                .find(|binding| binding.name == *buffer)
+                .with_internal_context(|| format!("the pass binds no buffer '{buffer}'"))?;
+            binding.counted_by = Some(location);
+        }
 
         let pipeline = {
             let mut pipeline = DtnComputePipeline::new();
@@ -172,23 +219,14 @@ impl TypedDataNode for DtnAllInOneComputePass {
             pass.label = self.label;
             pass.pipeline.connect(pipeline);
             pass.add_bindings(bindings);
-
-            let count_x = workgroup_count_for(
-                graph,
-                self.invocation_count_x.require_producer()?,
-                self.workgroup_size[0],
-            )?;
-            pass.workgroup_count_x.connect(count_x);
-            // Absent = one invocation = one workgroup, so no IrNodes at all.
+            pass.workgroup_size = self.workgroup_size;
+            pass.invocation_count_x
+                .connect(self.invocation_count_x.require_producer()?);
             if let Some(pin) = &self.invocation_count_y {
-                let count =
-                    workgroup_count_for(graph, pin.require_producer()?, self.workgroup_size[1])?;
-                pass.set_workgroup_count_y(count);
+                pass.set_invocation_count_y(pin.require_producer()?);
             }
             if let Some(pin) = &self.invocation_count_z {
-                let count =
-                    workgroup_count_for(graph, pin.require_producer()?, self.workgroup_size[2])?;
-                pass.set_workgroup_count_z(count);
+                pass.set_invocation_count_z(pin.require_producer()?);
             }
             graph.add_node(pass)
         };
@@ -243,46 +281,14 @@ impl DtnAllInOneComputePass {
     }
 }
 
-/// `ceil(invocations / workgroup_size)`, as IrNodes.
-///
-/// Exact for every `u32` invocation count: `DtnMathExpression` computes in
-/// `f64`, which represents every integer up to 2^53, and IEEE division is
-/// correctly rounded, so an exact multiple lands exactly on its integer and a
-/// non-multiple stays at least `1/workgroup_size` away from one.
-// TODO(Compiler) do this in integer arithmetic once we have integer math DataNodes:
-// three DataNodes and a float round-trip for one integer division is a wart, and
-// `DtnMathExpression` is float-only today. See `Integer Math Nodes.md`.
-fn workgroup_count_for(
-    graph: &mut IrGraph,
-    invocations: OutputPin<DtyInteger>,
-    workgroup_size: u32,
-) -> Result<OutputPin<DtyInteger>> {
-    if workgroup_size == 1 {
-        return Ok(invocations); // One invocation per workgroup - nothing to divide.
-    }
-    let as_float = {
-        let mut convert = DtnConvertTo::<DtyNumber>::new_from(DataType::INTEGER);
-        convert.input.connect(invocations)?;
-        graph.add_node(convert)
-    };
-    let divided = {
-        // `{{`/`}}` escape to the expression's `{invocations}` pin.
-        let mut math = DtnMathExpression::new(format!("{{invocations}} / {workgroup_size}"));
-        math.input_pin("invocations")?.connect(as_float)?;
-        graph.add_node(math)
-    };
-    let mut rounded = DtnConvertTo::<DtyInteger>::new_from(DataType::NUMBER);
-    rounded.conversion = BoundConversion::of_reading(WireReading::NumberToInteger(Rounding::Ceil));
-    rounded.input.connect(divided)?;
-    Ok(graph.add_node(rounded))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::image::DtnLoadImage;
     use crate::test_utils::codegen_blocking;
-    use runtime::operations::prelude::{MipmapMode, SamplerFilter};
+    use runtime::operations::prelude::{
+        BindingLocation, BindingResource, MipmapMode, Operation, SamplerFilter,
+    };
     use slots::Accepts;
     use slots::prelude::{IntegerValue, NumberValue, PathValue};
     use slots::{Encoding, FloatWidth};
@@ -324,7 +330,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             inputs,
             vec![
                 ("output_size", DataType::IMAGE_SIZE),
-                ("invocation_count_x", DataType::INTEGER),
+                ("invocation_count_x", DataType::COUNT),
                 ("brightness", DataType::NUMBER),
                 ("t_source", DataType::ANY_IMAGE),
                 ("s_source", DataType::SAMPLER),
@@ -370,7 +376,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         assert_eq!(
             inputs,
             vec![
-                ("invocation_count_x", DataType::INTEGER),
+                ("invocation_count_x", DataType::COUNT),
                 ("weights", DataType::NUMBER_BUFFER),
                 ("sums", DataType::NUMBER_BUFFER),
                 ("accumulated", DataType::ANY_IMAGE),
@@ -613,6 +619,86 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         graph.set_output(compute_pass.output_pin_named("output_tex").unwrap());
 
         assert!(codegen_blocking(&graph).is_ok());
+    }
+
+    const APPENDING: &str = r"
+@group(0) @binding(0) var<storage, read> source: array<f32>;
+@group(0) @binding(1) var<storage, read_write> kept: array<f32>;
+@group(0) @binding(2) var<storage, read_write> kept_count: atomic<u32>;
+
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    if id.x < arrayLength(&source) && source[id.x] > 0.0 {
+        kept[atomicAdd(&kept_count, 1u)] = source[id.x];
+    }
+}
+";
+
+    /// A storage `atomic<u32>` is a count, its pin and its output; the
+    /// buffer appended through it is counted by it, which the pass's
+    /// generated binding says, so the runtime gives the buffer that count as
+    /// its length.
+    #[test]
+    fn a_buffer_appended_through_a_count_is_counted_by_it() {
+        let mut graph = IrGraph::new();
+        let mut pass = DtnAllInOneComputePass::new(APPENDING, TextureReads::NONE).unwrap();
+        assert!(pass.count_written_by("kept_count", "kept").is_err());
+        pass.count_written_by("kept", "kept_count").unwrap();
+        let count = graph.add_node(DtnConstant::new(IntegerValue(4)));
+        pass.invocation_count_x.connect(count);
+        let buffer = zeroed_buffer(&mut graph);
+        for name in ["source", "kept"] {
+            pass.input_pin(name)
+                .unwrap()
+                .connect(buffer.clone())
+                .unwrap();
+        }
+        pass.input_pin("kept_count")
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(IntegerValue(0))))
+            .unwrap();
+        let outputs: Vec<(String, DataType)> = pass
+            .output_pin_specs()
+            .into_iter()
+            .map(|spec| (spec.name, spec.data_type))
+            .collect();
+        assert_eq!(
+            outputs,
+            [
+                ("kept".to_owned(), DataType::NUMBER_BUFFER),
+                ("kept_count".to_owned(), DataType::COUNT)
+            ]
+        );
+        let pass = graph.add_node(pass).unwrap();
+        graph.set_output(pass.output_pin_named("kept").unwrap());
+        let module = codegen_blocking(&graph).unwrap();
+        let counted_by = module
+            .entry_function()
+            .operations
+            .iter()
+            .find_map(|op| match op {
+                Operation::ComputePass(pass) => Some(pass),
+                _ => None,
+            })
+            .unwrap()
+            .bindings
+            .iter()
+            .find_map(|binding| match &binding.resource {
+                BindingResource::StorageBuffer {
+                    access: BindingAccess::Write(_),
+                    counted_by,
+                    ..
+                } => Some(*counted_by),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            counted_by,
+            Some(BindingLocation {
+                group_index: 0,
+                binding_index: 2
+            })
+        );
     }
 
     /// Unplugged is always an error, never "use a default".

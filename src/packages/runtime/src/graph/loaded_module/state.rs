@@ -498,6 +498,13 @@ pub(super) struct CallMemory {
     /// (`228-Async Ops as Jobs.md`). A key, not the outputs: the store
     /// decides what is kept, within its budget.
     pub(super) last_output_keys: Vec<Option<Key>>,
+    /// By job op, the key of the last job it started, and of the last one a
+    /// pull found done: what a `Live` pull shows for the op while its next
+    /// job runs, though no pull asks for their keys any more (a readback's
+    /// moves every step). Looked up in the job table, which keeps a job's
+    /// result while a pull holds it, every pull looking it up holding it.
+    pub(super) last_started_jobs: Vec<Option<Key>>,
+    pub(super) last_done_jobs: Vec<Option<Key>>,
     /// The `step_count` of the last step that pulled the call.
     pub(super) pulled_in_step: u64,
     /// The `step_count` of the last step that reused it without deciding:
@@ -526,6 +533,8 @@ impl CallMemory {
         Self {
             root_outputs: vec![None; op_count],
             last_output_keys: vec![None; op_count],
+            last_started_jobs: vec![None; op_count],
+            last_done_jobs: vec![None; op_count],
             pulled_in_step: 0,
             reused_in_step: None,
             leaf_keys: None,

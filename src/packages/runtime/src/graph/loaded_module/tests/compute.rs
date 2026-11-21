@@ -6,8 +6,8 @@
 use super::*;
 use crate::operations::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource,
-    OpBindGroupLayout, OpComputePass, OpComputePipeline, OpUninitializedImage, OpZeroedBuffer,
-    uninitialized_image_spec,
+    OpBindGroupLayout, OpComputePass, OpComputePipeline, OpCountFromInteger, OpReadBack,
+    OpUninitializedImage, OpZeroedBuffer, uninitialized_image_spec,
 };
 use crate::{OpOutcome, OpProfiler, OperationKind};
 use std::num::NonZeroUsize;
@@ -40,9 +40,10 @@ fn changing_the_second_of_two_accumulating_dispatches_gives_what_a_cold_run_give
     assert!(second[1] > second[3]);
 }
 
-/// Ops: `ZeroedBuffer` (3), a pass adding 1 to every value (4), the same
-/// pass adding 1 to the first `count` values (5), and a pass drawing value N
-/// into the red of pixel (N, 0) (10).
+/// Ops: the count of values (3), `ZeroedBuffer` (4), the count of `count`
+/// (5), a pass adding 1 to every value (6), the same pass adding 1 to the
+/// first `count` values (7), and a pass drawing value N into the red of
+/// pixel (N, 0) (12).
 fn accumulating_module() -> Arc<Module> {
     let mut pool = Pool::default();
     let render_size = Operand::Parameter(0);
@@ -52,22 +53,32 @@ fn accumulating_module() -> Arc<Module> {
         compute_shader(ADD_ONE_WGSL),        // 0
         layout(vec![storage_buffer(false)]), // 1
         pipeline(0, 1),                      // 2
+        count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
             label: None,
             element: Encoding::Number(FloatWidth::F32),
-            length: InputPin::new(value_count),
-        }), // 3
-        add_one(output_of(3), value_count),  // 4
-        add_one(output_of(4), count),        // 5
+            length: InputPin::new(output_of(3)),
+        }), // 4
+        count_of(count),                     // 5
+        add_one(output_of(4), output_of(3)), // 6
+        add_one(output_of(6), output_of(5)), // 7
     ];
-    operations.extend(draw(6, output_of(5), render_size, value_count)); // 6 to 10
+    operations.extend(draw(8, output_of(7), render_size, output_of(3))); // 8 to 12
     module_of(Function {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(10))],
+        outputs: vec![FunctionOutput::untyped(output_of(12))],
         states: BTreeMap::new(),
+    })
+}
+
+/// `integer` as a count of invocations.
+fn count_of(integer: Operand) -> Operation {
+    Operation::CountFromInteger(OpCountFromInteger {
+        label: None,
+        integer: InputPin::new(integer),
     })
 }
 
@@ -81,7 +92,8 @@ fn storage_buffer(read_only: bool) -> wgpu::BindingType {
 
 /// Ops drawing `values` with `DRAW_WGSL`, the first of them at index
 /// `first`: the shader, its layout, its pipeline, the image of
-/// `render_size`, and the pass drawing (`first + 4`, the image).
+/// `render_size`, and the pass drawing (`first + 4`, the image), one
+/// invocation per value of `value_count`, a count.
 fn draw(
     first: usize,
     values: Operand,
@@ -115,6 +127,7 @@ fn draw(
                         buffer: InputPin::new(values),
                         element: Encoding::Number(FloatWidth::F32),
                         access: BindingAccess::Read,
+                        counted_by: None,
                     },
                 },
                 Binding {
@@ -126,10 +139,11 @@ fn draw(
                     },
                 },
             ],
-            workgroup_count_x: InputPin::new(value_count),
-            workgroup_count_y: None,
-            workgroup_count_z: None,
-        })), // 10
+            invocation_count_x: InputPin::new(value_count),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // first + 4
     ]
 }
 
@@ -196,8 +210,9 @@ fn an_export_between_two_steps_does_not_disturb_a_buffer_state() {
 }
 
 /// Ops: `ADD_ONE_WGSL`'s pipeline (0 to 2), the state's value a step ago (3),
-/// one added to each value (4), written as its next value (5), and drawn as
-/// in `accumulating_module` (6 to 10). The state starts zeroed.
+/// the count of values (4), one added to each value (5), written as its next
+/// value (6), and drawn as in `accumulating_module` (7 to 11). The state
+/// starts zeroed.
 fn buffer_state_module() -> Arc<Module> {
     const STATE: StateId = StateId(0);
     let mut functions = ModuleBuilder::new();
@@ -206,15 +221,18 @@ fn buffer_state_module() -> Arc<Module> {
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
             .add(Function {
-                operations: vec![Operation::ZeroedBuffer(OpZeroedBuffer {
-                    label: None,
-                    element: Encoding::Number(FloatWidth::F32),
-                    length: InputPin::new(length),
-                })],
+                operations: vec![
+                    count_of(length),
+                    Operation::ZeroedBuffer(OpZeroedBuffer {
+                        label: None,
+                        element: Encoding::Number(FloatWidth::F32),
+                        length: InputPin::new(output_of(0)),
+                    }),
+                ],
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                outputs: vec![FunctionOutput::untyped(output_of(0))],
+                outputs: vec![FunctionOutput::untyped(output_of(1))],
                 ..Function::default()
             })
             .unwrap()
@@ -234,21 +252,22 @@ fn buffer_state_module() -> Arc<Module> {
             steps_ago: InputPin::new(steps_ago),
             roles: ForwardedRoles::default(),
         }), // 3
-        add_one(output_of(3), value_count),  // 4
+        count_of(value_count),               // 4
+        add_one(output_of(3), output_of(4)), // 5
         Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),
             label: None,
             id: STATE,
-            next: UntypedInputPin { from: output_of(4) },
-        }), // 5
+            next: UntypedInputPin { from: output_of(5) },
+        }), // 6
     ];
-    operations.extend(draw(6, output_of(4), render_size, value_count)); // 6 to 10
+    operations.extend(draw(7, output_of(5), render_size, output_of(4))); // 7 to 11
     let entry = Function {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        outputs: vec![FunctionOutput::untyped(output_of(10))],
+        outputs: vec![FunctionOutput::untyped(output_of(11))],
         states: BTreeMap::from([(
             STATE,
             StateDeclaration {
@@ -336,11 +355,13 @@ fn add_one(values: Operand, count: Operand) -> Operation {
                 buffer: InputPin::new(values),
                 element: Encoding::Number(FloatWidth::F32),
                 access: BindingAccess::Write(WriteMode::Update),
+                counted_by: None,
             },
         }],
-        workgroup_count_x: InputPin::new(count),
-        workgroup_count_y: None,
-        workgroup_count_z: None,
+        invocation_count_x: InputPin::new(count),
+        invocation_count_y: None,
+        invocation_count_z: None,
+        workgroup_size: [1, 1, 1],
     }))
 }
 
@@ -408,6 +429,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
             id: StateId(7),
             next: UntypedInputPin { from: output_of(3) },
         }), // 4
+        count_of(one),                    // 5
         Operation::ComputePass(Box::new(OpComputePass {
             label: None,
             pipeline: InputPin::new(output_of(2)),
@@ -419,10 +441,11 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
                     access: BindingAccess::Write(mode),
                 },
             }],
-            workgroup_count_x: InputPin::new(one),
-            workgroup_count_y: None,
-            workgroup_count_z: None,
-        })), // 5
+            invocation_count_x: InputPin::new(output_of(5)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // 6
     ];
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
@@ -432,7 +455,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
-                outputs: vec![FunctionOutput::untyped(output_of(5))],
+                outputs: vec![FunctionOutput::untyped(output_of(6))],
                 states: BTreeMap::new(),
             },
             StateId(7),
@@ -469,5 +492,128 @@ const FIRST_PIXEL_WGSL: &str = r"
 @compute @workgroup_size(1)
 fn main() {
     textureStore(image, vec2u(0u, 0u), vec4f(1.0, 0.0, 0.0, 1.0));
+}
+";
+
+/// A dispatch counted on the GPU runs indirectly: the first pass appends
+/// one element per invocation through an atomic, five of them; the second
+/// runs that count in workgroups of 4, so two workgroups - eight
+/// invocations launched - of which the shader, binding the count, lets five
+/// through. Both counts are read back.
+#[test]
+fn a_dispatch_counted_on_the_gpu_runs_its_counted_invocations() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(counted_dispatch_module()).unwrap();
+    step(&mut runtime, &mut simulation);
+    let outputs = runtime
+        .render::<Await>(&simulation, &roles_at(size()), None)
+        .unwrap()
+        .into_done()
+        .unwrap();
+    let counts: Vec<i64> = outputs
+        .into_iter()
+        .map(|output| match output {
+            Data::Value(Value::Integer(IntegerValue(count))) => count,
+            other => panic!("not a count read back: {other:?}"),
+        })
+        .collect();
+    assert_eq!(counts, [5, 8]);
+}
+
+fn counted_dispatch_module() -> Arc<Module> {
+    let mut pool = Pool::default();
+    let zero = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let five = constant(&mut pool, Value::Integer(IntegerValue(5)));
+    let count = |binding_index: u32, count: Operand, access| Binding {
+        location: location(binding_index),
+        resource: BindingResource::Count {
+            count: InputPin::new(count),
+            access,
+        },
+    };
+    let written = BindingAccess::Write(WriteMode::Update);
+    let operations = vec![
+        compute_shader(APPEND_WGSL),         // 0
+        layout(vec![storage_buffer(false)]), // 1
+        pipeline(0, 1),                      // 2
+        count_of(zero),                      // 3
+        count_of(five),                      // 4
+        Operation::ComputePass(Box::new(OpComputePass {
+            label: None,
+            pipeline: InputPin::new(output_of(2)),
+            bindings: vec![count(0, output_of(3), written)],
+            invocation_count_x: InputPin::new(output_of(4)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [1, 1, 1],
+        })), // 5
+        compute_shader(BOUNDED_WGSL),        // 6
+        layout(vec![
+            storage_buffer(true),
+            storage_buffer(false),
+            storage_buffer(false),
+        ]), // 7
+        pipeline(6, 7),                      // 8
+        Operation::ComputePass(Box::new(OpComputePass {
+            label: None,
+            pipeline: InputPin::new(output_of(8)),
+            bindings: vec![
+                count(0, output_of(5), BindingAccess::Read),
+                count(1, output_of(3), written),
+                count(2, output_of(3), written),
+            ],
+            invocation_count_x: InputPin::new(output_of(5)),
+            invocation_count_y: None,
+            invocation_count_z: None,
+            workgroup_size: [4, 1, 1],
+        })), // 9
+        read_back(output_of(9)),             // 10
+        read_back(Operand::Op {
+            op: OpIndex(9),
+            output: 1,
+        }), // 11
+    ];
+    module_of(Function {
+        operations,
+        constants: pool.constants,
+        stored_reads: pool.stored_reads,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        outputs: vec![
+            FunctionOutput::untyped(output_of(10)),
+            FunctionOutput::untyped(output_of(11)),
+        ],
+        states: BTreeMap::new(),
+    })
+}
+
+/// `count`, a count, read back as an integer.
+fn read_back(count: Operand) -> Operation {
+    Operation::ReadBack(OpReadBack {
+        label: None,
+        data: UntypedInputPin { from: count },
+        placeholder_while_pending: Placeholder::ZeroInteger,
+    })
+}
+
+const APPEND_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read_write> appended: atomic<u32>;
+
+@compute @workgroup_size(1)
+fn main() {
+    atomicAdd(&appended, 1u);
+}
+";
+
+const BOUNDED_WGSL: &str = r"
+@group(0) @binding(0) var<storage, read> count: u32;
+@group(0) @binding(1) var<storage, read_write> ran: atomic<u32>;
+@group(0) @binding(2) var<storage, read_write> launched: atomic<u32>;
+
+@compute @workgroup_size(4)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+    atomicAdd(&launched, 1u);
+    if id.x < count {
+        atomicAdd(&ran, 1u);
+    }
 }
 ";

@@ -159,7 +159,7 @@ impl BufferData {
     }
 
     fn past_its_end(&self, index: usize) -> String {
-        format!("element {index} of a column of {} is read", self.len())
+        format!("element {index} of a column of {} is read", self.capacity())
     }
 }
 
@@ -183,12 +183,12 @@ mod tests {
             ),
         ];
         for column in columns {
-            let values: Vec<Value> = (0..column.len())
+            let values: Vec<Value> = (0..column.known_len().unwrap())
                 .map(|index| column.element_value(index).unwrap())
                 .collect();
             let gathered =
                 BufferData::from_values(Key::of(&9), column.encoding(), &values).unwrap();
-            let read_again: Vec<Value> = (0..gathered.len())
+            let read_again: Vec<Value> = (0..gathered.known_len().unwrap())
                 .map(|index| gathered.element_value(index).unwrap())
                 .collect();
             assert_eq!(read_again, values, "{:?}", column.encoding());

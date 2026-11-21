@@ -72,6 +72,7 @@ pub enum Operation {
     ElementCount(OpElementCount),
     GatherElements(OpGatherElements),
     SortOrder(OpSortOrder),
+    ReadBack(OpReadBack),
     IndicesOfTrue(OpIndicesOfTrue),
     PairRows(OpPairRows),
     ForEachRow(OpForEachRow),
@@ -91,6 +92,7 @@ pub enum Operation {
     ImageSizeFromComponents(OpImageSizeFromComponents),
     ColumnsToImage(OpColumnsToImage),
     Convert(OpConvert),
+    CountFromInteger(OpCountFromInteger),
     Switcher(OpSwitcher),
     OrbitCamera(OpOrbitCamera),
     AudioInput(OpAudioInput),
@@ -143,6 +145,7 @@ macro_rules! for_each_operation {
             Operation::ElementCount($op) => $body,
             Operation::GatherElements($op) => $body,
             Operation::SortOrder($op) => $body,
+            Operation::ReadBack($op) => $body,
             Operation::IndicesOfTrue($op) => $body,
             Operation::PairRows($op) => $body,
             Operation::ForEachRow($op) => $body,
@@ -162,6 +165,7 @@ macro_rules! for_each_operation {
             Operation::ImageSizeFromComponents($op) => $body,
             Operation::ColumnsToImage($op) => $body,
             Operation::Convert($op) => $body,
+            Operation::CountFromInteger($op) => $body,
             Operation::Switcher($op) => $body,
             Operation::OrbitCamera($op) => $body,
             Operation::AudioInput($op) => $body,
@@ -185,6 +189,7 @@ impl Operation {
             Operation::ParseCsv(op) => RunsAs::Job(op),
             Operation::ReadTable(op) => RunsAs::Job(op),
             Operation::SortOrder(op) => RunsAs::Job(op),
+            Operation::ReadBack(op) => RunsAs::Job(op),
             Operation::RenderPass(op) => RunsAs::Inline(&**op),
             Operation::ComputePass(op) => RunsAs::Inline(&**op),
             Operation::StateRead(op) => RunsAs::Inline(op),
@@ -232,6 +237,7 @@ impl Operation {
             Operation::PairRows(op) => RunsAs::Inline(op),
             Operation::ForEachRow(op) => RunsAs::Inline(op),
             Operation::Convert(op) => RunsAs::Inline(op),
+            Operation::CountFromInteger(op) => RunsAs::Inline(op),
             Operation::Switcher(op) => RunsAs::Inline(op),
             Operation::OrbitCamera(op) => RunsAs::Inline(op),
             Operation::AudioInput(op) => RunsAs::Inline(op),
@@ -277,6 +283,7 @@ impl Operation {
         match self {
             Operation::RenderPass(_)
             | Operation::ComputePass(_)
+            | Operation::ReadBack(_)
             | Operation::ShaderModule(_)
             | Operation::BindGroupLayout(_)
             | Operation::Sampler(_)
@@ -333,6 +340,7 @@ impl Operation {
             | Operation::SplitImageSize(_)
             | Operation::ImageSizeFromComponents(_)
             | Operation::Convert(_)
+            | Operation::CountFromInteger(_)
             | Operation::Switcher(_)
             | Operation::OrbitCamera(_)
             | Operation::AudioInput(_)

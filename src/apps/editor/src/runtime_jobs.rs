@@ -123,7 +123,7 @@ impl Task for RunJob {
 
     async fn run(self, _task: TaskContext) -> Result<()> {
         let Self { job, completer, .. } = self;
-        completer.complete((job.run)());
+        completer.complete(job.work.run().await);
         Ok(())
     }
 }

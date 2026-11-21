@@ -40,6 +40,19 @@ pub enum BindingResource {
         buffer: InputPin<DtyAnyBuffer>,
         element: Encoding,
         access: BindingAccess,
+        /// Where the count of a written buffer's elements is: a `Count`
+        /// binding of the same pass the shader appends through, which
+        /// makes the written buffer's length that count, its capacity the
+        /// buffer's. `None` keeps the buffer's length.
+        counted_by: Option<BindingLocation>,
+    },
+    /// A count, bound as a `u32` (`var<storage, read> count: u32`), or
+    /// written as an atomic a shader appends through
+    /// (`var<storage, read_write> count: atomic<u32>`), its next version an
+    /// output of the pass, counted on the GPU.
+    Count {
+        count: InputPin<DtyCount>,
+        access: BindingAccess,
     },
 }
 
@@ -88,7 +101,8 @@ impl Binding {
             | BindingResource::DepthTexture(_)
             | BindingResource::Sampler(_) => BindingAccess::Read,
             BindingResource::StorageTexture { access, .. }
-            | BindingResource::StorageBuffer { access, .. } => *access,
+            | BindingResource::StorageBuffer { access, .. }
+            | BindingResource::Count { access, .. } => *access,
         }
     }
 
@@ -101,6 +115,7 @@ impl Binding {
             BindingResource::Sampler(_) => "sampler",
             BindingResource::StorageTexture { .. } => "storage texture",
             BindingResource::StorageBuffer { .. } => "storage buffer",
+            BindingResource::Count { .. } => "count",
         };
         let verb = match self.access() {
             BindingAccess::Read => "binding",
@@ -142,6 +157,7 @@ impl Binding {
                 buffer,
                 element,
                 access: BindingAccess::Read,
+                ..
             } => {
                 let (buffer, size_in_bytes) = ctx
                     .resolve(buffer)?
@@ -152,11 +168,26 @@ impl Binding {
                     size_in_bytes,
                 }
             }
+            BindingResource::Count {
+                count,
+                access: BindingAccess::Read,
+            } => {
+                let count = ctx.resolve(count)?;
+                let buffer = count.to_gpu_buffer(&mut ctx.frame_context())?;
+                BoundResource::StorageBuffer {
+                    buffer,
+                    size_in_bytes: size_of::<u32>() as u64,
+                }
+            }
             BindingResource::StorageTexture {
                 access: BindingAccess::Write(_),
                 ..
             }
             | BindingResource::StorageBuffer {
+                access: BindingAccess::Write(_),
+                ..
+            }
+            | BindingResource::Count {
                 access: BindingAccess::Write(_),
                 ..
             } => {

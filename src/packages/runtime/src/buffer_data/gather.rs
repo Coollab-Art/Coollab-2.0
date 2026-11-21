@@ -4,7 +4,7 @@
 //! of its own.
 
 use super::storage_pass::StoragePass;
-use super::{BufferContent, BufferData, TextColumn, elements_at, storage_buffer_spec};
+use super::{BufferContent, BufferData, Length, TextColumn, elements_at, storage_buffer_spec};
 use crate::prelude::*;
 use slots::IntWidth;
 
@@ -21,7 +21,9 @@ impl BufferData {
         ctx: &mut FrameContext<'_>,
     ) -> Result<BufferData> {
         let picked = indices.elements::<i64>()?;
-        let len = self.len();
+        // An index past a GPU count but within the capacity gathers what the
+        // storage holds there, never past its end.
+        let len = self.capacity();
         let positions = picked.iter().map(|&index| {
             usize::try_from(index)
                 .ok()
@@ -61,7 +63,7 @@ impl BufferData {
                 BufferContent::Gpu {
                     buffer: gathered,
                     size_in_bytes: gathered_size,
-                    len: picked.len(),
+                    length: Length::Known(picked.len()),
                 }
             }
         };
@@ -173,7 +175,9 @@ mod tests {
                 numbers
                     .gathered(Key::of(&4u8), &indices(&[]), ctx)
                     .unwrap()
-                    .is_empty()
+                    .known_len()
+                    .unwrap()
+                    == 0
             );
         });
     }

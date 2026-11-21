@@ -2,6 +2,7 @@
 //! here rather than as a wgpu validation error when the pass runs.
 
 use super::*;
+use crate::ir::StorageContent;
 use crate::pin::connects;
 use crate::shader_interface::data_type_of_binding;
 use runtime::operations::wgpu;
@@ -196,7 +197,7 @@ fn binding_resource(
     }
     // A depth texture takes a `Depth` producer and any other texture an
     // image of any kind: see `127-Depth Texture Type.md`.
-    let declared_data_type = data_type_of_binding(ty, slot.buffer_element.as_ref())?;
+    let declared_data_type = data_type_of_binding(ty, slot.storage)?;
     if !connects(&data_type, &declared_data_type) {
         return Err(internal_error!(
             "kind mismatch: the layout wants {ty:?}, fed by a {declared_data_type:?} producer, got a {data_type:?} producer"
@@ -220,12 +221,20 @@ fn binding_resource(
             }
             // The kind is checked above; a column of it in any encoding the
             // runtime binds converted to `element` (`BufferData::to_gpu_buffer`).
-            BindingResource::StorageBuffer {
-                buffer: InputPin::new(from),
-                element: slot
-                    .buffer_element
-                    .internal_context("a storage buffer binding declares no element")?,
-                access,
+            match slot
+                .storage
+                .internal_context("a storage buffer binding declares no content")?
+            {
+                StorageContent::Elements(element) => BindingResource::StorageBuffer {
+                    buffer: InputPin::new(from),
+                    element,
+                    access,
+                    counted_by: slot.counted_by,
+                },
+                StorageContent::Count => BindingResource::Count {
+                    count: InputPin::new(from),
+                    access,
+                },
             }
         }
         wgpu::BindingType::Texture {

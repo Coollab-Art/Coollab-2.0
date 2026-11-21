@@ -1,4 +1,5 @@
 pub use crate::buffer_data::*;
+pub use crate::count_data::CountData;
 pub use crate::gpu::cache_store::{
     BufferSpec, CacheStore, PooledBuffer, PooledTexture, Retention, TextureSpec, padded_buffer_size,
 };

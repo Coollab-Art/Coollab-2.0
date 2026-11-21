@@ -15,8 +15,32 @@ pub struct BindingSlot {
     pub access: BindingAccess,
     pub resource: InputPin<TypedAtConstruction>,
     pub sampling: TextureSampling,
-    /// What a storage buffer's array holds; `None` for any other binding.
-    pub buffer_element: Option<Encoding>,
+    /// What a storage binding holds; `None` for any other binding.
+    pub storage: Option<StorageContent>,
+    /// Where the count of a written buffer's elements is written: a written
+    /// `Count` binding of the same pass, the shader appending through it
+    /// (`DtnAllInOneComputePass::count_written_by`). `None` keeps the
+    /// buffer's length.
+    pub counted_by: Option<BindingLocation>,
+}
+
+/// What a storage binding holds, as its shader declares it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageContent {
+    /// An array of these elements: a column.
+    Elements(Encoding),
+    /// A `u32`, or an `atomic<u32>` a shader appends through: a count.
+    Count,
+}
+
+impl StorageContent {
+    /// What a storage buffer's array holds; `None` for a count.
+    pub fn element(self) -> Option<Encoding> {
+        match self {
+            StorageContent::Elements(element) => Some(element),
+            StorageContent::Count => None,
+        }
+    }
 }
 
 /// How a pass's shader reads a binding's levels: what decides whether the
@@ -60,7 +84,7 @@ pub(crate) fn binding_slot(
     location: BindingLocation,
     access: BindingAccess,
     sampling: TextureSampling,
-    buffer_element: Option<Encoding>,
+    storage: Option<StorageContent>,
     producer: impl IntoOutputPin,
 ) -> BindingSlot {
     let name = name.into();
@@ -70,6 +94,7 @@ pub(crate) fn binding_slot(
         location,
         access,
         sampling,
-        buffer_element,
+        storage,
+        counted_by: None,
     }
 }

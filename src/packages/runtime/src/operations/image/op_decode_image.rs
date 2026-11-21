@@ -1,4 +1,4 @@
-use crate::jobs::{Job, JobLane, Placeholder};
+use crate::jobs::{Job, JobLane, JobSuccession, JobWork, Placeholder};
 use crate::prelude::*;
 use slots::{CoordinateSpace, DirectionStorage, Shape, SimpleType};
 
@@ -152,8 +152,14 @@ impl ExecuteJob for OpDecodeImage {
         Ok(Job {
             name: ctx.op_label()?.to_owned(),
             lane: JobLane::Cpu,
-            run: Box::new(move || Ok(vec![Data::Image(decode(&bytes, pixels, key)?)])),
+            work: JobWork::Compute(Box::new(move || {
+                Ok(vec![Data::Image(decode(&bytes, pixels, key)?)])
+            })),
         })
+    }
+
+    fn succession(&self) -> JobSuccession {
+        JobSuccession::StartAtOnce
     }
 }
 

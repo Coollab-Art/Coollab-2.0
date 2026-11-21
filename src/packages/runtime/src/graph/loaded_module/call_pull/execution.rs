@@ -35,6 +35,14 @@ impl CallPull<'_> {
                 Ok(())
             }
             OpStatus::Failed(error) => Err(error.clone().context(failure_context(operation))),
+            // Kept, and published, as a job's outputs are: what stands in for
+            // it from here, a root's what its call shows.
+            OpStatus::Previous(_) if self.ops[op.0].stands_in_with_a_done_job => {
+                if let Some(outputs) = self.ops[op.0].found.clone() {
+                    self.keep_and_publish(op, Arc::unwrap_or_clone(outputs), state.read(), shared);
+                }
+                Ok(())
+            }
             OpStatus::Unkeyed | OpStatus::Previous(_) | OpStatus::Pending => Ok(()),
         }
     }
@@ -204,6 +212,9 @@ impl CallPull<'_> {
             job_op.job(ctx).with_context(|| failure_context(operation))
         })?;
         shared.jobs.start(key, OperationKind::from(operation), job);
+        if self.memory.last_started_jobs[op.0] != Some(key) {
+            Arc::make_mut(&mut self.memory).last_started_jobs[op.0] = Some(key);
+        }
         Ok(())
     }
 

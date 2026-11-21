@@ -2,11 +2,12 @@ use super::{TABLE, member_of};
 use crate::data_graph::{DataNode, TypedDataNode};
 use crate::ir::{DtnElementCount, IrGraph};
 use crate::pin::{InputPin, OutputPin, OutputPinSpec, TypedAtConstruction};
-use runtime::operations::prelude::{DataType, DtyInteger};
+use runtime::operations::prelude::{DataType, DtyCount};
 use slots::Table;
 use utils::{OptionExt, Result, user_error};
 
-/// How many rows a Table has: the element count of its first column (`DtnElementCount`).
+/// How many rows a Table has: the element count of its first column (`DtnElementCount`), a count
+/// only known on the GPU for a Table the GPU counted.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnRowCount {
@@ -34,12 +35,12 @@ impl DtnRowCount {
 
     // Feeds `DataNode::output_pin_specs`, which `#[derive(DataNode)]` generates.
     pub(crate) fn output_pin_specs_impl(&self) -> Vec<OutputPinSpec> {
-        vec![OutputPinSpec::new("count", DataType::INTEGER)]
+        vec![OutputPinSpec::new("count", DataType::COUNT)]
     }
 }
 
 impl TypedDataNode for DtnRowCount {
-    type Outputs = Result<OutputPin<DtyInteger>>;
+    type Outputs = Result<OutputPin<DtyCount>>;
     fn expand_into(self, graph: &mut IrGraph) -> Self::Outputs {
         let table = self.table.require_producer()?;
         let first = (self.table_type.columns().next())

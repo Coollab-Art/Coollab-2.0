@@ -1,11 +1,14 @@
 //! Slow work an op hands off: reading a file, decoding an image, parsing a
-//! font. An op that waits returns a [`Job`] - a pure function of its inputs,
-//! run off the pull - instead of its outputs, and the runtime runs it
+//! font, awaiting a GPU readback. An op that waits returns a [`Job`] - a
+//! pure function of its inputs, run off the pull - instead of its outputs,
+//! and the runtime runs it
 //! through the [`Spawn`] its app gave it: the editor's runs it as a task, the
 //! [`InlineSpawn`] at once. Until a job is done, its op is pending: what a
 //! pull does then, and what it gives, is its [`EvaluationMode`]'s - [`Live`]
 //! or [`Await`], a type the caller names. See `228-Async Ops as Jobs.md`.
 
+use crate::buffer_data::BufferData;
+use crate::gpu::readback::PendingReadback;
 use crate::graph::{Data, Key};
 use crate::image_data::ImageData;
 use crate::operations::default_font_system;
@@ -24,13 +27,90 @@ use utils::{Error, ImageSize, Result, internal_error, lock};
 use web_time::Instant;
 
 /// Work an op hands off instead of doing it inside the pull: a pure function
-/// of the op's inputs, which become its outputs. It reads no GPU object and
-/// makes none: what it returns is CPU data.
+/// of the op's inputs, which become its outputs. It makes no GPU object:
+/// what it returns is CPU data.
 pub struct Job {
     /// What the job is, for whoever lists it.
     pub name: String,
     pub lane: JobLane,
-    pub run: Box<dyn FnOnce() -> Result<Vec<Data>> + Send>,
+    pub work: JobWork,
+}
+
+/// What a job does.
+pub enum JobWork {
+    /// Computes the op's outputs.
+    Compute(Box<dyn FnOnce() -> Result<Vec<Data>> + Send>),
+    /// Awaits a readback the op submitted, then decodes it into the op's
+    /// outputs: a task awaits it without holding a thread.
+    ReadBack(Box<dyn ReadBackJob>),
+}
+
+/// A readback a job awaits: a future of the op's outputs.
+pub trait ReadBackJob: Send {
+    fn poll_outputs(&mut self, context: &mut Context<'_>) -> Poll<Result<Vec<Data>>>;
+
+    /// Blocks until the outputs are here. Native only: a browser cannot wait
+    /// on the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wait(self: Box<Self>) -> Result<Vec<Data>>;
+}
+
+/// A readback of a `T`, which `into_outputs` makes the op's outputs.
+pub(crate) struct ReadBackOutputs<T> {
+    pub(crate) pending: PendingReadback<T>,
+    pub(crate) into_outputs: fn(T) -> Vec<Data>,
+}
+
+impl<T: Unpin + Send> ReadBackJob for ReadBackOutputs<T> {
+    fn poll_outputs(&mut self, context: &mut Context<'_>) -> Poll<Result<Vec<Data>>> {
+        Pin::new(&mut self.pending)
+            .poll(context)
+            .map(|read| read.map(self.into_outputs))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wait(self: Box<Self>) -> Result<Vec<Data>> {
+        Ok((self.into_outputs)(self.pending.wait_and_read()?))
+    }
+}
+
+impl JobWork {
+    /// The outputs, the thread blocked until they are here: what an inline
+    /// spawner does. A readback cannot block in a browser.
+    pub fn run_blocking(self) -> Result<Vec<Data>> {
+        match self {
+            JobWork::Compute(compute) => compute(),
+            #[cfg(not(target_arch = "wasm32"))]
+            JobWork::ReadBack(readback) => readback.wait(),
+            #[cfg(target_arch = "wasm32")]
+            JobWork::ReadBack(_) => {
+                Err(utils::unsupported_in_browser!("waiting on a GPU readback"))
+            }
+        }
+    }
+
+    /// The outputs, a readback awaited.
+    pub async fn run(self) -> Result<Vec<Data>> {
+        match self {
+            JobWork::Compute(compute) => compute(),
+            JobWork::ReadBack(mut readback) => {
+                std::future::poll_fn(|context| readback.poll_outputs(context)).await
+            }
+        }
+    }
+}
+
+/// What a job op does when a pull wants a job of a new key while its last
+/// one still runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobSuccession {
+    /// Starts the new one at once: the running one is cancelled once
+    /// nothing wants it - a file whose path changed.
+    StartAtOnce,
+    /// Waits for the running one, which stands in once done: a readback,
+    /// whose key changes every step, would otherwise be cancelled before
+    /// it is ever done.
+    OneInFlight,
 }
 
 impl std::fmt::Debug for Job {
@@ -77,7 +157,7 @@ impl Spawn for InlineSpawn {
         // Its own scope: the pull starts it outside its op's `execute` scope,
         // and no task's scope times it here.
         let _scope = tracing::info_span!("job", kind = <&'static str>::from(kind)).entered();
-        completer.complete((job.run)());
+        completer.complete(job.work.run_blocking());
         handle
     }
 
@@ -264,6 +344,12 @@ pub enum Placeholder {
     /// colour: what a decoder of normal maps shows meanwhile.
     BlankImage(Encoding),
     DefaultFont,
+    /// An empty buffer stored in an encoding: what a readback shows before
+    /// its first is done.
+    EmptyBuffer(Encoding),
+    /// The integer 0: what the readback of a count shows before its first is
+    /// done.
+    ZeroInteger,
 }
 
 impl Placeholder {
@@ -286,7 +372,10 @@ impl Placeholder {
     /// module that may need it is loaded.
     pub(crate) fn build_ahead(self) {
         match self {
-            Placeholder::TransparentImage | Placeholder::BlankImage(_) => {}
+            Placeholder::TransparentImage
+            | Placeholder::BlankImage(_)
+            | Placeholder::EmptyBuffer(_)
+            | Placeholder::ZeroInteger => {}
             Placeholder::DefaultFont => {
                 default_font_system();
             }
@@ -309,6 +398,22 @@ impl Placeholder {
                 ImageSize::ONE_PIXEL,
             ))],
             Placeholder::DefaultFont => vec![Data::FontSystem(default_font_system())],
+            Placeholder::EmptyBuffer(Encoding::Text) => vec![Data::Buffer(BufferData::from_texts(
+                self.key().of_output(0),
+                crate::buffer_data::TextColumnBuilder::new().build(),
+            ))],
+            // No element to be of another size than the encoding's: only an
+            // encoding of no element type, our bug, gives no output, which
+            // the pull reports.
+            Placeholder::EmptyBuffer(encoding) => {
+                BufferData::from_cpu_bytes(self.key().of_output(0), encoding, &[])
+                    .into_iter()
+                    .map(Data::Buffer)
+                    .collect()
+            }
+            Placeholder::ZeroInteger => vec![Data::Value(slots::prelude::Value::Integer(
+                slots::prelude::IntegerValue(0),
+            ))],
         }
     }
 }

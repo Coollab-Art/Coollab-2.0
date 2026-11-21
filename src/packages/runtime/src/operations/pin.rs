@@ -147,6 +147,10 @@ macro_rules! define_pin_data_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyFontSystem;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyTextLayout;
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyGlyphInfoMap;
+        // How many of something there are, known on the CPU or only on the
+        // GPU (`CountData`): what a pass dispatches or draws. An `Integer`
+        // converts into one, never the reverse but through a readback.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct DtyCount;
         // One marker per `Value` kind.
         pastey::paste! {
             $( #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)] pub struct [<Dty $variant>]; )*
@@ -186,6 +190,7 @@ macro_rules! define_pin_data_types {
             FontSystem,
             TextLayout,
             GlyphInfoMap,
+            Count,
         }
 
         impl DataType {
@@ -215,6 +220,7 @@ macro_rules! define_pin_data_types {
             pub const FONT_SYSTEM: DataType = DataType::plumbing(Plumbing::FontSystem);
             pub const TEXT_LAYOUT: DataType = DataType::plumbing(Plumbing::TextLayout);
             pub const GLYPH_INFO_MAP: DataType = DataType::plumbing(Plumbing::GlyphInfoMap);
+            pub const COUNT: DataType = DataType::plumbing(Plumbing::Count);
             pastey::paste! {
                 $( pub const [<$variant:snake:upper>]: DataType = value_kind_data_type!($variant); )*
             }
@@ -291,7 +297,7 @@ macro_rules! define_pin_data_types {
             fn data_type() -> DataType;
         }
 
-        impl_static_pin_kind!(ColorImage, RadianceImage, NumberImage, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap);
+        impl_static_pin_kind!(ColorImage, RadianceImage, NumberImage, DepthImage, Bytes, UniformBuffer, Shader, RenderPipeline, ComputePipeline, BindGroupLayout, Sampler, IndexBuffer, VertexBuffer, ColorAttachment, DepthStencilAttachment, FontSystem, TextLayout, GlyphInfoMap, Count);
         $( impl_static_pin_kind!($variant); )*
 
         /// A value-kind marker: what a `DtyBuffer` holds.
@@ -405,6 +411,7 @@ impl_data_pin_type! {
     FontSystem => FontSystem, std::sync::Arc<std::sync::Mutex<cosmic_text::FontSystem>>;
     TextLayout => TextLayout, std::sync::Arc<crate::text_data::TextLayoutData>;
     GlyphInfoMap => GlyphInfoMap, std::sync::Arc<crate::text_data::GlyphInfoMap>;
+    Count => Count, crate::count_data::CountData;
 }
 
 /// `PinKind` without `WithDataType`: a pin reads an image of any kind, but

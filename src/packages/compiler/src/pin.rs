@@ -20,7 +20,8 @@
 use crate::data_graph::DataNode;
 use derivative::Derivative;
 use runtime::operations::prelude::{
-    DataType, DtyAnyImage, DtyColorImage, DtyNumberImage, DtyRadianceImage, PinKind, WithDataType,
+    DataType, DtyAnyImage, DtyColorImage, DtyCount, DtyInteger, DtyNumberImage, DtyRadianceImage,
+    PinKind, WithDataType,
 };
 use slots::prelude::Value;
 use slots::{
@@ -208,6 +209,15 @@ macro_rules! connect_image_of_a_kind_into_any {
 }
 connect_image_of_a_kind_into_any!(DtyColorImage, DtyRadianceImage, DtyNumberImage);
 
+/// An integer into a count: infallible, converted by `insert_conversions`
+/// (`is_integer_into_count`).
+impl ConnectInto<DtyCount> for OutputPin<DtyInteger> {
+    type Output = ();
+    fn connect_into(self, pin: &mut InputPin<DtyCount>) {
+        pin.from = Some(self.address);
+    }
+}
+
 /// Runtime-typed producer into a static pin: checked at connect time.
 impl<K: StaticPinKind> ConnectInto<K> for OutputPin<TypedAtConstruction> {
     type Output = Result<()>;
@@ -260,14 +270,23 @@ fn connect_checked<K: PinKind>(
 /// `expected`: one that plugs in as it is (`DataType::plugs_into`: an image
 /// of any kind but depth into a pin reading any), a single value of a
 /// subtype, which `insert_conversions` converts (`is_subtype_conversion`),
-/// or an image of `Radiance` into one reading a `Color`
-/// (`is_radiance_image_into_color_image`). The compiler's
+/// an image of `Radiance` into one reading a `Color`
+/// (`is_radiance_image_into_color_image`), or an integer into a count
+/// (`is_integer_into_count`). The compiler's
 /// half of `slots::plug`: what it connects without a conversion DataNode
 /// spelled out, an `Offer::is_implicit` choice.
 pub fn connects(produced: &DataType, expected: &DataType) -> bool {
     produced.plugs_into(expected)
         || is_subtype_conversion(produced, expected)
         || is_radiance_image_into_color_image(produced, expected)
+        || is_integer_into_count(produced, expected)
+}
+
+/// Whether `produced` is an integer going into a count, which
+/// `insert_conversions` converts (`DtnCountFromInteger`): a count known on
+/// the CPU.
+pub(crate) fn is_integer_into_count(produced: &DataType, expected: &DataType) -> bool {
+    *produced == DataType::INTEGER && *expected == DataType::COUNT
 }
 
 /// Whether `produced` is an image of `Radiance` going into a pin reading

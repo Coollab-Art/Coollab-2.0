@@ -84,6 +84,7 @@ pub enum IrNode {
     ReadTable(Box<DtnReadTable>),
     KeepFirstElements(DtnKeepFirstElements),
     ElementCount(DtnElementCount),
+    ReadBack(DtnReadBack),
     GatherElements(DtnGatherElements),
     // Boxed: it holds the Table it sorts, any number of columns.
     SortOrder(Box<DtnSortOrder>),
@@ -111,6 +112,7 @@ pub enum IrNode {
     ImageSizeFromComponents(DtnImageSizeFromComponents),
     ColumnsToImage(DtnColumnsToImage),
     Convert(ConvertNode),
+    CountFromInteger(DtnCountFromInteger),
     // Boxed: the pins plus the held scenes and transition make it the largest
     // variant by far.
     Switcher(Box<DtnSwitcher>),
@@ -176,6 +178,7 @@ macro_rules! with_node {
             IrNode::ReadTable($node) => $body,
             IrNode::KeepFirstElements($node) => $body,
             IrNode::ElementCount($node) => $body,
+            IrNode::ReadBack($node) => $body,
             IrNode::GatherElements($node) => $body,
             IrNode::SortOrder($node) => $body,
             IrNode::IndicesOfTrue($node) => $body,
@@ -197,6 +200,7 @@ macro_rules! with_node {
             IrNode::ImageSizeFromComponents($node) => $body,
             IrNode::ColumnsToImage($node) => $body,
             IrNode::Convert($node) => $body,
+            IrNode::CountFromInteger($node) => $body,
             IrNode::Switcher($node) => $body,
             IrNode::OrbitCamera($node) => $body,
             IrNode::AudioInput($node) => $body,
@@ -264,6 +268,7 @@ impl IrNode {
             | IrNode::ReadTable(_)
             | IrNode::KeepFirstElements(_)
             | IrNode::ElementCount(_)
+            | IrNode::ReadBack(_)
             | IrNode::GatherElements(_)
             | IrNode::SortOrder(_)
             | IrNode::IndicesOfTrue(_)
@@ -284,6 +289,7 @@ impl IrNode {
             | IrNode::ImageSizeFromComponents(_)
             | IrNode::ColumnsToImage(_)
             | IrNode::Convert(_)
+            | IrNode::CountFromInteger(_)
             | IrNode::OrbitCamera(_)
             | IrNode::AudioInput(_)
             | IrNode::Fft(_)

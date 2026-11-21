@@ -10,7 +10,7 @@ pub use crate::operations::gpu::{
     BindGroupLayoutDesc, Binding, BindingAccess, BindingLocation, BindingResource, DtyMipmapMode,
     DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
     OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpIndexBuffer,
-    OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
+    OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
     OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, SamplerAddressMode,
     SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };
@@ -42,8 +42,9 @@ pub use crate::operations::text::{
 };
 pub use crate::operations::typed_value::TypedValue;
 pub use crate::operations::value::{
-    Comparison, OpCompareNumbers, OpConvert, OpImageSizeFromComponents, OpMathExpression,
-    OpOrbitCamera, OpSplitImageSize, implicit_kind_step, is_convertible, verify_kind_step,
+    Comparison, OpCompareNumbers, OpConvert, OpCountFromInteger, OpImageSizeFromComponents,
+    OpMathExpression, OpOrbitCamera, OpSplitImageSize, implicit_kind_step, is_convertible,
+    verify_kind_step,
 };
 pub use runtime_derive::{EnumDataType, InputPins};
 pub use std::path::PathBuf;
