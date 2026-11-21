@@ -26,10 +26,7 @@ pub(super) struct LoadedFunction {
     pub(super) constant_keys: Vec<Key>,
     /// What it computes, by content: never a label (`content_key`).
     pub(super) content_key: Key,
-    /// The identity of each of its states' seeds: the content of its seed,
-    /// and of the seeds of the states seeded together with it
-    /// (`StateDeclaration::seeded_together_with`).
-    pub(crate) seed_identities: BTreeMap<StateId, Key>,
+    pub(crate) seed_identities: SeedIdentities,
     pub(super) analysis: FunctionAnalysis,
     /// What the function reads from outside its arguments - stored values, the
     /// render size, files - its callees' included.
@@ -303,7 +300,7 @@ impl LoadedFunction {
             .iter()
             .map(Operation::kind_and_configuration_key)
             .collect();
-        let constant_keys = function.constants.iter().map(Key::of).collect();
+        let constant_keys: Vec<Key> = function.constants.iter().map(Key::of).collect();
         // The functions each op calls.
         let callees = function
             .operations
@@ -313,7 +310,13 @@ impl LoadedFunction {
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
-        let content_key = content_key(&function, &kind_and_configuration_keys, &callees, &callee)?;
+        let content_key = content_key(
+            &function,
+            &kind_and_configuration_keys,
+            &constant_keys,
+            &callees,
+            &callee,
+        )?;
         let seed_identities = seed_identities(&function, &callee)?;
         let (analysis, op_leaves, pins_read_while_deciding) =
             FunctionAnalysis::new(&function, &callees);
@@ -369,10 +372,13 @@ impl LoadedFunction {
 /// constants, parameters, stored reads by key, outputs and states, their
 /// seeds by content. Never a label, which a function's id holds: two
 /// functions differing only in their labels have one content key, so a
-/// relabel seeds no state again (`275-State Seeds.md`).
+/// relabel seeds no state again (`275-State Seeds.md`). A parameter's name
+/// is no label: an entry function's parameter reads the root's input it
+/// names.
 fn content_key<'a>(
     function: &Function,
     kind_and_configuration_keys: &[Key],
+    constant_keys: &[Key],
     callees: &[Vec<&LoadedFunction>],
     callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
 ) -> Result<Key> {
@@ -401,7 +407,7 @@ fn content_key<'a>(
         .collect::<Result<Vec<_>>>()?;
     Ok(Key::of(&(
         operations,
-        &function.constants,
+        constant_keys,
         &function.parameters,
         stored_reads,
         &function.outputs,
@@ -413,7 +419,7 @@ fn content_key<'a>(
 fn seed_identities<'a>(
     function: &Function,
     callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
-) -> Result<BTreeMap<StateId, Key>> {
+) -> Result<SeedIdentities> {
     let seed_content =
         |id: &StateId| -> Result<Key> { Ok(callee(function.state(*id)?.seed)?.content_key) };
     (function.states.iter())
@@ -428,7 +434,8 @@ fn seed_identities<'a>(
                 .collect::<Result<Vec<Key>>>()?;
             Ok((*id, Key::of(&contents)))
         })
-        .collect()
+        .collect::<Result<BTreeMap<_, _>>>()
+        .map(SeedIdentities)
 }
 
 // What the functions each op calls read from outside their arguments.

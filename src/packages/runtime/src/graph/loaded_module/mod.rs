@@ -62,7 +62,7 @@ pub struct CallScope<'a> {
     /// The function the call runs: what declares its states.
     pub(crate) function: &'a Function,
     /// The identity of each of its states' seeds (`seed_stamp`).
-    pub(crate) seed_identities: &'a BTreeMap<StateId, Key>,
+    pub(crate) seed_identities: &'a SeedIdentities,
     pub(crate) state: StateAccess<'a>,
     pub(crate) path: CallPath,
     pub(crate) op: OpIndex,

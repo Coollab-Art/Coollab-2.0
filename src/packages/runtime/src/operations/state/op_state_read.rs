@@ -36,12 +36,12 @@ impl OpStateRead {
             step: ctx.steps_of_call(),
             steps_ago,
             depth: ctx.state_declaration(self.id)?.history_depth,
-            seeded_with: seed_stamp(ctx.seed_identity(self.id)?, &self.seed_arguments, |from| {
+            seed_stamp: seed_stamp(ctx.seed_identity(self.id)?, &self.seed_arguments, |from| {
                 ctx.input_key(from)
             })?,
             half: ctx.half,
         };
-        ctx.note_state_run(run_seen(ctx.state_history(self.id), sample.seeded_with));
+        ctx.note_state_run(run_seen(ctx.state_history(self.id), sample.seed_stamp));
         // Taken out of the history when the state's write is the only one to
         // read it, so the update feeding the write holds it alone.
         let sampled = match ctx.lends_its_entry && sample.half == FunctionHalf::Step {

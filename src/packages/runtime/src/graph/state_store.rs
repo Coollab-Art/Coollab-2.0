@@ -1,20 +1,19 @@
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::num::NonZeroUsize;
 use std::sync::LazyLock;
 
-/// One value a state was given, the step that wrote it, and the key of its
-/// seed's arguments it was written under.
+/// One value a state was given, the step that wrote it, and the seed stamp
+/// it was written under.
 #[derive(Debug, Clone)]
 pub struct StateEntry {
     pub step: u64,
     /// Keyed, so a read of it is keyed by what it holds, whatever its type.
     pub value: KeyedData,
-    /// The key of the seed's arguments when it was written
-    /// (`seed_arguments_key`): a read whose seed's arguments key otherwise
-    /// sees neither it nor anything older.
-    pub seeded_with: Key,
+    /// Its seed's identity and arguments when it was written (`seed_stamp`):
+    /// a read stamped otherwise sees neither it nor anything older.
+    pub seed_stamp: Key,
 }
 
 /// A bounded, sparse history of one state's values, in ascending step order:
@@ -27,9 +26,9 @@ pub struct StateHistory {
     lent: Lent,
     /// The run its newest entries were written in (`run_seen`).
     run: Key,
-    /// The seed's arguments of that run, `None` before its first write:
-    /// kept apart from the entries, which a lent one leaves.
-    seeded_with: Option<Key>,
+    /// The seed stamp of that run, `None` before its first write: kept apart
+    /// from the entries, which a lent one leaves.
+    seed_stamp: Option<Key>,
 }
 
 impl Default for StateHistory {
@@ -38,7 +37,7 @@ impl Default for StateHistory {
             entries: Vec::new(),
             lent: Lent::Nothing,
             run: *RUN_BEFORE_ANY,
-            seeded_with: None,
+            seed_stamp: None,
         }
     }
 }
@@ -46,16 +45,16 @@ impl Default for StateHistory {
 /// The run of a state never written.
 static RUN_BEFORE_ANY: LazyLock<Key> = LazyLock::new(|| Key::of(&"a state never written"));
 
-/// The run of its state a read with `seeded_with` sees in `history`: the one
-/// its newest entries were written in, under these arguments, or else the
-/// one the state's next write starts - seeding it again, or for the first
-/// time since it was forgotten. Never one an earlier run had, though the
-/// arguments go back to its own. What the outputs derived from the state
+/// The run of its state a read stamped `seed_stamp` sees in `history`: the
+/// one its newest entries were written in, under this stamp, or else the one
+/// the state's next write starts - seeding it again, or for the first time
+/// since it was forgotten. Never one an earlier run had, though the stamp
+/// goes back to its own. What the outputs derived from the state
 /// carry as their lineage (`Lineage`).
-pub(crate) fn run_seen(history: Option<&StateHistory>, seeded_with: Key) -> Key {
+pub(crate) fn run_seen(history: Option<&StateHistory>, seed_stamp: Key) -> Key {
     match history {
-        Some(history) => history.run_seen(seeded_with),
-        None => StateHistory::default().run_seen(seeded_with),
+        Some(history) => history.run_seen(seed_stamp),
+        None => StateHistory::default().run_seen(seed_stamp),
     }
 }
 
@@ -113,8 +112,8 @@ pub(crate) struct StateSample {
     pub step: u64,
     pub steps_ago: i64,
     pub depth: NonZeroUsize,
-    /// The key of the seed's arguments now (`seed_arguments_key`).
-    pub seeded_with: Key,
+    /// The seed's identity and arguments now (`seed_stamp`).
+    pub seed_stamp: Key,
     pub half: FunctionHalf,
 }
 
@@ -145,7 +144,7 @@ pub(crate) fn sample_state(
     }
     history
         .zip(sample.step.checked_sub(ago))
-        .and_then(|(history, target)| history.sample(target, sample.seeded_with))
+        .and_then(|(history, target)| history.sample(target, sample.seed_stamp))
         .ok_or(StateMiss::NotWrittenYet)
 }
 
@@ -184,7 +183,7 @@ pub(crate) fn seed_arguments_key(
 }
 
 /// What a state's write stamps its entry with, and what its reads compare it
-/// to: the identity of its seed (`LoadedFunction::seed_identities`), so an
+/// to: the identity of its seed (`SeedIdentities`), so an
 /// edit of what seeds it seeds it again, and the `seed_arguments_key` of
 /// the `seed_arguments` pins of the read or the write, each keyed by
 /// `input_key`. One expression for both, so they agree.
@@ -197,13 +196,27 @@ pub(crate) fn seed_stamp(
     Ok(Key::of(&(seed_identity, arguments)))
 }
 
+/// The identity of each of a function's states' seeds: the content of its
+/// seed, and of the seeds of the states seeded together with it
+/// (`StateDeclaration::seeded_together_with`) - what `seed_stamp` takes.
+#[derive(Debug)]
+pub(crate) struct SeedIdentities(pub BTreeMap<StateId, Key>);
+
+impl SeedIdentities {
+    /// The identity of the seed of the state `id`.
+    pub(crate) fn of(&self, id: StateId) -> Result<Key> {
+        (self.0.get(&id).copied())
+            .with_internal_context(|| format!("the function declares no state {id:?}"))
+    }
+}
+
 impl StateHistory {
     /// Append `entry`, then evict entries too old to ever answer a
     /// `steps_ago <= history_depth` lookup.
     fn write(&mut self, history_depth: NonZeroUsize, entry: StateEntry) {
         let step = entry.step;
-        self.run = self.run_seen(entry.seeded_with);
-        self.seeded_with = Some(entry.seeded_with);
+        self.run = self.run_seen(entry.seed_stamp);
+        self.seed_stamp = Some(entry.seed_stamp);
         self.lent = Lent::Nothing;
         self.entries.push(entry);
         self.trim_to_depth(history_depth, step);
@@ -228,22 +241,22 @@ impl StateHistory {
     }
 
     /// The newest entry at or before `target`, an absolute step, among those
-    /// written since the last one `seeded_with` other arguments. `None` when
+    /// written since the last one stamped otherwise than `seed_stamp`. `None` when
     /// nothing was written that far back since, or `target` predates
     /// everything still kept.
-    fn sample(&self, target: u64, seeded_with: Key) -> Option<&StateEntry> {
+    fn sample(&self, target: u64, seed_stamp: Key) -> Option<&StateEntry> {
         self.entries
             .iter()
             .rev()
-            .take_while(|entry| entry.seeded_with == seeded_with)
+            .take_while(|entry| entry.seed_stamp == seed_stamp)
             .find(|entry| entry.step <= target)
     }
 
     /// `run_seen`.
-    fn run_seen(&self, seeded_with: Key) -> Key {
-        match self.seeded_with {
-            Some(current) if current == seeded_with => self.run,
-            Some(_) | None => Key::of(&(self.run, seeded_with)),
+    fn run_seen(&self, seed_stamp: Key) -> Key {
+        match self.seed_stamp {
+            Some(current) if current == seed_stamp => self.run,
+            Some(_) | None => Key::of(&(self.run, seed_stamp)),
         }
     }
 
@@ -387,7 +400,7 @@ mod tests {
         seeded_entry(step, no_seed_arguments())
     }
 
-    fn seeded_entry(step: u64, seeded_with: Key) -> StateEntry {
+    fn seeded_entry(step: u64, seed_stamp: Key) -> StateEntry {
         StateEntry {
             step,
             // Any data is enough: these tests never touch the GPU.
@@ -395,7 +408,7 @@ mod tests {
                 key: Key::of(&step),
                 data: Data::Value(Value::Integer(IntegerValue(0))),
             },
-            seeded_with,
+            seed_stamp,
         }
     }
 
@@ -410,7 +423,7 @@ mod tests {
             step,
             steps_ago,
             depth,
-            seeded_with: no_seed_arguments(),
+            seed_stamp: no_seed_arguments(),
             half,
         }
     }
@@ -592,11 +605,11 @@ mod tests {
         store.write(&CallPath::entry(), id, deep, seeded_entry(1, first));
         store.write(&CallPath::entry(), id, deep, seeded_entry(2, first));
         let history = store.history(&CallPath::entry(), id);
-        let read_with = |seeded_with, steps_ago| StateSample {
+        let read_with = |seed_stamp, steps_ago| StateSample {
             step: 3,
             steps_ago,
             depth: deep,
-            seeded_with,
+            seed_stamp,
             half: FunctionHalf::Step,
         };
         assert_eq!(sample_state(history, read_with(first, 1)).unwrap().step, 2);
@@ -631,7 +644,7 @@ mod tests {
         let (path, id) = (CallPath::entry(), StateId(0));
         let mut store = StateStore::default();
         let seen =
-            |store: &StateStore, seeded_with| run_seen(store.history(&path, id), seeded_with);
+            |store: &StateStore, seed_stamp| run_seen(store.history(&path, id), seed_stamp);
         let seeding = seen(&store, first);
         store.write(&path, id, depth(1), seeded_entry(1, first));
         assert_eq!(seen(&store, first), seeding);
