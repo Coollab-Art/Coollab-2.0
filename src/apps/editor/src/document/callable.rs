@@ -567,7 +567,7 @@ mod tests {
             Edit::AddScene {
                 id,
                 name: name.to_owned(),
-                kind: NewScene::Graph,
+                spec: AuthoredSceneSpec::Graph,
             }
             .apply(document)
             .unwrap();

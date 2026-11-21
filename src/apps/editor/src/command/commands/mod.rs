@@ -35,7 +35,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, NewScene, NewVersion, NodeId, PortableAsset,
+    AssetFile, AssetId, AssetPlan, Edit, AuthoredSceneSpec, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::particles::Dimension;
@@ -66,10 +66,11 @@ pub fn palette_commands() -> Vec<Box<dyn Command>> {
         Box::new(process::Quit),
         Box::new(project::New),
         Box::new(scene::Add {
-            kind: NewScene::Graph,
+            spec: AuthoredSceneSpec::Graph,
         }),
+        // TODO(Particles) a 3D particle scene, once a 3D renderer draws one.
         Box::new(scene::Add {
-            kind: NewScene::Particles {
+            spec: AuthoredSceneSpec::Particles {
                 dimension: Dimension::Two,
             },
         }),

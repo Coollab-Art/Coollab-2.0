@@ -8,14 +8,16 @@ use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::{Placing, SceneToRun, preview};
 use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{NewScene, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{AuthoredSceneSpec, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::project::PlaceAt;
 use crate::scene_library::LibraryFileChange;
 use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
-use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, built_in_scenes};
+use coollab_formats::ui_graph::MIN_RATE_INPUT;
+use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
+use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 use coollab_scenes::LibraryEntryId;
 use egui_noodle::{InPin, OutPin};
 use egui::{Key, Pos2};
@@ -25,7 +27,7 @@ const SPRAY: &str = "spray.clbparticlerule";
 fn add_particle_scene(editor: &mut TestEditor) -> SceneId {
     editor
         .run_command(scene::Add {
-            kind: NewScene::Particles {
+            spec: AuthoredSceneSpec::Particles {
                 dimension: Dimension::Two,
             },
         })
@@ -259,4 +261,20 @@ fn a_particle_scene_is_not_placed_in_another() {
     });
     assert!(placed.is_err());
     editor.take_error();
+}
+
+/// A particle scene declares its minimum rate by itself: an Input UiNode
+/// added to it is minted another id.
+#[test]
+fn an_input_is_never_minted_the_id_of_the_minimum_rate() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let input = UiNodeKind::Input(InputDeclaration {
+        id: SlotId::new(MIN_RATE_INPUT).unwrap(),
+        label: MIN_RATE_INPUT.to_owned(),
+        slot_type: SlotType::single(TypeKind::Frequency),
+        editing_spec: EditingSpec::default(),
+    });
+    let minted = editor.document().with_slot_id_free_in(particles, input);
+    assert_ne!(minted.slot_id().map(SlotId::as_str), Some(MIN_RATE_INPUT));
 }

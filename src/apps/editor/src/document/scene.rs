@@ -55,23 +55,24 @@ pub enum EntrySource<G = GraphSource> {
     AuthoredTable(AuthoredTable),
 }
 
-/// An authored scene to make: a node graph, or a particle scene of a
-/// dimension.
+/// What sets an authored scene apart, besides its graph: a node graph, or a
+/// particle scene of a dimension. What a scene is made of, and what a
+/// `.coollab-scene` file says it holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum NewScene {
+pub enum AuthoredSceneSpec {
     Graph,
     Particles {
-        #[schemars(with = "String")]
+        #[schemars(with = "crate::command::schema::Dimension")]
         dimension: Dimension,
     },
 }
 
-impl NewScene {
+impl AuthoredSceneSpec {
     pub fn kind(self) -> AuthoredSceneKind {
         match self {
-            NewScene::Graph => AuthoredSceneKind::Graph,
-            NewScene::Particles { .. } => AuthoredSceneKind::Particles,
+            AuthoredSceneSpec::Graph => AuthoredSceneKind::Graph,
+            AuthoredSceneSpec::Particles { .. } => AuthoredSceneKind::Particles,
         }
     }
 }
@@ -163,9 +164,16 @@ impl<G> EntryInProject<G> {
 
     /// Its kind, for an authored scene.
     pub fn authored_kind(&self) -> Option<AuthoredSceneKind> {
+        self.authored_spec().map(AuthoredSceneSpec::kind)
+    }
+
+    /// What sets it apart besides its graph, for an authored scene.
+    pub fn authored_spec(&self) -> Option<AuthoredSceneSpec> {
         match &self.source {
-            EntrySource::Graph(_) => Some(AuthoredSceneKind::Graph),
-            EntrySource::Particles { .. } => Some(AuthoredSceneKind::Particles),
+            EntrySource::Graph(_) => Some(AuthoredSceneSpec::Graph),
+            EntrySource::Particles { dimension, .. } => Some(AuthoredSceneSpec::Particles {
+                dimension: *dimension,
+            }),
             EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => None,
         }
     }

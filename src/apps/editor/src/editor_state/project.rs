@@ -4,7 +4,7 @@
 use super::EditorState;
 use crate::cleanup_prompt::Cleanup;
 use crate::command::History;
-use crate::document::{AssetId, DerivedEntries, Document, Edit, NewScene, new_scene_id};
+use crate::document::{AssetId, DerivedEntries, Document, Edit, AuthoredSceneSpec, new_scene_id};
 use crate::import_prompt::LargeImport;
 use crate::node_graph::NodeGraphState;
 use crate::project::{
@@ -46,7 +46,7 @@ impl EditorState {
             first.push(Edit::AddScene {
                 id: new_scene_id()?,
                 name: "Scene 1".to_owned(),
-                kind: NewScene::Graph,
+                spec: AuthoredSceneSpec::Graph,
             });
         }
         document.apply_unrecorded(first)?;

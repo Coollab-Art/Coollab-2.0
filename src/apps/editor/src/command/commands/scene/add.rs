@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, NewScene, new_scene_id};
+use crate::document::{Edit, AuthoredSceneSpec, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;
@@ -12,7 +12,8 @@ use utils::Result;
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Add {
-    pub kind: NewScene,
+    #[serde(alias = "kind")]
+    pub spec: AuthoredSceneSpec,
 }
 
 impl Command for Add {
@@ -30,7 +31,7 @@ impl Command for Add {
         ctx.apply(Edit::AddScene {
             id,
             name,
-            kind: self.kind,
+            spec: self.spec,
         })?;
         ctx.node_graph.show_scene(id);
         Ok(CommandOutput::Json(serde_json::json!({ "scene": id })).into())
@@ -41,9 +42,9 @@ impl Command for Add {
     }
 
     fn display_name(&self) -> String {
-        match self.kind {
-            NewScene::Graph => "Add a node graph scene".to_owned(),
-            NewScene::Particles { .. } => "Add a particle scene".to_owned(),
+        match self.spec {
+            AuthoredSceneSpec::Graph => "Add a node graph scene".to_owned(),
+            AuthoredSceneSpec::Particles { .. } => "Add a particle scene".to_owned(),
         }
     }
 

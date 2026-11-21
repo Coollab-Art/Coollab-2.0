@@ -1,5 +1,6 @@
 //! JSON Schema stand-ins for the argument types that come from crates which
-//! do not derive `JsonSchema` - `egui`'s geometry and `egui-noodle`'s pins.
+//! do not derive `JsonSchema` - `egui`'s geometry, `egui-noodle`'s pins, a
+//! particle scene's dimension.
 //! Each mirrors the serde representation of the type it stands for exactly,
 //! since the schema is a promise about what `POST /command` accepts.
 
@@ -52,4 +53,14 @@ pub struct NodeMove {
     pub id: NodeId,
     /// Graph space, the node's new top-left corner.
     pub to: Xy,
+}
+
+/// `compiler::particles::Dimension`, which serde writes as `"two"` or
+/// `"three"`.
+#[derive(JsonSchema)]
+#[schemars(rename = "Dimension")]
+#[serde(rename_all = "snake_case")]
+pub enum Dimension {
+    Two,
+    Three,
 }

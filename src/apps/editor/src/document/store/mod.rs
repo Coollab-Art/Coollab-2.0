@@ -49,7 +49,7 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, EntryInProject, EntrySource, Field, NewScene, NodeId, Origin, Person, PinAddress,
+    AssetId, EntryInProject, EntrySource, Field, AuthoredSceneSpec, NodeId, Origin, Person, PinAddress,
     SceneId,
 };
 use compiler::particles::Dimension;
@@ -184,12 +184,12 @@ pub(super) fn insert_scene(
     id: SceneId,
     name: &str,
     order: f64,
-    kind: NewScene,
+    kind: AuthoredSceneSpec,
 ) -> Result<()> {
     let scene = new_scene(doc, id, name)?;
     match kind {
-        NewScene::Graph => scene.insert(KIND, GRAPH),
-        NewScene::Particles { dimension } => {
+        AuthoredSceneSpec::Graph => scene.insert(KIND, GRAPH),
+        AuthoredSceneSpec::Particles { dimension } => {
             let dimension = to_loro(&dimension)?;
             scene
                 .insert(KIND, PARTICLES)
@@ -515,7 +515,7 @@ mod tests {
         old.insert(NAME, "old.fs").unwrap();
         old.insert(KIND, "isf").unwrap();
         old.insert("fragment", "void main() {}").unwrap();
-        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0, NewScene::Graph).unwrap();
+        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0, AuthoredSceneSpec::Graph).unwrap();
 
         assert!(scenes(&doc).is_err());
     }

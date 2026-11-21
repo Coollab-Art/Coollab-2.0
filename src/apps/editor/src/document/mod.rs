@@ -47,6 +47,7 @@ pub use plugging::{ProjectedPlug, WirePlug};
 pub use scene::*;
 pub use scene_file::*;
 
+use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, EntryKind};
 #[cfg(test)]
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -398,13 +399,18 @@ impl Document {
         kind.with_slot_id_not_in(&self.slot_ids_in(scene))
     }
 
-    /// The ids of the inputs and outputs the Input and Output UiNodes of
-    /// the graph scene `scene` declare.
+    /// The ids of the inputs and outputs the authored scene `scene`
+    /// declares: those of its Input and Output UiNodes, and a particle
+    /// scene's minimum rate, which it declares by itself.
     pub fn slot_ids_in(&self, scene: SceneId) -> Vec<SlotId> {
+        let implicit = (self.scene(scene))
+            .filter(|scene| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
+            .and_then(|_| SlotId::new(MIN_RATE_INPUT).ok());
         self.scene_graph(scene)
             .into_iter()
             .flat_map(|graph| graph.nodes())
             .filter_map(|(_, node)| node.payload.kind().slot_id().cloned())
+            .chain(implicit)
             .collect()
     }
 

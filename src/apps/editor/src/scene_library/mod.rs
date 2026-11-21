@@ -169,36 +169,35 @@ fn library_file_events(
     // The libraries a file read by any file of a format changed in, with
     // that format: each walked once, however many such files changed.
     let mut read_in = BTreeSet::new();
+    // What each format's files read, by the extension of the file read.
+    let reads: Vec<(Format, &str, ReadBy)> = Format::iter()
+        .flat_map(|format| (format.reads().into_iter()).map(move |(read, by)| (format, read, by)))
+        .collect();
     for (path, event) in events {
-        if Format::iter().any(|format| format.recognizes(&path)) {
+        if CopySource::<FileOnDisk>::format_of(&path).is_some() {
             library_events.insert(path.clone(), event);
         }
         let Some(extension) = utils::extension_lowercase(&path) else {
             continue;
         };
-        for format in Format::iter() {
-            for (read, read_by) in format.reads() {
-                if read != extension {
-                    continue;
-                }
-                match read_by {
-                    ReadBy::TheFileBeside => {
-                        for reader in format.extensions() {
-                            let reader = path.with_extension(reader);
-                            if reader.is_file() {
-                                library_events
-                                    .entry(reader)
-                                    .or_insert(foldwatch::Event::Changed);
-                            }
+        for &(format, _, read_by) in reads.iter().filter(|(_, read, _)| *read == extension) {
+            match read_by {
+                ReadBy::TheFileBeside => {
+                    for reader in format.extensions() {
+                        let reader = path.with_extension(reader);
+                        if reader.is_file() {
+                            library_events
+                                .entry(reader)
+                                .or_insert(foldwatch::Event::Changed);
                         }
                     }
-                    ReadBy::AnyFileOfItsLibrary => read_in.extend(
-                        roots
-                            .values()
-                            .filter(|root| path.starts_with(root))
-                            .map(|root| (root, format)),
-                    ),
                 }
+                ReadBy::AnyFileOfItsLibrary => read_in.extend(
+                    roots
+                        .values()
+                        .filter(|root| path.starts_with(root))
+                        .map(|root| (root, format)),
+                ),
             }
         }
     }

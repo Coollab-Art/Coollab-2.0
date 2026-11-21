@@ -133,7 +133,6 @@ pub fn entry_id(name: &str) -> LibraryEntryId {
     }
 }
 
-/// The library file `name` holding the ISF `source`, and its warnings.
 /// A spawner throwing particles up, `speed` fast: the library's
 /// `spray.clbparticlerule`.
 pub const SPRAY: &str = r#"
@@ -175,6 +174,7 @@ pub fn rule_entry(name: &str, text: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::of_particle_rule(&entry_id(name), text).unwrap()
 }
 
+/// The library file `name` holding the ISF `source`, and its warnings.
 pub fn isf_entry(name: &str, source: &str) -> (LibraryEntry, Vec<Error>) {
     LibraryEntry::read_isf_beside(std::path::Path::new("nodes"), &entry_id(name), source).unwrap()
 }
@@ -268,7 +268,7 @@ pub fn scene(document: &mut Document) -> SceneId {
     Edit::AddScene {
         id,
         name: "Scene 1".to_owned(),
-        kind: NewScene::Graph,
+        spec: AuthoredSceneSpec::Graph,
     }
     .apply(document)
     .unwrap();

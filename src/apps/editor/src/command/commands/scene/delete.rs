@@ -8,7 +8,8 @@ use serde::Deserialize;
 use utils::Result;
 
 /// Delete a scene and everything in it. Undo brings it back whole. The last
-/// node graph can't be deleted: there would be nowhere to place a node.
+/// node graph or particle scene can't be deleted: there would be nowhere to
+/// place a node.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Delete {
@@ -25,7 +26,7 @@ impl Command for Delete {
         if ctx.document.scene_graph(self.scene).is_some() && ctx.document.authored_scene_count() < 2
         {
             return Availability::Unavailable {
-                reason: "a project keeps at least one node graph".to_owned(),
+                reason: "a project keeps at least one node graph or particle scene".to_owned(),
             };
         }
         super::require_scene(ctx, self.scene)

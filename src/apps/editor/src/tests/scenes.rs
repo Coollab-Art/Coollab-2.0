@@ -4,14 +4,14 @@
 use super::{connect, place, undo, wires};
 use crate::command::commands::scene;
 use crate::command::{CommandCompletion, CommandOutput};
-use crate::document::{NewScene, SceneId};
+use crate::document::{AuthoredSceneSpec, SceneId};
 use crate::test_harness::TestEditor;
 use egui::Pos2;
 
 fn add_scene(editor: &mut TestEditor) -> SceneId {
     let completion = editor
         .run_command(scene::Add {
-            kind: NewScene::Graph,
+            spec: AuthoredSceneSpec::Graph,
         })
         .unwrap();
     let CommandCompletion::Done(CommandOutput::Json(json)) = completion else {

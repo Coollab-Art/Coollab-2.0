@@ -6,7 +6,7 @@
 //! UiNode fresh ids, so the same ones can be added twice.
 
 use super::{
-    Asset, AssetFile, AssetId, Document, EntrySource, NewScene, NodeId, Origin, PinAddress,
+    Asset, AssetFile, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, PinAddress,
     PortableScene, SceneId, UiNodeKind,
 };
 use egui::Pos2;
@@ -17,7 +17,7 @@ use slots::prelude::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use table::AuthoredTable;
-use utils::{OptionExt, Result, user_error};
+use utils::{OptionExt, Result, internal_error, user_error};
 
 pub const SCENE_FILE_EXTENSION: &str = "coollab-scene";
 pub const SCENE_FILE_MIGRATIONS: &[Migration] = &[];
@@ -31,13 +31,13 @@ const CLIPBOARD_MIGRATIONS: &[Migration] = &[];
 pub struct SceneFile {
     pub name: String,
     /// A file written before particle scenes holds a node graph.
-    #[serde(default = "a_node_graph")]
-    pub kind: NewScene,
+    #[serde(default = "a_node_graph", alias = "kind")]
+    pub spec: AuthoredSceneSpec,
     pub nodes: PortableNodes,
 }
 
-fn a_node_graph() -> NewScene {
-    NewScene::Graph
+fn a_node_graph() -> AuthoredSceneSpec {
+    AuthoredSceneSpec::Graph
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -93,21 +93,16 @@ impl SceneFile {
         let projected = document
             .scene(scene)
             .with_internal_context(|| format!("exporting scene {scene}, which is not there"))?;
-        let graph = projected
-            .graph_source()
-            .with_internal_context(|| format!("exporting scene {scene}, which is not a graph"))?;
-        let kind = match &projected.source {
-            EntrySource::Particles { dimension, .. } => NewScene::Particles {
-                dimension: *dimension,
-            },
-            EntrySource::Graph(_) | EntrySource::Copy(_) | EntrySource::AuthoredTable(_) => {
-                NewScene::Graph
-            }
+        let (Some(graph), Some(spec)) = (projected.graph_source(), projected.authored_spec())
+        else {
+            return Err(internal_error!(
+                "exporting scene {scene}, which is not an authored scene"
+            ));
         };
         let nodes: BTreeSet<NodeId> = graph.graph.nodes().map(|(id, _)| id).collect();
         Ok(Self {
             name: projected.name.clone(),
-            kind,
+            spec,
             nodes: PortableNodes::of(document, &nodes, folder),
         })
     }
@@ -211,5 +206,29 @@ impl PortableNodes {
             .iter()
             .map(|node| node.pos)
             .reduce(|a, b| a.min(b))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use compiler::particles::Dimension;
+
+    /// A file written before particle scenes holds a node graph, and one
+    /// written before its spec was named so says it under `kind`.
+    #[test]
+    fn older_scene_files_read_as_they_were_written() {
+        let read = |spec: &str| {
+            let text = format!(
+                r#"{{"name": "A", {spec} "nodes": {{"nodes": [], "wires": [], "scenes": {{}}, "assets": {{}}}}}}"#
+            );
+            serde_json::from_str::<SceneFile>(&text).unwrap().spec
+        };
+        assert_eq!(read(""), AuthoredSceneSpec::Graph);
+        let particles = AuthoredSceneSpec::Particles {
+            dimension: Dimension::Two,
+        };
+        let older = read(r#""kind": {"kind": "particles", "dimension": "two"},"#);
+        assert_eq!(older, particles);
     }
 }

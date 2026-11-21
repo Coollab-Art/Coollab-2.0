@@ -4,7 +4,7 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, Document, NewScene, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
+    Asset, AssetId, Document, AuthoredSceneSpec, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
     UiNodeKind, store,
 };
 use coollab_scenes::{CopySource, SceneCopySource};
@@ -31,7 +31,7 @@ pub enum Edit {
     AddScene {
         id: SceneId,
         name: String,
-        kind: NewScene,
+        spec: AuthoredSceneSpec,
     },
     /// A scene of any kind, with everything in it.
     RemoveScene(SceneId),
@@ -230,11 +230,11 @@ impl Edit {
             None => Ok(()),
         };
         match self {
-            Edit::AddScene { id, name, kind } => {
+            Edit::AddScene { id, name, spec } => {
                 if document.contains_scene(id) {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
-                store::insert_scene(loro, id, &name, document.next_scene_order(), kind)?;
+                store::insert_scene(loro, id, &name, document.next_scene_order(), spec)?;
             }
             Edit::RemoveScene(id) => {
                 verify_scene(id, "removing")?;
@@ -668,7 +668,7 @@ mod tests {
         Edit::AddScene {
             id: other_scene,
             name: "Other".to_owned(),
-            kind: NewScene::Graph,
+            spec: AuthoredSceneSpec::Graph,
         }
         .apply(&mut document)
         .unwrap();
