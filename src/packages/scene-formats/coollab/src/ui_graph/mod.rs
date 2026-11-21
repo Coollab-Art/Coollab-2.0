@@ -348,7 +348,8 @@ fn verify_reads_only_declared_roles(graph: &DataGraph, interface: &Interface) ->
 
 /// The `DataGraph` showing what the UiNode `previewed` of `ui_graph` gives,
 /// its Input UiNodes at their defaults: the graph shown on its own. Only
-/// what `previewed` depends on is built. As [`build_scene_graph`] otherwise.
+/// what `previewed` depends on is built: its first output is what the graph
+/// outputs. As [`build_scene_graph`] otherwise.
 pub fn build_preview_graph(
     ui_graph: &UiGraph,
     previewed: UiNodeIndex,
@@ -361,13 +362,14 @@ pub fn build_preview_graph(
         DataGraph::new(),
         &InputsFrom::Defaults,
     )?;
-    // TODO(Editor) the previewed UiNode's only output is what the graph
-    // outputs: a scene of several outputs can be placed, but not previewed.
-    let output = lowered
-        .producers
-        .get(&previewed)
+    // TODO(Editor) the output shown picked among the previewed UiNode's, as
+    // the Preview tab picks among a scene's Output UiNodes.
+    let (_, output) = (lowered.producers.get(&previewed))
         .internal_context("the previewed node was not built")?
-        .output_pin()?;
+        .iter()
+        .next()
+        .internal_context("the previewed node has no output")?;
+    let output = output.clone();
     lowered.graph.set_output(output);
     Ok((lowered.graph, lowered.warnings))
 }

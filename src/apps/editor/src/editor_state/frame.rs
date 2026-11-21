@@ -3,7 +3,8 @@
 
 use super::EditorState;
 use super::dispatch::{answer_server_requests, execute_and_publish};
-use super::graph::{Compiling, RuntimePreview};
+use super::graph::{Compiling, RuntimePreview, node_of};
+use crate::document::NodeId;
 use crate::cleanup_prompt::show_cleanup_prompt;
 use crate::command::server::Server;
 use crate::command::{
@@ -147,24 +148,36 @@ impl EditorState {
         let rendered = debug_options::or_pretend(&FAULT_RENDER, self.render_preview(), || {
             utils::internal_error!("a pretend render error, from the Debug menu")
         });
-        self.errors.set_status_from(StatusKey::Render, rendered);
+        // Located on the UiNode whose call failed, as a compile error is.
+        match rendered {
+            Ok(()) => self.errors.clear_status(&StatusKey::Render),
+            Err(error) => {
+                let location = node_of(&error, &self.simulated_node_ids).map(Location::node);
+                self.errors.set_status(StatusKey::Render, error, location);
+            }
+        }
         self.update_slow_preview_status();
-        let warning = Error::merged(
-            "the preview renders with warnings",
-            self.gpu_lane
-                .simulation
-                .as_ref()
-                .map(Simulation::warnings)
-                .unwrap_or_default(),
-        );
+        let warnings = (self.gpu_lane.simulation.as_ref())
+            .map(Simulation::warnings)
+            .unwrap_or_default();
+        let located: Vec<NodeId> = (warnings.iter())
+            .filter_map(|warning| node_of(warning, &self.simulated_node_ids))
+            .collect();
+        let warning = Error::merged("the preview renders with warnings", warnings);
         let warning =
             debug_options::or_pretend(&FAULT_RENDER_WARNING, warning.map_or(Ok(()), Err), || {
                 utils::unsupported_error!(
                     "a pretend unsupported feature, from the Debug menu: the render is degraded"
                 )
             });
-        self.errors
-            .set_status_from(StatusKey::RenderWarning, warning);
+        match warning {
+            Ok(()) => self.errors.clear_status(&StatusKey::RenderWarning),
+            Err(warning) => {
+                let location = (!located.is_empty()).then_some(Location::Nodes(located));
+                self.errors
+                    .set_status(StatusKey::RenderWarning, warning, location);
+            }
+        }
         // After the live frame, so background GPU work queues behind it, one
         // slice per frame.
         self.frame_times.enter(Phase::TaskSlices);

@@ -43,7 +43,7 @@ use web_time::Instant;
 /// `NodeId` the build or the compile attached, if it points at one. The
 /// outermost first: a scene's own UiNodes, attached inside it, are not the
 /// graph's.
-fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
+pub(super) fn node_of(error: &Error, node_ids: &[NodeId]) -> Option<NodeId> {
     let attached = error.find_all::<NodeId>();
     attached
         .into_iter()
@@ -343,6 +343,7 @@ impl EditorState {
             TaskEnd::Done((simulation, warnings)) => {
                 self.show_scene_warnings(warnings, &node_ids);
                 self.install_simulation(simulation);
+                self.simulated_node_ids = node_ids;
                 self.preview_compiled_at = Some(Instant::now());
                 self.errors.clear_status(&StatusKey::Compile);
             }

@@ -26,6 +26,7 @@ use coollab_scenes::LibraryEntryId;
 use egui::{Key, Pos2};
 use egui_noodle::{InPin, OutPin};
 use image::GenericImageView;
+use slots::prelude::{FrequencyValue, Value};
 use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 const SPRAY: &str = "spray.clbparticlerule";
@@ -390,4 +391,37 @@ fn an_exported_particle_scene_is_imported_as_one() {
         held.map(|(_, node)| node.payload.kind()),
         Some(UiNodeKind::Rule(_))
     ));
+}
+
+/// A render error is located on the UiNode whose call failed, as a compile
+/// error is: a particle scene placed with a negative minimum rate, which
+/// only its running refuses.
+#[test]
+fn a_render_error_is_located_on_its_node() {
+    let mut editor = TestEditor::new();
+    let graph = editor.shown_scene();
+    let particles = add_particle_scene(&mut editor);
+    place_spray(&mut editor, particles);
+    editor.run_command(scene::Show { scene: graph }).unwrap();
+    let placed = editor.node(AddNode {
+        placing: Placing::Scene(SceneToRun::Scene(particles)),
+        scene: graph,
+        pos: Pos2::ZERO,
+    });
+    editor
+        .run_command(preview::ShowNode { node: Some(placed) })
+        .unwrap();
+    editor
+        .run_command(graph::SetPinValue {
+            node: placed,
+            pin: MIN_RATE_INPUT.to_owned(),
+            value: Some(Value::Frequency(FrequencyValue(-1.0))),
+        })
+        .unwrap();
+    for _ in 0..4 {
+        editor.step();
+    }
+    let status = editor.errors.status(&StatusKey::Render).expect("a render error");
+    assert_eq!(status.nodes(), [placed]);
+    while editor.take_error().is_some() {}
 }

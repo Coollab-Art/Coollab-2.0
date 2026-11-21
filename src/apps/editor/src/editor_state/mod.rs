@@ -52,7 +52,7 @@ use crate::command::server::{Server, task_event};
 use crate::command::{Command, CommandOutput, CommandQueue, History, Palette, Reply};
 use crate::debug_options::{self, DebugMenu};
 use crate::directories::Directories;
-use crate::document::{AssetId, Document, NodeIdMinter, SceneId};
+use crate::document::{AssetId, Document, NodeId, NodeIdMinter, SceneId};
 use crate::errors::{Errors, StatusKey};
 use crate::feedback::Feedback;
 use crate::frame_times::EditorFrameTimes;
@@ -204,6 +204,9 @@ pub struct EditorState {
     tasks: Tasks,
     /// The preview's compile in flight, until the frame that applies it.
     compiling: Option<Compiling>,
+    /// The UiNodes of the graph the preview's simulation was compiled from:
+    /// where a render error or warning points.
+    simulated_node_ids: Vec<NodeId>,
     /// The runtime and the preview's simulation: what the
     /// Gpu lane's slices are handed.
     gpu_lane: GpuLane,
@@ -450,6 +453,7 @@ impl EditorState {
             watch_looked_for_at: None,
             tasks,
             compiling: None,
+            simulated_node_ids: Vec::new(),
             gpu_lane: GpuLane {
                 runtime,
                 simulation: None,
