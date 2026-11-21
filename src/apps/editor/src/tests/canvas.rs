@@ -227,7 +227,7 @@ fn editor_keys_do_nothing_behind_a_dialog() {
     let start = node_pos(&editor, node);
     let center = editor.node_graph().canvas.view.center;
     // The Inspector names the node placed: only a menu would add more.
-    let named = |editor: &TestEditor| editor.ui().query_all_by_label("generator.fs").count();
+    let named = |editor: &TestEditor| editor.ui().query_all_by_label("generator").count();
     let named_before = named(&editor);
     editor.ui().key_press_modifiers(Modifiers::COMMAND, Key::E);
     editor.settle();

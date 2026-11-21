@@ -37,6 +37,47 @@ fn placing_one_node_twice_makes_one_copy() {
     assert_eq!(editor.document().isfs().count(), 1);
 }
 
+/// The name of the scene the UiNode `node` places.
+fn scene_name(editor: &TestEditor, node: NodeId) -> String {
+    let document = editor.document();
+    document
+        .node(node)
+        .unwrap()
+        .payload
+        .name(document.entries())
+}
+
+#[test]
+fn a_placed_library_file_is_named_without_its_extension() {
+    let mut editor = TestEditor::new();
+    let node = place(&mut editor, "generator.fs", Pos2::ZERO);
+    assert_eq!(scene_name(&editor, node), "generator");
+}
+
+/// Two library files whose names differ only by their extension are told
+/// apart in the project.
+#[test]
+fn library_files_sharing_a_name_get_names_of_their_own() {
+    let mut editor = TestEditor::new();
+    let library = tempfile::tempdir().unwrap();
+    red_image(library.path(), "generator.png");
+    let entry = LibraryEntry::read(library.path(), &entry_id("generator.png"))
+        .unwrap()
+        .0;
+    editor.apply_library_reload(
+        vec![LibraryFileChange::Upsert {
+            entry,
+            warnings: Vec::new(),
+        }],
+        None,
+    );
+
+    let isf = place(&mut editor, "generator.fs", Pos2::ZERO);
+    let image = place(&mut editor, "generator.png", Pos2::new(300.0, 0.0));
+    assert_eq!(scene_name(&editor, isf), "generator");
+    assert_eq!(scene_name(&editor, image), "generator 2");
+}
+
 /// Its library file deleted, a UiNode keeps compiling, and so after a restart.
 #[test]
 fn a_node_outlives_its_library_file() {

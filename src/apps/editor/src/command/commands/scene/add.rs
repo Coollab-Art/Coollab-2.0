@@ -18,15 +18,9 @@ pub struct Add {
 impl Command for Add {
     fn execute(self: Box<Self>, ctx: &mut CommandContext) -> Result<CommandCompletion> {
         let id = new_scene_id()?;
-        let taken: Vec<&str> = ctx
+        let name = ctx
             .document
-            .authored_scenes()
-            .map(|(_, scene, _)| scene.name())
-            .collect();
-        let name = (1..)
-            .map(|number| format!("Scene {number}"))
-            .find(|name| !taken.contains(&name.as_str()))
-            .unwrap_or_default(); // An endless range always finds one.
+            .unused_scene_name(|number| format!("Scene {number}"));
         ctx.apply(Edit::AddScene {
             id,
             name,

@@ -86,6 +86,20 @@ fn a_particle_scene_holds_its_rule_across_a_restart() {
     assert_eq!(document.authored_scene_count(), 2);
 }
 
+#[test]
+fn a_placed_rule_is_named_without_its_extension() {
+    let mut editor = TestEditor::new();
+    let particles = add_particle_scene(&mut editor);
+    let spray = place_spray(&mut editor, particles);
+    let document = editor.document();
+    let name = document
+        .node(spray)
+        .unwrap()
+        .payload
+        .name(document.entries());
+    assert_eq!(name, "spray");
+}
+
 /// A rule's tile shows in the nodes menu of a particle scene only.
 #[test]
 fn the_nodes_menu_offers_rules_only_in_a_particle_scene() {

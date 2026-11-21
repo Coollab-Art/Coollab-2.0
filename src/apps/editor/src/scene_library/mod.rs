@@ -323,7 +323,9 @@ void main() { gl_FragColor = vec4(1.0); }
         let mut placed = Vec::new();
         for entry in library.entries() {
             let version = NewVersion::of_entry(entry);
-            let (id, edits) = document.add_edits(&entry.id.name, version).unwrap();
+            let (id, edits) = document
+                .add_edits(entry.id.display_name(), version)
+                .unwrap();
             for edit in edits {
                 edit.apply(&mut document).unwrap();
             }

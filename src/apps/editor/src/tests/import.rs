@@ -197,6 +197,17 @@ fn a_dropped_file_is_placed_where_it_lands() {
     assert_eq!(placed.1.pos, Pos2::new(100.0, 50.0));
 }
 
+#[test]
+fn an_imported_file_is_named_without_its_extension() {
+    let mut editor = TestEditor::new();
+    let picked = tempfile::tempdir().unwrap();
+    let path = picked.path().join("sunset.png");
+    red_png(&path);
+    import(&mut editor, vec![path], None);
+    let (_, image) = editor.document().images().next().unwrap();
+    assert_eq!(image.name(), "sunset");
+}
+
 fn solid_png(path: &Path, rgba: [u8; 4]) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     image::RgbaImage::from_pixel(2, 2, image::Rgba(rgba))

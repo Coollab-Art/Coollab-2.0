@@ -329,7 +329,9 @@ pub fn copy(document: &mut Document, name: &str) -> SceneId {
     if let Some(id) = document.existing_copy(&version.origin) {
         return id;
     }
-    let (id, edits) = document.add_edits(name, version).unwrap();
+    let (id, edits) = document
+        .add_edits(entry.id.display_name(), version)
+        .unwrap();
     for edit in edits {
         edit.apply(document).unwrap();
     }

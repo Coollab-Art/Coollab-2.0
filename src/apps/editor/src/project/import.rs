@@ -150,7 +150,7 @@ pub fn import(
         } else {
             ImportMode::Copy
         };
-        let result = file_name(&candidate.path).and_then(|name| {
+        let result = file_stem(&candidate.path).and_then(|name| {
             let content = import_content(&candidate, folder, mode, machine_id)?;
             Ok(Imported {
                 name,
@@ -234,8 +234,10 @@ fn move_file(from: &Path, to: &Path) -> Result<()> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn file_name(path: &Path) -> Result<String> {
-    path.file_name()
+/// The name of the scene made from the file at `path`: its file name without
+/// the extension.
+fn file_stem(path: &Path) -> Result<String> {
+    path.file_stem()
         .map(|name| name.to_string_lossy().into_owned())
         .with_internal_context(|| format!("'{}' has no name", path.display()))
 }

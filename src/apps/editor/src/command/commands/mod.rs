@@ -193,7 +193,7 @@ impl SceneToRun {
     /// What a command's name calls it.
     fn name(&self) -> String {
         match self {
-            SceneToRun::Library(entry) => entry.name.clone(),
+            SceneToRun::Library(entry) => entry.display_name().to_owned(),
             SceneToRun::Scene(scene) => format!("scene {scene}"),
         }
     }
@@ -290,16 +290,21 @@ fn ensure_copy(ctx: &mut CommandContext, entry_id: &LibraryEntryId) -> Result<Sc
     if let Some(existing) = ctx.document.existing_copy(&version.origin) {
         return Ok(existing);
     }
-    let (id, edits) = ctx.document.add_edits(&entry.id.name, version)?;
+    let (id, edits) = ctx.document.add_edits(entry.id.display_name(), version)?;
     for edit in edits {
         ctx.apply(edit)?;
     }
     Ok(id)
 }
 
-/// Adds `scene`, answering its new id.
+/// Adds `scene`, renamed when a scene of the project already has its name
+/// (`Document::unused_copy_name`), answering its new id.
 fn add_copy(ctx: &mut CommandContext, scene: PortableScene) -> Result<SceneId> {
     let id = new_scene_id()?;
+    let scene = PortableScene {
+        name: ctx.document.unused_copy_name(&scene.name),
+        ..scene
+    };
     ctx.apply(Edit::AddCopy { id, scene })?;
     Ok(id)
 }

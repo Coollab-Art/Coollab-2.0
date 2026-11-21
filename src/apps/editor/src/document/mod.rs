@@ -307,6 +307,24 @@ impl Document {
             .map(|(id, scene)| (*id, scene))
     }
 
+    /// The first of `numbered(1)`, `numbered(2)`... that names no scene of the
+    /// project.
+    pub fn unused_scene_name(&self, numbered: impl Fn(u32) -> String) -> String {
+        (1..)
+            .map(numbered)
+            .find(|name| self.scenes.values().all(|scene| scene.name() != name))
+            .unwrap_or_default() // An endless range always finds one.
+    }
+
+    /// `name`, or `name 2`, `name 3`... when a scene of the project already
+    /// has it: what a scene brought into the project is named.
+    pub fn unused_copy_name(&self, name: &str) -> String {
+        self.unused_scene_name(|number| match number {
+            1 => name.to_owned(),
+            _ => format!("{name} {number}"),
+        })
+    }
+
     /// The UiNodes placing any of `scenes` - or of the rules among them.
     pub fn nodes_placing(&self, scenes: &[SceneId]) -> Vec<NodeId> {
         self.nodes()

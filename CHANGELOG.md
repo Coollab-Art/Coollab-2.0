@@ -127,6 +127,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ⚡ Coollab's window opens before the nodes are loaded: they load in the background, instead of delaying startup
 - 🤏 A greyed-out button explains on hover why it can't be used
 - 🤏 Placeholder text in text fields (like the export dialog's file name) is dimmed and in italics, so it no longer looks like text already typed in
+- 🤏 A node placed from the library, or a file you import, is named without its file extension ("Blur", not "Blur.fs"), and gets a number when another one already has its name
 - 🤏 Closing Coollab while an image is still being exported asks first instead of losing it - keep working, quit anyway, or quit once the export is done - and the window disappears at once even when settings are still being saved
 - ✨ Screen readers: menus and panels describe themselves through AccessKit (the node canvas doesn't yet)
 - ✨ Scripting: tools and AI agents can drive the editor over HTTP and MCP - run any command, take screenshots, read what's on screen and click it, and follow every command run and every background job with its progress as it happens

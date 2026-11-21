@@ -634,7 +634,7 @@ mod tests {
 
         let node = document.node(id).unwrap();
         assert_eq!(node.pos, Pos2::new(7.0, 8.0));
-        assert_eq!(node.payload.name(document.entries()), "post.fs");
+        assert_eq!(node.payload.name(document.entries()), "post");
     }
 
     /// The wires go with the UiNode: an edit leaves no wire to a UiNode that is

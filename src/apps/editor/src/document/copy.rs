@@ -152,9 +152,10 @@ impl Document {
     }
 
     /// A new id, and the edits that add the scene of `version` under it,
-    /// named `name`, with its files.
+    /// named `name` unless a scene already is ([`Document::unused_copy_name`]),
+    /// with its files.
     pub fn add_edits(&self, name: &str, version: NewVersion) -> Result<(SceneId, Vec<Edit>)> {
-        let (scene, mut edits) = self.scene_from(name, version, None)?;
+        let (scene, mut edits) = self.scene_from(&self.unused_copy_name(name), version, None)?;
         let id = new_scene_id()?;
         edits.push(Edit::AddCopy { id, scene });
         Ok((id, edits))
@@ -246,7 +247,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
         let version = NewVersion::of_entry(entry);
         let (id, edits) = match previous {
             Some(scene) => (scene, document.update_edits(scene, version).unwrap()),
-            None => document.add_edits(&entry.id.name, version).unwrap(),
+            None => document
+                .add_edits(entry.id.display_name(), version)
+                .unwrap(),
         };
         for edit in edits {
             edit.apply(document).unwrap();
