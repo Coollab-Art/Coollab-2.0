@@ -69,20 +69,13 @@ pub struct DtnParticleSystem {
     interface: Interface,
     bound_types: BoundTypes,
     callee: Callee,
-    /// How often its step half runs at least, the highest `min_rate_hz` of its rules.
-    min_rate: FrequencyValue,
+    /// How often its step half runs at least, the highest `min_rate_hz` of its rules: once a
+    /// frame when none asks for a rate.
+    min_rate: Option<FrequencyValue>,
     output_table: Table,
     /// Which rule each value input is of, in `rule_inputs`' order.
     rule_input_owners: Vec<(NodeId, SlotId)>,
 }
-
-/// The rate a system whose rules ask none steps at: so low that every frame is one substep.
-// HACK(Particles) a call stepped every frame (`UpdateRate::EveryFrame`) decides its output half
-// before its step writes, so the output Table, a state read 0 steps ago, would show the state one
-// step behind, or run twice when the render re-decides it. A minimum rate runs its output half
-// after its substeps. Use `EveryFrame` once a whole step is pulled as a step half, then an output
-// half.
-const ONE_STEP_PER_FRAME: FrequencyValue = FrequencyValue(1e-6);
 
 impl DtnParticleSystem {
     /// Plans the system (`plan_particle_system`). A user error on a population column whose type
@@ -136,7 +129,7 @@ impl DtnParticleSystem {
         let min_rate = (rules.iter())
             .filter_map(|rule| rule.rule.min_rate_hz)
             .reduce(f64::max)
-            .map_or(ONE_STEP_PER_FRAME, FrequencyValue);
+            .map(FrequencyValue);
 
         let rule_inputs = (interface.inputs.iter())
             .filter(|slot| !slot.contract.is_inherited())
@@ -144,7 +137,11 @@ impl DtnParticleSystem {
             .map(argument_pin)
             .collect();
         // What the call's rate reads, and the frame delta its callee reads for `dt`.
-        let mut clock_roles = UpdateRate::min_with_default_cap(()).clock_roles();
+        let mut clock_roles = match min_rate {
+            Some(_) => UpdateRate::min_with_default_cap(()),
+            None => UpdateRate::EveryFrame,
+        }
+        .clock_roles();
         if !clock_roles.contains(&ClockRole::FrameDelta) {
             clock_roles.push(ClockRole::FrameDelta);
         }
@@ -209,13 +206,18 @@ impl DynOutputNode for DtnParticleSystem {
 impl TypedDataNode for DtnParticleSystem {
     type Outputs = Result<OutputPin<TypedAtConstruction>>;
     fn expand_into(self, graph: &mut IrGraph) -> Result<OutputPin<TypedAtConstruction>> {
-        let rate = graph.add_node(DtnConstant::new(self.min_rate));
+        let update_rate = match self.min_rate {
+            Some(min_rate) => {
+                UpdateRate::min_with_default_cap(graph.add_node(DtnConstant::new(min_rate)))
+            }
+            None => UpdateRate::EveryFrame,
+        };
         let mut call = DtnCall::new(
             self.label.unwrap_or_else(|| "particle system".to_owned()),
             &self.interface,
             &self.bound_types,
             self.callee,
-            UpdateRate::min_with_default_cap(rate),
+            update_rate,
         )?;
         call.input_pin("population")?
             .connect(self.population.require_producer()?)?;
@@ -852,7 +854,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
             assert!(table.column_with_role(role).is_some(), "{role:?}");
         }
         assert!((table.members().iter()).any(|member| member.id.as_str() == "text"));
-        assert_eq!(system.min_rate, FrequencyValue(60.0));
+        assert_eq!(system.min_rate, Some(FrequencyValue(60.0)));
     }
 
     #[test]
