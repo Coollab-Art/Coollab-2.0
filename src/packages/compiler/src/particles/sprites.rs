@@ -10,7 +10,10 @@ use crate::table::DtnRowCount;
 use runtime::operations::prelude::*;
 use runtime::operations::wgpu;
 use slots::prelude::{ColorValue, IntegerValue};
-use slots::{Bundle, ElementRole, Encoding, InheritedRole, Role, Table};
+use slots::{
+    AlphaEncoding, Bundle, ColorRange, ColorSpace, ColorStorage, ElementRole, Encoding, FloatWidth,
+    InheritedRole, Role, Table,
+};
 use utils::{Result, user_error};
 
 /// The roles a sprite reads, each from the column playing it, else its default
@@ -22,9 +25,10 @@ const READ_ROLES: [ElementRole; 4] = [
     ElementRole::Radius,
 ];
 
-/// Draws each row of a Table as a soft disc, added onto black: centred at its `position`, of its
-/// `radius`, in its `color` times its `opacity`. One instanced quad per row, its vertex stage
-/// reading each column it finds by role from a storage buffer by `instance_index`.
+/// Draws each row of a Table as a soft disc, its light added onto black in linear light, into a
+/// float image ([`SPRITES_ENCODING`]): centred at its `position`, of its `radius`, in its `color`
+/// times its `opacity`. One instanced quad per row, its vertex stage reading each column it finds
+/// by role from a storage buffer by `instance_index`.
 ///
 /// In 2D, a position's `y` goes up from -1 at the bottom of the image to 1 at its top, and `x`
 /// goes as far as the aspect ratio takes it, so a disc stays round at any image size.
@@ -94,7 +98,7 @@ impl TypedDataNode for DtnParticleSprites {
             graph.add_node(split)
         };
         let color_attachment = {
-            let mut attachment = DtnInitialColorAttachment::new(Encoding::SRGB_U8_STRAIGHT);
+            let mut attachment = DtnInitialColorAttachment::new(SPRITES_ENCODING);
             attachment.size.connect(render_size);
             attachment
                 .clear_color
@@ -108,7 +112,7 @@ impl TypedDataNode for DtnParticleSprites {
             pass.add_color_target(
                 "color",
                 wgpu::ColorTargetState {
-                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    format: wgpu::TextureFormat::Rgba16Float,
                     blend: Some(ADDITIVE),
                     write_mask: wgpu::ColorWrites::ALL,
                 },
@@ -128,7 +132,16 @@ impl TypedDataNode for DtnParticleSprites {
     }
 }
 
-/// Each source pixel added onto what is there: discs overlapping brighten.
+/// What the sprites draw into: linear light, so overlapping discs add up as light does, in floats,
+/// past 1 where many overlap. Opaque: the discs add light onto opaque black, which stays opaque.
+const SPRITES_ENCODING: Encoding = Encoding::Color {
+    storage: ColorStorage::float(FloatWidth::F16, ColorRange::Overshoot),
+    space: ColorSpace::LinearSrgb,
+    alpha: AlphaEncoding::Opaque,
+};
+
+/// Each disc's light - its colour premultiplied by its coverage and alpha, as the fragment stage
+/// writes it - added onto what is there: discs overlapping brighten. The alpha stays the clear's.
 const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -136,7 +149,7 @@ const ADDITIVE: wgpu::BlendState = wgpu::BlendState {
         operation: wgpu::BlendOperation::Add,
     },
     alpha: wgpu::BlendComponent {
-        src_factor: wgpu::BlendFactor::One,
+        src_factor: wgpu::BlendFactor::Zero,
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     },
