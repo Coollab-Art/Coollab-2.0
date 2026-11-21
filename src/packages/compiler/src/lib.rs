@@ -77,7 +77,6 @@ mod convert;
 mod encodings;
 mod glsl_uniform_block;
 mod load_file;
-mod parsing;
 mod plug_inputs;
 mod roles;
 #[cfg(test)]

@@ -3,6 +3,7 @@
 //! `foldwatch` stays namespaced because `Watcher`/`Event` need disambiguation.
 
 mod base36;
+mod code_blocks;
 mod debug_option;
 mod error;
 mod float_bits;
@@ -30,6 +31,7 @@ mod string;
 mod sync;
 
 pub use base36::*;
+pub use code_blocks::*;
 pub use debug_option::*;
 pub use error::*;
 pub use float_bits::*;
