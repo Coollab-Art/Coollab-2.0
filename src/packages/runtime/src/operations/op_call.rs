@@ -4,7 +4,7 @@ use crate::jobs::ModeKind;
 use crate::operations::input_pin::UntypedInputPin;
 use crate::prelude::*;
 use slots::prelude::{EventValue, FrequencyValue, NormalizedValue, TimePointValue, Value};
-use slots::{ClockRole, InheritedRole, TypeKind};
+use slots::{ClockRole, InheritedRole};
 use std::num::NonZeroU32;
 use std::time::Duration;
 
@@ -498,7 +498,8 @@ fn rate_error_context(ctx: &PlanContext<'_>) -> String {
     }
 }
 
-/// A call of the callee's step half per clock (`step_arguments`).
+/// A call of the callee's step half per clock, with the arguments
+/// `step_arguments` gives that clock's step.
 fn callee_step_calls(
     ctx: &PlanContext<'_>,
     pins: &[PlannedArgument],
@@ -513,7 +514,7 @@ fn callee_step_calls(
         .collect();
     let event_parameters: Vec<usize> = (parameters.iter())
         .filter(|(_, parameter)| match &parameter.data_type {
-            DataType::Slot(slot_type) => slot_type.single_kind() == Some(&TypeKind::Event),
+            DataType::Slot(slot_type) => slot_type.is_event(),
             DataType::Plumbing { .. } | DataType::AnyImage { .. } => false,
         })
         .map(|(&index, _)| index)
@@ -531,10 +532,8 @@ fn callee_step_calls(
 /// The arguments of the callee's step per clock: `pins`, but for the
 /// parameters playing a part of the clock (`clock_parameters`), given that
 /// clock's, and the Event parameters (`event_parameters`), untriggered in
-/// every step but the first. An Event holds for the one step it happened in
-/// (`EventValue`), and the frame's happened before its first step: a burst
-/// spawns once a frame, never once a substep. The callee's code stays the
-/// same whatever step it runs, so a function placed at any rate is shared.
+/// every step but the first.
+// A frame's events happened before its first step, never during a substep.
 // TODO(Time) a fixed-rate frame with no tick due drops its events: carry them
 // to the next tick.
 fn step_arguments(

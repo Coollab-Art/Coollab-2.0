@@ -180,6 +180,11 @@ impl SlotType {
             .is_some_and(|simple| simple.shape() == Shape::Image)
     }
 
+    /// A single Event, wrapped or not.
+    pub fn is_event(&self) -> bool {
+        self.single_kind() == Some(&TypeKind::Event)
+    }
+
     pub fn optional(self) -> Self {
         self.optional_if(true)
     }
