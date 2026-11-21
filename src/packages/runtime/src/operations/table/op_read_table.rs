@@ -11,8 +11,9 @@ use crate::tables::{ColumnId, TableCells, TableId};
 ///
 /// The schema is the module's and the cells the store's, which may be newer:
 /// a schema edit is read before the recompile it starts lands. A column the
-/// store lacks - removed since - is read as cells nobody wrote, and a table
-/// it lacks as no row, rather than failing the frames until the recompile.
+/// store lacks - removed since - or holds for another encoding - retyped
+/// since - is read as cells nobody wrote, and a table it lacks as no row,
+/// rather than failing the frames until the recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadTable {
     pub table: TableId,
@@ -101,14 +102,14 @@ fn read_table(
         .map(|(column, key)| {
             let mut parsed = ParsedCells::of(column.encoding)?;
             match cells.columns.get(&column.id) {
-                Some(texts) => {
-                    for (row, text) in texts.iter().enumerate() {
+                Some(cells) if cells.encoding == column.encoding => {
+                    for (row, text) in cells.texts.iter().enumerate() {
                         parsed.push(text).with_context(|| {
                             format!("row {}, column `{}`", row + 1, column.name)
                         })?;
                     }
                 }
-                None => parsed.push_initial(cells.row_count)?,
+                Some(_) | None => parsed.push_initial(cells.row_count)?,
             }
             parsed.into_buffer(key)
         })
@@ -118,6 +119,7 @@ fn read_table(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tables::ColumnCells;
     use slots::{SimpleType, TypeKind};
 
     const WEIGHT: ColumnId = ColumnId::from_raw(1);
@@ -131,12 +133,18 @@ mod tests {
         }
     }
 
-    fn cells(columns: &[(ColumnId, &[&str])]) -> TableCells {
+    /// Each column's cells, written for a column of its kind.
+    fn cells(columns: &[(ColumnId, TypeKind, &[&str])]) -> TableCells {
         TableCells {
-            row_count: columns.first().map_or(0, |(_, texts)| texts.len()),
-            columns: columns
-                .iter()
-                .map(|(id, texts)| (*id, texts.iter().map(|text| (*text).to_owned()).collect()))
+            row_count: columns.first().map_or(0, |(_, _, texts)| texts.len()),
+            columns: (columns.iter())
+                .map(|(id, kind, texts)| {
+                    let cells = ColumnCells {
+                        encoding: column(*id, *kind).encoding,
+                        texts: texts.iter().map(|text| (*text).to_owned()).collect(),
+                    };
+                    (*id, cells)
+                })
                 .collect(),
         }
     }
@@ -166,7 +174,10 @@ mod tests {
 
     #[test]
     fn each_column_is_read_by_its_id_in_the_schemas_order() {
-        let cells = cells(&[(WORD, &["star", "moon"]), (WEIGHT, &[" 1.5", "-2"])]);
+        let cells = cells(&[
+            (WORD, TypeKind::Text, &["star", "moon"]),
+            (WEIGHT, TypeKind::Number, &[" 1.5", "-2"]),
+        ]);
         let columns = read(
             &cells,
             &[
@@ -184,14 +195,24 @@ mod tests {
     /// cells nobody wrote, as many as the table has rows.
     #[test]
     fn a_column_the_cells_lack_reads_as_cells_nobody_wrote() {
-        let cells = cells(&[(WORD, &["star", "moon"])]);
+        let cells = cells(&[(WORD, TypeKind::Text, &["star", "moon"])]);
         let columns = read(&cells, &[column(WEIGHT, TypeKind::Integer)]).unwrap();
         assert_eq!(columns[0].elements::<i64>().unwrap(), [0, 0]);
     }
 
+    /// A module compiled before the column was retyped reads its cells,
+    /// written for the new type, as cells nobody wrote, rather than failing
+    /// until the recompile lands.
+    #[test]
+    fn a_column_retyped_since_reads_as_cells_nobody_wrote() {
+        let cells = cells(&[(WEIGHT, TypeKind::Vector2, &["1 2", "3 4"])]);
+        let columns = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap();
+        assert_eq!(columns[0].elements::<f64>().unwrap(), [0.0, 0.0]);
+    }
+
     #[test]
     fn a_bad_cell_is_a_user_error() {
-        let cells = cells(&[(WEIGHT, &["1", "many"])]);
+        let cells = cells(&[(WEIGHT, TypeKind::Number, &["1", "many"])]);
         let error = read(&cells, &[column(WEIGHT, TypeKind::Number)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
@@ -199,7 +220,7 @@ mod tests {
     /// A vector's components are written in one cell, separated by spaces.
     #[test]
     fn a_vector_cell_holds_its_components_separated_by_spaces() {
-        let cells = cells(&[(WEIGHT, &[" 0.5  -1 ", "2 3"])]);
+        let cells = cells(&[(WEIGHT, TypeKind::Vector2, &[" 0.5  -1 ", "2 3"])]);
         let columns = read(&cells, &[column(WEIGHT, TypeKind::Vector2)]).unwrap();
         assert_eq!(
             columns[0].elements::<[f64; 2]>().unwrap(),
@@ -209,7 +230,7 @@ mod tests {
 
     #[test]
     fn a_vector_cell_of_too_few_components_is_a_user_error() {
-        let cells = cells(&[(WEIGHT, &["1 2"])]);
+        let cells = cells(&[(WEIGHT, TypeKind::Vector3, &["1 2"])]);
         let error = read(&cells, &[column(WEIGHT, TypeKind::Vector3)]).unwrap_err();
         assert_eq!(error.kind(), utils::ErrorKind::User);
     }
@@ -217,7 +238,7 @@ mod tests {
     /// Nobody wrote it: opaque black, not transparent.
     #[test]
     fn a_colour_nobody_wrote_has_an_alpha_of_1() {
-        let cells = cells(&[(WORD, &["star"])]);
+        let cells = cells(&[(WORD, TypeKind::Text, &["star"])]);
         let straight = TableColumn {
             encoding: SimpleType::single(TypeKind::Color)
                 .with_alpha()

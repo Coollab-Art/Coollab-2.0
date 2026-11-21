@@ -27,7 +27,17 @@ utils::hex_id!(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TableCells {
     pub row_count: usize,
-    pub columns: BTreeMap<ColumnId, Vec<String>>,
+    pub columns: BTreeMap<ColumnId, ColumnCells>,
+}
+
+/// A column's cells as text, and the encoding they are written for: a
+/// module compiled for another one of the column - retyped since - reads
+/// them as cells nobody wrote (`OpReadTable`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColumnCells {
+    /// One that `SimpleType::column_encoding` gives.
+    pub encoding: Encoding,
+    pub texts: Vec<String>,
 }
 
 /// The tables a simulation's module reads, each at a version.

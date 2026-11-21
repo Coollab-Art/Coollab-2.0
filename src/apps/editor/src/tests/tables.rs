@@ -6,7 +6,7 @@
 use super::project::{files_under, folder};
 use super::undo;
 use crate::command::commands::graph::{AddNode, Connect, SetPinValue};
-use crate::command::commands::{canvas, project, table};
+use crate::command::commands::{canvas, preview, project, table};
 use crate::command::{Command, CommandCompletion, CommandOutput};
 use crate::document::test_support::input;
 use crate::document::{NodeId, SceneId, output_id};
@@ -221,6 +221,39 @@ fn a_column_added_changes_the_schema() {
         .unwrap();
     editor.settle();
     assert_eq!(interface_columns(&editor, scene), ["x", "y"]);
+}
+
+/// A number column turned into a vector keeps each number as its first
+/// component, so the table still renders, with no error; one undo puts back
+/// the column and its cells.
+#[test]
+fn a_column_retyped_converts_its_cells() {
+    let mut editor = TestEditor::new();
+    let scene = new_table(&mut editor);
+    let node = node_placing(&editor, scene);
+    editor
+        .run_command(preview::ShowNode { node: Some(node) })
+        .unwrap();
+    editor.settle();
+    let old = cell(&editor, scene, 1, "y");
+
+    let set_kind = |kind| table::SetColumn {
+        scene,
+        column: id("y"),
+        name: "y".to_owned(),
+        kind,
+        alpha: None,
+        role: None,
+    };
+    editor.run_command(set_kind(TypeKind::Vector2)).unwrap();
+    editor.settle();
+    assert_eq!(cell(&editor, scene, 1, "y"), format!("{old} 0"));
+
+    undo(&mut editor);
+    editor.settle();
+    assert_eq!(cell(&editor, scene, 1, "y"), old);
+    let table = authored(&editor, scene);
+    assert_eq!(table.columns_by_slot_id()[&id("y")].kind, TypeKind::Number);
 }
 
 /// Two columns of one name: the one made second has the suffix, and

@@ -1,4 +1,4 @@
-use super::{column_of, require_column, require_column_type};
+use super::{column_of, require_column, require_column_type, table_of};
 use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
@@ -12,8 +12,11 @@ use utils::Result;
 
 /// Declare a column of a table again: rename it (its cells stay, its pin's
 /// id follows its name), retype it, or change the role it plays.
-/// Recompiles the table. Retyping leaves the cells as they are: one the new
-/// type does not read is reported, naming its row.
+/// Recompiles the table. Retyping converts its cells: each keeps the
+/// numbers it holds as far as the new type takes them (a number becoming a
+/// vector is its first component, the others 0), and one reading as
+/// nothing of the new type (a word, as a number) goes back to the type's
+/// start.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetColumn {
@@ -48,10 +51,22 @@ impl Command for SetColumn {
             role: self.role,
             ..column_of(ctx.document, self.scene, &self.column)?.clone()
         };
+        // In the same undo entry, so the table never holds a cell its
+        // column's type does not read.
+        let cells = table_of(ctx.document, self.scene)?.retyped_cells(&column)?;
+        let id = column.id;
         ctx.apply(Edit::SetColumn {
             scene: self.scene,
             column,
         })?;
+        for (row, text) in cells {
+            ctx.apply(Edit::SetCell {
+                scene: self.scene,
+                row,
+                column: id,
+                text,
+            })?;
+        }
         Ok(CommandOutput::Nothing.into())
     }
 

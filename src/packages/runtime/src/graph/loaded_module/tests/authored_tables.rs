@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Await;
-use crate::tables::{ColumnId, TableCells, TableId};
+use crate::tables::{ColumnCells, ColumnId, TableCells, TableId};
 use slots::TypeKind;
 
 const TABLE: TableId = TableId::from_raw(7);
@@ -38,11 +38,19 @@ fn reading(columns: &[(ColumnId, TypeKind)]) -> Arc<Module> {
     module_of(entry)
 }
 
+/// Its cells, of a column `X` of numbers and a column `WORD` of text.
 fn cells(x: &[&str], words: &[&str]) -> TableCells {
-    let texts = |cells: &[&str]| cells.iter().map(|cell| (*cell).to_owned()).collect();
+    let column = |kind, cells: &[&str]| ColumnCells {
+        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
+        texts: cells.iter().map(|cell| (*cell).to_owned()).collect(),
+    };
     TableCells {
         row_count: x.len(),
-        columns: [(X, texts(x)), (WORD, texts(words))].into(),
+        columns: [
+            (X, column(TypeKind::Number, x)),
+            (WORD, column(TypeKind::Text, words)),
+        ]
+        .into(),
     }
 }
 

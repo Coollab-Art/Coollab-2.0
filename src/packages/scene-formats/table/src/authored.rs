@@ -4,12 +4,15 @@
 //! document holds, and the tables store is filled from.
 
 use crate::{ColumnAlpha, ColumnDeclaration, CsvCells, RowsLocation, TableSource, column_type};
-use runtime::operations::csv_components;
-use runtime::{ColumnId, TableCells, TableId};
+use runtime::operations::{
+    bool_cell_text, csv_components, float_cell_layout, initial_cell_text, parse_bool_cell,
+};
+use runtime::{ColumnCells, ColumnId, TableCells, TableId};
 use serde::{Deserialize, Serialize};
-use slots::{Role, SimpleType, SlotId, TypeKind};
+use slots::{Encoding, Role, SimpleType, SlotId, TypeKind};
 use std::collections::BTreeMap;
-use utils::Result;
+use std::iter;
+use utils::{OptionExt, Result};
 
 utils::hex_id!(
     /// Identifies a row of an authored table for as long as it exists,
@@ -64,7 +67,65 @@ impl Column {
     /// 1, no text otherwise. Errs on a kind no column holds.
     pub fn initial_cell_text(&self) -> Result<&'static str> {
         let encoding = self.column_type().column_encoding()?;
-        Ok(runtime::operations::initial_cell_text(&encoding))
+        Ok(initial_cell_text(&encoding))
+    }
+
+    /// `text`, a cell of this column, as a column of `retyped`'s type
+    /// reads it: the numbers it holds kept as far as the new type takes
+    /// them - a number widened to a vector its first component, a vector
+    /// narrowed to a number its first - its missing components as a cell
+    /// nobody wrote holds them, a colour's within [0, 1], a truth value 1
+    /// or 0 and any number but 0 true; any cell as text, as it is written.
+    /// `None` when nothing of it reads as the new type: text holding no
+    /// number. Errs on a kind no column holds.
+    pub fn retyped_cell(&self, text: &str, retyped: &Column) -> Result<Option<String>> {
+        let from = self.column_type().column_encoding()?;
+        let to = retyped.column_type().column_encoding()?;
+        if from == to {
+            return Ok(Some(text.to_owned()));
+        }
+        let numbers = || -> Option<Vec<f64>> {
+            match from {
+                Encoding::Bool(_) => {
+                    (parse_bool_cell(text).ok()).map(|value| vec![f64::from(u8::from(value))])
+                }
+                _ => (text.split_whitespace())
+                    .map(|part| part.parse().ok())
+                    .collect(),
+            }
+        };
+        Ok(match to {
+            Encoding::Text => Some(text.to_owned()),
+            Encoding::Bool(_) => match parse_bool_cell(text) {
+                Ok(value) => Some(value),
+                Err(_) => numbers().and_then(|numbers| Some(*numbers.first()? != 0.0)),
+            }
+            .map(|value| bool_cell_text(value).to_owned()),
+            Encoding::Integer(_) => {
+                numbers().and_then(|numbers| Some(format!("{}", numbers.first()?.round() as i64)))
+            }
+            to => {
+                let (count, range) = float_cell_layout(&to).with_internal_context(|| {
+                    format!("a Table's column stored as {to:?} holds numbers, text or truth values")
+                })?;
+                numbers().map(|numbers| {
+                    let initial = initial_cell_text(&to).split_whitespace();
+                    let components: Vec<String> = (numbers.into_iter().map(Some))
+                        .chain(iter::repeat(None))
+                        .zip(initial)
+                        .take(count)
+                        .map(|(number, initial)| match (number, &range) {
+                            (Some(number), Some(range)) => {
+                                format!("{}", number.clamp(*range.start(), *range.end()))
+                            }
+                            (Some(number), None) => format!("{number}"),
+                            (None, _) => initial.to_owned(),
+                        })
+                        .collect();
+                    components.join(" ")
+                })
+            }
+        })
     }
 }
 
@@ -128,6 +189,28 @@ impl AuthoredTable {
         }
     }
 
+    /// The cells written in `retyped`'s column - its id, declared again -
+    /// that read otherwise as its type ([`Column::retyped_cell`]), by row:
+    /// each one's text, `None` to put it back to its column's start. A cell
+    /// nobody wrote takes the new type's start already. Errs when the table
+    /// has no such column, or on a kind no column holds.
+    pub fn retyped_cells(&self, retyped: &Column) -> Result<Vec<(RowId, Option<String>)>> {
+        let column = (self.columns.iter())
+            .find(|column| column.id == retyped.id)
+            .with_internal_context(|| format!("the table has no column {}", retyped.id))?;
+        let mut changed = Vec::new();
+        for row in &self.rows {
+            let Some(text) = row.cells.get(&column.id) else {
+                continue;
+            };
+            let cell = column.retyped_cell(text, retyped)?;
+            if cell.as_ref() != Some(text) {
+                changed.push((row.id, cell));
+            }
+        }
+        Ok(changed)
+    }
+
     /// What a column made next ranks.
     pub fn next_creation_rank(&self) -> u64 {
         self.columns
@@ -151,7 +234,11 @@ impl AuthoredTable {
                         .iter()
                         .map(|row| Ok(Self::cell(row, column)?.to_owned()))
                         .collect::<Result<_>>()?;
-                    Ok((column.id, texts))
+                    let cells = ColumnCells {
+                        encoding: column.column_type().column_encoding()?,
+                        texts,
+                    };
+                    Ok((column.id, cells))
                 })
                 .collect::<Result<_>>()?,
         })
@@ -323,8 +410,8 @@ mod tests {
         };
         let cells = table.cells().unwrap();
         assert_eq!(cells.row_count, 1);
-        assert_eq!(cells.columns[&x.id], ["0"]);
-        assert_eq!(cells.columns[&word.id], ["star"]);
+        assert_eq!(cells.columns[&x.id].texts, ["0"]);
+        assert_eq!(cells.columns[&word.id].texts, ["star"]);
         assert!(!cells.columns.contains_key(&removed));
     }
 
@@ -404,6 +491,120 @@ star,1,2.5,1,0,0.5,0.25
         let exported = table.to_csv().unwrap();
         assert_eq!(imported(&exported), table);
         assert_eq!(imported(&exported).to_csv().unwrap(), exported);
+    }
+
+    /// `text`, a cell of a column of `from`, once the column is `to`.
+    fn retyped(from: Column, to: Column, text: &str) -> Option<String> {
+        from.retyped_cell(text, &to).unwrap()
+    }
+
+    fn colour(alpha: ColumnAlpha) -> Column {
+        Column {
+            alpha: Some(alpha),
+            ..column(1, "c", TypeKind::Color, 0)
+        }
+    }
+
+    /// A number widened to a vector is its first component, the others as a
+    /// cell nobody wrote holds them; narrowed back, it keeps the first.
+    #[test]
+    fn a_retyped_cell_keeps_its_numbers_as_far_as_they_go() {
+        let of = |kind| column(1, "c", kind, 0);
+        let cases = [
+            (of(TypeKind::Number), of(TypeKind::Vector2), "1.5", "1.5 0"),
+            (of(TypeKind::Integer), of(TypeKind::Vector3), "3", "3 0 0"),
+            (of(TypeKind::Vector3), of(TypeKind::Number), "1 2 3", "1"),
+            (
+                of(TypeKind::Vector4),
+                of(TypeKind::Vector2),
+                "1 2 3 4",
+                "1 2",
+            ),
+            (of(TypeKind::Number), of(TypeKind::Integer), "2.6", "3"),
+            (of(TypeKind::Bool), of(TypeKind::Number), "true", "1"),
+            (of(TypeKind::Number), of(TypeKind::Bool), "0", "false"),
+            (of(TypeKind::Text), of(TypeKind::Bool), "TRUE", "true"),
+            (of(TypeKind::Text), of(TypeKind::Vector2), " 4  5 ", "4 5"),
+            (of(TypeKind::Vector2), of(TypeKind::Text), "1 2", "1 2"),
+        ];
+        for (from, to, text, expected) in cases {
+            let (from_kind, to_kind) = (from.kind, to.kind);
+            assert_eq!(
+                retyped(from, to, text).as_deref(),
+                Some(expected),
+                "`{text}` from {from_kind:?} to {to_kind:?}"
+            );
+        }
+    }
+
+    /// A colour's components stay between 0 and 1, and one gaining an alpha
+    /// is opaque.
+    #[test]
+    fn a_cell_retyped_as_a_colour_is_one() {
+        let number = column(1, "c", TypeKind::Number, 0);
+        let straight = colour(ColumnAlpha::Straight);
+        assert_eq!(
+            retyped(number, straight.clone(), "2").as_deref(),
+            Some("1 0 0 1")
+        );
+        let opaque = colour(ColumnAlpha::Opaque);
+        assert_eq!(
+            retyped(opaque.clone(), straight.clone(), "0.2 0.3 0.4").as_deref(),
+            Some("0.2 0.3 0.4 1")
+        );
+        assert_eq!(
+            retyped(straight, opaque, "1 0 0 0.5").as_deref(),
+            Some("1 0 0")
+        );
+    }
+
+    /// Text holding no number goes back to the column's start.
+    #[test]
+    fn a_retyped_cell_reading_as_nothing_of_its_type_goes_back_to_its_start() {
+        let text = column(1, "c", TypeKind::Text, 0);
+        for to in [
+            TypeKind::Number,
+            TypeKind::Integer,
+            TypeKind::Bool,
+            TypeKind::Vector2,
+        ] {
+            let to = column(1, "c", to, 0);
+            assert_eq!(retyped(text.clone(), to, "star"), None);
+        }
+    }
+
+    /// Only the cells written that read otherwise once retyped are listed:
+    /// one nobody wrote takes the new type's start already.
+    #[test]
+    fn retyping_a_column_lists_the_cells_it_changes() {
+        let size = column(1, "size", TypeKind::Number, 0);
+        let rows = [Some("2"), None, Some("star")]
+            .into_iter()
+            .zip(1..)
+            .map(|(text, id)| Row {
+                id: RowId::from_raw(id),
+                cells: text
+                    .map(|text| (size.id, text.to_owned()))
+                    .into_iter()
+                    .collect(),
+            })
+            .collect();
+        let table = AuthoredTable {
+            columns: vec![size.clone()],
+            rows,
+        };
+        let vector = Column {
+            kind: TypeKind::Vector2,
+            ..size.clone()
+        };
+        assert_eq!(
+            table.retyped_cells(&vector).unwrap(),
+            [
+                (RowId::from_raw(1), Some("2 0".to_owned())),
+                (RowId::from_raw(3), None),
+            ]
+        );
+        assert!(table.retyped_cells(&size).unwrap().is_empty());
     }
 
     /// Opaque black, not transparent.

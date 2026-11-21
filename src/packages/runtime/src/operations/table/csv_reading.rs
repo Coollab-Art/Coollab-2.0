@@ -122,7 +122,7 @@ pub fn bool_cell_text(value: bool) -> &'static str {
 
 /// How many floats a cell stored as `encoding` holds, and the range each is
 /// in when it has one; `None` for a cell of no float.
-fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusive<f64>>)> {
+pub fn float_cell_layout(encoding: &Encoding) -> Option<(usize, Option<RangeInclusive<f64>>)> {
     match encoding {
         Encoding::Number(_) => Some((1, None)),
         Encoding::Vector2(_) | Encoding::Vector3(_) | Encoding::Vector4(_) => {

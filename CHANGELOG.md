@@ -142,6 +142,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Right-click a pin that groups several values (a table) to split it into one pin per value, and right-click again to fold it back
 - ✨ Several people editing one table at the same time keep each other's changes, cell by cell, and editing a cell no longer recompiles the graph
 - ✨ Export a table as a CSV file (Table tab)
+- 🐛 Changing the type of a table's column converts its cells - a number becomes the first component of a vector - instead of leaving cells the new type can't read, which failed the preview
 - 🤏 A CSV's `position x` / `position y` (or `color r` / `g` / `b` / `a`) columns are imported as one position or colour column
 - ✨ Tables can hold true / false values, shown as checkboxes
 - ✨ Wire a table into an input that takes one value, and the node runs once per row, giving a table back: the wire shows double

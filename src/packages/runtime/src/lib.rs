@@ -82,7 +82,7 @@ pub use output::{Output, PresentOutcome, PreviewRect};
 pub use runtime_handle::RuntimeHandle;
 pub use scene_id::SceneId;
 pub use simulation::{DeviceLost, Simulation};
-pub use tables::{AuthoredTables, ColumnId, TableCells, TableId};
+pub use tables::{AuthoredTables, ColumnCells, ColumnId, TableCells, TableId};
 pub use value_store::{
     AppliedWrite, BuiltInValue, EntryDeclaration, SetOutcome, SharedValueId, StoredRead, ValueKey,
     ValueStore, WriteOrigin,

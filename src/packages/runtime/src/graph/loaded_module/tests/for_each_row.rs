@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::operations::{OpForEachRow, OpReadTable, RowArgument, RowTable, TableColumn};
-use crate::tables::{ColumnId, TableCells, TableId};
+use crate::tables::{ColumnCells, ColumnId, TableCells, TableId};
 use slots::TypeKind;
 
 const FIRST: TableId = TableId::from_raw(1);
@@ -102,12 +102,25 @@ fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> Func
 
 /// `values` as a table's cells, named by `ids` when there are some.
 fn cells(values: &[f64], ids: Option<&[i64]>) -> TableCells {
+    let column = |kind, texts| ColumnCells {
+        encoding: slots::SimpleType::single(kind).column_encoding().unwrap(),
+        texts,
+    };
     let mut columns = BTreeMap::from([(
         VALUE,
-        values.iter().map(ToString::to_string).collect::<Vec<_>>(),
+        column(
+            TypeKind::Number,
+            values.iter().map(ToString::to_string).collect(),
+        ),
     )]);
     if let Some(ids) = ids {
-        columns.insert(ID, ids.iter().map(ToString::to_string).collect());
+        columns.insert(
+            ID,
+            column(
+                TypeKind::Integer,
+                ids.iter().map(ToString::to_string).collect(),
+            ),
+        );
     }
     TableCells {
         row_count: values.len(),

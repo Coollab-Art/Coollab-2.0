@@ -1003,8 +1003,8 @@ mod tests {
         }
         first.import(&[second.export()]).unwrap();
         let cells = table(&first, scene).cells().unwrap();
-        assert_eq!(cells.columns[&X], ["5"]);
-        assert_eq!(cells.columns[&y.id], ["7"]);
+        assert_eq!(cells.columns[&X].texts, ["5"]);
+        assert_eq!(cells.columns[&y.id].texts, ["7"]);
     }
 
     /// A removed column's cells stay in the rows, ignored, and come back
@@ -1023,7 +1023,10 @@ mod tests {
         assert_eq!(cells.row_count, 1);
 
         history.undo(&mut document).unwrap();
-        assert_eq!(table(&document, scene).cells().unwrap().columns[&X], ["1"]);
+        assert_eq!(
+            table(&document, scene).cells().unwrap().columns[&X].texts,
+            ["1"]
+        );
     }
 
     /// The interface is the columns': a cell edit leaves the scene's
