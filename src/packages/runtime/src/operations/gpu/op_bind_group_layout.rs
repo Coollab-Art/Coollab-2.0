@@ -13,18 +13,18 @@ pub struct BindGroupLayoutDesc {
 /// A `wgpu::BindGroupLayout` built from its baked descriptor, at instantiation.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpBindGroupLayout {
-    pub label: Option<String>,
     pub layout: BindGroupLayoutDesc,
 }
 
 impl Execute for OpBindGroupLayout {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let label = Some(ctx.op_label()?);
         let gpu = ctx.shared.gpu;
         let layout = gpu.catch_errors("create a bind group layout", || {
             gpu.device
                 .create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                     entries: &self.layout.entries,
-                    label: self.label.as_deref(),
+                    label,
                 })
         })?;
         Ok(ExecuteOutcome::Ready(vec![Data::BindGroupLayout(

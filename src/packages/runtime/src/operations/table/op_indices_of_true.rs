@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// rows a Filter keeps, which `OpGatherElements` gathers each column by.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpIndicesOfTrue {
-    pub label: Option<String>,
     pub mask: InputPin<DtyBuffer<DtyBool>>,
 }
 

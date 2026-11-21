@@ -4,7 +4,6 @@ use slots::prelude::{RichTextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPlainTextToRichText {
-    pub label: Option<String>,
     pub text: InputPin<DtyText>,
     pub font_size: InputPin<DtyNumber>,
     pub font_unit: InputPin<DtyFontUnit>,

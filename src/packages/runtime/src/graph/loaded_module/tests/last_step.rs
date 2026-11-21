@@ -18,7 +18,7 @@ fn settled_tinted() -> (Runtime, Simulation) {
 
 /// A simulation of `function`, its `tint` set, stepped until its call
 /// settled.
-fn settled(function: Function) -> (Runtime, Simulation) {
+fn settled(function: FunctionCode) -> (Runtime, Simulation) {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(function)).unwrap();
     set(&mut simulation, "tint", tint(0.0));
@@ -97,19 +97,17 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
     let scene = functions.add(color_at_render_size(red())).unwrap();
     let mut pool = Pool::default();
     let tinted = stored(&mut pool, "tint", DataType::COLOR);
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![
             Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments: vec![UntypedInputPin {
                     from: Operand::Parameter(0),
                 }],
-                placed_by: None,
+                call_site: None,
                 rate: CallRate::EveryFrame,
             }),
             Operation::ImageSize(OpImageSize {
-                label: None,
                 image: InputPin::new(output_of(0)),
             }),
             flat_color(tinted, output_of(1)),
@@ -118,7 +116,7 @@ fn a_call_whose_arguments_did_not_move_is_reused_in_a_moving_graph() {
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime

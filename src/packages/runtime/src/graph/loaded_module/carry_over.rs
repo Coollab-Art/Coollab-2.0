@@ -44,8 +44,12 @@ impl SimulationState {
                 return Ok(None);
             };
             let (Some(previous_declaration), Some(declaration)) = (
-                previous_module.function(resolved.previous)?.states.get(&id),
-                module.function(resolved.current)?.states.get(&id),
+                previous_module
+                    .function(resolved.previous)?
+                    .code
+                    .states
+                    .get(&id),
+                module.function(resolved.current)?.code.states.get(&id),
             ) else {
                 return Ok(None);
             };
@@ -58,7 +62,7 @@ impl SimulationState {
                 continue;
             };
             if let Some(Operation::Switcher(_)) =
-                module.function(resolved.current)?.operations.get(op.0)
+                module.function(resolved.current)?.code.operations.get(op.0)
             {
                 self.switchers.insert((path, op), switcher.carried_over());
             }
@@ -140,9 +144,11 @@ impl<'a> CallPathResolver<'a> {
             return Ok(None);
         }
         let previous = previous_op
-            .callees(previous_caller)?
+            .callees(&previous_caller.code)?
             .function_at(link.callee);
-        let current = current_op.callees(current_caller)?.function_at(link.callee);
+        let current = current_op
+            .callees(&current_caller.code)?
+            .function_at(link.callee);
         let rate = match current_op {
             Operation::Call(call) => Some(&call.rate),
             _ => None,
@@ -158,5 +164,5 @@ impl<'a> CallPathResolver<'a> {
 }
 
 fn operation_at(site: CallSite, function: &Function) -> Option<&Operation> {
-    function.operations.get(site.op_in(function)?.0)
+    function.code.operations.get(site.op_in(function)?.0)
 }

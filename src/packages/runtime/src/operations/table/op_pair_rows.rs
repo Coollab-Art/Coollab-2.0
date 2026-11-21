@@ -8,7 +8,6 @@ use crate::prelude::*;
 /// gathers each of its columns by): what Add columns joins two Tables with.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPairRows {
-    pub label: Option<String>,
     #[input_pins]
     pub tables: Vec<RowTable>,
 }

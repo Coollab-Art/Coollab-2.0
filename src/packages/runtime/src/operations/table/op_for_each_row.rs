@@ -17,7 +17,6 @@ use slots::prelude::Value;
 /// `263-Table Operations.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpForEachRow {
-    pub label: Option<String>,
     #[callee]
     pub body: FunctionId,
     /// What each parameter of `body` gets, in its order.
@@ -29,11 +28,11 @@ pub struct OpForEachRow {
     /// How each output of `body` is gathered, in its order: a column of
     /// this encoding, a Table's (`SimpleType::column_encoding`).
     pub columns: Vec<Encoding>,
-    /// The UiNode applied to every row, if one is: what each row's state is
-    /// kept under, across a recompile, as a call's; not keyed, as a call's
-    /// (`OpCall::placed_by`).
+    /// The UiNode applied to every row, if one is: its identity across
+    /// recompiles and what its errors and costs are attributed to, as a
+    /// call's; not keyed, as a call's (`OpCall::call_site`).
     #[not_keyed]
-    pub placed_by: Option<NodeId>,
+    pub call_site: Option<NodeId>,
 }
 
 /// What one parameter of a body called per row gets.

@@ -102,6 +102,7 @@ fn render_pass_with_unplugged_vertex_end_errors() {
 /// Index of the single operation matching `matches`; panics on 0 or 2+.
 fn op_index_where(function: &Function, matches: impl Fn(&Operation) -> bool) -> usize {
     let indices: Vec<usize> = function
+        .code
         .operations
         .iter()
         .enumerate()
@@ -126,7 +127,7 @@ fn consuming_a_second_output_addresses_output_index_1() {
 
     let pass_op = op_index_where(function, |op| matches!(op, Operation::RenderPass(_)));
     assert_eq!(
-        function.output_pins().collect::<Vec<_>>(),
+        function.code.output_pins().collect::<Vec<_>>(),
         [Operand::Op {
             op: OpIndex(pass_op),
             output: 1
@@ -159,12 +160,12 @@ fn shared_producer_feeds_all_consumers_directly() {
         output: 0,
     };
     let attachment = op_index_where(function, |op| matches!(op, Operation::ColorAttachment(_)));
-    let Operation::ColorAttachment(color_attachment) = &function.operations[attachment] else {
+    let Operation::ColorAttachment(color_attachment) = &function.code.operations[attachment] else {
         unreachable!()
     };
     assert_eq!(color_attachment.image.from, uninit_ref);
     let image_size = op_index_where(function, |op| matches!(op, Operation::ImageSize(_)));
-    let Operation::ImageSize(image_size_op) = &function.operations[image_size] else {
+    let Operation::ImageSize(image_size_op) = &function.code.operations[image_size] else {
         unreachable!()
     };
     assert_eq!(image_size_op.image.from, uninit_ref);
@@ -183,6 +184,7 @@ fn convert_node_codegens_with_its_target_type() {
     let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let convert = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -268,10 +270,15 @@ fn a_dyn_constant_matches_its_typed_form() {
     };
 
     assert_eq!(
-        codegen_blocking(&typed).unwrap().entry_function().constants,
+        codegen_blocking(&typed)
+            .unwrap()
+            .entry_function()
+            .code
+            .constants,
         codegen_blocking(&dynamic)
             .unwrap()
             .entry_function()
+            .code
             .constants,
     );
 }
@@ -335,6 +342,7 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
     let module = compile_blocking(Box::new(graph)).unwrap();
     let entry = module.entry_function();
     let render_size = entry
+        .code
         .parameters
         .iter()
         .find(|(_, parameter)| {
@@ -346,6 +354,7 @@ fn a_scene_reading_the_render_size_makes_its_caller_declare_it() {
         .map(|(index, _)| *index)
         .expect("the root takes the render size its scene reads");
     let Some(Operation::Switcher(switcher)) = entry
+        .code
         .operations
         .iter()
         .find(|operation| matches!(operation, Operation::Switcher(_)))
@@ -374,19 +383,20 @@ fn an_empty_switcher_reads_the_render_size_through_a_pin() {
 
     let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
-    let Some(Operand::Op { op, .. }) = function.output_pins().next() else {
+    let Some(Operand::Op { op, .. }) = function.code.output_pins().next() else {
         panic!("the output is an op's");
     };
-    let reads_render_size = function.operations[op.0]
-        .inputs()
-        .iter()
-        .any(|input| match input {
-            Operand::Parameter(index) => matches!(
-                function.parameters[index].role,
-                Some(Role::Inherited(InheritedRole::RenderSize { .. }))
-            ),
-            _ => false,
-        });
+    let reads_render_size =
+        function.code.operations[op.0]
+            .inputs()
+            .iter()
+            .any(|input| match input {
+                Operand::Parameter(index) => matches!(
+                    function.code.parameters[index].role,
+                    Some(Role::Inherited(InheritedRole::RenderSize { .. }))
+                ),
+                _ => false,
+            });
     assert!(reads_render_size);
 }
 
@@ -406,6 +416,7 @@ fn a_gated_units_stored_reads_land_on_its_own_function() {
 
     assert!(
         !function
+            .code
             .stored_reads
             .iter()
             .any(|read| read.key == test_key("scene_color")),
@@ -439,6 +450,7 @@ fn a_transition_compiles_to_its_own_unit() {
     let function = module.entry_function();
 
     let switcher_op = function
+        .code
         .operations
         .iter()
         .find_map(|operation| match operation {
@@ -451,7 +463,7 @@ fn a_transition_compiles_to_its_own_unit() {
         "the transition compiled into a unit of its own"
     );
     assert!(
-        function.stored_reads.is_empty(),
+        function.code.stored_reads.is_empty(),
         "neither the scenes' nor the transition's stored reads reach the parent"
     );
 }
@@ -567,6 +579,7 @@ fn codegens_a_state_read_and_write() {
     let function = module.entry_function();
 
     let state_write = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -575,6 +588,7 @@ fn codegens_a_state_read_and_write() {
         })
         .expect("expected a StateWrite operation");
     let state_read = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -583,12 +597,13 @@ fn codegens_a_state_read_and_write() {
         })
         .expect("expected a StateRead operation");
     assert_eq!(state_write.id, state_read.id);
-    let declaration = function.state(state_read.id).unwrap();
+    let declaration = function.code.state(state_read.id).unwrap();
     assert_eq!(declaration.data_type, DataType::COLOR_IMAGE);
     assert_eq!(declaration.history_depth.get(), 2);
     let seed = module.function(declaration.seed).unwrap();
     assert!(
-        seed.operations
+        seed.code
+            .operations
             .iter()
             .any(|op| matches!(op, Operation::FlatColorImage(_)))
     );
@@ -628,11 +643,11 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
     let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let (read, write) = (
-        function.operations.iter().find_map(|op| match op {
+        function.code.operations.iter().find_map(|op| match op {
             Operation::StateRead(read) => Some(read),
             _ => None,
         }),
-        function.operations.iter().find_map(|op| match op {
+        function.code.operations.iter().find_map(|op| match op {
             Operation::StateWrite(write) => Some(write),
             _ => None,
         }),
@@ -642,10 +657,11 @@ fn a_state_s_read_and_write_carry_its_seed_arguments() {
     assert_eq!(fed_by(&read.seed_arguments).len(), 1);
     assert_eq!(fed_by(&read.seed_arguments), fed_by(&write.seed_arguments));
     let seed = module
-        .function(function.state(read.id).unwrap().seed)
+        .function(function.code.state(read.id).unwrap().seed)
         .unwrap();
     assert!(
-        seed.parameters
+        seed.code
+            .parameters
             .values()
             .any(|parameter| parameter.data_type == DataType::COLOR && parameter.role.is_none())
     );
@@ -688,7 +704,7 @@ fn state_ids_stay_distinct_across_a_nested_data_graph() {
     parent.set_output(subgraph.output_pin().unwrap());
 
     let module = codegen_blocking(&parent).unwrap();
-    assert_eq!(module.entry_function().states.len(), 2);
+    assert_eq!(module.entry_function().code.states.len(), 2);
 }
 
 /// So a composite holding a state can be placed once per function: placed
@@ -814,11 +830,11 @@ fn codegens_a_constant_fed_load_file() {
 
     let load_op = op_index_where(function, |op| matches!(op, Operation::LoadFile(_)));
     assert_eq!(
-        function.constants.len(),
+        function.code.constants.len(),
         1,
         "the path constant folded into the function"
     );
-    let Operation::LoadFile(load) = &function.operations[load_op] else {
+    let Operation::LoadFile(load) = &function.code.operations[load_op] else {
         unreachable!()
     };
     assert_eq!(load.path.from, Operand::Constant(ConstantIndex(0)));
@@ -841,6 +857,7 @@ fn a_load_image_codegens_both_its_cases() {
     assert!(
         module
             .entry_function()
+            .code
             .operations
             .iter()
             .any(|op| matches!(op, Operation::MatchOption(_)))
@@ -950,6 +967,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
 
     // The render pass's pipeline pin -> a RenderPipeline op.
     let render_pass_op = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -963,7 +981,8 @@ fn codegens_shader_pipeline_render_pass_chain() {
     else {
         panic!("pipeline pin should be fed by an operation");
     };
-    let Operation::RenderPipeline(render_pipeline) = &function.operations[pipeline_op.0] else {
+    let Operation::RenderPipeline(render_pipeline) = &function.code.operations[pipeline_op.0]
+    else {
         panic!("pipeline pin should reference a RenderPipeline op");
     };
 
@@ -976,7 +995,7 @@ fn codegens_shader_pipeline_render_pass_chain() {
             panic!("shader pin should be fed by an operation");
         };
         assert!(matches!(
-            function.operations[op.0],
+            function.code.operations[op.0],
             Operation::ShaderModule(_)
         ));
     }
@@ -1073,6 +1092,7 @@ fn location(group_index: u32, binding_index: u32) -> BindingLocation {
 fn render_pass_op(module: &Module) -> &OpRenderPass {
     module
         .entry_function()
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -1208,6 +1228,7 @@ fn an_image_a_storage_texture_writes_gets_the_storage_usage() {
     let module = codegen_compute_pass_writing(wgpu::StorageTextureAccess::WriteOnly).unwrap();
     let usage = module
         .entry_function()
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -1379,6 +1400,7 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
     let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let uniform_buffer = function
+        .code
         .operations
         .iter()
         .find_map(|op| {
@@ -1398,7 +1420,7 @@ fn codegens_uniform_buffer_matching_fields_by_name() {
                 let Operand::Stored(index) = uniform.value.from else {
                     panic!("each field reads a stored value");
                 };
-                let read = &function.stored_reads[index.0];
+                let read = &function.code.stored_reads[index.0];
                 (uniform.offset_in_bytes, read.declaration.label.as_str())
             })
             .collect::<Vec<_>>(),
@@ -1439,7 +1461,7 @@ fn a_uniform_field_taking_another_kind_than_it_stores_reads_a_conversion() {
     graph.set_output(ubo);
 
     let module = codegen_blocking(&graph).unwrap();
-    let operations = &module.entry_function().operations;
+    let operations = &module.entry_function().code.operations;
     let convert_index = operations
         .iter()
         .position(|op| matches!(op, Operation::Convert(convert) if convert.to == DataType::VECTOR4))
@@ -1497,6 +1519,7 @@ fn codegens_math_expression_to_source_fed_pins() {
     let module = codegen_blocking(&graph).unwrap();
     let function = module.entry_function();
     let math_expression = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -1555,6 +1578,7 @@ fn codegens_an_image_size_split_and_rebuilt() {
     let function = module.entry_function();
 
     let from_components = function
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -1592,6 +1616,7 @@ fn a_subtype_connects_and_is_converted_explicitly() {
     let module = codegen_blocking(&graph).unwrap();
     let widened = module
         .entry_function()
+        .code
         .operations
         .iter()
         .find_map(|op| match op {
@@ -1733,6 +1758,7 @@ fn a_call_at_a_rate_of_its_own_reads_its_rate_from_its_pin() {
         let module = compile_blocking(Box::new(graph))?;
         let rate = module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|op| match op {
@@ -1871,6 +1897,7 @@ fn a_graph_of_two_outputs_codegens_to_a_function_returning_both() {
     let module = compile_blocking(Box::new(two_outputs())).unwrap();
     let returned: Vec<DataType> = module
         .entry_function()
+        .code
         .outputs
         .iter()
         .map(|output| output.data_type.clone())
@@ -1905,7 +1932,7 @@ fn a_call_outputs_each_output_of_its_callee() {
     let function = module.entry_function();
     let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
     assert_eq!(
-        function.output_pins().collect::<Vec<_>>(),
+        function.code.output_pins().collect::<Vec<_>>(),
         [Operand::Op {
             op: OpIndex(call),
             output: 1
@@ -1926,7 +1953,7 @@ fn two_calls_placed_by_one_node_are_refused() {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.placed_by = Some(NodeId::new(0, 1));
+        call.call_site = Some(NodeId::new(0, 1));
         call
     };
     let mut graph = DataGraph::new();
@@ -1952,7 +1979,7 @@ fn a_callee_that_does_not_compile_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.placed_by = Some(NodeId::new(0, 7));
+    call.call_site = Some(NodeId::new(0, 7));
     let mut graph = DataGraph::new();
     let call = graph.add_node(call);
     graph.set_output(call.output_pin().unwrap());
@@ -1980,7 +2007,7 @@ fn a_callee_s_warning_points_at_the_node_placing_it() {
         UpdateRate::EveryFrame,
     )
     .unwrap();
-    call.placed_by = Some(NodeId::new(0, 7));
+    call.call_site = Some(NodeId::new(0, 7));
     let mut graph = IrGraph::new();
     let call = graph.add_forwarding(call);
     graph.set_output(call.output_pin().unwrap());
@@ -2055,6 +2082,7 @@ fn a_gated_body_gets_its_conversions() {
         .filter(|(_, function)| !Arc::ptr_eq(function, entry))
         .filter(|(_, function)| {
             function
+                .code
                 .operations
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(_)))
@@ -2125,9 +2153,10 @@ fn pair_scene() -> (Callee, Interface) {
 /// The constant each output of `function` reads.
 fn constant_outputs(function: &Function) -> Vec<Value> {
     function
+        .code
         .output_pins()
         .map(|operand| match operand {
-            Operand::Constant(index) => function.constant(index).unwrap().clone(),
+            Operand::Constant(index) => function.code.constant(index).unwrap().clone(),
             other => panic!("expected a constant output, got {other:?}"),
         })
         .collect()
@@ -2172,7 +2201,7 @@ fn reading_one_member_of_a_call_reads_its_output_alone() {
     let function = module.entry_function();
     let call = op_index_where(function, |op| matches!(op, Operation::Call(_)));
     assert_eq!(
-        function.output_pins().collect::<Vec<_>>(),
+        function.code.output_pins().collect::<Vec<_>>(),
         [Operand::Op {
             op: OpIndex(call),
             output: 1
@@ -2238,6 +2267,7 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
     let module = compile_blocking(Box::new(graph)).unwrap();
     let function = module.entry_function();
     let call = function
+        .code
         .operations
         .iter()
         .find_map(|operation| match operation {
@@ -2252,7 +2282,7 @@ fn a_bundle_with_an_extra_member_plugs_into_a_slot_asking_fewer() {
         panic!("expected a constant argument, got {:?}", argument.from);
     };
     assert_eq!(
-        function.constant(index).unwrap(),
+        function.code.constant(index).unwrap(),
         &IntegerValue(2).into_value()
     );
 }
@@ -2328,7 +2358,7 @@ fn a_bundle_parameters_parts_play_their_members_roles() {
     graph.add_output("other", other);
     graph.add_output("size", size);
     let module = compile_blocking(Box::new(graph)).unwrap();
-    let parameters = &module.entry_function().parameters;
+    let parameters = &module.entry_function().code.parameters;
     assert_eq!(parameters[&0].role, Some(time));
     assert_eq!(parameters[&1].role, None);
     assert_eq!(

@@ -3,7 +3,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAnimateTextScale {
-    pub label: Option<String>,
     pub text: InputPin<DtyRichText>,
     pub current_time: InputPin<DtyTimePoint>,
     /// How long each character's scaling lasts, in seconds.

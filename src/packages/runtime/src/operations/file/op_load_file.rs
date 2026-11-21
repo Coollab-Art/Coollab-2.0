@@ -12,7 +12,6 @@ use utils::desktop_only;
 /// `148-Load Image Split.md` and `219-Cache Store.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpLoadFile {
-    pub label: Option<String>,
     pub path: InputPin<DtyPath>,
     // TODO(LoadFile) no code reads it: a file without a content hash follows
     // its changes whatever it says, and a hashed one takes them through a

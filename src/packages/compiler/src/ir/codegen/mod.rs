@@ -95,7 +95,11 @@ fn codegen_function(
             ));
         }
         for (from, data_type) in parts.iter().zip(data_types) {
-            codegen.out.outputs.push(FunctionOutput { from, data_type });
+            codegen
+                .out
+                .code
+                .outputs
+                .push(FunctionOutput { from, data_type });
         }
     }
     codegen.verify_states_written()?;
@@ -299,9 +303,14 @@ pub(crate) fn leaf_data_types(data_type: &DataType) -> Vec<DataType> {
 }
 
 impl Codegen<'_> {
-    /// Appends `operation` to the function's execution list.
-    pub(crate) fn add_operation(&mut self, operation: Operation) -> GeneratedNode {
-        GeneratedNode::Operation(self.out.add_operation(operation))
+    /// Appends `operation` to the function's execution list, named by
+    /// `origin`.
+    pub(crate) fn add_operation(
+        &mut self,
+        operation: Operation,
+        origin: OpOrigin,
+    ) -> GeneratedNode {
+        GeneratedNode::Operation(self.out.add_operation(operation, origin))
     }
 
     /// The function's parameter at `position`, one per part of `data_type`
@@ -364,7 +373,7 @@ impl Codegen<'_> {
             role: role.cloned(),
             name: name.map(str::to_owned),
         };
-        match self.out.parameters.get_mut(&index) {
+        match self.out.code.parameters.get_mut(&index) {
             Some(declared)
                 if declared.data_type != read.data_type || declared.role != read.role =>
             {
@@ -379,7 +388,7 @@ impl Codegen<'_> {
                 Ok(Operand::Parameter(index))
             }
             None => {
-                self.out.parameters.insert(index, read);
+                self.out.code.parameters.insert(index, read);
                 Ok(Operand::Parameter(index))
             }
         }
@@ -544,7 +553,7 @@ impl Codegen<'_> {
         }
         let Some((declared, declared_arguments)) = self.declared_states.get(&state.id) else {
             let seed = self.link_body(&state.seed)?;
-            self.out.states.insert(
+            self.out.code.states.insert(
                 state.id,
                 StateDeclaration {
                     data_type: state.data_type.clone(),
@@ -586,7 +595,7 @@ impl Codegen<'_> {
     /// would show its seed forever. Only our code builds state
     /// IrNodes, so a miss is our bug.
     fn verify_states_written(&self) -> Result<()> {
-        for id in self.out.states.keys() {
+        for id in self.out.code.states.keys() {
             if !self.written_states.contains(id) {
                 return Err(internal_error!(
                     "the state {id:?} is read but never written in the same graph: it would always show its seed"

@@ -65,6 +65,7 @@ pub(super) fn count_of(graph: DataGraph, kind: OperationKind) -> usize {
     let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
     module
         .entry_function()
+        .code
         .operations
         .iter()
         .filter(|operation| OperationKind::from(*operation) == kind)

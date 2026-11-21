@@ -26,7 +26,6 @@ impl VertexBufferLayoutDesc {
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPipeline {
-    pub label: Option<String>,
     pub vertex_shader: InputPin<DtyShader>,
     pub fragment_shader: InputPin<DtyShader>,
     pub primitive: wgpu::PrimitiveState,
@@ -48,6 +47,7 @@ impl Execute for OpRenderPipeline {
             .collect();
         let pipeline = self.link(
             ctx.shared.gpu,
+            ctx.op_label()?,
             &vertex,
             &fragment,
             &bind_group_layouts,
@@ -99,14 +99,14 @@ impl OpRenderPipeline {
     fn link(
         &self,
         gpu: &GpuDevice,
+        label: &str,
         vertex: &CompiledShader,
         fragment: &CompiledShader,
         bind_group_layouts: &[Option<wgpu::BindGroupLayout>],
         vertex_buffer_layouts: &[Option<wgpu::VertexBufferLayout>],
     ) -> Result<wgpu::RenderPipeline> {
         gpu.catch_errors("link render pipeline", || {
-            let pipeline_layout =
-                create_pipeline_layout(gpu, self.label.as_deref(), bind_group_layouts);
+            let pipeline_layout = create_pipeline_layout(gpu, Some(label), bind_group_layouts);
 
             let targets: Vec<Option<wgpu::ColorTargetState>> = self
                 .color_targets
@@ -117,7 +117,7 @@ impl OpRenderPipeline {
             gpu.device
                 .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     // TODO(GPU) reuse the label for the shader stages, with a per-stage suffix
-                    label: self.label.as_deref(),
+                    label: Some(label),
                     layout: Some(&pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &vertex.module,

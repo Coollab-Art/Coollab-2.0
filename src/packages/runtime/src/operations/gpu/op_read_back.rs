@@ -17,7 +17,6 @@ use crate::prelude::*;
 /// `277-GPU Counts and Readback Jobs.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadBack {
-    pub label: Option<String>,
     /// Each a buffer or a count.
     pub data: Vec<UntypedInputPin>,
 }

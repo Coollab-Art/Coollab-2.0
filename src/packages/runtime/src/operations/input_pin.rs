@@ -62,7 +62,7 @@ pub trait InputPins {
     fn push_inputs(&self, inputs: &mut Vec<Operand>);
 
     /// Hashes what it computes, not where it sits: every field but its pins,
-    /// its label and the functions it calls, and of its pins their shape
+    /// where it sits and the functions it calls, and of its pins their shape
     /// alone (how many, which are there). What a pin is plugged into keys it
     /// through its producer's key (`graph/keying.rs`), and a callee through
     /// its output keys (`graph/plan.rs`). See `218-Keys and Pull Execution.md`.

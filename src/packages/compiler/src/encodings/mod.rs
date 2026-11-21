@@ -300,6 +300,7 @@ mod tests {
             let function = codegen_blocking(&graph).unwrap();
             let has_conversion = function
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(_)));
@@ -382,6 +383,7 @@ mod tests {
         let module = codegen_blocking(&graph).unwrap();
         let conversions = module
             .entry_function()
+            .code
             .operations
             .iter()
             .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
@@ -415,6 +417,7 @@ mod tests {
         codegen_blocking(graph)
             .unwrap()
             .entry_function()
+            .code
             .operations
             .iter()
             .filter(|operation| matches!(operation, Operation::ConvertImage(_)))
@@ -489,7 +492,7 @@ mod tests {
             UpdateRate::EveryFrame,
         )
         .unwrap();
-        call.placed_by = Some(reader());
+        call.call_site = Some(reader());
         call.input_pin("image").unwrap().connect(image).unwrap();
         let call = graph.add_node(call).output_pin().unwrap();
         graph.set_output(call);
@@ -769,6 +772,7 @@ mod tests {
         let module = codegen_blocking(&graph).unwrap();
         let conversion = module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|operation| match operation {
@@ -843,6 +847,7 @@ mod tests {
         let module = codegen_blocking(&graph).unwrap();
         let call = module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|operation| match operation {

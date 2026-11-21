@@ -5,7 +5,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseFont {
-    pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 

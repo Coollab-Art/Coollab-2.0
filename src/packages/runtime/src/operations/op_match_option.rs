@@ -8,7 +8,6 @@ use crate::prelude::*;
 /// it. Its output is the callee's, which the callee keeps.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMatchOption {
-    pub label: Option<String>,
     /// A `DtyOption` of `some`'s one parameter, by its parts: one, or a
     /// Bundle's, each holding a value or all none together (a Table read
     /// back, every column of one readback).

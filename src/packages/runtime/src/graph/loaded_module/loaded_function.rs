@@ -24,7 +24,7 @@ pub(super) struct LoadedFunction {
     pub(super) kind_and_configuration_keys: Vec<Key>,
     /// Each of `Function::constants`' key, computed once.
     pub(super) constant_keys: Vec<Key>,
-    /// What it computes, by content: never a label (`content_key`).
+    /// What it computes, by content: never where a call sits (`content_key`).
     pub(super) content_key: Key,
     pub(crate) seed_identities: SeedIdentities,
     pub(super) analysis: FunctionAnalysis,
@@ -62,12 +62,12 @@ impl LoadedFunction {
 
     /// Every one of its outputs: what its driver reads of the entry.
     pub(super) fn all_outputs(&self) -> WantedOutputs {
-        WantedOutputs::all(self.function.outputs.len())
+        WantedOutputs::all(self.function.code.outputs.len())
     }
 
     /// The memory of a call of the function that kept nothing yet.
     pub(super) fn fresh_memory(&self) -> CallMemory {
-        CallMemory::new(self.function.operations.len())
+        CallMemory::new(self.function.code.operations.len())
     }
 }
 
@@ -288,25 +288,27 @@ impl LoadedFunction {
         callee: impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
     ) -> Result<Self> {
         verify_operand_order(&function)?;
-        WantedOutputs::verify_count(function.outputs.len())?;
-        for operation in &function.operations {
+        WantedOutputs::verify_count(function.code.outputs.len())?;
+        for operation in &function.code.operations {
             operation.verify_supported()?;
             if let Some(placeholder) = operation.placeholder_while_pending() {
                 placeholder.build_ahead();
             }
         }
         let kind_and_configuration_keys: Vec<Key> = function
+            .code
             .operations
             .iter()
             .map(Operation::kind_and_configuration_key)
             .collect();
-        let constant_keys: Vec<Key> = function.constants.iter().map(Key::of).collect();
+        let constant_keys: Vec<Key> = function.code.constants.iter().map(Key::of).collect();
         // The functions each op calls.
         let callees = function
+            .code
             .operations
             .iter()
             .map(|operation| {
-                let ids = operation.callees(&function)?.into_functions();
+                let ids = operation.callees(&function.code)?.into_functions();
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
@@ -331,6 +333,7 @@ impl LoadedFunction {
         // What its callees read is in its leaves already.
         let runs_at_load = !leaves.iter().any(ExternalLeaf::is_provided_by_a_frame)
             && function
+                .code
                 .operations
                 .iter()
                 .enumerate()
@@ -370,11 +373,11 @@ impl LoadedFunction {
 /// What `function` computes, by content: each op's kind and configuration,
 /// what feeds its pins and the content of the functions it calls, then its
 /// constants, parameters, stored reads by key, outputs and states, their
-/// seeds by content. Never a label, which a function's id holds: two
-/// functions differing only in their labels have one content key, so a
-/// relabel seeds no state again (`275-State Seeds.md`). A parameter's name
-/// is no label: an entry function's parameter reads the root's input it
-/// names.
+/// seeds by content. Never where a call sits (`OpCall::call_site`) nor what
+/// a stored read declares beside its key, which a function's id holds: a
+/// recompile that only moves a UiNode seeds no state again
+/// (`275-State Seeds.md`). A parameter's name is no label: an entry
+/// function's parameter reads the root's input it names.
 fn content_key<'a>(
     function: &Function,
     kind_and_configuration_keys: &[Key],
@@ -382,7 +385,7 @@ fn content_key<'a>(
     callees: &[Vec<&LoadedFunction>],
     callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
 ) -> Result<Key> {
-    let operations: Vec<(Key, Vec<Operand>, Vec<Key>)> = (function.operations.iter())
+    let operations: Vec<(Key, Vec<Operand>, Vec<Key>)> = (function.code.operations.iter())
         .zip(kind_and_configuration_keys)
         .zip(callees)
         .map(|((operation, key), callees)| {
@@ -390,10 +393,10 @@ fn content_key<'a>(
             (*key, operation.inputs(), callees)
         })
         .collect();
-    let stored_reads: Vec<&ValueKey> = (function.stored_reads.iter())
+    let stored_reads: Vec<&ValueKey> = (function.code.stored_reads.iter())
         .map(|read| &read.key)
         .collect();
-    let states = (function.states.iter())
+    let states = (function.code.states.iter())
         .map(|(id, state)| {
             let seed = callee(state.seed)?.content_key;
             Ok((
@@ -408,9 +411,9 @@ fn content_key<'a>(
     Ok(Key::of(&(
         operations,
         constant_keys,
-        &function.parameters,
+        &function.code.parameters,
         stored_reads,
-        &function.outputs,
+        &function.code.outputs,
         states,
     )))
 }
@@ -421,8 +424,8 @@ fn seed_identities<'a>(
     callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
 ) -> Result<SeedIdentities> {
     let seed_content =
-        |id: &StateId| -> Result<Key> { Ok(callee(function.state(*id)?.seed)?.content_key) };
-    (function.states.iter())
+        |id: &StateId| -> Result<Key> { Ok(callee(function.code.state(*id)?.seed)?.content_key) };
+    (function.code.states.iter())
         .map(|(id, state)| {
             let mut together: Vec<StateId> = state.seeded_together_with.clone();
             together.push(*id);
@@ -524,8 +527,8 @@ fn pin_leaves<'a>(
 /// functions it calls, `callee_leaves`, included.
 fn op_leaves(function: &Function, callee_leaves: &[Vec<ExternalLeaf>]) -> Vec<HashSet<Leaf>> {
     // In index order, so an op's operands are done before it.
-    let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(function.operations.len());
-    for (operation, from_callees) in function.operations.iter().zip(callee_leaves) {
+    let mut leaves: Vec<HashSet<Leaf>> = Vec::with_capacity(function.code.operations.len());
+    for (operation, from_callees) in function.code.operations.iter().zip(callee_leaves) {
         let mut all: HashSet<Leaf> = own_leaves(function, operation).collect();
         for from in operation.inputs() {
             if let Operand::Op { op, .. } = from {
@@ -564,6 +567,7 @@ fn function_leaves(
     op_leaves: &[HashSet<Leaf>],
 ) -> (Vec<ExternalLeaf>, Vec<usize>) {
     let output_leaves: Vec<Leaf> = function
+        .code
         .output_pins()
         .filter_map(|output| operand_leaf(function, output))
         .collect();
@@ -606,6 +610,7 @@ fn direct_leaves(
             .map(|index| leaves.len() + index),
     };
     function
+        .code
         .operations
         .iter()
         .map(|operation| {
@@ -656,13 +661,21 @@ impl FunctionAnalysis {
         function: &Function,
         callees: &[Vec<&LoadedFunction>],
     ) -> (Self, Vec<HashSet<Leaf>>, Vec<Vec<Operand>>) {
-        let count = function.operations.len();
+        let count = function.code.operations.len();
         let callee_leaves = callee_leaves(callees);
         let op_leaves = op_leaves(function, &callee_leaves);
-        let sinks: Vec<bool> = function.operations.iter().map(Operation::is_sink).collect();
+        let sinks: Vec<bool> = function
+            .code
+            .operations
+            .iter()
+            .map(Operation::is_sink)
+            .collect();
         let mut is_root = sinks.clone();
-        let output_ops: Vec<Option<OpIndex>> =
-            function.output_pins().map(|output| output.op()).collect();
+        let output_ops: Vec<Option<OpIndex>> = function
+            .code
+            .output_pins()
+            .map(|output| output.op())
+            .collect();
         let reachable_by_output = output_ops
             .iter()
             .map(|op| {
@@ -681,7 +694,7 @@ impl FunctionAnalysis {
         };
         let step_roots: Vec<bool> = (0..count)
             .map(|index| {
-                let operation = &function.operations[index];
+                let operation = &function.code.operations[index];
                 operation.is_sink()
                     || operation.plan_changes_state()
                     || callees[index]
@@ -690,7 +703,7 @@ impl FunctionAnalysis {
             })
             .collect();
         let reachable_in_step_half = reachable_ops(function, &step_roots);
-        let every_output = WantedOutputs::all(function.outputs.len());
+        let every_output = WantedOutputs::all(function.code.outputs.len());
         let every_output_masks =
             [PullScope::Step, PullScope::StepHalf, PullScope::Render].map(|scope| {
                 Arc::new(output_reach.masks(scope, every_output, &reachable_in_step_half))
@@ -699,17 +712,20 @@ impl FunctionAnalysis {
             .decided
             .to_vec();
         let operands: Vec<Vec<OpIndex>> = function
+            .code
             .operations
             .iter()
             .map(Operation::input_operations)
             .collect();
         let consumers = consumers(&operands, &reachable);
         let plan_inputs: Vec<Vec<Operand>> = function
+            .code
             .operations
             .iter()
             .map(Operation::plan_inputs)
             .collect();
         let argument_pins: Vec<Vec<Operand>> = function
+            .code
             .operations
             .iter()
             .map(Operation::argument_pins)
@@ -717,7 +733,7 @@ impl FunctionAnalysis {
         let pins_read_while_deciding: Vec<Vec<Operand>> = (0..count)
             .map(|index| {
                 pins_read_while_deciding(
-                    &function.operations[index],
+                    &function.code.operations[index],
                     &plan_inputs[index],
                     &argument_pins[index],
                     &callees[index],
@@ -758,7 +774,12 @@ impl FunctionAnalysis {
             .collect();
         let steps_as_halves = steps_as_halves(function, &reachable, &reachable_in_step_half);
         let analysis = Self {
-            input_pins: function.operations.iter().map(Operation::inputs).collect(),
+            input_pins: function
+                .code
+                .operations
+                .iter()
+                .map(Operation::inputs)
+                .collect(),
             reads_files: file_reading_ops(function, &operands),
             operands,
             reachable_in_step: reachable,
@@ -798,7 +819,8 @@ fn scope_index(scope: PullScope) -> usize {
 
 /// `FunctionAnalysis::output_readers`.
 fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
-    let mut readers: Vec<Vec<(usize, OutputReader)>> = vec![Vec::new(); function.operations.len()];
+    let mut readers: Vec<Vec<(usize, OutputReader)>> =
+        vec![Vec::new(); function.code.operations.len()];
     let mut read = |from: Operand, reader: OutputReader| {
         if let Operand::Op { op, output } = from
             && !readers[op.0].contains(&(output, reader))
@@ -806,12 +828,12 @@ fn output_readers(function: &Function) -> Vec<Vec<(usize, OutputReader)>> {
             readers[op.0].push((output, reader));
         }
     };
-    for (index, operation) in function.operations.iter().enumerate() {
+    for (index, operation) in function.code.operations.iter().enumerate() {
         for from in operation.inputs() {
             read(from, OutputReader::Op(OpIndex(index)));
         }
     }
-    for (output, from) in function.output_pins().enumerate() {
+    for (output, from) in function.code.output_pins().enumerate() {
         read(from, OutputReader::FunctionOutput(output));
     }
     readers
@@ -837,7 +859,7 @@ fn ops_read_while_deciding(
     reachable: &[bool],
     pins_read_while_deciding: &[Vec<Operand>],
 ) -> Vec<bool> {
-    let mut read = vec![false; function.operations.len()];
+    let mut read = vec![false; function.code.operations.len()];
     for (index, pins) in pins_read_while_deciding.iter().enumerate() {
         if reachable[index] {
             for op in pins.iter().filter_map(Operand::op) {
@@ -866,6 +888,7 @@ struct OpAnalyses<'a> {
 /// consumer's, unless it is in a lending chain (`LendingChain`).
 fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
     function
+        .code
         .operations
         .iter()
         .enumerate()
@@ -889,9 +912,9 @@ fn publishing_ops(function: &Function, analyses: &OpAnalyses) -> Vec<bool> {
 
 /// `FunctionAnalysis::lending_chains`: one per read lending its entry.
 fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingChain> {
-    let count = function.operations.len();
+    let count = function.code.operations.len();
     let mut chains = Vec::new();
-    for (read_index, operation) in function.operations.iter().enumerate() {
+    for (read_index, operation) in function.code.operations.iter().enumerate() {
         let Operation::StateRead(read) = operation else {
             continue;
         };
@@ -903,11 +926,11 @@ fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingC
         let mut from_the_read = vec![false; count];
         from_the_read[read_index] = true;
         for index in read_index + 1..count {
-            from_the_read[index] = (function.operations[index].input_operations().iter())
+            from_the_read[index] = (function.code.operations[index].input_operations().iter())
                 .any(|operand| from_the_read[operand.0]);
         }
         // A lending read's state has one write (`entry_lending_reads`).
-        let Some(write) = (function.operations.iter())
+        let Some(write) = (function.code.operations.iter())
             .position(|other| matches!(other, Operation::StateWrite(write) if write.id == read.id))
         else {
             continue;
@@ -934,8 +957,8 @@ fn lending_chains(function: &Function, lends_its_entry: &[bool]) -> Vec<LendingC
 /// `FunctionAnalysis::reads_files`.
 fn file_reading_ops(function: &Function, operands: &[Vec<OpIndex>]) -> Vec<bool> {
     // In index order, so an op's operands are done before it.
-    let mut reads_files = vec![false; function.operations.len()];
-    for (index, operation) in function.operations.iter().enumerate() {
+    let mut reads_files = vec![false; function.code.operations.len()];
+    for (index, operation) in function.code.operations.iter().enumerate() {
         reads_files[index] =
             operation.reads_files() || operands[index].iter().any(|operand| reads_files[operand.0]);
     }
@@ -948,6 +971,7 @@ fn operand_leaf(function: &Function, operand: Operand) -> Option<Leaf> {
     match operand {
         Operand::Op { .. } | Operand::Constant(_) => None,
         Operand::Stored(index) => function
+            .code
             .stored_reads
             .get(index.0)
             .map(|read| Leaf::External(ExternalLeaf::Stored(read.key.clone()))),
@@ -964,15 +988,19 @@ fn verify_operand_order(function: &Function) -> Result<()> {
             "operation {consumer} reads operation {}, which comes after it (compiler bug)",
             op.0
         )),
-        Operand::Constant(index) if index.0 >= function.constants.len() => Err(internal_error!(
-            "operation {consumer} reads constant {}, which does not exist (compiler bug)",
-            index.0
-        )),
-        Operand::Stored(index) if index.0 >= function.stored_reads.len() => Err(internal_error!(
-            "operation {consumer} reads the stored value {}, which the function does not declare (compiler bug)",
-            index.0
-        )),
-        Operand::Parameter(parameter) if !function.parameters.contains_key(&parameter) => {
+        Operand::Constant(index) if index.0 >= function.code.constants.len() => {
+            Err(internal_error!(
+                "operation {consumer} reads constant {}, which does not exist (compiler bug)",
+                index.0
+            ))
+        }
+        Operand::Stored(index) if index.0 >= function.code.stored_reads.len() => {
+            Err(internal_error!(
+                "operation {consumer} reads the stored value {}, which the function does not declare (compiler bug)",
+                index.0
+            ))
+        }
+        Operand::Parameter(parameter) if !function.code.parameters.contains_key(&parameter) => {
             Err(internal_error!(
                 "operation {consumer} reads parameter {parameter}, which the function does not declare (compiler bug)"
             ))
@@ -981,13 +1009,13 @@ fn verify_operand_order(function: &Function) -> Result<()> {
             Ok(())
         }
     };
-    for (consumer, operation) in function.operations.iter().enumerate() {
+    for (consumer, operation) in function.code.operations.iter().enumerate() {
         for from in operation.inputs() {
             verify(from, consumer)?;
         }
     }
-    for output in function.output_pins() {
-        verify(output, function.operations.len())?;
+    for output in function.code.output_pins() {
+        verify(output, function.code.operations.len())?;
     }
     Ok(())
 }
@@ -1001,7 +1029,7 @@ fn steps_as_halves(
     reachable: &[bool],
     reachable_in_step_half: &[bool],
 ) -> bool {
-    (function.operations.iter().enumerate()).any(|(index, operation)| {
+    (function.code.operations.iter().enumerate()).any(|(index, operation)| {
         let Operation::StateRead(read) = operation else {
             return false;
         };
@@ -1016,7 +1044,7 @@ fn steps_as_halves(
 /// The number of steps ago a state read reads, when it is a constant.
 fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option<i64> {
     match pin.from {
-        Operand::Constant(index) => match function.constant(index) {
+        Operand::Constant(index) => match function.code.constant(index) {
             Ok(Value::Integer(IntegerValue(steps_ago))) => Some(*steps_ago),
             Ok(_) | Err(_) => None,
         },
@@ -1031,31 +1059,31 @@ fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option
 /// puts it back when the step ends before then (`lend_state`,
 /// `225-Ownership and In-Place Writes.md`, `276-State Entry Lending.md`).
 fn entry_lending_reads(function: &Function) -> Vec<bool> {
-    let count = function.operations.len();
+    let count = function.code.operations.len();
     let steps_ago_constant = |pin: &InputPin<DtyInteger>| steps_ago_constant(function, pin);
     let read_by_an_output = {
         let mut outputs = vec![false; count];
-        for op in function.output_pins().filter_map(|from| from.op()) {
+        for op in function.code.output_pins().filter_map(|from| from.op()) {
             outputs[op.0] = true;
         }
         reachable_ops(function, &outputs)
     };
     let mut lends = vec![false; count];
-    for (index, operation) in function.operations.iter().enumerate() {
+    for (index, operation) in function.code.operations.iter().enumerate() {
         let Operation::StateRead(read) = operation else {
             continue;
         };
         if read_by_an_output[index] {
             continue;
         }
-        let depth_is_one =
-            (function.state(read.id)).is_ok_and(|declaration| declaration.history_depth.get() == 1);
+        let depth_is_one = (function.code.state(read.id))
+            .is_ok_and(|declaration| declaration.history_depth.get() == 1);
         if !depth_is_one || steps_ago_constant(&read.steps_ago) != Some(1) {
             continue;
         }
         let mut writes = Vec::new();
         let mut others_read_this_step = true;
-        for (other_index, other) in function.operations.iter().enumerate() {
+        for (other_index, other) in function.code.operations.iter().enumerate() {
             match other {
                 Operation::StateWrite(write) if write.id == read.id => writes.push(other_index),
                 Operation::StateRead(other) if other.id == read.id && other_index != index => {
@@ -1069,7 +1097,7 @@ fn entry_lending_reads(function: &Function) -> Vec<bool> {
         };
         // Stored as it is, nothing writes it in place: nothing to lend for.
         let written_as_read = matches!(
-            &function.operations[write],
+            &function.code.operations[write],
             Operation::StateWrite(write) if write.next.from == Operand::Op { op: OpIndex(index), output: 0 }
         );
         if written_as_read {
@@ -1087,9 +1115,9 @@ fn reachable_ops(function: &Function, is_root: &[bool]) -> Vec<bool> {
     let mut reachable = is_root.to_vec();
     // Operands come before consumers, so a reverse walk marks every
     // dependency before passing it.
-    for index in (0..function.operations.len()).rev() {
+    for index in (0..function.code.operations.len()).rev() {
         if reachable[index] {
-            for operand in function.operations[index].input_operations() {
+            for operand in function.code.operations[index].input_operations() {
                 reachable[operand.0] = true;
             }
         }

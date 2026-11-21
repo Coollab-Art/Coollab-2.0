@@ -270,8 +270,8 @@ fn chain_sources() -> (Pool, ChainPins) {
     (pool, pins)
 }
 
-fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Function {
-    Function {
+fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> FunctionCode {
+    FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -287,14 +287,12 @@ fn function_of(operations: Vec<Operation>, pool: Pool, output_op: usize) -> Func
 fn pipeline_ops(depth_format: Option<wgpu::TextureFormat>, pins: &ChainPins) -> Vec<Operation> {
     let count_of = |integer: Operand| {
         Operation::CountFromInteger(OpCountFromInteger {
-            label: None,
             integer: InputPin::new(integer),
             fed_pin: "count".to_owned(),
         })
     };
     let shader = |code: &str, stage| {
         Operation::ShaderModule(OpShaderModule {
-            label: None,
             code: code.to_owned(),
             language: ShaderLanguage::Wgsl,
             stage,
@@ -315,7 +313,6 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
             ShaderStage::Fragment,
         ),
         Operation::RenderPipeline(OpRenderPipeline {
-            label: None,
             vertex_shader: InputPin::new(output_of(0)),
             fragment_shader: InputPin::new(output_of(1)),
             primitive: wgpu::PrimitiveState::default(),
@@ -341,7 +338,6 @@ fn main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
 
 fn uninitialized_image(size: Operand) -> Operation {
     Operation::UninitializedImage(OpUninitializedImage {
-        label: None,
         encoding: Encoding::SRGB_U8_STRAIGHT,
         extra_usage: wgpu::TextureUsages::empty(),
         size: InputPin::new(size),
@@ -370,7 +366,6 @@ fn color_spec() -> TextureSpec {
 
 fn uninitialized_depth(size: Operand) -> Operation {
     Operation::UninitializedDepth(OpUninitializedDepth {
-        label: None,
         format: DEPTH_FORMAT,
         size: InputPin::new(size),
     })
@@ -384,7 +379,6 @@ fn depth_spec() -> TextureSpec {
 /// `clear_color` absent: the pass loads the image.
 fn color_attachment(image: Operand, clear_color: Option<Operand>) -> Operation {
     Operation::ColorAttachment(OpColorAttachment {
-        label: None,
         image: InputPin::new(image),
         clear_color: clear_color.map(InputPin::new),
     })
@@ -393,7 +387,6 @@ fn color_attachment(image: Operand, clear_color: Option<Operand>) -> Operation {
 /// `clear_depth` absent: the pass loads the depth.
 fn depth_attachment(depth: Operand, clear_depth: Option<Operand>) -> Operation {
     Operation::DepthStencilAttachment(OpDepthStencilAttachment {
-        label: None,
         depth: InputPin::new(depth),
         clear_depth: clear_depth.map(InputPin::new),
     })
@@ -406,7 +399,6 @@ fn render_pass(
     vertices: Vertices,
 ) -> Operation {
     Operation::RenderPass(Box::new(OpRenderPass {
-        label: None,
         pipeline: InputPin::new(output_of(2)),
         bindings: vec![],
         depth_stencil_attachment: depth_stencil_attachment.map(InputPin::new),
@@ -425,7 +417,6 @@ const STATE: StateId = StateId(7);
 fn state_write(image: Operand) -> Operation {
     Operation::StateWrite(OpStateWrite {
         seed_arguments: Vec::new(),
-        label: None,
         id: STATE,
         next: UntypedInputPin { from: image },
     })
@@ -454,7 +445,7 @@ struct ChainTextures {
 /// One frame of `function`, whose images of the `seeds` specs are given
 /// textures the test knows: ones released to the store's free list just
 /// before, which its next acquire of each spec returns.
-fn textures_after_one_frame(function: Function, seeds: &[TextureSpec]) -> ChainTextures {
+fn textures_after_one_frame(function: FunctionCode, seeds: &[TextureSpec]) -> ChainTextures {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_with_image_state(function, STATE))

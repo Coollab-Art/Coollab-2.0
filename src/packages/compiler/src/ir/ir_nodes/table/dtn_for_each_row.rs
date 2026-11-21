@@ -296,6 +296,7 @@ mod tests {
         let module = compile_blocking(Box::new(graph))?;
         module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|operation| match operation {

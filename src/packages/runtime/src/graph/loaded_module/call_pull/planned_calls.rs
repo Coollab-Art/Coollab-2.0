@@ -379,7 +379,7 @@ impl<'a> CallPull<'a> {
     /// output half reads it again once the step wrote it, and keeping the
     /// last one would force the write into a copy (`lends_its_entry`).
     fn forget_reads_of_state(&mut self, id: StateId) {
-        let reads: Vec<usize> = (self.function.function.operations.iter())
+        let reads: Vec<usize> = (self.function.function.code.operations.iter())
             .enumerate()
             .filter(
                 |(_, operation)| matches!(operation, Operation::StateRead(read) if read.id == id),
@@ -540,13 +540,13 @@ impl<'a> CallPull<'a> {
         } = call;
         let (function_id, path) = self.path.call_at(&self.function.function, op, callee)?;
         let callee = module.function(function_id)?;
-        let wanted_outputs = WantedOutputs::from_predicate(
-            callee.function.outputs.len(),
-            |output| match outputs_read {
-                CallOutputsRead::Every => true,
-                CallOutputsRead::ReadByItsOp => self.reads_output(op, output),
-            },
-        );
+        let wanted_outputs =
+            WantedOutputs::from_predicate(callee.function.code.outputs.len(), |output| {
+                match outputs_read {
+                    CallOutputsRead::Every => true,
+                    CallOutputsRead::ReadByItsOp => self.reads_output(op, output),
+                }
+            });
         let Some(keyed) = self.argument_keys(op, &arguments, earlier, shared)? else {
             return Ok(pending(arguments));
         };
@@ -803,7 +803,7 @@ impl<'a> CallPull<'a> {
         (0..self.ops.len()).any(|index| {
             let sink_to_run = steps
                 && analysis.is_root[index]
-                && self.function.function.operations[index].is_sink()
+                && self.function.function.code.operations[index].is_sink()
                 && match &self.ops[index].status {
                     OpStatus::Failed(_) => true,
                     OpStatus::Current(_) => !self.output_at_hand(OpIndex(index), state, shared),
@@ -819,14 +819,14 @@ impl<'a> CallPull<'a> {
 
     /// What each of the call's outputs is keyed by, once decided.
     fn decided_output_keys(&self, shared: &SharedContext<'_>) -> Vec<DecidedOutputKey> {
-        (0..self.function.function.outputs.len())
+        (0..self.function.function.code.outputs.len())
             .map(|index| self.decided_output_key_at(index, shared))
             .collect()
     }
 
     /// What the call's output at `index` is keyed by, once decided.
     fn decided_output_key_at(&self, index: usize, shared: &SharedContext<'_>) -> DecidedOutputKey {
-        let outputs = &self.function.function.outputs;
+        let outputs = &self.function.function.code.outputs;
         match outputs.get(index) {
             None => DecidedOutputKey::Failed(read_past_its_outputs(index, outputs.len())),
             Some(_) if !self.wanted_outputs.contains(index) => DecidedOutputKey::Unread,

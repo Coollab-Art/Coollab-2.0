@@ -10,7 +10,6 @@ use crate::prelude::*;
 /// place.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedBuffer {
-    pub label: Option<String>,
     pub element: Encoding,
     pub like: InputPin<DtyAnyBuffer>,
 }

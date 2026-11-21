@@ -1,13 +1,13 @@
 //! A fork of a simulation (`Simulation::fork`) holds its state as the last
 //! step left it, and steps apart from it.
 
-use super::carry_over::{path_placed_by, placing};
+use super::carry_over::{path_of_call_site, placing};
 use super::*;
 
 #[test]
 fn a_fork_holds_the_state_and_steps_apart_from_its_original() {
     let module = placing(&[1], 0);
-    let path = path_placed_by(&module, 1);
+    let path = path_of_call_site(&module, 1);
     let mut runtime = Runtime::new_headless().unwrap();
     let mut original = runtime.instantiate(module).unwrap();
     for _ in 0..3 {

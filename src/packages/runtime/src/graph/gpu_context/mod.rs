@@ -288,7 +288,7 @@ impl<'a> GpuContext<'a> {
     /// `seed_stamp` (`state_store::seed_stamp`): a step's work, an error in
     /// a render.
     pub fn write_state(&mut self, id: StateId, value: KeyedData, seed_stamp: Key) -> Result<()> {
-        let history_depth = self.scope.function.state(id)?.history_depth;
+        let history_depth = self.scope.function.code.state(id)?.history_depth;
         let state = self.scope.state.changeable()?;
         let entry = StateEntry {
             step: state.steps_of(&self.scope.path),
@@ -323,16 +323,11 @@ impl<'a> GpuContext<'a> {
         output
     }
 
-    /// What the running op is called (`Operation::display_label`).
-    pub fn op_label(&self) -> Result<&str> {
-        let op = self.scope.op;
-        Ok(self
-            .scope
-            .function
-            .operations
-            .get(op.0)
-            .with_internal_context(|| format!("the running op {op:?} is not in its function"))?
-            .display_label())
+    /// What the running op is called (`Function::display_label`): its wgpu
+    /// objects' label, its job's name. Shared by every placement of its
+    /// function, so it never says which UiNode runs it.
+    pub fn op_label(&self) -> Result<&'a str> {
+        self.scope.function.display_label(self.scope.op)
     }
 
     /// The key of the running op's output at `index`: what an image the op

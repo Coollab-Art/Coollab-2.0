@@ -9,27 +9,24 @@ use std::num::NonZeroUsize;
 fn read_back_zeros() -> Arc<Module> {
     let mut pool = Pool::default();
     let length = stored(&mut pool, "length", DataType::INTEGER);
-    module_of(Function {
+    module_of(FunctionCode {
         operations: vec![
             Operation::CountFromInteger(OpCountFromInteger {
-                label: None,
                 integer: InputPin::new(length),
                 fed_pin: "count".to_owned(),
             }),
             Operation::ZeroedBuffer(OpZeroedBuffer {
-                label: None,
                 element: Encoding::Number(FloatWidth::F32),
                 length: InputPin::new(output_of(0)),
             }),
             Operation::ReadBack(OpReadBack {
-                label: None,
                 data: vec![UntypedInputPin { from: output_of(1) }],
             }),
         ],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..Function::default()
+        ..FunctionCode::default()
     })
 }
 
@@ -116,22 +113,20 @@ const SEEDED: StateId = StateId(5);
 /// Zeros as many as its integer argument: the seed of the `SEEDED` state.
 fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
     functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![
                 Operation::CountFromInteger(OpCountFromInteger {
-                    label: None,
                     integer: InputPin::new(Operand::Parameter(0)),
                     fed_pin: "count".to_owned(),
                 }),
                 Operation::ZeroedBuffer(OpZeroedBuffer {
-                    label: None,
                     element: Encoding::Number(FloatWidth::F32),
                     length: InputPin::new(output_of(0)),
                 }),
             ],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::INTEGER))]),
             outputs: vec![FunctionOutput::untyped(output_of(1))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }
@@ -140,7 +135,6 @@ fn zeros_seed(functions: &mut ModuleBuilder) -> FunctionId {
 /// scene's first parameter, in `pool`.
 fn read_seeded(pool: &mut Pool, steps_ago: i64) -> Operation {
     Operation::StateRead(OpStateRead {
-        label: None,
         id: SEEDED,
         steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
         seed_arguments: vec![UntypedInputPin {
@@ -154,7 +148,6 @@ fn read_seeded(pool: &mut Pool, steps_ago: i64) -> Operation {
 /// scene's first parameter.
 fn write_seeded(next: Operand) -> Operation {
     Operation::StateWrite(OpStateWrite {
-        label: None,
         id: SEEDED,
         next: UntypedInputPin { from: next },
         seed_arguments: vec![UntypedInputPin {
@@ -173,12 +166,12 @@ fn seeded_scene(
     outputs: Vec<FunctionOutput>,
 ) -> FunctionId {
     let seed = zeros_seed(functions);
-    let mut scene = Function {
+    let mut scene = FunctionCode {
         operations,
         constants: pool.constants,
         parameters,
         outputs,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     scene.states.insert(
         SEEDED,
@@ -209,7 +202,6 @@ fn kept_seeded_state(functions: &mut ModuleBuilder) -> FunctionId {
 /// A readback of `data`.
 fn read_back(data: Operand) -> Operation {
     Operation::ReadBack(OpReadBack {
-        label: None,
         data: vec![UntypedInputPin { from: data }],
     })
 }
@@ -217,12 +209,11 @@ fn read_back(data: Operand) -> Operation {
 /// A call of `function`, every frame, with `arguments`.
 fn call(function: FunctionId, arguments: &[Operand]) -> Operation {
     Operation::Call(OpCall {
-        label: None,
         function,
         arguments: (arguments.iter())
             .map(|&from| UntypedInputPin { from })
             .collect(),
-        placed_by: None,
+        call_site: None,
         rate: CallRate::EveryFrame,
     })
 }
@@ -235,12 +226,12 @@ fn entry_of(
     pool: Pool,
     outputs: Vec<FunctionOutput>,
 ) -> Arc<Module> {
-    let entry = Function {
+    let entry = FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -292,11 +283,11 @@ fn read_back_a_seeded_state_in_another_call() -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = kept_seeded_state(&mut functions);
     let reader = functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![read_back(Operand::Parameter(0))],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
@@ -438,14 +429,12 @@ fn read_back_a_state_losing_its_lent_entry() -> Arc<Module> {
         let mut pool = Pool::default();
         let count = |integer| {
             Operation::CountFromInteger(OpCountFromInteger {
-                label: None,
                 integer: InputPin::new(integer),
                 fed_pin: "capacity".to_owned(),
             })
         };
         let grow = |buffer, capacity| {
             Operation::GrowBuffer(OpGrowBuffer {
-                label: None,
                 buffer: InputPin::new(buffer),
                 capacity: InputPin::new(capacity),
             })

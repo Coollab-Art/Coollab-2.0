@@ -330,12 +330,11 @@ impl EditorState {
             // the next edit. A superseded compile never gets here, since its
             // handle was replaced unread.
             TaskEnd::Cancelled => {}
-            // TODO(Compiler) only a build error and a scene's compile error
-            // carry the UiNode's `NodeId`: an error lowering the root graph
-            // itself, or one `runtime.instantiate` raises - an ISF that parses
-            // but fails naga or wgpu validation - points at no UiNode. The
-            // callee's ops are shared by every placement, so the call's label
-            // is not on the path of the error.
+            // TODO(Compiler) a build error, a scene's compile error and an
+            // error `runtime.instantiate` raises in a placed scene carry the
+            // UiNode's `NodeId` - the last by its call's `call_site`, on the
+            // error's route - but an error lowering the root graph itself
+            // points at no UiNode.
             TaskEnd::Failed(error) => {
                 let location = node_of(&error, &node_ids).map(Location::node);
                 self.errors.set_status(StatusKey::Compile, error, location);

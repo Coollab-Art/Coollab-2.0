@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// counted there, never read back.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpElementCount {
-    pub label: Option<String>,
     pub buffer: InputPin<DtyAnyBuffer>,
 }
 

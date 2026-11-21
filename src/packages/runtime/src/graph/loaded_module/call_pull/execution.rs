@@ -16,7 +16,7 @@ impl CallPull<'_> {
         op: OpIndex,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let operation = &self.function.function.operations[op.0];
+        let operation = &self.function.function.code.operations[op.0];
         if let Some(job_key) = self.ops[op.0].job_to_start.take() {
             self.start_job(module, state.reborrow(), op, job_key, shared)?;
         }
@@ -34,7 +34,13 @@ impl CallPull<'_> {
                 self.keep_and_publish(op, outputs, state.read(), shared);
                 Ok(())
             }
-            OpStatus::Failed(error) => Err(error.clone().context(failure_context(operation))),
+            OpStatus::Failed(error) => Err(op_failure(
+                &self.function.function,
+                op,
+                operation,
+                OpDoing::Running,
+                error.clone(),
+            )),
             // A done job standing in for the op: its outputs are kept for the
             // pull and published, as a job's own are, so that its readers
             // read them, and a root's call shows them.
@@ -63,7 +69,7 @@ impl CallPull<'_> {
         let decision = &self.ops[op.0];
         let publishes_when_made = decision.asked_before
             || matches!(decision.status, OpStatus::Placeholder(_))
-            || self.function.function.operations[op.0].is_job()
+            || self.function.function.code.operations[op.0].is_job()
             || self.function.analysis.read_while_deciding[op.0]
             || self.store_access == StoreAccess::WarmUp;
         if let Some(outputs) = self.keep(op, Arc::new(outputs))
@@ -85,7 +91,7 @@ impl CallPull<'_> {
         key: Key,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let operation = &self.function.function.operations[op.0];
+        let operation = &self.function.function.code.operations[op.0];
         let _scope =
             tracing::info_span!("execute", kind = <&'static str>::from(operation)).entered();
         // What it counts and its passes' GPU time are its own; a function it
@@ -161,13 +167,14 @@ impl CallPull<'_> {
         key: Key,
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<RanOp>> {
-        let operation = &self.function.function.operations[op.0];
-        let label = || failure_context(operation);
+        let operation = &self.function.function.code.operations[op.0];
+        let function = &*self.function.function;
+        let failure = |error| op_failure(function, op, operation, OpDoing::Running, error);
         match operation.runs_as() {
             RunsAs::Inline(inline) => {
                 let (output, warnings) =
                     self.run_in_context(module, state.reborrow(), op, key, shared, |ctx| {
-                        inline.execute(ctx).with_context(label)
+                        inline.execute(ctx).map_err(failure)
                     })?;
                 match output {
                     ExecuteOutcome::Ready(outputs) => {
@@ -186,7 +193,7 @@ impl CallPull<'_> {
                     outputs.iter().cloned().map(Some).collect(),
                     Vec::new(),
                 ))),
-                JobStatus::Failed(error) => Err(error.context(label())),
+                JobStatus::Failed(error) => Err(failure(error)),
                 JobStatus::Running | JobStatus::NotStarted => Err(internal_error!(
                     "operation {op:?} ran before its job was done"
                 )),
@@ -203,14 +210,22 @@ impl CallPull<'_> {
         key: Key,
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
-        let operation = &self.function.function.operations[op.0];
+        let operation = &self.function.function.code.operations[op.0];
         let RunsAs::Job(job_op) = operation.runs_as() else {
             return Err(internal_error!(
                 "operation {op:?} starts a job but is not one"
             ));
         };
         let (job, _) = self.run_in_context(module, state, op, key, shared, |ctx| {
-            job_op.job(ctx).with_context(|| failure_context(operation))
+            job_op.job(ctx).map_err(|error| {
+                op_failure(
+                    &self.function.function,
+                    op,
+                    operation,
+                    OpDoing::Running,
+                    error,
+                )
+            })
         })?;
         shared.jobs.start(key, OperationKind::from(operation), job);
         let started = Some(KeyInLineage {

@@ -6,7 +6,6 @@ use utils::ImageSize;
 /// rather than clamped - the pins carry a `min` so the editor won't offer one.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpImageSizeFromComponents {
-    pub label: Option<String>,
     pub width: InputPin<DtyInteger>,
     pub height: InputPin<DtyInteger>,
 }

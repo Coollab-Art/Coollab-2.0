@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// filtered or paired with another's rows, once the rows are chosen.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpGatherElements {
-    pub label: Option<String>,
     pub buffer: InputPin<DtyAnyBuffer>,
     pub indices: InputPin<DtyBuffer<DtyInteger>>,
 }

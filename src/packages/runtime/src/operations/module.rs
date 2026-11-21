@@ -52,7 +52,7 @@ impl Module {
     pub fn max_audio_input_duration(&self) -> Option<std::time::Duration> {
         self.functions
             .values()
-            .flat_map(|function| function.operations.iter())
+            .flat_map(|function| function.code.operations.iter())
             .filter_map(Operation::audio_input_duration)
             .max()
     }
@@ -73,7 +73,7 @@ impl Module {
             .chain(others.into_iter().map(|(_, function)| function));
         let mut declared: HashMap<&ValueKey, &StoredRead> = HashMap::new();
         let mut reads = Vec::new();
-        for read in functions.flat_map(|function| function.stored_reads.iter()) {
+        for read in functions.flat_map(|function| function.code.stored_reads.iter()) {
             let Some(first) = declared.get(&read.key) else {
                 declared.insert(&read.key, read);
                 reads.push(read);
@@ -112,7 +112,7 @@ impl ModuleBuilder {
     }
 
     /// The module of `entry` and the functions added so far.
-    pub fn finish(mut self, entry: Function) -> Result<Module> {
+    pub fn finish(mut self, entry: impl Into<Function>) -> Result<Module> {
         let entry = self.add(entry)?;
         Ok(Module {
             functions: self.functions,
@@ -131,18 +131,20 @@ impl ModuleBuilder {
         module.entry()
     }
 
-    /// Adds `function`, by its content: adding the same code twice adds it
-    /// once.
-    pub fn add(&mut self, function: Function) -> Result<FunctionId> {
-        function.verify_states_declared()?;
-        for callee in function.callees()? {
+    /// Adds `function`, by its code: adding the same code twice adds it
+    /// once, with the origins it was first added with.
+    pub fn add(&mut self, function: impl Into<Function>) -> Result<FunctionId> {
+        let function = function.into();
+        function.verify_origins()?;
+        function.code.verify_states_declared()?;
+        for callee in function.code.callees()? {
             if !self.functions.contains_key(&callee) {
                 return Err(internal_error!(
                     "a function calls {callee:?}, which was not added before it (compiler bug)"
                 ));
             }
         }
-        let id = FunctionId(Key::of(&function));
+        let id = FunctionId(Key::of(&function.code));
         self.functions
             .entry(id)
             .or_insert_with(|| Arc::new(function));
@@ -161,19 +163,18 @@ mod tests {
     use slots::{SlotId, SlotPath};
     use std::collections::BTreeMap;
 
-    fn calling(callee: FunctionId) -> Function {
-        Function {
+    fn calling(callee: FunctionId) -> FunctionCode {
+        FunctionCode {
             operations: vec![Operation::Call(OpCall {
-                label: None,
                 function: callee,
                 arguments: vec![UntypedInputPin {
                     from: Operand::Parameter(0),
                 }],
-                placed_by: None,
+                call_site: None,
                 rate: CallRate::EveryFrame,
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
-            ..Function::default()
+            ..FunctionCode::default()
         }
     }
 
@@ -204,15 +205,15 @@ mod tests {
     fn reading_speed_twice(other_label: &str) -> Module {
         let mut module = ModuleBuilder::new();
         module
-            .add(Function {
+            .add(FunctionCode {
                 stored_reads: vec![speed(other_label)],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap();
-        let entry = Function {
+        let entry = FunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
             stored_reads: vec![speed("Speed")],
-            ..Function::default()
+            ..FunctionCode::default()
         };
         module.finish(entry).unwrap()
     }
@@ -232,9 +233,9 @@ mod tests {
     /// Kept as one, either declaration would win unseen.
     #[test]
     fn two_functions_differing_only_in_what_a_read_declares_are_two_functions() {
-        let reading = |label: &str| Function {
+        let reading = |label: &str| FunctionCode {
             stored_reads: vec![speed(label)],
-            ..Function::default()
+            ..FunctionCode::default()
         };
         let mut module = ModuleBuilder::new();
         let first = module.add(reading("Speed")).unwrap();
@@ -253,9 +254,8 @@ mod tests {
 
     #[test]
     fn two_functions_differing_only_in_a_pin_operand_are_two_functions() {
-        let flat_color_of = |color: usize| Function {
+        let flat_color_of = |color: usize| FunctionCode {
             operations: vec![Operation::FlatColorImage(OpFlatColorImage {
-                label: None,
                 color: InputPin::new(Operand::Parameter(color)),
                 size: InputPin::new(Operand::Parameter(2)),
             })],
@@ -268,7 +268,7 @@ mod tests {
                 op: OpIndex(0),
                 output: 0,
             })],
-            ..Function::default()
+            ..FunctionCode::default()
         };
         let mut module = ModuleBuilder::new();
         assert_ne!(

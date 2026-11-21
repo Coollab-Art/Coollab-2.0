@@ -200,10 +200,10 @@ fn own_pin_name(field: &str) -> String {
 #[data_node(no_default)]
 pub struct DtnCall {
     pub label: String,
-    /// The UiNode that placed it, if one did: what its callee's state is kept
-    /// under, across a recompile, and what its callee's errors and warnings
-    /// point at.
-    pub placed_by: Option<NodeId>,
+    /// The UiNode that placed it, if one did: the call's identity across
+    /// recompiles, and what its callee's errors, warnings and costs point at
+    /// (`OpCall::call_site`).
+    pub call_site: Option<NodeId>,
     callee: Callee,
     arguments: Vec<InputPin<TypedAtConstruction>>,
     /// One per output of its callee, in order.
@@ -224,7 +224,7 @@ impl DtnCall {
     /// `error`, attached to the UiNode that placed the call, if one did:
     /// what a UI points at.
     pub(crate) fn attach_to_placing_node(&self, error: Error) -> Error {
-        match self.placed_by {
+        match self.call_site {
             Some(node) => error.attach(node),
             None => error,
         }
@@ -267,7 +267,7 @@ impl DtnCall {
             .collect();
         Ok(Self {
             label: label.into(),
-            placed_by: None,
+            call_site: None,
             callee,
             arguments,
             outputs,

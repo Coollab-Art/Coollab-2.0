@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 pub(crate) struct Planner<Op> {
     /// The function each of its calls runs, given the function holding it:
     /// the one place that says it. Its plan only chooses which calls run.
-    pub callees: fn(&Op, &Function) -> Result<Callees>,
+    pub callees: fn(&Op, &FunctionCode) -> Result<Callees>,
     /// The pins it passes to the calls it makes (`PlannedArgument::Pin`): a
     /// call's arguments. Its other pins are its plan inputs, whose data its
     /// plan reads (a switcher's selector, a match's option): the pull
@@ -160,7 +160,12 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) lineage: Lineage,
 }
 
-impl PlanContext<'_> {
+impl<'a> PlanContext<'a> {
+    /// What the author called the op, if anything (`Function::label`).
+    pub(crate) fn op_label(&self) -> Option<&'a str> {
+        self.function.label(self.op)
+    }
+
     #[track_caller]
     pub(crate) fn resolve<T: PinType>(&self, pin: &InputPin<T>) -> Result<T::Output> {
         self.inputs.resolve(pin)
@@ -216,7 +221,7 @@ impl PlanContext<'_> {
     }
 
     pub(crate) fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {
-        self.function.state(id)
+        self.function.code.state(id)
     }
 
     /// The history of the state `id` of the call the op runs in.

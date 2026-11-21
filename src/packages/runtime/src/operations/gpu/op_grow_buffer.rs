@@ -11,7 +11,6 @@ use slots::prelude::{IntegerValue, Value};
 /// them.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpGrowBuffer {
-    pub label: Option<String>,
     pub buffer: InputPin<DtyAnyBuffer>,
     /// Known on the CPU, which sizes buffers.
     pub capacity: InputPin<DtyCount>,

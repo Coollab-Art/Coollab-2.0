@@ -2,7 +2,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedDepth {
-    pub label: Option<String>,
     pub format: wgpu::TextureFormat,
     pub size: InputPin<DtyImageSize>,
 }

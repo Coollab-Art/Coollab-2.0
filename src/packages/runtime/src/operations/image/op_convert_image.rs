@@ -10,7 +10,6 @@ use slots::{BoundReading, ColorLosses};
 /// image's own encoding (`ImageData::read_as`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvertImage {
-    pub label: Option<String>,
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else passes through as it is: the other encodings its reader

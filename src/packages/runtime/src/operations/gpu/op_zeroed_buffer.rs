@@ -8,7 +8,6 @@ use crate::prelude::*;
 /// Table whose rows the GPU counts.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpZeroedBuffer {
-    pub label: Option<String>,
     pub element: Encoding,
     pub length: InputPin<DtyCount>,
 }

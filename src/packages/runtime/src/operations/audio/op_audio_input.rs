@@ -10,7 +10,6 @@ use std::time::Duration;
 /// (`KeyKind::AudioCapture`). See `56-ISF Audio.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioInput {
-    pub label: Option<String>,
     /// The Table's channel layout, fixed when compiling: the device's
     /// channels are laid out onto it (`device_channels_to_columns`).
     pub channels: Vec<ChannelRole>,

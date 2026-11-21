@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// `128-Depth-Stencil Attachment.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDepthStencilAttachment {
-    pub label: Option<String>,
     pub depth: InputPin<DtyDepthImage>,
     pub clear_depth: Option<InputPin<DtyNumber>>,
 }

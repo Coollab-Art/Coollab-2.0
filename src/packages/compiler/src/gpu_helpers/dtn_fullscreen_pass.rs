@@ -497,6 +497,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let module = compile_blocking(Box::new(graph)).unwrap();
         module
             .entry_function()
+            .code
             .operations
             .iter()
             .filter(|op| matches!(op, Operation::Mipmapped(_)))
@@ -585,7 +586,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         ] {
             let module =
                 compile_reading(red_image, Accepts::only(accepted), MipmapMode::Linear).unwrap();
-            let operations = &module.entry_function().operations;
+            let operations = &module.entry_function().code.operations;
             let mipmapped: Vec<_> = operations
                 .iter()
                 .filter_map(|operation| match operation {
@@ -632,6 +633,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                 compile_reading(red_image, without_alpha(alpha_removal), MipmapMode::Off).unwrap();
             let conversion = converted
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .find_map(|operation| match operation {
@@ -645,6 +647,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
                     .unwrap();
             let chain = mipmapped
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .find_map(|operation| match operation {
@@ -668,6 +671,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
             compile_reading(mapped_normal_map, Accepts::only(floats), MipmapMode::Off).unwrap();
         let conversion = module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|operation| match operation {
@@ -757,7 +761,7 @@ fn main(@location(0) uv: vec2f) -> @location(0) vec4f {{
         let Operand::Constant(ConstantIndex(index)) = operand else {
             panic!("a constant, not {operand:?}");
         };
-        match module.entry_function().constants.get(index) {
+        match module.entry_function().code.constants.get(index) {
             Some(Value::ImageEncoding(ImageEncodingValue(encoding))) => *encoding,
             other => panic!("an image encoding, not {other:?}"),
         }

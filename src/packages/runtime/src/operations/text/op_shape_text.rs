@@ -30,7 +30,6 @@ const BASE_FONT_SIZE: f32 = 16.0;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpShapeText {
-    pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
     pub text: InputPin<DtyRichText>,
     pub line_height_multiplier: InputPin<DtyNumber>,

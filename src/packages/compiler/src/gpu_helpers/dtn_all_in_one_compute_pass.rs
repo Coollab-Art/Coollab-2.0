@@ -743,6 +743,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let module = codegen_blocking(&graph).unwrap();
         let counted_by = module
             .entry_function()
+            .code
             .operations
             .iter()
             .find_map(|op| match op {

@@ -9,7 +9,6 @@ use crate::prelude::*;
 /// through the context; the function declares it (`Function::states`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpStateRead {
-    pub label: Option<String>,
     pub id: StateId,
     /// 1 or more in the step half, where 0 is what the step is about to
     /// write; 0 or more in the output half, decided once the step wrote

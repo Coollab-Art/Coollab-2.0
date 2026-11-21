@@ -6,7 +6,6 @@ use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpRenderPass {
-    pub label: Option<String>,
     /// The linked pipeline to render with. Carries the output format and the
     /// bind group layouts. See `101-MakeShader and MakeRenderPipeline Nodes.md`.
     pub pipeline: InputPin<DtyRenderPipeline>,
@@ -40,6 +39,7 @@ impl OpRenderPass {
     /// texture), so an image anything else holds stays intact (see
     /// `225-Ownership and In-Place Writes.md`).
     fn render(&self, ctx: &mut GpuContext) -> Result<Vec<ImageData>> {
+        let label = Some(ctx.op_label()?);
         if self.color_attachments.is_empty() && self.depth_stencil_attachment.is_none() {
             return Err(internal_error!(
                 "RenderPass requires at least one attachment (color or depth)"
@@ -71,7 +71,7 @@ impl OpRenderPass {
             .collect::<Result<Vec<_>>>()?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
-            self.label.as_deref(),
+            label,
             &pipeline_data.bind_group_layouts,
             &bound_resources,
         )?;
@@ -97,7 +97,7 @@ impl OpRenderPass {
                 })
                 .collect();
             let mut render_pass = ctx.shared.frame.begin_render_pass(
-                self.label.as_deref(),
+                label,
                 &color_attachments,
                 depth.as_ref().map(
                     |(_, view, depth_ops)| wgpu::RenderPassDepthStencilAttachment {

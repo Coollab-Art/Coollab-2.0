@@ -309,6 +309,7 @@ void main() {
         assert!(
             !module
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(_)))
@@ -329,6 +330,7 @@ void main() {
         assert!(
             module
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(_)))

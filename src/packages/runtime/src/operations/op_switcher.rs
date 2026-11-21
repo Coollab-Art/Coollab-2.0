@@ -8,7 +8,6 @@ use slots::prelude::*;
 /// active one runs, except while a transition is under way.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSwitcher {
-    pub label: Option<String>,
     pub active_scene: InputPin<DtyInteger>,
     /// Never empty: a switcher with no scene expands to a flat color.
     #[callee]
@@ -303,7 +302,6 @@ mod tests {
     fn switcher() -> OpSwitcher {
         let function = ModuleBuilder::new().add(Function::default()).unwrap();
         OpSwitcher {
-            label: None,
             active_scene: pin(),
             scenes: vec![function, function],
             transition: Some(Transition {

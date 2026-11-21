@@ -102,11 +102,12 @@ mod tests {
 
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         let cuts = function
+            .code
             .operations
             .iter()
             .filter(|operation| matches!(operation, Operation::KeepFirstElements(_)))
             .count();
         assert_eq!(cuts, 2, "one per column");
-        assert_eq!(function.outputs.len(), 3);
+        assert_eq!(function.code.outputs.len(), 3);
     }
 }

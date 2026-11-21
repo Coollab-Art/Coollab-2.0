@@ -7,7 +7,6 @@ use std::borrow::Cow;
 /// `101-MakeShader and MakeRenderPipeline Nodes.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpShaderModule {
-    pub label: Option<String>,
     pub code: String,
     pub language: ShaderLanguage,
     pub stage: ShaderStage,
@@ -16,6 +15,7 @@ pub struct OpShaderModule {
 
 impl Execute for OpShaderModule {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let label = Some(ctx.op_label()?);
         let source = match self.language {
             ShaderLanguage::Wgsl => wgpu::ShaderSource::Wgsl(Cow::Borrowed(&self.code)),
             // TODO(Shader) Wire Vulkan-GLSL: compile GLSL -> naga -> ShaderSource
@@ -27,7 +27,7 @@ impl Execute for OpShaderModule {
             }
         };
 
-        let module = make_shader_module(ctx.shared.gpu, self.label.as_deref(), source)?;
+        let module = make_shader_module(ctx.shared.gpu, label, source)?;
         Ok(ExecuteOutcome::Ready(vec![Data::Shader(Arc::new(
             CompiledShader {
                 module,

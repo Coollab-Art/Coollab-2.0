@@ -13,8 +13,19 @@ use slots::{InheritedRole, Role};
 use std::collections::BTreeMap;
 use utils::{OptionExt, Result, internal_error};
 
+/// A function: its code, all its id is made of, and what names its ops,
+/// which is not.
 #[derive(Debug, Clone, Default)]
 pub struct Function {
+    pub code: FunctionCode,
+    /// By op, parallel to `code.operations`.
+    pub origins: Vec<OpOrigin>,
+}
+
+/// What a function computes: two functions of one code are one function
+/// (`FunctionId`), whatever their origins.
+#[derive(Debug, Clone, Default)]
+pub struct FunctionCode {
     /// Operands before consumers: an op only reads ops before it, which the
     /// runtime verifies. Indexed by `OpIndex`.
     pub operations: Vec<Operation>,
@@ -32,6 +43,18 @@ pub struct Function {
     /// The states its `StateRead`s and `StateWrite`s reach, each declared
     /// once (`227-State Node.md`).
     pub states: BTreeMap<StateId, StateDeclaration>,
+}
+
+/// Where an op came from, for whoever shows it: only what is true for every
+/// placement of its function, since two placements may share one - a label,
+/// later the DataNode it was lowered from - never a UiNode. Two functions
+/// identical but for their origins are one function (`FunctionId`), keeping
+/// the origins of whichever compiled first: what locates a UiNode is the call
+/// path (`OpCall::call_site`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpOrigin {
+    /// What the author called it, if anything.
+    pub label: Option<String>,
 }
 
 /// Its type, the role it plays, if any, and the name of the input it reads,
@@ -94,9 +117,9 @@ impl FunctionOutput {
 /// two functions declaring one value differently stay two, so the module
 /// sees the conflict (`Module::stored_reads`) rather than keeping either. A
 /// stored value enters a cache key when an `Operand::Stored` is read.
-impl std::hash::Hash for Function {
+impl std::hash::Hash for FunctionCode {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
-        let Function {
+        let FunctionCode {
             operations,
             constants,
             parameters,
@@ -117,12 +140,51 @@ impl std::hash::Hash for Function {
 }
 
 impl Function {
-    pub fn add_operation(&mut self, operation: Operation) -> OpIndex {
-        let index = OpIndex(self.operations.len());
-        self.operations.push(operation);
+    pub fn add_operation(&mut self, operation: Operation, origin: OpOrigin) -> OpIndex {
+        let index = OpIndex(self.code.operations.len());
+        self.code.operations.push(operation);
+        self.origins.push(origin);
         index
     }
 
+    /// What errors, jobs and GPU objects name its op `op` by: its label,
+    /// else its kind (`Render Pass`).
+    pub fn display_label(&self, op: OpIndex) -> Result<&str> {
+        let operation = (self.code.operations.get(op.0))
+            .with_internal_context(|| format!("the function has no op {op:?}"))?;
+        Ok(self.label(op).unwrap_or_else(|| operation.into()))
+    }
+
+    /// What the author called its op `op`, if anything.
+    pub fn label(&self, op: OpIndex) -> Option<&str> {
+        self.origins.get(op.0)?.label.as_deref()
+    }
+
+    /// One origin per op.
+    pub(crate) fn verify_origins(&self) -> Result<()> {
+        if self.origins.len() != self.code.operations.len() {
+            return Err(internal_error!(
+                "a function has {} ops but {} origins (compiler bug)",
+                self.code.operations.len(),
+                self.origins.len()
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A function no origin names, as a module built by hand makes: each op named
+/// by its kind.
+impl From<FunctionCode> for Function {
+    fn from(code: FunctionCode) -> Self {
+        Self {
+            origins: vec![OpOrigin::default(); code.operations.len()],
+            code,
+        }
+    }
+}
+
+impl FunctionCode {
     pub fn add_constant(&mut self, value: Value) -> Operand {
         self.constants.push(value);
         Operand::Constant(ConstantIndex(self.constants.len() - 1))

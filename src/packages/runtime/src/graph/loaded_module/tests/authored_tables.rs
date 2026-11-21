@@ -20,9 +20,8 @@ fn reading(columns: &[(ColumnId, TypeKind)]) -> Arc<Module> {
             encoding: slots::SimpleType::single(*kind).column_encoding().unwrap(),
         })
         .collect();
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![Operation::ReadTable(OpReadTable {
-            label: Some("table".to_owned()),
             table: TABLE,
             schema,
         })],
@@ -34,7 +33,7 @@ fn reading(columns: &[(ColumnId, TypeKind)]) -> Arc<Module> {
                 })
             })
             .collect(),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     module_of(entry)
 }

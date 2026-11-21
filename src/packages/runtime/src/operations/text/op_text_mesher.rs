@@ -18,7 +18,6 @@ use utils::ImageSize;
 // passthrough today precisely because nothing needs it yet.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpTextMesher {
-    pub label: Option<String>,
     pub layout: InputPin<DtyTextLayout>,
     pub glyph_info: InputPin<DtyGlyphInfoMap>,
     /// The canvas the text is centered in. Fed by the render size parameter - an op never

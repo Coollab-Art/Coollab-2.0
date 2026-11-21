@@ -255,7 +255,7 @@ mod tests {
         assert!(
             module
                 .entry_function()
-                .operations
+                .code.operations
                 .iter()
                 .any(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.fitted.is_some()))
         );
@@ -276,9 +276,9 @@ mod tests {
         graph.add_output("green", green);
         let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
         let function = module.entry_function();
-        assert_eq!(function.outputs.len(), 3);
+        assert_eq!(function.code.outputs.len(), 3);
         let fits = function
-            .operations
+            .code.operations
             .iter()
             .filter(|operation| matches!(operation, Operation::ConvertImage(convert) if convert.fitted.is_some()))
             .count();
@@ -305,6 +305,7 @@ mod tests {
         let module = compile_blocking(root).unwrap();
         let own: Vec<Option<&str>> = module
             .entry_function()
+            .code
             .parameters
             .values()
             .filter(|parameter| !parameter.role.as_ref().is_some_and(Role::is_inherited))
@@ -363,6 +364,7 @@ mod tests {
             let module = compile_blocking(fitted_to_render_size(Box::new(graph)).unwrap()).unwrap();
             module
                 .entry_function()
+                .code
                 .operations
                 .iter()
                 .find_map(|operation| match operation {
@@ -396,6 +398,7 @@ mod tests {
     fn reads_the_render_size(module: &Module) -> bool {
         module
             .entry_function()
+            .code
             .parameters
             .values()
             .any(|parameter| parameter.role == Some(Role::Inherited(InheritedRole::render_size())))

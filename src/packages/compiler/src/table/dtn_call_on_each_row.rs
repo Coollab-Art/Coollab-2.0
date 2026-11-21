@@ -113,6 +113,7 @@ mod tests {
         let module = crate::test_utils::compile_blocking(Box::new(graph)).unwrap();
         let calls_per_row = module
             .entry_function()
+            .code
             .operations
             .iter()
             .filter(|operation| matches!(operation, Operation::ForEachRow(_)))

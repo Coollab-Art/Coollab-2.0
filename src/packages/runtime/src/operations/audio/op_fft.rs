@@ -6,7 +6,6 @@ use realfft::{RealFftPlanner, RealToComplex};
 /// (`DtnForEachColumn`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFft {
-    pub label: Option<String>,
     pub audio: InputPin<DtyBuffer<DtyNumber>>,
     pub output_bin_count: u32,
 }

@@ -2,7 +2,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpColorAttachment {
-    pub label: Option<String>,
     pub image: InputPin<DtyAnyImage>,
     pub clear_color: Option<InputPin<DtyColor>>,
 }

@@ -67,6 +67,7 @@ impl RootSignature {
     pub fn with_roles_read_by(self, module: &Module) -> Self {
         let roles = module
             .entry_function()
+            .code
             .parameters
             .values()
             .filter_map(|parameter| parameter.role.as_ref().and_then(Role::inherited))

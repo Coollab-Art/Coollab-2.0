@@ -4,9 +4,7 @@ use crate::prelude::*;
 /// The font text is set in when no font file is picked: the one bundled
 /// with the runtime, parsed once and shared.
 #[derive(Debug, Clone, Hash, InputPins)]
-pub struct OpDefaultFont {
-    pub label: Option<String>,
-}
+pub struct OpDefaultFont {}
 
 impl Execute for OpDefaultFont {
     fn execute(&self, _ctx: &mut GpuContext) -> Result<ExecuteOutcome> {

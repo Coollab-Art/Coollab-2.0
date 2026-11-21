@@ -17,7 +17,6 @@ impl Lower for DtnRenderPass {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let pipeline = codegen.lower_pin(&self.pipeline)?;
         let operation = OpRenderPass {
-            label: self.label.clone(),
             bindings: codegen.codegen_bindings(pipeline.from, &self.bindings)?,
             pipeline,
             depth_stencil_attachment: codegen.lower_optional_pin(&self.depth_stencil_attachment)?,
@@ -33,7 +32,12 @@ impl Lower for DtnRenderPass {
             instance_start: codegen.lower_optional_pin(&self.instance_start)?,
             instance_end: codegen.lower_optional_pin(&self.instance_end)?,
         };
-        Ok(codegen.add_operation(Operation::RenderPass(Box::new(operation))))
+        Ok(codegen.add_operation(
+            Operation::RenderPass(Box::new(operation)),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -44,7 +48,6 @@ impl Lower for DtnComputePass {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let pipeline = codegen.lower_pin(&self.pipeline)?;
         let operation = OpComputePass {
-            label: self.label.clone(),
             bindings: codegen.codegen_bindings(pipeline.from, &self.bindings)?,
             pipeline,
             invocation_count_x: codegen.lower_pin(&self.invocation_count_x)?,
@@ -52,7 +55,12 @@ impl Lower for DtnComputePass {
             invocation_count_z: codegen.lower_optional_pin(&self.invocation_count_z)?,
             workgroup_size: self.workgroup_size,
         };
-        Ok(codegen.add_operation(Operation::ComputePass(Box::new(operation))))
+        Ok(codegen.add_operation(
+            Operation::ComputePass(Box::new(operation)),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -62,7 +70,6 @@ impl Lower for DtnRenderPipeline {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpRenderPipeline {
-            label: self.label.clone(),
             vertex_shader: codegen.lower_pin(&self.vertex_shader)?,
             fragment_shader: codegen.lower_pin(&self.fragment_shader)?,
             primitive: self.primitive,
@@ -71,7 +78,12 @@ impl Lower for DtnRenderPipeline {
             bind_group_layouts: codegen.codegen_pipeline_layouts(&self.bind_group_layouts)?,
             vertex_buffer_layouts: self.vertex_buffer_layouts.clone(),
         };
-        Ok(codegen.add_operation(Operation::RenderPipeline(operation)))
+        Ok(codegen.add_operation(
+            Operation::RenderPipeline(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -81,11 +93,15 @@ impl Lower for DtnComputePipeline {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpComputePipeline {
-            label: self.label.clone(),
             compute_shader: codegen.lower_pin(&self.compute_shader)?,
             bind_group_layouts: codegen.codegen_pipeline_layouts(&self.bind_group_layouts)?,
         };
-        Ok(codegen.add_operation(Operation::ComputePipeline(operation)))
+        Ok(codegen.add_operation(
+            Operation::ComputePipeline(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -102,12 +118,12 @@ impl Lower for DtnStateWriteDyn {
             ));
         }
         let operation = OpStateWrite {
-            label: None,
             id: self.state.id,
             next: codegen.lower_untyped_pin(&self.next)?,
             seed_arguments,
         };
-        Ok(codegen.add_operation(Operation::StateWrite(operation)))
+        // TODO(Feedback) maybe nice to show the state id in the label?
+        Ok(codegen.add_operation(Operation::StateWrite(operation), OpOrigin::default()))
     }
 }
 
@@ -118,13 +134,12 @@ impl Lower for DtnStateReadDyn {
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let seed_arguments = codegen.declare_state(&self.state, &self.seed_arguments)?;
         let operation = OpStateRead {
-            label: None,
             id: self.state.id,
             steps_ago: codegen.lower_pin(&self.steps_ago)?,
             seed_arguments,
             roles: codegen.forwarded_roles(&self.role_inputs, &[&self.state.seed])?,
         };
-        Ok(codegen.add_operation(Operation::StateRead(operation)))
+        Ok(codegen.add_operation(Operation::StateRead(operation), OpOrigin::default()))
     }
 }
 
@@ -157,11 +172,15 @@ impl Lower for DtnUniformBuffer {
             })
             .collect::<Result<Vec<_>>>()?;
         let operation = OpUniformBuffer {
-            label: self.label.clone(),
             size_in_bytes: self.layout.size,
             uniforms,
         };
-        Ok(codegen.add_operation(Operation::UniformBuffer(operation)))
+        Ok(codegen.add_operation(
+            Operation::UniformBuffer(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -171,13 +190,17 @@ impl Lower for DtnUninitializedImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedImage {
-            label: self.label.clone(),
             encoding: self.encoding,
             // What it feeds grants it more (`grant_storage_usage`).
             extra_usage: wgpu::TextureUsages::empty(),
             size: codegen.lower_pin(&self.size)?,
         };
-        Ok(codegen.add_operation(Operation::UninitializedImage(operation)))
+        Ok(codegen.add_operation(
+            Operation::UninitializedImage(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -187,12 +210,16 @@ impl Lower for DtnFlatImage {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpFlatImage {
-            label: self.label.clone(),
             value: codegen.lower_untyped_pin(&self.value)?,
             size: codegen.lower_pin(&self.size)?,
             encoding: self.encoding,
         };
-        Ok(codegen.add_operation(Operation::FlatImage(operation)))
+        Ok(codegen.add_operation(
+            Operation::FlatImage(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -202,15 +229,19 @@ impl Lower for DtnMathExpression {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpMathExpression {
-            label: Some(
-                self.label
-                    .clone()
-                    .unwrap_or_else(|| self.expression.clone()),
-            ),
             segments: bake_template(&self.expression, &pin_names(&self.named_inputs))?,
             inputs: codegen.lower_pins(&self.named_inputs)?,
         };
-        Ok(codegen.add_operation(Operation::MathExpression(operation)))
+        Ok(codegen.add_operation(
+            Operation::MathExpression(operation),
+            OpOrigin {
+                label: Some(
+                    self.label
+                        .clone()
+                        .unwrap_or_else(|| self.expression.clone()),
+                ),
+            },
+        ))
     }
 }
 
@@ -220,11 +251,15 @@ impl Lower for DtnTextTemplate {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpTextTemplate {
-            label: Some(self.label.clone().unwrap_or_else(|| self.template.clone())),
             segments: bake_template(&self.template, &pin_names(&self.named_inputs))?,
             inputs: codegen.lower_pins(&self.named_inputs)?,
         };
-        Ok(codegen.add_operation(Operation::TextTemplate(operation)))
+        Ok(codegen.add_operation(
+            Operation::TextTemplate(operation),
+            OpOrigin {
+                label: Some(self.label.clone().unwrap_or_else(|| self.template.clone())),
+            },
+        ))
     }
 }
 
@@ -240,10 +275,14 @@ impl Lower for DtnImageSize {
             ));
         }
         let operation = OpImageSize {
-            label: self.label.clone(),
             image: InputPin::new(codegen.resolve_pin(&self.image)?),
         };
-        Ok(codegen.add_operation(Operation::ImageSize(operation)))
+        Ok(codegen.add_operation(
+            Operation::ImageSize(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -258,12 +297,11 @@ impl Lower for ConvertNode {
             self.conversion.reading.kind.as_ref(),
         )?;
         let operation = OpConvert {
-            label: None,
             input: codegen.lower_untyped_pin(&self.input)?,
             to: self.to.clone(),
             conversion: self.conversion,
         };
-        Ok(codegen.add_operation(Operation::Convert(operation)))
+        Ok(codegen.add_operation(Operation::Convert(operation), OpOrigin::default()))
     }
 }
 
@@ -289,13 +327,17 @@ impl Lower for DtnSwitcher {
             None => None,
         };
         let operation = OpSwitcher {
-            label: self.label.clone(),
             active_scene: codegen.lower_pin(&self.active_scene)?,
             scenes,
             transition,
             roles: codegen.forwarded_roles(self.role_inputs(), &self.callees())?,
         };
-        Ok(codegen.add_operation(Operation::Switcher(operation)))
+        Ok(codegen.add_operation(
+            Operation::Switcher(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -307,12 +349,16 @@ impl Lower for DtnAudioInput {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpAudioInput {
-            label: self.label.clone(),
             channels: self.channels(),
             input_duration: self.input_duration,
             output_sample_count: self.output_sample_count,
         };
-        Ok(codegen.add_operation(Operation::AudioInput(operation)))
+        Ok(codegen.add_operation(
+            Operation::AudioInput(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -324,11 +370,15 @@ impl Lower for DtnParseCsv {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpParseCsv {
-            label: self.label.clone(),
             bytes: codegen.lower_pin(&self.bytes)?,
             schema: self.schema().to_vec(),
         };
-        Ok(codegen.add_operation(Operation::ParseCsv(operation)))
+        Ok(codegen.add_operation(
+            Operation::ParseCsv(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -340,11 +390,15 @@ impl Lower for DtnReadTable {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpReadTable {
-            label: self.label.clone(),
             table: self.table_id(),
             schema: self.schema().to_vec(),
         };
-        Ok(codegen.add_operation(Operation::ReadTable(operation)))
+        Ok(codegen.add_operation(
+            Operation::ReadTable(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -354,11 +408,15 @@ impl Lower for DtnKeepFirstElements {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpKeepFirstElements {
-            label: self.label.clone(),
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             count: codegen.lower_pin(&self.count)?,
         };
-        Ok(codegen.add_operation(Operation::KeepFirstElements(operation)))
+        Ok(codegen.add_operation(
+            Operation::KeepFirstElements(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -368,10 +426,14 @@ impl Lower for DtnElementCount {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpElementCount {
-            label: self.label.clone(),
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
         };
-        Ok(codegen.add_operation(Operation::ElementCount(operation)))
+        Ok(codegen.add_operation(
+            Operation::ElementCount(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -381,11 +443,15 @@ impl Lower for DtnGatherElements {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpGatherElements {
-            label: self.label.clone(),
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             indices: codegen.lower_pin(&self.indices)?,
         };
-        Ok(codegen.add_operation(Operation::GatherElements(operation)))
+        Ok(codegen.add_operation(
+            Operation::GatherElements(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -395,11 +461,15 @@ impl Lower for DtnGrowBuffer {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpGrowBuffer {
-            label: self.label.clone(),
             buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
             capacity: codegen.lower_pin(&self.capacity)?,
         };
-        Ok(codegen.add_operation(Operation::GrowBuffer(operation)))
+        Ok(codegen.add_operation(
+            Operation::GrowBuffer(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -409,11 +479,15 @@ impl Lower for DtnUninitializedBuffer {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         let operation = OpUninitializedBuffer {
-            label: self.label.clone(),
             element: self.element,
             like: InputPin::new(codegen.lower_untyped_pin(&self.like)?.from),
         };
-        Ok(codegen.add_operation(Operation::UninitializedBuffer(operation)))
+        Ok(codegen.add_operation(
+            Operation::UninitializedBuffer(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -436,12 +510,16 @@ impl Lower for DtnSortOrder {
             })
             .collect::<Result<_>>()?;
         let operation = OpSortOrder {
-            label: self.label.clone(),
             columns,
             key: codegen.lower_pin(&self.key)?,
             descending: codegen.lower_pin(&self.descending)?,
         };
-        Ok(codegen.add_operation(Operation::SortOrder(operation)))
+        Ok(codegen.add_operation(
+            Operation::SortOrder(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -469,11 +547,13 @@ impl Lower for DtnPairRows {
                 element_ids: element_ids.map(InputPin::new),
             });
         }
-        let operation = OpPairRows {
-            label: self.label.clone(),
-            tables,
-        };
-        Ok(codegen.add_operation(Operation::PairRows(operation)))
+        let operation = OpPairRows { tables };
+        Ok(codegen.add_operation(
+            Operation::PairRows(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -499,7 +579,6 @@ impl Lower for DtnConvertImage {
             None => None,
         };
         let operation = OpConvertImage {
-            label: self.label.clone(),
             image: codegen.lower_pin(&self.image)?,
             target: codegen.lower_pin(&self.target)?,
             also_accepted: self.also_accepted.clone(),
@@ -507,7 +586,12 @@ impl Lower for DtnConvertImage {
             reading: self.reading,
             fitted,
         };
-        Ok(codegen.add_operation(Operation::ConvertImage(operation)))
+        Ok(codegen.add_operation(
+            Operation::ConvertImage(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -521,11 +605,13 @@ impl Lower for DtnColumnsToImage {
             .into_iter()
             .map(|from| UntypedInputPin { from })
             .collect();
-        let operation = OpColumnsToImage {
-            label: self.label.clone(),
-            columns,
-        };
-        Ok(codegen.add_operation(Operation::ColumnsToImage(operation)))
+        let operation = OpColumnsToImage { columns };
+        Ok(codegen.add_operation(
+            Operation::ColumnsToImage(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -547,13 +633,17 @@ impl Lower for DtnCall {
         }
         self.note_placement(codegen)?;
         let operation = OpCall {
-            label: Some(self.label.clone()),
             function: codegen.builder.link(&compiled.module),
             arguments,
-            placed_by: self.placed_by,
+            call_site: self.call_site,
             rate: self.rate_pins().lower(codegen)?,
         };
-        Ok(codegen.add_operation(Operation::Call(operation)))
+        Ok(codegen.add_operation(
+            Operation::Call(operation),
+            OpOrigin {
+                label: Some(self.label.clone()),
+            },
+        ))
     }
 }
 
@@ -579,7 +669,7 @@ impl DtnCall {
     /// Notes the UiNode that placed it, if one did: one placing two calls in
     /// one function would give them one state, a bug.
     fn note_placement(&self, codegen: &mut Codegen<'_>) -> Result<()> {
-        if let Some(node) = self.placed_by
+        if let Some(node) = self.call_site
             && !codegen.placed_calls.insert(node)
         {
             return Err(internal_error!(
@@ -606,7 +696,7 @@ impl DtnCall {
             .iter()
             .flat_map(|pin| leaf_data_types(&pin.data_type()))
             .collect();
-        for (index, parameter) in &entry.parameters {
+        for (index, parameter) in &entry.code.parameters {
             let data_type = &parameter.data_type;
             let argument = arguments.get(*index);
             if argument != Some(data_type) {
@@ -625,15 +715,15 @@ impl DtnCall {
                     .map(move |data_type| (spec.name.clone(), data_type))
             })
             .collect();
-        if outputs.len() != entry.outputs.len() {
+        if outputs.len() != entry.code.outputs.len() {
             return Err(internal_error!(
                 "the call '{}' has {} output parts, but its function returns {}",
                 self.label,
                 outputs.len(),
-                entry.outputs.len()
+                entry.code.outputs.len()
             ));
         }
-        for ((name, data_type), returned) in outputs.iter().zip(&entry.outputs) {
+        for ((name, data_type), returned) in outputs.iter().zip(&entry.code.outputs) {
             // An image carries its encoding, so one of a subtype is one of
             // the type declared - but no `Color` is declared `Radiance`,
             // which its caller would show tonemapped.
@@ -677,11 +767,13 @@ impl Lower for DtnForEachRow {
         let mut call = self.call.clone();
         call.label = self.label.clone();
         let compiled = call.compiled_callee(codegen)?;
-        if compiled
-            .module
-            .functions()
-            .any(|(_, function)| function.operations.iter().any(Operation::records_gpu_work))
-        {
+        if compiled.module.functions().any(|(_, function)| {
+            function
+                .code
+                .operations
+                .iter()
+                .any(Operation::records_gpu_work)
+        }) {
             return Err(call.at_node(
                 unsupported_error!("a scene working on the GPU applied to every row")
                     .fix("wire single values into it instead of a table"),
@@ -728,7 +820,6 @@ impl Lower for DtnForEachRow {
         }
         call.note_placement(codegen)?;
         let operation = OpForEachRow {
-            label: Some(call.label.clone()),
             body: codegen.builder.link(&compiled.module),
             arguments,
             tables: tables.into_iter().map(|(_, table)| table).collect(),
@@ -737,9 +828,14 @@ impl Lower for DtnForEachRow {
                 .iter()
                 .map(|column| column.encoding)
                 .collect(),
-            placed_by: call.placed_by,
+            call_site: call.call_site,
         };
-        Ok(codegen.add_operation(Operation::ForEachRow(operation)))
+        Ok(codegen.add_operation(
+            Operation::ForEachRow(operation),
+            OpOrigin {
+                label: Some(call.label.clone()),
+            },
+        ))
     }
 }
 
@@ -751,7 +847,6 @@ impl Lower for DtnMatchOption {
         let some = codegen.link_body(self.some())?;
         let none = codegen.link_body(self.none())?;
         let operation = OpMatchOption {
-            label: self.label.clone(),
             option: codegen
                 .resolve_input_parts(&self.option)?
                 .into_iter()
@@ -762,7 +857,12 @@ impl Lower for DtnMatchOption {
             placeholder_while_pending: Placeholder::of_data_type(&self.data_type()),
             roles: codegen.forwarded_roles(&self.role_inputs, &[self.some(), self.none()])?,
         };
-        Ok(codegen.add_operation(Operation::MatchOption(operation)))
+        Ok(codegen.add_operation(
+            Operation::MatchOption(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }
 
@@ -812,7 +912,7 @@ impl Lower for DtnConstantDyn {
     }
     fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
         Ok(GeneratedNode::Operand(
-            codegen.out.add_constant(self.value.clone()),
+            codegen.out.code.add_constant(self.value.clone()),
         ))
     }
 }
@@ -828,6 +928,7 @@ impl Lower for DtnStoredReadDyn {
         // checks within one.)
         if codegen
             .out
+            .code
             .stored_reads
             .iter()
             .any(|read| read.key == self.read.key)
@@ -838,7 +939,7 @@ impl Lower for DtnStoredReadDyn {
             ));
         }
         Ok(GeneratedNode::Operand(
-            codegen.out.add_stored_read((*self.read).clone()),
+            codegen.out.code.add_stored_read((*self.read).clone()),
         ))
     }
 }
@@ -910,10 +1011,12 @@ impl Lower for DtnReadBack {
             .into_iter()
             .map(|from| UntypedInputPin { from })
             .collect();
-        let operation = OpReadBack {
-            label: self.label.clone(),
-            data,
-        };
-        Ok(codegen.add_operation(Operation::ReadBack(operation)))
+        let operation = OpReadBack { data };
+        Ok(codegen.add_operation(
+            Operation::ReadBack(operation),
+            OpOrigin {
+                label: self.label.clone(),
+            },
+        ))
     }
 }

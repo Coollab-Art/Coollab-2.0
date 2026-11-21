@@ -1058,7 +1058,7 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         graph.set_output(particles);
         let module = compile_blocking(Box::new(graph)).unwrap();
         assert!(
-            (module.entry_function().operations.iter())
+            (module.entry_function().code.operations.iter())
                 .any(|operation| matches!(operation, Operation::Call(_)))
         );
     }
@@ -1191,8 +1191,8 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         graph.set_output(particles);
         let module = compile_blocking(Box::new(graph)).unwrap();
         let states = (module.functions())
-            .find(|(_, function)| function.states.len() >= 2)
-            .map(|(_, function)| function.states.clone())
+            .find(|(_, function)| function.code.states.len() >= 2)
+            .map(|(_, function)| function.code.states.clone())
             .expect("a function holds the attributes' states");
         for (id, state) in &states {
             let mut together = state.seeded_together_with.clone();

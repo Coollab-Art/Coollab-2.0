@@ -264,23 +264,17 @@ impl Operation {
         matches!(self.runs_as(), RunsAs::Job(_))
     }
 
-    /// What errors and GPU objects name the op by: the author's label, else
-    /// its kind (`Render Pass`).
-    pub fn display_label(&self) -> &str {
-        self.user_label().unwrap_or_else(|| self.into())
-    }
-
     /// See `Traits::unsupported`.
     pub fn verify_supported(&self) -> Result<()> {
         for_each_operation!(self, op => (op.traits().unsupported)()).map_or(Ok(()), Err)
     }
 
     /// The UiNode that placed it, if one did: a call's, or a UiNode's
-    /// applied to every row. What the calls it makes keep their state under.
-    pub fn placed_by(&self) -> Option<NodeId> {
+    /// applied to every row (`OpCall::call_site`).
+    pub fn call_site(&self) -> Option<NodeId> {
         match self {
-            Operation::Call(op) => op.placed_by,
-            Operation::ForEachRow(op) => op.placed_by,
+            Operation::Call(op) => op.call_site,
+            Operation::ForEachRow(op) => op.call_site,
             _ => None,
         }
     }
@@ -363,13 +357,8 @@ impl Operation {
         }
     }
 
-    /// The label the author gave the op, if any.
-    pub fn user_label(&self) -> Option<&str> {
-        for_each_operation!(self, op => op.label.as_deref())
-    }
-
     /// See `Planner::callees`: none for an op making no call.
-    pub fn callees(&self, function: &Function) -> Result<Callees> {
+    pub fn callees(&self, function: &FunctionCode) -> Result<Callees> {
         for_each_operation!(self, op => match op.traits().keying {
             Keying::Plan(planner) => (planner.callees)(op, function),
             Keying::Kind(_) => Ok(Callees::None),

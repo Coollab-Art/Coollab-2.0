@@ -15,7 +15,6 @@ use crate::tables::{ColumnId, TableCells, TableId};
 /// it lacks as no row, rather than failing the frames until the recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadTable {
-    pub label: Option<String>,
     pub table: TableId,
     pub schema: Vec<TableColumn>,
 }

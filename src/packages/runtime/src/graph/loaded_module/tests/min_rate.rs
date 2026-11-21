@@ -52,15 +52,14 @@ fn calling_a_state_at_a_floored_min_rate(
         .map(|floor| InputPin::new(constant(&mut pool, Value::Frequency(FrequencyValue(floor)))));
     let color = constant(&mut pool, green());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let entry = Function {
+    let entry = FunctionCode {
         parameters: parameters.collect(),
         operations: (0..unrelated_ops_before)
             .map(|_| flat_color(color, size))
             .chain([Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments: vec![],
-                placed_by: Some(NodeId::new(0, 1)),
+                call_site: Some(NodeId::new(0, 1)),
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor,
@@ -74,7 +73,7 @@ fn calling_a_state_at_a_floored_min_rate(
             .collect(),
         outputs: vec![FunctionOutput::untyped(output_of(unrelated_ops_before))],
         constants: pool.constants,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

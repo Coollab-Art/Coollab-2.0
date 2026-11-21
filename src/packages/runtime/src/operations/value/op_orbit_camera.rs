@@ -4,7 +4,6 @@ use slots::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpOrbitCamera {
-    pub label: Option<String>,
     pub orbit: InputPin<DtyVector3>,
     pub target: InputPin<DtyVector3>,
     pub render_size: InputPin<DtyImageSize>,

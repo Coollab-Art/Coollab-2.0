@@ -3,7 +3,6 @@ use crate::vertex_buffer_data::VertexBufferData;
 
 #[derive(Debug, Clone, InputPins)]
 pub struct OpVertexBuffer {
-    pub label: Option<String>,
     #[keyed_by(hash_floats)]
     pub data: Vec<f32>,
     /// How many vertices (or instances) `data` holds. Not derivable here - it
@@ -17,11 +16,9 @@ pub struct OpVertexBuffer {
 impl std::hash::Hash for OpVertexBuffer {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let OpVertexBuffer {
-            label,
             data,
             element_count,
         } = self;
-        label.hash(hasher);
         hash_floats(data, hasher);
         element_count.hash(hasher);
     }

@@ -3,13 +3,12 @@ use crate::prelude::*;
 use slots::prelude::*;
 
 /// Assembles text from literal parts and `{name}` placeholders, baked into
-/// `segments` by codegen; its label is the template as the author wrote it. It
-/// makes no formatting decision of its own - every input is already text,
+/// `segments` by codegen; its origin's label is the template as the author
+/// wrote it. It makes no formatting decision of its own - every input is already text,
 /// produced by the conversion op that owns that type's formatting options
 /// (`OpFloatToText`). See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpTextTemplate {
-    pub label: Option<String>,
     pub segments: Vec<Segment>,
     /// One per distinct `{name}` the template references.
     pub inputs: Vec<InputPin<DtyText>>,

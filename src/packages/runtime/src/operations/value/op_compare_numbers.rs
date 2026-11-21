@@ -5,7 +5,6 @@ use slots::prelude::{BoolValue, NumberValue, Value};
 /// Filter's predicate gives.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCompareNumbers {
-    pub label: Option<String>,
     pub x: InputPin<DtyNumber>,
     pub y: InputPin<DtyNumber>,
     pub comparison: Comparison,

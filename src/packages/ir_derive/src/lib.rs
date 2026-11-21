@@ -56,7 +56,7 @@ use syn::{Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse
 ///   (`DtnFullscreenPass` and `DtnMeshPass`, reflecting a shader's interface).
 ///
 /// With `#[data_node(op = OpX)]` on an atomic whose fields map one for one onto
-/// `OpX`'s - same names, a pin onto the generated pin of the same data type,
+/// `OpX`'s, but its label, which names the op (`OpOrigin`) - same names, a pin onto the generated pin of the same data type,
 /// any other field onto a field of its own type - it also derives the DataNode's
 /// `Lower`, so codegen needs nothing written for it, and a field added to one
 /// side only fails to compile. A field only the compiler reads (the type of an
@@ -389,7 +389,8 @@ fn op_path(attrs: &[syn::Attribute]) -> syn::Result<Option<syn::Path>> {
 }
 
 /// `Lower` for a DataNode mapping field for field onto `op`: each pin lowered to
-/// the op's pin of the same name, every other field cloned into it. A field
+/// the op's pin of the same name, every other field but its label - which
+/// becomes the op's origin - cloned into it. A field
 /// the two do not share, or share with different types, is a compile error.
 /// The `Operation` variant is the op's name without its `Op` prefix.
 fn lowering_impl(
@@ -408,7 +409,8 @@ fn lowering_impl(
     let mut initializers = Vec::new();
     for field in fields {
         let Some(ident) = &field.ident else { continue };
-        if has_data_node_flag(&field.attrs, "ir_only") {
+        // Its label names the op (`OpOrigin`), not one of its fields.
+        if has_data_node_flag(&field.attrs, "ir_only") || ident == "label" {
             continue;
         }
         let value = match field_pin_shape(field) {
@@ -437,9 +439,14 @@ fn lowering_impl(
                 codegen: &mut ::compiler::ir::Codegen<'_>,
             ) -> ::utils::Result<::compiler::ir::GeneratedNode> {
                 let operation = #op { #( #initializers, )* };
-                ::core::result::Result::Ok(
-                    codegen.add_operation(::runtime::operations::prelude::Operation::#variant(operation)),
-                )
+                let origin = ::runtime::operations::prelude::OpOrigin {
+                    label: ::compiler::data_graph::DataNode::label(self)
+                        .map(::std::borrow::ToOwned::to_owned),
+                };
+                ::core::result::Result::Ok(codegen.add_operation(
+                    ::runtime::operations::prelude::Operation::#variant(operation),
+                    origin,
+                ))
             }
         }
     }

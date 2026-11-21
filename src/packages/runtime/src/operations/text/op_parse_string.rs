@@ -3,7 +3,6 @@ use slots::prelude::{TextValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseString {
-    pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
 }
 

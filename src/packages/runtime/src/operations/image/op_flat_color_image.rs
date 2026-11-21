@@ -2,7 +2,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFlatColorImage {
-    pub label: Option<String>,
     pub color: InputPin<DtyColor>,
     pub size: InputPin<DtyImageSize>,
 }

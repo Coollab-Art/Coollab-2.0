@@ -784,7 +784,6 @@ fn a_reading_gives_on_a_pixel_what_it_gives_on_a_value() {
     let store = CacheStore::default();
     for (index, (image, value, to, bound)) in colours.chain(greys).chain(lights).enumerate() {
         let op = OpConvert {
-            label: None,
             input: UntypedInputPin {
                 from: crate::operations::prelude::Operand::Parameter(0),
             },

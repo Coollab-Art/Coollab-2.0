@@ -1085,6 +1085,7 @@ fn main() -> GBuffer {
         let module = codegen_blocking(&graph).unwrap();
         let function = module.entry_function();
         let counts: Vec<u32> = function
+            .code
             .operations
             .iter()
             .filter_map(|op| match op {

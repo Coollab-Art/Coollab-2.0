@@ -6,7 +6,6 @@ use crate::prelude::*;
 /// (`ImageData::flat`). A flat colour is `OpFlatColorImage`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFlatImage {
-    pub label: Option<String>,
     pub value: UntypedInputPin,
     pub size: InputPin<DtyImageSize>,
     pub encoding: Encoding,

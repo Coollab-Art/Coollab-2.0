@@ -330,7 +330,7 @@ impl<'a> CallPull<'a> {
             // What a read lent and no update took: the step failed, or waits
             // on a job, before the update ran.
             let mut lost = false;
-            for op in 0..self.function.function.operations.len() {
+            for op in 0..self.function.function.code.operations.len() {
                 if let Some(id) = self.lent_state(OpIndex(op))
                     && let Some(history) = state.states.history_mut(&self.path, id)
                 {
@@ -363,7 +363,7 @@ impl<'a> CallPull<'a> {
     /// The state `op` lends its entry of, when it is a read lending it
     /// (`FunctionAnalysis::lends_its_entry`).
     fn lent_state(&self, op: OpIndex) -> Option<StateId> {
-        match &self.function.function.operations[op.0] {
+        match &self.function.function.code.operations[op.0] {
             Operation::StateRead(read) if self.function.analysis.lends_its_entry[op.0] => {
                 Some(read.id)
             }
@@ -391,14 +391,14 @@ impl<'a> CallPull<'a> {
                 (true, true) => op_samples.entry_reused = true,
                 (true, false) => op_samples
                     .reused_calls
-                    .push(self.path.outermost_placed_by()),
+                    .push(self.path.outermost_call_site()),
             }
         }
         // A step half makes no output.
         let output = ran.and_then(|()| match self.scope {
             PullScope::StepHalf => Ok(Pulled::Ready(vec![
                 None;
-                self.function.function.outputs.len()
+                self.function.function.code.outputs.len()
             ])),
             PullScope::Step | PullScope::Render => self.outputs(shared),
         });
@@ -475,7 +475,8 @@ impl<'a> CallPull<'a> {
         shared: &mut SharedContext<'_>,
     ) -> Result<()> {
         let _scope = tracing::info_span!("decide").entered();
-        let operations = &self.function.function.operations;
+        let function = &*self.function.function;
+        let operations = &function.code.operations;
         self.ops = std::iter::repeat_with(OpDecision::default)
             .take(operations.len())
             .collect();
@@ -484,8 +485,14 @@ impl<'a> CallPull<'a> {
             if self.masks.decided[index] {
                 let kept = self
                     .decide_op(module, OpIndex(index), operation, state.reborrow(), shared)
-                    .with_context(|| {
-                        format!("deciding operation \"{}\"", operation.display_label())
+                    .map_err(|error| {
+                        op_failure(
+                            function,
+                            OpIndex(index),
+                            operation,
+                            OpDoing::Deciding,
+                            error,
+                        )
                     })?;
                 if kept == Keyed::Afresh {
                     decided += 1;
@@ -842,7 +849,7 @@ impl<'a> CallPull<'a> {
     /// failure, which no later pull would otherwise see, its key having moved
     /// on - the job table then retries it in its time.
     fn job_in_flight(&self, op: OpIndex, shared: &SharedContext<'_>) -> JobInFlight {
-        let RunsAs::Job(job_op) = self.function.function.operations[op.0].runs_as() else {
+        let RunsAs::Job(job_op) = self.function.function.code.operations[op.0].runs_as() else {
             return JobInFlight::None;
         };
         if shared.jobs.mode != ModeKind::Live || job_op.succession() != JobSuccession::OneInFlight {
@@ -903,7 +910,7 @@ impl<'a> CallPull<'a> {
             self.ops[op.0].found = Some(found);
             return OpStatus::Previous(recorded.key);
         }
-        match self.function.function.operations[op.0].placeholder_while_pending() {
+        match self.function.function.code.operations[op.0].placeholder_while_pending() {
             Some(placeholder) => OpStatus::Placeholder(placeholder),
             None => OpStatus::Pending,
         }
@@ -962,7 +969,7 @@ impl<'a> CallPull<'a> {
 
     /// The lineage of the call's outputs it computes, once decided.
     pub(super) fn lineage_of_outputs(&self) -> Lineage {
-        let outputs = (self.function.function.outputs.iter().enumerate())
+        let outputs = (self.function.function.code.outputs.iter().enumerate())
             .filter(|(index, _)| self.wanted_outputs.contains(*index));
         Lineage::join_all(outputs.map(|(_, output)| match output.from {
             // A reused pull decided nothing: its output op is as it kept it.
@@ -1193,16 +1200,16 @@ impl<'a> CallPull<'a> {
     /// What became of each op of this pull, for a profiled pull: once
     /// [`Self::run`] ran.
     pub(super) fn samples(&self) -> impl Iterator<Item = OpSample> + '_ {
-        let path_placed_by = self.path.outermost_placed_by();
+        let outermost = self.path.outermost_call_site();
         self.ops
             .iter()
-            .zip(&self.function.function.operations)
+            .zip(&self.function.function.code.operations)
             .enumerate()
             .map(move |(index, (decision, operation))| OpSample {
                 id: self.op_call_id(OpIndex(index)),
                 kind: OperationKind::from(operation),
                 outcome: decision.outcome(),
-                placed_by: path_placed_by.or(operation.placed_by()),
+                call_site: outermost.or(operation.call_site()),
                 self_cpu_time: decision.self_cpu_time,
                 // Back a frame or two later (`Runtime::poll_profiles`).
                 gpu_time: None,
@@ -1225,7 +1232,7 @@ impl<'a> CallPull<'a> {
         }
         match &self.ops[op.0].status {
             OpStatus::Current(key) => {
-                !(self.function.function.operations[op.0].is_job()
+                !(self.function.function.code.operations[op.0].is_job()
                     && matches!(shared.jobs.status(*key), JobStatus::Done(_)))
             }
             OpStatus::Unkeyed
@@ -1270,9 +1277,9 @@ impl<'a> CallPull<'a> {
             transients: &self.transients,
             root_outputs: &self.memory.root_outputs,
             ops: &self.ops,
-            constants: &self.function.function.constants,
+            constants: &self.function.function.code.constants,
             constant_keys: &self.function.constant_keys,
-            stored_reads: &self.function.function.stored_reads,
+            stored_reads: &self.function.function.code.stored_reads,
             arguments: &self.arguments,
             values: shared.values,
         }
@@ -1293,8 +1300,8 @@ impl<'a> CallPull<'a> {
     /// The call's outputs, one per output of its function, those it does not
     /// want `None`; pending when a wanted one is.
     pub(super) fn outputs(&self, shared: &SharedContext<'_>) -> Result<Pulled> {
-        let mut outputs = Vec::with_capacity(self.function.function.outputs.len());
-        for (index, from) in self.function.function.output_pins().enumerate() {
+        let mut outputs = Vec::with_capacity(self.function.function.code.outputs.len());
+        for (index, from) in self.function.function.code.output_pins().enumerate() {
             if !self.wanted_outputs.contains(index) {
                 outputs.push(None);
                 continue;
@@ -1413,9 +1420,35 @@ fn run_readers(
     }
 }
 
-/// What an error of `operation` says it was doing.
-fn failure_context(operation: &Operation) -> String {
-    format!("Operation \"{}\" failed", operation.display_label())
+/// `error`, which `operation`, `function`'s op `op`, failed with while
+/// `doing` it: the op named by its label (whichever placement of `function`
+/// compiled first gave it), and located on the UiNode that placed it when it
+/// is a call - by its call site, never by the origins every placement of
+/// `function` shares. Each call on the route adds its own, so the caller
+/// finds every UiNode the error went through, the outermost last.
+pub(super) fn op_failure(
+    function: &Function,
+    op: OpIndex,
+    operation: &Operation,
+    doing: OpDoing,
+    error: Error,
+) -> Error {
+    let label = function.label(op).unwrap_or_else(|| operation.into());
+    let error = error.context(match doing {
+        OpDoing::Deciding => format!("deciding operation \"{label}\""),
+        OpDoing::Running => format!("Operation \"{label}\" failed"),
+    });
+    match operation.call_site() {
+        Some(node) => error.attach(node),
+        None => error,
+    }
+}
+
+/// What an op was doing when it failed (`op_failure`).
+#[derive(Debug, Clone, Copy)]
+pub(super) enum OpDoing {
+    Deciding,
+    Running,
 }
 
 /// The ops instantiation may run: warmable kinds whose inputs are all
@@ -1427,8 +1460,8 @@ pub(super) fn warmable_ops(
     calls_at_load: &[CallsAtLoad],
     makes_calls: bool,
 ) -> Vec<bool> {
-    let mut warmable = vec![false; function.operations.len()];
-    for (index, operation) in function.operations.iter().enumerate() {
+    let mut warmable = vec![false; function.code.operations.len()];
+    for (index, operation) in function.code.operations.iter().enumerate() {
         let calls_run = match calls_at_load[index] {
             CallsAtLoad::NoCall => true,
             CallsAtLoad::CanRun => makes_calls,

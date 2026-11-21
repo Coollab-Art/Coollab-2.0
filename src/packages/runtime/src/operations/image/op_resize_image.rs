@@ -6,7 +6,6 @@ use crate::prelude::*;
 /// image already at that size passes through.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpResizeImage {
-    pub label: Option<String>,
     pub image: InputPin<DtyAnyImage>,
     pub target_size: InputPin<DtyImageSize>,
     pub placement: InputPin<DtyResizePlacement>,

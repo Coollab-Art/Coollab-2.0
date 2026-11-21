@@ -110,6 +110,6 @@ mod tests {
         graph.set_output(load);
 
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
-        assert_eq!(function.outputs.len(), 3);
+        assert_eq!(function.code.outputs.len(), 3);
     }
 }

@@ -64,9 +64,9 @@ pub fn derive_enum_data_type(input: TokenStream) -> TokenStream {
 /// an `Option` or a `Vec`), and every field marked `#[input_pins]`, a type
 /// holding pins of its own (which derives `InputPins` too). Its
 /// configuration, what keys it beside its inputs' keys: every other field
-/// but those saying where it sits - its `label`, the functions it calls,
-/// marked `#[callee]` (their output keys say what they computed), and the
-/// fields marked `#[not_keyed]` - and of its pins, their shape alone, never
+/// but the functions it calls, marked `#[callee]` (their output keys say
+/// what they computed), and the fields marked `#[not_keyed]` (where it sits:
+/// a call's site) - and of its pins, their shape alone, never
 /// what they are plugged into. A field whose type has no `Hash` names the
 /// function hashing it, `#[keyed_by(hash_floats)]`. On an enum, the fields of
 /// the variant it holds.
@@ -198,8 +198,7 @@ fn hash_field(
         }
         (false, false) => {}
     }
-    let is_label = field.ident.as_ref().is_some_and(|ident| ident == "label");
-    Ok(if is_label || has_attribute(field, "not_keyed") {
+    Ok(if has_attribute(field, "not_keyed") {
         quote! {}
     } else if is_pins(field) {
         quote! { ::runtime::operations::prelude::InputPins::hash_configuration(#value, hasher); }

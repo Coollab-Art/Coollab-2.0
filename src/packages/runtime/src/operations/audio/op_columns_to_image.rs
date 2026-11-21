@@ -11,7 +11,6 @@ use slots::prelude::{NumberValue, Value};
 /// compiler generates. See `56-ISF Audio.md` and `111-Audio as Image Node.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpColumnsToImage {
-    pub label: Option<String>,
     pub columns: Vec<UntypedInputPin>,
 }
 

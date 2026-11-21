@@ -26,7 +26,6 @@ pub struct Uniform {
 /// reuse. See `6-Uniform Buffer as RuntimeNode.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUniformBuffer {
-    pub label: Option<String>,
     pub size_in_bytes: u32,
     #[input_pins]
     pub uniforms: Vec<Uniform>,

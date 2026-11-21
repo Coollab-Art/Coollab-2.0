@@ -55,7 +55,6 @@ fn accumulating_module() -> Arc<Module> {
         pipeline(0, 1),                      // 2
         count_of(value_count),               // 3
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            label: None,
             element: Encoding::Number(FloatWidth::F32),
             length: InputPin::new(output_of(3)),
         }), // 4
@@ -64,7 +63,7 @@ fn accumulating_module() -> Arc<Module> {
         add_one(output_of(6), output_of(5)), // 7
     ];
     operations.extend(draw(8, output_of(7), render_size, output_of(3))); // 8 to 12
-    module_of(Function {
+    module_of(FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -77,7 +76,6 @@ fn accumulating_module() -> Arc<Module> {
 /// `integer` as a count of invocations.
 fn count_of(integer: Operand) -> Operation {
     Operation::CountFromInteger(OpCountFromInteger {
-        label: None,
         integer: InputPin::new(integer),
         fed_pin: "count".to_owned(),
     })
@@ -113,13 +111,11 @@ fn draw(
         ]), // first + 1
         pipeline(first, first + 1), // first + 2
         Operation::UninitializedImage(OpUninitializedImage {
-            label: None,
             encoding: Encoding::SRGB_U8_STRAIGHT,
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // first + 3
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(first + 2)),
             bindings: vec![
                 Binding {
@@ -221,11 +217,10 @@ fn buffer_state_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        label: None,
                         element: Encoding::Number(FloatWidth::F32),
                         length: InputPin::new(output_of(0)),
                     }),
@@ -234,7 +229,7 @@ fn buffer_state_module() -> Arc<Module> {
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
@@ -248,7 +243,6 @@ fn buffer_state_module() -> Arc<Module> {
         pipeline(0, 1),                      // 2
         Operation::StateRead(OpStateRead {
             seed_arguments: Vec::new(),
-            label: None,
             id: STATE,
             steps_ago: InputPin::new(steps_ago),
             roles: ForwardedRoles::default(),
@@ -257,13 +251,12 @@ fn buffer_state_module() -> Arc<Module> {
         add_one(output_of(3), output_of(4)), // 5
         Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),
-            label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(5) },
         }), // 6
     ];
     operations.extend(draw(7, output_of(5), render_size, output_of(4))); // 7 to 11
-    let entry = Function {
+    let entry = FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -311,7 +304,6 @@ fn location(binding_index: u32) -> BindingLocation {
 
 fn compute_shader(code: &str) -> Operation {
     Operation::ShaderModule(OpShaderModule {
-        label: None,
         code: code.to_owned(),
         language: ShaderLanguage::Wgsl,
         stage: ShaderStage::Compute,
@@ -322,7 +314,6 @@ fn compute_shader(code: &str) -> Operation {
 /// A group-0 layout of `types`, at bindings 0, 1, ...
 fn layout(types: Vec<wgpu::BindingType>) -> Operation {
     Operation::BindGroupLayout(OpBindGroupLayout {
-        label: None,
         layout: BindGroupLayoutDesc {
             entries: types
                 .into_iter()
@@ -340,7 +331,6 @@ fn layout(types: Vec<wgpu::BindingType>) -> Operation {
 
 fn pipeline(shader: usize, layout: usize) -> Operation {
     Operation::ComputePipeline(OpComputePipeline {
-        label: None,
         compute_shader: InputPin::new(output_of(shader)),
         bind_group_layouts: vec![Some(InputPin::new(output_of(layout)))],
     })
@@ -355,7 +345,6 @@ fn add_one(values: Operand, count: Operand) -> Operation {
 /// `values`.
 fn add_one_with(pipeline: Operand, values: Operand, count: Operand) -> Operation {
     Operation::ComputePass(Box::new(OpComputePass {
-        label: None,
         pipeline: InputPin::new(pipeline),
         bindings: vec![Binding {
             location: location(0),
@@ -426,20 +415,17 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
         }]), // 1
         pipeline(0, 1),                   // 2
         Operation::UninitializedImage(OpUninitializedImage {
-            label: None,
             encoding: Encoding::SRGB_U8_STRAIGHT,
             extra_usage: wgpu::TextureUsages::STORAGE_BINDING,
             size: InputPin::new(render_size),
         }), // 3
         Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),
-            label: None,
             id: StateId(7),
             next: UntypedInputPin { from: output_of(3) },
         }), // 4
         count_of(one),                    // 5
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(2)),
             bindings: vec![Binding {
                 location: location(0),
@@ -458,7 +444,7 @@ fn unwritten_pixel_of_a_shared_target(mode: WriteMode) -> [u8; 4] {
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime
         .instantiate(module_with_image_state(
-            Function {
+            FunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
@@ -549,7 +535,6 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
         pipeline(0, 1),                      // 2
         count_of(zero),                      // 3
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(2)),
             bindings: vec![count_binding(0, output_of(3), WRITTEN)],
             invocation_count_x: InputPin::new(output_of(3)),
@@ -567,7 +552,7 @@ fn a_dispatch_by_a_count_bounding_no_buffer_is_refused() {
         bounded_pass(7, output_of(4), output_of(3)), // 8
         read_back(output_of(8)),             // 9
     ];
-    let module = module_of(Function {
+    let module = module_of(FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -603,7 +588,6 @@ fn count_binding(binding_index: u32, count: Operand, access: BindingAccess) -> B
 /// two copies of `zero`: the invocations it ran, then those it launched.
 fn bounded_pass(pipeline: usize, count: Operand, zero: Operand) -> Operation {
     Operation::ComputePass(Box::new(OpComputePass {
-        label: None,
         pipeline: InputPin::new(output_of(pipeline)),
         bindings: vec![
             count_binding(0, count, BindingAccess::Read),
@@ -632,12 +616,10 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
         count_of(appended),                                         // 4
         count_of(eight),                                            // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            label: None,
             element: Encoding::Number(FloatWidth::F32),
             length: InputPin::new(output_of(5)),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(2)),
             bindings: vec![
                 count_binding(0, output_of(3), WRITTEN),
@@ -670,7 +652,7 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
             output: 1,
         }), // 13
     ];
-    module_of(Function {
+    module_of(FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -686,7 +668,6 @@ fn counted_dispatch_module(appended: i64) -> Arc<Module> {
 /// `count`, a count, read back as an integer.
 fn read_back(count: Operand) -> Operation {
     Operation::ReadBack(OpReadBack {
-        label: None,
         data: vec![UntypedInputPin { from: count }],
     })
 }
@@ -742,12 +723,10 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         count_of(five),                                            // 4
         count_of(eight),                                           // 5
         Operation::ZeroedBuffer(OpZeroedBuffer {
-            label: None,
             element: Encoding::Number(FloatWidth::F32),
             length: InputPin::new(output_of(5)),
         }), // 6
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(2)),
             bindings: vec![
                 Binding {
@@ -769,7 +748,6 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
         layout(vec![storage_buffer(true), storage_buffer(false)]), // 9
         pipeline(8, 9),                                            // 10
         Operation::ComputePass(Box::new(OpComputePass {
-            label: None,
             pipeline: InputPin::new(output_of(10)),
             bindings: vec![
                 count_binding(0, output_of(7), BindingAccess::Read),
@@ -781,13 +759,12 @@ fn a_count_bounded_by_a_buffer_counts_the_buffer_a_reader_of_it_writes() {
             workgroup_size: [4, 1, 1],
         })), // 11
         Operation::ReadBack(OpReadBack {
-            label: None,
             data: vec![UntypedInputPin {
                 from: output_of(11),
             }],
         }), // 12
     ];
-    let module = module_of(Function {
+    let module = module_of(FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -911,18 +888,17 @@ fn lending_chain_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let length = constant(&mut pool, Value::Integer(IntegerValue(VALUE_COUNT)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 operations: vec![
                     count_of(length),
                     Operation::ZeroedBuffer(OpZeroedBuffer {
-                        label: None,
                         element: Encoding::Number(FloatWidth::F32),
                         length: InputPin::new(output_of(0)),
                     }),
                 ],
                 constants: pool.constants,
                 outputs: vec![FunctionOutput::untyped(output_of(1))],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
@@ -930,17 +906,16 @@ fn lending_chain_module() -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 outputs: vec![FunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
     let mut pool = Pool::default();
     let read = |pool: &mut Pool, id: StateId, steps_ago: i64| {
         Operation::StateRead(OpStateRead {
-            label: None,
             id,
             steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
             seed_arguments: Vec::new(),
@@ -949,7 +924,6 @@ fn lending_chain_module() -> Arc<Module> {
     };
     let write = |id: StateId, next: Operand| {
         Operation::StateWrite(OpStateWrite {
-            label: None,
             id,
             next: UntypedInputPin { from: next },
             seed_arguments: Vec::new(),
@@ -960,7 +934,6 @@ fn lending_chain_module() -> Arc<Module> {
     let operations = vec![
         read(&mut pool, WITNESS, 1), // 0
         Operation::MathExpression(OpMathExpression {
-            label: None,
             segments: bake_template("{x} + 1", &["x"]).unwrap(),
             inputs: vec![InputPin::new(output_of(0))],
         }), // 1
@@ -971,7 +944,6 @@ fn lending_chain_module() -> Arc<Module> {
         read(&mut pool, VALUES, 1),  // 6
         count_of(value_count),       // 7
         Operation::GrowBuffer(OpGrowBuffer {
-            label: None,
             buffer: InputPin::new(output_of(6)),
             capacity: InputPin::new(output_of(7)),
         }), // 8
@@ -981,14 +953,13 @@ fn lending_chain_module() -> Arc<Module> {
         write(VALUES, output_of(11)), // 12
         read(&mut pool, VALUES, 0),  // 13
         Operation::ReadBack(OpReadBack {
-            label: None,
             data: vec![UntypedInputPin {
                 from: output_of(13),
             }],
         }), // 14
         read(&mut pool, WITNESS, 0), // 15
     ];
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -996,7 +967,7 @@ fn lending_chain_module() -> Arc<Module> {
             FunctionOutput::untyped(output_of(14)),
             FunctionOutput::untyped(output_of(15)),
         ],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     entry.states.insert(
         VALUES,

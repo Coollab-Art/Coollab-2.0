@@ -156,12 +156,13 @@ mod tests {
 
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
         let ffts = function
+            .code
             .operations
             .iter()
             .filter(|operation| matches!(operation, Operation::Fft(_)))
             .count();
         assert_eq!(ffts, 2);
-        assert_eq!(function.outputs.len(), 2, "one output per spectrum");
+        assert_eq!(function.code.outputs.len(), 2, "one output per spectrum");
     }
 
     #[test]

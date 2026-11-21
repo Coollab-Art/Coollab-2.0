@@ -34,13 +34,13 @@ mod in_place;
 mod jobs;
 mod last_step;
 mod min_rate;
+mod origins;
 mod planned_calls;
 mod profiling;
 
-fn shader_module_function(code: &str) -> Function {
-    Function {
+fn shader_module_function(code: &str) -> FunctionCode {
+    FunctionCode {
         operations: vec![Operation::ShaderModule(OpShaderModule {
-            label: None,
             code: code.to_owned(),
             language: ShaderLanguage::Wgsl,
             stage: ShaderStage::Fragment,
@@ -94,13 +94,13 @@ fn call_arguments(arguments: &[KeyedData]) -> Vec<CallArgument> {
 }
 
 /// A module of `entry` alone.
-fn module_of(entry: Function) -> Arc<Module> {
+fn module_of(entry: FunctionCode) -> Arc<Module> {
     Arc::new(ModuleBuilder::new().finish(entry).unwrap())
 }
 
 /// A module of `entry`, which declares the state `id`: one image, red at the
 /// render size until written.
-fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
+fn module_with_image_state(mut entry: FunctionCode, id: StateId) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     declare_image_state(&mut functions, &mut entry, id, red());
     Arc::new(functions.finish(entry).unwrap())
@@ -111,7 +111,7 @@ fn module_with_image_state(mut entry: Function, id: StateId) -> Arc<Module> {
 /// it forwards the render size (`forwarding_render_size`).
 fn declare_image_state(
     functions: &mut ModuleBuilder,
-    function: &mut Function,
+    function: &mut FunctionCode,
     id: StateId,
     color: Value,
 ) {
@@ -127,21 +127,21 @@ fn declare_image_state(
     );
 }
 
-fn color_at_render_size(color: Value) -> Function {
+fn color_at_render_size(color: Value) -> FunctionCode {
     let mut pool = Pool::default();
     let color = constant(&mut pool, color);
-    Function {
+    FunctionCode {
         operations: vec![flat_color(color, Operand::Parameter(0))],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..Function::default()
+        ..FunctionCode::default()
     }
 }
 
 /// A module of `entry` alone, loaded through `runtime`.
-fn loaded_module_of(runtime: &Runtime, entry: Function) -> Result<LoadedModule> {
+fn loaded_module_of(runtime: &Runtime, entry: FunctionCode) -> Result<LoadedModule> {
     LoadedModule::load(
         &runtime.handle(),
         Arc::new(ModuleBuilder::new().finish(entry)?),
@@ -172,7 +172,7 @@ fn a_constant_shader_module_is_warmed_at_load() {
 fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
     let runtime = Runtime::new_headless().unwrap();
     // The entry passes `scene` its render size when `scene` reads it.
-    let warmed_calling = |scene: Function| {
+    let warmed_calling = |scene: FunctionCode| {
         let arguments = scene
             .parameters
             .keys()
@@ -182,17 +182,16 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
             .collect();
         let mut functions = ModuleBuilder::new();
         let scene = functions.add(scene).unwrap();
-        let entry = Function {
+        let entry = FunctionCode {
             operations: vec![Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments,
-                placed_by: None,
+                call_site: None,
                 rate: CallRate::EveryFrame,
             })],
             parameters: BTreeMap::from([(0, render_size_parameter())]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         };
         LoadedModule::load(
             &runtime.handle(),
@@ -206,13 +205,13 @@ fn a_call_is_warmed_only_when_its_callee_reads_nothing_a_frame_provides() {
         let mut pool = Pool::default();
         let color = constant(&mut pool, red());
         let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-        Function {
+        FunctionCode {
             operations: vec![flat_color(color, size)],
             constants: pool.constants,
             stored_reads: pool.stored_reads,
             parameters: BTreeMap::new(),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         }
     };
     assert_eq!(warmed_calling(constant_scene), [OpIndex(0)]);
@@ -293,7 +292,6 @@ fn executed_anywhere(simulation: &Simulation) -> usize {
 /// computes.
 fn int_from_an_op(pool: &mut Pool, id: &str) -> Operation {
     Operation::Convert(OpConvert {
-        label: None,
         input: UntypedInputPin {
             from: stored(pool, id, DataType::NUMBER),
         },
@@ -364,7 +362,6 @@ fn size() -> ImageSize {
 
 fn flat_color(color: Operand, size: Operand) -> Operation {
     Operation::FlatColorImage(OpFlatColorImage {
-        label: None,
         color: InputPin::new(color),
         size: InputPin::new(size),
     })
@@ -379,15 +376,14 @@ fn load_image(
     content_hash: Option<u64>,
 ) -> [Operation; 2] {
     let decode = functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![Operation::DecodeImage(OpDecodeImage {
-                label: None,
                 data: InputPin::new(Operand::Parameter(0)),
                 pixels: FilePixels::Color,
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::BYTES))]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
     let nothing = {
@@ -398,26 +394,24 @@ fn load_image(
             Value::ImageSize(ImageSizeValue(ImageSize::ONE_PIXEL)),
         );
         functions
-            .add(Function {
+            .add(FunctionCode {
                 operations: vec![flat_color(color, pixel)],
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
     [
         Operation::LoadFile(OpLoadFile {
-            label: None,
             path: InputPin::new(path),
             is_hot_reloaded: false,
             content_hash,
         }),
         Operation::MatchOption(OpMatchOption {
             roles: ForwardedRoles::default(),
-            label: None,
             option: vec![UntypedInputPin { from: output_of(0) }],
             some: decode,
             none: nothing,
@@ -499,7 +493,7 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![flat_color(color, size)],
         constants: pool.constants,
         stored_reads: pool.stored_reads,
@@ -518,16 +512,15 @@ fn a_constant_graph_runs_at_instantiation_and_never_again() {
 /// size: `1` is warmed and published (`2` depends on the stored value, which
 /// `1` does not), `0` is not (its only reader `1` re-runs only when `0`
 /// changes), and `2`, the output, is.
-fn constant_size_variable_color() -> Function {
+fn constant_size_variable_color() -> FunctionCode {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let tint = stored(&mut pool, "tint", DataType::COLOR);
-    Function {
+    FunctionCode {
         operations: vec![
             flat_color(color, size),
             Operation::ImageSize(OpImageSize {
-                label: None,
                 image: InputPin::new(output_of(0)),
             }),
             flat_color(tint, output_of(1)),
@@ -553,11 +546,10 @@ fn an_output_whose_readers_depend_on_nothing_more_stays_transient() {
     let tint = stored(&mut pool, "tint", DataType::COLOR);
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
     let color = constant(&mut pool, red());
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![
             flat_color(tint, size),
             Operation::ImageSize(OpImageSize {
-                label: None,
                 image: InputPin::new(output_of(0)),
             }),
             flat_color(color, output_of(1)),
@@ -585,7 +577,6 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
     );
     let as_number = |output| {
         Operation::Convert(OpConvert {
-            label: None,
             input: UntypedInputPin {
                 from: Operand::Op {
                     op: OpIndex(0),
@@ -596,10 +587,9 @@ fn two_outputs_of_one_op_key_their_readers_apart() {
             conversion: BoundConversion::of_kind_step(KindStep::Subtype),
         })
     };
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![
             Operation::SplitImageSize(OpSplitImageSize {
-                label: None,
                 size: InputPin::new(four_by_two),
             }),
             as_number(0),
@@ -731,9 +721,8 @@ fn switching_between_two_states() -> (Runtime, Simulation) {
     assert_eq!(scenes.add(again).unwrap(), scene);
     let mut pool = Pool::default();
     let selected = stored(&mut pool, "scene", DataType::INTEGER);
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![Operation::Switcher(OpSwitcher {
-            label: None,
             active_scene: InputPin::new(selected),
             scenes: vec![scene, scene],
             transition: None,
@@ -783,16 +772,15 @@ fn a_call_a_step_does_not_pull_is_forgotten_by_the_next_one() {
 
 /// A scene writing a red image into its state 7, its seed added to
 /// `functions`: built twice, the same code is the same function.
-fn scene_with_a_state(functions: &mut ModuleBuilder) -> Function {
+fn scene_with_a_state(functions: &mut ModuleBuilder) -> FunctionCode {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let mut scene = Function {
+    let mut scene = FunctionCode {
         operations: vec![
             flat_color(color, size),
             Operation::StateWrite(OpStateWrite {
                 seed_arguments: Vec::new(),
-                label: None,
                 id: StateId(7),
                 next: UntypedInputPin { from: output_of(0) },
             }),
@@ -815,7 +803,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
         let mut pool = Pool::default();
         let color = constant(&mut pool, red());
         let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-        Function {
+        FunctionCode {
             operations: vec![flat_color(color, size)],
             constants: pool.constants,
             stored_reads: pool.stored_reads,
@@ -831,7 +819,7 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
             &mut pool,
             Value::Path(PathValue::new("/this/file/does/not/exist.png")),
         );
-        Function {
+        FunctionCode {
             operations: load_image(&mut scenes, path, None).into(),
             constants: pool.constants,
             stored_reads: pool.stored_reads,
@@ -844,9 +832,8 @@ fn switcher_hiding_a_missing_file() -> (Arc<Module>, FunctionId) {
     let hidden = scenes_ids[1];
     let mut pool = Pool::default();
     let active = constant(&mut pool, Value::Integer(IntegerValue(0)));
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![Operation::Switcher(OpSwitcher {
-            label: None,
             active_scene: InputPin::new(active),
             scenes: scenes_ids,
             transition: None,
@@ -875,9 +862,8 @@ fn an_unselected_switcher_scene_never_executes() {
 fn load_manifest(content_hash: Option<u64>) -> Arc<Module> {
     let mut pool = Pool::default();
     let path = constant(&mut pool, Value::Path(PathValue::new(manifest_path())));
-    module_of(Function {
+    module_of(FunctionCode {
         operations: vec![Operation::LoadFile(OpLoadFile {
-            label: None,
             path: InputPin::new(path),
             is_hot_reloaded: false,
             content_hash,
@@ -941,13 +927,13 @@ fn reading_a_stored_path(
     let output = output_of(operations.len() - 1);
     Arc::new(
         functions
-            .finish(Function {
+            .finish(FunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output)],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap(),
     )
@@ -955,7 +941,6 @@ fn reading_a_stored_path(
 
 fn load_file(path: Operand) -> Operation {
     Operation::LoadFile(OpLoadFile {
-        label: None,
         path: InputPin::new(path),
         is_hot_reloaded: false,
         content_hash: None,
@@ -971,21 +956,20 @@ fn of_a_path(functions: &mut ModuleBuilder, reads: bool) -> FunctionId {
         (Vec::new(), argument)
     };
     functions
-        .add(Function {
+        .add(FunctionCode {
             operations,
             parameters: BTreeMap::from([(0, Parameter::new(DataType::PATH))]),
             outputs: vec![FunctionOutput::untyped(output)],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }
 
 fn call(function: FunctionId, argument: Operand) -> Operation {
     Operation::Call(OpCall {
-        label: None,
         function,
         arguments: vec![UntypedInputPin { from: argument }],
-        placed_by: None,
+        call_site: None,
         rate: CallRate::EveryFrame,
     })
 }
@@ -1096,10 +1080,9 @@ fn a_forward_operand_reference_is_refused() {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![
             Operation::ImageSize(OpImageSize {
-                label: None,
                 image: InputPin::new(output_of(1)),
             }),
             flat_color(color, size),
@@ -1121,7 +1104,7 @@ fn a_forward_operand_reference_is_refused() {
 fn a_call_reruns_when_what_its_callee_reads_moves() {
     let mut functions = ModuleBuilder::new();
     let body = functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
@@ -1130,7 +1113,7 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
             states: BTreeMap::new(),
         })
         .unwrap();
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![call(body, Operand::Parameter(0))],
         constants: vec![],
         parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER_BUFFER))]),
@@ -1199,9 +1182,8 @@ fn a_call_reruns_when_what_its_callee_reads_moves() {
 /// one again does nothing.
 #[test]
 fn a_call_with_another_argument_recomputes() {
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![Operation::AudioVolume(OpAudioVolume {
-            label: None,
             audio: InputPin::new(Operand::Parameter(0)),
         })],
         constants: vec![],
@@ -1260,18 +1242,16 @@ fn render_size_feedback() -> Arc<Module> {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         operations: vec![
             flat_color(color, Operand::Parameter(0)),
             Operation::StateWrite(OpStateWrite {
                 seed_arguments: Vec::new(),
-                label: None,
                 id: StateId(3),
                 next: UntypedInputPin { from: output_of(0) },
             }),
             Operation::StateRead(OpStateRead {
                 seed_arguments: Vec::new(),
-                label: None,
                 id: StateId(3),
                 steps_ago: InputPin::new(steps_ago),
                 roles: forwarding_render_size(Operand::Parameter(0), 1),
@@ -1453,7 +1433,6 @@ fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Module> {
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(0)));
     let write = |id, next| {
         Operation::StateWrite(OpStateWrite {
-            label: None,
             id,
             next: UntypedInputPin { from: next },
             seed_arguments: Vec::new(),
@@ -1463,7 +1442,6 @@ fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Module> {
         flat_color(green, Operand::Parameter(0)),
         write(STATE, output_of(0)),
         Operation::StateRead(OpStateRead {
-            label: None,
             id: STATE,
             steps_ago: InputPin::new(steps_ago),
             seed_arguments: Vec::new(),
@@ -1477,23 +1455,23 @@ fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Module> {
             entry_states.push(StateId(4));
         }
         ReadNowFeeds::AStatefulCall => {
-            let mut scene = Function {
+            let mut scene = FunctionCode {
                 operations: vec![write(StateId(7), Operand::Parameter(0))],
                 parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
                 outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-                ..Function::default()
+                ..FunctionCode::default()
             };
             declare_image_state(&mut functions, &mut scene, StateId(7), red());
             let scene = functions.add(scene).unwrap();
             operations.push(call(scene, output_of(2)));
         }
     }
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(2))],
         operations,
         constants: pool.constants,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     for id in entry_states {
         declare_image_state(&mut functions, &mut entry, id, red());
@@ -1576,10 +1554,10 @@ fn placing_an_alternating_scene() -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 outputs: vec![FunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
@@ -1587,7 +1565,6 @@ fn placing_an_alternating_scene() -> Arc<Module> {
         let mut pool = Pool::default();
         let read = |pool: &mut Pool, steps_ago: i64| {
             Operation::StateRead(OpStateRead {
-                label: None,
                 id: STATE,
                 steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
                 seed_arguments: Vec::new(),
@@ -1597,23 +1574,21 @@ fn placing_an_alternating_scene() -> Arc<Module> {
         let operations = vec![
             read(&mut pool, 1),
             Operation::MathExpression(OpMathExpression {
-                label: None,
                 segments: bake_template("1 - {x}", &["x"]).unwrap(),
                 inputs: vec![InputPin::new(output_of(0))],
             }),
             Operation::StateWrite(OpStateWrite {
-                label: None,
                 id: STATE,
                 next: UntypedInputPin { from: output_of(1) },
                 seed_arguments: Vec::new(),
             }),
             read(&mut pool, 0),
         ];
-        let mut scene = Function {
+        let mut scene = FunctionCode {
             outputs: vec![FunctionOutput::untyped(output_of(3))],
             operations,
             constants: pool.constants,
-            ..Function::default()
+            ..FunctionCode::default()
         };
         scene.states.insert(
             STATE,
@@ -1626,16 +1601,15 @@ fn placing_an_alternating_scene() -> Arc<Module> {
         );
         functions.add(scene).unwrap()
     };
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![Operation::Call(OpCall {
-            label: None,
             function: scene,
             arguments: Vec::new(),
-            placed_by: None,
+            call_site: None,
             rate: CallRate::EveryFrame,
         })],
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -1711,17 +1685,16 @@ fn incremented_through_a_file() -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 outputs: vec![FunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
     let incremented = functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![Operation::MathExpression(OpMathExpression {
-                label: None,
                 segments: bake_template("{x} + 1", &["x"]).unwrap(),
                 inputs: vec![InputPin::new(Operand::Parameter(0))],
             })],
@@ -1730,13 +1703,12 @@ fn incremented_through_a_file() -> Arc<Module> {
                 (1, Parameter::new(DataType::BYTES.optional())),
             ]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
     let read = |pool: &mut Pool, steps_ago: i64| {
         Operation::StateRead(OpStateRead {
-            label: None,
             id: STATE,
             steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
             seed_arguments: Vec::new(),
@@ -1748,29 +1720,27 @@ fn incremented_through_a_file() -> Arc<Module> {
         read(&mut pool, 1),
         load_file(path),
         Operation::Call(OpCall {
-            label: None,
             function: incremented,
             arguments: vec![
                 UntypedInputPin { from: output_of(0) },
                 UntypedInputPin { from: output_of(1) },
             ],
-            placed_by: None,
+            call_site: None,
             rate: CallRate::EveryFrame,
         }),
         Operation::StateWrite(OpStateWrite {
-            label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(2) },
             seed_arguments: Vec::new(),
         }),
         read(&mut pool, 0),
     ];
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(4))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     entry.states.insert(
         STATE,
@@ -1804,7 +1774,6 @@ fn incremented_state(shape: LendingShape) -> Arc<Module> {
     let mut pool = Pool::default();
     let read = |pool: &mut Pool, steps_ago: i64| {
         Operation::StateRead(OpStateRead {
-            label: None,
             id: STATE,
             steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
             seed_arguments: Vec::new(),
@@ -1814,12 +1783,10 @@ fn incremented_state(shape: LendingShape) -> Arc<Module> {
     let operations = vec![
         read(&mut pool, 1),
         Operation::MathExpression(OpMathExpression {
-            label: None,
             segments: bake_template("{x} + 1", &["x"]).unwrap(),
             inputs: vec![InputPin::new(output_of(0))],
         }),
         Operation::StateWrite(OpStateWrite {
-            label: None,
             id: STATE,
             next: UntypedInputPin {
                 from: output_of(match shape {
@@ -1842,21 +1809,21 @@ fn incremented_state(shape: LendingShape) -> Arc<Module> {
         let mut pool = Pool::default();
         let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
         functions
-            .add(Function {
+            .add(FunctionCode {
                 outputs: vec![FunctionOutput::untyped(zero)],
                 constants: pool.constants,
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap()
     };
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(match shape {
             LendingShape::ShownAsIncremented => 1,
             _ => 3,
         }))],
         operations,
         constants: pool.constants,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let history_depth = match shape {
         LendingShape::TwoStepsDeep => NonZeroUsize::new(2).unwrap(),
@@ -1892,7 +1859,6 @@ fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
     let seed_arguments = vec![UntypedInputPin { from: seed_color }];
     let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(steps_ago)));
     let read = Operation::StateRead(OpStateRead {
-        label: None,
         id: STATE,
         steps_ago: InputPin::new(steps_ago),
         seed_arguments: seed_arguments.clone(),
@@ -1900,7 +1866,6 @@ fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
     });
     let write = |next| {
         Operation::StateWrite(OpStateWrite {
-            label: None,
             id: STATE,
             next: UntypedInputPin { from: next },
             seed_arguments: seed_arguments.clone(),
@@ -1920,13 +1885,13 @@ fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
         }
         WrittenFrom::TheRead => (vec![read, write(output_of(0))], output_of(0)),
     };
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(shown)],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let seed = functions.add(argument_at_render_size()).unwrap();
     entry.states.insert(
@@ -1943,17 +1908,17 @@ fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
 
 /// The colour it is called with, at the render size its role parameter
 /// gives.
-fn argument_at_render_size() -> Function {
+fn argument_at_render_size() -> FunctionCode {
     let color = Parameter {
         data_type: DataType::COLOR,
         role: None,
         name: None,
     };
-    Function {
+    FunctionCode {
         operations: vec![flat_color(Operand::Parameter(0), Operand::Parameter(1))],
         parameters: BTreeMap::from([(0, color), (1, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..Function::default()
+        ..FunctionCode::default()
     }
 }
 
@@ -1973,9 +1938,8 @@ fn seed_ops_run(simulation: &Simulation) -> usize {
 fn a_clamped_uniform_integer_warns_once_while_it_lasts() {
     let mut pool = Pool::default();
     let count = stored(&mut pool, "count", DataType::INTEGER);
-    let function = Function {
+    let function = FunctionCode {
         operations: vec![Operation::UniformBuffer(OpUniformBuffer {
-            label: None,
             size_in_bytes: 4,
             uniforms: vec![Uniform {
                 name: "count".to_owned(),
@@ -2029,25 +1993,23 @@ fn reading_a_state(seed: Value, written: Option<Value>, steps_ago: i64) -> Arc<M
         operations.push(flat_color(color, Operand::Parameter(0)));
         operations.push(Operation::StateWrite(OpStateWrite {
             seed_arguments: Vec::new(),
-            label: None,
             id: STATE,
             next: UntypedInputPin { from: output_of(0) },
         }));
     }
     operations.push(Operation::StateRead(OpStateRead {
         seed_arguments: Vec::new(),
-        label: None,
         id: STATE,
         steps_ago: InputPin::new(steps_ago),
         roles: forwarding_render_size(Operand::Parameter(0), 1),
     }));
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     declare_image_state(&mut functions, &mut entry, STATE, seed);
     Arc::new(functions.finish(entry).unwrap())
@@ -2089,7 +2051,7 @@ fn two_calls_of_one_scene() -> Arc<Module> {
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_two = functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![],
             constants: vec![],
             parameters: BTreeMap::from([
@@ -2103,17 +2065,16 @@ fn two_calls_of_one_scene() -> Arc<Module> {
         .unwrap();
     let call = |function, arguments: Vec<Operand>| {
         Operation::Call(OpCall {
-            label: None,
             function,
             arguments: arguments
                 .into_iter()
                 .map(|from| UntypedInputPin { from })
                 .collect(),
-            placed_by: None,
+            call_site: None,
             rate: CallRate::EveryFrame,
         })
     };
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![
             call(scene, vec![]),
             call(scene, vec![]),
@@ -2167,14 +2128,14 @@ fn a_step_whose_driver_gives_no_render_size_errors() {
 /// itself - is asked of its driver by its name, and a role by the role.
 #[test]
 fn the_driver_gives_the_root_s_own_inputs_by_name() {
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![flat_color(Operand::Parameter(0), Operand::Parameter(1))],
         parameters: BTreeMap::from([
             (0, Parameter::new(DataType::of_value(&red())).named("color")),
             (1, render_size_parameter()),
         ]),
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();
@@ -2227,11 +2188,11 @@ fn a_render_gives_the_output_as_it_is_and_asks_only_what_the_entry_reads() {
     let mut pool = Pool::default();
     let color = constant(&mut pool, red());
     let own_size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![flat_color(color, own_size)],
         constants: pool.constants,
         outputs: vec![FunctionOutput::untyped(output_of(0))],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime.instantiate(module_of(entry)).unwrap();

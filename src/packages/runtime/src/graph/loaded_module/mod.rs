@@ -111,7 +111,7 @@ impl LoadedModule {
     }
 
     pub(crate) fn parameters_of(&self, id: FunctionId) -> Result<&BTreeMap<usize, Parameter>> {
-        Ok(&self.function(id)?.function.parameters)
+        Ok(&self.function(id)?.function.code.parameters)
     }
 
     /// Runs, in one frame, every function's ops of constant inputs
@@ -217,13 +217,14 @@ impl LoadedModule {
     fn entry_arguments(&self, arguments: ArgumentProvider<'_>) -> Result<Vec<CallArgument>> {
         let function = &self.function(self.module.entry())?.function;
         let count = function
+            .code
             .parameters
             .keys()
             .next_back()
             .map_or(0, |last| last + 1);
         (0..count)
             .map(|index| {
-                let Some(parameter) = function.parameters.get(&index) else {
+                let Some(parameter) = function.code.parameters.get(&index) else {
                     // Read by nothing: no key or data is ever asked of it.
                     return Ok(CallArgument {
                         key: Key::of(&("an unread parameter", index)),
@@ -329,7 +330,7 @@ fn load_function(
         return Ok(());
     }
     let function = module.function(id)?.clone();
-    for callee in function.callees()? {
+    for callee in function.code.callees()? {
         load_function(module, callee, loaded)?;
     }
     let function = LoadedFunction::new(id, function, |callee| {

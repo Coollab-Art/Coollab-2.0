@@ -6,7 +6,6 @@ use slots::prelude::{NumberValue, Value};
 /// `61-Volume Node and FloatNumber.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpAudioVolume {
-    pub label: Option<String>,
     pub audio: InputPin<DtyBuffer<DtyNumber>>,
 }
 

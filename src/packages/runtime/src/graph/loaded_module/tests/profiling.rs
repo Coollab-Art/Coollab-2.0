@@ -155,7 +155,7 @@ fn each_placed_scene_costs_its_node() {
         let placed: Vec<&OpSample> = profile
             .samples
             .iter()
-            .filter(|sample| sample.placed_by == Some(node))
+            .filter(|sample| sample.call_site == Some(node))
             .collect();
         assert!(
             placed
@@ -180,19 +180,17 @@ fn a_reused_call_is_named_by_the_profile() {
     let scene = functions.add(color_at_render_size(red())).unwrap();
     let mut pool = Pool::default();
     let tinted = stored(&mut pool, "tint", DataType::COLOR);
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![
             Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments: vec![UntypedInputPin {
                     from: Operand::Parameter(0),
                 }],
-                placed_by: Some(NodeId::new(0, 7)),
+                call_site: Some(NodeId::new(0, 7)),
                 rate: CallRate::EveryFrame,
             }),
             Operation::ImageSize(OpImageSize {
-                label: None,
                 image: InputPin::new(output_of(0)),
             }),
             flat_color(tinted, output_of(1)),
@@ -201,7 +199,7 @@ fn a_reused_call_is_named_by_the_profile() {
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::from([(0, render_size_parameter())]),
         outputs: vec![FunctionOutput::untyped(output_of(2))],
-        ..Function::default()
+        ..FunctionCode::default()
     };
     let mut runtime = Runtime::new_headless().unwrap();
     let mut simulation = runtime

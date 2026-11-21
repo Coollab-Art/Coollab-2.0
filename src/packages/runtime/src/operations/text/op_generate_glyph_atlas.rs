@@ -6,7 +6,6 @@ use utils::lock;
 /// them.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpGenerateGlyphAtlas {
-    pub label: Option<String>,
     pub font_system: InputPin<DtyFontSystem>,
     pub layout: InputPin<DtyTextLayout>,
 }

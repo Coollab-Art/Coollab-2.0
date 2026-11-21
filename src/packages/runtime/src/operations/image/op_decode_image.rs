@@ -4,7 +4,6 @@ use slots::{CoordinateSpace, DirectionStorage, Shape, SimpleType};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpDecodeImage {
-    pub label: Option<String>,
     pub data: InputPin<DtyBytes>,
     pub pixels: FilePixels,
 }

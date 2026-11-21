@@ -23,17 +23,16 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
     };
     let mut pool = Pool::default();
     let rate = constant(&mut pool, Value::Frequency(FrequencyValue(10.0)));
-    let entry = Function {
+    let entry = FunctionCode {
         parameters: BTreeMap::from([
             (0, clock_parameter(ClockRole::CurrentTime)),
             (1, clock_parameter(ClockRole::TimeJump)),
         ]),
         operations: unrelated_flat_colors(&mut pool, unrelated_ops_before)
             .chain([Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments: vec![],
-                placed_by: Some(NodeId::new(0, 1)),
+                call_site: Some(NodeId::new(0, 1)),
                 rate: CallRate::Fixed(FixedRate {
                     rate: InputPin::new(rate),
                     max_ticks_per_frame: None,
@@ -44,7 +43,7 @@ pub(super) fn calling_a_state_at_10_hertz(unrelated_ops_before: usize) -> Arc<Mo
             .collect(),
         outputs: vec![FunctionOutput::untyped(output_of(unrelated_ops_before))],
         constants: pool.constants,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

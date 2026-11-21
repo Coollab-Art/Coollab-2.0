@@ -12,7 +12,6 @@ use std::cmp::Ordering;
 /// naming another column sorts again with no recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSortOrder {
-    pub label: Option<String>,
     /// Every column of the Table, any of which `key` may name.
     #[input_pins]
     pub columns: Vec<NamedColumn>,
@@ -136,7 +135,6 @@ mod tests {
     fn a_sort_runs_as_a_job() {
         let pin = |index| Operand::Parameter(index);
         let sort = OpSortOrder {
-            label: None,
             columns: vec![NamedColumn {
                 id: "x".to_owned(),
                 column: InputPin::new(pin(0)),

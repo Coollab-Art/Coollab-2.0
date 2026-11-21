@@ -17,7 +17,6 @@ use utils::ImageSize;
 /// `97-ImageSize Value and Conversions.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpConvert {
-    pub label: Option<String>,
     pub input: UntypedInputPin,
     pub to: DataType,
     pub conversion: BoundConversion,
@@ -479,7 +478,6 @@ mod tests {
 
     fn op(to: DataType, kind: Option<KindStep>) -> OpConvert {
         OpConvert {
-            label: None,
             input: UntypedInputPin {
                 from: Operand::Parameter(0),
             },

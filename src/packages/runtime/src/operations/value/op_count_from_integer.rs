@@ -6,7 +6,6 @@ use crate::prelude::*;
 /// naming the pin it feeds.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCountFromInteger {
-    pub label: Option<String>,
     pub integer: InputPin<DtyInteger>,
     /// The name of the pin the count feeds, for the user error.
     pub fed_pin: String,

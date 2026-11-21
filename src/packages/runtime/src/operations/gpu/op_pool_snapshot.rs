@@ -15,7 +15,6 @@ use std::num::NonZeroU32;
 /// `SOFT_CAP_IN_BYTES` of slots, and holds at `MAX_SLOTS`, where births wait.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpPoolSnapshot {
-    pub label: Option<String>,
     /// Its counters read back, at the indices `PoolCounter` names, then
     /// whatever else; none before the first readback landed, which neither
     /// grows it nor finishes it: its initial capacity, what it holds at

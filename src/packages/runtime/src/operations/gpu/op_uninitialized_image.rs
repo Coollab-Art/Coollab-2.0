@@ -3,7 +3,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpUninitializedImage {
-    pub label: Option<String>,
     /// What its pixels hold; its texture's format follows it
     /// (`texture_format_of`).
     pub encoding: Encoding,

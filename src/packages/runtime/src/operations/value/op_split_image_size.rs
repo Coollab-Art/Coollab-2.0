@@ -4,7 +4,6 @@ use slots::prelude::*;
 /// An image size's width and height, as two outputs.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSplitImageSize {
-    pub label: Option<String>,
     pub size: InputPin<DtyImageSize>,
 }
 

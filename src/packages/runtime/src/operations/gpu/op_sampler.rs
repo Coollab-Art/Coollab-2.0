@@ -94,7 +94,6 @@ impl Default for SamplerAddressModes {
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpSampler {
-    pub label: Option<String>,
     /// Filtering when a fragment covers less than one texel.
     pub magnification: InputPin<DtySamplerFilter>,
     /// Filtering within a mip level when a fragment covers more than one texel.
@@ -111,6 +110,7 @@ pub struct OpSampler {
 
 impl Execute for OpSampler {
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let label = Some(ctx.op_label()?);
         let magnification: SamplerFilter = ctx.resolve_enum(&self.magnification)?;
         let minification: SamplerFilter = ctx.resolve_enum(&self.minification)?;
         let mipmap_mode: MipmapMode = ctx.resolve_enum(&self.mipmap_mode)?;
@@ -145,7 +145,7 @@ impl Execute for OpSampler {
         let gpu = ctx.shared.gpu;
         let sampler = gpu.catch_errors("create a sampler", || {
             gpu.device.create_sampler(&wgpu::SamplerDescriptor {
-                label: self.label.as_deref(),
+                label,
                 address_mode_u,
                 address_mode_v,
                 address_mode_w,

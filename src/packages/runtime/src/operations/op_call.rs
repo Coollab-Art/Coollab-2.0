@@ -14,19 +14,21 @@ use std::time::Duration;
 /// is never published itself (`FunctionAnalysis`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpCall {
-    pub label: Option<String>,
     #[callee]
     pub function: FunctionId,
     /// One per parameter of `function`, in its order.
     pub arguments: Vec<UntypedInputPin>,
-    /// The UiNode that placed it, if one did: what its callee's state is kept
-    /// under. Part of the function holding it, so two scenes of identical
-    /// code placing calls by two different UiNodes stay two functions, but not
-    /// of its configuration's key: two placements of a scene with the same
-    /// arguments compute the same output, and share it
+    /// The UiNode that placed it, if one did: the call's identity across
+    /// recompiles (`CallSite::Placed`: carrying the state over finds the call
+    /// by it), and what the errors and the costs of everything it runs are
+    /// attributed to, through the call path - never the callee's origins,
+    /// which two placements share. Part of the function holding it, so two
+    /// scenes of identical code placing calls by two different UiNodes stay
+    /// two functions, but not of its configuration's key: two placements of a
+    /// scene with the same arguments compute the same output, and share it
     /// (`224-Scenes as Called Functions.md`, `229-State Across Recompiles.md`).
     #[not_keyed]
-    pub placed_by: Option<NodeId>,
+    pub call_site: Option<NodeId>,
     /// How often it steps its callee.
     #[input_pins]
     pub rate: CallRate,
@@ -390,31 +392,32 @@ impl OpCall {
         if ctx.pull_kind() == PullKind::Render || !ctx.first_to_substep()? {
             return Ok((Vec::new(), pins));
         }
+        let rate_error_context = rate_error_context(ctx);
         let rate = ctx.resolve(&min_rate.rate)?;
-        verify_min_rate(&rate).with_context(|| self.rate_error_context())?;
+        verify_min_rate(&rate).with_context(|| rate_error_context.clone())?;
         let floor = match &min_rate.floor {
             Some(floor) => Some(ctx.resolve(floor)?),
             None => None,
         };
         if let Some(floor) = &floor {
-            verify_min_rate(floor).with_context(|| self.rate_error_context())?;
+            verify_min_rate(floor).with_context(|| rate_error_context.clone())?;
         }
         let highest = match floor {
             Some(floor) if floor.0 > rate.0 => floor,
             _ => rate,
         };
         let rate = SubstepRate::new(highest, min_rate.max_substeps_per_frame)
-            .with_context(|| self.rate_error_context())?;
+            .with_context(|| rate_error_context.clone())?;
         let frame = CallerFrame::new(
             ctx.resolve(&min_rate.current_time)?.0,
             ctx.resolve(&min_rate.frame_delta)?
                 .try_to_duration()
-                .with_context(|| self.rate_error_context())
+                .with_context(|| rate_error_context.clone())
                 .fix("wire a frame delta of at least 0 into the scene")?,
             ctx.resolve(&min_rate.frame_rate)?,
             ctx.resolve(&min_rate.time_jump)?.triggered(),
         )
-        .with_context(|| self.rate_error_context())
+        .with_context(|| rate_error_context.clone())
         .fix("wire a frame rate above 0 into the scene")?;
         let first_index =
             i64::try_from(ctx.callee_step_count()?).internal_context("too many steps to index")?;
@@ -424,7 +427,7 @@ impl OpCall {
             SubstepLength::Capped => ctx.warn(
                 user_error!(
                     "{}: a frame runs only {} substeps, each longer than one period of the minimum rate, so the scene may lose accuracy",
-                    self.rate_error_context(),
+                    rate_error_context,
                     clocks.len()
                 )
                 .fix("lower the minimum rate, or render at a higher frame rate"),
@@ -441,11 +444,12 @@ impl OpCall {
         ctx: &mut PlanContext<'_>,
         pins: Vec<PlannedArgument>,
     ) -> Result<(Vec<PlannedCall>, Vec<PlannedArgument>)> {
+        let rate_error_context = rate_error_context(ctx);
         let rate = TickRate::new(
             ctx.resolve(&fixed_rate.rate)?,
             fixed_rate.max_ticks_per_frame,
         )
-        .with_context(|| self.rate_error_context())?;
+        .with_context(|| rate_error_context.clone())?;
         let TimePointValue(now_in_nanoseconds) = ctx.resolve(&fixed_rate.current_time)?;
         let (ticks, schedule) = match ctx.pull_kind() {
             PullKind::Step => {
@@ -470,12 +474,13 @@ impl OpCall {
         let output_arguments = with_values(&pins, tick_progress_parameters)?;
         Ok((ticks, output_arguments))
     }
+}
 
-    fn rate_error_context(&self) -> String {
-        match &self.label {
-            Some(label) => format!("the update rate of '{label}'"),
-            None => "the update rate of a scene".to_owned(),
-        }
+/// What an error of the update rate of the op `ctx` plans says it was doing.
+fn rate_error_context(ctx: &PlanContext<'_>) -> String {
+    match ctx.op_label() {
+        Some(label) => format!("the update rate of '{label}'"),
+        None => "the update rate of a scene".to_owned(),
     }
 }
 
@@ -569,22 +574,21 @@ mod tests {
     fn the_node_placing_a_call_enters_the_function_id_but_not_the_op_key() {
         let mut functions = ModuleBuilder::new();
         let scene = functions.add(Function::default()).unwrap();
-        let placed_by = |node| {
+        let call_site = |node| {
             Operation::Call(OpCall {
-                label: None,
                 function: scene,
                 arguments: vec![],
-                placed_by: Some(NodeId::new(0, node)),
+                call_site: Some(NodeId::new(0, node)),
                 rate: CallRate::EveryFrame,
             })
         };
         assert_eq!(
-            placed_by(1).kind_and_configuration_key(),
-            placed_by(2).kind_and_configuration_key()
+            call_site(1).kind_and_configuration_key(),
+            call_site(2).kind_and_configuration_key()
         );
-        let placing = |node| Function {
-            operations: vec![placed_by(node)],
-            ..Function::default()
+        let placing = |node| FunctionCode {
+            operations: vec![call_site(node)],
+            ..FunctionCode::default()
         };
         assert_ne!(
             functions.add(placing(1)).unwrap(),

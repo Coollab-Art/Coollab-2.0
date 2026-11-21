@@ -14,7 +14,6 @@ pub enum FloatTextFormat {
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpFloatToText {
-    pub label: Option<String>,
     pub format: FloatTextFormat,
     pub float: InputPin<DtyNumber>,
 }

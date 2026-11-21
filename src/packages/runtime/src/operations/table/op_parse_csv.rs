@@ -14,7 +14,6 @@ use slots::SlotId;
 /// recompile.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpParseCsv {
-    pub label: Option<String>,
     pub bytes: InputPin<DtyBytes>,
     pub schema: Vec<CsvColumn>,
 }

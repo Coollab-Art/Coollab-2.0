@@ -26,11 +26,7 @@ fn read_table(table: TableId, with_ids: bool) -> Operation {
     if with_ids {
         schema.push(column(ID, TypeKind::Integer));
     }
-    Operation::ReadTable(OpReadTable {
-        label: None,
-        table,
-        schema,
-    })
+    Operation::ReadTable(OpReadTable { table, schema })
 }
 
 /// The output `output` of the op at `op`.
@@ -71,21 +67,20 @@ fn for_each_row(
     let at = before.len();
     let mut operations = before;
     operations.push(Operation::ForEachRow(OpForEachRow {
-        label: None,
         body,
         arguments,
         tables,
         columns: vec![Encoding::Number(FloatWidth::F64); columns],
-        placed_by: None,
+        call_site: None,
     }));
-    let entry = Function {
+    let entry = FunctionCode {
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         outputs: (0..columns)
             .map(|index| FunctionOutput::untyped(output(at, index)))
             .collect(),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
@@ -93,14 +88,14 @@ fn for_each_row(
 /// A body returning its parameters as they are: what each row got.
 fn returning_its_parameters(functions: &mut ModuleBuilder, count: usize) -> FunctionId {
     functions
-        .add(Function {
+        .add(FunctionCode {
             parameters: (0..count)
                 .map(|index| (index, Parameter::new(DataType::NUMBER)))
                 .collect(),
             outputs: (0..count)
                 .map(|index| FunctionOutput::untyped(Operand::Parameter(index)))
                 .collect(),
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }
@@ -142,27 +137,25 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
     let mut seed_pool = Pool::default();
     let minus_one = constant(&mut seed_pool, Value::Number(NumberValue(-1.0)));
     let seed = functions
-        .add(Function {
+        .add(FunctionCode {
             constants: seed_pool.constants,
             outputs: vec![FunctionOutput::untyped(minus_one)],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
     let one = constant(&mut pool, Value::Integer(IntegerValue(1)));
     functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![
                 Operation::StateRead(OpStateRead {
                     seed_arguments: Vec::new(),
-                    label: None,
                     id: STATE,
                     steps_ago: InputPin::new(one),
                     roles: ForwardedRoles::default(),
                 }),
                 Operation::StateWrite(OpStateWrite {
                     seed_arguments: Vec::new(),
-                    label: None,
                     id: STATE,
                     next: UntypedInputPin {
                         from: Operand::Parameter(0),
@@ -181,7 +174,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
                     seeded_together_with: Vec::new(),
                 },
             )]),
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }
@@ -254,15 +247,14 @@ fn without_element_ids_a_row_s_state_stays_at_its_index() {
 /// A body doubling its row's number.
 fn doubling(functions: &mut ModuleBuilder) -> FunctionId {
     functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![Operation::MathExpression(OpMathExpression {
-                label: None,
                 segments: vec![Segment::Input(0), Segment::Literal(" * 2".to_owned())],
                 inputs: vec![InputPin::new(Operand::Parameter(0))],
             })],
             parameters: BTreeMap::from([(0, Parameter::new(DataType::NUMBER))]),
             outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }

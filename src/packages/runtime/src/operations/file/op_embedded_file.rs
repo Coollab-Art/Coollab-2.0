@@ -2,7 +2,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, InputPins)]
 pub struct OpEmbeddedFile {
-    pub label: Option<String>,
     pub data: Arc<Vec<u8>>,
     /// `utils::stable_hash_of_bytes` of `data`, computed once where the bytes
     /// are embedded: what hashes the op, instead of the bytes themselves - an
@@ -13,11 +12,9 @@ pub struct OpEmbeddedFile {
 impl std::hash::Hash for OpEmbeddedFile {
     fn hash<H: std::hash::Hasher>(&self, hasher: &mut H) {
         let OpEmbeddedFile {
-            label,
             data: _,
             content_hash,
         } = self;
-        label.hash(hasher);
         content_hash.hash(hasher);
     }
 }

@@ -9,7 +9,6 @@ use slots::prelude::ImageEncodingValue;
 /// See `240-Mipmaps Where Read.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMipmapped {
-    pub label: Option<String>,
     pub image: InputPin<DtyAnyImage>,
     pub target: InputPin<DtyImageEncoding>,
     /// What else its reader accepts: an image already in one of them keeps

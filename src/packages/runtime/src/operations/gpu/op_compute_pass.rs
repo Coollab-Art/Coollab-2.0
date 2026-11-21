@@ -11,7 +11,6 @@ use crate::prelude::*;
 /// `225-Ownership and In-Place Writes.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpComputePass {
-    pub label: Option<String>,
     pub pipeline: InputPin<DtyComputePipeline>,
     /// Every resource the shader binds, each at its `@group(N) @binding(M)`.
     /// The written ones, in this order, are the pass's outputs - the order
@@ -36,6 +35,7 @@ pub struct OpComputePass {
 impl Execute for OpComputePass {
     /// Dispatches and returns the written resources, one per written binding.
     fn execute(&self, ctx: &mut GpuContext) -> Result<ExecuteOutcome> {
+        let label = Some(ctx.op_label()?);
         let pipeline_data = ctx.resolve(&self.pipeline)?;
 
         // The written bindings first: an op takes what it writes before it
@@ -58,7 +58,7 @@ impl Execute for OpComputePass {
         let outputs = outputs_of(written, &read)?;
         let bind_groups = create_bind_groups(
             ctx.shared.gpu,
-            self.label.as_deref(),
+            label,
             &pipeline_data.bind_group_layouts,
             &bound_resources,
         )?;
@@ -87,7 +87,7 @@ impl Execute for OpComputePass {
         )?;
 
         {
-            let mut compute_pass = ctx.shared.frame.begin_compute_pass(self.label.as_deref());
+            let mut compute_pass = ctx.shared.frame.begin_compute_pass(label);
             compute_pass.set_pipeline(&pipeline_data.pipeline);
             for (group_index, bind_group) in &bind_groups {
                 compute_pass.set_bind_group(*group_index, bind_group, &[]);

@@ -5,7 +5,6 @@ use crate::prelude::*;
 /// (`BufferData::first`).
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpKeepFirstElements {
-    pub label: Option<String>,
     pub buffer: InputPin<DtyAnyBuffer>,
     pub count: InputPin<DtyInteger>,
 }

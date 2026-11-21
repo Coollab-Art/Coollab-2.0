@@ -3,7 +3,6 @@ use slots::prelude::{ImageSizeValue, Value};
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpImageSize {
-    pub label: Option<String>,
     pub image: InputPin<DtyAnyImage>,
 }
 

@@ -124,7 +124,7 @@ mod tests {
             graph.add_node(DtnReadTable::new(TableId::from_raw(1), table.clone(), &ids).unwrap());
         graph.set_output(read);
         let function = codegen_blocking(&graph).unwrap().entry_function().clone();
-        assert_eq!(function.outputs.len(), 2);
+        assert_eq!(function.code.outputs.len(), 2);
 
         assert!(DtnReadTable::new(TableId::from_raw(1), table, &ids[..1]).is_err());
     }

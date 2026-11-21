@@ -11,7 +11,7 @@ fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
     let first = stored(&mut pool, "first", DataType::COLOR);
     let second = stored(&mut pool, "second", DataType::COLOR);
     functions
-        .add(Function {
+        .add(FunctionCode {
             operations: vec![flat_color(first, size), flat_color(second, size)],
             constants: pool.constants,
             stored_reads: pool.stored_reads,
@@ -19,7 +19,7 @@ fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
                 FunctionOutput::untyped(output_of(0)),
                 FunctionOutput::untyped(output_of(1)),
             ],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap()
 }
@@ -29,12 +29,11 @@ fn two_colors(functions: &mut ModuleBuilder) -> FunctionId {
 fn reading_outputs(read: &[usize]) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = two_colors(&mut functions);
-    let entry = Function {
+    let entry = FunctionCode {
         operations: vec![Operation::Call(OpCall {
-            label: None,
             function: scene,
             arguments: Vec::new(),
-            placed_by: None,
+            call_site: None,
             rate: CallRate::EveryFrame,
         })],
         outputs: read
@@ -46,7 +45,7 @@ fn reading_outputs(read: &[usize]) -> Arc<Module> {
                 })
             })
             .collect(),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }

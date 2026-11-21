@@ -221,7 +221,7 @@ impl PreviewProfile {
                     pull: pull_profile.kind,
                     sample,
                     node: sample
-                        .placed_by
+                        .call_site
                         .and_then(|node| Some((node, names.get(&node)?.clone()))),
                     cpu: self.profiler.cpu_statistics(&sample.id),
                     gpu: self.profiler.gpu_statistics(&sample.id),

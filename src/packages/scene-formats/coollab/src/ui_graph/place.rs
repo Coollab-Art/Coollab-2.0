@@ -224,7 +224,7 @@ fn place_scene(
         .update_rate
         .map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
     let (mut node, mut warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-    node.placed_by = Some(ui_node.id);
+    node.call_site = Some(ui_node.id);
 
     // A wire into a member composes every Bundle above it, split or not.
     let composed: BTreeSet<SlotPath> = ui_node

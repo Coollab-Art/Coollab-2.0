@@ -683,7 +683,7 @@ fn place_renderer(
     let update_rate =
         (ui_node.update_rate).map(|rate| graph.add_node(DtnConstant::new(rate.clone())));
     let (mut node, warnings) = scene.place(&ui_node.instance_label, &bound, update_rate)?;
-    node.placed_by = Some(ui_node.id);
+    node.call_site = Some(ui_node.id);
     node.input_pin(particles_id.as_str())?.connect(particles)?;
     let composed: BTreeSet<SlotPath> = (ui_node.split_inputs.iter().cloned())
         .chain(wired.keys().flat_map(ancestors))

@@ -479,6 +479,7 @@ mod tests {
         let module = compile_blocking(Box::new(graph)).unwrap();
         let read = module
             .entry_function()
+            .code
             .parameters
             .iter()
             .find(|(_, parameter)| parameter.role.as_ref().is_some_and(Role::is_inherited))

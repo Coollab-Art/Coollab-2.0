@@ -71,58 +71,49 @@ mod tests {
     use crate::operations::prelude::*;
     use slots::prelude::*;
 
-    /// What an op computes, not where it sits: neither what its pins are
-    /// plugged into nor its label - but the label stays in its `Hash`, which
-    /// its function's id is made of.
+    /// What an op computes, not where it sits: not what its pins are plugged
+    /// into.
     #[test]
-    fn an_op_configuration_is_neither_its_pin_addresses_nor_its_label() {
-        let plugged_into = |op: usize, label: Option<&str>| OpImageSize {
-            label: label.map(str::to_owned),
+    fn an_op_configuration_is_not_its_pin_addresses() {
+        let plugged_into = |op: usize| OpImageSize {
             image: InputPin::new(Operand::Op {
                 op: OpIndex(op),
                 output: 0,
             }),
         };
-        let unlabelled = plugged_into(0, None);
         assert_eq!(
-            unlabelled.configuration_key(),
-            plugged_into(1, Some("size")).configuration_key()
-        );
-        assert_ne!(
-            Key::of(&unlabelled),
-            Key::of(&plugged_into(0, Some("size")))
+            plugged_into(0).configuration_key(),
+            plugged_into(1).configuration_key()
         );
     }
 
     /// Nor the function it calls, whose output keys say what it computed -
-    /// a function's id hashes its ops' labels and where their pins are
-    /// plugged. But how many pins it has is.
+    /// a function's id hashes where its ops' pins are plugged. But how many
+    /// pins it has is.
     #[test]
     fn an_op_configuration_is_not_its_callee_but_holds_how_many_pins_it_has() {
         let mut functions = ModuleBuilder::new();
-        let mut callee = |label: &str| {
+        let mut callee = |parameter: usize| {
             let size = Operation::ImageSize(OpImageSize {
-                label: Some(label.to_owned()),
-                image: InputPin::new(Operand::Parameter(0)),
+                image: InputPin::new(Operand::Parameter(parameter)),
             });
             functions
-                .add(Function {
+                .add(FunctionCode {
                     operations: vec![size],
-                    ..Function::default()
+                    ..FunctionCode::default()
                 })
                 .unwrap()
         };
-        let (first, second) = (callee("first"), callee("second"));
+        let (first, second) = (callee(0), callee(1));
         assert_ne!(first, second);
         let call = |function: FunctionId, argument_count: usize| OpCall {
-            label: None,
             function,
             arguments: (0..argument_count)
                 .map(|_| UntypedInputPin {
                     from: Operand::Parameter(0),
                 })
                 .collect(),
-            placed_by: None,
+            call_site: None,
             rate: CallRate::EveryFrame,
         };
         assert_eq!(

@@ -11,7 +11,6 @@ use crate::prelude::*;
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpVideoPlayer {
-    pub label: Option<String>,
     // TODO(Video) a path pin, keyed by its file's version as `OpLoadFile` is
     // (`KeyKind::FileVersion`), resolved under the files root rather than the
     // working directory, and the decoder reopened when the version moves:

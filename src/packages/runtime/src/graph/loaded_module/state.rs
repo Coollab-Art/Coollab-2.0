@@ -64,6 +64,7 @@ impl CallPath {
         callee: CallIndex,
     ) -> Result<(FunctionId, Self)> {
         let function_id = function
+            .code
             .callees_of(op)?
             .function_at(callee)
             .with_internal_context(|| format!("the op makes no call {callee:?}"))?;
@@ -85,7 +86,7 @@ impl CallPath {
     /// The UiNode that placed the outermost placed call on this route: the
     /// UiNode the route's work counts against. `None` when no UiNode placed any
     /// call on it.
-    pub fn outermost_placed_by(&self) -> Option<NodeId> {
+    pub fn outermost_call_site(&self) -> Option<NodeId> {
         let mut outermost = None;
         let mut path = self;
         while let Some(link) = path.last_link() {
@@ -137,7 +138,12 @@ pub(crate) enum CallSite {
 impl CallSite {
     /// Where `op`, one of `function`'s ops, makes its calls.
     fn of(function: &Function, op: OpIndex) -> Self {
-        match function.operations.get(op.0).and_then(Operation::placed_by) {
+        match function
+            .code
+            .operations
+            .get(op.0)
+            .and_then(Operation::call_site)
+        {
             Some(node) => Self::Placed(node),
             None => Self::Op(op),
         }
@@ -147,15 +153,16 @@ impl CallSite {
     pub(crate) fn op_in(self, function: &Function) -> Option<OpIndex> {
         match self {
             CallSite::Placed(node) => function
+                .code
                 .operations
                 .iter()
-                .position(|operation| operation.placed_by() == Some(node))
+                .position(|operation| operation.call_site() == Some(node))
                 .map(OpIndex),
             // An op a UiNode placed is found by its UiNode: at its index, the
             // site of the call is the UiNode's, not this one.
-            CallSite::Op(op) => {
-                (op.0 < function.operations.len() && Self::of(function, op) == self).then_some(op)
-            }
+            CallSite::Op(op) => (op.0 < function.code.operations.len()
+                && Self::of(function, op) == self)
+                .then_some(op),
         }
     }
 }

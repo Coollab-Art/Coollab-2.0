@@ -4,11 +4,10 @@ use slots::prelude::*;
 
 /// Evaluates a math expression to a single float. The expression references its
 /// inputs by `{name}` placeholder (`floor({width}/2.0)`), baked into `segments`
-/// by codegen; its label is the expression as the author wrote it.
+/// by codegen; its origin's label is the expression as the author wrote it.
 /// See `98-Pure Operations and Derived Versioning.md`.
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpMathExpression {
-    pub label: Option<String>,
     pub segments: Vec<Segment>,
     /// One per distinct `{name}` the expression references.
     pub inputs: Vec<InputPin<DtyNumber>>,
@@ -78,7 +77,6 @@ mod tests {
     #[test]
     fn a_malformed_expression_is_rejected() {
         let expression = OpMathExpression {
-            label: None,
             segments: vec![Segment::Input(0), Segment::Literal(" +* 2".to_owned())],
             inputs: vec![InputPin::new(Operand::Parameter(0))],
         };

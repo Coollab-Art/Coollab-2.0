@@ -361,7 +361,7 @@ mod tests {
 
     /// A store declaring `amount`, at `default`.
     fn seeded_with(default: Value) -> ValueStore {
-        let entry = Function {
+        let entry = FunctionCode {
             stored_reads: vec![StoredRead {
                 key: key("amount"),
                 declaration: EntryDeclaration {
@@ -370,7 +370,7 @@ mod tests {
                     default,
                 },
             }],
-            ..Function::default()
+            ..FunctionCode::default()
         };
         let module = ModuleBuilder::new().finish(entry).unwrap();
         ValueStore::seeded(&module).unwrap()

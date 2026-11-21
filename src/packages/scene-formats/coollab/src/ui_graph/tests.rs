@@ -378,7 +378,7 @@ fn renaming_a_scene_keeps_its_state_ids() {
         let module = compile_against(&previewed, &scenes).unwrap();
         module
             .functions()
-            .flat_map(|(_, function)| function.states.keys().copied().collect::<Vec<_>>())
+            .flat_map(|(_, function)| function.code.states.keys().copied().collect::<Vec<_>>())
             .collect::<BTreeSet<_>>()
     };
     let before = state_ids("trail.fs");
@@ -872,13 +872,15 @@ mod scenes_of_numbers {
         let module = compile_against(previewed, &number_scenes())?;
         let function = module.entry_function().clone();
         let calls = function
+            .code
             .operations
             .iter()
             .enumerate()
             .filter_map(|(index, operation)| match operation {
-                Operation::Call(call) => {
-                    Some((call.label.clone()?, (OpIndex(index), call.clone())))
-                }
+                Operation::Call(call) => Some((
+                    function.label(OpIndex(index))?.to_owned(),
+                    (OpIndex(index), call.clone()),
+                )),
                 _ => None,
             })
             .collect();
@@ -934,6 +936,7 @@ mod scenes_of_numbers {
         let module = compile_against(previewed, &number_scenes())?;
         Ok(module
             .entry_function()
+            .code
             .operations
             .iter()
             .filter_map(|operation| match operation {
@@ -968,7 +971,7 @@ mod scenes_of_numbers {
             panic!("one UiNode is applied to every row");
         };
         assert!(matches!(per_row.arguments[..], [RowArgument::Row { .. }]));
-        assert_eq!(per_row.placed_by, Some(previewed.graph.nodes[1].id));
+        assert_eq!(per_row.call_site, Some(previewed.graph.nodes[1].id));
     }
 
     /// The input wired one value gives it to every row.
@@ -1125,7 +1128,7 @@ mod scenes_of_numbers {
         let Operand::Op { op, .. } = arguments(&calls[label].1)[0] else {
             panic!("the argument is an op's output");
         };
-        match &function.operations[op.0] {
+        match &function.code.operations[op.0] {
             Operation::Convert(convert) => convert.clone(),
             other => panic!("the argument is converted, not {other:?}"),
         }
@@ -1319,6 +1322,7 @@ mod scenes_of_numbers {
                 .all(|argument| matches!(argument, Operand::Stored(_)))
         );
         let slots: Vec<String> = function
+            .code
             .stored_reads
             .iter()
             .filter_map(|read| match &read.key {
@@ -1569,11 +1573,12 @@ mod scenes_of_numbers {
             let function = module.entry_function();
             let call_labelled = |function: &Function, label: &str| {
                 function
+                    .code
                     .operations
                     .iter()
                     .enumerate()
                     .find_map(|(index, operation)| match operation {
-                        Operation::Call(call) if call.label.as_deref() == Some(label) => {
+                        Operation::Call(call) if function.label(OpIndex(index)) == Some(label) => {
                             Some((OpIndex(index), call.clone()))
                         }
                         _ => None,
@@ -1747,13 +1752,11 @@ mod scenes_of_numbers {
             scenes: &CallableScenes,
         ) -> Option<slots::RadianceToColor> {
             let module = compile_against(previewed, scenes).unwrap();
-            module
-                .entry_function()
-                .operations
-                .iter()
-                .find_map(|operation| match operation {
+            let entry = module.entry_function();
+            (entry.code.operations.iter().enumerate())
+                .find_map(|(index, operation)| match operation {
                     Operation::ConvertImage(convert)
-                        if convert.label.as_deref() == Some("Fit to the render size") =>
+                        if entry.label(OpIndex(index)) == Some("Fit to the render size") =>
                     {
                         Some(convert.losses.radiance)
                     }
@@ -1891,7 +1894,7 @@ mod scenes_of_numbers {
                 shown: UiNodeIndex(0),
             };
             let module = compile_against(&parent, &scenes).unwrap();
-            let parameters = &module.entry_function().parameters;
+            let parameters = &module.entry_function().code.parameters;
             assert!(parameters.values().any(|parameter| {
                 parameter.role == Some(slots::Role::Inherited(current_time.clone()))
             }));

@@ -55,7 +55,6 @@ impl IndexData {
 
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpIndexBuffer {
-    pub label: Option<String>,
     pub data: IndexData,
 }
 

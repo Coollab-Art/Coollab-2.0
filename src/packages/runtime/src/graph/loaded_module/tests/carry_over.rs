@@ -7,20 +7,20 @@ use crate::NodeId;
 const STATE: StateId = StateId(7);
 
 /// A module whose entry runs `unrelated_ops_before` flat colors, then
-/// places `scene_with_a_state` once per UiNode of `placed_by`, and outputs the
+/// places `scene_with_a_state` once per UiNode of `call_sites`, and outputs the
 /// first placement through a function reading them all, so every placement
 /// runs.
-pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
+pub(super) fn placing(call_sites: &[u64], unrelated_ops_before: usize) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
     let scene = scene_with_a_state(&mut functions);
     let scene = functions.add(scene).unwrap();
     let first_of_all = functions
-        .add(Function {
-            parameters: (0..placed_by.len())
+        .add(FunctionCode {
+            parameters: (0..call_sites.len())
                 .map(|index| (index, Parameter::new(DataType::COLOR_IMAGE)))
                 .collect(),
             outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
     let mut pool = Pool::default();
@@ -29,45 +29,44 @@ pub(super) fn placing(placed_by: &[u64], unrelated_ops_before: usize) -> Arc<Mod
     let mut operations: Vec<Operation> = (0..unrelated_ops_before)
         .map(|_| flat_color(color, size))
         .collect();
-    for node in placed_by {
+    for node in call_sites {
         operations.push(call(scene, vec![], Some(NodeId::new(0, *node))));
     }
     let placements = (unrelated_ops_before..operations.len())
         .map(output_of)
         .collect();
     operations.push(call(first_of_all, placements, None));
-    let entry = Function {
+    let entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        ..Function::default()
+        ..FunctionCode::default()
     };
     Arc::new(functions.finish(entry).unwrap())
 }
 
-fn call(function: FunctionId, arguments: Vec<Operand>, placed_by: Option<NodeId>) -> Operation {
+fn call(function: FunctionId, arguments: Vec<Operand>, call_site: Option<NodeId>) -> Operation {
     Operation::Call(OpCall {
-        label: None,
         function,
         arguments: arguments
             .into_iter()
             .map(|from| UntypedInputPin { from })
             .collect(),
-        placed_by,
+        call_site,
         rate: CallRate::EveryFrame,
     })
 }
 
 /// The path of the scene `node` places in the entry of `module`.
-pub(super) fn path_placed_by(module: &Module, node: u64) -> CallPath {
+pub(super) fn path_of_call_site(module: &Module, node: u64) -> CallPath {
     let entry = module.function(module.entry()).unwrap();
     let op = entry
-        .operations
+        .code.operations
         .iter()
         .position(|operation| {
-            matches!(operation, Operation::Call(OpCall { placed_by: Some(placed_by), .. }) if *placed_by == NodeId::new(0, node))
+            matches!(operation, Operation::Call(OpCall { call_site: Some(call_site), .. }) if *call_site == NodeId::new(0, node))
         })
         .unwrap();
     CallPath::entry().child(entry, OpIndex(op), CallIndex::Fixed(0))
@@ -94,7 +93,7 @@ fn has_state(simulation: &Simulation, path: &CallPath) -> bool {
 fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
     let after = placing(&[1, 2], 0);
     let (mut runtime, mut simulation) = recompiled(placing(&[1], 0), 3, after.clone());
-    let path = path_placed_by(&after, 1);
+    let path = path_of_call_site(&after, 1);
     assert!(has_state(&simulation, &path));
     assert_eq!(simulation.state.step_count, 3);
     // The call's own steps too, which its state's past is counted in.
@@ -107,7 +106,7 @@ fn a_state_whose_call_survived_the_edit_is_kept_with_the_step_count() {
 fn a_call_moved_to_another_op_keeps_its_state() {
     let after = placing(&[1], 2);
     let (_, simulation) = recompiled(placing(&[1], 0), 1, after.clone());
-    assert!(has_state(&simulation, &path_placed_by(&after, 1)));
+    assert!(has_state(&simulation, &path_of_call_site(&after, 1)));
 }
 
 #[test]
@@ -120,8 +119,8 @@ fn the_state_of_a_removed_call_is_dropped() {
 fn two_placements_of_one_scene_keep_two_states() {
     let after = placing(&[2, 1], 1);
     let (_, simulation) = recompiled(placing(&[1, 2], 0), 1, after.clone());
-    assert!(has_state(&simulation, &path_placed_by(&after, 1)));
-    assert!(has_state(&simulation, &path_placed_by(&after, 2)));
+    assert!(has_state(&simulation, &path_of_call_site(&after, 1)));
+    assert!(has_state(&simulation, &path_of_call_site(&after, 2)));
 }
 
 /// The entry's own state 7, written red each step, declared to hold
@@ -157,13 +156,13 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
     };
     Arc::new(
         functions
-            .finish(Function {
+            .finish(FunctionCode {
                 operations: vec![caller],
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap(),
     )
@@ -173,7 +172,6 @@ fn unauthored_caller(through_a_switcher: bool) -> Arc<Module> {
 fn switcher(pool: &mut Pool, scenes: Vec<FunctionId>, roles: ForwardedRoles) -> Operation {
     let active = stored(pool, "active", DataType::INTEGER);
     Operation::Switcher(OpSwitcher {
-        label: None,
         active_scene: InputPin::new(active),
         scenes,
         transition: None,
@@ -207,13 +205,13 @@ pub(super) fn switching(colors: [Value; 2], unrelated_ops_after: usize) -> Arc<M
     operations.extend((0..unrelated_ops_after).map(|_| flat_color(color, size)));
     Arc::new(
         functions
-            .finish(Function {
+            .finish(FunctionCode {
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::from([(0, render_size_parameter())]),
                 outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap(),
     )
@@ -271,7 +269,6 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
         .collect();
     let seed_color = operations.len();
     operations.push(Operation::FlatColorImage(OpFlatColorImage {
-        label: Some(seed_label.to_owned()),
         color: InputPin::new(red),
         size: InputPin::new(size),
     }));
@@ -280,7 +277,6 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
     }];
     operations.push(flat_color(green, size));
     operations.push(Operation::StateWrite(OpStateWrite {
-        label: None,
         id: STATE,
         next: UntypedInputPin {
             from: output_of(seed_color + 1),
@@ -289,7 +285,6 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
     }));
     let one_step_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
     operations.push(Operation::StateRead(OpStateRead {
-        label: None,
         id: STATE,
         steps_ago: InputPin::new(one_step_ago),
         seed_arguments,
@@ -297,21 +292,22 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
     }));
     // The image it is called with, as it is.
     let seed = functions
-        .add(Function {
+        .add(FunctionCode {
             parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
             outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
-            ..Function::default()
+            ..FunctionCode::default()
         })
         .unwrap();
-    let mut entry = Function {
+    let mut entry = Function::from(FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
         stored_reads: pool.stored_reads,
         parameters: BTreeMap::new(),
-        ..Function::default()
-    };
-    entry.states.insert(
+        ..FunctionCode::default()
+    });
+    entry.origins[seed_color] = labelled(seed_label);
+    entry.code.states.insert(
         STATE,
         StateDeclaration {
             data_type: DataType::COLOR_IMAGE,
@@ -321,6 +317,12 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
         },
     );
     Arc::new(functions.finish(entry).unwrap())
+}
+
+fn labelled(label: &str) -> OpOrigin {
+    OpOrigin {
+        label: Some(label.to_owned()),
+    }
 }
 
 /// A seed's arguments are matched by their keys, which say what was
@@ -359,14 +361,16 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Mod
     let red = constant(&mut pool, red());
     let scene = functions
         .add(Function {
-            operations: vec![Operation::FlatColorImage(OpFlatColorImage {
-                label: Some(label.to_owned()),
-                color: InputPin::new(red),
-                size: InputPin::new(size),
-            })],
-            constants: pool.constants.clone(),
-            outputs: vec![FunctionOutput::untyped(output_of(0))],
-            ..Function::default()
+            code: FunctionCode {
+                operations: vec![Operation::FlatColorImage(OpFlatColorImage {
+                    color: InputPin::new(red),
+                    size: InputPin::new(size),
+                })],
+                constants: pool.constants.clone(),
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
+                ..FunctionCode::default()
+            },
+            origins: vec![labelled(label)],
         })
         .unwrap();
     let mut operations: Vec<Operation> = (0..unrelated_ops_before)
@@ -375,13 +379,13 @@ fn placing_a_labelled_scene(label: &str, unrelated_ops_before: usize) -> Arc<Mod
     operations.push(call(scene, vec![], Some(NodeId::new(0, 1))));
     Arc::new(
         functions
-            .finish(Function {
+            .finish(FunctionCode {
                 outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
                 operations,
                 constants: pool.constants,
                 stored_reads: pool.stored_reads,
                 parameters: BTreeMap::new(),
-                ..Function::default()
+                ..FunctionCode::default()
             })
             .unwrap(),
     )
@@ -433,14 +437,16 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
         let color = constant(&mut seed_pool, color);
         functions
             .add(Function {
-                operations: vec![Operation::FlatColorImage(OpFlatColorImage {
-                    label: Some(label.to_owned()),
-                    color: InputPin::new(color),
-                    size: InputPin::new(size),
-                })],
-                constants: seed_pool.constants,
-                outputs: vec![FunctionOutput::untyped(output_of(0))],
-                ..Function::default()
+                code: FunctionCode {
+                    operations: vec![Operation::FlatColorImage(OpFlatColorImage {
+                        color: InputPin::new(color),
+                        size: InputPin::new(size),
+                    })],
+                    constants: seed_pool.constants,
+                    outputs: vec![FunctionOutput::untyped(output_of(0))],
+                    ..FunctionCode::default()
+                },
+                origins: vec![labelled(label)],
             })
             .unwrap()
     };
@@ -452,24 +458,22 @@ fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
     let mut operations = vec![flat_color(green, size)];
     for id in [STATE, OTHER] {
         operations.push(Operation::StateWrite(OpStateWrite {
-            label: None,
             id,
             next: UntypedInputPin { from: output_of(0) },
             seed_arguments: Vec::new(),
         }));
     }
     operations.push(Operation::StateRead(OpStateRead {
-        label: None,
         id: STATE,
         steps_ago: InputPin::new(one_step_ago),
         seed_arguments: Vec::new(),
         roles: ForwardedRoles::default(),
     }));
-    let mut entry = Function {
+    let mut entry = FunctionCode {
         outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
         operations,
         constants: pool.constants,
-        ..Function::default()
+        ..FunctionCode::default()
     };
     for (id, seed, together) in [(STATE, shown_seed, OTHER), (OTHER, other_seed, STATE)] {
         let declaration = StateDeclaration {

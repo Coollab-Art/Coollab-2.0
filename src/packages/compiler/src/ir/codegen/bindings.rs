@@ -50,7 +50,7 @@ impl Codegen<'_> {
         let Operand::Op { op, .. } = from else {
             return;
         };
-        if let Some(Operation::UninitializedImage(image)) = self.out.operations.get_mut(op.0) {
+        if let Some(Operation::UninitializedImage(image)) = self.out.code.operations.get_mut(op.0) {
             image.extra_usage |= wgpu::TextureUsages::STORAGE_BINDING;
         }
     }
@@ -104,7 +104,7 @@ impl Codegen<'_> {
         let Operand::Op { op, .. } = pin else {
             return None;
         };
-        self.out.operations.get(op.0)
+        self.out.code.operations.get(op.0)
     }
 
     /// A pipeline op's layout array is positional (index = `@group(N)`, a wgpu
