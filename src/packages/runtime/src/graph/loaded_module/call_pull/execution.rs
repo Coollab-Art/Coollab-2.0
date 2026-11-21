@@ -133,7 +133,8 @@ impl CallPull<'_> {
     }
 
     /// What degrades `op`'s outputs: its `own` warnings, its plan's and its
-    /// operands', each once.
+    /// operands', each once - its own and its plan's located on the UiNode
+    /// placing it when it is a call (`op_warnings`).
     pub(super) fn warnings_of(
         &mut self,
         op: OpIndex,
@@ -142,6 +143,8 @@ impl CallPull<'_> {
         shared: &mut SharedContext<'_>,
     ) -> Result<Vec<Error>> {
         own.extend(self.ops[op.0].plan_warnings.iter().cloned());
+        let operation = &self.function.function.code.operations[op.0];
+        let mut own = op_warnings(operation, own);
         // A job's result, taken in a later pull than its start, reads no
         // operand: they need not be at hand.
         // TODO(Runtime) Carry what degrades a job's operands with the job, so

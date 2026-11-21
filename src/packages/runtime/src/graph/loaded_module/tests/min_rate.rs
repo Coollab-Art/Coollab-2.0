@@ -7,6 +7,7 @@ use crate::Clock;
 use crate::NodeId;
 use crate::operations::{CallRate, MinRate};
 use slots::{ClockRole, SlotType};
+use std::num::NonZeroU32;
 use std::time::Duration;
 
 /// A module whose entry runs `unrelated_ops_before` flat colors, then calls
@@ -16,14 +17,16 @@ fn calling_a_state_at_a_min_rate(
     min_rate_in_hertz: f64,
     unrelated_ops_before: usize,
 ) -> Arc<Module> {
-    calling_a_state_at_a_floored_min_rate(min_rate_in_hertz, None, unrelated_ops_before)
+    calling_a_state_at_a_floored_min_rate(min_rate_in_hertz, None, None, unrelated_ops_before)
 }
 
 /// As [`calling_a_state_at_a_min_rate`], its rate never below
-/// `floor_in_hertz` when it has one.
+/// `floor_in_hertz` when it has one, and a live frame running at most
+/// `max_substeps_per_frame` substeps.
 fn calling_a_state_at_a_floored_min_rate(
     min_rate_in_hertz: f64,
     floor_in_hertz: Option<f64>,
+    max_substeps_per_frame: Option<NonZeroU32>,
     unrelated_ops_before: usize,
 ) -> Arc<Module> {
     let mut functions = ModuleBuilder::new();
@@ -63,7 +66,7 @@ fn calling_a_state_at_a_floored_min_rate(
                 rate: CallRate::Min(MinRate {
                     rate: InputPin::new(min_rate),
                     floor,
-                    max_substeps_per_frame: None,
+                    max_substeps_per_frame,
                     current_time: InputPin::new(Operand::Parameter(0)),
                     frame_delta: InputPin::new(Operand::Parameter(1)),
                     frame_rate: InputPin::new(Operand::Parameter(2)),
@@ -197,7 +200,7 @@ fn a_min_rate_substeps_at_the_higher_of_its_rate_and_its_floor() {
     for (rate, floor) in [(0.0, 100.0), (100.0, 20.0)] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(floor), 0))
+            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(floor), None, 0))
             .unwrap();
         step_and_render_frame(&mut runtime, &mut simulation, 0).unwrap();
         step_and_render_frame(&mut runtime, &mut simulation, 1).unwrap();
@@ -216,11 +219,40 @@ fn a_rate_below_zero_or_nan_is_an_error_whatever_its_floor() {
     for rate in [-5.0, f64::NAN] {
         let mut runtime = Runtime::new_headless().unwrap();
         let mut simulation = runtime
-            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(100.0), 0))
+            .instantiate(calling_a_state_at_a_floored_min_rate(rate, Some(100.0), None, 0))
             .unwrap();
         assert!(
             step_and_render_frame(&mut runtime, &mut simulation, 0).is_err(),
             "{rate} Hz"
         );
+    }
+}
+
+/// A live frame its cap cuts into substeps longer than one period warns,
+/// located on the UiNode placing the call, as an error crossing it is.
+#[test]
+fn a_capped_frame_warns_on_the_node_placing_the_call() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(calling_a_state_at_a_floored_min_rate(
+            100.0,
+            None,
+            NonZeroU32::new(1),
+            0,
+        ))
+        .unwrap();
+    let clock = Clock::of_fixed_step(0, 1, Duration::from_millis(50), 20.0);
+    let at_size = roles_at(size());
+    let roles = roles_only(|role: &InheritedRole| match role {
+        InheritedRole::Clock(role) => Ok(clock.value_of(*role)),
+        role => at_size(EntryParameter::Role(role)),
+    });
+    runtime
+        .step::<crate::jobs::Live>(&mut simulation, &roles, None)
+        .unwrap();
+    let warnings = simulation.warnings();
+    assert!(!warnings.is_empty());
+    for warning in warnings {
+        assert_eq!(warning.find_all::<NodeId>(), [&NodeId::new(0, 1)]);
     }
 }

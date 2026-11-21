@@ -1444,6 +1444,18 @@ pub(super) fn op_failure(
     }
 }
 
+/// `warnings`, which `operation` raised or its callees did, located as
+/// `op_failure` locates an error: on the UiNode that placed it when it is a
+/// call, each call on the route adding its own.
+pub(super) fn op_warnings(operation: &Operation, warnings: Vec<Error>) -> Vec<Error> {
+    match operation.call_site() {
+        Some(node) => (warnings.into_iter())
+            .map(|warning| warning.attach(node))
+            .collect(),
+        None => warnings,
+    }
+}
+
 /// What an op was doing when it failed (`op_failure`).
 #[derive(Debug, Clone, Copy)]
 pub(super) enum OpDoing {
