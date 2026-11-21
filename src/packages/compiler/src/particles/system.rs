@@ -4,14 +4,14 @@ use super::kernels::{
     Kernel, ParameterField, population_birth, population_columns, seed_kernel, update_kernel,
 };
 use super::{
-    AttributeKey, Composition, Dimension, InitReach, ParticleSystemPlan, Population,
-    ReflectedRule, RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
+    AttributeKey, Composition, Dimension, InitReach, ParticleSystemPlan, Population, ReflectedRule,
+    RuleInstance, Storage, SystemSource, Writer, plan_particle_system,
 };
 use crate::Callee;
+use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, DynOutputNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
-use crate::connect_role_inputs;
 use crate::pin::{
     InputPin, IntoOutputPin, OutputPin, OutputPinSpec, StaticPinKind, TypedAtConstruction,
 };
@@ -19,9 +19,9 @@ use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::{FrequencyValue, IntegerValue};
 use slots::{
-    BoundConversion, BoundTypes, BundleContract, ClockRole, ElementRole, Encoding, InheritedRole,
-    InputSlot, InputSlotContract, Interface, Member, OutputSlot, OutputSlotContract, Produces,
-    Bundle, Role, SimpleType, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
+    BoundConversion, BoundTypes, Bundle, BundleContract, ClockRole, ElementRole, Encoding,
+    InheritedRole, InputSlot, InputSlotContract, Interface, Member, OutputSlot, OutputSlotContract,
+    Produces, Role, SimpleType, SlotId, SlotType, Table, TimeUnit, TypeKind, WireReading,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::num::NonZeroUsize;
@@ -52,9 +52,10 @@ pub struct ParticlePopulation {
 ///
 /// It expands into a call of a callee whose step half runs the update kernel over the attributes'
 /// states, as often as the rules' `min_rate_hz` ask, and whose output half gathers the Table. A
-/// read-write attribute - or one written only at birth that the population's column does not
-/// give as it is - is a buffer state seeded by its own seeding kernel, called with the
-/// population's columns, so a new Table re-seeds it; a column given as it is stays the column.
+/// read-write attribute is a buffer state seeded by its own seeding kernel, called with the
+/// population's columns, so a new Table re-seeds it; one written only at birth is its seeding
+/// kernel's output, which runs again only when the population changes, or the population's column
+/// itself when it gives it as it is.
 #[derive(Debug, Clone, DataNode)]
 #[data_node(no_default)]
 pub struct DtnParticleSystem {
@@ -115,7 +116,10 @@ impl DtnParticleSystem {
                     ClockRole::FrameDelta,
                 ))])
                 .collect(),
-            outputs: vec![OutputSlot::new(output_contract(&output_table, &attributes)?)],
+            outputs: vec![OutputSlot::new(output_contract(
+                &output_table,
+                &attributes,
+            )?)],
             functions: Vec::new(),
         };
         let callee_graph = callee_graph(CalleeParts {
@@ -215,7 +219,8 @@ impl TypedDataNode for DtnParticleSystem {
         call.input_pin("population")?
             .connect(self.population.require_producer()?)?;
         for pin in &self.rule_inputs {
-            call.input_pin(&pin.name)?.connect(pin.require_producer()?)?;
+            call.input_pin(&pin.name)?
+                .connect(pin.require_producer()?)?;
         }
         let clock = self.clock;
         connect_role_inputs(&mut call, |role| {
@@ -295,7 +300,10 @@ fn system_source<'a>(
 enum AttributeColumn {
     /// The population's column of this id, as it is: written at birth by the population alone.
     Population(SlotId),
-    /// A buffer state, seeded by its own kernel.
+    /// Written at birth only, by its seeding kernel, which runs again only when its arguments
+    /// change: a pure op, cached.
+    Seeded,
+    /// Updated: a buffer state, seeded by its own kernel.
     State(StateId),
 }
 
@@ -319,17 +327,21 @@ fn attribute_columns(
                     multiply,
                     add,
                 }),
-            ) if attribute.storage == Storage::ReadOnly && multiply.is_empty() && add.is_empty() => {
+            ) if attribute.storage == Storage::ReadOnly
+                && multiply.is_empty()
+                && add.is_empty() =>
+            {
                 roles.iter().find(|(played, _)| played == role)
             }
             _ => None,
         };
-        let column = match as_it_is {
-            Some((_, id)) => AttributeColumn::Population(id.clone()),
-            None => {
+        let column = match (as_it_is, attribute.storage) {
+            (Some((_, id)), _) => AttributeColumn::Population(id.clone()),
+            (None, Storage::ReadWrite) => {
                 next_state += 1;
                 AttributeColumn::State(StateId(next_state - 1))
             }
+            (None, Storage::ReadOnly | Storage::Folded) => AttributeColumn::Seeded,
         };
         columns.push((attribute.clone(), column));
     }
@@ -352,7 +364,7 @@ fn output_table(
         };
         columns.push(match column {
             AttributeColumn::Population(id) => population_member(population, id)?.clone(),
-            AttributeColumn::State(_) => Member {
+            AttributeColumn::Seeded | AttributeColumn::State(_) => Member {
                 id: role.slot_id(),
                 slot_type: SlotType::column_of(super::role_encoding(role, dimension).kind()),
                 role: Some(Role::Element(role)),
@@ -386,7 +398,7 @@ fn output_contract(
                 format!("the particle Table's member `{}` is no column", member.id)
             })?;
             let stored = attributes.iter().find(|(attribute, column)| {
-                matches!(column, AttributeColumn::State(_))
+                !matches!(column, AttributeColumn::Population(_))
                     && attribute.key
                         == AttributeKey::Role(match member.role {
                             Some(Role::Element(role)) => role,
@@ -450,7 +462,8 @@ struct CalleeParts<'a> {
 /// kernel and writes it; its output half reads each 0 steps ago into the particle Table.
 fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
     let mut graph = DataGraph::new();
-    let (positional, roles) = graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
+    let (positional, roles) =
+        graph.declare_parameters(&parts.interface.inputs, parts.bound_types)?;
     let mut positional = positional.into_iter();
     let population = positional
         .next()
@@ -488,15 +501,13 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         graph.add_node(count)
     };
 
-    // The seed arguments every state shares: they keying alike, the states re-seed together.
+    // The seed arguments every seeding kernel shares: they keying alike, the states re-seed
+    // together.
     let seed_kernels = (parts.attributes.iter())
-        .filter_map(|(attribute, column)| match column {
-            AttributeColumn::State(id) => Some((attribute, *id)),
-            AttributeColumn::Population(_) => None,
-        })
-        .map(|(attribute, id)| {
+        .filter(|(_, column)| !matches!(column, AttributeColumn::Population(_)))
+        .map(|(attribute, column)| {
             let kernel = seed_kernel(parts.source, parts.plan, &attribute.key)?;
-            Ok((attribute, id, kernel))
+            Ok((attribute, column, kernel))
         })
         .collect::<Result<Vec<_>>>()?;
     let mut seed_arguments: Vec<(String, OutputPin<TypedAtConstruction>)> =
@@ -508,20 +519,32 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         .flat_map(|(_, _, kernel)| &kernel.parameters)
         .collect();
     for parameter in &init_parameters {
-        if !seed_arguments.iter().any(|(name, _)| *name == parameter.name) {
-            seed_arguments.push((
-                parameter.name.clone(),
-                rule_value(&rule_values, parameter)?,
-            ));
+        if !seed_arguments
+            .iter()
+            .any(|(name, _)| *name == parameter.name)
+        {
+            seed_arguments.push((parameter.name.clone(), rule_value(&rule_values, parameter)?));
         }
     }
-    let states = (seed_kernels.iter())
-        .map(|(attribute, id, kernel)| {
-            let seed = seed_graph(kernel, attribute.encoding, &seed_arguments)?;
-            let state = BufferState::new(*id, attribute.encoding, seed, &seed_arguments)?;
-            Ok((attribute.key.clone(), state))
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut states = Vec::new();
+    let mut seeded = Vec::new();
+    for (attribute, column, kernel) in &seed_kernels {
+        let seed = seed_graph(kernel, attribute.encoding, &seed_arguments)?;
+        match column {
+            AttributeColumn::State(id) => states.push((
+                attribute.key.clone(),
+                BufferState::new(*id, attribute.encoding, seed, &seed_arguments)?,
+            )),
+            AttributeColumn::Seeded => {
+                let mut seed = seed;
+                for (name, argument) in &seed_arguments {
+                    seed.input_pin(name)?.connect(argument.clone())?;
+                }
+                seeded.push((attribute.key.clone(), graph.add_node(seed).output_pin()?));
+            }
+            AttributeColumn::Population(_) => {}
+        }
+    }
 
     // The step half.
     let attribute_producer =
@@ -531,6 +554,10 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                 .with_internal_context(|| format!("{key:?} is not stored"))?;
             match column {
                 AttributeColumn::Population(id) => member(graph, id),
+                AttributeColumn::Seeded => (seeded.iter())
+                    .find(|(seeded_key, _)| seeded_key == key)
+                    .map(|(_, producer)| producer.clone())
+                    .with_internal_context(|| format!("{key:?} was not seeded")),
                 AttributeColumn::State(_) => {
                     let (_, state) = (states.iter())
                         .find(|(state_key, _)| state_key == key)
@@ -540,14 +567,13 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             }
         };
     let update = update_kernel(parts.source, parts.plan)?;
-    let updated = (parts.attributes.iter())
-        .any(|(attribute, _)| attribute.storage == Storage::ReadWrite);
-    if updated {
+    if !states.is_empty() {
         let pass = {
             let mut pass = DtnAllInOneComputePass::new(&update.wgsl, TextureReads::NONE)?;
             pass.label = Some("particle update".to_owned());
             pass.invocation_count_x.connect(row_count);
-            pass.input_pin("dt")?.connect(seconds(&mut graph, frame_delta)?)?;
+            pass.input_pin("dt")?
+                .connect(seconds(&mut graph, frame_delta)?)?;
             for parameter in &update.parameters {
                 pass.input_pin(&parameter.name)?
                     .connect(rule_value(&rule_values, parameter)?)?;
@@ -559,16 +585,10 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             graph.add_node(pass)
         };
         for (key, state) in &states {
-            let binding = binding_of(&update, key)?;
-            let next = match (parts.attributes.iter()).find(|(attribute, _)| attribute.key == *key)
-            {
-                Some((attribute, _)) if attribute.storage == Storage::ReadWrite => {
-                    pass.output_pin_named(binding)?
-                }
-                // Written back as it was read, so it is seeded once rather than on every read.
-                _ => state.read(&mut graph, 1)?,
-            };
-            state.write(&mut graph, next)?;
+            state.write(
+                &mut graph,
+                pass.output_pin_named(binding_of(&update, key)?)?,
+            )?;
         }
     }
 
@@ -585,7 +605,9 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
                 }
                 _ => member(&mut graph, &member_type.id)?,
             };
-            bundle.input_pin(member_type.id.as_str())?.connect(producer)?;
+            bundle
+                .input_pin(member_type.id.as_str())?
+                .connect(producer)?;
         }
         graph.add_node(bundle)
     };
@@ -662,7 +684,8 @@ fn seed_graph(
             pass.input_pin(name)?.connect(parameter(name)?)?;
         }
         for field in &kernel.parameters {
-            pass.input_pin(&field.name)?.connect(parameter(&field.name)?)?;
+            pass.input_pin(&field.name)?
+                .connect(parameter(&field.name)?)?;
         }
         graph.add_node(pass)
     };
@@ -711,7 +734,11 @@ impl BufferState {
         })
     }
 
-    fn read(&self, graph: &mut DataGraph, steps_ago: i64) -> Result<OutputPin<TypedAtConstruction>> {
+    fn read(
+        &self,
+        graph: &mut DataGraph,
+        steps_ago: i64,
+    ) -> Result<OutputPin<TypedAtConstruction>> {
         Ok(match self {
             Self::Number(spec) => read(graph, spec, steps_ago),
             Self::Integer(spec) => read(graph, spec, steps_ago),
@@ -818,7 +845,11 @@ fn init() -> InitOut { var sideways = Vec(); sideways.x = speed(); return InitOu
         )
         .unwrap();
         let table = system.output_table();
-        for role in [ElementRole::Position, ElementRole::Velocity, ElementRole::Id] {
+        for role in [
+            ElementRole::Position,
+            ElementRole::Velocity,
+            ElementRole::Id,
+        ] {
             assert!(table.column_with_role(role).is_some(), "{role:?}");
         }
         assert!((table.members().iter()).any(|member| member.id.as_str() == "text"));

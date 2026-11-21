@@ -190,7 +190,9 @@ fn bindings(
     };
     let bound = (plan.attributes.iter()).filter(|attribute| match purpose {
         Purpose::Update => attribute.storage != Storage::Folded,
-        Purpose::Seed { attribute: seeded, .. } => attribute.key == *seeded,
+        Purpose::Seed {
+            attribute: seeded, ..
+        } => attribute.key == *seeded,
     });
     for attribute in bound {
         let name = format!("attribute_{}", local_name(&attribute.key, rules)?);

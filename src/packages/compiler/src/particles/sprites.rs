@@ -82,8 +82,8 @@ impl TypedDataNode for DtnParticleSprites {
             }
         }
         let rows = {
-            let first = (self.table.columns().next())
-                .internal_context("a Table to draw with no column")?;
+            let first =
+                (self.table.columns().next()).internal_context("a Table to draw with no column")?;
             let mut count = DtnElementCount::new(DataType::Slot(first.slot_type.clone()))?;
             count.buffer.connect(member(graph, &first.id)?)?;
             graph.add_node(count)
