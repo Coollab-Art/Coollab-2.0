@@ -60,6 +60,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - ✨ Editing the graph no longer resets the feedback trails and persistent buffers of the nodes your edit left in place: they keep running through your changes, even when you rename or move the nodes around them
 - ✨ "Restart the preview" command (in the command palette): empties every feedback trail and restarts the time, without recompiling
 - 💥 Projects saved by an earlier alpha lose the ISF shaders and images imported into them: import them again (the project's own scenes keep working)
+- ✨ Particle scenes: a new kind of scene (pick it from the scene tabs' `+`), where particle rules from your library move the rows of a Table - one particle each, through "Particles from Table" - and a Sprites node draws them; place the scene in a node graph like any other
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
 - ✨ Your own node files: drop ISF shaders in `Documents/Coollab/Library`, and they appear in the node menu with ours (one with the same name as one of ours replaces it)
 - ✨ A project keeps the nodes it uses: it keeps working when their files are moved or deleted, and a changed node file shows an "Update" button on its nodes rather than changing your project behind your back

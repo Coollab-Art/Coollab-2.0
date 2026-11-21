@@ -6,7 +6,7 @@
 //! has no Output UiNode: it outputs its particle Table, and its renderer's
 //! image when it has one. Every particle scene takes its minimum rate,
 //! defaulting to the highest its rules ask for. See `particles.rs` in
-//! `ui_graph` for its lowering.
+//! `ui_graph` for its lowering, and `279-Particle Scene.md`.
 
 use crate::RuleId;
 use crate::ui_graph::{
