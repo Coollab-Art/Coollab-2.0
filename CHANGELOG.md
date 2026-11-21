@@ -33,6 +33,7 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - **Several scenes per project**, and scenes to share as files.
 - **Your own scenes**: give a scene Inputs and Outputs, then place it in another scene like any effect.
 - **Tables**: make one or import a CSV, edit it together, and work on it with nodes - sort, filter, keep the first rows, join two, or run any node once per row.
+- **Particles**: build particle effects from ready-made rules in the library's Particles tab - sprays, gravity, drag, attractors, vortices, bouncing or wrapping in a box, colours and sizes changing over a particle's life - or write your own.
 - **Your work is always saved**: every change is written as you make it, and your project reopens where you left it.
 - **Export images** of your creations.
 - **A first step towards accessibility**: menus and panels work with screen readers (the node canvas doesn't yet).
@@ -68,6 +69,9 @@ The first alpha of Coollab 2: a new engine and a new editor, rebuilt from scratc
 - 🤏 A particle scene's "Minimum rate" says the rate its particles actually step at, and whether its rules ask for more
 - 🤏 Particle scenes tell you when nothing sets where particles start, and when particles never die and keep piling up
 - 🤏 A particle scene whose minimum rate asks for more steps than a frame can run warns that its particles lose accuracy, on the node placing it
+- 🟦 The library's Particles tab: rules to place in a particle scene, by kind - Spray and Spawn at Rate; Init Position (at a point, in a disk, in a box), Init Velocity (in a cone, at random), Init Color (one colour, or between two), Init Lifetime, Init Radius, Init Opacity and Never Die; Gravity, Drag, Attractor and Vortex; Wrap and Bounce in Bounds; Color, Opacity and Radius over Life; Kill outside Bounds - each documented when you hover it
+- ✨ Particle rules can draw random numbers (`random()`, a point in a disk or a box, a direction, a direction in a cone, a rate rounded at random): the same project draws the same particles every time, and each copy of a particle scene its own
+- ✨ Particles created by a spray die once their lifetime is over, 5 seconds unless a rule says otherwise; Never Die keeps them forever, and the over-life rules read how far into its life each particle is
 - 🤏 An input a rule does not use, because what it drives is turned off, is greyed out
 - 🤏 An error or a warning while rendering points at the node it comes from, as one while compiling does: a badge on the node, and "Show me where"
 - ✨ Several scenes in one project: tabs above the node graph to add, rename (double-click) and delete scenes, each keeping its own view
