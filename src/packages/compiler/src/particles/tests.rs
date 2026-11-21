@@ -470,7 +470,7 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         serde_json::from_str(&format!("[{}]", inputs.join(","))).unwrap();
     ParticleRuleSource {
         wgsl: wgsl.to_owned(),
-        inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
+        inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
         attributes: attributes
             .iter()
             .map(|attribute| DeclaredAttribute {

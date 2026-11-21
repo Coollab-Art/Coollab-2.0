@@ -3,11 +3,10 @@
 //! documenting it (`utils::DOC_BLOCK_LANGUAGE`), nothing outside them. Each block is parsed on
 //! its file's lines, so the errors of json5 and naga name the file's.
 //!
-//! An input's type may name a kind without its dimension - `"Position"`, `"Direction"`,
-//! `"Vector"`, `"Displacement"` - which each dimension reads as its own kind
-//! ([`kind_in_dimension`]), its default written as a 2D or a 3D value: a 2D one gets a z of 0
-//! in 3D, a 3D one loses its z in 2D. Only a direction and a vector are values an input holds yet:
-//! a position and a displacement wait for the unit of the space particles live in.
+//! An input's type may name a kind without its dimension - `"Direction"`, `"Vector"` - which
+//! each dimension reads as its own kind ([`kind_in_dimension`]), its default written as a 2D or a
+//! 3D value: a 2D one gets a z of 0 in 3D, a 3D one loses its z in 2D. `"Position"` and
+//! `"Displacement"` are refused: no input holds one yet.
 
 use compiler::particles::{
     DeclaredAttribute, Dimension, ParticleRuleSource, PerDimension, ReflectedRule, reflect_rule,
@@ -18,7 +17,8 @@ use slots::prelude::FrequencyValue;
 use slots::{DeclaredInput, InputSlot, Interface, SlotId, TypeKind, declared_input_slots};
 use std::path::Path;
 use utils::{
-    OptionExt, Result, ResultExt, doc_block, parse_code_file, unsupported_error, without_bom,
+    OptionExt, Result, ResultExt, doc_block, parse_code_file, unsupported_error, user_error,
+    without_bom,
 };
 
 utils::hex_id!(
@@ -43,7 +43,7 @@ impl RuleId {
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
-    /// Its ```md block, markdown: what the nodes menu shows of it.
+    /// Its ```md block, markdown: what it does, for whoever places it.
     pub doc: Option<String>,
     pub source: ParticleRuleSource,
 }
@@ -137,45 +137,44 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
     })
 }
 
-/// The inputs `declared` declares, as `dimension` reads them; the inner error when one names a
-/// kind without its dimension that `dimension` has none of.
-fn inputs_in(
-    declared: &[serde_json::Value],
-    dimension: Dimension,
-) -> Result<Result<Vec<InputSlot>>> {
+/// The inputs `declared` declares, as `dimension` reads them. Its errors name the input, not its
+/// line: the json5 block is read into values first, to resolve the kinds without a dimension.
+fn inputs_in(declared: &[serde_json::Value], dimension: Dimension) -> Result<Vec<InputSlot>> {
     let mut inputs = Vec::new();
     for (index, input) in declared.iter().enumerate() {
-        let input = match resolved_in(input, dimension) {
-            Ok(input) => input,
-            Err(error) => return Ok(Err(error)),
+        let named = || match input.get("id").and_then(serde_json::Value::as_str) {
+            Some(id) => format!("in input `{id}`"),
+            None => format!("in input number {}", index + 1),
         };
-        let input: DeclaredInput = serde_json::from_value(input)
-            .with_context(|| format!("reading input number {}", index + 1))?;
+        let input = resolved_in(input, dimension).with_context(named)?;
+        let input: DeclaredInput = serde_json::from_value(input).with_context(named)?;
         inputs.push(input);
     }
-    Ok(Ok(declared_input_slots(&inputs)?))
+    declared_input_slots(&inputs)
 }
 
 /// `input` with its type's kind, if it names one without its dimension, the kind of `dimension`,
-/// and its default as many components long.
+/// and its default, a 2D or a 3D value, as many components long.
 fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_json::Value> {
     let mut input = input.clone();
-    let family = input
-        .pointer("/type/kind")
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned);
-    let Some((resolved, family)) =
-        family.and_then(|family| Some((kind_in_dimension(&family, dimension)?, family)))
-    else {
+    let Some(family) = input.pointer("/type/kind").and_then(serde_json::Value::as_str) else {
         return Ok(input);
     };
-    let kind = resolved.ok_or_else(|| {
-        unsupported_error!("a `{family}` input in {dimension:?}: there is no such kind yet")
-    })?;
+    let family = family.to_owned();
+    let Some(kind) = kind_in_dimension(&family, dimension)? else {
+        return Ok(input);
+    };
     if let Some(slot_kind) = input.pointer_mut("/type/kind") {
         *slot_kind = serde_json::to_value(kind).internal_context("naming a kind")?;
     }
     if let Some(serde_json::Value::Array(components)) = input.pointer_mut("/default") {
+        if !matches!(components.len(), 2 | 3) {
+            return Err(user_error!(
+                "a `{family}` default of {} components",
+                components.len()
+            )
+            .fix("write it as a 2D or a 3D value"));
+        }
         let length = match dimension {
             Dimension::Two => 2,
             Dimension::Three => 3,
@@ -186,19 +185,23 @@ fn resolved_in(input: &serde_json::Value, dimension: Dimension) -> Result<serde_
 }
 
 /// The kind `family`, a kind named without its dimension, is in `dimension`: `None` for a name
-/// that is no family, `Some(None)` for a family `dimension` has no kind of.
-fn kind_in_dimension(family: &str, dimension: Dimension) -> Option<Option<TypeKind>> {
+/// that is no family.
+fn kind_in_dimension(family: &str, dimension: Dimension) -> Result<Option<TypeKind>> {
     let (two, three) = match family {
-        "Position" => (TypeKind::Position2D, Some(TypeKind::Position3D)),
-        "Direction" => (TypeKind::Direction2D, Some(TypeKind::Direction3D)),
-        "Vector" => (TypeKind::Vector2, Some(TypeKind::Vector3)),
-        "Displacement" => (TypeKind::Displacement2D, None),
-        _ => return None,
+        "Direction" => (TypeKind::Direction2D, TypeKind::Direction3D),
+        "Vector" => (TypeKind::Vector2, TypeKind::Vector3),
+        // TODO(Slots) Accepted once a position and a displacement have a value an input holds,
+        // which waits for the unit of the space particles live in.
+        "Position" | "Displacement" => {
+            return Err(unsupported_error!("a `{family}` input: no input holds one yet")
+                .fix("declare it a `Vector` or a `Direction`"));
+        }
+        _ => return Ok(None),
     };
-    Some(match dimension {
-        Dimension::Two => Some(two),
+    Ok(Some(match dimension {
+        Dimension::Two => two,
         Dimension::Three => three,
-    })
+    }))
 }
 
 /// The json5 block. Unknown keys are refused, so a misspelt key errors rather than being ignored.
@@ -302,11 +305,19 @@ fn force(p: ForceIn) -> ForceOut {
         assert_eq!((components(&flat), components(&deep)), (2, 3));
     }
 
-    /// No 3D displacement kind exists yet: a rule declaring one compiles in 2D only.
     #[test]
-    fn a_dimension_free_kind_a_dimension_lacks_keeps_the_rule_out_of_it() {
-        let offset = serde_json::json!({"id": "offset", "type": {"kind": "Displacement"}});
-        assert!(matches!(inputs_in(&[offset], Dimension::Three), Ok(Err(_))));
+    fn a_position_input_is_refused_until_one_holds_a_value() {
+        let center = serde_json::json!({"id": "center", "type": {"kind": "Position"}});
+        assert!(inputs_in(&[center], Dimension::Two).is_err());
+    }
+
+    /// Neither a 2D nor a 3D value: refused rather than resized.
+    #[test]
+    fn a_dimension_free_default_of_another_length_is_refused() {
+        let toward = serde_json::json!(
+            {"id": "toward", "type": {"kind": "Direction"}, "default": [0, 0, 0, 1]}
+        );
+        assert!(inputs_in(&[toward], Dimension::Two).is_err());
     }
 
     #[test]

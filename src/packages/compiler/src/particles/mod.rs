@@ -5,6 +5,7 @@
 //! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
 //! `274-Particle Rule Files.md`.
 
+mod dimension;
 mod generated;
 mod kernels;
 mod pool;
@@ -20,9 +21,9 @@ mod tests;
 pub use reflect::{
     CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode, reflect_rule,
 };
+pub use dimension::{Dimension, PerDimension};
 pub use roles::{
-    Dimension, PerDimension, attribute_encoding_of, attribute_wgsl_type, force_encoding,
-    role_default_wgsl, role_encoding,
+    attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl, role_encoding,
 };
 pub use sprites::DtnParticleSprites;
 pub use system::{
@@ -37,7 +38,6 @@ pub use system_plan::{
 use serde::Deserialize;
 use slots::prelude::FrequencyValue;
 use slots::{InputSlot, SlotId};
-use utils::Result;
 
 /// A particle rule as its format read it.
 #[derive(Clone, Debug)]
@@ -46,9 +46,8 @@ pub struct ParticleRuleSource {
     /// name, so a format pads it to the lines of its file.
     pub wgsl: String,
     /// The inputs its author declares, in order, as each dimension reads them: they differ only
-    /// in the kind of an input whose type follows the dimension (a position, a direction), and
-    /// where one has no kind in a dimension, the rule does not compile in it.
-    pub inputs: PerDimension<Result<Vec<InputSlot>>>,
+    /// in the kind of an input whose type follows the dimension (a direction, a vector).
+    pub inputs: PerDimension<Vec<InputSlot>>,
     pub attributes: Vec<DeclaredAttribute>,
     /// The attributes its writes multiply, then those they add to; every other write sets.
     pub multiply: Vec<SlotId>,

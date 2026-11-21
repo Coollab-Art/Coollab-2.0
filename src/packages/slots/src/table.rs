@@ -196,7 +196,7 @@ impl SimpleType {
             TypeKind::Vector3 => Encoding::Vector3(FloatWidth::F64),
             TypeKind::Vector4 => Encoding::Vector4(FloatWidth::F64),
             TypeKind::Direction2D => Encoding::Direction2D(FloatWidth::F64),
-            // The scene's frame: what a value set on an input means, as a particle rule's.
+            // A value set on an input is in the scene's frame.
             TypeKind::Direction3D => Encoding::Direction3D {
                 storage: DirectionStorage::Float(FloatWidth::F64),
                 space: CoordinateSpace::World,

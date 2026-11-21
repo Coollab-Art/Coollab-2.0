@@ -1293,7 +1293,7 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
         .unwrap();
         let rule = reflect_rule(&ParticleRuleSource {
             wgsl: wgsl.to_owned(),
-            inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
+            inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
             attributes: Vec::new(),
             multiply: Vec::new(),
             add: Vec::new(),

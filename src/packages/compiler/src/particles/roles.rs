@@ -1,6 +1,7 @@
 //! What a particle attribute is on the GPU: the encoding each canonical role is stored in, in each
 //! dimension, its default, and which Table columns can play it, written once for every reader.
 
+use super::Dimension;
 use crate::shader_interface::encoding_of_value_type;
 use naga::TypeInner;
 use slots::{
@@ -8,81 +9,6 @@ use slots::{
     Produces, SimpleType, SlotId, Table,
 };
 use utils::{Result, unsupported_error, user_error};
-
-/// The space a particle system lives in. Rules are written against the aliases `Vec` and
-/// `Rotation`, which each dimension binds.
-#[derive(
-    Clone, Copy, PartialEq, Eq, Hash, Debug, strum::EnumIter, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum Dimension {
-    Two,
-    Three,
-}
-
-impl Dimension {
-    /// The WGSL declaring `Vec` and `Rotation` (an angle in 2D, a quaternion in 3D).
-    pub fn aliases_wgsl(self) -> &'static str {
-        match self {
-            Dimension::Two => {
-                r"alias Vec = vec2<f32>;
-alias Rotation = f32;
-"
-            }
-            Dimension::Three => {
-                r"alias Vec = vec3<f32>;
-alias Rotation = vec4<f32>;
-"
-            }
-        }
-    }
-
-    fn vec_encoding(self) -> Encoding {
-        match self {
-            Dimension::Two => Encoding::Vector2(FloatWidth::F32),
-            Dimension::Three => Encoding::Vector3(FloatWidth::F32),
-        }
-    }
-
-    fn rotation_encoding(self) -> Encoding {
-        match self {
-            Dimension::Two => Encoding::Number(FloatWidth::F32),
-            Dimension::Three => Encoding::Vector4(FloatWidth::F32),
-        }
-    }
-}
-
-/// One `T` per dimension.
-#[derive(Clone, PartialEq, Debug)]
-pub struct PerDimension<T> {
-    pub two: T,
-    pub three: T,
-}
-
-impl<T> PerDimension<T> {
-    /// The `T` of each dimension, as `of` gives it.
-    pub fn new(mut of: impl FnMut(Dimension) -> T) -> Self {
-        Self {
-            two: of(Dimension::Two),
-            three: of(Dimension::Three),
-        }
-    }
-
-    /// The same `T` in each dimension.
-    pub fn same(value: T) -> Self
-    where
-        T: Clone,
-    {
-        Self::new(|_| value.clone())
-    }
-
-    pub fn get(&self, dimension: Dimension) -> &T {
-        match dimension {
-            Dimension::Two => &self.two,
-            Dimension::Three => &self.three,
-        }
-    }
-}
 
 /// The encoding a field of type `inner` stores, if an attribute may have it: what a GPU buffer
 /// holds per particle and a Table column gives back - an `f32`, an `i32`, a `u32` or a vector of

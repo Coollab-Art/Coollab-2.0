@@ -959,7 +959,7 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         .unwrap();
         let mut source = ParticleRuleSource {
             wgsl: wgsl.to_owned(),
-            inputs: PerDimension::same(Ok(declared_input_slots(&declared).unwrap())),
+            inputs: PerDimension::same(declared_input_slots(&declared).unwrap()),
             attributes: Vec::new(),
             multiply: Vec::new(),
             add: Vec::new(),

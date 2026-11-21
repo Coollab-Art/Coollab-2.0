@@ -18,7 +18,7 @@ use compiler::image::flat_color_image;
 use compiler::ir::DtnConstant;
 use compiler::particles::{
     AttributeKey, Conflict, Dimension, DtnParticleSystem, MinRateFrom, ParticlePopulation,
-    ParticleRuleInstance, Writer, highest_min_rate,
+    ParticleRuleInstance, ReflectedRule, Writer, highest_min_rate,
 };
 use compiler::pin::{OutputPin, OutputPins, TypedAtConstruction, produced_slot_type};
 use compiler::{plug_unwired_image_inputs_with, plug_unwired_value_inputs_with_stored_reads};
@@ -330,7 +330,7 @@ fn rules_roles(
         let Some(Ok(rule)) = node.kind.rule().and_then(|entry| parts.rules.get(&entry)) else {
             continue;
         };
-        let inputs = rule.inputs(parts.dimension).unwrap_or_default();
+        let inputs = rule_inputs(rule, node, parts.dimension)?;
         let unwired_image = inputs.iter().any(|input| {
             let wired = (parts.ui_graph.connections.iter())
                 .any(|wire| wire.to == index && wire.to_input.slot == input.contract.id);
@@ -341,6 +341,25 @@ fn rules_roles(
         }
     }
     Ok(Vec::new())
+}
+
+/// The inputs of `rule`, which `node` places, in a particle scene of
+/// `dimension`: a user error naming the UiNode where it does not compile.
+fn rule_inputs<'a>(
+    rule: &'a ReflectedRule,
+    node: &UiNode,
+    dimension: Dimension,
+) -> Result<&'a [InputSlot]> {
+    let space = match dimension {
+        Dimension::Two => "2D",
+        Dimension::Three => "3D",
+    };
+    (rule.inputs(dimension))
+        .ok_or_else(|| {
+            user_error!("its rule does not compile in a {space} particle scene")
+                .fix("delete the node, or edit its rule to compile in it")
+        })
+        .map_err(at_node(node))
 }
 
 /// The Table `wired` is, of what is wired into a population. A user error on
@@ -601,7 +620,7 @@ fn connect_rule_inputs(
         .internal_context("a rule placed in its system is gone")?;
     let mut warnings = Vec::new();
     for (path, wire) in wires_into(parts.ui_graph, parts.scenes, graph, producers, index)? {
-        let input = (rule.inputs(parts.dimension).unwrap_or_default().iter())
+        let input = (rule_inputs(rule, node, parts.dimension)?.iter())
             .find(|input| input.contract.id == path.slot && path.member.is_root())
             .ok_or_else(|| {
                 user_error!("it has no input '{path}' a wire plugs into").fix(

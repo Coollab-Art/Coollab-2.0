@@ -405,7 +405,7 @@ fn rule(wgsl: &str) -> ReflectedRule {
 fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> ReflectedRule {
     let mut source = ParticleRuleSource {
         wgsl: wgsl.to_owned(),
-        inputs: PerDimension::same(Ok(Vec::new())),
+        inputs: PerDimension::same(Vec::new()),
         attributes: Vec::new(),
         multiply: Vec::new(),
         add: Vec::new(),

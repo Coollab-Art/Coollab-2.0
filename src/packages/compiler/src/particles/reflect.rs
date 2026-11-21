@@ -175,10 +175,9 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
     let mut supported = Vec::new();
     let mut last_error = None;
     for dimension in Dimension::iter() {
-        let attempt = (source.inputs.get(dimension).clone())
-            .and_then(|inputs| Ok((reflect_in_dimension(source, &inputs, dimension)?, inputs)));
-        match attempt {
-            Ok((reflection, inputs)) => supported.push((dimension, reflection, inputs)),
+        let inputs = source.inputs.get(dimension);
+        match reflect_in_dimension(source, inputs, dimension) {
+            Ok(reflection) => supported.push((dimension, reflection, inputs.clone())),
             Err(error) => last_error = Some(error),
         }
     }
