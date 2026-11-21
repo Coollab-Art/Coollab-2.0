@@ -3,8 +3,9 @@
 //! language: each kind of file names the blocks it takes, with [`parse_code_file`]. Every such
 //! file may hold a ```md block documenting it ([`DOC_BLOCK_LANGUAGE`]).
 //!
-//! Fences follow CommonMark's lengths: a block opened by N backticks closes only on a line of at
-//! least N backticks alone, so a block opened by four holds code examples fenced by three.
+//! Fences follow CommonMark's: backticks or tildes, indented by 3 spaces at most, and a block
+//! opened by N of them closes only on a line of at least N of the same alone, so a block opened by
+//! four backticks holds code examples fenced by three.
 
 use crate::{Error, Result, internal_error, user_error, without_bom};
 
@@ -118,8 +119,8 @@ pub fn parse_code_blocks_by_language<'text, const N: usize, const M: usize>(
 
 struct OpenBlock<'text> {
     language: &'text str,
-    /// How many backticks opened it: a closing fence has at least as many.
-    fence_length: usize,
+    /// What opened it: a closing fence is of the same character, at least as long.
+    fence: Fence,
     opening_fence_line: usize,
     code_start_in_bytes: usize,
 }
@@ -137,11 +138,11 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
         let line_start_in_bytes = offset_in_bytes;
         offset_in_bytes += line_with_ending.len();
         let line = line_with_ending.trim();
-        let fence_length = line.len() - line.trim_start_matches('`').len();
-        let info = line[fence_length..].trim();
+        let fence = Fence::of(line_with_ending);
+        let info = fence.map_or("", |fence| line[fence.length..].trim());
 
-        match &open {
-            None if fence_length >= 3 => {
+        match (&open, fence) {
+            (None, Some(fence)) => {
                 let Some(language) = info.split_whitespace().next() else {
                     return Err(user_error!(
                         "line {line_number}: a code block does not say its language"
@@ -150,17 +151,17 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
                 };
                 open = Some(OpenBlock {
                     language,
-                    fence_length,
+                    fence,
                     opening_fence_line: line_number,
                     code_start_in_bytes: offset_in_bytes,
                 });
             }
-            None if !line.is_empty() => {
+            (None, None) if !line.is_empty() => {
                 return Err(user_error!("line {line_number}: text outside a code block")
                     .fix("move it into a block, as a comment of that block's language"));
             }
-            None => {}
-            Some(block) if fence_length >= block.fence_length && info.is_empty() => {
+            (None, None) => {}
+            (Some(block), Some(fence)) if fence.closes(block.fence) && info.is_empty() => {
                 blocks.push(CodeBlock {
                     language: block.language,
                     code: text[block.code_start_in_bytes..line_start_in_bytes].trim_end(),
@@ -168,12 +169,20 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
                 });
                 open = None;
             }
-            // A fence as long as the block's, saying a language, would open another block: its
-            // own closing fence was most likely forgotten.
-            Some(block) if fence_length >= block.fence_length => {
-                return Err(not_closed_error(line_number, block));
+            // A fence that would close the block, saying a language, would open another block:
+            // its own closing fence was most likely forgotten - or, in a doc, it is an example
+            // the block's fence is too short to hold.
+            (Some(block), Some(fence)) if fence.closes(block.fence) => {
+                let error = not_closed_error(line_number, block);
+                return Err(match block.language == DOC_BLOCK_LANGUAGE {
+                    true => error.fix(format!(
+                        "if it holds this fenced example, open it with a longer fence ({})",
+                        block.fence.with_length(fence.length + 1)
+                    )),
+                    false => error,
+                });
             }
-            Some(_) => {}
+            (Some(_), _) => {}
         }
     }
 
@@ -190,8 +199,42 @@ fn not_closed_error(line_number: usize, block: &OpenBlock<'_>) -> Error {
     )
     .fix(format!(
         "close it with a line holding only {}",
-        "`".repeat(block.fence_length)
+        block.fence
     ))
+}
+
+/// A line's code fence: 3 or more backticks or tildes, indented by 3 spaces at most.
+#[derive(Clone, Copy, Debug)]
+struct Fence {
+    character: char,
+    length: usize,
+}
+
+impl Fence {
+    /// The fence `line` starts with, if any.
+    fn of(line: &str) -> Option<Self> {
+        let indentation = line.len() - line.trim_start_matches(' ').len();
+        let line = &line[indentation..];
+        let character = line.chars().next().filter(|first| matches!(first, '`' | '~'))?;
+        let length = line.len() - line.trim_start_matches(character).len();
+        (indentation <= 3 && length >= 3).then_some(Self { character, length })
+    }
+
+    /// Whether it closes a block `opening` opened.
+    fn closes(self, opening: Fence) -> bool {
+        self.character == opening.character && self.length >= opening.length
+    }
+
+    fn with_length(self, length: usize) -> Self {
+        Self { length, ..self }
+    }
+}
+
+/// As it is written.
+impl std::fmt::Display for Fence {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.character.to_string().repeat(self.length))
+    }
 }
 
 fn list_languages(languages: &[&str]) -> String {
@@ -228,11 +271,31 @@ mod tests {
     }
 
     #[test]
-    fn fences_may_be_indented() {
-        let text = "\n  ```wgsl\nHello Wgsl\n        ```\n";
+    fn fences_may_be_indented_by_3_spaces_at_most() {
+        let text = "\n  ```wgsl\nHello Wgsl\n   ```\n";
         assert_eq!(
             parse_code_blocks(text).unwrap(),
             vec![block("wgsl", "Hello Wgsl", 3)]
+        );
+        assert_error_at_line("\n    ```wgsl\nHello Wgsl\n```\n", 2);
+    }
+
+    /// Indented by 4 spaces, a fence is code: it closes nothing.
+    #[test]
+    fn a_fence_indented_by_4_spaces_is_code() {
+        let text = "```md\n    ```\n```\n";
+        assert_eq!(
+            parse_code_blocks(text).unwrap(),
+            vec![block("md", "    ```", 2)]
+        );
+    }
+
+    #[test]
+    fn tildes_fence_a_block_closed_only_by_tildes() {
+        let text = "~~~md\n```\n~~~\n";
+        assert_eq!(
+            parse_code_blocks(text).unwrap(),
+            vec![block("md", "```", 2)]
         );
     }
 
@@ -323,11 +386,11 @@ mod tests {
     #[test]
     fn text_outside_a_block_is_refused() {
         assert_error_at_line(
-            "   \n  \n    This is illegal\n    ```wgsl\n    Hello Wgsl\n    ```\n",
+            "   \n  \n    This is illegal\n   ```wgsl\n    Hello Wgsl\n   ```\n",
             3,
         );
         assert_error_at_line(
-            "   \n    ```wgsl\n    Hello Wgsl\n    ```\n    This is illegal\n",
+            "   \n   ```wgsl\n    Hello Wgsl\n   ```\n    This is illegal\n",
             5,
         );
     }
@@ -364,6 +427,14 @@ mod tests {
     #[test]
     fn a_shorter_fence_neither_closes_a_block_nor_opens_one() {
         assert_error_at_line("````md\ndoc\n```\n", 3);
+    }
+
+    /// An example fenced like its doc block: the fix offers a longer fence.
+    #[test]
+    fn a_doc_block_holding_a_fence_as_long_is_told_to_open_with_a_longer_one() {
+        let error = parse_code_blocks("```md\nAn example:\n```wgsl\nfn f() {}\n```\n```\n")
+            .unwrap_err();
+        assert!(error.fixes().iter().any(|fix| fix.contains("````")));
     }
 
     #[test]
