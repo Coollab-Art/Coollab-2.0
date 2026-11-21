@@ -31,7 +31,19 @@ pub enum Role {
 }
 
 /// The canonical parts of an element, which DataNodes find a Table's columns by.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize, strum::EnumIter)]
+#[derive(
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    Debug,
+    Serialize,
+    Deserialize,
+    strum::EnumIter,
+)]
 pub enum ElementRole {
     /// The element's own position, never one it points at.
     Position,

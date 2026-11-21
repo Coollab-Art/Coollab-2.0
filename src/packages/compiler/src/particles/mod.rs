@@ -5,6 +5,7 @@
 mod generated;
 mod reflect;
 mod roles;
+mod system_plan;
 mod taint;
 #[cfg(test)]
 mod tests;
@@ -15,6 +16,11 @@ pub use reflect::{
 pub use roles::{
     Dimension, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl,
     role_encoding,
+};
+pub use system_plan::{
+    Attribute, AttributeKey, Birth, Composition, Conflict, Mode, ParticleSystemPlan, Population,
+    RuleInstance, SpawnSource, SpawnSources, Storage, SystemSource, find_conflicts,
+    plan_particle_system,
 };
 
 use serde::Deserialize;
