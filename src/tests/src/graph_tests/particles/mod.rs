@@ -37,6 +37,7 @@ graph_tests!(
         test_first_run,
         test_second_run
     },
+    random_distributions,
     random_streams {
         test_first_run,
         test_second_run

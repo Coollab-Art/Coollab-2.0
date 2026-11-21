@@ -1,0 +1,6 @@
+[
+  {
+    // What each particle drew at its birth.
+    clock: { frames: [0] },
+  },
+]
