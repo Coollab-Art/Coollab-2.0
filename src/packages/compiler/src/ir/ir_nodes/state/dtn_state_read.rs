@@ -9,10 +9,10 @@ use slots::EditingSpec;
 use slots::prelude::{IntegerValue, Value};
 
 /// Outputs the value `state` had `steps_ago` steps back, or on a miss its
-/// seed (`StateDeclaration::seed`). In what feeds the state's write,
-/// `steps_ago` is 1 or more: the value this step writes is not there yet; in
-/// what only reads the state, 0 is what this step wrote. See
-/// `227-State Node.md`.
+/// seed (`StateDeclaration::seed`). In what feeds what a step changes - a
+/// state's write, a switcher, a scene with a state of its own - `steps_ago`
+/// is 1 or more: the value this step writes is not there yet; in what only
+/// shows the state, 0 is what this step wrote. See `227-State Node.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 #[data_node(no_default)]
@@ -33,8 +33,8 @@ impl<T: WithDataType> DtnStateRead<T> {
             role_inputs: forwarded_role_inputs([&state.seed]),
         });
         // Below 0 nothing is in the past, and past the depth nothing is
-        // kept; 0 is refused in what feeds the state's write, which only the
-        // runtime knows. The runtime guards all three - a stored value can
+        // kept; 0 is refused in what feeds what a step changes, which only
+        // the runtime knows. The runtime guards all three - a stored value can
         // drive the pin past whatever the editor allows - and treats a bad
         // value as a miss.
         let depth = state.history_depth.get() as f64;

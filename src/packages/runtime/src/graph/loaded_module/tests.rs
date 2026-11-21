@@ -346,6 +346,15 @@ fn green() -> Value {
     })
 }
 
+fn blue() -> Value {
+    Value::Color(ColorValue {
+        r: 0.0,
+        g: 0.0,
+        b: 1.0,
+        a: 1.0,
+    })
+}
+
 fn size() -> ImageSize {
     ImageSize::new(4, 4).unwrap()
 }
@@ -1352,12 +1361,6 @@ fn a_state_is_seeded_first_then_again_only_when_its_seed_arguments_change() {
     let mut simulation = runtime
         .instantiate(seeded_state(WrittenFrom::Green, 1))
         .unwrap();
-    let blue = Value::Color(ColorValue {
-        r: 0.0,
-        g: 0.0,
-        b: 1.0,
-        a: 1.0,
-    });
     set(&mut simulation, "seed", red());
     assert_eq!(
         pixel_of_a_frame(&mut runtime, &mut simulation),
@@ -1371,7 +1374,7 @@ fn a_state_is_seeded_first_then_again_only_when_its_seed_arguments_change() {
         );
         assert_eq!(seed_ops_run(&simulation), 0);
     }
-    set(&mut simulation, "seed", blue);
+    set(&mut simulation, "seed", blue());
     assert_eq!(
         pixel_of_a_frame(&mut runtime, &mut simulation),
         [0, 0, 255, 255]
@@ -1386,8 +1389,118 @@ fn a_state_is_seeded_first_then_again_only_when_its_seed_arguments_change() {
     }
 }
 
+/// Seed arguments changed and changed back re-seed the state each time: what
+/// was written under the first ones, still kept, is another past.
+#[test]
+fn seed_arguments_changed_back_re_seed_the_state_rather_than_resume_it() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime
+        .instantiate(seeded_state(WrittenFrom::Green, 1))
+        .unwrap();
+    let shown = [red(), red(), blue(), red()].map(|seed| {
+        set(&mut simulation, "seed", seed);
+        pixel_of_a_frame(&mut runtime, &mut simulation)
+    });
+    assert_eq!(
+        shown,
+        [
+            [255, 0, 0, 255],
+            [0, 255, 0, 255],
+            [0, 0, 255, 255],
+            [255, 0, 0, 255]
+        ]
+    );
+}
+
+/// Read 0 steps ago by what another state's write is fed, or by a call of a
+/// scene with a state of its own, a state is read in its step half, before
+/// its step writes: it shows its seed, and says why.
+#[test]
+fn a_read_of_this_step_feeding_what_the_step_changes_shows_the_seed_and_warns() {
+    for fed in [
+        ReadNowFeeds::AnotherStatesWrite,
+        ReadNowFeeds::AStatefulCall,
+    ] {
+        let mut runtime = Runtime::new_headless().unwrap();
+        let mut simulation = runtime.instantiate(read_now_feeding(fed)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                pixel_of_a_frame(&mut runtime, &mut simulation),
+                [255, 0, 0, 255]
+            );
+            assert!(!simulation.warnings().is_empty());
+        }
+    }
+}
+
+/// What a state read 0 steps ago feeds, besides the output.
+#[derive(Clone, Copy)]
+enum ReadNowFeeds {
+    AnotherStatesWrite,
+    AStatefulCall,
+}
+
+/// A module showing its state 3, seeded red and written green each step,
+/// read 0 steps ago (op 2), which also feeds what `fed` says.
+fn read_now_feeding(fed: ReadNowFeeds) -> Arc<Module> {
+    const STATE: StateId = StateId(3);
+    let mut functions = ModuleBuilder::new();
+    let mut pool = Pool::default();
+    let green = constant(&mut pool, green());
+    let steps_ago = constant(&mut pool, Value::Integer(IntegerValue(0)));
+    let write = |id, next| {
+        Operation::StateWrite(OpStateWrite {
+            label: None,
+            id,
+            next: UntypedInputPin { from: next },
+            seed_arguments: Vec::new(),
+        })
+    };
+    let mut operations = vec![
+        flat_color(green, Operand::Parameter(0)),
+        write(STATE, output_of(0)),
+        Operation::StateRead(OpStateRead {
+            label: None,
+            id: STATE,
+            steps_ago: InputPin::new(steps_ago),
+            seed_arguments: Vec::new(),
+            roles: forwarding_render_size(Operand::Parameter(0), 1),
+        }),
+    ];
+    let mut entry_states = vec![STATE];
+    match fed {
+        ReadNowFeeds::AnotherStatesWrite => {
+            operations.push(write(StateId(4), output_of(2)));
+            entry_states.push(StateId(4));
+        }
+        ReadNowFeeds::AStatefulCall => {
+            let mut scene = Function {
+                operations: vec![write(StateId(7), Operand::Parameter(0))],
+                parameters: BTreeMap::from([(0, Parameter::new(DataType::COLOR_IMAGE))]),
+                outputs: vec![FunctionOutput::untyped(Operand::Parameter(0))],
+                ..Function::default()
+            };
+            declare_image_state(&mut functions, &mut scene, StateId(7), red());
+            let scene = functions.add(scene).unwrap();
+            operations.push(call(scene, output_of(2)));
+        }
+    }
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(2))],
+        operations,
+        constants: pool.constants,
+        parameters: BTreeMap::from([(0, render_size_parameter())]),
+        ..Function::default()
+    };
+    for id in entry_states {
+        declare_image_state(&mut functions, &mut entry, id, red());
+    }
+    Arc::new(functions.finish(entry).unwrap())
+}
+
 /// Read 0 steps ago by the output alone, a state shows what its step just
-/// wrote, from the first frame, and warns of nothing.
+/// wrote, from the first frame, and warns of nothing: the step makes that
+/// output, so the render after it runs nothing.
 #[test]
 fn a_read_of_this_step_in_the_output_half_shows_what_the_step_wrote() {
     let mut runtime = Runtime::new_headless().unwrap();
@@ -1396,10 +1509,11 @@ fn a_read_of_this_step_in_the_output_half_shows_what_the_step_wrote() {
         .unwrap();
     set(&mut simulation, "seed", red());
     for _ in 0..2 {
-        assert_eq!(
-            pixel_of_a_frame(&mut runtime, &mut simulation),
-            [0, 255, 0, 255]
-        );
+        step(&mut runtime, &mut simulation);
+        let stepped = executed_anywhere(&simulation);
+        let rendered = render_at(&mut runtime, &simulation, size());
+        assert_eq!(executed_anywhere(&simulation), stepped);
+        assert_eq!(first_pixel(&mut runtime, &rendered), [0, 255, 0, 255]);
         assert!(simulation.warnings().is_empty());
     }
 }
@@ -1420,6 +1534,106 @@ fn a_read_of_this_step_in_the_step_half_shows_the_seed_and_warns() {
         );
         assert!(!simulation.warnings().is_empty());
     }
+}
+
+/// A scene whose state alternates between 0 and 1, shown 0 steps ago, placed
+/// by an entry with no state of its own: each frame shows what its step
+/// wrote, though nothing the entry reads moves between the step and the
+/// render.
+#[test]
+fn a_scene_showing_what_its_step_wrote_shows_it_through_a_caller_without_state() {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut simulation = runtime.instantiate(placing_an_alternating_scene()).unwrap();
+    for written in [1.0, 0.0, 1.0, 0.0] {
+        step(&mut runtime, &mut simulation);
+        let rendered = runtime
+            .render::<Await>(&simulation, &roles_at(size()), None)
+            .unwrap()
+            .into_done()
+            .unwrap();
+        assert_eq!(only_number(rendered), written);
+    }
+}
+
+/// The one output a render gave, a number.
+fn only_number(outputs: Vec<Data>) -> f64 {
+    let [Data::Value(Value::Number(NumberValue(number)))] = <[Data; 1]>::try_from(outputs).unwrap()
+    else {
+        panic!("the render gave no number");
+    };
+    number
+}
+
+/// An entry calling, every frame, a scene whose number state, seeded with 0,
+/// is written `1 - ` what it was a step ago, and shown 0 steps ago.
+fn placing_an_alternating_scene() -> Arc<Module> {
+    const STATE: StateId = StateId(0);
+    let mut functions = ModuleBuilder::new();
+    let seed = {
+        let mut pool = Pool::default();
+        let zero = constant(&mut pool, Value::Number(NumberValue(0.0)));
+        functions
+            .add(Function {
+                outputs: vec![FunctionOutput::untyped(zero)],
+                constants: pool.constants,
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let scene = {
+        let mut pool = Pool::default();
+        let read = |pool: &mut Pool, steps_ago: i64| {
+            Operation::StateRead(OpStateRead {
+                label: None,
+                id: STATE,
+                steps_ago: InputPin::new(constant(pool, Value::Integer(IntegerValue(steps_ago)))),
+                seed_arguments: Vec::new(),
+                roles: ForwardedRoles::default(),
+            })
+        };
+        let operations = vec![
+            read(&mut pool, 1),
+            Operation::MathExpression(OpMathExpression {
+                label: None,
+                segments: bake_template("1 - {x}", &["x"]).unwrap(),
+                inputs: vec![InputPin::new(output_of(0))],
+            }),
+            Operation::StateWrite(OpStateWrite {
+                label: None,
+                id: STATE,
+                next: UntypedInputPin { from: output_of(1) },
+                seed_arguments: Vec::new(),
+            }),
+            read(&mut pool, 0),
+        ];
+        let mut scene = Function {
+            outputs: vec![FunctionOutput::untyped(output_of(3))],
+            operations,
+            constants: pool.constants,
+            ..Function::default()
+        };
+        scene.states.insert(
+            STATE,
+            StateDeclaration {
+                data_type: DataType::NUMBER,
+                history_depth: NonZeroUsize::MIN,
+                seed,
+            },
+        );
+        functions.add(scene).unwrap()
+    };
+    let entry = Function {
+        operations: vec![Operation::Call(OpCall {
+            label: None,
+            function: scene,
+            arguments: Vec::new(),
+            placed_by: None,
+            rate: CallRate::EveryFrame,
+        })],
+        outputs: vec![FunctionOutput::untyped(output_of(0))],
+        ..Function::default()
+    };
+    Arc::new(functions.finish(entry).unwrap())
 }
 
 /// The only read of a state 1 step deep, 1 step ago, feeding the state's

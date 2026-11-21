@@ -316,11 +316,7 @@ impl<'a> CallPull<'a> {
                 function: &self.function.function,
                 path: &self.path,
                 op,
-                half: if self.function.analysis.reachable_in_step_half[op.0] {
-                    FunctionHalf::Step
-                } else {
-                    FunctionHalf::Output
-                },
+                half: self.function.analysis.half_of(op),
                 // A step half pulled as a render changes nothing.
                 lends_its_entry,
                 module,
@@ -528,11 +524,18 @@ impl<'a> CallPull<'a> {
         let Some(keyed) = self.argument_keys(&arguments, earlier, shared)? else {
             return Ok(pending(arguments));
         };
-        let Some(keyed) = self.with_data_read_while_deciding(
+        // Its step half is run now, which reads every argument.
+        let as_halves = scope == PullScope::Step && callee.analysis.steps_as_halves;
+        let slots_read: Vec<usize> = if as_halves {
+            (0..arguments.len()).collect()
+        } else {
+            callee.parameters_read_while_deciding.clone()
+        };
+        let Some(keyed) = self.with_data_of(
             module,
             op,
             &arguments,
-            callee,
+            &slots_read,
             keyed,
             earlier,
             state.reborrow(),
@@ -540,6 +543,23 @@ impl<'a> CallPull<'a> {
         )?
         else {
             return Ok(pending(arguments));
+        };
+        let scope = if as_halves {
+            let memory = state.call_memory(&path, callee);
+            CallPull::new(
+                callee,
+                path.clone(),
+                keyed.clone(),
+                memory,
+                self.store_access,
+                PullScope::StepHalf,
+                WantedOutputs::none(),
+            )
+            .decided(module, state.reborrow(), shared)?
+            .run_and_put_back(module, state.reborrow(), shared)?;
+            PullScope::Render
+        } else {
+            scope
         };
         let memory = state.call_memory(&path, callee);
         let pull = CallPull::new(
@@ -644,25 +664,25 @@ impl<'a> CallPull<'a> {
         Ok(Some(keyed))
     }
 
-    /// `keyed`, given the data of the `arguments` `callee` reads while
-    /// deciding: a pin's producer run ahead, an `earlier` call made ahead.
-    /// `None` when one turns out pending.
+    /// `keyed`, given the data of the `arguments` at `slots`, which its
+    /// callee reads while deciding: a pin's producer run ahead, an `earlier`
+    /// call made ahead. `None` when one turns out pending.
     #[expect(
         clippy::too_many_arguments,
-        reason = "the call, its callee and its arguments, and the pull's handles"
+        reason = "the call, its arguments and the slots read, and the pull's handles"
     )]
-    fn with_data_read_while_deciding(
+    fn with_data_of(
         &mut self,
         module: &LoadedModule,
         op: OpIndex,
         arguments: &[Argument],
-        callee: &LoadedFunction,
+        slots: &[usize],
         mut keyed: Vec<CallArgument>,
         earlier: &mut [DecidedCall<'a>],
         mut state: StateAccess<'_>,
         shared: &mut SharedContext<'_>,
     ) -> Result<Option<Vec<CallArgument>>> {
-        for &slot in &callee.parameters_read_while_deciding {
+        for &slot in slots {
             let argument = arguments
                 .get(slot)
                 .with_internal_context(|| format!("no argument at slot {slot} is passed"))?;

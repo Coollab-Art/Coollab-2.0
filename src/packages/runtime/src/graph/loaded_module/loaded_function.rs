@@ -211,6 +211,10 @@ pub(super) struct FunctionAnalysis {
     pub(super) reachable_in_step_half: Vec<bool>,
     /// Its step half runs something: stepping it is no empty work.
     pub(super) has_step_half: bool,
+    /// Its output half may read a state 0 steps ago, what its step writes: a
+    /// whole step of it is its step half run, then its output half decided
+    /// (`steps_as_halves`).
+    pub(super) steps_as_halves: bool,
     output_reach: OutputReach,
     /// The masks of a pull computing every output, by scope
     /// (`scope_index`): most pulls'.
@@ -531,6 +535,15 @@ impl FunctionAnalysis {
         Arc::clone(masks)
     }
 
+    /// The half of its function `op` is in.
+    pub(super) fn half_of(&self, op: OpIndex) -> FunctionHalf {
+        if self.reachable_in_step_half[op.0] {
+            FunctionHalf::Step
+        } else {
+            FunctionHalf::Output
+        }
+    }
+
     /// The analysis of `function`, whose ops call `callees`, loaded; what
     /// each op's key depends on from outside it (`op_leaves`); and the pins
     /// read while deciding each op (`pins_read_while_deciding`).
@@ -630,12 +643,14 @@ impl FunctionAnalysis {
                 }
             })
             .collect();
+        let steps_as_halves = steps_as_halves(function, &reachable, &reachable_in_step_half);
         let analysis = Self {
             input_pins: function.operations.iter().map(Operation::inputs).collect(),
             reads_files: file_reading_ops(function, &operands),
             operands,
             reachable_in_step: reachable,
             has_step_half: reachable_in_step_half.contains(&true),
+            steps_as_halves,
             reachable_in_step_half,
             output_reach,
             every_output_masks,
@@ -814,6 +829,38 @@ fn verify_operand_order(function: &Function) -> Result<()> {
     Ok(())
 }
 
+/// `FunctionAnalysis::steps_as_halves`: a state read a step reaches outside
+/// its step half, at a number of steps ago that is not a constant of 1 or
+/// more. Decided with the step half in one pull, it would be decided before
+/// the step's write runs (`275-State Seeds.md`).
+fn steps_as_halves(
+    function: &Function,
+    reachable: &[bool],
+    reachable_in_step_half: &[bool],
+) -> bool {
+    (function.operations.iter().enumerate()).any(|(index, operation)| {
+        let Operation::StateRead(read) = operation else {
+            return false;
+        };
+        let in_the_past = matches!(
+            steps_ago_constant(function, &read.steps_ago),
+            Some(steps_ago) if steps_ago >= 1
+        );
+        reachable[index] && !reachable_in_step_half[index] && !in_the_past
+    })
+}
+
+/// The number of steps ago a state read reads, when it is a constant.
+fn steps_ago_constant(function: &Function, pin: &InputPin<DtyInteger>) -> Option<i64> {
+    match pin.from {
+        Operand::Constant(index) => match function.constant(index) {
+            Ok(Value::Integer(IntegerValue(steps_ago))) => Some(*steps_ago),
+            Ok(_) | Err(_) => None,
+        },
+        Operand::Op { .. } | Operand::Parameter(_) | Operand::Stored(_) => None,
+    }
+}
+
 /// `FunctionAnalysis::lends_its_entry`: the reads of a state of depth 1, 1 step
 /// ago, that the state's only write is fed by - through an op, never as its
 /// value itself - and no output, every other read of it reading 0 steps ago,
@@ -828,13 +875,7 @@ fn verify_operand_order(function: &Function) -> Result<()> {
 /// A state the function does not declare lends nothing: its read fails on its own.
 fn entry_lending_reads(function: &Function) -> Vec<bool> {
     let count = function.operations.len();
-    let steps_ago_constant = |pin: &InputPin<DtyInteger>| match pin.from {
-        Operand::Constant(index) => match function.constant(index) {
-            Ok(Value::Integer(IntegerValue(steps_ago))) => Some(*steps_ago),
-            Ok(_) | Err(_) => None,
-        },
-        Operand::Op { .. } | Operand::Parameter(_) | Operand::Stored(_) => None,
-    };
+    let steps_ago_constant = |pin: &InputPin<DtyInteger>| steps_ago_constant(function, pin);
     let read_by_an_output = {
         let mut outputs = vec![false; count];
         for op in function.output_pins().filter_map(|from| from.op()) {

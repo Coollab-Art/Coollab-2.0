@@ -14,8 +14,8 @@ use std::num::NonZeroUsize;
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
 pub struct StateSpec<T: WithDataType> {
     pub id: StateId,
-    /// How many steps back a read may look; too small, and a read silently
-    /// shows the seed.
+    /// How many steps back a read may look; a read further back shows the
+    /// seed, and warns.
     pub history_depth: NonZeroUsize,
     /// The generator giving the state's value before anything was written
     /// with the seed arguments it has now - a unit of its own, compiled on its

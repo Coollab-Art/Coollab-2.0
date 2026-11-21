@@ -49,11 +49,9 @@ pub(super) struct CallPull<'a> {
     /// Which ops it decides, and which roots it wants
     /// (`FunctionAnalysis::masks`).
     masks: Arc<PullMasks>,
-    /// How many steps the call ran, this one included
-    /// (`SimulationState::steps_of`), and what its states were last written
-    /// (`StateStore::key_of_call`), once decided: what its state reads are
-    /// keyed by.
-    state_of_call: Key,
+    /// How many steps the call ran, this one included, once decided: what
+    /// its state reads are keyed by (`SimulationState::steps_of`).
+    steps_of_call: u64,
     /// What its parameters read: each argument's key, and its data
     /// once the call is made, or deciding reads it.
     arguments: Vec<CallArgument>,
@@ -110,10 +108,12 @@ pub(super) enum PullScope {
     Step,
     /// The step half alone (`FunctionAnalysis::reachable_in_step_half`), the
     /// state stepped once: a step of the callee of a call at a rate of its
-    /// own - a tick or a substep.
+    /// own - a tick or a substep - or the first half of a step of a function
+    /// stepped as halves (`FunctionAnalysis::steps_as_halves`).
     StepHalf,
     /// The outputs alone, the state untouched: a render, or the output half
-    /// of a call at a rate of its own, its callee's steps run.
+    /// of a call at a rate of its own, its callee's steps run, or of a step
+    /// stepped as halves, its step half run.
     Render,
 }
 
@@ -288,7 +288,7 @@ impl<'a> CallPull<'a> {
             scope,
             wanted_outputs,
             masks: function.analysis.masks(scope, wanted_outputs),
-            state_of_call: Key::of(&()),
+            steps_of_call: 0,
             arguments,
             memory,
             transients: HashMap::new(),
@@ -474,13 +474,7 @@ impl<'a> CallPull<'a> {
         {
             simulation.count_step(&self.path);
         }
-        self.state_of_call = {
-            let state = state.read();
-            Key::of(&(
-                state.steps_of(&self.path),
-                state.states.key_of_call(&self.path),
-            ))
-        };
+        self.steps_of_call = state.read().steps_of(&self.path);
         self.leaf_keys = self.read_leaf_keys(shared).ok();
         if self.reuse_if_settled(state.read(), shared) {
             return Ok(self);
@@ -1055,7 +1049,7 @@ impl<'a> CallPull<'a> {
             inputs: self.inputs(shared),
             config_keys: &self.function.config_keys,
             input_pins: &self.function.analysis.input_pins,
-            state_of_call: self.state_of_call,
+            steps_of_call: self.steps_of_call,
             audio_capture: shared.audio_capture,
             files: shared.files,
             tables: shared.tables,

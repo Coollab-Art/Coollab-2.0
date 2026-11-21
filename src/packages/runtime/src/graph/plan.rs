@@ -191,11 +191,6 @@ impl PlanContext<'_> {
         self.state.read().steps_of(self.path)
     }
 
-    /// The half of its function the op is in.
-    pub(crate) fn half(&self) -> FunctionHalf {
-        self.half
-    }
-
     /// The parameters of the function the op's `callee` runs.
     pub(crate) fn callee_parameters(
         &self,

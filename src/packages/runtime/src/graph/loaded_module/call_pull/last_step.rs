@@ -44,8 +44,11 @@ impl CallPull<'_> {
             return false;
         }
         // TODO(Runtime) a half settles nothing, so the callee of a call at a
-        // rate of its own is decided - every op keyed - every pull, even when
-        // nothing moved: settle each half on its own if it ever costs.
+        // rate of its own, and a function stepped as halves
+        // (`FunctionAnalysis::steps_as_halves`), are decided - every op keyed
+        // - every pull, even when nothing moved, and so is every caller of
+        // one whose call is found: settle each half on its own if it ever
+        // costs.
         if !self.is_whole() {
             return false;
         }

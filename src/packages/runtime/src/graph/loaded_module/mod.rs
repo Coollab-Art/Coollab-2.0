@@ -260,9 +260,35 @@ impl LoadedModule {
 
     /// One pull of the entry function, called with `arguments`: decides
     /// every op it may run, the calls they plan included, then runs those
-    /// whose output is not at hand.
+    /// whose output is not at hand. A step of an entry whose output half
+    /// shows what its step writes is its step half pulled, then its output
+    /// half (`FunctionAnalysis::steps_as_halves`).
     pub(crate) fn pull(
         &self,
+        mut state: StateAccess<'_>,
+        arguments: Vec<CallArgument>,
+        shared: &mut SharedContext<'_>,
+    ) -> Result<Pulled> {
+        let function = self.function(self.module.entry())?;
+        let scope = match PullScope::at_entry(state.pull_kind()) {
+            PullScope::Step if function.analysis.steps_as_halves => {
+                self.pull_entry_in(
+                    PullScope::StepHalf,
+                    state.reborrow(),
+                    arguments.clone(),
+                    shared,
+                )?;
+                PullScope::Render
+            }
+            scope => scope,
+        };
+        self.pull_entry_in(scope, state, arguments, shared)
+    }
+
+    /// One pull of the entry function in `scope`.
+    fn pull_entry_in(
+        &self,
+        scope: PullScope,
         mut state: StateAccess<'_>,
         arguments: Vec<CallArgument>,
         shared: &mut SharedContext<'_>,
@@ -280,7 +306,7 @@ impl LoadedModule {
             arguments,
             memory,
             store_access,
-            PullScope::at_entry(state.pull_kind()),
+            scope,
             function.all_outputs(),
         )
         .decided(self, state.reborrow(), shared)?

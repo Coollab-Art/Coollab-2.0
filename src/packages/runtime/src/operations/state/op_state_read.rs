@@ -12,7 +12,8 @@ pub struct OpStateRead {
     pub label: Option<String>,
     pub id: StateId,
     /// 1 or more in the step half, where 0 is what the step is about to
-    /// write; 0 or more in the output half, which runs once the step wrote.
+    /// write; 0 or more in the output half, decided once the step wrote
+    /// (`FunctionAnalysis::steps_as_halves`).
     pub steps_ago: InputPin<DtyInteger>,
     /// What the seed is called with, fed as the state's write's are: the
     /// entries written while they keyed otherwise are not seen, so their key
@@ -35,12 +36,8 @@ impl OpStateRead {
             step: ctx.steps_of_call(),
             steps_ago,
             depth: ctx.state_declaration(self.id)?.history_depth,
-            seeded_with: seed_arguments_key(
-                self.seed_arguments
-                    .iter()
-                    .map(|pin| ctx.input_key(pin.from)),
-            )?,
-            half: ctx.half(),
+            seeded_with: seed_arguments_key_of(&self.seed_arguments, |from| ctx.input_key(from))?,
+            half: ctx.half,
         };
         // Taken out of the history when the state's write is the only one to
         // read it, so the update feeding the write holds it alone.
@@ -62,7 +59,7 @@ impl OpStateRead {
             StateMiss::NotInThePast => ctx.warn(
                 user_error!("a state is read {steps_ago} steps ago: it shows its seed").fix(
                     match sample.half {
-                        FunctionHalf::Step => "read it 1 step ago or more: what feeds the state's write cannot read what it is writing",
+                        FunctionHalf::Step => "read it 1 step ago or more: it feeds what this step changes (a state's write, a switcher, a scene with a state of its own), which reads it before the step writes",
                         FunctionHalf::Output => "read it 0 steps ago or more",
                     },
                 ),

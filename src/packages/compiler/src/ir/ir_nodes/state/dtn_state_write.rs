@@ -9,7 +9,7 @@ use runtime::operations::prelude::*;
 /// even though nothing reads its output, and only when the simulation steps,
 /// never when it renders. A function writes a state once at most, in the function its reads are in;
 /// consumers wanting this step's value read its producer directly, or read
-/// the state 0 steps ago where they do not feed this write. See
+/// the state 0 steps ago where they feed nothing a step changes. See
 /// `227-State Node.md` and `104-Zero-Output IrNodes.md`.
 #[derive(Derivative, DataNode)]
 #[derivative(Debug(bound = ""), Clone(bound = ""))]
