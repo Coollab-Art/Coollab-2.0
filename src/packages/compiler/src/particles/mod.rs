@@ -1,7 +1,9 @@
 //! Particle systems: rules written as WGSL functions over one particle, reflected and analysed
 //! here, planned into a system (`plan_particle_system`) whose kernels are composed from them, run
-//! by [`DtnParticleSystem`] and drawn by [`DtnParticleSprites`]. The compiler never sees a rule
-//! file: a format reads one into a [`ParticleRuleSource`]. See `274-Particle Rule Files.md`.
+//! by [`DtnParticleSystem`] - a fixed population, one particle per row of a Table, or a pool its
+//! spawners give birth to (`pool.rs`) - and drawn by [`DtnParticleSprites`]. The compiler never
+//! sees a rule file: a format reads one into a [`ParticleRuleSource`]. See
+//! `274-Particle Rule Files.md`.
 
 mod generated;
 mod kernels;
