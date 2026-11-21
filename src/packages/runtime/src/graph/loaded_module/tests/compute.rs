@@ -275,6 +275,7 @@ fn buffer_state_module() -> Arc<Module> {
                 data_type: DataType::NUMBER_BUFFER,
                 history_depth: NonZeroUsize::MIN,
                 seed: zeroed,
+                seeded_together_with: Vec::new(),
             },
         )]),
     };
@@ -1003,6 +1004,7 @@ fn lending_chain_module() -> Arc<Module> {
             data_type: DataType::NUMBER_BUFFER,
             history_depth: NonZeroUsize::MIN,
             seed: zeroed,
+            seeded_together_with: Vec::new(),
         },
     );
     entry.states.insert(
@@ -1011,6 +1013,7 @@ fn lending_chain_module() -> Arc<Module> {
             data_type: DataType::NUMBER,
             history_depth: NonZeroUsize::MIN,
             seed: zero,
+            seeded_together_with: Vec::new(),
         },
     );
     Arc::new(functions.finish(entry).unwrap())

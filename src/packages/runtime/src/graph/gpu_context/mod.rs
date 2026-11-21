@@ -282,6 +282,12 @@ impl<'a> GpuContext<'a> {
     /// Records `value` as the state `id`'s value in this step, written while
     /// its seed's arguments keyed `seeded_with` (`seed_arguments_key`): a
     /// step's work, an error in a render.
+    /// The identity of the seed of the state `id` (`seed_stamp`).
+    pub(crate) fn seed_identity(&self, id: StateId) -> Result<Key> {
+        (self.scope.seed_identities.get(&id).copied())
+            .with_internal_context(|| format!("the function declares no state {id:?}"))
+    }
+
     pub fn write_state(&mut self, id: StateId, value: KeyedData, seeded_with: Key) -> Result<()> {
         let history_depth = self.scope.function.state(id)?.history_depth;
         let state = self.scope.state.changeable()?;

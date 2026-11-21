@@ -614,7 +614,7 @@ impl StepStates {
                 graph.add_node(zeroed)
             };
             graph.set_output(zeroed);
-            BufferState::new(id, encoding, graph, &[])
+            BufferState::new(id, encoding, graph, &[], &[])
         };
         let depth = NonZeroUsize::MIN;
         let counters_length = counters_len(spawner_births(plan).len()) as i64;

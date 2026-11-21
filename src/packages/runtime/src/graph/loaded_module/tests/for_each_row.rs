@@ -178,6 +178,7 @@ fn remembering_the_last_value(functions: &mut ModuleBuilder) -> FunctionId {
                     data_type: DataType::NUMBER,
                     history_depth: NonZeroUsize::MIN,
                     seed,
+                    seeded_together_with: Vec::new(),
                 },
             )]),
             ..Function::default()

@@ -183,13 +183,18 @@ pub(crate) fn seed_arguments_key(
     Ok(Key::of(&keys))
 }
 
-/// `seed_arguments_key` of the `seed_arguments` pins of a state's read or
-/// write, each keyed by `input_key`: one expression for both, so they agree.
-pub(crate) fn seed_arguments_key_of(
+/// What a state's write stamps its entry with, and what its reads compare it
+/// to: the identity of its seed (`LoadedFunction::seed_identities`), so an
+/// edit of what seeds it seeds it again, and the `seed_arguments_key` of
+/// the `seed_arguments` pins of the read or the write, each keyed by
+/// `input_key`. One expression for both, so they agree.
+pub(crate) fn seed_stamp(
+    seed_identity: Key,
     seed_arguments: &[UntypedInputPin],
     input_key: impl Fn(Operand) -> Result<Key>,
 ) -> Result<Key> {
-    seed_arguments_key(seed_arguments.iter().map(|pin| input_key(pin.from)))
+    let arguments = seed_arguments_key(seed_arguments.iter().map(|pin| input_key(pin.from)))?;
+    Ok(Key::of(&(seed_identity, arguments)))
 }
 
 impl StateHistory {

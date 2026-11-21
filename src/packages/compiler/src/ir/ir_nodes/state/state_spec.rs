@@ -28,6 +28,10 @@ pub struct StateSpec<T: WithDataType> {
     /// state are wired to: their key changing re-seeds the state
     /// (`OpStateRead::seed_arguments`).
     seed_arguments: Vec<OutputPin<TypedAtConstruction>>,
+    /// The other states seeded together with it
+    /// (`StateDeclaration::seeded_together_with`): an edit of any of their
+    /// seeds seeds them all again.
+    seeded_together_with: Vec<StateId>,
     data_type: PhantomData<T>,
 }
 
@@ -60,7 +64,21 @@ impl<T: WithDataType> StateSpec<T> {
                 vec![T::data_type()],
             ),
             seed_arguments,
+            seeded_together_with: Vec::new(),
             data_type: PhantomData,
+        }
+    }
+
+    /// The same state, seeded together with `states`, each by a seed of its
+    /// own: an edit of any of their seeds seeds them all again, so they never
+    /// mix two seedings. Its own id among them is left out.
+    pub fn seeded_together_with(self, states: &[StateId]) -> Self {
+        let id = self.id;
+        Self {
+            seeded_together_with: (states.iter().copied())
+                .filter(|state| *state != id)
+                .collect(),
+            ..self
         }
     }
 
@@ -84,6 +102,7 @@ impl<T: WithDataType> StateSpec<T> {
             data_type: T::data_type(),
             history_depth: self.history_depth,
             seed: self.seed,
+            seeded_together_with: self.seeded_together_with,
         }
     }
 }
@@ -114,4 +133,5 @@ pub struct StateSpecDyn {
     pub data_type: DataType,
     pub history_depth: NonZeroUsize,
     pub seed: Callee,
+    pub seeded_together_with: Vec<StateId>,
 }

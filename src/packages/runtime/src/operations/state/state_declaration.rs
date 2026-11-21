@@ -15,4 +15,9 @@ pub struct StateDeclaration {
     /// `history_depth`: called with the seed arguments of the read
     /// (`OpStateRead::seed_arguments`), it returns a `data_type`.
     pub seed: FunctionId,
+    /// The other states of the function seeded together with it, each by a
+    /// seed of its own: an edit of any of their seeds seeds every one of
+    /// them again, so they never mix two seedings - a particle system's
+    /// attributes. Empty for a state seeded alone.
+    pub seeded_together_with: Vec<StateId>,
 }

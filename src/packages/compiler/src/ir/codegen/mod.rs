@@ -550,6 +550,7 @@ impl Codegen<'_> {
                     data_type: state.data_type.clone(),
                     history_depth: state.history_depth,
                     seed,
+                    seeded_together_with: state.seeded_together_with.clone(),
                 },
             );
             self.declared_states
@@ -559,6 +560,7 @@ impl Codegen<'_> {
         let agrees = declared.data_type == state.data_type
             && declared.history_depth == state.history_depth
             && declared.seed.is_same(&state.seed)
+            && declared.seeded_together_with == state.seeded_together_with
             && declared_arguments
                 .iter()
                 .map(|pin| pin.from)

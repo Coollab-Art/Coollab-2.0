@@ -121,6 +121,7 @@ fn declare_image_state(
             data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
 }
@@ -1619,6 +1620,7 @@ fn placing_an_alternating_scene() -> Arc<Module> {
                 data_type: DataType::NUMBER,
                 history_depth: NonZeroUsize::MIN,
                 seed,
+                seeded_together_with: Vec::new(),
             },
         );
         functions.add(scene).unwrap()
@@ -1775,6 +1777,7 @@ fn incremented_through_a_file() -> Arc<Module> {
             data_type: DataType::NUMBER,
             history_depth: NonZeroUsize::MIN,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
     Arc::new(functions.finish(entry).unwrap())
@@ -1864,6 +1867,7 @@ fn incremented_state(shape: LendingShape) -> Arc<Module> {
             data_type: DataType::NUMBER,
             history_depth,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
     Arc::new(functions.finish(entry).unwrap())
@@ -1930,6 +1934,7 @@ fn seeded_state(written: WrittenFrom, steps_ago: i64) -> Arc<Module> {
             data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
     Arc::new(functions.finish(entry).unwrap())

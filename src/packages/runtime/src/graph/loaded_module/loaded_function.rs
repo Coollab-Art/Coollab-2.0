@@ -6,11 +6,12 @@
 
 use super::call_pull::{PullScope, warmable_ops};
 use super::state::CallMemory;
+use crate::ValueKey;
 use crate::graph::keying::{ExternalLeaf, Leaf};
 use crate::operations::FunctionId;
 use crate::prelude::*;
 use slots::prelude::{IntegerValue, Value};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Mutex;
 use utils::lock;
 
@@ -23,6 +24,12 @@ pub(super) struct LoadedFunction {
     pub(super) kind_and_configuration_keys: Vec<Key>,
     /// Each of `Function::constants`' key, computed once.
     pub(super) constant_keys: Vec<Key>,
+    /// What it computes, by content: never a label (`content_key`).
+    pub(super) content_key: Key,
+    /// The identity of each of its states' seeds: the content of its seed,
+    /// and of the seeds of the states seeded together with it
+    /// (`StateDeclaration::seeded_together_with`).
+    pub(crate) seed_identities: BTreeMap<StateId, Key>,
     pub(super) analysis: FunctionAnalysis,
     /// What the function reads from outside its arguments - stored values, the
     /// render size, files - its callees' included.
@@ -291,7 +298,7 @@ impl LoadedFunction {
                 placeholder.build_ahead();
             }
         }
-        let kind_and_configuration_keys = function
+        let kind_and_configuration_keys: Vec<Key> = function
             .operations
             .iter()
             .map(Operation::kind_and_configuration_key)
@@ -306,6 +313,8 @@ impl LoadedFunction {
                 ids.into_iter().map(&callee).collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
+        let content_key = content_key(&function, &kind_and_configuration_keys, &callees, &callee)?;
+        let seed_identities = seed_identities(&function, &callee)?;
         let (analysis, op_leaves, pins_read_while_deciding) =
             FunctionAnalysis::new(&function, &callees);
         let (leaves, parameters_read) =
@@ -349,8 +358,77 @@ impl LoadedFunction {
             function,
             kind_and_configuration_keys,
             constant_keys,
+            content_key,
+            seed_identities,
         })
     }
+}
+
+/// What `function` computes, by content: each op's kind and configuration,
+/// what feeds its pins and the content of the functions it calls, then its
+/// constants, parameters, stored reads by key, outputs and states, their
+/// seeds by content. Never a label, which a function's id holds: two
+/// functions differing only in their labels have one content key, so a
+/// relabel seeds no state again (`275-State Seeds.md`).
+fn content_key<'a>(
+    function: &Function,
+    kind_and_configuration_keys: &[Key],
+    callees: &[Vec<&LoadedFunction>],
+    callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
+) -> Result<Key> {
+    let operations: Vec<(Key, Vec<Operand>, Vec<Key>)> = (function.operations.iter())
+        .zip(kind_and_configuration_keys)
+        .zip(callees)
+        .map(|((operation, key), callees)| {
+            let callees = callees.iter().map(|callee| callee.content_key).collect();
+            (*key, operation.inputs(), callees)
+        })
+        .collect();
+    let stored_reads: Vec<&ValueKey> = (function.stored_reads.iter())
+        .map(|read| &read.key)
+        .collect();
+    let states = (function.states.iter())
+        .map(|(id, state)| {
+            let seed = callee(state.seed)?.content_key;
+            Ok((
+                *id,
+                &state.data_type,
+                state.history_depth,
+                seed,
+                &state.seeded_together_with,
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Key::of(&(
+        operations,
+        &function.constants,
+        &function.parameters,
+        stored_reads,
+        &function.outputs,
+        states,
+    )))
+}
+
+/// `LoadedFunction::seed_identities` of `function`.
+fn seed_identities<'a>(
+    function: &Function,
+    callee: &impl Fn(FunctionId) -> Result<&'a LoadedFunction>,
+) -> Result<BTreeMap<StateId, Key>> {
+    let seed_content =
+        |id: &StateId| -> Result<Key> { Ok(callee(function.state(*id)?.seed)?.content_key) };
+    (function.states.iter())
+        .map(|(id, state)| {
+            let mut together: Vec<StateId> = state.seeded_together_with.clone();
+            together.push(*id);
+            together.sort();
+            together.dedup();
+            let contents = together
+                .iter()
+                .map(seed_content)
+                .collect::<Result<Vec<Key>>>()?;
+            Ok((*id, Key::of(&contents)))
+        })
+        .collect()
 }
 
 // What the functions each op calls read from outside their arguments.

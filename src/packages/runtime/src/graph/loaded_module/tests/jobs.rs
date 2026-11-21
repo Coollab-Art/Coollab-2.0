@@ -909,6 +909,7 @@ fn incremented_twice_through_a_file() -> Arc<Module> {
                 data_type: DataType::NUMBER,
                 history_depth: NonZeroUsize::MIN,
                 seed: zero,
+                seeded_together_with: Vec::new(),
             },
         );
     }

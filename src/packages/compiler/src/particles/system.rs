@@ -750,6 +750,14 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             seed_arguments.push((parameter.name.clone(), rule_value(&rule_values, parameter)?));
         }
     }
+    // Seeded together, so an edit of one Init rule seeds the whole population again, never one
+    // attribute while the others keep running.
+    let state_ids: Vec<StateId> = (seed_kernels.iter())
+        .filter_map(|(_, column, _)| match column {
+            AttributeColumn::State(id) => Some(*id),
+            AttributeColumn::Seeded | AttributeColumn::Population(_) => None,
+        })
+        .collect();
     let mut states = Vec::new();
     let mut seeded = Vec::new();
     for (attribute, column, kernel) in &seed_kernels {
@@ -757,7 +765,7 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
         match column {
             AttributeColumn::State(id) => states.push((
                 attribute.key.clone(),
-                BufferState::new(*id, attribute.encoding, seed, &seed_arguments)?,
+                BufferState::new(*id, attribute.encoding, seed, &seed_arguments, &state_ids)?,
             )),
             AttributeColumn::Seeded => {
                 let mut seed = seed;
@@ -929,28 +937,36 @@ pub(super) enum BufferState {
 }
 
 impl BufferState {
+    /// Seeded by `seed`, called with `arguments`, together with the states
+    /// `seeded_together_with` (`StateSpec::seeded_together_with`).
     pub(super) fn new(
         id: StateId,
         encoding: Encoding,
         seed: DataGraph,
         arguments: &[(String, OutputPin<TypedAtConstruction>)],
+        seeded_together_with: &[StateId],
     ) -> Result<Self> {
         let arguments: Vec<_> = arguments.iter().map(|(_, pin)| pin.clone()).collect();
         // One step back is all the update reads.
         let depth = NonZeroUsize::MIN;
+        let together = seeded_together_with;
         Ok(match encoding.kind() {
-            TypeKind::Number => {
-                Self::Number(StateSpec::with_seed_arguments(id, depth, seed, arguments))
-            }
-            TypeKind::Integer => {
-                Self::Integer(StateSpec::with_seed_arguments(id, depth, seed, arguments))
-            }
-            TypeKind::Vector2 => {
-                Self::Vector2(StateSpec::with_seed_arguments(id, depth, seed, arguments))
-            }
-            TypeKind::Vector4 => {
-                Self::Vector4(StateSpec::with_seed_arguments(id, depth, seed, arguments))
-            }
+            TypeKind::Number => Self::Number(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Integer => Self::Integer(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Vector2 => Self::Vector2(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
+            TypeKind::Vector4 => Self::Vector4(
+                StateSpec::with_seed_arguments(id, depth, seed, arguments)
+                    .seeded_together_with(together),
+            ),
             // TODO(Particles) a 3D system's `vec3` attributes: a storage array of them is padded,
             // which no buffer stores (`reflect_storage_element`).
             kind => {
@@ -1141,6 +1157,47 @@ fn spawn(p: SpawnIn) -> SpawnOut { var up = Vec(); up.y = speed() * f32(p.elemen
                 .unwrap();
             graph.set_output(particles);
             compile_blocking(Box::new(graph)).unwrap();
+        }
+    }
+
+    /// Its attributes' states are seeded together: an edit of one Init rule seeds every
+    /// attribute again, never one while the others keep running.
+    #[test]
+    fn a_fixed_populations_states_are_seeded_together() {
+        let table = words();
+        let mut graph = DataGraph::new();
+        let mut system = DtnParticleSystem::new(
+            Dimension::Two,
+            vec![instance(2, GRAVITY, "strength", None)],
+            Some(ParticlePopulation {
+                id: NodeId::new(0, 3),
+                table: table.clone(),
+            }),
+            MinRateFrom::Rules,
+        )
+        .unwrap();
+        let population = graph.add_parameter_dyn("population", DataType::Slot(table.slot_type()));
+        system.population().unwrap().connect(population).unwrap();
+        system
+            .rule_input(NodeId::new(0, 2), &SlotId::new("strength").unwrap())
+            .unwrap()
+            .connect(graph.add_node(DtnConstant::new(NumberValue(1.0))))
+            .unwrap();
+        let particles = graph
+            .add_node(system)
+            .output_pin_named("particles")
+            .unwrap();
+        graph.set_output(particles);
+        let module = compile_blocking(Box::new(graph)).unwrap();
+        let states = (module.functions())
+            .find(|(_, function)| function.states.len() >= 2)
+            .map(|(_, function)| function.states.clone())
+            .expect("a function holds the attributes' states");
+        for (id, state) in &states {
+            let mut together = state.seeded_together_with.clone();
+            together.push(*id);
+            together.sort();
+            assert_eq!(together, states.keys().copied().collect::<Vec<_>>());
         }
     }
 

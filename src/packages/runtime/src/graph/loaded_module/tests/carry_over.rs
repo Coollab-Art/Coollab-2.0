@@ -317,6 +317,7 @@ fn seeded_by_a_labelled_op(seed_label: &str, unrelated_ops_before: usize) -> Arc
             data_type: DataType::COLOR_IMAGE,
             history_depth: NonZeroUsize::MIN,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
     Arc::new(functions.finish(entry).unwrap())
@@ -409,4 +410,126 @@ fn a_recompile_relabelling_and_moving_a_scene_runs_nothing_of_it() {
         .filter(|(path, _)| !path.is_entry())
         .count();
     assert_eq!(ran_in_the_scene, 0);
+}
+
+/// What seeds the entry's two states: each a seed of its own, drawing its
+/// colour with an op of its label.
+struct Seeds {
+    shown: (Value, &'static str),
+    other: (Value, &'static str),
+    /// The two states are seeded together
+    /// (`StateDeclaration::seeded_together_with`).
+    together: bool,
+}
+
+/// The entry's states 7 (shown 1 step ago) and 8, each seeded by its own
+/// seed taking no argument, written green each step.
+fn seeded_by_seeds(seeds: Seeds) -> Arc<Module> {
+    const OTHER: StateId = StateId(8);
+    let mut functions = ModuleBuilder::new();
+    let mut seed = |(color, label): (Value, &str)| {
+        let mut seed_pool = Pool::default();
+        let size = constant(&mut seed_pool, Value::ImageSize(ImageSizeValue(size())));
+        let color = constant(&mut seed_pool, color);
+        functions
+            .add(Function {
+                operations: vec![Operation::FlatColorImage(OpFlatColorImage {
+                    label: Some(label.to_owned()),
+                    color: InputPin::new(color),
+                    size: InputPin::new(size),
+                })],
+                constants: seed_pool.constants,
+                outputs: vec![FunctionOutput::untyped(output_of(0))],
+                ..Function::default()
+            })
+            .unwrap()
+    };
+    let (shown_seed, other_seed) = (seed(seeds.shown), seed(seeds.other));
+    let mut pool = Pool::default();
+    let size = constant(&mut pool, Value::ImageSize(ImageSizeValue(size())));
+    let green = constant(&mut pool, green());
+    let one_step_ago = constant(&mut pool, Value::Integer(IntegerValue(1)));
+    let mut operations = vec![flat_color(green, size)];
+    for id in [STATE, OTHER] {
+        operations.push(Operation::StateWrite(OpStateWrite {
+            label: None,
+            id,
+            next: UntypedInputPin { from: output_of(0) },
+            seed_arguments: Vec::new(),
+        }));
+    }
+    operations.push(Operation::StateRead(OpStateRead {
+        label: None,
+        id: STATE,
+        steps_ago: InputPin::new(one_step_ago),
+        seed_arguments: Vec::new(),
+        roles: ForwardedRoles::default(),
+    }));
+    let mut entry = Function {
+        outputs: vec![FunctionOutput::untyped(output_of(operations.len() - 1))],
+        operations,
+        constants: pool.constants,
+        ..Function::default()
+    };
+    for (id, seed, together) in [(STATE, shown_seed, OTHER), (OTHER, other_seed, STATE)] {
+        let declaration = StateDeclaration {
+            data_type: DataType::COLOR_IMAGE,
+            history_depth: NonZeroUsize::MIN,
+            seed,
+            seeded_together_with: match seeds.together {
+                true => vec![together],
+                false => Vec::new(),
+            },
+        };
+        entry.states.insert(id, declaration);
+    }
+    Arc::new(functions.finish(entry).unwrap())
+}
+
+/// Two frames of `seeds`, then the first frame of `edited`, taking its
+/// state: what it shows.
+fn shown_after_a_recompile(seeds: Seeds, edited: Seeds) -> [u8; 4] {
+    let mut runtime = Runtime::new_headless().unwrap();
+    let mut previous = runtime.instantiate(seeded_by_seeds(seeds)).unwrap();
+    pixel_of_a_frame(&mut runtime, &mut previous);
+    assert_eq!(
+        pixel_of_a_frame(&mut runtime, &mut previous),
+        [0, 255, 0, 255]
+    );
+    let mut simulation = runtime.instantiate(seeded_by_seeds(edited)).unwrap();
+    simulation.take_state_from(previous).unwrap();
+    pixel_of_a_frame(&mut runtime, &mut simulation)
+}
+
+/// The seed is the state's first value: editing it shows at once, as
+/// editing its arguments does; relabelling what it runs changes nothing.
+#[test]
+fn an_edited_seed_seeds_its_state_again_and_a_relabelled_one_does_not() {
+    let seeds = |shown| Seeds {
+        shown,
+        other: (red(), "other"),
+        together: false,
+    };
+    let edited = shown_after_a_recompile(seeds((red(), "seed")), seeds((blue(), "seed")));
+    assert_eq!(edited, [0, 0, 255, 255]);
+    let relabelled = shown_after_a_recompile(seeds((red(), "seed")), seeds((red(), "renamed")));
+    assert_eq!(relabelled, [0, 255, 0, 255]);
+}
+
+/// States seeded together seed again together: an edit of another's seed
+/// seeds the shown one again, which it does not when they are seeded apart.
+#[test]
+fn states_seeded_together_seed_again_together() {
+    let seeds = |other, together| Seeds {
+        shown: (red(), "seed"),
+        other,
+        together,
+    };
+    for (together, shown) in [(true, [255, 0, 0, 255]), (false, [0, 255, 0, 255])] {
+        let edited = shown_after_a_recompile(
+            seeds((red(), "other"), together),
+            seeds((blue(), "other"), together),
+        );
+        assert_eq!(edited, shown, "seeded together: {together}");
+    }
 }

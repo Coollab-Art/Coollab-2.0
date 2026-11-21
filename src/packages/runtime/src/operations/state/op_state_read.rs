@@ -36,7 +36,9 @@ impl OpStateRead {
             step: ctx.steps_of_call(),
             steps_ago,
             depth: ctx.state_declaration(self.id)?.history_depth,
-            seeded_with: seed_arguments_key_of(&self.seed_arguments, |from| ctx.input_key(from))?,
+            seeded_with: seed_stamp(ctx.seed_identity(self.id)?, &self.seed_arguments, |from| {
+                ctx.input_key(from)
+            })?,
             half: ctx.half,
         };
         ctx.note_state_run(run_seen(ctx.state_history(self.id), sample.seeded_with));

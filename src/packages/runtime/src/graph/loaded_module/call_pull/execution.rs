@@ -250,6 +250,7 @@ impl CallPull<'_> {
         let scope = CallScope {
             module,
             function: &self.function.function,
+            seed_identities: &self.function.seed_identities,
             state,
             path: self.path.clone(),
             op,

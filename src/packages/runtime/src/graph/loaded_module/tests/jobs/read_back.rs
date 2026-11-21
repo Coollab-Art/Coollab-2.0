@@ -186,6 +186,7 @@ fn seeded_scene(
             data_type: DataType::NUMBER_BUFFER,
             history_depth: NonZeroUsize::MIN,
             seed,
+            seeded_together_with: Vec::new(),
         },
     );
     functions.add(scene).unwrap()

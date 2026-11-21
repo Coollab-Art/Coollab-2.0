@@ -142,6 +142,8 @@ pub(crate) struct PlanContext<'a> {
     pub(crate) state: StateAccess<'a>,
     /// The function the op runs in: what declares its states.
     pub(crate) function: &'a Function,
+    /// The identity of each of its states' seeds (`seed_stamp`).
+    pub(crate) seed_identities: &'a BTreeMap<StateId, Key>,
     pub(crate) path: &'a CallPath,
     pub(crate) op: OpIndex,
     /// The half of its function the op is in.
@@ -206,6 +208,12 @@ impl PlanContext<'_> {
     ) -> Result<&BTreeMap<usize, Parameter>> {
         let (function, _) = self.callee_path(callee)?;
         self.module.parameters_of(function)
+    }
+
+    /// The identity of the seed of the state `id` (`seed_stamp`).
+    pub(crate) fn seed_identity(&self, id: StateId) -> Result<Key> {
+        (self.seed_identities.get(&id).copied())
+            .with_internal_context(|| format!("the function declares no state {id:?}"))
     }
 
     pub(crate) fn state_declaration(&self, id: StateId) -> Result<&StateDeclaration> {

@@ -317,6 +317,7 @@ impl<'a> CallPull<'a> {
                     PullScope::Render => StateAccess::Render(state.read()),
                 },
                 function: &self.function.function,
+                seed_identities: &self.function.seed_identities,
                 path: &self.path,
                 op,
                 half: self.function.analysis.half_of(op),

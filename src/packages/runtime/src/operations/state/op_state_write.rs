@@ -28,7 +28,9 @@ impl Execute for OpStateWrite {
         // writing into it: a write goes in place only into an allocation its
         // writer holds alone (`225-Ownership and In-Place Writes.md`).
         let next = ctx.resolve_keyed(self.next.from)?;
-        let seeded_with = seed_arguments_key_of(&self.seed_arguments, |from| ctx.input_key(from))?;
+        let seeded_with = seed_stamp(ctx.seed_identity(self.id)?, &self.seed_arguments, |from| {
+            ctx.input_key(from)
+        })?;
         ctx.write_state(self.id, next, seeded_with)?;
         // No output: the call's root output (`CallMemory::root_outputs`) still
         // records, under this op's key, that the write ran, and nothing reads
