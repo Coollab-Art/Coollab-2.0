@@ -389,6 +389,20 @@ impl Lower for DtnGatherElements {
     }
 }
 
+impl Lower for DtnGrowBuffer {
+    fn lowers_to(&self) -> LowersTo {
+        LowersTo::Operation
+    }
+    fn lower(&self, codegen: &mut Codegen<'_>) -> Result<GeneratedNode> {
+        let operation = OpGrowBuffer {
+            label: self.label.clone(),
+            buffer: InputPin::new(codegen.lower_untyped_pin(&self.buffer)?.from),
+            capacity: codegen.lower_pin(&self.capacity)?,
+        };
+        Ok(codegen.add_operation(Operation::GrowBuffer(operation)))
+    }
+}
+
 /// Each column of the Table passes the operand of its part, named by its
 /// id: any of them may be the key.
 impl Lower for DtnSortOrder {

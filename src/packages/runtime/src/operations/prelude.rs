@@ -11,7 +11,7 @@ pub use crate::operations::gpu::{
     DtySamplerAddressMode, DtySamplerFilter, IndexData, MipmapMode, OpBindGroupLayout,
     OpColorAttachment, OpComputePass, OpComputePipeline, OpDepthStencilAttachment, OpIndexBuffer,
     OpReadBack, OpRenderPass, OpRenderPipeline, OpSampler, OpShaderModule, OpUniformBuffer,
-    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, SamplerAddressMode,
+    OpUninitializedDepth, OpUninitializedImage, OpVertexBuffer, OpZeroedBuffer, OpGrowBuffer, SamplerAddressMode,
     SamplerAddressModes, SamplerFilter, Uniform, VertexBufferLayoutDesc,
 };
 pub use crate::operations::image::resize::*;

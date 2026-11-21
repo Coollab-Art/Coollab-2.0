@@ -399,6 +399,43 @@ impl BufferData {
         BufferData::from_gpu_counted(self.key, buffer, size_in_bytes, self.encoding, count)
     }
 
+    /// Itself as a buffer of `key` whose storage holds at least `capacity`
+    /// elements: itself when it already does, otherwise its elements copied
+    /// into a bigger buffer on the GPU, zeros after them - counted by its
+    /// count, when the GPU counts it. What a pool growing does to each of its
+    /// columns. Errs on a buffer not on the GPU, which nothing grows.
+    pub fn grown(self, key: Key, capacity: usize, ctx: &mut FrameContext<'_>) -> Result<BufferData> {
+        let BufferContent::Gpu {
+            buffer,
+            size_in_bytes,
+            capacity: held,
+            counted_on_gpu,
+        } = &self.content
+        else {
+            return Err(internal_error!("only a buffer on the GPU grows"));
+        };
+        if *held >= capacity {
+            return Ok(BufferData { key, ..self });
+        }
+        let grown_size = capacity as u64 * buffer_element_size_in_bytes(&self.encoding)?;
+        let grown = ctx
+            .store
+            .acquire_buffer(ctx.gpu, &storage_buffer_spec(grown_size))?;
+        let encoder = ctx.frame.encoder();
+        encoder.copy_buffer_to_buffer(buffer, 0, &grown, 0, *size_in_bytes);
+        encoder.clear_buffer(&grown, *size_in_bytes, Some(grown_size - size_in_bytes));
+        match counted_on_gpu {
+            None => BufferData::from_gpu(key, grown, grown_size, self.encoding),
+            Some(count) => BufferData::from_gpu_counted(
+                key,
+                grown,
+                grown_size,
+                self.encoding,
+                count.clone().unbounded(),
+            ),
+        }
+    }
+
     /// Itself on the CPU, reading it back when it is on the GPU, which
     /// blocks until the GPU is done. Native only, and never on a thread a
     /// frame must not wait on: a task awaits `submit_readback` instead.
@@ -887,6 +924,28 @@ mod tests {
         });
         assert_eq!(read.elements::<f32>().unwrap(), [1.0, 2.0]);
     }
+
+    /// Grown, a buffer keeps its elements, zeros after them; one already
+    /// holding as many stays the buffer it is.
+    #[test]
+    fn a_grown_buffer_keeps_its_elements() {
+        let runtime = Runtime::new_headless().unwrap();
+        let store = CacheStore::default();
+        let grown = in_frame(&runtime, &store, 1, |ctx| {
+            let on_the_gpu = BufferData::from_cpu(Key::of(&0u8), vec![1.0f32, 2.0])
+                .into_writable(Key::of(&1u8), Encoding::Number(FloatWidth::F32), ctx)
+                .unwrap();
+            let buffer = (*on_the_gpu.to_gpu_buffer(NUMBER, ctx).unwrap().0).clone();
+            let kept = on_the_gpu.grown(Key::of(&2u8), 2, ctx).unwrap();
+            assert_eq!(*kept.to_gpu_buffer(NUMBER, ctx).unwrap().0, buffer);
+            let grown = kept.grown(Key::of(&3u8), 5, ctx).unwrap();
+            assert_eq!(grown.capacity(), 5);
+            grown.to_cpu(ctx).unwrap()
+        });
+        assert_eq!(grown.elements::<f32>().unwrap(), [1.0, 2.0, 0.0, 0.0, 0.0]);
+    }
+
+    const NUMBER: Encoding = Encoding::Number(FloatWidth::F32);
 
     #[test]
     fn a_column_of_texts_is_read_as_texts_alone() {

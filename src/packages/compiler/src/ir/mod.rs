@@ -63,6 +63,7 @@ pub enum IrNode {
     UninitializedDepth(DtnUninitializedDepth),
     UninitializedImage(DtnUninitializedImage),
     ZeroedBuffer(DtnZeroedBuffer),
+    GrowBuffer(DtnGrowBuffer),
     ColorAttachment(DtnColorAttachment),
     DepthStencilAttachment(DtnDepthStencilAttachment),
     LoadFile(DtnLoadFile),
@@ -159,6 +160,7 @@ macro_rules! with_node {
             IrNode::UninitializedDepth($node) => $body,
             IrNode::UninitializedImage($node) => $body,
             IrNode::ZeroedBuffer($node) => $body,
+            IrNode::GrowBuffer($node) => $body,
             IrNode::ColorAttachment($node) => $body,
             IrNode::DepthStencilAttachment($node) => $body,
             IrNode::LoadFile($node) => $body,
@@ -249,6 +251,7 @@ impl IrNode {
             | IrNode::UninitializedDepth(_)
             | IrNode::UninitializedImage(_)
             | IrNode::ZeroedBuffer(_)
+            | IrNode::GrowBuffer(_)
             | IrNode::ColorAttachment(_)
             | IrNode::DepthStencilAttachment(_)
             | IrNode::LoadFile(_)
