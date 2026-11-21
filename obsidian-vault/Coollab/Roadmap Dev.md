@@ -26,10 +26,6 @@ details = what do we collect?
 
 - a command to create a new project / import all my usual guidelines and commands in a project, two types of projects : quick simple things where you can push etc, and big important things where we care about quality
 
-### Profiling / Benchmark
-
-### New runtime data model, pin semantic etc
-
 ### Perform mode / Play mode
 
 - to distinguish "editing a slider in the editor" vs "editing the value during a show, like via midi or osc or timeline or script or trigger etc" maybe we have a Play mode like unity ? This would also prevent people from forgetting to switch to perfmor mode / on-air before a show. This clarifies : you can edit varaibles during a show, and when you stop it everything is back to initial state, ready to be played again from the beginning. The thing to avoid : it's confusing in Unity when you edit something during Play, and then at the end of play you lose your edits. Maybe we have two separate panels: everything changed in the editor, even during play, is persisted, and you have a separate Perform panel whose edits are only for one Play session ?
@@ -115,7 +111,6 @@ during Play you must keep the screen on
 
 ### Particles
 
-
 - A particle system steps through a call placed inside its scene, every frame in substeps at a minimum rate of R Hz, R a scene input defaulting to the maximum over its rules' minimum rates; its rules are written dt-independent and nothing is interpolated (the call's mode and why not a fixed rate: `272-Substepped Calls.md`)
 - Maybe in the particles menu we grey out the rules that would override something already init/updated by another rule. And maybe if you place it it automatically disables the other one?
 - also animating the vertices of a mesh as particles would be cool. A mesh is a Bundle of Tables (`{vertices, triangles}`), which Bundles allow since `255-Bundles Erased at Codegen.md`: animate the vertices' position column and keep the triangles the same
@@ -139,6 +134,10 @@ during Play you must keep the screen on
   - gaussian splat dissolving cf unity effect
   - my vj setup i tap to spawn circles that grow over time
   - people write / send via an app words (or drawings !) and they start floating and bouncing around (maybe we use a webcam and it automatically takes a screenshot when it detects a face and use the face as a particle?)
+
+### Timeline 
+
+### Keyframed curves
 
 ### Expose Text nodes
 
