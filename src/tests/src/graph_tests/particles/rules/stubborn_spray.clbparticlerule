@@ -1,6 +1,9 @@
+```md
+Throws particles up from a point, a few each step, each in a direction of its own, never stopping by itself: it ends once told to, still asking for its count.
+```
+
 ```json5
 {
-    description: "Throws particles up from a point, a few each step, each in a direction of its own, never stopping by itself: it ends once told to, still asking for its count.",
     inputs: [
         {id: "count", label: "Count", type: {kind: "Integer"}, default: 3},
         {id: "origin", label: "Origin", type: {kind: "Vector2"}, default: [0, -0.8]},

@@ -1,6 +1,9 @@
+```md
+Pulls every particle back to the centre, the further the harder: stiff enough to need more than 30 steps a second.
+```
+
 ```json5
 {
-    description: "Pulls every particle back to the centre, the further the harder: stiff enough to need more than 30 steps a second.",
     inputs: [{id: "stiffness", label: "Stiffness", type: {kind: "Number"}, default: 5000}],
     min_rate_hz: 60,
 }

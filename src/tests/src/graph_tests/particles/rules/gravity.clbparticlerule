@@ -1,6 +1,9 @@
+```md
+Pulls every particle down, by the same force whatever its mass.
+```
+
 ```json5
 {
-    description: "Pulls every particle down, by the same force whatever its mass.",
     inputs: [{id: "strength", label: "Strength", type: {kind: "Number"}, default: 9.81}],
 }
 ```

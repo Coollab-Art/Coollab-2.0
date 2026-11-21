@@ -2,7 +2,7 @@
 
 *2026 November 21*
 
-A particle rule is a file of its own, `.clbparticlerule`: a ```json5 block declaring it (its description, its inputs, its custom attributes) and a ```wgsl block of stage functions over one particle (`emit_count`, `spawn`, `init`, `force`, `constrain`, `evolve`, `kill`), nothing outside them. `coollab-formats` reads the file (`read_particle_rule`) into a format-agnostic `compiler::particles::ParticleRuleSource`, which `reflect_rule` reflects: each stage's input and output struct, whose fields are what it reads and writes, the dimensions the rule compiles in, and a `drive_<role>` toggle per role it writes. Most of these choices were debated while planning the particle system; this records them now that they shipped.
+A particle rule is a file of its own, `.clbparticlerule`: a ```json5 block declaring it (~~its description,~~ its inputs, its custom attributes; its description an optional ```md block since step 7b, a convention of every code file in `utils::code_blocks`, whose fences follow CommonMark's lengths so a doc holds fenced examples) and a ```wgsl block of stage functions over one particle (`emit_count`, `spawn`, `init`, `force`, `constrain`, `evolve`, `kill`), nothing outside them. `coollab-formats` reads the file (`read_particle_rule`) into a format-agnostic `compiler::particles::ParticleRuleSource`, which `reflect_rule` reflects: each stage's input and output struct, whose fields are what it reads and writes, the dimensions the rule compiles in, and a `drive_<role>` toggle per role it writes. Most of these choices were debated while planning the particle system; this records them now that they shipped.
 
 ## Alternatives considered
 

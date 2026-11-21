@@ -1,7 +1,9 @@
+```md
+Counts each particle's age, in seconds.
+```
+
 ```json5
-{
-    description: "Counts each particle's age, in seconds.",
-}
+{}
 ```
 
 ```wgsl

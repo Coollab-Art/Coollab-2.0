@@ -1,6 +1,9 @@
+```md
+Gives every newborn particle a sideways speed.
+```
+
 ```json5
 {
-    description: "Gives every newborn particle a sideways speed.",
     inputs: [{id: "speed", label: "Speed", type: {kind: "Number"}, default: 0.3}],
 }
 ```

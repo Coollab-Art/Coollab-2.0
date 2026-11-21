@@ -1,6 +1,9 @@
+```md
+Kills each particle once it is older than the lifetime.
+```
+
 ```json5
 {
-    description: "Kills each particle once it is older than the lifetime.",
     inputs: [{id: "lifetime", label: "Lifetime", type: {kind: "Number"}, default: 1}],
 }
 ```

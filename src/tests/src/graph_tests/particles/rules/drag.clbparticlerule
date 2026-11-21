@@ -1,6 +1,9 @@
+```md
+Slows every particle down, the faster it goes the harder.
+```
+
 ```json5
 {
-    description: "Slows every particle down, the faster it goes the harder.",
     inputs: [{id: "amount", label: "Amount", type: {kind: "Number"}, default: 0.5}],
 }
 ```

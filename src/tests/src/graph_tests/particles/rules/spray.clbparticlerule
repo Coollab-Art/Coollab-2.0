@@ -1,6 +1,9 @@
+```md
+Throws particles up from a point, a few each step, each in a direction of its own, while it is spraying: it ends once it stops.
+```
+
 ```json5
 {
-    description: "Throws particles up from a point, a few each step, each in a direction of its own, while it is spraying: it ends once it stops.",
     inputs: [
         {id: "count", label: "Count", type: {kind: "Integer"}, default: 3},
         {id: "origin", label: "Origin", type: {kind: "Vector2"}, default: [0, -0.8]},

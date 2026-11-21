@@ -1,8 +1,15 @@
 //! Files made only of markdown-style fenced code blocks, such as one ```json5 block and one
 //! ```wgsl block. Nothing but blank lines may stand outside a block, and the parser knows no
-//! language: each kind of file names the blocks it takes, with [`parse_exact_code_blocks`].
+//! language: each kind of file names the blocks it takes, with [`parse_code_file`]. Every such
+//! file may hold a ```md block documenting it ([`DOC_BLOCK_LANGUAGE`]).
+//!
+//! Fences follow CommonMark's lengths: a block opened by N backticks closes only on a line of at
+//! least N backticks alone, so a block opened by four holds code examples fenced by three.
 
 use crate::{Error, Result, internal_error, user_error, without_bom};
+
+/// The language of the optional block documenting a file: markdown, shown to the user as it is.
+pub const DOC_BLOCK_LANGUAGE: &str = "md";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CodeBlock<'text> {
@@ -29,13 +36,42 @@ impl CodeBlock<'_> {
     }
 }
 
-/// Returns the block of each of `languages`, in that order, whatever their order in the file. A
-/// block missing, repeated or of another language is an error, as is text outside the blocks.
-pub fn parse_exact_code_blocks<'text, const N: usize>(
+/// A file of code blocks as Coollab reads every one: one block of each language its kind takes,
+/// and the block documenting it, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CodeFile<'text, const N: usize> {
+    pub doc: Option<CodeBlock<'text>>,
+    pub blocks: [CodeBlock<'text>; N],
+}
+
+/// Returns the block of each of `languages`, in that order, whatever their order in the file, and
+/// its doc block. As [`parse_code_blocks_by_language`], the doc block optional.
+pub fn parse_code_file<'text, const N: usize>(
     text: &'text str,
     languages: [&str; N],
-) -> Result<[CodeBlock<'text>; N]> {
-    let mut found_by_language: [Option<CodeBlock<'text>>; N] = [None; N];
+) -> Result<CodeFile<'text, N>> {
+    let (blocks, [doc]) = parse_code_blocks_by_language(text, languages, [DOC_BLOCK_LANGUAGE])?;
+    Ok(CodeFile { doc, blocks })
+}
+
+/// The doc block of a file of code blocks, whatever the other blocks it holds: what can be shown
+/// of a file without reading it as its kind.
+pub fn doc_block(text: &str) -> Result<Option<CodeBlock<'_>>> {
+    Ok(parse_code_blocks(text)?
+        .into_iter()
+        .find(|block| block.language == DOC_BLOCK_LANGUAGE))
+}
+
+/// Returns the block of each of `required`, then the block of each of `optional` if there is one,
+/// each in the order asked, whatever their order in the file. A required block missing, a block
+/// repeated or of a language asked for by neither is an error, as is text outside the blocks.
+pub fn parse_code_blocks_by_language<'text, const N: usize, const M: usize>(
+    text: &'text str,
+    required: [&str; N],
+    optional: [&str; M],
+) -> Result<([CodeBlock<'text>; N], [Option<CodeBlock<'text>>; M])> {
+    let languages: Vec<&str> = required.iter().chain(&optional).copied().collect();
+    let mut found_by_language: Vec<Option<CodeBlock<'text>>> = vec![None; languages.len()];
     for block in parse_code_blocks(text)? {
         let Some(index) = languages
             .iter()
@@ -59,23 +95,31 @@ pub fn parse_exact_code_blocks<'text, const N: usize>(
         }
         found_by_language[index] = Some(block);
     }
-    let blocks = found_by_language
+    let optional_blocks = found_by_language.split_off(N);
+    let required_blocks = found_by_language
         .iter()
-        .zip(languages)
+        .zip(required)
         .map(|(block, language)| {
             block.ok_or_else(|| {
                 user_error!("no `{language}` block")
-                    .fix(format!("this file needs {}", list_languages(&languages)))
+                    .fix(format!("this file needs {}", list_languages(&required)))
             })
         })
         .collect::<Result<Vec<_>>>()?;
-    blocks
-        .try_into()
-        .map_err(|_| internal_error!("found {N} languages but not as many blocks"))
+    Ok((
+        required_blocks
+            .try_into()
+            .map_err(|_| internal_error!("found {N} required languages but not as many blocks"))?,
+        optional_blocks
+            .try_into()
+            .map_err(|_| internal_error!("found {M} optional languages but not as many slots"))?,
+    ))
 }
 
 struct OpenBlock<'text> {
     language: &'text str,
+    /// How many backticks opened it: a closing fence has at least as many.
+    fence_length: usize,
     opening_fence_line: usize,
     code_start_in_bytes: usize,
 }
@@ -93,11 +137,12 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
         let line_start_in_bytes = offset_in_bytes;
         offset_in_bytes += line_with_ending.len();
         let line = line_with_ending.trim();
+        let fence_length = line.len() - line.trim_start_matches('`').len();
+        let info = line[fence_length..].trim();
 
         match &open {
-            None if line.starts_with("```") => {
-                let Some(language) = line.trim_start_matches("```").split_whitespace().next()
-                else {
+            None if fence_length >= 3 => {
+                let Some(language) = info.split_whitespace().next() else {
                     return Err(user_error!(
                         "line {line_number}: a code block does not say its language"
                     )
@@ -105,6 +150,7 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
                 };
                 open = Some(OpenBlock {
                     language,
+                    fence_length,
                     opening_fence_line: line_number,
                     code_start_in_bytes: offset_in_bytes,
                 });
@@ -114,7 +160,7 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
                     .fix("move it into a block, as a comment of that block's language"));
             }
             None => {}
-            Some(block) if line == "```" => {
+            Some(block) if fence_length >= block.fence_length && info.is_empty() => {
                 blocks.push(CodeBlock {
                     language: block.language,
                     code: text[block.code_start_in_bytes..line_start_in_bytes].trim_end(),
@@ -122,24 +168,30 @@ fn parse_code_blocks(text: &str) -> Result<Vec<CodeBlock<'_>>> {
                 });
                 open = None;
             }
-            Some(block) if line.starts_with("```") => {
-                return Err(not_closed_error(line_number, block.opening_fence_line));
+            // A fence as long as the block's, saying a language, would open another block: its
+            // own closing fence was most likely forgotten.
+            Some(block) if fence_length >= block.fence_length => {
+                return Err(not_closed_error(line_number, block));
             }
             Some(_) => {}
         }
     }
 
     match open {
-        Some(block) => Err(not_closed_error(last_line_number, block.opening_fence_line)),
+        Some(block) => Err(not_closed_error(last_line_number, &block)),
         None => Ok(blocks),
     }
 }
 
-fn not_closed_error(line_number: usize, opening_fence_line: usize) -> Error {
+fn not_closed_error(line_number: usize, block: &OpenBlock<'_>) -> Error {
     user_error!(
-        "line {line_number}: the code block opened at line {opening_fence_line} is not closed"
+        "line {line_number}: the code block opened at line {} is not closed",
+        block.opening_fence_line
     )
-    .fix("close it with a line holding only ```")
+    .fix(format!(
+        "close it with a line holding only {}",
+        "`".repeat(block.fence_length)
+    ))
 }
 
 fn list_languages(languages: &[&str]) -> String {
@@ -292,34 +344,86 @@ mod tests {
     }
 
     #[test]
-    fn exact_code_blocks_come_in_the_order_asked_whatever_their_order_in_the_file() {
+    fn a_longer_fence_holds_shorter_fenced_code() {
+        let text = "````md\nAn example:\n```wgsl\nfn f() {}\n```\n````\n";
+        assert_eq!(
+            parse_code_blocks(text).unwrap(),
+            vec![block("md", "An example:\n```wgsl\nfn f() {}\n```", 2)]
+        );
+    }
+
+    #[test]
+    fn a_block_closes_on_a_fence_longer_than_its_opening() {
+        let text = "```md\ndoc\n`````\n";
+        assert_eq!(
+            parse_code_blocks(text).unwrap(),
+            vec![block("md", "doc", 2)]
+        );
+    }
+
+    #[test]
+    fn a_shorter_fence_neither_closes_a_block_nor_opens_one() {
+        assert_error_at_line("````md\ndoc\n```\n", 3);
+    }
+
+    #[test]
+    fn code_blocks_by_language_come_in_the_order_asked_whatever_their_order_in_the_file() {
         let text = "```wgsl\nshader\n```\n```json5\n{}\n```\n";
-        let [json5, wgsl] = parse_exact_code_blocks(text, ["json5", "wgsl"]).unwrap();
+        let ([json5, wgsl], []) =
+            parse_code_blocks_by_language(text, ["json5", "wgsl"], []).unwrap();
         assert_eq!(json5.code, "{}");
         assert_eq!(wgsl.code, "shader");
     }
 
     #[test]
-    fn exact_code_blocks_refuse_a_missing_block() {
-        assert!(parse_exact_code_blocks("```json5\n{}\n```\n", ["json5", "wgsl"]).is_err());
+    fn code_blocks_by_language_refuse_a_missing_required_block() {
+        assert!(
+            parse_code_blocks_by_language("```json5\n{}\n```\n", ["json5", "wgsl"], []).is_err()
+        );
     }
 
     #[test]
-    fn exact_code_blocks_refuse_a_repeated_block_at_its_line() {
+    fn an_optional_block_may_be_missing_or_there() {
+        let without = "```json5\n{}\n```\n";
+        let ([_], [missing]) = parse_code_blocks_by_language(without, ["json5"], ["md"]).unwrap();
+        assert_eq!(missing, None);
+
+        let with = "```md\ndoc\n```\n```json5\n{}\n```\n";
+        let ([_], [found]) = parse_code_blocks_by_language(with, ["json5"], ["md"]).unwrap();
+        assert_eq!(found.map(|block| block.code), Some("doc"));
+    }
+
+    #[test]
+    fn code_blocks_by_language_refuse_a_repeated_block_at_its_line() {
         let text = "```json5\n{}\n```\n```wgsl\na\n```\n```wgsl\nb\n```\n";
-        let message = parse_exact_code_blocks(text, ["json5", "wgsl"])
+        let required = parse_code_blocks_by_language(text, ["json5", "wgsl"], []).unwrap_err();
+        let optional = parse_code_blocks_by_language(text, ["json5"], ["wgsl"]).unwrap_err();
+        for message in [required.to_string(), optional.to_string()] {
+            assert!(message.contains("line 7:"), "{message}");
+        }
+    }
+
+    #[test]
+    fn code_blocks_by_language_refuse_a_block_of_another_language_at_its_line() {
+        let text = "```json5\n{}\n```\n```wgsl\na\n```\n```lua\nb\n```\n";
+        let message = parse_code_blocks_by_language(text, ["json5", "wgsl"], ["md"])
             .unwrap_err()
             .to_string();
         assert!(message.contains("line 7:"), "{message}");
     }
 
     #[test]
-    fn exact_code_blocks_refuse_a_block_of_another_language_at_its_line() {
-        let text = "```json5\n{}\n```\n```wgsl\na\n```\n```lua\nb\n```\n";
-        let message = parse_exact_code_blocks(text, ["json5", "wgsl"])
-            .unwrap_err()
-            .to_string();
-        assert!(message.contains("line 7:"), "{message}");
+    fn a_code_file_may_hold_a_doc_block() {
+        let text = "````md\nDoc with\n```wgsl\nexample\n```\n````\n```wgsl\nshader\n```\n";
+        let file = parse_code_file(text, ["wgsl"]).unwrap();
+        assert_eq!(file.blocks[0].code, "shader");
+        assert!(file.doc.unwrap().code.contains("example"));
+        assert_eq!(doc_block(text).unwrap(), file.doc);
+    }
+
+    #[test]
+    fn the_doc_block_of_a_file_without_one_is_none() {
+        assert_eq!(doc_block("```wgsl\nshader\n```\n").unwrap(), None);
     }
 
     fn block<'text>(

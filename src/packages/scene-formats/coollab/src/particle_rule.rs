@@ -1,6 +1,6 @@
-//! A particle rule file (`.clbparticlerule`): a ```json5 block declaring the rule (its
-//! description, inputs and custom attributes), and a ```wgsl block of its stage functions,
-//! nothing outside them. Each block is parsed on its file's lines, so the errors of json5 and naga
+//! A particle rule file (`.clbparticlerule`): a ```json5 block declaring the rule (its inputs
+//! and custom attributes), a ```wgsl block of its stage functions, and optionally a ```md block
+//! documenting it (`utils::DOC_BLOCK_LANGUAGE`), nothing outside them. Each block is parsed on its file's lines, so the errors of json5 and naga
 //! name the file's.
 
 use compiler::particles::{DeclaredAttribute, ParticleRuleSource, ReflectedRule, reflect_rule};
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use slots::prelude::FrequencyValue;
 use slots::{DeclaredInput, Interface, SlotId, declared_input_slots};
 use std::path::Path;
-use utils::{Result, ResultExt, parse_exact_code_blocks, without_bom};
+use utils::{Result, ResultExt, doc_block, parse_code_file, without_bom};
 
 utils::hex_id!(
     /// Identifies a particle rule of a project: the id of the entry holding
@@ -33,7 +33,8 @@ impl RuleId {
 
 #[derive(Clone, Debug)]
 pub struct ParticleRuleFile {
-    pub description: Option<String>,
+    /// Its ```md block, markdown: what the nodes menu shows of it.
+    pub doc: Option<String>,
     pub source: ParticleRuleSource,
 }
 
@@ -49,6 +50,11 @@ impl ParticleRuleText {
     /// Read and reflected: slow-ish, naga validating its WGSL once per dimension.
     pub fn reflect(&self) -> Result<ReflectedRule> {
         reflect_rule(&read_particle_rule(&self.text)?.source)
+    }
+
+    /// Its ```md block, markdown, read without reading the rest of it.
+    pub fn doc(&self) -> Result<Option<&str>> {
+        Ok(doc_block(&self.text)?.map(|block| block.code))
     }
 
     /// Its [`rule_pins`], reflecting it.
@@ -93,12 +99,13 @@ impl FileFormat for ParticleRuleText {
 }
 
 pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
-    let [json5_block, wgsl_block] = parse_exact_code_blocks(text, ["json5", "wgsl"])?;
+    let file = parse_code_file(text, ["json5", "wgsl"])?;
+    let [json5_block, wgsl_block] = file.blocks;
     let declaration: RuleDeclaration = json5::from_str(&json5_block.code_on_its_file_lines())
         .context("reading the json5 block")?;
     let inputs = declared_input_slots(&declaration.inputs).context("in the json5 block")?;
     Ok(ParticleRuleFile {
-        description: declaration.description,
+        doc: file.doc.map(|block| block.code.to_owned()),
         source: ParticleRuleSource {
             wgsl: wgsl_block.code_on_its_file_lines(),
             inputs,
@@ -115,8 +122,6 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDeclaration {
-    #[serde(default)]
-    description: Option<String>,
     #[serde(default)]
     inputs: Vec<DeclaredInput>,
     #[serde(default)]
@@ -141,9 +146,12 @@ mod tests {
     use compiler::particles::{Field, StageKind, reflect_rule};
 
     const WANDER: &str = r#"
+```md
+Pushes each particle along a direction that turns over time.
+```
+
 ```json5
 {
-    description: "Pushes each particle along a direction that turns over time.",
     inputs: [
         {id: "strength", type: {kind: "Number"}, default: 0.5},
     ],
@@ -166,7 +174,7 @@ fn force(p: ForceIn) -> ForceOut {
     #[test]
     fn a_rule_file_reads_into_a_reflectable_source() {
         let file = read_particle_rule(WANDER).unwrap();
-        assert!(file.description.is_some());
+        assert!(file.doc.is_some());
         let rule = reflect_rule(&file.source).unwrap();
         let force = rule.stage(StageKind::Force).unwrap();
         assert!(
