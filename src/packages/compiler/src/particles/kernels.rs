@@ -64,10 +64,7 @@ pub fn seed_kernel(
     compose_kernel(
         source,
         plan,
-        Purpose::Seed {
-            columns: &columns,
-            attribute,
-        },
+        Purpose::Seed { columns, attribute },
         &called,
         |entry| entry.seed_wgsl(birth, attribute),
     )
