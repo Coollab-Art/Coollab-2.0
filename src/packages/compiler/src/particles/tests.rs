@@ -259,20 +259,89 @@ fn toggle(id: &str) -> Condition {
     Condition::IsTrue(SlotId::new(id).unwrap())
 }
 
+#[test]
+fn write_modes_name_attributes_the_rule_writes_and_never_force() {
+    let wgsl = r"
+struct Out { radius: f32, age: f32 }
+fn evolve() -> Out { return Out(0.99, 0.1); }
+struct ForceOut { force: Vec }
+fn force() -> ForceOut { return ForceOut(Vec()); }
+";
+    let mut good = source(wgsl, &[], &[]);
+    good.multiply = vec![id("radius")];
+    good.add = vec![id("age")];
+    let rule = reflect_rule(&good).unwrap();
+    assert_eq!(
+        rule.write_mode(&Field::Role(ElementRole::Radius)),
+        WriteMode::Multiply
+    );
+    assert_eq!(
+        rule.write_mode(&Field::Role(ElementRole::Age)),
+        WriteMode::Add
+    );
+
+    for (multiply, add) in [
+        (vec![id("force")], vec![]),
+        (vec![id("radius")], vec![id("radius")]),
+        (vec![id("opacity")], vec![]),
+    ] {
+        let mut bad = source(wgsl, &[], &[]);
+        bad.multiply = multiply;
+        bad.add = add;
+        assert!(reflect_rule(&bad).is_err());
+    }
+}
+
+#[test]
+fn hard_is_for_a_rule_defining_constrain() {
+    let mut not_a_constraint = source(
+        r"
+struct Out { radius: f32 }
+fn evolve() -> Out { return Out(1.0); }
+",
+        &[],
+        &[],
+    );
+    not_a_constraint.hard = true;
+    assert!(reflect_rule(&not_a_constraint).is_err());
+    let mut wrap = source(
+        r"
+struct In { position: Vec }
+struct Out { position: Vec }
+fn constrain(p: In) -> Out { return Out(fract(p.position)); }
+",
+        &[],
+        &[],
+    );
+    wrap.hard = true;
+    assert!(reflect_rule(&wrap).unwrap().hard);
+}
+
 fn reflect(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Result<ReflectedRule> {
+    reflect_rule(&source(wgsl, inputs, attributes))
+}
+
+fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSource {
     let declared: Vec<DeclaredInput> =
         serde_json::from_str(&format!("[{}]", inputs.join(","))).unwrap();
-    reflect_rule(&ParticleRuleSource {
+    ParticleRuleSource {
         wgsl: wgsl.to_owned(),
         inputs: declared_input_slots(&declared).unwrap(),
         attributes: attributes
             .iter()
-            .map(|id| DeclaredAttribute {
-                id: SlotId::new(*id).unwrap(),
+            .map(|attribute| DeclaredAttribute {
+                id: id(attribute),
                 public: false,
             })
             .collect(),
-    })
+        multiply: Vec::new(),
+        add: Vec::new(),
+        hard: false,
+    }
+}
+
+fn id(id: &str) -> SlotId {
+    SlotId::new(id).unwrap()
 }
 
 fn custom(id: &str) -> Field {

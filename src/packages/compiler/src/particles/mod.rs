@@ -10,7 +10,7 @@ mod taint;
 mod tests;
 
 pub use reflect::{
-    CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, reflect_rule,
+    CustomAttribute, Field, ReflectedRule, Stage, StageKind, StageStruct, WriteMode, reflect_rule,
 };
 pub use roles::{
     Dimension, attribute_encoding_of, attribute_wgsl_type, force_encoding, role_default_wgsl,
@@ -29,6 +29,11 @@ pub struct ParticleRuleSource {
     /// The inputs its author declares, in order.
     pub inputs: Vec<InputSlot>,
     pub attributes: Vec<DeclaredAttribute>,
+    /// The attributes its writes multiply, then those they add to; every other write sets.
+    pub multiply: Vec<SlotId>,
+    pub add: Vec<SlotId>,
+    /// Whether its `constrain` must hold at the end of a tick.
+    pub hard: bool,
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.

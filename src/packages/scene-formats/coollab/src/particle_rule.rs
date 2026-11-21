@@ -5,7 +5,7 @@
 
 use compiler::particles::{DeclaredAttribute, ParticleRuleSource};
 use serde::Deserialize;
-use slots::{DeclaredInput, declared_input_slots};
+use slots::{DeclaredInput, SlotId, declared_input_slots};
 use utils::{Result, ResultExt, parse_exact_code_blocks};
 
 #[derive(Clone, Debug)]
@@ -25,6 +25,9 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
             wgsl: wgsl_block.code_on_its_file_lines(),
             inputs,
             attributes: declaration.attributes,
+            multiply: declaration.multiply,
+            add: declaration.add,
+            hard: declaration.hard,
         },
     })
 }
@@ -39,6 +42,15 @@ struct RuleDeclaration {
     inputs: Vec<DeclaredInput>,
     #[serde(default)]
     attributes: Vec<DeclaredAttribute>,
+    /// The attributes its writes multiply rather than set.
+    #[serde(default)]
+    multiply: Vec<SlotId>,
+    /// The attributes its writes add to rather than set.
+    #[serde(default)]
+    add: Vec<SlotId>,
+    /// Whether its `constrain` must hold at the end of a tick (a wrap, a bound).
+    #[serde(default)]
+    hard: bool,
 }
 
 #[cfg(test)]

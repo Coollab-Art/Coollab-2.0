@@ -115,11 +115,31 @@ pub struct ReflectedRule {
     pub attributes: Vec<CustomAttribute>,
     /// The dimensions its WGSL compiles and type-checks in, at least one.
     pub dimensions: Vec<Dimension>,
+    /// The attributes it multiplies or adds to rather than sets.
+    pub write_modes: HashMap<Field, WriteMode>,
+    /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
+    pub hard: bool,
+}
+
+/// How a rule's write composes with other rules' writes to the same attribute: one Set, then
+/// every Multiply, then every Add.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum WriteMode {
+    Set,
+    Multiply,
+    Add,
 }
 
 impl ReflectedRule {
     pub fn stage(&self, kind: StageKind) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.kind == kind)
+    }
+
+    pub fn write_mode(&self, field: &Field) -> WriteMode {
+        self.write_modes
+            .get(field)
+            .copied()
+            .unwrap_or(WriteMode::Set)
     }
 }
 
@@ -160,12 +180,64 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         functions: Vec::new(),
     };
     interface.verify()?;
+    let write_modes = write_modes(source, &stages)?;
+    if source.hard
+        && !stages
+            .iter()
+            .any(|stage| stage.kind == StageKind::Constrain)
+    {
+        return Err(user_error!("the rule is `hard` but defines no `constrain`")
+            .fix("remove `hard`: it orders constraints"));
+    }
     Ok(ReflectedRule {
         stages,
         inputs: interface.inputs,
         attributes,
         dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
+        write_modes,
+        hard: source.hard,
     })
+}
+
+/// The `multiply` and `add` lists, each naming an attribute the rule writes, never `force` (which
+/// always adds up), never in both.
+fn write_modes(source: &ParticleRuleSource, stages: &[Stage]) -> Result<HashMap<Field, WriteMode>> {
+    let written: Vec<&Field> = (stages.iter())
+        .filter_map(|stage| stage.output.as_ref())
+        .flat_map(|output| &output.fields)
+        .collect();
+    let mut write_modes = HashMap::new();
+    for (ids, mode, key) in [
+        (&source.multiply, WriteMode::Multiply, "multiply"),
+        (&source.add, WriteMode::Add, "add"),
+    ] {
+        for id in ids {
+            let field = (written.iter())
+                .find(|field| is_named(field, id.as_str()))
+                .ok_or_else(|| {
+                    user_error!("`{key}` names `{id}`, which the rule does not write")
+                        .fix("name only attributes a stage returns")
+                })?;
+            if **field == Field::Force {
+                return Err(
+                    user_error!("`{key}` names `force`").fix("remove it: forces always add up")
+                );
+            }
+            if write_modes.insert((*field).clone(), mode).is_some() {
+                return Err(user_error!("`{id}` is both multiplied and added to")
+                    .fix("keep it in one of `multiply` and `add`"));
+            }
+        }
+    }
+    Ok(write_modes)
+}
+
+fn is_named(field: &Field, name: &str) -> bool {
+    match field {
+        Field::Role(role) => role.slot_id().as_str() == name,
+        Field::Force => name == FORCE_FIELD,
+        Field::Custom(id) => id.as_str() == name,
+    }
 }
 
 fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
