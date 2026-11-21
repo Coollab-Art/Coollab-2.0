@@ -18,7 +18,17 @@ use slots::SlotId;
 use slots::prelude::*;
 use std::collections::HashSet;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+    spray()
+}
+
+/// The same pool again, in the same process: what the first run left in the cache store changes
+/// nothing of its image.
+pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+    spray()
+}
+
+fn spray() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let particles = {
         let mut system = DtnParticleSystem::new(

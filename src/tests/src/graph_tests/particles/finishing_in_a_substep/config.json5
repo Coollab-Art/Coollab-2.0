@@ -1,0 +1,11 @@
+[
+  {
+    // Frame 7's third substep kills the last particle, its fourth counts it
+    // gone: the event fires on frame 7 alone.
+    clock: { frames: [6, 7, 8] },
+    // Four substeps, one readback of the pool's counters.
+    counters: {
+      "7": { Readbacks: 1 },
+    },
+  },
+]

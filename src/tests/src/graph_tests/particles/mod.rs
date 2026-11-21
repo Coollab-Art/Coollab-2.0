@@ -5,15 +5,23 @@
 use crate::graph_tests;
 
 graph_tests!(
-    burst_beyond_capacity,
+    burst_beyond_capacity {
+        test_first_run,
+        test_second_run
+    },
     falling_words,
+    finishing,
+    finishing_in_a_substep,
     growing_pool {
         test_from_eight_slots,
         test_from_plenty
     },
     kept_in_a_circle,
     kept_in_a_circle_read_back,
-    spray,
+    spray {
+        test_first_run,
+        test_second_run
+    },
     substepped_words,
     thrown_words,
     two_sprays

@@ -21,7 +21,17 @@ use slots::{ClockRole, ElementRole, InheritedRole, SlotId, Table};
 use std::collections::HashSet;
 use std::num::NonZeroU32;
 
-pub fn test() -> Result<Box<dyn ErasedDataNode>> {
+pub fn test_first_run() -> Result<Box<dyn ErasedDataNode>> {
+    burst()
+}
+
+/// The same pool again, in the same process: what the first run left in the cache store changes
+/// nothing of its Table.
+pub fn test_second_run() -> Result<Box<dyn ErasedDataNode>> {
+    burst()
+}
+
+fn burst() -> Result<Box<dyn ErasedDataNode>> {
     let mut graph = DataGraph::new();
     let first_frame = {
         let mut first_frame = DtnCompareNumbers::new(Comparison::Less);

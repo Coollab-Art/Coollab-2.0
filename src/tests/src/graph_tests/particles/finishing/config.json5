@@ -1,0 +1,7 @@
+[
+  {
+    // Frame 1 gives birth though its spray ended; frame 7 kills the last
+    // particle; frame 8 fires the event; frame 9 fires it no more.
+    clock: { frames: [1, 7, 8, 9] },
+  },
+]
