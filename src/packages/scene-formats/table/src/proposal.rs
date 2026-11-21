@@ -9,7 +9,6 @@ use runtime::operations::{
     CsvRows, csv_column_ids, csv_components, parse_bool_cell, parse_float_cell,
 };
 use slots::{ElementRole, Encoding, FloatWidth, Role, SimpleType, SlotId, TypeKind};
-use strum::IntoEnumIterator;
 use utils::Result;
 
 /// The columns a CSV's header proposes ([`CsvRows`] gives each its id).
@@ -182,9 +181,7 @@ fn element_role_named(id: &SlotId) -> Option<Role> {
         "colour" => "color",
         id => id,
     };
-    ElementRole::iter()
-        .find(|role| role.slot_id().as_str() == id)
-        .map(Role::Element)
+    ElementRole::named(id).map(Role::Element)
 }
 
 #[cfg(test)]

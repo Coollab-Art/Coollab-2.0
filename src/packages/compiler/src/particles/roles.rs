@@ -51,18 +51,7 @@ alias Rotation = vec4<f32>;
 /// `f32`.
 pub fn attribute_encoding_of(inner: &TypeInner) -> Option<Encoding> {
     let encoding = encoding_of_value_type(inner)?;
-    is_attribute_encoding(encoding).then_some(encoding)
-}
-
-fn is_attribute_encoding(encoding: Encoding) -> bool {
-    matches!(
-        encoding,
-        Encoding::Number(FloatWidth::F32)
-            | Encoding::Integer(IntWidth::I32 | IntWidth::U32)
-            | Encoding::Vector2(FloatWidth::F32)
-            | Encoding::Vector3(FloatWidth::F32)
-            | Encoding::Vector4(FloatWidth::F32)
-    )
+    attribute_wgsl_type(encoding).is_ok().then_some(encoding)
 }
 
 /// How WGSL writes a value of an attribute encoding.

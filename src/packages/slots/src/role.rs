@@ -5,6 +5,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
+use strum::IntoEnumIterator;
 
 /// What part a slot plays: it decides who fills it and which archetype its
 /// scene has. A type never implies a role: a deadline and the current time
@@ -378,6 +379,11 @@ impl ElementRole {
             ElementRole::Opacity => "opacity",
             ElementRole::Id => "element_id",
         })
+    }
+
+    /// The role whose [`Self::slot_id`] is `name`.
+    pub fn named(name: &str) -> Option<Self> {
+        ElementRole::iter().find(|role| role.slot_id().as_str() == name)
     }
 
     /// What the user reads it as: "Color", "Element Id".
