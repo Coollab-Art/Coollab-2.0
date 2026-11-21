@@ -286,10 +286,19 @@ impl UiNode {
     /// of its pin values. One whose pin is gone, or no longer fits, is left
     /// out: the compile takes the default, as the pin does.
     pub fn compile_time_values(&self) -> BTreeMap<SlotId, Value> {
+        self.compile_time_values_of(&self.pin_values)
+    }
+
+    /// [`Self::compile_time_values`] as they would be with `pin_values` set
+    /// on its pins.
+    pub(super) fn compile_time_values_of(
+        &self,
+        pin_values: &BTreeMap<InputId, Value>,
+    ) -> BTreeMap<SlotId, Value> {
         (self.scene_inputs())
             .filter(|slot| slot.contract.compile_time)
             .filter_map(|slot| {
-                let value = self.pin_value(input_id(slot.contract.id.as_str()))?;
+                let value = pin_values.get(&input_id(slot.contract.id.as_str()))?;
                 pin_takes(slot, value).then(|| (slot.contract.id.clone(), value.clone()))
             })
             .collect()

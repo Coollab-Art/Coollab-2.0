@@ -533,12 +533,8 @@ impl GraphSource {
                         .interface_only_hash(node.pin_values.get(&own_value_input()));
                 // What its compile-time inputs take is compiled: read through
                 // the pins it has now, which change only with `Pins`.
-                let compile_time_changed = {
-                    let before = existing.payload.compile_time_values();
-                    let mut after = existing.payload.clone();
-                    after.pin_values = node.pin_values.clone();
-                    before != after.compile_time_values()
-                };
+                let compile_time_changed = existing.payload.compile_time_values()
+                    != existing.payload.compile_time_values_of(&node.pin_values);
                 let change = match (
                     pins_changed || existing.payload.split_pins != split_pins,
                     compiled_changed

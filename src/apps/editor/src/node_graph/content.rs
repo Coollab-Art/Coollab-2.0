@@ -195,7 +195,7 @@ impl NodeContent for GraphContent<'_> {
                         .selectable(false),
                 )
                 .on_hover_text(
-                    "Left out of its particle system, kept with its wiring: enable it in the Inspector",
+                    "Left out of its particle system, kept with its wiring: enable it in the Inspector, or from its menu",
                 );
             }
             if self.document.is_unused_input(id) {
