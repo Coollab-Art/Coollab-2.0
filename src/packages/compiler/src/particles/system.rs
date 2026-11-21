@@ -2,8 +2,8 @@
 //! Table out.
 
 use super::kernels::{
-    Kernel, ParameterField, population_birth, population_columns, rule_input_name, seed_kernel,
-    update_kernel,
+    Kernel, ParameterField, STEP, population_birth, population_columns, rule_input_name,
+    seed_kernel, update_kernel,
 };
 use super::pool::{
     DEFAULT_INITIAL_CAPACITY, MIN_RATE, PoolParts, StepsRate, pool_callee_graph, pool_output_table,
@@ -16,7 +16,6 @@ use super::{
     plan_particle_system,
 };
 use crate::Callee;
-use crate::connect_role_inputs;
 use crate::data_graph::{DataGraph, DataNode, TypedDataNode};
 use crate::gpu_helpers::{DtnAllInOneComputePass, TextureReads};
 use crate::ir::*;
@@ -25,6 +24,7 @@ use crate::pin::{
     TypedAtConstruction,
 };
 use crate::table::DtnRowCount;
+use crate::{RoleProducers, connect_role_inputs};
 use runtime::NodeId;
 use runtime::operations::prelude::*;
 use slots::prelude::FrequencyValue;
@@ -241,6 +241,12 @@ impl DtnParticleSystem {
         if !clock_roles.contains(&ClockRole::FrameDelta) {
             clock_roles.push(ClockRole::FrameDelta);
         }
+        // What the kernels seed their random streams with.
+        let step_roles = match rules.iter().any(|rule| rule.rule.draws_random()) {
+            true => vec![ClockRole::StepIndex],
+            false => Vec::new(),
+        };
+        clock_roles.extend(step_roles.iter().copied());
         let (mode, output_table, population_input, outputs, bound_types, callee_roles) = match plan
             .mode
         {
@@ -270,7 +276,10 @@ impl DtnParticleSystem {
                 };
                 let input = Some(InputSlot::new(population_input));
                 // Its call's rate reads the rest itself.
-                let callee_roles = vec![ClockRole::FrameDelta];
+                let callee_roles = [ClockRole::FrameDelta]
+                    .into_iter()
+                    .chain(step_roles)
+                    .collect();
                 (
                     mode,
                     output_table,
@@ -557,10 +566,16 @@ fn system_source<'a>(
     }
 }
 
-/// Whether `pass` takes the step's duration: the composed kernel drops it where no stage reads
-/// it.
-pub(super) fn reads_dt(pass: &DtnAllInOneComputePass) -> bool {
-    (pass.input_pins().iter()).any(|pin| pin.name() == "dt")
+/// Whether `pass` takes the `parameters` uniform's field `name` - the step's duration, `dt`, or
+/// its index, [`STEP`]: the composed kernel drops the uniform where no stage reads it.
+pub(super) fn takes_field(pass: &DtnAllInOneComputePass, name: &str) -> bool {
+    (pass.input_pins().iter()).any(|pin| pin.name() == name)
+}
+
+/// The step index, for a kernel whose rules draw random numbers: an Integer, what the
+/// `parameters` uniform's [`STEP`] field takes.
+pub(super) fn step_index(roles: &RoleProducers) -> Option<OutputPin<TypedAtConstruction>> {
+    roles.producer_of(&InheritedRole::Clock(ClockRole::StepIndex))
 }
 
 /// Where a fixed population's kept attribute's column comes from.
@@ -848,9 +863,15 @@ fn callee_graph(parts: CalleeParts) -> Result<DataGraph> {
             let mut pass = DtnAllInOneComputePass::new(&update.wgsl, TextureReads::NONE)?;
             pass.label = Some("particle update".to_owned());
             pass.invocation_count_x.connect(row_count);
-            if reads_dt(&pass) {
+            if takes_field(&pass, "dt") {
                 pass.input_pin("dt")?
                     .connect(seconds(&mut graph, frame_delta)?)?;
+            }
+            if takes_field(&pass, STEP) {
+                pass.input_pin(STEP)?.connect(
+                    step_index(&roles)
+                        .internal_context("a particle system's callee reads its step index")?,
+                )?;
             }
             for parameter in &update.parameters {
                 parameter.connect(&mut pass, rule_value(&rule_values, parameter)?)?;

@@ -4,7 +4,7 @@
 //! one particle per invocation.
 
 use super::generated::{
-    built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type,
+    built_in_functions_wgsl, parameter_stored_as, parameter_wgsl_type, random_seed_wgsl,
     slot_parameter_functions_wgsl,
 };
 use super::system_plan::{attribute_key, sorted, stage_written_fields};
@@ -26,11 +26,15 @@ use utils::{OptionExt, Result};
 mod pool;
 pub use pool::*;
 
+/// The `parameters` uniform's field of the step index, which a kernel calling a rule drawing
+/// random numbers seeds their streams with: it never repeats, so they draw anew each step.
+pub const STEP: &str = "step";
+
 /// A kernel's WGSL and what its bindings stand for.
 pub struct Kernel {
     pub wgsl: String,
-    /// The `parameters` uniform's fields: an update kernel's `dt`, the substep's, then one per
-    /// input of the rules it calls.
+    /// The `parameters` uniform's fields of the rules' inputs, one per input of the rules it
+    /// calls, after the step's own (`dt`, [`STEP`]).
     pub parameters: Vec<ParameterField>,
     /// The storage buffer of each stored attribute, by binding name.
     pub attribute_bindings: Vec<(AttributeKey, String)>,
@@ -148,9 +152,21 @@ fn compose_kernel(
         let part = composer.add_part(&format!("{}\n{slot_functions}", rule.rule.wgsl))?;
         parts.insert(rule.id, (index, part));
     }
+    let element_id = local_name(&AttributeKey::Role(ElementRole::Id), &rules)?;
+    let random_seed = match purpose {
+        Purpose::Update | Purpose::PoolUpdate { .. } | Purpose::Spawn => {
+            RandomSeed::new(element_id, format!("parameters.{STEP}"))
+        }
+        // No particle: its stream is the step's alone.
+        Purpose::Emit { .. } => RandomSeed::new("0u".to_owned(), format!("parameters.{STEP}")),
+        // Outside any step: a particle draws what it would draw at its birth, whenever its
+        // population is seeded again.
+        Purpose::Seed { .. } => RandomSeed::new(element_id, "0u".to_owned()),
+    };
     let wgsl = composer.finish(|written| {
         entry_wgsl(&Entry {
             dimension: source.dimension,
+            random_seed: &random_seed,
             plan,
             rules: &rules,
             parts: &parts,
@@ -199,7 +215,13 @@ fn kernel_interface(
         ),
         Purpose::Seed { .. } => (String::new(), "0.0"),
     };
-    wgsl += &built_in_functions_wgsl(dt);
+    wgsl += &built_in_functions_wgsl(dt, source.dimension);
+    let draws_random =
+        (rules.iter()).any(|rule| called.contains(&rule.id) && rule.rule.draws_random());
+    // A seeding kernel runs outside any step: its streams are seeded with none.
+    if draws_random && !matches!(purpose, Purpose::Seed { .. }) {
+        fields += &format!("    {STEP}: u32,\n");
+    }
     for (index, rule) in rules.iter().enumerate() {
         if !called.contains(&rule.id) {
             continue;
@@ -317,8 +339,22 @@ fn local_name(key: &AttributeKey, rules: &[&RuleInstance]) -> Result<String> {
     })
 }
 
+/// What seeds a stage's random stream, besides its rule and the stage: expressions of its
+/// particle's `element_id` and of the step index.
+struct RandomSeed {
+    element_id: String,
+    step: String,
+}
+
+impl RandomSeed {
+    fn new(element_id: String, step: String) -> Self {
+        Self { element_id, step }
+    }
+}
+
 struct Entry<'a> {
     dimension: Dimension,
+    random_seed: &'a RandomSeed,
     plan: &'a ParticleSystemPlan,
     rules: &'a [&'a RuleInstance<'a>],
     parts: &'a HashMap<NodeId, (usize, PartNames)>,
@@ -582,6 +618,14 @@ fn main(@builtin(global_invocation_id) id: vec3u) {{
             None => String::new(),
         };
         let output = format!("result{index}_{}", kind.function_name());
+        if stage.draws_random {
+            body.push_str(&random_seed_wgsl(
+                id,
+                kind,
+                &self.random_seed.element_id,
+                &self.random_seed.step,
+            ));
+        }
         body.push_str(&format!(
             "    let {output} = {}({arguments});\n",
             self.written.part_item(part, kind.function_name())?
@@ -899,6 +943,72 @@ fn kill(p: KillIn) -> bool { return p.age > lifetime(); }
         let kernel = spawn_kernel(&source, &plan, 0).unwrap();
         verify_valid(&kernel);
         assert!(kernel.wgsl.contains("_init("), "{}", kernel.wgsl);
+    }
+
+    const JITTER: &str = r"
+struct ForceOut { force: Vec }
+fn force() -> ForceOut { return ForceOut(amount() * random_direction()); }
+";
+    const INIT_RANDOM_VELOCITY: &str = r"
+struct InitOut { velocity: Vec }
+fn init() -> InitOut { return InitOut(speed() * random_in_disk()); }
+";
+    const RANDOM_SPRAY: &str = r"
+struct SpawnOut { velocity: Vec }
+fn emit_count() -> u32 { return u32(speed() * random()); }
+fn spawn() -> SpawnOut { return SpawnOut(random_direction()); }
+";
+
+    /// A kernel calling a rule drawing random numbers in a step takes the step index, which
+    /// seeds them anew each step - the emit kernel too, which runs for no particle; one whose
+    /// rules draw none takes none, nor does a seeding kernel, which runs outside any step.
+    #[test]
+    fn a_kernel_takes_the_step_index_when_it_draws_random_numbers_in_a_step() {
+        let takes_step = |kernel: &Kernel| {
+            verify_valid(kernel);
+            (DtnAllInOneComputePass::new(&kernel.wgsl, crate::gpu_helpers::TextureReads::NONE)
+                .unwrap()
+                .input_pins()
+                .iter())
+            .any(|pin| pin.name() == STEP)
+        };
+        let jitter = rule(JITTER, "amount");
+        let gravity = rule(GRAVITY, "strength");
+        assert!(takes_step(&update_kernel_of(vec![instance(1, &jitter)])));
+        assert!(!takes_step(&update_kernel_of(vec![instance(1, &gravity)])));
+
+        let init_velocity = rule(INIT_RANDOM_VELOCITY, "speed");
+        let velocity = AttributeKey::Role(ElementRole::Velocity);
+        for dimension in [Dimension::Two, Dimension::Three] {
+            let source = SystemSource {
+                dimension,
+                rules: vec![instance(1, &init_velocity), instance(2, &jitter)],
+                populations: vec![Population {
+                    id: NodeId::new(0, 9),
+                    roles: vec![ElementRole::Position],
+                }],
+                external_reads: Vec::new(),
+            };
+            let plan = plan_particle_system(&source).unwrap();
+            let seed = seed_kernel(&source, &plan, &velocity).unwrap();
+            verify_valid(&seed);
+            verify_valid(&update_kernel(&source, &plan).unwrap());
+            // A pass binds no 3D vector yet.
+            if dimension == Dimension::Two {
+                assert!(!takes_step(&seed));
+            }
+        }
+
+        let spray = rule(RANDOM_SPRAY, "speed");
+        let source = SystemSource {
+            dimension: Dimension::Two,
+            rules: vec![instance(1, &spray)],
+            populations: Vec::new(),
+            external_reads: Vec::new(),
+        };
+        let plan = plan_particle_system(&source).unwrap();
+        assert!(takes_step(&emit_kernel(&source, &plan).unwrap()));
+        assert!(takes_step(&spawn_kernel(&source, &plan, 0).unwrap()));
     }
 
     /// The update kernel of a system of `rules` over a population seeding nothing, validated.

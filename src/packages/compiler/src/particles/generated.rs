@@ -1,23 +1,127 @@
 //! The WGSL appended after a rule's own text, so its lines stay the file's: one argumentless
 //! function per input slot. The dimension's aliases come after it too, apart, since a system's
-//! kernel declares them once for all its rules.
+//! kernel declares them once for all its rules, with the built-in functions.
 
+use super::{Dimension, StageKind};
+use runtime::NodeId;
 use slots::prelude::Value;
 use slots::{BoolWidth, Encoding, InputSlot};
-use utils::{OptionExt, Result, ResultExt, unsupported_error, user_error};
+use utils::{OptionExt, Result, ResultExt, stable_hash, unsupported_error, user_error};
 
 /// The functions every rule may call besides its inputs': `dt()`, the duration of the step in
-/// seconds.
-pub(super) const BUILT_IN_FUNCTIONS: [&str; 1] = ["dt"];
+/// seconds, and the [`RANDOM_FUNCTIONS`].
+pub(super) const BUILT_IN_FUNCTIONS: [&str; 5] = [
+    "dt",
+    "random",
+    "random_in_disk",
+    "random_in_ball",
+    "random_direction",
+];
+
+/// The built-in functions drawing from a stage's random stream, each call the stream's next
+/// number: `random()`, in [0, 1); `random_in_disk()` and `random_in_ball()`, two names of one
+/// point drawn uniformly inside the unit circle in 2D, the unit sphere in 3D, so a rule reads
+/// right in the dimension its author thinks in; `random_direction()`, a point drawn uniformly on
+/// it. Each stage's stream is its own, seeded from its particle's `element_id`, its rule
+/// instance, the stage and the step index (`random_seed_wgsl`).
+pub(super) const RANDOM_FUNCTIONS: [&str; 4] = [
+    "random",
+    "random_in_disk",
+    "random_in_ball",
+    "random_direction",
+];
 
 /// The built-in functions as reflection compiles a rule with them: a kernel declares them in its
 /// prelude instead (`built_in_functions_wgsl`).
-pub(super) const BUILT_IN_FUNCTIONS_WGSL: &str = "fn dt() -> f32 { return 0.0; }\n";
+pub(super) const BUILT_IN_FUNCTIONS_WGSL: &str = r"fn dt() -> f32 { return 0.0; }
+fn random() -> f32 { return 0.0; }
+fn random_in_disk() -> Vec { return Vec(); }
+fn random_in_ball() -> Vec { return Vec(); }
+fn random_direction() -> Vec { return Vec(); }
+";
 
-/// The built-in functions as a kernel's prelude declares them: `dt()` reads `dt_wgsl`, an
-/// expression of the step's duration.
-pub(super) fn built_in_functions_wgsl(dt_wgsl: &str) -> String {
-    format!("fn dt() -> f32 {{ return {dt_wgsl}; }}\n")
+/// The built-in functions as a kernel's prelude declares them in `dimension`: `dt()` reads
+/// `dt_wgsl`, an expression of the step's duration; the random ones draw from `random_state`, a
+/// per-invocation stream the entry point seeds before calling a stage drawing from it
+/// (`random_seed_wgsl`) - integer arithmetic (a PCG) turned into a float by a product by a power
+/// of two, so `random()` draws alike on every GPU. A kernel whose stages call none of them keeps
+/// none: the composed shader is compacted.
+pub(super) fn built_in_functions_wgsl(dt_wgsl: &str, dimension: Dimension) -> String {
+    let points = match dimension {
+        Dimension::Two => {
+            r"fn random_direction() -> Vec {
+    let angle = 6.2831855 * random();
+    return Vec(cos(angle), sin(angle));
+}
+fn random_in_disk() -> Vec {
+    let distance = sqrt(random());
+    return distance * random_direction();
+}
+"
+        }
+        Dimension::Three => {
+            r"fn random_direction() -> Vec {
+    let z = 1.0 - 2.0 * random();
+    let angle = 6.2831855 * random();
+    let radius = sqrt(max(0.0, 1.0 - z * z));
+    return Vec(radius * cos(angle), radius * sin(angle), z);
+}
+fn random_in_disk() -> Vec {
+    let distance = pow(random(), 1.0 / 3.0);
+    return distance * random_direction();
+}
+"
+        }
+    };
+    format!(
+        r"fn dt() -> f32 {{ return {dt_wgsl}; }}
+var<private> random_state: u32;
+fn random_hash(value: u32) -> u32 {{
+    let state = value * 747796405u + 2891336453u;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}}
+fn random_seed(element_id: u32, stream: u32, step: u32) -> u32 {{
+    return random_hash(element_id ^ random_hash(stream ^ random_hash(step)));
+}}
+fn random() -> f32 {{
+    random_state = random_state * 747796405u + 2891336453u;
+    let state = random_state;
+    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
+}}
+{points}fn random_in_ball() -> Vec {{ return random_in_disk(); }}
+"
+    )
+}
+
+/// The statement an entry point runs before it calls the stage `stage` of the rule placed by
+/// `rule`, when the stage draws from its random stream: the stream seeded from
+/// `element_id_wgsl` and `step_wgsl`, expressions of the particle's `element_id` and of the step
+/// index.
+pub(super) fn random_seed_wgsl(
+    rule: NodeId,
+    stage: StageKind,
+    element_id_wgsl: &str,
+    step_wgsl: &str,
+) -> String {
+    format!(
+        "    random_state = random_seed({element_id_wgsl}, {}u, {step_wgsl});\n",
+        random_stream(rule, stage)
+    )
+}
+
+/// What tells the random stream of the stage `stage` of the rule placed by `rule` apart from
+/// every other stage's, so two instances of one rule, and two stages of one, draw apart. Stable
+/// across runs and versions: an export draws as the last one did.
+fn random_stream(rule: NodeId, stage: StageKind) -> u32 {
+    let hash = stable_hash(&format!("{rule}/{}", stage.function_name()));
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the high half is mixed into the low one first"
+    )]
+    let folded = (hash ^ (hash >> 32)) as u32;
+    folded
 }
 
 /// One function per input returning its default: what reflection compiles a rule with. A kernel
@@ -150,6 +254,28 @@ fn typed_literal(value: &Value) -> Result<(&'static str, String)> {
 mod tests {
     use super::*;
     use slots::prelude::{IntegerValue, NumberValue, Vector2Value};
+
+    #[test]
+    fn two_instances_and_two_stages_draw_from_streams_apart() {
+        let (one, two) = (NodeId::new(0, 1), NodeId::new(0, 2));
+        assert_ne!(
+            random_stream(one, StageKind::Init),
+            random_stream(two, StageKind::Init)
+        );
+        assert_ne!(
+            random_stream(one, StageKind::Init),
+            random_stream(one, StageKind::Evolve)
+        );
+    }
+
+    /// Pinned: the same project must draw the same particles in every version.
+    #[test]
+    fn a_random_stream_is_stable() {
+        assert_eq!(
+            random_stream(NodeId::new(0x1f, 3), StageKind::Spawn),
+            3_907_671_384
+        );
+    }
 
     #[test]
     fn a_default_too_big_for_its_gpu_type_is_refused() {

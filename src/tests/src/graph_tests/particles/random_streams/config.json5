@@ -1,0 +1,7 @@
+[
+  {
+    // Frame 0 holds what each particle drew at its birth and in its first
+    // step, frames 1 and 2 what it drew in the next ones.
+    clock: { frames: [0, 1, 2] },
+  },
+]

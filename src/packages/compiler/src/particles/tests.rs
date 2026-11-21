@@ -175,6 +175,40 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
     assert!(reflect(aging, &[named_dt], &[]).is_err());
 }
 
+/// The random built-ins work in both dimensions, and a stage drawing through a helper draws as
+/// one calling them itself; a stage calling none draws nothing.
+#[test]
+fn a_stage_drawing_random_numbers_is_found_through_its_helpers() {
+    let rule = reflect(
+        r"
+struct InitOut { position: Vec, velocity: Vec }
+fn init() -> InitOut { return InitOut(random_in_disk() + random_in_ball(), random_direction()); }
+
+fn jitter() -> Vec { return Vec(random()); }
+struct ForceOut { force: Vec }
+fn force() -> ForceOut { return ForceOut(jitter()); }
+
+struct EvolveIn { age: f32 }
+struct EvolveOut { age: f32 }
+fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.age + dt()); }
+",
+        &[],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(rule.dimensions().count(), 2);
+    let draws = |kind| rule.stage(kind).unwrap().draws_random;
+    assert!(draws(StageKind::Init) && draws(StageKind::Force));
+    assert!(!draws(StageKind::Evolve));
+    let fade = r"
+struct EvolveOut { opacity: f32 }
+fn evolve() -> EvolveOut { return EvolveOut(0.5); }
+";
+    assert!(reflect(fade, &[], &[]).is_ok());
+    let named_random = r#"{"id": "random", "type": {"kind": "Number"}, "default": 0.5}"#;
+    assert!(reflect(fade, &[named_random], &[]).is_err());
+}
+
 #[test]
 fn a_toggle_is_generated_per_role_written() {
     let wgsl = r"

@@ -16,7 +16,6 @@ Throws particles up from a point, a few each step, each in a direction of its ow
 ```
 
 ```wgsl
-struct SpawnIn { element_id: u32 }
 struct SpawnOut { position: Vec, velocity: Vec, radius: f32 }
 
 fn emit_count() -> u32 {
@@ -27,17 +26,9 @@ fn ended() -> bool {
     return !spraying();
 }
 
-fn spawn(p: SpawnIn) -> SpawnOut {
-    let sideways = spread() * (random(p.element_id) - 0.5);
-    let launch = speed() * (0.75 + 0.5 * random(p.element_id ^ 0x9e3779b9u));
+fn spawn() -> SpawnOut {
+    let sideways = spread() * (random() - 0.5);
+    let launch = speed() * (0.75 + 0.5 * random());
     return SpawnOut(origin(), launch * vec2<f32>(sideways, 1.0), size());
-}
-
-// A number in [0, 1) from `seed`, the same on every GPU: integer arithmetic (PCG), then a
-// product by a power of two.
-fn random(seed: u32) -> f32 {
-    let state = seed * 747796405u + 2891336453u;
-    let word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-    return f32(((word >> 22u) ^ word) >> 8u) * (1.0 / 16777216.0);
 }
 ```

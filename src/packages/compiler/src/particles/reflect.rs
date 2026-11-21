@@ -2,7 +2,9 @@
 //! of its input struct and writing those of its output struct, under the closed convention - a
 //! field is a role, `force`, or one of the rule's custom attributes.
 
-use super::generated::{BUILT_IN_FUNCTIONS, BUILT_IN_FUNCTIONS_WGSL, slot_functions_wgsl};
+use super::generated::{
+    BUILT_IN_FUNCTIONS, BUILT_IN_FUNCTIONS_WGSL, RANDOM_FUNCTIONS, slot_functions_wgsl,
+};
 use super::taint::{StageReach, slots_reaching_result};
 use super::{
     DeclaredAttribute, Dimension, ParticleRuleSource, attribute_encoding_of, attribute_wgsl_type,
@@ -11,7 +13,7 @@ use super::{
 use crate::wgsl_composer::parse_validated_wgsl;
 use naga::common::wgsl::TypeContext;
 use naga::keywords::wgsl::{BUILTIN_IDENTIFIER_SET, RESERVED_SET};
-use naga::{Function, Handle, Module, Scalar, Span, Type, TypeInner};
+use naga::{Block, Function, Handle, Module, Scalar, Span, Statement, Type, TypeInner};
 use slots::prelude::{BoolValue, FrequencyValue, Value};
 use slots::{
     Accepts, BoolWidth, Condition, EditingSpec, ElementRole, Encoding, InputSlot,
@@ -101,6 +103,9 @@ pub struct Stage {
     pub input: Option<StageStruct>,
     /// `None` for `emit_count` and `kill`, which return a count and a verdict.
     pub output: Option<StageStruct>,
+    /// It calls a random built-in, itself or through a helper: a kernel seeds its stream before
+    /// calling it.
+    pub draws_random: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -158,6 +163,12 @@ impl ReflectedRule {
 
     pub fn stage(&self, kind: StageKind) -> Option<&Stage> {
         self.stages.iter().find(|stage| stage.kind == kind)
+    }
+
+    /// Whether one of its stages calls a random built-in: a kernel calling it then reads the step
+    /// index.
+    pub fn draws_random(&self) -> bool {
+        self.stages.iter().any(|stage| stage.draws_random)
     }
 
     pub fn write_mode(&self, field: &Field) -> WriteMode {
@@ -403,7 +414,8 @@ fn reflect_in_dimension(
             continue;
         };
         let line = reader.line(module.functions.get_span(handle));
-        let stage = reader.stage(kind, function, line)?;
+        let mut stage = reader.stage(kind, function, line)?;
+        stage.draws_random = calls_any(&module, function, &RANDOM_FUNCTIONS, &mut HashSet::new());
         let reach = slots_reaching_result(&module, function, &slot_functions);
         record_slot_uses(&stage, &reach, &mut slot_uses);
         stages.push(stage);
@@ -413,6 +425,50 @@ fn reflect_in_dimension(
         stages,
         attribute_encodings: reader.attribute_encodings,
         slot_uses,
+    })
+}
+
+/// Whether `function` calls one of the functions `names`, itself or through the functions it
+/// calls, none of which it looks into twice (`visited`).
+fn calls_any(
+    module: &Module,
+    function: &Function,
+    names: &[&str],
+    visited: &mut HashSet<Handle<Function>>,
+) -> bool {
+    block_calls_any(module, &function.body, names, visited)
+}
+
+fn block_calls_any(
+    module: &Module,
+    block: &Block,
+    names: &[&str],
+    visited: &mut HashSet<Handle<Function>>,
+) -> bool {
+    block.iter().any(|statement| match statement {
+        Statement::Call { function, .. } => {
+            let callee = &module.functions[*function];
+            callee
+                .name
+                .as_deref()
+                .is_some_and(|name| names.contains(&name))
+                || (visited.insert(*function) && calls_any(module, callee, names, visited))
+        }
+        Statement::Block(inner) => block_calls_any(module, inner, names, visited),
+        Statement::If { accept, reject, .. } => {
+            block_calls_any(module, accept, names, visited)
+                || block_calls_any(module, reject, names, visited)
+        }
+        Statement::Switch { cases, .. } => {
+            (cases.iter()).any(|case| block_calls_any(module, &case.body, names, visited))
+        }
+        Statement::Loop {
+            body, continuing, ..
+        } => {
+            block_calls_any(module, body, names, visited)
+                || block_calls_any(module, continuing, names, visited)
+        }
+        _ => false,
     })
 }
 
@@ -553,6 +609,7 @@ impl StageReader<'_> {
             kind,
             input,
             output,
+            draws_random: false,
         })
     }
 
