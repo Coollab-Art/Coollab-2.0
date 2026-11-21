@@ -157,9 +157,8 @@ fn project_menu(
     into: SceneId,
     kind: AuthoredSceneKind,
 ) -> Option<Placing> {
-    let offered = |id: SceneId| {
-        (document.kind_placing(id)).is_ok_and(|placed| placed.may_be_placed_in(kind))
-    };
+    let offered =
+        |id: SceneId| (document.kind_placing(id)).is_ok_and(|placed| placed.may_be_placed_in(kind));
     let graphs: Vec<(&str, Placing)> = document
         .authored_scenes_placeable_in(into)
         .into_iter()

@@ -49,8 +49,8 @@ pub(super) use wires::{
 };
 
 use super::{
-    AssetId, EntryInProject, EntrySource, Field, AuthoredSceneSpec, NodeId, Origin, Person, PinAddress,
-    SceneId,
+    AssetId, AuthoredSceneSpec, EntryInProject, EntrySource, Field, NodeId, Origin, Person,
+    PinAddress, SceneId,
 };
 use compiler::particles::Dimension;
 use coollab_scenes::CopySource;
@@ -515,7 +515,14 @@ mod tests {
         old.insert(NAME, "old.fs").unwrap();
         old.insert(KIND, "isf").unwrap();
         old.insert("fragment", "void main() {}").unwrap();
-        insert_scene(&doc, SceneId::from_raw(2), "Scene 1", 0.0, AuthoredSceneSpec::Graph).unwrap();
+        insert_scene(
+            &doc,
+            SceneId::from_raw(2),
+            "Scene 1",
+            0.0,
+            AuthoredSceneSpec::Graph,
+        )
+        .unwrap();
 
         assert!(scenes(&doc).is_err());
     }

@@ -28,9 +28,8 @@ use scene_format::CallableScenes;
 use slots::prelude::{ColorValue, FrequencyValue, Value};
 use slots::{
     Accepts, Bound, Domain, EditingSpec, Encoding, FloatWidth, InheritedRole, InputSlot,
-    refused_wire_into_value_only,
     InputSlotContract, Interface, OutputSlot, Role, SimpleType, SlotId, SlotPath, SlotType, Table,
-    TypeKind,
+    TypeKind, refused_wire_into_value_only,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use utils::{Error, OptionExt, Result, ResultExt, internal_error, user_error};
@@ -137,7 +136,10 @@ pub fn shows_only_with_its_particle_scene(
     let Ok(upstream) = upstream_of(ui_graph, &[index]) else {
         return false; // A cycle, which the preview of the UiNode reports.
     };
-    (upstream.iter().filter_map(|index| ui_graph.nodes.get(index.0))).any(|node| match &node.kind {
+    (upstream
+        .iter()
+        .filter_map(|index| ui_graph.nodes.get(index.0)))
+    .any(|node| match &node.kind {
         UiNodeKind::Rule(_) | UiNodeKind::Population(_) => true,
         UiNodeKind::Scene(call) => draws_particles(scenes, call.scene),
         UiNodeKind::Input(_)
@@ -150,8 +152,7 @@ pub fn shows_only_with_its_particle_scene(
 /// Whether a particle scene of UiNodes of `kinds` makes no particles yet: no
 /// rule and no population, a scene being built, which gives nothing to show.
 pub fn makes_no_particles<'a>(kinds: impl IntoIterator<Item = &'a UiNodeKind>) -> bool {
-    !(kinds.into_iter())
-        .any(|kind| matches!(kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
+    !(kinds.into_iter()).any(|kind| matches!(kind, UiNodeKind::Rule(_) | UiNodeKind::Population(_)))
 }
 
 /// What adds the UiNode to an error: its label, and its id, which locates it.
@@ -210,7 +211,10 @@ fn conflict_error(ui_graph: &UiGraph, conflict: &Conflict) -> Error {
     let label = |id: NodeId| {
         (ui_graph.nodes.iter())
             .find(|node| node.id == id)
-            .map_or_else(|| "?".to_owned(), |node| format!("'{}'", node.instance_label))
+            .map_or_else(
+                || "?".to_owned(),
+                |node| format!("'{}'", node.instance_label),
+            )
     };
     let (error, nodes) = match conflict {
         Conflict::TwoPopulations(populations) => (
@@ -296,7 +300,10 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
     let system_roles: Vec<InheritedRole> = (system.input_pins().iter())
         .filter_map(|pin| pin.role()?.inherited().cloned())
         .collect();
-    for role in system_roles.into_iter().chain(rules_roles(parts, &system_nodes)?) {
+    for role in system_roles
+        .into_iter()
+        .chain(rules_roles(parts, &system_nodes)?)
+    {
         if !roles.contains(&role) {
             roles.push(role);
         }
@@ -318,16 +325,18 @@ pub(crate) fn particle_scene_interface(parts: ParticleSceneParts) -> Result<Inte
 /// image input nothing is wired into, which the lowering plugs with an image
 /// of that size.
 // TODO(Particles) covered by no test until a rule declares an image input.
-fn rules_roles(parts: ParticleSceneParts, system_nodes: &SystemUiNodes) -> Result<Vec<InheritedRole>> {
+fn rules_roles(
+    parts: ParticleSceneParts,
+    system_nodes: &SystemUiNodes,
+) -> Result<Vec<InheritedRole>> {
     for &index in &system_nodes.rules {
         let node = node_at(parts.ui_graph, index)?;
         let Some(Ok(rule)) = node.kind.rule().and_then(|entry| parts.rules.get(&entry)) else {
             continue;
         };
         let unwired_image = (rule.inputs.iter()).any(|input| {
-            let wired = (parts.ui_graph.connections.iter()).any(|wire| {
-                wire.to == index && wire.to_input.slot == input.contract.id
-            });
+            let wired = (parts.ui_graph.connections.iter())
+                .any(|wire| wire.to == index && wire.to_input.slot == input.contract.id);
             input.contract.slot_type().is_image() && !wired
         });
         if unwired_image {
@@ -670,14 +679,16 @@ fn place_renderer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall};
     use crate::built_in_scenes;
     use crate::ui_graph::{UiConnection, UiNode};
+    use crate::{
+        BuiltInScene, ParticleRuleText, PopulationDeclaration, RuleCall, RuleId, SceneCall,
+    };
     use compiler::ir::UpdateRate;
     use glsl_utils::NAGA_STACK_SIZE;
     use scene_format::{CallableScene, FileOnDisk, SceneHashes, SceneId};
-    use table::{ColumnDeclaration, RowsLocation, TableSource};
     use std::sync::Arc;
+    use table::{ColumnDeclaration, RowsLocation, TableSource};
     use tasks::{Config, Tasks};
 
     const SCENE: SceneId = SceneId::from_raw(10);

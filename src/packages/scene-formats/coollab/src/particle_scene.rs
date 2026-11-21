@@ -8,13 +8,13 @@
 //! defaulting to the highest its rules ask for. See `particles.rs` in
 //! `ui_graph` for its lowering.
 
+use crate::RuleId;
 use crate::ui_graph::{
     ParticleSceneParts, UiGraph, build_particle_scene_graph, particle_scene_interface,
 };
 use compiler::BoundSlots;
 use compiler::data_graph::DataGraph;
 use compiler::particles::{Dimension, ReflectedRule};
-use crate::RuleId;
 use scene_format::{CallableScenes, SceneFormat};
 use slots::Interface;
 use std::collections::BTreeMap;

@@ -4,8 +4,8 @@
 //! see `command` and `177-Command and Edit.md`.
 
 use super::{
-    Asset, AssetId, Document, AuthoredSceneSpec, NodeId, Origin, Person, PinAddress, PortableScene, SceneId,
-    UiNodeKind, store,
+    Asset, AssetId, AuthoredSceneSpec, Document, NodeId, Origin, Person, PinAddress, PortableScene,
+    SceneId, UiNodeKind, store,
 };
 use coollab_scenes::{CopySource, SceneCopySource};
 use egui::Pos2;
@@ -249,19 +249,11 @@ impl Edit {
                     return Err(internal_error!("adding scene {id}, which is already there"));
                 }
                 verify_assets(&scene.source, "adding")?;
-                store::insert_copy(
-                    loro,
-                    id,
-                    &scene.name,
-                    scene.origin.as_ref(),
-                    &scene.source,
-                )?;
+                store::insert_copy(loro, id, &scene.name, scene.origin.as_ref(), &scene.source)?;
             }
             Edit::UpdateCopy { id, origin, source } => {
                 if verify_scene(id, "updating")?.graph_source().is_some() {
-                    return Err(internal_error!(
-                        "updating scene {id}, which is no copy"
-                    ));
+                    return Err(internal_error!("updating scene {id}, which is no copy"));
                 }
                 verify_assets(&source, "updating")?;
                 store::update_copy(loro, id, origin.as_ref(), &source)?;
@@ -811,9 +803,11 @@ mod tests {
             scene: PortableScene {
                 name: "Sort".to_owned(),
                 origin: None,
-                source: CopySource::Scene(SceneCopySource::BuiltIn(coollab_formats::BuiltInSource {
-                    id: "table.sort".to_owned(),
-                })),
+                source: CopySource::Scene(SceneCopySource::BuiltIn(
+                    coollab_formats::BuiltInSource {
+                        id: "table.sort".to_owned(),
+                    },
+                )),
             },
         }
         .apply(&mut document)

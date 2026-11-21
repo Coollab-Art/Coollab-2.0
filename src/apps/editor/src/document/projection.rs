@@ -161,7 +161,9 @@ impl Document {
         if let Some(projected) = graph.graph.node_mut(id)
             && projected.payload.interface.is_none()
         {
-            projected.payload.refresh_from_entries(entries, id, placed_in);
+            projected
+                .payload
+                .refresh_from_entries(entries, id, placed_in);
         }
         Ok(change)
     }

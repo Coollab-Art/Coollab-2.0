@@ -50,7 +50,11 @@ fn scenes() -> Result<CallableScenes> {
     });
     let mut scenes = CallableScenes::new();
     for (id, name, source) in [
-        (WORDS, "words", SceneCopySource::read(&folder.join("words.csv"))?),
+        (
+            WORDS,
+            "words",
+            SceneCopySource::read(&folder.join("words.csv"))?,
+        ),
         (
             WEIGHTS,
             "weights",

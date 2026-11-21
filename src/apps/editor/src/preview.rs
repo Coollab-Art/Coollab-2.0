@@ -137,7 +137,9 @@ pub fn show_preview_overlay(
 /// nothing wired into it, and a particle scene that makes no particles yet:
 /// the preview shows nothing of its own choosing.
 fn show_empty_preview_hint(ui: &mut egui::Ui, document: &Document, node_graph: &NodeGraphState) {
-    let shown = node_graph.shown_scene(document).and_then(|scene| document.scene(scene));
+    let shown = node_graph
+        .shown_scene(document)
+        .and_then(|scene| document.scene(scene));
     let hint = match shown.and_then(EntryInProject::authored_kind) {
         Some(AuthoredSceneKind::Particles) => {
             let graph = shown.and_then(EntryInProject::graph_source);

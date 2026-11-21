@@ -4,8 +4,8 @@
 //! (`particle_scene`), a particle rule or the population of its particles.
 //! What the document stores of it, and what the lowering matches on.
 
-use runtime::operations::prelude::DataType;
 use crate::RuleId;
+use runtime::operations::prelude::DataType;
 use runtime::{NodeId, ValueKey};
 use scene_format::SceneId;
 use serde::{Deserialize, Serialize};

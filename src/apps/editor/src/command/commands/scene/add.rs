@@ -2,7 +2,7 @@ use crate::command::{
     Availability, Coalesce, Command, CommandCompletion, CommandContext, CommandOutput, Risk,
     StaticRisk,
 };
-use crate::document::{Edit, AuthoredSceneSpec, new_scene_id};
+use crate::document::{AuthoredSceneSpec, Edit, new_scene_id};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use utils::Result;

@@ -3,7 +3,7 @@
 //! the toggle of the UiNodes' performance badges.
 
 use crate::command::{CommandQueue, commands};
-use crate::document::{Document, AuthoredSceneSpec, SceneId};
+use crate::document::{AuthoredSceneSpec, Document, SceneId};
 use compiler::particles::Dimension;
 use egui::{Key, Ui};
 

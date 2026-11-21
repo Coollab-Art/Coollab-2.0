@@ -360,8 +360,11 @@ impl Document {
                 "placing a node in scene {scene}, which holds none"
             ));
         };
-        let placed = (kind.scenes().into_iter().map(|entry| (entry, EntryKind::Scene)))
-            .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
+        let placed = (kind
+            .scenes()
+            .into_iter()
+            .map(|entry| (entry, EntryKind::Scene)))
+        .chain(kind.rule().map(|rule| (rule.entry(), EntryKind::Rule)));
         for (entry, placed_as) in placed {
             let held = self.scene(entry);
             if held.is_some_and(|held| held.entry_kind() != placed_as) {
@@ -369,8 +372,10 @@ impl Document {
                     "placing the entry {entry} as a {placed_as:?}, which it is not"
                 ));
             }
-            if is_particles_in_particles(Some(scene_kind), held.and_then(EntryInProject::authored_kind))
-            {
+            if is_particles_in_particles(
+                Some(scene_kind),
+                held.and_then(EntryInProject::authored_kind),
+            ) {
                 return Err(user_error!("a particle scene is not placed in another yet")
                     .fix("place it in a node graph"));
             }
@@ -476,15 +481,23 @@ impl Document {
     /// The ISF scenes, for a test.
     #[cfg(test)]
     pub fn isfs(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
-        self.copies_and_tables()
-            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Isf(_)))))
+        self.copies_and_tables().filter(|(_, scene)| {
+            matches!(
+                scene.copy_source(),
+                Some(CopySource::Scene(SceneCopySource::Isf(_)))
+            )
+        })
     }
 
     /// The image scenes, for a test.
     #[cfg(test)]
     pub fn images(&self) -> impl Iterator<Item = (SceneId, &EntryInProject)> {
-        self.copies_and_tables()
-            .filter(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Image(_)))))
+        self.copies_and_tables().filter(|(_, scene)| {
+            matches!(
+                scene.copy_source(),
+                Some(CopySource::Scene(SceneCopySource::Image(_)))
+            )
+        })
     }
 
     /// The graph of the document's one authored scene, for a test that made one.
@@ -492,7 +505,10 @@ impl Document {
     pub fn graph(&self) -> &Graph<UiNode, NodeId> {
         let mut graphs = self.authored_scenes();
         let (_, _, graph) = graphs.next().expect("the test expects one authored scene");
-        assert!(graphs.next().is_none(), "the test expects one authored scene");
+        assert!(
+            graphs.next().is_none(),
+            "the test expects one authored scene"
+        );
         graph.graph()
     }
 
@@ -887,7 +903,9 @@ mod tests {
             scene: PortableScene {
                 name: "sunset.png".to_owned(),
                 origin: None,
-                source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource { image: asset_id })),
+                source: CopySource::Scene(SceneCopySource::Image(image_file::ImageSource {
+                    image: asset_id,
+                })),
             },
         }
         .apply(&mut document)

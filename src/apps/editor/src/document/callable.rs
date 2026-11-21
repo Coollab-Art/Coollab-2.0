@@ -204,8 +204,9 @@ fn remove_gone_entries(
     stored: &BTreeMap<SceneId, StoredScene>,
 ) -> BTreeSet<SceneId> {
     let is_rule = |id: SceneId| {
-        (stored.get(&id))
-            .is_some_and(|entry| matches!(entry.source, EntrySource::Copy(CopySource::ParticleRule(_))))
+        (stored.get(&id)).is_some_and(|entry| {
+            matches!(entry.source, EntrySource::Copy(CopySource::ParticleRule(_)))
+        })
     };
     let gone_scenes: BTreeSet<SceneId> = (derived.scenes.ids())
         .filter(|id| !stored.contains_key(id) || is_rule(*id))
@@ -329,7 +330,8 @@ impl Document {
                 .iter()
                 .any(|entry| placing.contains(entry))
             {
-                node.payload.refresh_from_entries(entries, node_id, placed_in);
+                node.payload
+                    .refresh_from_entries(entries, node_id, placed_in);
                 refreshed.insert(node_id);
             }
         }
@@ -540,9 +542,7 @@ mod tests {
                 id: "table.from_the_future".to_owned(),
             })),
         };
-        Edit::AddCopy { id, scene }
-            .apply(&mut document)
-            .unwrap();
+        Edit::AddCopy { id, scene }.apply(&mut document).unwrap();
         let scene = document.callable_scenes().get(id).unwrap();
         assert!(scene.interface().is_err());
         assert!(document.interface(id).is_none());

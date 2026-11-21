@@ -11,8 +11,9 @@ use super::pool::{
 };
 use super::roles::{column_contract, column_playing};
 use super::{
-    AttributeKey, Composition, Conflict, Dimension, InitReach, Mode, ParticleSystemPlan, Population,
-    ReflectedRule, RuleInstance, Storage, SystemSource, Writer, find_conflicts, plan_particle_system,
+    AttributeKey, Composition, Conflict, Dimension, InitReach, Mode, ParticleSystemPlan,
+    Population, ReflectedRule, RuleInstance, Storage, SystemSource, Writer, find_conflicts,
+    plan_particle_system,
 };
 use crate::Callee;
 use crate::connect_role_inputs;

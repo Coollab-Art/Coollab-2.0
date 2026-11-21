@@ -44,13 +44,14 @@ pub struct UiNode {
     /// two people splitting two pins both keep theirs. A split whose pin is
     /// gone after a reload stays, like a wire into a missing input.
     pub(super) split_pins: BTreeSet<PinAddress>,
-    /// The slots of the scene it places, or an Input's or Output's own
-    /// (`UiNodeKind::own_interface`). Derived, never edited: taken from
-    /// the same `CallableScene` compilation places, so the pins drawn and the
-    /// pins compiled cannot disagree. `None` while the scene is missing or
-    /// does not load (its source no longer parses), which callers must read
-    /// as "nothing known yet" rather than "this UiNode takes nothing".
-    /// See `181-Pins Belong to the Node.md`.
+    /// The slots of the scene it places, of the rule it places, or an
+    /// Input's or Output's own (`UiNodeKind::own_interface`). Derived, never
+    /// edited: taken from the same `CallableScene` compilation places - the
+    /// same reflection of a rule its particle scene compiles - so the pins
+    /// drawn and the pins compiled cannot disagree. `None` while the scene or
+    /// the rule is missing or does not load (its source no longer parses),
+    /// which callers must read as "nothing known yet" rather than "this
+    /// UiNode takes nothing". See `181-Pins Belong to the Node.md`.
     pub(super) interface: Option<Arc<Interface>>,
     /// What its scene's interface is where it is placed, from the types
     /// wired into it (`Interface::placement`, which the compile places it
@@ -393,7 +394,8 @@ impl UiNode {
                 (&contract.id, slot.label(), slot_type)
             });
         let mut pins = self.pins_of(Side::Input, slots, |path| input_id(&path.to_string()));
-        let implicit = (self.scene_inputs()).filter(|slot| self.is_implicit_input(&slot.contract.id));
+        let implicit =
+            (self.scene_inputs()).filter(|slot| self.is_implicit_input(&slot.contract.id));
         pins.extend(self.inherited_inputs().chain(implicit).map(|slot| {
             let contract = &slot.contract;
             let role = contract.role.as_ref().and_then(Role::inherited);

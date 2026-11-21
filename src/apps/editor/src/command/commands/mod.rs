@@ -35,7 +35,7 @@ pub mod window;
 
 use crate::command::{Availability, Command, CommandContext};
 use crate::document::{
-    AssetFile, AssetId, AssetPlan, Edit, AuthoredSceneSpec, NewVersion, NodeId, PortableAsset,
+    AssetFile, AssetId, AssetPlan, AuthoredSceneSpec, Edit, NewVersion, NodeId, PortableAsset,
     PortableNodes, PortableScene, SceneId, UiNodeKind, new_scene_id,
 };
 use compiler::particles::Dimension;

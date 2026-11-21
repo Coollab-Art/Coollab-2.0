@@ -9,7 +9,9 @@ use crate::command::commands::graph::{self, AddNode};
 use crate::command::commands::{Placing, SceneToRun, preview};
 use crate::command::commands::{nodes_menu, project, scene};
 use crate::document::test_support::{SPRAY as SPRAY_TEXT, SPRAY_SIZED, entry_id, rule_entry};
-use crate::document::{AuthoredSceneSpec, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id};
+use crate::document::{
+    AuthoredSceneSpec, NodeId, PinKind, SceneId, UiNodeKind, input_id, output_id,
+};
 use crate::errors::StatusKey;
 use crate::node_graph::NodesMenuContext;
 use crate::project::PlaceAt;
@@ -18,10 +20,10 @@ use crate::test_harness::TestEditor;
 use compiler::particles::Dimension;
 use coollab_formats::ui_graph::MIN_RATE_INPUT;
 use coollab_formats::{AuthoredSceneKind, GRAPH_UI_NODE_PIN, InputDeclaration, built_in_scenes};
-use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 use coollab_scenes::LibraryEntryId;
-use egui_noodle::{InPin, OutPin};
 use egui::{Key, Pos2};
+use egui_noodle::{InPin, OutPin};
+use slots::{EditingSpec, SlotId, SlotType, TypeKind};
 
 const SPRAY: &str = "spray.clbparticlerule";
 
@@ -216,8 +218,15 @@ fn a_renderer_in_a_particle_scene_draws_its_particles_implicitly() {
         pos: Pos2::ZERO,
     });
 
-    let pins = editor.document().node(sprites).unwrap().payload.input_pins();
-    let drawn = pins.iter().find(|pin| pin.path.slot.as_str() == "particles");
+    let pins = editor
+        .document()
+        .node(sprites)
+        .unwrap()
+        .payload
+        .input_pins();
+    let drawn = pins
+        .iter()
+        .find(|pin| pin.path.slot.as_str() == "particles");
     assert_eq!(drawn.map(|pin| pin.kind), Some(PinKind::Inherited));
     let refused = editor.run_command(graph::Connect {
         from: OutPin {
@@ -330,7 +339,9 @@ fn an_exported_particle_scene_is_imported_as_one() {
     let (imported, _, _) = (document.authored_scenes())
         .find(|(_, scene, _)| scene.authored_kind() == Some(AuthoredSceneKind::Particles))
         .unwrap();
-    let held = document.nodes().find(|(id, _)| document.scene_of(*id) == Some(imported));
+    let held = document
+        .nodes()
+        .find(|(id, _)| document.scene_of(*id) == Some(imported));
     assert!(matches!(
         held.map(|(_, node)| node.payload.kind()),
         Some(UiNodeKind::Rule(_))

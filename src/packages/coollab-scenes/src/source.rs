@@ -317,11 +317,10 @@ mod tests {
         let rule: CopySource<FileOnDisk> = CopySource::ParticleRule(ParticleRuleText {
             text: "rule".to_owned(),
         });
-        let built_in: CopySource<FileOnDisk> = CopySource::Scene(SceneCopySource::BuiltIn(
-            BuiltInSource {
+        let built_in: CopySource<FileOnDisk> =
+            CopySource::Scene(SceneCopySource::BuiltIn(BuiltInSource {
                 id: "table.sort".to_owned(),
-            },
-        ));
+            }));
         for (source, json) in [
             (&rule, r#"{"kind":"particle_rule","text":"rule"}"#),
             (&built_in, r#"{"kind":"built_in","id":"table.sort"}"#),

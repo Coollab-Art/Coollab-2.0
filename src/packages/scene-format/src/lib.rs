@@ -85,7 +85,8 @@ pub trait FileFormat: Sized + Clone + std::hash::Hash + Eq + Serialize + Deseria
 
 /// Whether the extension of `path`, lowercased, is one of `extensions`.
 pub fn has_one_of_extensions(path: &Path, extensions: &[&str]) -> bool {
-    utils::extension_lowercase(path).is_some_and(|extension| extensions.contains(&extension.as_str()))
+    utils::extension_lowercase(path)
+        .is_some_and(|extension| extensions.contains(&extension.as_str()))
 }
 
 /// Which files of a format read a file of another extension

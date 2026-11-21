@@ -255,7 +255,9 @@ void main() { gl_FragColor = IMG_NORM_PIXEL(noise, vec2(0.5)) + IMG_NORM_PIXEL(g
     }
 
     fn imported(document: &Document, scene: SceneId, path: &str) -> AssetId {
-        let Some(CopySource::Scene(SceneCopySource::Isf(isf))) = document.scene(scene).unwrap().copy_source() else {
+        let Some(CopySource::Scene(SceneCopySource::Isf(isf))) =
+            document.scene(scene).unwrap().copy_source()
+        else {
             panic!("no ISF");
         };
         isf.files[path]

@@ -98,7 +98,12 @@ fn import_csv_placed(editor: &mut TestEditor, text: &str, place_at: Option<Place
     editor
         .document()
         .copies_and_tables()
-        .find(|(_, scene)| matches!(scene.copy_source(), Some(CopySource::Scene(SceneCopySource::Table(_)))))
+        .find(|(_, scene)| {
+            matches!(
+                scene.copy_source(),
+                Some(CopySource::Scene(SceneCopySource::Table(_)))
+            )
+        })
         .unwrap()
         .0
 }

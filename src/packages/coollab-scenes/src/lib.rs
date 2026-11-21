@@ -114,8 +114,11 @@ impl LibraryEntry {
     /// The entry listing the built-in `scene`.
     pub fn built_in(scene: &BuiltInScene) -> Result<Self> {
         let id = LibraryEntryId::built_in(scene);
-        let (entry, _) = Self::from_source(&id, CopySource::Scene(SceneCopySource::BuiltIn(scene.source())))
-            .with_internal_context(|| format!("listing the built-in scene '{}'", scene.id))?;
+        let (entry, _) = Self::from_source(
+            &id,
+            CopySource::Scene(SceneCopySource::BuiltIn(scene.source())),
+        )
+        .with_internal_context(|| format!("listing the built-in scene '{}'", scene.id))?;
         Ok(entry)
     }
 
@@ -760,7 +763,10 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(p.velocity * strength());
         std::fs::write(folder.join("damp.clbparticlerule"), rule).unwrap();
         let id = entry_id("Particles", "Forces", "damp.clbparticlerule");
         let (entry, _) = LibraryEntry::read(root.path(), &id).unwrap();
-        assert_eq!(entry.source().entry_kind(), coollab_formats::EntryKind::Rule);
+        assert_eq!(
+            entry.source().entry_kind(),
+            coollab_formats::EntryKind::Rule
+        );
         let inputs: Vec<&str> = (entry.interface().inputs.iter())
             .map(|input| input.contract.id.as_str())
             .collect();
