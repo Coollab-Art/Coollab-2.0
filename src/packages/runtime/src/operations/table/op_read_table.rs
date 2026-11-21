@@ -16,7 +16,19 @@ use crate::tables::{ColumnId, TableCells, TableId};
 #[derive(Debug, Clone, Hash, InputPins)]
 pub struct OpReadTable {
     pub table: TableId,
+    #[keyed_by(hash_schema)]
     pub schema: Vec<TableColumn>,
+}
+
+/// Keys `schema` by what reads the cells, each column's id and encoding:
+/// its name only says which column an error is about, so renaming a column
+/// keeps the key of what reads it, and the states seeded from it.
+fn hash_schema<H: std::hash::Hasher>(schema: &[TableColumn], hasher: &mut H) {
+    use std::hash::Hash;
+    for column in schema {
+        column.id.hash(hasher);
+        column.encoding.hash(hasher);
+    }
 }
 
 /// A column of a Table read from the tables store, and how its cells are
@@ -132,6 +144,24 @@ mod tests {
     fn read(cells: &TableCells, schema: &[TableColumn]) -> Result<Vec<BufferData>> {
         let keys = (0..schema.len()).map(|index| Key::of(&index)).collect();
         read_table(cells, schema, keys)
+    }
+
+    /// A rename reads the same cells: what reads them keeps its key.
+    #[test]
+    fn a_column_s_name_is_not_keyed() {
+        let configuration_key = |name: &str| {
+            let op = OpReadTable {
+                table: TableId::from_raw(1),
+                schema: vec![TableColumn {
+                    name: name.to_owned(),
+                    ..column(WEIGHT, TypeKind::Number)
+                }],
+            };
+            let mut hasher = std::hash::DefaultHasher::new();
+            op.hash_configuration(&mut hasher);
+            std::hash::Hasher::finish(&hasher)
+        };
+        assert_eq!(configuration_key("weight"), configuration_key("mass"));
     }
 
     #[test]
