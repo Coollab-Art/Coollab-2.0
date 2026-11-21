@@ -78,8 +78,7 @@ pub enum WriteOrigin {
     Midi,
     /// A test giving the value it renders with.
     Test,
-    /// A control of the app's own outside the document: the Inspector's
-    /// button triggering an Event.
+    /// A control of the app's own, outside the document.
     Ui,
 }
 
@@ -116,6 +115,8 @@ pub struct StoredRead {
 pub enum SetOutcome {
     /// Applied at the next step, unless a later write replaces it.
     Queued,
+    /// Dropped: an untriggered Event, which writes nothing.
+    Ignored,
     /// Dropped: the entry takes another type than the value's, which a
     /// writer whose idea of the entry predates a recompile sees until the
     /// compile under way declares it anew.
@@ -209,11 +210,12 @@ impl ValueStore {
         // Nothing happened: the editor writing every value again at each
         // edit, an Event's untriggered default among them, keeps a click's
         // trigger.
-        let is_trigger = match &value {
-            Value::Event(event) if !event.triggered() => return Ok(SetOutcome::Queued),
-            Value::Event(_) => true,
-            _ => false,
-        };
+        if let Value::Event(event) = &value
+            && !event.triggered()
+        {
+            return Ok(SetOutcome::Ignored);
+        }
+        let is_trigger = matches!(value, Value::Event(_));
         let content_hash = Key::of(&value);
         // Only the last write before a step is ever read.
         let replaced = self.queued.iter().position(|queued| queued.key == key);
@@ -491,12 +493,10 @@ mod tests {
     #[test]
     fn an_untriggered_write_keeps_a_queued_trigger() {
         let mut store = seeded_with(Value::Event(EventValue::default()));
-        for event in [true, false] {
-            set(
-                &mut store,
-                Value::Event(EventValue::triggered_if(event)),
-                WriteOrigin::Document,
-            );
+        for (event, outcome) in [(true, SetOutcome::Queued), (false, SetOutcome::Ignored)] {
+            let write = Value::Event(EventValue::triggered_if(event));
+            let written = store.set(key("amount"), write, WriteOrigin::Document);
+            assert_eq!(written.unwrap(), outcome);
         }
         store.apply_queued_writes();
         assert!(

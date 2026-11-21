@@ -300,7 +300,7 @@ fn apply_action(action: &MidiAction, event: &MidiEvent, values: &mut ValueStore)
         }
     };
     match values.set(key.clone(), value, WriteOrigin::Midi)? {
-        SetOutcome::Queued | SetOutcome::TypeChanged => Ok(()),
+        SetOutcome::Queued | SetOutcome::Ignored | SetOutcome::TypeChanged => Ok(()),
     }
 }
 

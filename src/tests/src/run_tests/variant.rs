@@ -355,7 +355,7 @@ pub(crate) fn instantiate(
             .set(key.clone(), value.clone(), WriteOrigin::Document)
             .with_context(|| format!("writing the value {key}"))?;
         match outcome {
-            SetOutcome::Queued => {}
+            SetOutcome::Queued | SetOutcome::Ignored => {}
             SetOutcome::TypeChanged => {
                 return Err(internal_error!(
                     "the value {key} is set to a {}, which its entry does not take",
