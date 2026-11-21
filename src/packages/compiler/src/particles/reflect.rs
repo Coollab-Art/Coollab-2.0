@@ -119,6 +119,8 @@ pub struct ReflectedRule {
     pub write_modes: HashMap<Field, WriteMode>,
     /// Its `constrain` must hold at the end of a tick, so runs after the soft ones.
     pub hard: bool,
+    /// Positive and finite.
+    pub min_rate_hz: Option<f64>,
     /// Its stage functions and helpers as written, which a kernel composes.
     pub wgsl: String,
 }
@@ -220,6 +222,7 @@ pub fn reflect_rule(source: &ParticleRuleSource) -> Result<ReflectedRule> {
         dimensions: supported.iter().map(|(dimension, _)| *dimension).collect(),
         write_modes,
         hard: source.hard,
+        min_rate_hz: source.min_rate_hz,
         wgsl: source.wgsl.clone(),
     })
 }
@@ -284,6 +287,14 @@ fn verify_declarations(source: &ParticleRuleSource) -> Result<()> {
             return Err(user_error!("the attribute `{id}` is named like a role")
                 .fix("rename it: a role's field already means that role"));
         }
+    }
+    if let Some(rate) = source.min_rate_hz
+        && !(rate.is_finite() && rate > 0.0)
+    {
+        return Err(
+            user_error!("its minimum rate, {rate} Hz, is no positive frequency")
+                .fix("give `min_rate_hz` a number of steps per second above 0"),
+        );
     }
     for input in &source.inputs {
         let id = input.contract.id.as_str();

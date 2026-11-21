@@ -41,6 +41,9 @@ pub struct ParticleRuleSource {
     pub add: Vec<SlotId>,
     /// Whether its `constrain` must hold at the end of a tick.
     pub hard: bool,
+    /// The rate below which it misbehaves (a collider tunnelled through, a stiff spring
+    /// exploding): a system steps at least this often.
+    pub min_rate_hz: Option<f64>,
 }
 
 /// A custom attribute as its rule declares it: its type is that of the fields naming it.

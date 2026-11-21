@@ -381,6 +381,24 @@ fn constrain(p: In) -> Out { return Out(fract(p.position)); }
     assert!(reflect_rule(&wrap).unwrap().hard);
 }
 
+#[test]
+fn a_minimum_rate_is_a_positive_frequency() {
+    let mut rule = source(
+        r"
+struct Out { radius: f32 }
+fn evolve() -> Out { return Out(1.0); }
+",
+        &[],
+        &[],
+    );
+    for refused in [0.0, -60.0, f64::INFINITY, f64::NAN] {
+        rule.min_rate_hz = Some(refused);
+        assert!(reflect_rule(&rule).is_err(), "{refused}");
+    }
+    rule.min_rate_hz = Some(60.0);
+    assert_eq!(reflect_rule(&rule).unwrap().min_rate_hz, Some(60.0));
+}
+
 fn reflect(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> Result<ReflectedRule> {
     reflect_rule(&source(wgsl, inputs, attributes))
 }
@@ -401,6 +419,7 @@ fn source(wgsl: &str, inputs: &[&str], attributes: &[&str]) -> ParticleRuleSourc
         multiply: Vec::new(),
         add: Vec::new(),
         hard: false,
+        min_rate_hz: None,
     }
 }
 

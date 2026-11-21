@@ -604,6 +604,7 @@ fn evolve(p: EvolveIn) -> EvolveOut { return EvolveOut(0.99); }
             multiply: Vec::new(),
             add: Vec::new(),
             hard: false,
+            min_rate_hz: None,
         })
         .unwrap()
     }

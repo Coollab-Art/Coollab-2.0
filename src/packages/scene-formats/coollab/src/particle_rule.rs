@@ -28,6 +28,7 @@ pub fn read_particle_rule(text: &str) -> Result<ParticleRuleFile> {
             multiply: declaration.multiply,
             add: declaration.add,
             hard: declaration.hard,
+            min_rate_hz: declaration.min_rate_hz,
         },
     })
 }
@@ -51,6 +52,9 @@ struct RuleDeclaration {
     /// Whether its `constrain` must hold at the end of a tick (a wrap, a bound).
     #[serde(default)]
     hard: bool,
+    /// The rate below which it misbehaves, in steps per second.
+    #[serde(default)]
+    min_rate_hz: Option<f64>,
 }
 
 #[cfg(test)]
@@ -106,6 +110,16 @@ fn force(p: ForceIn) -> ForceOut {
         let file = read_particle_rule(&text).unwrap();
         assert_eq!(file.source.add.len(), 1);
         assert!(!file.source.hard);
+    }
+
+    #[test]
+    fn a_minimum_rate_is_read_from_the_json5_block() {
+        let text = WANDER.replace(
+            "attributes: [{id: \"phase\"}],",
+            "attributes: [{id: \"phase\"}], min_rate_hz: 60,",
+        );
+        let file = read_particle_rule(&text).unwrap();
+        assert_eq!(file.source.min_rate_hz, Some(60.0));
     }
 
     #[test]

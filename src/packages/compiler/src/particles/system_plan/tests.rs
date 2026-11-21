@@ -399,6 +399,7 @@ fn rule_with(wgsl: &str, edit: impl FnOnce(&mut ParticleRuleSource)) -> Reflecte
         multiply: Vec::new(),
         add: Vec::new(),
         hard: false,
+        min_rate_hz: None,
     };
     edit(&mut source);
     reflect_rule(&source).unwrap()
